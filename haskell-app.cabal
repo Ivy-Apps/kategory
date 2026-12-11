@@ -1,0 +1,150 @@
+cabal-version:   3.0
+name:            haskell-app
+version:         0.1.0.0
+license:         BSD-3-Clause
+license-file:    LICENSE
+author:          ivy-apps
+maintainer:      iliyan@ivy-apps.com
+build-type:      Simple
+extra-doc-files: CHANGELOG.md
+
+-- Swaps the test suite's entry point for sydtest + fromHspec. Off by default, so
+-- the normal cabal path, the freeze and the `ci` shell never see sydtest. Only
+-- `checks.<system>.mutation` turns it on.
+flag mutation
+  description: Build the test suite for sydtest-mutation
+  default:     False
+  manual:      True
+
+common shared-properties
+  default-language:   GHC2024
+  ghc-options:        -Wall -Werror
+  default-extensions:
+    DataKinds
+    DeriveAnyClass
+    DeriveGeneric
+    DerivingStrategies
+    DuplicateRecordFields
+    FlexibleContexts
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    TypeApplications
+    TypeFamilies
+
+  mixins:             base hiding (Prelude)
+  build-depends:
+    , base    >=4.18 && <5
+    , relude
+
+executable haskell-app
+  import:         shared-properties
+  hs-source-dirs: app
+  main-is:        Main.hs
+  ghc-options:    -threaded -rtsopts -with-rtsopts=-N
+  build-depends:  haskell-app
+
+library
+  import:          shared-properties
+  hs-source-dirs:  src
+  exposed-modules:
+    App
+    Effects.FileSystem
+    Effects.System
+    FileSystem.Path
+    Prelude
+
+  build-depends:
+    , aeson
+    , containers
+    , directory         >=1.3.8.0
+    , effectful
+    , exceptions
+    , file-io
+    , filepath          >=1.4.100.0
+    , template-haskell
+    , text
+    , unix
+
+test-suite haskell-app-test
+  import:             shared-properties
+  default-extensions:
+    QuasiQuotes
+    TemplateHaskell
+
+  hs-source-dirs:     test
+  build-tool-depends: hspec-discover:hspec-discover
+  other-modules:
+    AppSpec
+    Doubles.FileSystem
+    Doubles.System
+    Effects.FileSystemSpec
+    Effects.SystemSpec
+    FileSystem.PathSpec
+    TestUtils
+
+  build-depends:
+    , aeson-pretty
+    , bytestring
+    , containers
+    , directory       >=1.3.8.0
+    , effectful
+    , file-io
+    , filepath        >=1.4.100.0
+    , haskell-app
+    , hedgehog
+    , hspec
+    , hspec-golden
+    , hspec-hedgehog
+    , text
+
+  -- The driver passes +RTS -M to every child, so -rtsopts is required. The plugin
+  -- imports its runtime into each module and turns -Wunused-imports off to hide
+  -- that, but hspec-discover's output turns -Wall back on, so -Werror needs easing.
+  -- Cabal wants `type` and `main-is` together in every branch.
+  if flag(mutation)
+    type:          exitcode-stdio-1.0
+    main-is:       MutationMain.hs
+    other-modules: Spec
+    ghc-options:   -threaded -rtsopts -with-rtsopts=-N -Wwarn=unused-imports
+    build-depends:
+      , sydtest
+      , sydtest-hspec
+
+  else
+    type:    exitcode-stdio-1.0
+    main-is: Main.hs
+
+-- Measures the cases in bench/Bench/Cases.hs and gates on regression against
+-- bench/reference.yaml. Local-only by design - see
+-- docs/adr/0004-benchmarks-are-local-only.md.
+benchmark haskell-app-bench
+  import:         shared-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: bench
+  main-is:        Main.hs
+  other-modules:
+    Bench.Cases
+    Bench.Compare
+    Bench.Measurement
+    Bench.Reference
+    Bench.Report
+
+  -- -O2 so the measurements describe optimised codegen. -N is pinned rather
+  -- than left to the machine: a varying capability count scales wall time
+  -- directly and would show up as a phantom regression. -T is what populates
+  -- the memory metrics.
+  ghc-options:    -O2 -threaded -rtsopts "-with-rtsopts=-N4 -T"
+  build-depends:
+    , aeson
+    , bytestring
+    , criterion
+    , directory    >=1.3.8.0
+    , haskell-app
+    , statistics
+    , text
+    , time
+    , vector
+    , yaml
