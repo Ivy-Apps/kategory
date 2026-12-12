@@ -42,12 +42,15 @@ import ./shell.nix {
     fakeGh
     ;
   # The TypeScript files mutation-targets.toml names, which test_mutation_diff.py
-  # checks exist. Read from the table so the two cannot drift.
+  # checks exist. Read from the table so the two cannot drift. The table is
+  # optional: a repo with no TypeScript has none.
   extraFiles =
     let
-      inherit (pkgs.lib.importTOML (root + "/mutation-targets.toml")) typescript;
-      project = root + "/${typescript.root}";
+      typescript = (pkgs.lib.importTOML (root + "/mutation-targets.toml")).typescript or null;
     in
-    map (file: project + "/${file}") (typescript.files ++ [ "package.json" ]);
+    if typescript == null then
+      [ ]
+    else
+      map (file: root + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ]);
 }
 // import ./haskell.nix { inherit pkgs kernelDev; }
