@@ -122,9 +122,6 @@ ended() {
   return 1
 }
 
-# Killed, a process is a zombie until the test's shell reaps it.
-alive() { [ -e "/proc/$1" ] && [ "$(cut -d ' ' -f 3 "/proc/$1/stat")" != Z ]; }
-
 @test "on the factory the daemon runs in a capped scope under ghci.slice" {
   stub systemctl '[ "$*" = "--user show -p FragmentPath --value ghci.slice" ] && echo /etc/systemd/user/ghci.slice'
   launch_daemon

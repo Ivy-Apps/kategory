@@ -263,6 +263,9 @@ in
           pkgs.util-linux
           state
         ];
+        # So a suite outside this repository finds the shared helper with
+        # `bats_load_library test_helper.bash`, where a relative `load` cannot.
+        BATS_LIB_PATH = ../shell-check;
       }
       ''
         bats --recursive --formatter tap ${scriptSuites}

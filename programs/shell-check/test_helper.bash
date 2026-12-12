@@ -28,6 +28,30 @@ fail() {
   return 1
 }
 
+# Fails with the file that explains why.
+fail_showing() {
+  cat "$1" >&2
+  fail "$2"
+}
+
+# Background processes, stopped and reaped when the test ends, even a failed
+# one, so none outlives its world. A process holding bats's fd 3 would hang the
+# run until it exits.
+background=()
+in_background() {
+  "$@" >/dev/null 2>&1 3>&- &
+  background+=("$!")
+}
+stop_background() {
+  [ "${#background[@]}" -eq 0 ] || {
+    kill "${background[@]}" 2>/dev/null || true
+    wait "${background[@]}" 2>/dev/null || true
+  }
+}
+# A process that was killed stays a zombie until reaped, so check its state.
+# shellcheck disable=SC2312 # a process gone mid-read fails the comparison, as it should
+alive() { [ -e "/proc/$1" ] && [ "$(cut -d " " -f 3 "/proc/$1/stat")" != Z ]; }
+
 # Whether $1 appears within ten seconds. Exported: a stub can wait on the test.
 wait_for() {
   local tries
