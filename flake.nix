@@ -36,11 +36,11 @@
         let
           ours =
             args:
-            {
+            args
+            // {
               inherit inputs;
               root = self;
-            }
-            // args;
+            };
         in
         {
           agents = args: import ./adapters/agents.nix (ours args);
@@ -292,7 +292,7 @@
           # programs/mutation/default.nix.
           mutation = (import ./programs/mutation { inherit pkgs; }).runner state;
           # The engineer flow's event log, for a machine without the harness,
-          # such as a CI job: `nix run github:ILIYANGERMANOV/nixos#state`.
+          # such as a CI job: `nix run github:Ivy-Apps/kategory#state`.
           inherit state;
         }
         # `just probe-agents-hooks` runs it, see its default.nix. Not on
@@ -303,7 +303,7 @@
             inherit (inputs.llm-agents.packages.${system}) claude-code;
           };
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
-          # `nix profile add github:ILIYANGERMANOV/nixos#claude-kategory`.
+          # `nix profile add github:Ivy-Apps/kategory#claude-kategory`.
           claude-kategory =
             (import ./adapters/claude-code.nix {
               inherit inputs pkgs;
@@ -324,7 +324,7 @@
               root = self;
             }).cli;
           # The same harness in OpenCode on DeepSeek, in ~/.opencode-kategory:
-          # `nix run github:ILIYANGERMANOV/nixos#opencode-kategory`.
+          # `nix run github:Ivy-Apps/kategory#opencode-kategory`.
           opencode-kategory =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;

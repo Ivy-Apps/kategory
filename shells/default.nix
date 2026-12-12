@@ -6,6 +6,7 @@
 { pkgs, inputs }:
 let
   techTools = import ../programs/tech-checks/tools.nix { inherit pkgs; };
+  deslop = inputs.deslop.packages.${pkgs.stdenv.hostPlatform.system};
 in
 pkgs.mkShell {
   packages =
@@ -15,8 +16,10 @@ pkgs.mkShell {
       statix
       deadnix
       pnpm
-      inputs.deslop.packages.${pkgs.stdenv.hostPlatform.system}.deslop
       (import ../programs/agents/vale { inherit pkgs; })
     ]
+    # Deslop's flake builds no package on x86_64-darwin; that shell goes
+    # without `just architecture`.
+    ++ lib.optionals (deslop ? deslop) [ deslop.deslop ]
     ++ builtins.attrValues techTools;
 }
