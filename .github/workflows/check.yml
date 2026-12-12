@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     # Only main gets environment cachix and its write token; other refs read
-    # with CACHIX_READ and push nothing. The same environment and Cachix step sit in checks-x86_64 and tech.
+    # with CACHIX_READ and push nothing. The same environment and Cachix step
+    # sit in checks-x86_64 and tech.
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
       deployment: false

@@ -50,6 +50,8 @@ parse = "src/parse.py"
 tests = ["src/fixtures.py"]
 """
 
+TYPESCRIPT = '\n[typescript]\nroot = "web"\nfiles = ["a.ts"]\n'
+
 
 def test_a_repository_without_typescript_mutates_only_its_python() -> None:
     targets = parse_targets(tomllib.loads(NO_TYPESCRIPT))
@@ -67,8 +69,7 @@ def test_a_repository_without_typescript_names_only_mutmut() -> None:
 
 
 def test_a_typescript_table_adds_its_files_under_its_root() -> None:
-    table = NO_TYPESCRIPT + '\n[typescript]\nroot = "web"\nfiles = ["a.ts"]\n'
-    targets = parse_targets(tomllib.loads(table))
+    targets = parse_targets(tomllib.loads(NO_TYPESCRIPT + TYPESCRIPT))
 
     assert "web/a.ts" in scope(targets.python_modules, targets.typescript)
 
@@ -83,9 +84,6 @@ def test_a_target_path_must_be_a_string() -> None:
         _ = parse_targets(
             tomllib.loads("[python.modules]\ncalc = 1\n[python.test-support]\n")
         )
-
-
-TYPESCRIPT = '\n[typescript]\nroot = "web"\nfiles = ["a.ts"]\n'
 
 
 @pytest.mark.parametrize(
@@ -124,28 +122,27 @@ plain_parts = st.lists(
 @given(plain_parts)
 def test_a_relative_path_of_plain_parts_parses_to_itself(parts: list[str]) -> None:
     path = "/".join(parts)
-    table: Json = {"python": {"modules": {}, "test-support": {"tests": [path]}}}
 
-    assert parse_targets(table).test_support == {"tests": (path,)}
+    assert parse_targets(support_table(path)).test_support == {"tests": (path,)}
 
 
 @given(plain_parts)
 def test_an_absolute_path_exits(parts: list[str]) -> None:
-    table: Json = {
-        "python": {"modules": {}, "test-support": {"tests": ["/" + "/".join(parts)]}}
-    }
-
     with pytest.raises(SystemExit):
-        _ = parse_targets(table)
+        _ = parse_targets(support_table("/" + "/".join(parts)))
 
 
 @given(plain_parts, st.integers(min_value=0, max_value=4))
 def test_a_path_with_a_parent_part_exits(parts: list[str], at: int) -> None:
     path = "/".join([*parts[:at], "..", *parts[at:]])
-    table: Json = {"python": {"modules": {}, "test-support": {"tests": [path]}}}
 
     with pytest.raises(SystemExit):
-        _ = parse_targets(table)
+        _ = parse_targets(support_table(path))
+
+
+def support_table(path: str) -> Json:
+    """A targets table whose only path is one test-support file."""
+    return {"python": {"modules": {}, "test-support": {"tests": [path]}}}
 
 
 # pytest runs at the repository root, where main reads the table too.
