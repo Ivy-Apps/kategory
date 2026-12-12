@@ -3,12 +3,18 @@
   claude,
   # The installed `state`: the harness-dry-run suites write a real run store.
   state,
+  # The repository checked, from its flake.nix (`./.`). A path literal, not
+  # the flake's `self`: fileset refuses a store path string.
+  root,
+  # The repository's own writeShellApplication derivations, for shell-embedded.
+  extraEmbedded ? [ ],
+  # Files the bats suites read besides the shell scripts.
+  extraSuiteFiles ? [ ],
+  # Directories whose bats suites a check of their own runs.
+  ownSuites ? [ ],
 }:
 let
   inherit (pkgs) lib;
-
-  # A path literal, not the flake's `self`: fileset refuses a store path string.
-  root = ../..;
 
   shellCheck = import ../shell-check { inherit pkgs; };
 
@@ -16,15 +22,6 @@ let
   tools = import ./tools.nix { inherit pkgs; };
 
   typos = import ../typos { inherit pkgs; };
-  yubikey = import ../yubikey-touch-sound {
-    inherit pkgs;
-    noTouchSigning = true;
-  };
-  tempFactory = import ../temp-factory {
-    inherit pkgs;
-    touchSsh = lib.getExe yubikey.ssh;
-  };
-  handy = import ../handy { inherit pkgs; };
   harnessDryRun = import ../harness-dry-run {
     inherit pkgs;
     inherit (claude) kategory;
@@ -55,24 +52,21 @@ let
       "bash"
     ]
   ) root;
-  justFiles = lib.fileset.unions [
-    (root + "/Justfile")
-    (lib.fileset.fileFilter (file: file.hasExt "just") (root + "/just"))
-  ];
+  # All but this directory's fixtures, whose deliberate violations the checks
+  # below scan on their own.
+  justFiles = lib.fileset.difference (lib.fileset.fileFilter (
+    file: file.hasExt "just" || file.name == "Justfile"
+  ) root) ./.;
   # All but the fixture, whose deliberate violations `shell-limits` scans on their
   # own against an expected list.
   nixFiles = lib.fileset.difference (lib.fileset.fileFilter (
     file: file.hasExt "nix"
   ) root) ./shell-limits-check.nix;
 
-  # Plus the fragment list load.bats assembles the Claude wrapper from, and
-  # the factory's trust.sh, which relay.bats assembles claude-relay with.
   scriptSuites = source (
-    lib.fileset.unions [
-      (lib.fileset.fileFilter (file: file.name == "fragments") (root + "/programs/claude-code"))
-      (lib.fileset.difference shellFiles (root + "/programs/software-factory"))
-      (import ../software-factory { inherit pkgs lib; }).trustScript
-    ]
+    lib.fileset.unions (
+      [ (lib.fileset.difference shellFiles (lib.fileset.unions ownSuites)) ] ++ extraSuiteFiles
+    )
   );
   githubSource = source (root + "/.github");
   shellSource = source shellFiles;
@@ -251,14 +245,8 @@ in
 }
 # Linux only: `llm-agents` has no x86_64-darwin package.
 // lib.optionalAttrs pkgs.stdenv.isLinux {
-  # The software factory's Claude policy (billing and permission mode), its
-  # scripts through their bats suites against a real git, and its egress rules
-  # through `nft --check`. It evaluates no host. Linux only, like the factory:
-  # darwin's procps has no pgrep, which factory-ctl needs.
-  shell-tests = (import ../software-factory { inherit pkgs lib; }).shellTests;
-
-  # Every bats suite outside the factory, which runs its own. A suite runs the
-  # script beside it with stubs for what it calls, so a new one needs no wiring.
+  # Every bats suite outside `ownSuites`. A suite runs the script beside it
+  # with stubs for what it calls, so a new one needs no wiring.
   # Linux only: nothing in CI would see it fail on darwin.
   shell-script-tests =
     pkgs.runCommand "shell-script-tests"
@@ -283,8 +271,7 @@ in
 
   # The writeShellApplication derivations no other check builds, so their
   # shellcheck phase runs without a host. Every flavor is listed through
-  # `claude`, and yubikey's private scripts are reached through references, which
-  # is why those build for real.
+  # `claude`.
   shell-embedded = pkgs.linkFarmFromDrvs "shell-embedded" (
     map dry (
       claude.packages
@@ -296,15 +283,12 @@ in
     )
     ++ [
       typos.cli
-      tempFactory.cli
       (dry harnessDryRun.cli)
       harnessDryRun.gh
       harnessDryRun.relay
       harnessDryRun.verify
-      handy.apply
       keyedJsonUpdate
-      yubikey.ssh
-      yubikey.sshKeygen
     ]
+    ++ extraEmbedded
   );
 }

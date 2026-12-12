@@ -41,7 +41,7 @@ jobs:
       - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
-          name: nixos-personal
+          name: kategory
           authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
@@ -71,7 +71,7 @@ jobs:
       - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
-          name: nixos-personal
+          name: kategory
           authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tech: [shell, ts, python, lua, haskell]
+        tech: [shell, ts, python, haskell]
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
       deployment: false
@@ -105,7 +105,7 @@ jobs:
       - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
-          name: nixos-personal
+          name: kategory
           authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
@@ -113,53 +113,3 @@ jobs:
         env:
           TECH: ${{ matrix.tech }}
         run: nix develop .#default --command just tech "$TECH"
-
-  # Refuses a dependency bump that would make the next darwin-rebuild take
-  # hours. Runs on Linux on purpose: `nix build --dry-run` only queries
-  # substituters, so an aarch64-darwin plan needs no darwin builder.
-  # See docs/adr/0004-darwin-tracks-the-darwin-channel.md.
-  cache-guard-aarch64-darwin:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          # Must list the public caches of lib/caches.nix, or the guard
-          # reports a miss for anything only they hold. The flake check
-          # cache-guard-substituters enforces it.
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            allow-import-from-derivation = false
-            extra-substituters = https://cache.numtide.com
-            extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
-
-      - name: Guard against expensive local rebuilds
-        run: nix shell nixpkgs#just --command just cache-check-aarch64-darwin
-
-  # The same guard for the Linux server. The darwin pin promises nothing about
-  # the Linux cache: a deploy of c68bbbc compiled a package from source for ~50 min on the server.
-  # deploy-factory.yml requires this job, so it gates the deploy.
-  cache-guard-x86_64-linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          # Must list the public caches of lib/caches.nix, like
-          # cache-guard-aarch64-darwin above (flake check cache-guard-substituters).
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            allow-import-from-derivation = false
-            extra-substituters = https://cache.numtide.com
-            extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
-
-      - name: Guard against expensive local rebuilds
-        run: nix shell nixpkgs#just --command just cache-check-x86_64-linux

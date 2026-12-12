@@ -150,15 +150,12 @@ let
   };
   inherit (activation) toHomeFiles;
 
-  softwareFactory = import ../software-factory { inherit pkgs lib; };
-
   # claude-relay for a flavor that starts its sessions with these flags.
   mkRelay =
     flags:
     import ./relay {
       inherit pkgs lib;
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
-      inherit (softwareFactory) trustFragment;
     };
 
   # claude-relay end to end (relay/e2e.sh), its successor a fake Claude Code
@@ -169,7 +166,6 @@ let
       relay = import ./relay {
         inherit pkgs lib;
         claude = [ "${fakeClaude}" ];
-        inherit (softwareFactory) trustFragment;
         settleSeconds = 2;
         endSeconds = 10;
       };
@@ -286,7 +282,7 @@ rec {
     profile = factoryProfile;
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
-    inherit (softwareFactory.managedSettingsValue.permissions) deny;
+    deny = import ./deny.nix;
     inherit mkRelay;
   };
 

@@ -1,14 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-import 'just/secrets.just'
-import 'just/ssh.just'
-import 'just/nixos/live-iso.just'
-import 'just/nixos/post-boot.just'
-import 'just/nix-darwin/install.just'
-import 'just/nix-darwin/post-install.just'
-import 'just/cache-check/cache-check.just'
-import 'just/software-factory.just'
-
 # Show available recipes
 default:
     @just --list
@@ -36,23 +27,6 @@ format *ARGS:
 # Spell check all files (pinned to flake.lock; identical to CI)
 typos *ARGS:
     nix run --inputs-from . nixpkgs#typos -- {{ ARGS }}
-
-# Holds words that must not be disclosed, so it is committed nowhere — seeded
-# once by home activation, then left unmanaged. Path mirrors programs/typos,
-# which is the source of truth. Note that already-running Neovim instances keep
-# the old list until their typos_lsp restarts: <leader>ad does that for you,
-# editing by hand does not.
-#
-# Edit the private global typos allowlist in Neovim
-typos-edit:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    allowlist="$HOME/.config/typos/typos.toml"
-    if [ ! -e "$allowlist" ]; then
-        echo "No global allowlist yet — run darwin-rebuild switch to seed it." >&2
-        exit 1
-    fi
-    nvim "$allowlist"
 
 # `nix flake check` spends most of its time evaluating every host; this builds
 # only the `checks` derivations, `typos` among them, so it is the mid-work gate
@@ -135,8 +109,7 @@ mutation:
 probe-agents-hooks *ARGS:
     nix run .#probe-agents-hooks -- programs/claude-code/hooks/contract/snapshot.json {{ ARGS }}
 
-# In the shell-tests check's environment. Runs one after another: its programs
-# have the fixed work dir /tmp/factory-check baked in.
+# In the shell-script-tests check's environment.
 #
 # Run one bats suite `n` times in a row, stopping at the first failure
 bats-repeat file n="20":
@@ -144,7 +117,7 @@ bats-repeat file n="20":
     set -euo pipefail
     system=$(nix eval --impure --raw --expr builtins.currentSystem)
     # shellcheck disable=SC2016 # the inner bash expands them
-    nix develop ".#checks.$system.shell-tests" -c bash -c \
+    nix develop ".#checks.$system.shell-script-tests" -c bash -c \
       'for i in $(seq "$1"); do bats "$2" || { echo "failed on run $i of $1" >&2; exit 1; }; done' _ {{ n }} {{ file }}
 
 # Run all checks (lint + architecture + format + spell + skill budget + flake check)

@@ -6,45 +6,48 @@
   guards,
   state,
   fakeGh,
+  # The repository checked, from its flake.nix (`./.`). A path literal, not
+  # the flake's `self`: fileset refuses a store path string.
+  root,
+  # Files the repository's own tests read besides the ones named below.
+  extraFiles ? [ ],
 }:
 let
   inherit (pkgs) lib;
-
-  # A path literal, not the flake's `self`: fileset refuses a store path string.
-  root = ../..;
 
   mutation = import ../mutation { inherit pkgs; };
   tools = import ./tools.nix { inherit pkgs; };
 
   pythonSource = lib.fileset.toSource {
     inherit root;
-    fileset = lib.fileset.unions [
-      (root + "/pyproject.toml")
-      # test_cache_check.py runs the real denylist.
-      (root + "/just/cache-check/expensive-builds.deny")
-      # By name, not by path: a path into another program breaks Deslop's
-      # programs-are-isolated. test_statusline.py holds the statusline to what
-      # the old scripts printed.
-      (lib.fileset.fileFilter (
-        file:
-        file.hasExt "py"
-        || builtins.elem file.name [
-          "statusline-corpus.json"
-          # test_agent_hook.py holds the enums to the vocabulary Nix reads.
-          "vocabulary.json"
-          # test_guards.py shapes Claude's payloads as the contract recorded them.
-          "snapshot.json"
-          # test_live.py checks one recorded live probe run.
-          "live-run.json"
-          # test_review_report_schema.py validates the kernel's golden report.
-          "review-report.v2.schema.json"
-          "review-report.json"
-          "sarif-enums.json"
-          # test_post.py holds post.py to the kernel's summary format.
-          "review-summary.md"
-        ]
-      ) root)
-    ];
+    fileset = lib.fileset.unions (
+      [
+        (root + "/pyproject.toml")
+        # By name, not by path: a path into another program breaks Deslop's
+        # programs-are-isolated. test_statusline.py holds the statusline to what
+        # the old scripts printed.
+        (lib.fileset.fileFilter (
+          file:
+          file.hasExt "py"
+          || builtins.elem file.name [
+            "statusline-corpus.json"
+            # test_agent_hook.py holds the enums to the vocabulary Nix reads.
+            "vocabulary.json"
+            # test_guards.py shapes Claude's payloads as the contract recorded them.
+            "snapshot.json"
+            # test_live.py checks one recorded live probe run.
+            "live-run.json"
+            # test_review_report_schema.py validates the kernel's golden report.
+            "review-report.v2.schema.json"
+            "review-report.json"
+            "sarif-enums.json"
+            # test_post.py holds post.py to the kernel's summary format.
+            "review-summary.md"
+          ]
+        ) root)
+      ]
+      ++ extraFiles
+    );
   };
 in
 {

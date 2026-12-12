@@ -4,6 +4,8 @@
 # evaluates in seconds. See docs/adr/0009-tech-checks.md.
 {
   pkgs,
+  # The repository checked, from its flake.nix (`./.`).
+  root,
   claude,
   # OpenCode's hook adapter, which python-tests runs end to end.
   opencode,
@@ -19,14 +21,20 @@
 import ./shell.nix {
   inherit
     pkgs
+    root
     claude
     state
     ;
+  # The fragment list load.bats assembles the Claude wrapper from.
+  extraSuiteFiles = [
+    (pkgs.lib.fileset.fileFilter (file: file.name == "fragments") (root + "/programs/claude-code"))
+  ];
 }
 // import ./ts.nix { inherit pkgs; }
 // import ./python.nix {
   inherit
     pkgs
+    root
     claude
     opencode
     guards
@@ -34,5 +42,4 @@ import ./shell.nix {
     fakeGh
     ;
 }
-// import ./lua.nix { inherit pkgs; }
 // import ./haskell.nix { inherit pkgs kernelDev; }

@@ -9,8 +9,6 @@
   # The successor's command line before `--remote-control`: Claude Code and
   # the flags its flavor starts with. The environment carries the rest.
   claude,
-  # programs/software-factory's trust.sh, as a fragment.
-  trustFragment,
   # Seconds the successor must outlive its start before the predecessor ends.
   settleSeconds ? 5,
   # Seconds the predecessor gets to exit on each signal.
@@ -35,7 +33,7 @@ shellCheck.writeShellApplication {
       settle_seconds = settleSeconds;
       end_seconds = endSeconds;
     })
-    trustFragment
+    (shellCheck.fragment ./trust.sh)
     (shellCheck.fragment ./relay.sh)
     ''main "$@"''
   ];

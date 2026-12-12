@@ -33,7 +33,7 @@ teardown() {
 relay() {
   {
     echo "claude=(claude) settle_seconds=0 end_seconds=${end_seconds:-1}"
-    echo "source '$BATS_TEST_DIRNAME/../../software-factory/trust.sh'"
+    echo "source '$BATS_TEST_DIRNAME/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/relay.sh'"
     echo 'main "$@"'
   } >"$WORK/claude-relay"

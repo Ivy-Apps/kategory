@@ -1,5 +1,5 @@
 {
-  description = "NixOS & dev-shell configuration";
+  description = "Kategory: the agent harness";
 
   inputs = {
     # Tracks the *darwin* channel branch, not nixos-26.05. Both fast-forward
@@ -8,46 +8,10 @@
     # nixpkgs-26.05-darwin. A rev on nixos-26.05 is only guaranteed to have
     # *Linux* binaries in cache.nixos.org; darwin coverage is incidental, and a
     # miss means building Swift and .NET from source for hours.
-    # See docs/adr/0004-darwin-tracks-the-darwin-channel.md before repointing
-    # this, and docs/NON-DARWIN-NIXOS-ISSUES.md for what it costs lenovo-old.
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
-    nixvim = {
-      url = "github:nix-community/nixvim/nixos-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    disko = {
-      url = "github:nix-community/disko";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    sops-nix = {
-      url = "github:Mic92/sops-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    lanzaboote = {
-      url = "github:nix-community/lanzaboote/v1.0.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nix-darwin = {
-      url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     # Intentionally NOT following nixpkgs: llm-agents tracks nixpkgs-unstable
     # so we always get the latest claude-code release. flake.lock pins the rev.
     llm-agents.url = "github:numtide/llm-agents.nix";
-    # A second nixpkgs, read by adapters/elixir.nix for Expert alone: 26.05
-    # ships Expert 0.1.5, and 0.2 is the one whose references and call
-    # hierarchy work across an umbrella. nixpkgs-unstable, not
-    # nixos-unstable, for the reason ADR 0004 gives: the darwin jobset gates
-    # it, so its darwin binaries are cached. Nothing follows it.
-    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    herdr = {
-      url = "github:ogulcancelik/herdr";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     # Deslop, the architecture linter `just check` runs. Its own flake packages
     # the prebuilt release binaries. See
     # docs/adr/0008-deslop-enforces-the-architecture.md.
@@ -60,18 +24,7 @@
   outputs =
     { self, ... }@inputs:
     let
-      lib = import ./lib {
-        inherit inputs;
-        root = self;
-      };
-
-      # Every software factory, by hostname, with the platform it runs on
-      # (lib.mkNixosServer). The deploy workflow's host choice is the only
-      # other list of them, held to this one by checks.factory-deploy-hosts.
-      factories = {
-        software-factory = "hetzner";
-        software-factory-lenovo = "thinkpad-t15p";
-      };
+      lib = import ./lib { inherit inputs; };
     in
     {
       # `nix fmt` - treefmt, the one door to every formatter.
@@ -79,25 +32,12 @@
 
       # `nix flake check` (run by `just check` in CI) validates every installed
       # SKILL.md - frontmatter present, name matches the directory, description
-      # within the Agent Skills limit - the Claude Code MCP catalog logic, the
-      # Neovim TypeScript server routing, the Neovim search config, and the
+      # within the Agent Skills limit - the Claude Code MCP catalog logic and the
       # Playwright environment. The `<tech>-<kind>` checks at the end are the
       # groups `just tech <tech>` builds, each with no host evaluation; CI builds
       # this set on aarch64-linux (`check`) and x86_64-linux (`checks-x86_64`).
       checks = lib.forAllSystems (
         pkgs:
-        let
-          # Every Neovim check shares one build of the real editor.
-          nvimChecks = import ./programs/nvim/check.nix {
-            inherit pkgs inputs;
-            root = self;
-            expert =
-              (import ./adapters/elixir.nix {
-                inherit inputs pkgs;
-                root = self;
-              }).lsp;
-          };
-        in
         {
           agents =
             (import ./adapters/agents.nix {
@@ -122,46 +62,15 @@
           # which on Linux it also launches headless.
           playwright = import ./programs/playwright/check.nix { inherit pkgs; };
 
-          # Which TypeScript language server claims a project root - vtsls for
-          # the tsserver era, `tsc --lsp` for TypeScript 7 - against fixture
-          # roots in a real headless Neovim.
-          nvim-typescript = nvimChecks.typescript;
-
-          # That the snacks.picker grep config survives nixvim's freeform
-          # `settings` into Lua, and that every content-search key dispatches
-          # to it. `plugins.snacks.settings` types no picker options, so a
-          # misspelled key would otherwise ship silently.
-          nvim-search = nvimChecks.search;
-
-          # That a .py file gets basedpyright and ruff running nixpkgs' binaries,
-          # ruff's hover and basedpyright's organize imports off, ruff as its
-          # formatter, and that <leader>tt runs `pytest <file>`.
-          nvim-python = nvimChecks.python;
-
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
           # turn CI red with no change to this repo. Sees only the committed
           # `.typos.toml`, never the private global allowlist.
           typos = (import ./programs/typos { inherit pkgs; }).mkCheck self;
 
-          # That the deploy workflow's host options (`all`, then every factory)
-          # and its FACTORIES list are `factories` above.
-          factory-deploy-hosts =
-            pkgs.runCommand "factory-deploy-hosts" { nativeBuildInputs = [ pkgs.yq-go ]; }
-              ''
-                workflow=${./.github/workflows/deploy-factory.yml}
-                options=$(yq -o=json -I=0 '.on.workflow_dispatch.inputs.host.options' "$workflow")
-                all=$(yq '.jobs.request.env.FACTORIES' "$workflow")
-                [ "$options" = '${
-                  builtins.toJSON ([ "all" ] ++ builtins.attrNames factories)
-                }' ] && [ "$all" = '${toString (builtins.attrNames factories)}' ] || { echo "ERROR: deploy-factory.yml's host options or FACTORIES differ from factories in flake.nix" >&2; exit 1; }
-                touch "$out"
-              '';
-
-          # That the CI jobs which only query substituters list the public
-          # caches of lib/caches.nix, or a cache guard reports false misses.
-          # They read no token, so the private caches stay out. Lines other
-          # than these two are the workflow's own.
+          # That the CI jobs which set substituters list the public caches of
+          # lib/caches.nix. They read no token, so the private caches stay out.
+          # Lines other than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
@@ -175,29 +84,9 @@
                   | grep -E '^extra-(substituters|trusted-public-keys) ' || true)
                 [ "$got" = ${pkgs.lib.escapeShellArg expected} ] || { echo "ERROR: $1 job $2's extra_nix_config differs from lib/caches.nix public caches" >&2; exit 1; }
               }
-              mirrors ${./.github/workflows/check.yml} cache-guard-aarch64-darwin
-              mirrors ${./.github/workflows/check.yml} cache-guard-x86_64-linux
               mirrors ${./.github/workflows/pr-review.yml} review
               touch "$out"
             '';
-
-          # That a host declaring a secret its sops file lacks fails
-          # evaluation, against a fixture sops file.
-          secrets-missing-key = import ./modules/secrets-check { inherit pkgs; };
-
-          # That the GHCi scope and slice names agree across three files that
-          # build apart: ghcid.sh starts a ghcid-<escaped dir> scope in
-          # ghci.slice, the factory's ctl/memory.sh finds and stops it, and the
-          # factory's home module defines the slice.
-          ghci-scope-names = pkgs.runCommand "ghci-scope-names" { } ''
-            has() { grep -qF -- "$2" "$1" || { echo "ERROR: $1 lacks: $2" >&2; exit 1; }; }
-            has ${./programs/haskell/ghcid.sh} '--unit="ghcid-$(systemd-escape --path "$PWD")"'
-            has ${./programs/haskell/ghcid.sh} '--slice=ghci.slice'
-            has ${./programs/software-factory/ctl/memory.sh} 'unit="ghcid-$(systemd-escape --path "$1")"'
-            has ${./programs/software-factory/ctl/memory.sh} 'stop ghci.slice'
-            has ${./modules/home/factory/claude-factory.nix} 'slices.ghci = {'
-            touch "$out"
-          '';
 
           # That the harness vision loads wherever the logic ladder does: its
           # rule is a symlink to VISION.md, VISION.md's `paths:` hold every
@@ -282,65 +171,18 @@
               root = self;
             }).checkReviewClosure;
         }
-        # That a .kt file gets kotlin_lsp running the binary programs/kotlin
-        # packages, ktlint as its formatter, and that <leader>tt runs
-        # `./gradlew test` in a Gradle project. Only where a kotlin-lsp release
-        # is pinned.
-        // pkgs.lib.optionalAttrs (nvimChecks ? kotlin) { nvim-kotlin = nvimChecks.kotlin; }
-        # That an Elixir file gets Expert running the binary adapters/elixir.nix
-        # picks, rooted at the umbrella, that <leader>gd and references resolve
-        # across umbrella apps against the real server, and the navigation
-        # keys. aarch64-darwin only.
-        // pkgs.lib.optionalAttrs (nvimChecks ? elixir) { nvim-elixir = nvimChecks.elixir; }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded
         # to mp4 with its static lead-in trimmed, the contact sheet, and one
         # session browser shared by probe processes with redacted capture.
         # Linux only, as the Darwin sandbox cannot launch Chromium.
-        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (
-          {
-            qa = import ./programs/playwright/qa-check.nix { inherit pkgs; };
-          }
-          # `<factory>-activation`: that the factory's home activation runs the
-          # relink: a farm factory-gc may collect is otherwise never moved off.
-          # And the hardening only a host shows: the deploy and Cachix push
-          # tokens readable by root alone, the push unit running as root with a
-          # 60 s restart backoff, and NoNewPrivileges on the Remote Control
-          # units.
-          # The only checks that evaluate a host, so `just quick-check` pays for
-          # them.
-          // pkgs.lib.mapAttrs' (
-            host: _:
-            let
-              inherit (self.nixosConfigurations.${host}) config;
-              factory = config.home-manager.users.factory;
-            in
-            pkgs.lib.nameValuePair "${host}-activation" (
-              assert pkgs.lib.hasInfix "factory-relink-skills" factory.home.activation.relinkClaudeSkills.data;
-              assert pkgs.lib.assertMsg (pkgs.lib.all (secret: config.sops.secrets.${secret}.owner == "root") [
-                "factory-deploy-token"
-                "cachix-push-token"
-              ]) "${host}: the deploy and Cachix push tokens must be root-only";
-              assert pkgs.lib.assertMsg (
-                let
-                  push = config.systemd.services.cachix-watch-store-agent.serviceConfig;
-                in
-                !push.DynamicUser && push.RestartSec == 60
-              ) "${host}: cachix-watch-store-agent must run as root and restart after 60 s";
-              assert pkgs.lib.assertMsg (pkgs.lib.all
-                (unit: factory.systemd.user.services.${unit}.Service.NoNewPrivileges)
-                [
-                  "claude-rc@"
-                  "claude-rc-admin"
-                ]
-              ) "${host}: the Remote Control units must set NoNewPrivileges";
-              pkgs.emptyFile
-            )
-          ) factories
-        )
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          qa = import ./programs/playwright/qa-check.nix { inherit pkgs; };
+        }
         // import ./programs/tech-checks {
           inherit pkgs;
+          root = ./.;
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
@@ -374,9 +216,6 @@
             ;
         }
       );
-
-      # `factories` for the just recipes, which validate a host against it.
-      lib = { inherit factories; };
 
       # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
       # `kernel-quick-test`, `kernel-build`, `kernel-test`, `kernel-lint` and
@@ -496,22 +335,7 @@
               ];
             }
           );
-          nixos-install = import ./shells/nixos-install.nix { inherit pkgs inputs self; };
-          darwin-install = import ./shells/darwin-install.nix { inherit pkgs inputs self; };
         }
       );
-
-      nixosConfigurations = {
-        lenovo-old = lib.mkNixosSystem "lenovo-old" "x86_64-linux" { hardware = "thinkpad-t15p"; };
-        # next-host = lib.mkNixosSystem "next-host" "x86_64-linux" { };
-      }
-      // builtins.mapAttrs (
-        host: platform: lib.mkNixosServer host "x86_64-linux" { inherit platform; }
-      ) factories;
-
-      darwinConfigurations = {
-        macos-main = lib.mkDarwinSystem "macos-main" "aarch64-darwin" { };
-        macos-work = lib.mkDarwinSystem "macos-work" "aarch64-darwin" { };
-      };
     };
 }
