@@ -344,10 +344,10 @@ def run_tools(changed: ChangedLines, targets: Targets, shfmt: str) -> list[Mutan
         else []
     )
     match targets.typescript:
-        case TypeScript() as project if typescript:
-            stryker = typescript_mutants(project)
-        case _:
+        case None:
             stryker = []
+        case TypeScript() as project:
+            stryker = typescript_mutants(project) if typescript else []
     mutants = [*python, *stryker]
     # mutmut fails on its own when no selected function has a mutant.
     mutated = {mutant.file for mutant in mutants}

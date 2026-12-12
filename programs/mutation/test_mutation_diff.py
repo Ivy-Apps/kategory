@@ -18,6 +18,7 @@ from mutation_diff import (
     Report,
     RunFailedError,
     Status,
+    TypeScript,
     changed_functions,
     changed_lines,
     function_lines,
@@ -88,7 +89,7 @@ def test_every_target_this_repository_names_exists() -> None:
     match targets.typescript:
         case None:
             pass
-        case typescript:
+        case TypeScript() as typescript:
             named += [
                 typescript.root / "package.json",
                 *(typescript.root / file for file in typescript.files),
