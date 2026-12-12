@@ -92,8 +92,9 @@ def test_a_target_path_must_be_a_string() -> None:
         pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "/etc/calc.py"), id="abs"),
         pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "../calc.py"), id="up"),
         pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "src/../../c.py"), id="mid"),
-        pytest.param(NO_TYPESCRIPT.replace('"src/calc.py"', '""'), id="empty"),
-        pytest.param(NO_TYPESCRIPT.replace('"src/calc.py"', '"."'), id="dot"),
+        # On a support entry: no module stem check can refuse it first.
+        pytest.param(NO_TYPESCRIPT.replace('"src/fixtures.py"', '""'), id="empty"),
+        pytest.param(NO_TYPESCRIPT.replace('"src/fixtures.py"', '"."'), id="dot"),
         pytest.param(NO_TYPESCRIPT.replace("src/fixtures.py", "/etc/f"), id="support"),
         pytest.param(NO_TYPESCRIPT.replace("tests =", '"../out" ='), id="scratch"),
         pytest.param(NO_TYPESCRIPT.replace("tests =", '"/tmp" ='), id="scratch-abs"),
