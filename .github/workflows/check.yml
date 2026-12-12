@@ -113,3 +113,20 @@ jobs:
         env:
           TECH: ${{ matrix.tech }}
         run: nix develop .#default --command just tech "$TECH"
+
+  # The one status check branch protection requires: a job added above
+  # joins `needs` and nothing else changes. always(), not !cancelled(): a
+  # cancelled need must fail this, not skip it.
+  ci-ok:
+    if: always()
+    needs: [check, checks-x86_64, tech]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "ERROR: a required job ended $result: $RESULTS" >&2; exit 1; }
+          done
