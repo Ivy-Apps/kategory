@@ -23,12 +23,13 @@ A Python mutant's `operator` is mutmut's mutant id, as mutmut names no operator.
 
 ## Scope
 
-- Python, by mutmut: the modules whose tests import them, listed in
-  `PYTHON_MODULES` in `programs/mutation/mutation_diff.py`. A diff runs only
-  the top-level functions and methods holding a changed line, selected by
+- Python, by mutmut: the modules whose tests import them, listed under
+  `[python.modules]` in the repository's own `mutation-targets.toml`. A diff runs
+  only the top-level functions and methods holding a changed line, selected by
   mutmut's name glob (`<module>.x_<function>__mutmut_*`); `full` runs them all.
-- TypeScript, by Stryker: `kit/index.ts` and `wallet/index.ts` under
-  `programs/playwright`. The rest there is Playwright drivers, which only `qa` runs.
+- TypeScript, by Stryker: the files its `[typescript]` names, here `kit/index.ts`
+  and `wallet/index.ts` under `programs/playwright`. A table without `[typescript]`
+  runs no Stryker. The rest there is Playwright drivers, which only `qa` runs.
 
 ## What it does not cover
 

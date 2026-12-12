@@ -23,6 +23,8 @@ let
     fileset = lib.fileset.unions (
       [
         (root + "/pyproject.toml")
+        # test_mutation_diff.py checks every path it names exists.
+        (root + "/mutation-targets.toml")
         # By name, not by path: a path into another program breaks Deslop's
         # programs-are-isolated. test_statusline.py holds the statusline to what
         # the old scripts printed.

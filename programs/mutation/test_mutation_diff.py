@@ -1,6 +1,8 @@
 """The pure half of the mutation runner: diff parsing, mutant location, the report."""
 
 import difflib
+import tomllib
+from pathlib import Path
 
 import pytest
 from hypothesis import given
@@ -19,18 +21,81 @@ from mutation_diff import (
     changed_functions,
     changed_lines,
     function_lines,
+    load_targets,
     mutation_diff,
     mutmut_span,
     mutmut_status,
     one_line,
+    parse_targets,
     render_markdown,
     report_json,
+    scope,
     stryker_mutants,
     stryker_status,
+    tool,
 )
 
 DISK_PLAN = "programs/software-factory/disk_plan.py"
+PLAYWRIGHT = Path("programs/playwright")
 KIT = "programs/playwright/kit/index.ts"
+
+NO_TYPESCRIPT = """\
+[python.modules]
+calc = "src/calc.py"
+parse = "src/parse.py"
+
+[python.test-support]
+tests = ["src/fixtures.py"]
+"""
+
+
+def test_a_repository_without_typescript_mutates_only_its_python() -> None:
+    targets = parse_targets(tomllib.loads(NO_TYPESCRIPT))
+
+    assert scope(targets.python_modules, targets.typescript) == [
+        "src/calc.py",
+        "src/parse.py",
+    ]
+
+
+def test_a_repository_without_typescript_names_only_mutmut() -> None:
+    targets = parse_targets(tomllib.loads(NO_TYPESCRIPT))
+
+    assert "Stryker" not in tool(targets.typescript)
+
+
+def test_a_table_without_python_modules_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        _ = parse_targets(tomllib.loads('[python.test-support]\ntests = ["a.py"]\n'))
+
+
+def test_a_target_path_must_be_a_string() -> None:
+    with pytest.raises(SystemExit):
+        _ = parse_targets(
+            tomllib.loads("[python.modules]\ncalc = 1\n[python.test-support]\n")
+        )
+
+
+# pytest runs at the repository root, where main reads the table too.
+def test_every_target_this_repository_names_exists() -> None:
+    targets = load_targets()
+    modules = [Path(path) for path in targets.python_modules.values()]
+    named = [
+        *modules,
+        *(module.with_name(f"test_{module.name}") for module in modules),
+        *(Path(path) for paths in targets.test_support.values() for path in paths),
+    ]
+    match targets.typescript:
+        case None:
+            pass
+        case typescript:
+            named += [
+                typescript.root / "package.json",
+                *(typescript.root / file for file in typescript.files),
+            ]
+
+    assert [path for path in named if not path.exists()] == []
+
 
 # Real `git diff -U0` output, as checkout_changes asks git for it.
 GIT_DIFF = """\
@@ -139,6 +204,8 @@ def assessed(report: Report) -> Assessed:
     return report.outcome
 
 
+# The mutated files, as a repository's mutation-targets.toml names them.
+MUTATED_FILES = (DISK_PLAN, KIT)
 CHANGED = {DISK_PLAN: (LineRange(10, 12),), KIT: (LineRange(5, 5),)}
 
 
@@ -152,7 +219,14 @@ def test_only_mutants_overlapping_a_changed_line_are_counted() -> None:
         mutant("programs/agents/hooks/guards/shared/bash_commands.py", 10, "survived"),
     ]
 
-    report = mutation_diff(mutants, CHANGED, tool="t", head="h", mode=Diff("b"))
+    report = mutation_diff(
+        mutants,
+        CHANGED,
+        mutated_files=MUTATED_FILES,
+        tool="t",
+        head="h",
+        mode=Diff("b"),
+    )
 
     assert assessed(report).totals == {
         "killed": 1,
@@ -170,7 +244,14 @@ def test_only_mutants_overlapping_a_changed_line_are_counted() -> None:
 def test_killed_and_skipped_mutants_are_counted_but_not_listed() -> None:
     mutants = [mutant(DISK_PLAN, 10, "killed"), mutant(DISK_PLAN, 11, "skipped")]
 
-    report = mutation_diff(mutants, CHANGED, tool="t", head="h", mode=Diff("b"))
+    report = mutation_diff(
+        mutants,
+        CHANGED,
+        mutated_files=MUTATED_FILES,
+        tool="t",
+        head="h",
+        mode=Diff("b"),
+    )
 
     assert (assessed(report).totals["killed"], assessed(report).totals["skipped"]) == (
         1,
@@ -183,6 +264,7 @@ def test_the_json_is_schema_1_with_every_contract_key() -> None:
     report = mutation_diff(
         [mutant(DISK_PLAN, 11, "timedOut"), mutant(DISK_PLAN, 10, "killed")],
         CHANGED,
+        mutated_files=MUTATED_FILES,
         tool="mutmut + StrykerJS",
         head="f" * 40,
         mode=Diff("e" * 40),
@@ -216,7 +298,9 @@ def test_the_json_is_schema_1_with_every_contract_key() -> None:
 
 
 def test_a_full_report_has_an_empty_base_in_the_json() -> None:
-    report = mutation_diff([], CHANGED, tool="t", head="h", mode=Full())
+    report = mutation_diff(
+        [], CHANGED, mutated_files=MUTATED_FILES, tool="t", head="h", mode=Full()
+    )
 
     assert report_json(report) == {
         "schema": 1,
@@ -238,7 +322,12 @@ def test_a_full_report_has_an_empty_base_in_the_json() -> None:
 
 def test_a_diff_outside_the_mutated_files_is_not_assessed() -> None:
     report = mutation_diff(
-        [], {"README.md": (LineRange(1, 3),)}, tool="t", head="h", mode=Diff("b")
+        [],
+        {"README.md": (LineRange(1, 3),)},
+        mutated_files=MUTATED_FILES,
+        tool="t",
+        head="h",
+        mode=Diff("b"),
     )
 
     assert report_json(report) == {
@@ -264,6 +353,7 @@ def test_a_diff_report_renders_its_base_head_totals_and_mutants() -> None:
     report = mutation_diff(
         [mutant(KIT, 5, "survived"), mutant(DISK_PLAN, 10, "killed")],
         CHANGED,
+        mutated_files=MUTATED_FILES,
         tool="t",
         head="1234567" + "f" * 33,
         mode=Diff("abcdef0" + "e" * 33),
@@ -291,6 +381,7 @@ def test_a_full_report_renders_every_mutated_line_and_its_totals() -> None:
     report = mutation_diff(
         [mutant(DISK_PLAN, 3, "killed"), mutant(KIT, 7, "timedOut")],
         {DISK_PLAN: (LineRange(1, 99),), KIT: (LineRange(1, 99),)},
+        mutated_files=MUTATED_FILES,
         tool="t",
         head="1234567" + "f" * 33,
         mode=Full(),
@@ -329,7 +420,12 @@ def test_the_markdown_lists_each_mutant_with_its_place_and_both_sides() -> None:
         KIT, LineRange(5, 6), "survived", "Op\n```", "a\n```\n<b>", "x\u2028y"
     )
     report = mutation_diff(
-        [hostile], CHANGED, tool="t", head="h" * 40, mode=Diff("b" * 40)
+        [hostile],
+        CHANGED,
+        mutated_files=MUTATED_FILES,
+        tool="t",
+        head="h" * 40,
+        mode=Diff("b" * 40),
     )
 
     markdown = render_markdown(report)
@@ -348,6 +444,7 @@ def test_every_fenced_line_starts_with_a_diff_marker(text: str) -> None:
     report = mutation_diff(
         [Mutant(KIT, LineRange(5, 5), "uncovered", text, text, text)],
         CHANGED,
+        mutated_files=MUTATED_FILES,
         tool="t",
         head="h",
         mode=Diff("b"),
@@ -498,7 +595,7 @@ def test_stryker_mutants_are_read_by_repository_path_with_their_original_text() 
         },
     }
 
-    assert stryker_mutants(report) == [
+    assert stryker_mutants(report, PLAYWRIGHT) == [
         Mutant(
             KIT,
             LineRange(2, 2),
@@ -512,7 +609,7 @@ def test_stryker_mutants_are_read_by_repository_path_with_their_original_text() 
 
 def test_a_stryker_report_without_files_is_a_failed_run() -> None:
     with pytest.raises(RunFailedError):
-        _ = stryker_mutants({"schemaVersion": "2"})
+        _ = stryker_mutants({"schemaVersion": "2"}, PLAYWRIGHT)
 
 
 @pytest.mark.parametrize(
