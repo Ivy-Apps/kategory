@@ -15,6 +15,7 @@ from mutation_diff import (
     Json,
     LineRange,
     Mutant,
+    RepoPath,
     Report,
     RunFailedError,
     Status,
@@ -36,9 +37,9 @@ from mutation_diff import (
     tool,
 )
 
-DISK_PLAN = "programs/software-factory/disk_plan.py"
+DISK_PLAN = RepoPath("programs/software-factory/disk_plan.py")
 PLAYWRIGHT = Path("programs/playwright")
-KIT = "programs/playwright/kit/index.ts"
+KIT = RepoPath("programs/playwright/kit/index.ts")
 
 NO_TYPESCRIPT = """\
 [python.modules]
@@ -63,6 +64,13 @@ def test_a_repository_without_typescript_names_only_mutmut() -> None:
     targets = parse_targets(tomllib.loads(NO_TYPESCRIPT))
 
     assert "Stryker" not in tool(targets.typescript)
+
+
+def test_a_typescript_table_adds_its_files_under_its_root() -> None:
+    table = NO_TYPESCRIPT + '\n[typescript]\nroot = "web"\nfiles = ["a.ts"]\n'
+    targets = parse_targets(tomllib.loads(table))
+
+    assert "web/a.ts" in scope(targets.python_modules, targets.typescript)
 
 
 def test_a_table_without_python_modules_is_refused() -> None:
@@ -196,7 +204,9 @@ def test_changed_lines_are_the_lines_a_minimal_diff_inserts_or_replaces(
     assert found == expected
 
 
-def mutant(file: str, line: int, status: Status, last: int | None = None) -> Mutant:
+def mutant(
+    file: RepoPath, line: int, status: Status, last: int | None = None
+) -> Mutant:
     return Mutant(file, LineRange(line, last or line), status, "Op", "a < b", "a <= b")
 
 
@@ -217,7 +227,11 @@ def test_only_mutants_overlapping_a_changed_line_are_counted() -> None:
         mutant(DISK_PLAN, 12, "survived"),
         mutant(DISK_PLAN, 13, "survived"),
         mutant(KIT, 5, "uncovered"),
-        mutant("programs/agents/hooks/guards/shared/bash_commands.py", 10, "survived"),
+        mutant(
+            RepoPath("programs/agents/hooks/guards/shared/bash_commands.py"),
+            10,
+            "survived",
+        ),
     ]
 
     report = mutation_diff(
@@ -324,7 +338,7 @@ def test_a_full_report_has_an_empty_base_in_the_json() -> None:
 def test_a_diff_outside_the_mutated_files_is_not_assessed() -> None:
     report = mutation_diff(
         [],
-        {"README.md": (LineRange(1, 3),)},
+        {RepoPath("README.md"): (LineRange(1, 3),)},
         mutated_files=MUTATED_FILES,
         tool="t",
         head="h",

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from importlib.metadata import version
 from itertools import dropwhile
 from pathlib import Path
-from typing import ClassVar, Literal, assert_never, cast
+from typing import ClassVar, Literal, NewType, assert_never, cast
 
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
@@ -68,16 +68,22 @@ class LineRange:
 
 WHOLE_FILE = LineRange(1, sys.maxsize)
 
-type ChangedLines = Mapping[str, tuple[LineRange, ...]]
+# A path relative to the repository root, as git and `TARGETS` name files.
+RepoPath = NewType("RepoPath", str)
+type ChangedLines = Mapping[RepoPath, tuple[LineRange, ...]]
 # (class, function) of a top-level function or a method, as mutmut names them.
 type FunctionKey = tuple[str | None, str]
+# A Python import name, as mutmut keys its mutants.
+ModuleName = NewType("ModuleName", str)
+# A directory of the scratch copy, relative to its root.
+ScratchDir = NewType("ScratchDir", str)
 
 
 @dataclass(frozen=True, slots=True)
 class Mutant:
     """One mutant of a repository file, over the lines `span` it replaces."""
 
-    file: str
+    file: RepoPath
     span: LineRange
     status: Status
     operator: str
@@ -136,10 +142,9 @@ class TypeScript:
 class Targets:
     """What one repository mutates: `TARGETS`, parsed."""
 
-    # Import name -> path.
-    python_modules: Mapping[str, str]
-    # Scratch directory -> the paths copied into it.
-    test_support: Mapping[str, tuple[str, ...]]
+    python_modules: Mapping[ModuleName, RepoPath]
+    # The paths copied into each scratch directory.
+    test_support: Mapping[ScratchDir, tuple[RepoPath, ...]]
     typescript: TypeScript | None
 
 
@@ -212,9 +217,12 @@ def parse_targets(table: Json) -> Targets:
     match table:
         case {"python": {"modules": dict(modules), "test-support": dict(support)}}:
             return Targets(
-                python_modules={name: text(path) for name, path in modules.items()},
+                python_modules={
+                    ModuleName(name): text(path) for name, path in modules.items()
+                },
                 test_support={
-                    directory: texts(paths) for directory, paths in support.items()
+                    ScratchDir(directory): texts(paths)
+                    for directory, paths in support.items()
                 },
                 typescript=parse_typescript(table.get("typescript")),
             )
@@ -234,7 +242,7 @@ def parse_typescript(table: Json) -> TypeScript | None:
             raise SystemExit(f"{TARGETS}: [typescript] needs a root and files")
 
 
-def texts(value: Json) -> tuple[str, ...]:
+def texts(value: Json) -> tuple[RepoPath, ...]:
     match value:
         case list(items):
             return tuple(text(item) for item in items)
@@ -242,10 +250,10 @@ def texts(value: Json) -> tuple[str, ...]:
             raise SystemExit(f"{TARGETS}: {value!r} is not a list of paths")
 
 
-def text(value: Json) -> str:
+def text(value: Json) -> RepoPath:
     match value:
         case str(path):
-            return path
+            return RepoPath(path)
         case _:
             raise SystemExit(f"{TARGETS}: {value!r} is not a path")
 
@@ -265,16 +273,18 @@ def checkout_changes(base: str) -> ChangedLines:
         base,
     )
     untracked = git("ls-files", "--others", "--exclude-standard", "-z").split("\0")
-    return changed_lines(diff) | {path: (WHOLE_FILE,) for path in untracked if path}
+    return changed_lines(diff) | {
+        RepoPath(path): (WHOLE_FILE,) for path in untracked if path
+    }
 
 
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def changed_lines(diff: str) -> dict[str, tuple[LineRange, ...]]:
+def changed_lines(diff: str) -> dict[RepoPath, tuple[LineRange, ...]]:
     """The new-side lines `git diff -U0` output adds or edits, by file."""
-    changed: dict[str, tuple[LineRange, ...]] = {}
-    file: str | None = None
+    changed: dict[RepoPath, tuple[LineRange, ...]] = {}
+    file: RepoPath | None = None
     body_left = 0
     # Not splitlines: a source line may hold a separator it would also cut at.
     for line in diff.split("\n"):
@@ -308,23 +318,23 @@ def line_count(group: str | None) -> int:
 
 # A path git had to quote keeps its quotes, so it matches no mutated file: no
 # such name occurs among them.
-def new_side_path(header: str) -> str | None:
+def new_side_path(header: str) -> RepoPath | None:
     path = header.removesuffix("\t")
-    return None if path == "/dev/null" else path.removeprefix("b/")
+    return None if path == "/dev/null" else RepoPath(path.removeprefix("b/"))
 
 
 def scope(
-    python_modules: Mapping[str, str], typescript: TypeScript | None
-) -> list[str]:
+    python_modules: Mapping[ModuleName, RepoPath], typescript: TypeScript | None
+) -> list[RepoPath]:
     return [*python_modules.values(), *typescript_paths(typescript)]
 
 
-def typescript_paths(typescript: TypeScript | None) -> list[str]:
+def typescript_paths(typescript: TypeScript | None) -> list[RepoPath]:
     match typescript:
         case None:
             return []
         case TypeScript(root, files):
-            return [str(root / file) for file in files]
+            return [RepoPath(str(root / file)) for file in files]
 
 
 def run_tools(changed: ChangedLines, targets: Targets, shfmt: str) -> list[Mutant]:
@@ -360,7 +370,7 @@ def mutation_diff(  # noqa: PLR0913 - one parameter per input of the report
     mutants: Iterable[Mutant],
     changed: ChangedLines,
     *,
-    mutated_files: Collection[str],
+    mutated_files: Collection[RepoPath],
     tool: str,
     head: str,
     mode: Mode,
@@ -374,7 +384,9 @@ def mutation_diff(  # noqa: PLR0913 - one parameter per input of the report
 
 
 def outcome(
-    mutants: Iterable[Mutant], changed: ChangedLines, mutated_files: Collection[str]
+    mutants: Iterable[Mutant],
+    changed: ChangedLines,
+    mutated_files: Collection[RepoPath],
 ) -> Outcome:
     """The mutants whose span overlaps a changed line, counted and listed."""
     if not any(path in changed for path in mutated_files):
@@ -512,9 +524,9 @@ def tool(typescript: TypeScript | None) -> str:
 
 
 def python_mutants(
-    selected: Mapping[str, Sequence[FunctionKey]],
-    python_modules: Mapping[str, str],
-    test_support: Mapping[str, tuple[str, ...]],
+    selected: Mapping[ModuleName, Sequence[FunctionKey]],
+    python_modules: Mapping[ModuleName, RepoPath],
+    test_support: Mapping[ScratchDir, tuple[RepoPath, ...]],
     shfmt: str,
 ) -> list[Mutant]:
     """The mutants of the `selected` functions, by module: mutmut runs no others."""
@@ -562,8 +574,8 @@ settings.register_profile("mutation", deadline=None, database=None)
 
 def build_scratch(
     scratch: Path,
-    python_modules: Mapping[str, str],
-    test_support: Mapping[str, tuple[str, ...]],
+    python_modules: Mapping[ModuleName, RepoPath],
+    test_support: Mapping[ScratchDir, tuple[RepoPath, ...]],
     shfmt: str,
 ) -> None:
     """A copy of the modules by import path and their tests, as mutmut wants them.
@@ -614,7 +626,7 @@ pytest_add_cli_args_test_selection = ["tests"]
 
 
 def read_mutmut(
-    scratch: Path, module: str, path: str, functions: Sequence[FunctionKey]
+    scratch: Path, module: ModuleName, path: RepoPath, functions: Sequence[FunctionKey]
 ) -> list[Mutant]:
     """Each mutant of `functions` in `module`, at `path`, from mutmut's results."""
     meta = cast(
@@ -746,13 +758,13 @@ def stryker_mutants(report: Json, root: Path) -> list[Mutant]:
             return [
                 mutant
                 for path, file in files.items()
-                for mutant in stryker_file(str(root / path), file)
+                for mutant in stryker_file(RepoPath(str(root / path)), file)
             ]
         case _:
             raise RunFailedError("Stryker's report has no files")
 
 
-def stryker_file(path: str, file: Json) -> list[Mutant]:
+def stryker_file(path: RepoPath, file: Json) -> list[Mutant]:
     match file:
         case {"source": str(source), "mutants": list(mutants)}:
             return [stryker_mutant(path, source, mutant) for mutant in mutants]
@@ -760,7 +772,7 @@ def stryker_file(path: str, file: Json) -> list[Mutant]:
             raise RunFailedError(f"Stryker's report of {path} has no source or mutants")
 
 
-def stryker_mutant(path: str, source: str, mutant: Json) -> Mutant:
+def stryker_mutant(path: RepoPath, source: str, mutant: Json) -> Mutant:
     match mutant:
         case {
             "mutatorName": str(operator),
