@@ -22,7 +22,7 @@ from contextlib import chdir
 from dataclasses import dataclass
 from importlib.metadata import version
 from itertools import dropwhile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import ClassVar, Literal, NewType, assert_never, cast
 
 import libcst as cst
@@ -217,11 +217,11 @@ def parse_targets(table: Json) -> Targets:
     match table:
         case {"python": {"modules": dict(modules), "test-support": dict(support)}}:
             return Targets(
-                python_modules={
-                    ModuleName(name): text(path) for name, path in modules.items()
-                },
+                python_modules=dict(
+                    module(name, path) for name, path in modules.items()
+                ),
                 test_support={
-                    ScratchDir(directory): texts(paths)
+                    ScratchDir(text(directory)): texts(paths)
                     for directory, paths in support.items()
                 },
                 typescript=parse_typescript(table.get("typescript")),
@@ -237,9 +237,17 @@ def parse_typescript(table: Json) -> TypeScript | None:
         case None:
             return None
         case {"root": str(root), "files": files}:
-            return TypeScript(Path(root), texts(files))
+            return TypeScript(Path(text(root)), texts(files))
         case _:
             raise SystemExit(f"{TARGETS}: [typescript] needs a root and files")
+
+
+def module(name: str, path: Json) -> tuple[ModuleName, RepoPath]:
+    """A module whose import name is its file's stem, as the scratch copy names it."""
+    repository_path = text(path)
+    if PurePosixPath(repository_path).stem != name:
+        raise SystemExit(f"{TARGETS}: module {name!r} is not named after {path!r}")
+    return ModuleName(name), repository_path
 
 
 def texts(value: Json) -> tuple[RepoPath, ...]:
@@ -251,11 +259,22 @@ def texts(value: Json) -> tuple[RepoPath, ...]:
 
 
 def text(value: Json) -> RepoPath:
+    """A path under the repository root: relative, never climbing up, never the root.
+
+    Symlinks are not resolved: the table is the repository's own.
+    """
     match value:
-        case str(path):
+        case str(path) if within_repository(PurePosixPath(path)):
             return RepoPath(path)
         case _:
-            raise SystemExit(f"{TARGETS}: {value!r} is not a path")
+            raise SystemExit(
+                f"{TARGETS}: {value!r} is not a path inside the repository"
+            )
+
+
+def within_repository(path: PurePosixPath) -> bool:
+    # "" and "." have no parts: they name the root itself, not a file under it.
+    return bool(path.parts) and not path.is_absolute() and ".." not in path.parts
 
 
 def checkout_changes(base: str) -> ChangedLines:

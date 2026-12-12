@@ -85,6 +85,69 @@ def test_a_target_path_must_be_a_string() -> None:
         )
 
 
+TYPESCRIPT = '\n[typescript]\nroot = "web"\nfiles = ["a.ts"]\n'
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "/etc/calc.py"), id="abs"),
+        pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "../calc.py"), id="up"),
+        pytest.param(NO_TYPESCRIPT.replace("src/calc.py", "src/../../c.py"), id="mid"),
+        pytest.param(NO_TYPESCRIPT.replace('"src/calc.py"', '""'), id="empty"),
+        pytest.param(NO_TYPESCRIPT.replace('"src/calc.py"', '"."'), id="dot"),
+        pytest.param(NO_TYPESCRIPT.replace("src/fixtures.py", "/etc/f"), id="support"),
+        pytest.param(NO_TYPESCRIPT.replace("tests =", '"../out" ='), id="scratch"),
+        pytest.param(NO_TYPESCRIPT.replace("tests =", '"/tmp" ='), id="scratch-abs"),
+        pytest.param(NO_TYPESCRIPT + TYPESCRIPT.replace("web", "/web"), id="ts-root"),
+        pytest.param(NO_TYPESCRIPT + TYPESCRIPT.replace("web", ".."), id="ts-root-up"),
+        pytest.param(
+            NO_TYPESCRIPT + TYPESCRIPT.replace("a.ts", "../a.ts"), id="ts-file"
+        ),
+        pytest.param(NO_TYPESCRIPT.replace("calc =", "other ="), id="module-stem"),
+    ],
+)
+def test_a_target_outside_the_repository_or_misnamed_is_refused(table: str) -> None:
+    with pytest.raises(SystemExit):
+        _ = parse_targets(tomllib.loads(table))
+
+
+plain_parts = st.lists(
+    st.text(st.characters(exclude_characters="/\0"), min_size=1).filter(
+        lambda part: part not in {".", ".."}
+    ),
+    min_size=1,
+    max_size=4,
+)
+
+
+@given(plain_parts)
+def test_a_relative_path_of_plain_parts_parses_to_itself(parts: list[str]) -> None:
+    path = "/".join(parts)
+    table: Json = {"python": {"modules": {}, "test-support": {"tests": [path]}}}
+
+    assert parse_targets(table).test_support == {"tests": (path,)}
+
+
+@given(plain_parts)
+def test_an_absolute_path_exits(parts: list[str]) -> None:
+    table: Json = {
+        "python": {"modules": {}, "test-support": {"tests": ["/" + "/".join(parts)]}}
+    }
+
+    with pytest.raises(SystemExit):
+        _ = parse_targets(table)
+
+
+@given(plain_parts, st.integers(min_value=0, max_value=4))
+def test_a_path_with_a_parent_part_exits(parts: list[str], at: int) -> None:
+    path = "/".join([*parts[:at], "..", *parts[at:]])
+    table: Json = {"python": {"modules": {}, "test-support": {"tests": [path]}}}
+
+    with pytest.raises(SystemExit):
+        _ = parse_targets(table)
+
+
 # pytest runs at the repository root, where main reads the table too.
 def test_every_target_this_repository_names_exists() -> None:
     targets = load_targets()
