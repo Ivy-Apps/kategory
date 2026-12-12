@@ -1,22 +1,35 @@
-# Committed spell-check allowlist for this repo - the only layer CI sees.
+# Committed spell-check allowlist for this repo — the only layer CI sees.
 #
-# Every entry is a genuine false positive and carries the reason it is one.
-# Before adding a word, fix the spelling if it is a real typo; allowlisting a
-# word hides it everywhere in the repo, forever. Words that must not be
-# disclosed (client names, internal codenames) belong in your private global
-# allowlist instead, never here. See docs/adr/0005-typos-two-layer-allowlist.md.
+# Words that must not be disclosed go in the private global allowlist instead
+# (~/.config/typos/typos.toml); see programs/typos. Everything here is safe to
+# publish, which is why it lives in git where `nix flake check` can reach it.
 
 [files]
-# Check dotfiles too (.github/, .claude/, .hlint.yaml), so `just typos` sees
-# the same files treefmt hands to typos.
-ignore-hidden = false
-# Git's own metadata, not ours to spell.
-extend-exclude = [".git/"]
+# SOPS ciphertext: secrets/common.yaml and every secrets/hosts/<hostname>.yaml.
+# False positives (`Iy` -> `It`, `Fwe` -> `Few`) sit inside base64, and the letters
+# are reshuffled on every re-encrypt, so allowlisting the words would both break at
+# the next rotation and blind us to a real one in prose. A glob rather than a list
+# so a new host's file is covered without touching this.
+#
+# A lock file holds generated names and hashes, not prose; so do the kernel's
+# golden v4 logs, its replay logs and its old-log fixtures, whose random shas and ids (`DBE`,
+# `Ba`) read as typos, and the live
+# hook probe's recorded run, whose tool use ids do too.
+extend-exclude = ["/secrets/**/*.yaml", "pnpm-lock.yaml", "/programs/agents/kernel/test/golden/v4-logs/*.jsonl", "/programs/agents/kernel/test/golden/replay/*.jsonl", "/programs/agents/kernel/test/fixtures/*.jsonl", "/programs/claude-code/hooks/contract/fixtures/live-run.json"]
 
 [default.extend-words]
-# `Data.Bifunctor.bimap`, re-exported by relude. Matching is case-insensitive
-# and happens after identifiers are split, so this also covers `Bimap`.
-bimap = "bimap"
+# The nvim-noice plugin. Lowercase covers `Noice` and `NoiceDismiss` too, since
+# matching is case-insensitive and happens after identifiers are split.
+noice = "noice"
 
-# The conventional qualified alias for `Data.Text.IO` (`import ... qualified as TIO`).
-tio = "tio"
+# Half of the `<leader>nd` keybinding in programs/nvim/core/theme.nix, not a word.
+# Scoped to this repo on purpose: allowing `nd` globally would hide a genuine
+# `nd` -> `and` in prose everywhere, forever.
+nd = "nd"
+
+[default.extend-identifiers]
+# GHC's `GHC.TypeLits` module, which the kernel imports. Allowed as the whole
+# identifier, not the word `Lits`, so a real `Lits` -> `List` typo still fails.
+TypeLits = "TypeLits"
+# `Data.Bifunctor.bimap` from base, which the kernel uses.
+bimap = "bimap"

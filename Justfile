@@ -1,190 +1,157 @@
-# Compile modules in parallel: GHC builds one at a time otherwise. Bounded at
-# four rather than every core, so a many-core machine does not multiply the
-# memory one build needs. Passed here, not set in cabal.project, so it stays out
-# of the ghcid session's unit files (see nix/ghcid/session.nix). Cabal leaves
-# `-j` out of its change detection, so a build with it and one without reuse
-# each other's dist-newstyle. The Nix build passes its own -j. flake.nix repeats
-# this for `nix run .#build`, `nix run .#test` and `nix run .#quick-test`; keep
-# the two in step.
-parallel := "--ghc-options=-j4"
-mutation_check := ".#checks.x86_64-linux.mutation"
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# By default, list all available commands
+import 'just/secrets.just'
+import 'just/ssh.just'
+import 'just/nixos/live-iso.just'
+import 'just/nixos/post-boot.just'
+import 'just/nix-darwin/install.just'
+import 'just/nix-darwin/post-install.just'
+import 'just/cache-check/cache-check.just'
+import 'just/software-factory.just'
+
+# Show available recipes
 default:
     @just --list
 
-# Run the full quality suite, cheapest first (use from nix develop); mirrors CI
-check:
-    just typos
-    just fmt-check
-    just check-nix
-    just lint
-    just lint-actions
-    just zizmor
-    just deslop
-    just build
-    just build-nix
-    just build-bench
-    just test
-
-# Spell check every file (typos, reading .typos.toml)
-typos:
-    typos
-
-# Fail if any file is not formatted (fourmolu + cabal-fmt + nixfmt + typos)
-fmt-check:
-    treefmt --ci
-
-# Lint Nix files (statix + deadnix)
-check-nix:
+# Lint all Nix files
+lint:
     statix check .
     deadnix --fail .
 
-# Haskell lint (hlint). -j4 checks four files at a time, with the same output
-# as a serial run; bounded at four like `parallel`.
-lint:
-    hlint -j4 .
-
-# Lint the GitHub Actions workflows (actionlint, with shellcheck over `run:`).
-# shellcheck has to be on PATH: without it actionlint silently skips every
-# `run:` block, which is where a workflow keeps its logic. SC2153 is off
-# because shellcheck cannot see a workflow's `env:` block, so every
-# `for X in $XS` over an injected variable reads to it as a typo for the loop
-# variable. actionlint 1.7.12 disables the rule by default; until nixpkgs
-# catches up we adopt that default by hand.
-lint-actions:
-    actionlint -shellcheck="shellcheck -e SC2153"
-
-# Audit .github for security problems (zizmor, reading .github/zizmor.yml), which
-# fails on an action not pinned to a commit. --offline needs no token, so a pin
-# is not checked to be a real commit of its action. --strict-collection fails on
-# a file zizmor cannot parse, which it would otherwise skip with a warning.
-zizmor:
-    zizmor --offline --strict-collection .
-
-# Mutation-test the library: prints the score and leaves the report in
-# result/haskell-app/report.{txt,json}. Not part of `check`: a local cold
-# build takes about 25 minutes. Fails on a test failing at baseline, on a failed
-# control or on a run with no control, never on a survivor. See nix/mutation.nix
-mutation:
-    nix build {{ mutation_check }} --accept-flake-config
-    cat result/score.md
-
-# Mutation-test only the lines this branch adds or edits since its merge-base
-# with `base`, uncommitted edits included. Prints the compact report and writes
-# it, with mutation-diff.json, to dist-newstyle/mutation-diff/; the JSON's path
-# is the last line. Exits 0 whatever survives. Fails only when the run itself
-# did: a test failing at baseline, a failed control or a runner that died. Tool
-# output goes to run.log there. See nix/mutation-diff.jq
-mutation-diff base="origin/main":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    out="$PWD/dist-newstyle/mutation-diff"
-    log="$out/run.log"
-    fail() { echo "mutation-diff: $1. Full log: $log" >&2; tail -n 30 "$log" >&2; exit 1; }
-    rm -rf "$out"
-    mkdir -p "$out"
-    base_sha="$(git merge-base {{ quote(base) }} HEAD)"
-    nix build -L "{{ mutation_check }}.baseline" --accept-flake-config --no-link >> "$log" 2>&1 \
-        || fail "a test fails before any mutation, so every kill would be false"
-    # The runner exits 1 on a survivor and on a crash alike. Only a run that
-    # returned prints its report line, and only then is report.json whole.
-    status=0
-    nix run "{{ mutation_check }}.diff" --accept-flake-config -- --base "$base_sha" --no-fail-fast --out-dir "$out" >> "$log" 2>&1 || status=$?
-    case "$status" in 0 | 1) ;; *) fail "the runner died with exit code $status" ;; esac
-    grep -q '^Machine-readable report: ' "$log" || fail "the runner ended without writing its report"
-    # A diff selects a control only where it touches one (each module's first
-    # mutation site, then every 100th), so zero controls is normal here.
-    jq -e '.controls.failed == 0' "$out/report.json" > /dev/null \
-        || fail "a control was killed, so the harness kills unmutated code and every kill may be false"
-    jq -L nix --arg head "$(git rev-parse HEAD)" --arg base "$base_sha" \
-        'include "mutation-diff"; report($head; $base)' "$out/report.json" > "$out/mutation-diff.json"
-    jq -j -L nix 'include "mutation-diff"; render' "$out/mutation-diff.json" > "$out/mutation-diff.md"
-    cat "$out/mutation-diff.md"
-    echo "$out/mutation-diff.json"
-
-# Fetch the Hackage index that cabal.project's pinned index-state requires
-update-index:
-    cabal update
-
-# Check the architecture rules in deslop/rules/ (import direction, layering)
-deslop:
+# The rules live in deslop/rules/; `deslop explore .` draws the graph into
+# deslop/diagram/index.html. See docs/adr/0008-deslop-enforces-the-architecture.md.
+#
+# Check the module graph against the architecture rules
+architecture:
     deslop check .
 
-# Compile the library, the executable and the tests
-build:
-    cabal build all {{parallel}}
+# Format all files through treefmt; pass --ci to check without writing
+format *ARGS:
+    nix fmt -- {{ ARGS }}
 
-# Build the flake's package exactly as `nix build` users and downstream flakes get it
-build-nix:
-    nix build . --accept-flake-config
+# `--inputs-from .` resolves nixpkgs through flake.lock, so this is the same
+# build the `typos` flake check runs in CI. Runs unwrapped, so it sees only the
+# committed .typos.toml — never the private global allowlist, exactly like CI.
+#
+# Spell check all files (pinned to flake.lock; identical to CI)
+typos *ARGS:
+    nix run --inputs-from . nixpkgs#typos -- {{ ARGS }}
 
-# Compile the benchmark without running it. CI runs this; see docs/adr/0004
-build-bench:
-    cabal build --enable-benchmarks haskell-app-bench {{parallel}}
+# Holds words that must not be disclosed, so it is committed nowhere — seeded
+# once by home activation, then left unmanaged. Path mirrors programs/typos,
+# which is the source of truth. Note that already-running Neovim instances keep
+# the old list until their typos_lsp restarts: <leader>ad does that for you,
+# editing by hand does not.
+#
+# Edit the private global typos allowlist in Neovim
+typos-edit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    allowlist="$HOME/.config/typos/typos.toml"
+    if [ ! -e "$allowlist" ]; then
+        echo "No global allowlist yet — run darwin-rebuild switch to seed it." >&2
+        exit 1
+    fi
+    nvim "$allowlist"
 
-# Run the test suite
-test:
-    cabal test all {{parallel}}
+# `nix flake check` spends most of its time evaluating every host; this builds
+# only the `checks` derivations, `typos` among them, so it is the mid-work gate
+# and `check` stays the final one.
+#
+# Run the fast checks (lint + format + every flake check, no host evaluation)
+quick-check: lint architecture (format "--ci") (_build-checks ".*")
 
-# Measure performance and fail if it regressed against bench/reference.yaml
-benchmark:
-    cabal bench haskell-app-bench
+# Prints `All good (N)`, or every failure in full and exits nonzero, so never
+# pipe it through grep. See docs/adr/0009-tech-checks.md.
+#
+# Run one technology's checks, every `<NAME>-*` flake check, with no host evaluation
+tech NAME: (_build-checks (NAME + "-.*"))
 
-# Accept the current performance as the new benchmark Reference
-update-benchmark:
-    cabal bench haskell-app-bench --benchmark-options=--update
+# Check Markdown links and anchors offline, as CI does
+links: (_build-checks "links")
 
-# Format Haskell, Cabal, and Nix files (fourmolu + cabal-fmt + nixfmt + typos)
-@fmt:
-    treefmt
+# CMD is quick-typecheck, quick-test, build, test, lint or format; see
+# .claude/rules/haskell.md.
+#
+# Run a Haskell kernel runner, such as `just kernel quick-test State.Table`
+kernel CMD *ARGS:
+    nix run .#kernel-{{ CMD }} -- {{ ARGS }}
 
-# Does the project typecheck? Fast inner loop, NOT a quality gate: see `check`
-@quick-typecheck:
-    ai-quick-typecheck
+# Builds this system's checks whose name matches `pattern`. Matching nothing
+# fails: a typo in a group name must not pass with nothing built. A pass prints
+# no build log. A failure prints nix's errors with each tail swapped for the
+# whole `nix log`: `-L` would also print the passing logs, and `log-lines` is a
+# setting only trusted users may change. If a `nix log` fails, nix's raw errors
+# follow, tails included, so a failure never hides its error.
+[private]
+_build-checks pattern:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    system=$(nix eval --impure --raw --expr builtins.currentSystem)
+    names=$(nix eval --raw ".#checks.$system" --apply \
+      'cs: toString (builtins.filter (n: builtins.match "{{ pattern }}" n != null) (builtins.attrNames cs))')
+    [ -n "$names" ] || { echo "no checks match {{ pattern }} on $system" >&2; exit 1; }
+    read -ra checks <<<"$names"
+    errors=$(mktemp)
+    trap 'rm -f "$errors"' EXIT
+    nix build --no-link --keep-going --quiet "${checks[@]/#/.#checks.$system.}" 2>"$errors" || {
+      sed '/Last [0-9]* log lines:/,/^ *nix log \/nix\/store/d' "$errors" >&2
+      log_lost=false
+      # shellcheck disable=SC2013 # one store path a line, so a word is a line
+      for drv in $(sed -n 's/^ *nix log //p' "$errors"); do nix log "$drv" >&2 || log_lost=true; done
+      if "$log_lost"; then cat "$errors" >&2; fi
+      exit 1
+    }
+    echo "All good (${#checks[@]})"
 
-# Do the tests pass? Optionally filtered: `just quick-test FileSystem.Path`. Fast
-# inner loop in the quick-typecheck session, NOT a quality gate: see `check`
-@quick-test *filter:
-    ai-quick-test {{filter}}
+# The ceilings, in tokens (ceil(bytes / 4)), live in programs/agents/budget.json
+# and programs/claude-code/budget/budget.json. Above one, checks.claude-config
+# and this recipe fail, naming each OVER row; `shared` is what every role loads.
+#
+# Print instruction, skill listing and per-agent sizes against their ceilings
+skill-budget:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    system=$(nix eval --impure --raw --expr builtins.currentSystem)
+    report=$(nix build --no-link --print-out-paths ".#checks.$system.claude-config.report")
+    cat "$report"
 
-# Stop every background ghcid daemon behind `just quick-typecheck` and `just quick-test`
-@stop-ghcid:
-    ghcid-stop
+# Advisory, and never part of `check`: see docs/adr/0010-mutation-testing.md.
+# Writes .mutation/mutation-diff.{json,md}; tool output goes to .mutation/mutation.log.
+#
+# List the mutants on the lines changed since the merge-base with `base`
+mutation-diff $base="origin/main":
+    nix run .#mutation -- diff "$base"
 
-# Update Dependencies versions by updating the Nix flake input
-@update-deps:
-    nix flake update
-    cabal update
-    cabal freeze --enable-tests --enable-benchmarks
-    echo "Done! Dependencies updated and securely locked in 'cabal.freeze' ❄️"
+# List every mutant of the mutated Python and TypeScript logic
+mutation:
+    nix run .#mutation -- full
 
-# Update the HSpec Golden tests
-@update-golden:
-    rm -rf .golden/*
-    mkdir -p .golden
-    cabal test
-    hgold
-    git add .golden
+# Never part of `check`: it runs the real Claude Code, see its probe.py.
+# Run it after a Claude Code or any agent update; `--update` rewrites the snapshot,
+# `--live` runs the live probe on haiku with your login (live.py).
+#
+# Snapshot the hook contract of the pinned Claude Code and diff it
+probe-agents-hooks *ARGS:
+    nix run .#probe-agents-hooks -- programs/claude-code/hooks/contract/snapshot.json {{ ARGS }}
 
-# Updates hie.yaml (must be in nix develop)
-@update-hie:
-    gen-hie > hie.yaml
-    echo "✅ Hie updated."
+# In the shell-tests check's environment. Runs one after another: its programs
+# have the fixed work dir /tmp/factory-check baked in.
+#
+# Run one bats suite `n` times in a row, stopping at the first failure
+bats-repeat file n="20":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    system=$(nix eval --impure --raw --expr builtins.currentSystem)
+    # shellcheck disable=SC2016 # the inner bash expands them
+    nix develop ".#checks.$system.shell-tests" -c bash -c \
+      'for i in $(seq "$1"); do bats "$2" || { echo "failed on run $i of $1" >&2; exit 1; }; done' _ {{ n }} {{ file }}
 
-# Fixes HLS by purging caches and rebuilding
-@fix-hls:
-    echo "🛑 Stopping any running HLS instances..."
-    -pkill haskell-language-server || true
-    
-    echo "🧹 Cleaning project-local artifacts..."
-    rm -rf .hls/
-    rm -rf dist-newstyle/
-    
-    echo "🔥 Purging global GHCide cache (the usual culprit for ARR_WORDS errors)..."
-    rm -rf ~/.cache/ghcide
-    
-    echo "📦 Re-building project to sync cabal.freeze..."
-    cabal build all
-    
-    echo "✅ Clean complete. Please restart your IDE"
+# Run all checks (lint + architecture + format + spell + skill budget + flake check)
+check:
+    just lint
+    just architecture
+    just format --ci
+    just typos
+    just skill-budget
+    nix flake check

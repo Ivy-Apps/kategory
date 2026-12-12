@@ -1,64 +1,133 @@
 id: architecture
-name: Architecture rules
+name: The layers of this NixOS configuration
 description: >-
-  The rules in CLAUDE.md's "Architecture rules", stated over Haskell module
-  names spelled with slashes. A rule about the library targets it through its
-  component-qualified name, lib/<package>/..., so a test module named after
-  one is never mistaken for it.
+  flake.nix hands everything to lib, and lib assembles every host from shared
+  modules plus one hosts/<name> directory. Modules configure a platform
+  (nixos, macos) or a user's home, adapters bind flake inputs to programs,
+  programs are host-agnostic packages and configs, and secrets are read in one
+  place.
 rules:
-  # Two rules, one per infrastructure directory: a target has no
-  # alternation. The second repeats the first's clauses through YAML anchors.
-  - id: effects-are-domain-free
-    description: &infra-description >-
-      Infrastructure - the effects under Effects/ and the path vocabulary
-      under FileSystem/ - names nothing from the domain, so every layer above
-      may use it. Imports point inward, towards it.
-    target: "lib/*/Effects/**"
-    forbids: &infra-forbids
-      - import: "lib/*/**"
-    allows: &infra-allows
-      - import: "lib/*/Effects/**"
-      - import: "lib/*/FileSystem/**"
-      - import: "lib/*/Prelude"
-    fix: &infra-fix >-
-      Move what knows the domain out of the infrastructure, into the feature
-      that uses it, and keep the infrastructure generic.
-
-  - id: filesystem-is-domain-free
-    description: *infra-description
-    target: "lib/*/FileSystem/**"
-    forbids: *infra-forbids
-    allows: *infra-allows
-    fix: *infra-fix
-
-  - id: io-only-through-effects
-    description: >-
-      Library code reaches the outside world only through an effect under
-      Effects/, so the tests can swap in an in-memory double.
-    target: "lib/*/**"
-    exclude:
-      - "lib/*/Effects/**"
+  - id: programs-are-host-agnostic
+    description: A program is the same on every machine - it knows no host and no secret, even through what it imports.
+    target: "programs/**"
     forbids:
-      - import: "System/IO/**"
-      - import: "System/Directory/**"
-      - import: "System/File/**"
-      - import: "System/Environment/**"
-      - import: "System/Process/**"
-      - import: "Data/Text/IO"
-      - import: "Network/**"
-    fix: >-
-      Declare an effect under Effects/ with an IO interpreter, use it here,
-      and give the tests a double under test/Doubles/.
+      - import: "hosts/**"
+        transitive: true
+      - import: "secrets/**"
+        transitive: true
+    fix: Take what differs per host as an argument, and let the host or a module pass it in.
 
-  - id: test-helpers-stay-in-tests
-    description: >-
-      Test doubles and test utilities exist for the test suite only.
+  - id: programs-are-isolated
+    description: A program uses another program only through its entry point (its default.nix).
+    target: "programs/{{program-name}}/**"
+    forbids:
+      - import: "programs/**"
+    allows:
+      - import: "programs/{{program-name}}/**"
+      - import: "programs/*/default.nix"
+    fix: Expose it from the other program's default.nix, or move the shared code.
+
+  - id: agents-name-no-vendor
+    description: The agent frontend is vendor-agnostic, so it never reaches an agent backend, even through another program.
+    target: "programs/agents/**"
+    forbids:
+      - import: "programs/claude-code/**"
+        transitive: true
+      - import: "programs/opencode/**"
+        transitive: true
+      - import: "programs/codex/**"
+        transitive: true
+    fix: Keep the vendor-agnostic data in programs/agents, and let the backend import it and translate it to its own format.
+
+  - id: roles-climb-the-ladder
+    description: A role reads only its own folder and any shared/ at or above it, never another role.
+    target: "programs/agents/roles/**"
+    forbids:
+      - import: "programs/agents/roles/**"
+    allows:
+      - import: "{{TARGET_DIR}}/**"
+      - import: "{{TARGET_DIR}}/..*/shared/**"
+    fix: Move prose a second role needs into the nearest shared/ above both, and back into the role when only one reads it. Prose every role needs goes in roles/shared/common.md, which the base profile's forRole gives every role.
+
+  - id: adapters-are-thin
+    description: An adapter binds flake inputs to a program's entry point and does nothing else.
+    target: "adapters/**"
+    allows-only:
+      - import: "adapters/**"
+      - import: "programs/*/default.nix"
+      - import: "inputs/**"
+    fix: >-
+      Adapters only pass flake inputs to a program's default.nix. Move the
+      logic into that program, and expose what an adapter needs from its
+      entry point.
+
+  - id: hosts-are-identity-only
+    description: A host says what is unique to one machine and imports only its own files and nixpkgs' NixOS modules.
+    target: "hosts/{{host-name}}/**"
+    allows-only:
+      - import: "hosts/{{host-name}}/**"
+      - import: "inputs/nixpkgs/nixos/modules/**"
+    fix: Move what the host shares with others into a module, and let lib add it.
+
+  - id: only-lib-assembles-hosts
+    description: lib's builders are the one place that turns a host directory into a system.
     target: "**"
-    exclude:
-      - "test/**"
+    exclude: ["lib/default.nix", "hosts/**"]
     forbids:
-      - import: "Doubles/**"
-      - import: "TestUtils"
-    fix: >-
-      Import the helper from a test module only, or promote what production
-      code needs into src/.
+      - import: "hosts/*/configuration.nix"
+    fix: Add the host through lib's builders in flake.nix.
+
+  - id: lib-is-private-to-the-flake
+    description: Only flake.nix and lib itself import lib; everything else is handed what it needs as an argument.
+    target: "**"
+    exclude: ["flake.nix", "lib/**"]
+    forbids:
+      - import: "lib/**"
+    fix: Move what binds flake inputs to a program into adapters/, what is shared into programs/, or pass it in through specialArgs.
+
+  - id: nixos-is-not-darwin
+    description: NixOS modules never reach nix-darwin modules, even transitively.
+    target: "modules/nixos/**"
+    forbids:
+      - import: "modules/macos/**"
+        transitive: true
+    fix: Move what both platforms share outside modules/nixos and modules/macos.
+
+  - id: darwin-is-not-nixos
+    description: nix-darwin modules never reach NixOS modules, even transitively.
+    target: "modules/macos/**"
+    forbids:
+      - import: "modules/nixos/**"
+        transitive: true
+    fix: Move what both platforms share outside modules/nixos and modules/macos.
+
+  - id: home-is-platform-agnostic
+    description: Home Manager modules configure a home on any platform, so they import no system module.
+    target: "modules/home/**"
+    forbids:
+      - import: "modules/nixos/**"
+      - import: "modules/macos/**"
+    fix: Configure the system from modules/nixos or modules/macos, and the home from modules/home.
+
+  - id: server-modules-are-server-only
+    description: Only lib's server builder and the server modules themselves import modules/nixos/server.
+    target: "**"
+    exclude: ["lib/default.nix", "modules/nixos/server/**"]
+    forbids:
+      - import: "modules/nixos/server/**"
+    fix: Move what other machines need too out of modules/nixos/server.
+
+  - id: secrets-are-read-in-one-place
+    description: modules/secrets.nix is the one module that knows where ciphertext lives.
+    target: "**"
+    exclude: ["modules/secrets.nix"]
+    forbids:
+      - import: "secrets/**"
+    fix: Declare the secret through myConfig.secrets and read its path from config.
+
+  - id: nothing-imports-the-flake
+    description: flake.nix is the entry point, so nothing imports it.
+    target: "**"
+    forbids:
+      - import: "flake.nix"
+    fix: Import what flake.nix imports instead.
