@@ -20,6 +20,10 @@
   # Files the repository's own Python tests read besides the ones python.nix
   # names, such as the TypeScript files mutation-targets.toml lists.
   extraFiles ? [ ],
+  # The repository's own writeShellApplication derivations, for shell-embedded.
+  extraEmbedded ? [ ],
+  # Directories whose bats suites a check of their own runs.
+  ownSuites ? [ ],
 }:
 import ./shell.nix {
   inherit
@@ -27,6 +31,8 @@ import ./shell.nix {
     root
     claude
     state
+    extraEmbedded
+    ownSuites
     ;
   # The fragment list load.bats assembles the Claude wrapper from.
   extraSuiteFiles = [

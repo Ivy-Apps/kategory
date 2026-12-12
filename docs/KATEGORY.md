@@ -41,7 +41,7 @@ Rather OpenCode on DeepSeek? See [opencode-kategory](#opencode-opencode-kategory
    The first launch asks you to log in to Claude:
 
    ```sh
-   nix run "github:ILIYANGERMANOV/nixos#claude-kategory"
+   nix run "github:Ivy-Apps/kategory#claude-kategory"
    ```
 
    Keep the quotes: zsh, the macOS shell, treats `#` as a special character.
@@ -62,7 +62,7 @@ Liked it? Put `claude-kategory` on your `PATH`, then start it from any
 project:
 
 ```sh
-nix profile add "github:ILIYANGERMANOV/nixos#claude-kategory"
+nix profile add "github:Ivy-Apps/kategory#claude-kategory"
 claude-kategory
 ```
 
@@ -94,7 +94,7 @@ New commits land on `main` often. One command takes the latest:
 | You use | Update with |
 |---|---|
 | Install for good | `nix profile upgrade --refresh claude-kategory` |
-| Quickstart | `nix run --refresh "github:ILIYANGERMANOV/nixos#claude-kategory"` |
+| Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
 
 `--refresh` makes Nix check GitHub again. Without it Nix may reuse a cached
 copy for up to an hour and stay on an old version.
@@ -114,7 +114,7 @@ Set your DeepSeek key, then start it from your project:
 
 ```sh
 export DEEPSEEK_API_KEY=<your key>
-nix run "github:ILIYANGERMANOV/nixos#opencode-kategory"
+nix run "github:Ivy-Apps/kategory#opencode-kategory"
 ```
 
 Every skill is also a command. Arguments pass through to `opencode`. Run one
@@ -132,7 +132,7 @@ In a CI runner such as GitHub Actions, use the headless flavor below.
 
 ```sh
 export DEEPSEEK_API_KEY=<your key>
-nix run "github:ILIYANGERMANOV/nixos#opencode-kategory-headless" -- \
+nix run "github:Ivy-Apps/kategory#opencode-kategory-headless" -- \
   run --auto "<prompt>" </dev/null
 ```
 
@@ -166,13 +166,13 @@ pull request review in CI:
 - Its data, state and cache live in `~/.opencode-kategory-review`.
 
 The flake also exports `state`, the event log of every flow, for a runner
-without the harness: `nix run "github:ILIYANGERMANOV/nixos#state"`. The
+without the harness: `nix run "github:Ivy-Apps/kategory#state"`. The
 `review` flavor keeps its store under its own state dir, so point `state`
 there to read a review run:
 
 ```sh
 XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
-  nix run "github:ILIYANGERMANOV/nixos#state" -- report review --pr <pr url>
+  nix run "github:Ivy-Apps/kategory#state" -- report review --pr <pr url>
 ```
 
 It exits 0 once the run finished, and 3 while it is unfinished or no run
@@ -205,7 +205,7 @@ jobs:
       contents: read        # checkout of the PR head
       pull-requests: write  # the post job's one review comment
       issues: read          # linked issues as review context
-    uses: ILIYANGERMANOV/nixos/.github/workflows/pr-review.yml@<full 40-char sha>
+    uses: Ivy-Apps/kategory/.github/workflows/pr-review.yml@<full 40-char sha>
     with:
       pr: ${{ inputs.pr }}
       # Optional:
@@ -229,8 +229,8 @@ jobs:
 ```
 
 - Pin `@<sha>` to a full commit. It also pins the review tool: the workflow
-  runs `nix run github:ILIYANGERMANOV/nixos/<sha>#review`. The latest one:
-  `git ls-remote https://github.com/ILIYANGERMANOV/nixos refs/heads/main`.
+  runs `nix run github:Ivy-Apps/kategory/<sha>#review`. The latest one:
+  `git ls-remote https://github.com/Ivy-Apps/kategory refs/heads/main`.
 - `fuel` defaults to `balanced`. `max` runs more review lanes and allows more
   reviewer slots; `low` allows the fewest. No Fuel skips a stage. The lanes
   each Fuel locks are

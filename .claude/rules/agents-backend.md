@@ -33,6 +33,9 @@ A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 - A flavor folds its profiles with `agents.fold`, which already ran the dedup
   guard and narrowed MCP servers and secret files to this host's `secrets`.
+- The `claude-factory` flavor is `factory` in `programs/claude-code`,
+  deliberately outside `packages`: only the software-factory host, which
+  picks it by name, installs it.
 - **Honest backend.** A field the vendor cannot honour throws, or degrades in a
   documented way; never dropped silently (a dropped tool list widens a role).
 - **One owner per target.** Two store paths for one target path must be an eval
