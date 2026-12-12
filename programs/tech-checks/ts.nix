@@ -1,15 +1,19 @@
 # The /qa runtime's TypeScript in programs/playwright: Biome, tsc and Vitest.
 # `checks.qa` is its end-to-end layer.
-{ pkgs }:
+{
+  pkgs,
+  # The repository checked, from its flake.nix (`./.`).
+  root,
+}:
 let
   inherit (pkgs) lib;
   inherit (import ../playwright { inherit pkgs; }) typescript;
   tools = import ./tools.nix { inherit pkgs; };
 
   lintSource = lib.fileset.toSource {
-    root = ../..;
+    inherit root;
     fileset = lib.fileset.unions [
-      ../../biome.json
+      (root + "/biome.json")
       typescript.fileset
     ];
   };

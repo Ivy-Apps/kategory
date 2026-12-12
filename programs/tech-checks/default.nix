@@ -17,6 +17,9 @@
   state,
   # The fake GitHub, which python-tests posts reviews to.
   fakeGh,
+  # Files the repository's own Python tests read besides the ones python.nix
+  # names, such as the TypeScript files mutation-targets.toml lists.
+  extraFiles ? [ ],
 }:
 import ./shell.nix {
   inherit
@@ -30,7 +33,7 @@ import ./shell.nix {
     (pkgs.lib.fileset.fileFilter (file: file.name == "fragments") (root + "/programs/claude-code"))
   ];
 }
-// import ./ts.nix { inherit pkgs; }
+// import ./ts.nix { inherit pkgs root; }
 // import ./python.nix {
   inherit
     pkgs
@@ -40,17 +43,7 @@ import ./shell.nix {
     guards
     state
     fakeGh
+    extraFiles
     ;
-  # The TypeScript files mutation-targets.toml names, which test_mutation_diff.py
-  # checks exist. Read from the table so the two cannot drift. The table is
-  # optional: a repo with no TypeScript has none.
-  extraFiles =
-    let
-      typescript = (pkgs.lib.importTOML (root + "/mutation-targets.toml")).typescript or null;
-    in
-    if typescript == null then
-      [ ]
-    else
-      map (file: root + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ]);
 }
 // import ./haskell.nix { inherit pkgs kernelDev; }
