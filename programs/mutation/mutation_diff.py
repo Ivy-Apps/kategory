@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import chdir
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -41,30 +41,15 @@ OUT_DIR = Path(".mutation")
 PYTHON_SCRATCH = OUT_DIR / "python"
 LOG = OUT_DIR / "mutation.log"
 
-# Import name -> path. Only these import into their tests: the guards and the
-# statusline run as subprocesses, where no mutant could ever be killed.
-PYTHON_MODULES = {
-    "analyze": "programs/agents/analyze/analyze.py",
-    "bash_commands": "programs/agents/hooks/guards/shared/bash_commands.py",
-    "cache_check": "just/cache-check/cache_check.py",
-    "disk_plan": "programs/software-factory/disk_plan.py",
-    "post": "programs/pr-review/post.py",
-}
-# What those tests import or read, by the scratch directory it goes to.
-PYTHON_TEST_SUPPORT = {
-    "programs/agents/hooks/agent_hook.py": "tests",
-    "programs/agents/hooks/guards/shared/bash_corpus.py": "tests",
-    "programs/agents/hooks/guards/shared/guard_harness.py": "tests",
-    "just/cache-check/expensive-builds.deny": "tests",
-}
-TS_ROOT = Path("programs/playwright")
-# The rest of TS_ROOT is Playwright drivers, which only checks.qa runs.
-TS_FILES = ("kit/index.ts", "wallet/index.ts")
+# What to mutate, at the root of the repository that runs this. Per repository,
+# not here: one engine measures every repository that runs it, and each names
+# its own logic.
+TARGETS = Path("mutation-targets.toml")
 
 NOT_ASSESSED = (
     "Not assessed: this diff adds or edits no line of the mutated logic, the "
-    f"{len(PYTHON_MODULES)} Python modules and the /qa wallet and kit. Deleted lines, "
-    "tests, shell and Nix are not mutated, so this says nothing about the tests."
+    f"files {TARGETS} names. Deleted lines, tests, shell and Nix are not mutated, "
+    "so this says nothing about the tests."
 )
 
 type Status = Literal["killed", "survived", "uncovered", "timedOut", "skipped"]
@@ -139,6 +124,25 @@ class Report:
     outcome: Outcome
 
 
+@dataclass(frozen=True, slots=True)
+class TypeScript:
+    """The files Stryker mutates, relative to `root`, the project it runs in."""
+
+    root: Path
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Targets:
+    """What one repository mutates: `TARGETS`, parsed."""
+
+    # Import name -> path.
+    python_modules: Mapping[str, str]
+    # Scratch directory -> the paths copied into it.
+    test_support: Mapping[str, tuple[str, ...]]
+    typescript: TypeScript | None
+
+
 class RunFailedError(Exception):
     """A tool failed, or gave no result where one was due."""
 
@@ -147,6 +151,8 @@ def main(argv: Sequence[str]) -> int:
     requested = parse_mode(argv)
     shfmt = os.environ["SHFMT"]
     os.chdir(git("rev-parse", "--show-toplevel"))
+    targets = load_targets()
+    mutated_files = scope(targets.python_modules, targets.typescript)
     head = git("rev-parse", "HEAD")
     mode: Mode
     match requested:
@@ -156,20 +162,27 @@ def main(argv: Sequence[str]) -> int:
             changed = checkout_changes(base)
         case Full():
             mode = requested
-            changed = dict.fromkeys(scope(), (WHOLE_FILE,))
+            changed = dict.fromkeys(mutated_files, (WHOLE_FILE,))
         case _:
             assert_never(requested)
 
     OUT_DIR.mkdir(exist_ok=True)
     _ = LOG.write_text("")
     try:
-        mutants = run_tools(changed, shfmt)
+        mutants = run_tools(changed, targets, shfmt)
     except RunFailedError as failure:
         print(tail(LOG.read_text(), 30), file=sys.stderr)
         print(f"Mutation testing failed: {failure}. See {LOG}", file=sys.stderr)
         return 1
 
-    report = mutation_diff(mutants, changed, tool=tool(), head=head, mode=mode)
+    report = mutation_diff(
+        mutants,
+        changed,
+        mutated_files=mutated_files,
+        tool=tool(targets.typescript),
+        head=head,
+        mode=mode,
+    )
     markdown = render_markdown(report)
     json_path = OUT_DIR / "mutation-diff.json"
     _ = json_path.write_text(json.dumps(report_json(report), indent=2) + "\n")
@@ -187,6 +200,54 @@ def parse_mode(argv: Sequence[str]) -> Mode:
             return Full()
         case _:
             raise SystemExit("usage: mutation diff BASE | mutation full")
+
+
+def load_targets() -> Targets:
+    with TARGETS.open("rb") as file:
+        return parse_targets(cast("Json", tomllib.load(file)))
+
+
+def parse_targets(table: Json) -> Targets:
+    """`TARGETS`'s table, or an exit naming what is malformed."""
+    match table:
+        case {"python": {"modules": dict(modules), "test-support": dict(support)}}:
+            return Targets(
+                python_modules={name: text(path) for name, path in modules.items()},
+                test_support={
+                    directory: texts(paths) for directory, paths in support.items()
+                },
+                typescript=parse_typescript(table.get("typescript")),
+            )
+        case _:
+            raise SystemExit(
+                f"{TARGETS}: needs [python.modules] and [python.test-support]"
+            )
+
+
+def parse_typescript(table: Json) -> TypeScript | None:
+    match table:
+        case None:
+            return None
+        case {"root": str(root), "files": files}:
+            return TypeScript(Path(root), texts(files))
+        case _:
+            raise SystemExit(f"{TARGETS}: [typescript] needs a root and files")
+
+
+def texts(value: Json) -> tuple[str, ...]:
+    match value:
+        case list(items):
+            return tuple(text(item) for item in items)
+        case _:
+            raise SystemExit(f"{TARGETS}: {value!r} is not a list of paths")
+
+
+def text(value: Json) -> str:
+    match value:
+        case str(path):
+            return path
+        case _:
+            raise SystemExit(f"{TARGETS}: {value!r} is not a path")
 
 
 def checkout_changes(base: str) -> ChangedLines:
@@ -252,23 +313,42 @@ def new_side_path(header: str) -> str | None:
     return None if path == "/dev/null" else path.removeprefix("b/")
 
 
-def scope() -> list[str]:
-    return [*PYTHON_MODULES.values(), *(str(TS_ROOT / file) for file in TS_FILES)]
+def scope(
+    python_modules: Mapping[str, str], typescript: TypeScript | None
+) -> list[str]:
+    return [*python_modules.values(), *typescript_paths(typescript)]
 
 
-def run_tools(changed: ChangedLines, shfmt: str) -> list[Mutant]:
+def typescript_paths(typescript: TypeScript | None) -> list[str]:
+    match typescript:
+        case None:
+            return []
+        case TypeScript(root, files):
+            return [str(root / file) for file in files]
+
+
+def run_tools(changed: ChangedLines, targets: Targets, shfmt: str) -> list[Mutant]:
     """Every mutant of the Python functions and TypeScript files the changes reach."""
     selected = {
         module: functions
-        for module, path in PYTHON_MODULES.items()
+        for module, path in targets.python_modules.items()
         if path in changed
         and (functions := changed_functions(Path(path).read_text(), changed[path]))
     }
-    typescript = [path for file in TS_FILES if (path := str(TS_ROOT / file)) in changed]
-    mutants = [
-        *(python_mutants(selected, shfmt) if selected else []),
-        *(typescript_mutants() if typescript else []),
+    typescript = [
+        path for path in typescript_paths(targets.typescript) if path in changed
     ]
+    python = (
+        python_mutants(selected, targets.python_modules, targets.test_support, shfmt)
+        if selected
+        else []
+    )
+    match targets.typescript:
+        case TypeScript() as project if typescript:
+            stryker = typescript_mutants(project)
+        case _:
+            stryker = []
+    mutants = [*python, *stryker]
     # mutmut fails on its own when no selected function has a mutant.
     mutated = {mutant.file for mutant in mutants}
     if empty := [path for path in typescript if path not in mutated]:
@@ -276,20 +356,28 @@ def run_tools(changed: ChangedLines, shfmt: str) -> list[Mutant]:
     return mutants
 
 
-def mutation_diff(
+def mutation_diff(  # noqa: PLR0913 - one parameter per input of the report
     mutants: Iterable[Mutant],
     changed: ChangedLines,
     *,
+    mutated_files: Collection[str],
     tool: str,
     head: str,
     mode: Mode,
 ) -> Report:
-    return Report(tool=tool, head=head, mode=mode, outcome=outcome(mutants, changed))
+    return Report(
+        tool=tool,
+        head=head,
+        mode=mode,
+        outcome=outcome(mutants, changed, mutated_files),
+    )
 
 
-def outcome(mutants: Iterable[Mutant], changed: ChangedLines) -> Outcome:
+def outcome(
+    mutants: Iterable[Mutant], changed: ChangedLines, mutated_files: Collection[str]
+) -> Outcome:
     """The mutants whose span overlaps a changed line, counted and listed."""
-    if not any(path in changed for path in scope()):
+    if not any(path in changed for path in mutated_files):
         return NotAssessed()
     selected = [
         mutant
@@ -406,22 +494,31 @@ def one_line(text: str) -> str:
     return UNSAFE.sub(" ", text)
 
 
-def tool() -> str:
-    package = cast(
-        "dict[str, dict[str, str]]", json.loads((TS_ROOT / "package.json").read_text())
-    )
-    stryker = package["devDependencies"]["@stryker-mutator/core"]
-    return f"mutmut {version('mutmut')} + StrykerJS {stryker}"
+def tool(typescript: TypeScript | None) -> str:
+    mutmut = f"mutmut {version('mutmut')}"
+    match typescript:
+        case None:
+            return mutmut
+        case TypeScript(root):
+            package = cast(
+                "dict[str, dict[str, str]]",
+                json.loads((root / "package.json").read_text()),
+            )
+            stryker = package["devDependencies"]["@stryker-mutator/core"]
+            return f"{mutmut} + StrykerJS {stryker}"
 
 
 # ---- Python: mutmut ----
 
 
 def python_mutants(
-    selected: Mapping[str, Sequence[FunctionKey]], shfmt: str
+    selected: Mapping[str, Sequence[FunctionKey]],
+    python_modules: Mapping[str, str],
+    test_support: Mapping[str, tuple[str, ...]],
+    shfmt: str,
 ) -> list[Mutant]:
     """The mutants of the `selected` functions, by module: mutmut runs no others."""
-    build_scratch(PYTHON_SCRATCH, shfmt)
+    build_scratch(PYTHON_SCRATCH, python_modules, test_support, shfmt)
     run(
         [
             sys.executable,
@@ -439,7 +536,9 @@ def python_mutants(
     return [
         mutant
         for module, functions in selected.items()
-        for mutant in read_mutmut(PYTHON_SCRATCH, module, functions)
+        for mutant in read_mutmut(
+            PYTHON_SCRATCH, module, python_modules[module], functions
+        )
     ]
 
 
@@ -461,7 +560,12 @@ settings.register_profile("mutation", deadline=None, database=None)
 """
 
 
-def build_scratch(scratch: Path, shfmt: str) -> None:
+def build_scratch(
+    scratch: Path,
+    python_modules: Mapping[str, str],
+    test_support: Mapping[str, tuple[str, ...]],
+    shfmt: str,
+) -> None:
     """A copy of the modules by import path and their tests, as mutmut wants them.
 
     Rebuilt every run: mutmut keeps a kill when only a test changed, so a kept
@@ -469,7 +573,7 @@ def build_scratch(scratch: Path, shfmt: str) -> None:
     """
     if scratch.exists():
         shutil.rmtree(scratch)
-    for module, repository_path in PYTHON_MODULES.items():
+    for module, repository_path in python_modules.items():
         path = Path(repository_path)
         source = path.read_text().replace("@shfmt@", shfmt)
         mutated = scratch / "src" / f"{module}.py"
@@ -480,9 +584,10 @@ def build_scratch(scratch: Path, shfmt: str) -> None:
         # Unmutated beside the tests as well, for those that run it as a program.
         _ = (tests / path.name).write_text(source)
         _ = shutil.copy(path.with_name(f"test_{path.name}"), tests)
-    for path, directory in PYTHON_TEST_SUPPORT.items():
+    for directory, paths in test_support.items():
         (scratch / directory).mkdir(parents=True, exist_ok=True)
-        _ = shutil.copy(path, scratch / directory)
+        for path in paths:
+            _ = shutil.copy(path, scratch / directory)
     _ = (scratch / "tests" / "conftest.py").write_text(CONFTEST)
     _ = (scratch / "pyproject.toml").write_text(
         scratch_pyproject(Path("pyproject.toml").read_text())
@@ -509,10 +614,9 @@ pytest_add_cli_args_test_selection = ["tests"]
 
 
 def read_mutmut(
-    scratch: Path, module: str, functions: Sequence[FunctionKey]
+    scratch: Path, module: str, path: str, functions: Sequence[FunctionKey]
 ) -> list[Mutant]:
-    """Each mutant of `functions` in `module` from mutmut's results, located in its source."""
-    path = PYTHON_MODULES[module]
+    """Each mutant of `functions` in `module`, at `path`, from mutmut's results."""
     meta = cast(
         "dict[str, dict[str, int | None]]",
         json.loads((scratch / "mutants" / "src" / f"{module}.py.meta").read_text()),
@@ -623,23 +727,26 @@ def mutmut_status(status: str) -> Status:
 # ---- TypeScript: Stryker ----
 
 
-def typescript_mutants() -> list[Mutant]:
-    report = TS_ROOT / "reports" / "mutation" / "mutation.json"
+def typescript_mutants(typescript: TypeScript) -> list[Mutant]:
+    root = typescript.root
+    report = root / "reports" / "mutation" / "mutation.json"
     # A stale report must never pass for this run's.
     report.unlink(missing_ok=True)
-    run(["pnpm", "install", "--frozen-lockfile"], TS_ROOT)
-    run(["pnpm", "exec", "stryker", "run", "--mutate", ",".join(TS_FILES)], TS_ROOT)
-    return stryker_mutants(cast("Json", json.loads(report.read_text())))
+    run(["pnpm", "install", "--frozen-lockfile"], root)
+    run(
+        ["pnpm", "exec", "stryker", "run", "--mutate", ",".join(typescript.files)], root
+    )
+    return stryker_mutants(cast("Json", json.loads(report.read_text())), root)
 
 
-def stryker_mutants(report: Json) -> list[Mutant]:
-    """The mutants of Stryker's `mutation.json`, by repository path."""
+def stryker_mutants(report: Json, root: Path) -> list[Mutant]:
+    """The mutants of Stryker's `mutation.json`, by repository path: `root` is where it ran."""
     match report:
         case {"files": dict(files)}:
             return [
                 mutant
                 for path, file in files.items()
-                for mutant in stryker_file(str(TS_ROOT / path), file)
+                for mutant in stryker_file(str(root / path), file)
             ]
         case _:
             raise RunFailedError("Stryker's report has no files")
