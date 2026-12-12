@@ -27,6 +27,28 @@
       lib = import ./lib { inherit inputs; };
     in
     {
+      # The adapters for another flake, such as a host config:
+      # `kategory.lib.claude-code { inherit pkgs; secrets = ...; }` returns what
+      # adapters/claude-code.nix returns. The caller passes its own `pkgs`
+      # (with allowUnfree, for Claude Code) and the adapter's optional
+      # arguments; `inputs` and `root` are this flake's.
+      lib =
+        let
+          ours =
+            args:
+            {
+              inherit inputs;
+              root = self;
+            }
+            // args;
+        in
+        {
+          agents = args: import ./adapters/agents.nix (ours args);
+          claude-code = args: import ./adapters/claude-code.nix (ours args);
+          opencode = args: import ./adapters/opencode.nix (ours args);
+          harness-dry-run = args: import ./adapters/harness-dry-run.nix (ours args);
+        };
+
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
 
@@ -147,6 +169,18 @@
               inherit inputs pkgs;
               root = self;
             }).check;
+          # Each `lib` function evaluates with this flake's pkgs and builds
+          # the same derivation as the package it overlaps.
+          flake-lib =
+            let
+              packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+              same = a: b: a.drvPath == b.drvPath;
+            in
+            assert same (self.lib.agents { inherit pkgs; }).state packages.state;
+            assert same (self.lib.claude-code { inherit pkgs; }).kategory packages.claude-kategory;
+            assert same (self.lib.opencode { inherit pkgs; }).kategory packages.opencode-kategory;
+            assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
+            pkgs.runCommand "flake-lib" { } "touch $out";
         }
         # opencode-kategory run offline against what it promises: see
         # programs/opencode/check.sh. Where `llm-agents` has an OpenCode.
