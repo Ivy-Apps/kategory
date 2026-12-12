@@ -1,11 +1,9 @@
 id: architecture
-name: The layers of this NixOS configuration
+name: The layers of the kategory agent harness
 description: >-
-  flake.nix hands everything to lib, and lib assembles every host from shared
-  modules plus one hosts/<name> directory. Modules configure a platform
-  (nixos, macos) or a user's home, adapters bind flake inputs to programs,
-  programs are host-agnostic packages and configs, and secrets are read in one
-  place.
+  flake.nix alone imports lib, and it composes the shells and adapters.
+  Adapters bind flake inputs to programs. Programs are host-agnostic packages
+  and configs that use each other only through their default.nix.
 rules:
   - id: programs-are-host-agnostic
     description: A program is the same on every machine - it knows no host and no secret, even through what it imports.
