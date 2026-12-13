@@ -8,10 +8,10 @@ import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotContain)
 import Test.Hspec.Hedgehog (hedgehog)
 import Upgrader.Detect (
     Finding (..),
-    Report (..),
     Verdict (..),
     detect,
     render,
+    stacks,
     verdict,
     wantsContent,
  )
@@ -373,7 +373,7 @@ spec = do
                 render (detect (fromRaw permuted)) === render (detect (fromRaw raw))
         it "keeps every stack when a file is added" . hedgehog $ do
             (tree, growths) <- forAll genGrowths
-            let stacksIn = (.stacks) . detect . fromRaw
+            let stacksIn = stacks . detect . fromRaw
                 lost grown = filter (`notElem` stacksIn grown) (stacksIn tree)
             concatMap lost growths === []
 

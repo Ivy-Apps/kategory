@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import System.Directory (doesFileExist)
 import System.FilePath ((<.>), (</>))
-import Upgrader.Detect (Finding (..), Report (..), detect, render)
+import Upgrader.Detect (Finding (..), Report, detect, items, render, stacks, ui)
 import Upgrader.Detect.Item (Item)
 import Upgrader.Detect.Marker (RepoPath, Tree, repoPath, toFilePath, treeFrom)
 import Upgrader.Detect.Stack (Stack)
@@ -49,19 +49,19 @@ pathOf path = fromMaybe (error ("not a repo path: " <> path)) (repoPath path)
 present :: Item -> [(FilePath, Text)] -> Bool
 present item files =
     item
-        `elem` [finding.item | finding <- (detect (treeOf files)).items, finding.present]
+        `elem` [finding.item | finding <- items (detect (treeOf files)), finding.present]
 
 -- | The items the report on these files lists, present or not.
 listed :: [(FilePath, Text)] -> [Item]
-listed files = [finding.item | finding <- (detect (treeOf files)).items]
+listed files = [finding.item | finding <- items (detect (treeOf files))]
 
 -- | The stacks the report on these files names.
 stacksOf :: [(FilePath, Text)] -> [Stack]
-stacksOf files = (detect (treeOf files)).stacks
+stacksOf files = stacks (detect (treeOf files))
 
 -- | Whether the report on these files says the repository has a UI.
 uiOf :: [(FilePath, Text)] -> Bool
-uiOf files = (detect (treeOf files)).ui
+uiOf files = ui (detect (treeOf files))
 
 -- | The report as @upgrader-detect@ prints it.
 rendered :: Report -> Text

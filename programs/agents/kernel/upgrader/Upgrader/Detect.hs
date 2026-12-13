@@ -3,7 +3,10 @@ has, which stacks it uses, whether it has a UI, and the verdict. Pure: the
 shell ('Upgrader.Shell') builds the tree and prints 'render'.
 -}
 module Upgrader.Detect (
-    Report (..),
+    Report,
+    items,
+    stacks,
+    ui,
     Finding (..),
     Verdict (..),
     detect,
@@ -30,13 +33,21 @@ import Upgrader.Detect.Item (
 import Upgrader.Detect.Marker (Marker, RepoPath, Tree, holds, linesRead)
 import Upgrader.Detect.Stack (Stack, reference, stackId, stackMarker, uiMarker)
 
--- | Items and stacks in their declaration order.
-data Report = Report
-    { items :: [Finding]
-    , stacks :: [Stack]
-    , ui :: Bool
-    }
+{- | Items and stacks in their declaration order. Abstract: only 'detect'
+builds one, so the snapshot-tests item is listed exactly when there is a UI.
+No exported record fields, since a record update would break that.
+-}
+data Report = Report [Finding] [Stack] Bool
     deriving stock (Eq, Show)
+
+items :: Report -> [Finding]
+items (Report findings _ _) = findings
+
+stacks :: Report -> [Stack]
+stacks (Report _ found _) = found
+
+ui :: Report -> Bool
+ui (Report _ _ hasUi) = hasUi
 
 data Finding = Finding
     { item :: Item
@@ -51,16 +62,14 @@ data Verdict = AtStandard | Below (NonEmpty Item)
 detect :: Tree -> Report
 detect tree =
     Report
-        { items =
-            [ Finding {item, present = holds tree (marker item)}
-            | item <- [minBound ..]
-            , item /= SnapshotTests || ui
-            ]
-        , stacks = filter (holds tree . stackMarker) [minBound ..]
-        , ui
-        }
+        [ Finding {item, present = holds tree (marker item)}
+        | item <- [minBound ..]
+        , item /= SnapshotTests || hasUi
+        ]
+        (filter (holds tree . stackMarker) [minBound ..])
+        hasUi
   where
-    ui = holds tree uiMarker
+    hasUi = holds tree uiMarker
 
 verdict :: [Finding] -> Verdict
 verdict findings =
@@ -82,10 +91,10 @@ verdict findings =
 encode :: Report -> Value
 encode report =
     object
-        [ "items" .= map findingValue report.items
-        , "stacks" .= map stackValue report.stacks
-        , "ui" .= report.ui
-        , "verdict" .= verdictValue (verdict report.items)
+        [ "items" .= map findingValue (items report)
+        , "stacks" .= map stackValue (stacks report)
+        , "ui" .= ui report
+        , "verdict" .= verdictValue (verdict (items report))
         ]
   where
     findingValue finding =
