@@ -722,7 +722,7 @@ jobReply steps name input call job = case job of
             pure $ case (unadmitted, answer) of
                 (Just why, _) -> Deny why
                 (Nothing, Says said) -> replyOf job said
-                (Nothing, Denies why) -> Deny why
+                (Nothing, Denies why _) -> Deny why
     Binds bind ->
         callerBinding call >>= \(slot, bound) ->
             replyOf job
@@ -938,22 +938,27 @@ telling name run act = try act <&> either (aboutKnown run . hookError name) id
 answering :: HookName -> Maybe RunId -> Eff es Answer -> Eff es Answer
 answering name run act = try act <&> either (Says . aboutKnown run . hookError name) id
 
--- | What a run answers a want: context to tell, or a deny of the call with why ('handbackVerdict').
+{- | What a run answers a want: context to tell, or a deny of the call with
+the worker's why ('handbackVerdict') and the context the lead gets once no
+call is left to deny.
+-}
 data Answer
     = Says Text
-    | Denies Text
+    | Denies Text Text
 
--- | An answer as context, where no call is left to deny: a stashed hand-back replayed.
+{- | An answer as the lead's context, where no call is left to deny: a stashed
+hand-back replayed, whose worker is already gone.
+-}
 answerText :: Answer -> Text
 answerText = \case
     Says said -> said
-    Denies why -> why
+    Denies _ told -> told
 
 -- | An answer with its context changed; a deny's why stays as it is.
 mapSaid :: (Text -> Text) -> Answer -> Answer
 mapSaid f = \case
     Says said -> Says (f said)
-    Denies why -> Denies why
+    Denies why told -> Denies why (f told)
 
 -- | A disk or git error a hook tells as context: it never fails the agent.
 hookError :: HookName -> IOException -> Text
@@ -1999,7 +2004,7 @@ runAnswer steps call found want = case want of
                                 ( map (.envelope) written
                                 , case verdict of
                                     LetThrough -> Says failure
-                                    DenyOnce why -> Denies why
+                                    DenyOnce why -> Denies why failure
                                 )
                             -- Denied only once its refusal is logged: the retry reads it.
                             Left refusal' ->

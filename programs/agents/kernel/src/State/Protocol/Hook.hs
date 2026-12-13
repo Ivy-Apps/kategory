@@ -1239,7 +1239,7 @@ handbackVerdict key logged = \case
             DenyOnce
                 ( "The hand-back is refused: "
                     <> refusalText NoToken
-                    <> ".\nCall SubagentHandback again, line 1 opening with one of them.\n"
+                    <> ".\nHand back again, line 1 opening with one of them.\n"
                 )
     NoAreaCase -> LetThrough
     NoSimplifiedCase -> LetThrough

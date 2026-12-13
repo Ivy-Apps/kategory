@@ -1063,10 +1063,10 @@ spec = describe "the hooks" $ do
                 (handbackVerdict key (map refusedBy earlier) refusal /= LetThrough)
                     === (refusal == NoTokenCase && key `notElem` earlier)
 
-        it "tells the worker to call SubagentHandback again with a token" $
+        it "tells the worker to hand back again with a token" $
             case handbackVerdict Main [] NoTokenCase of
                 DenyOnce why ->
-                    filter (not . (`Text.isInfixOf` why)) ("SubagentHandback" : tokenWords)
+                    filter (not . (`Text.isInfixOf` why)) ("Hand back again" : tokenWords)
                         `shouldBe` []
                 LetThrough -> expectationFailure "a first hand-back with no token is let through"
 
