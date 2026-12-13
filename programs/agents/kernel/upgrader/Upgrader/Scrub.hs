@@ -7,7 +7,9 @@ One left-to-right scan over the body. At each position every class's
 matcher runs; the leftmost match wins, then the longest, then the earlier
 'Class' (POSIX leftmost-longest). A match becomes @[redacted:<class>]@,
 which every later scan keeps as one opaque piece, its brackets delimiters.
-Scans repeat until one redacts nothing, so scrubbing the output finds no hit.
+Every mention of the target repository is opaque the same way: no class
+redacts it. Scans repeat until one redacts nothing, so scrubbing the output
+finds no hit.
 -}
 module Upgrader.Scrub (
     Class (..),
@@ -18,9 +20,12 @@ module Upgrader.Scrub (
     renderHit,
     Span (..),
     Visibility (..),
+    ghAnswer,
     UserName (..),
     HostName (..),
     RepoName (..),
+    parseRepoName,
+    repoCandidates,
     DenyWord,
     parseDenyWord,
     parseDenyFile,
@@ -29,8 +34,14 @@ module Upgrader.Scrub (
     scrub,
 ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
+import Data.Aeson (eitherDecodeStrict, withObject, (.:))
+import Data.Aeson.Types (parseEither)
+import Data.ByteString (ByteString)
 import Data.Char (
     isAlphaNum,
+    isAscii,
     isAsciiLower,
     isAsciiUpper,
     isDigit,
@@ -39,13 +50,18 @@ import Data.Char (
     toLower,
     toUpper,
  )
-import Data.List (dropWhileEnd, find, isPrefixOf, nub, sortOn)
+import Data.List (dropWhileEnd, find, isPrefixOf, isSuffixOf, nub, sortOn)
 import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient)
 import Network.URI (isIPv4address, isIPv6address)
+import System.Exit (ExitCode (..))
 import Numeric (readHex)
 import Text.Read (readMaybe)
 
@@ -99,6 +115,31 @@ data Span = Span {start :: Int, end :: Int}
 data Visibility = Public | NotFound | Private | Internal
     deriving stock (Eq, Show)
 
+{- | What @gh repo view <owner/name> --json visibility@ said: its exit code,
+stdout and stderr. GitHub answers not-found for a private repository the
+token cannot see too, so that one is left like a public one. Any other
+failure (no auth exits 4, a network error 1) is our error text: an
+unanswered check must never let a body through.
+-}
+ghAnswer :: ExitCode -> ByteString -> ByteString -> Either Text Visibility
+ghAnswer exit out err = case exit of
+    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility")) =<< eitherDecodeStrict out of
+        Right ("PUBLIC" :: Text) -> Right Public
+        Right "PRIVATE" -> Right Private
+        Right "INTERNAL" -> Right Internal
+        Right other -> Left ("gh answered visibility " <> other)
+        Left reason -> Left ("unreadable gh answer: " <> Text.pack reason)
+    ExitFailure 1
+        | "GraphQL: Could not resolve to a Repository" `Text.isPrefixOf` stderr ->
+            Right NotFound
+    ExitFailure code ->
+        Left $
+            "gh exited "
+                <> tshow code
+                <> foldMap (": " <>) (listToMaybe (Text.lines stderr))
+  where
+    stderr = decodeUtf8Lenient err
+
 newtype UserName = UserName Text
     deriving stock (Eq, Show)
 
@@ -106,8 +147,33 @@ newtype UserName = UserName Text
 newtype HostName = HostName Text
     deriving stock (Eq, Show)
 
+{- | @owner/name@ in lower case: GitHub compares both case-insensitively.
+Built by 'parseRepoName' and 'repoCandidates'.
+-}
 newtype RepoName = RepoName Text
     deriving stock (Eq, Ord, Show)
+
+-- | The whole text one @owner/name@, such as @--repo@ takes.
+parseRepoName :: Text -> Maybe RepoName
+parseRepoName text = case ownerName (Text.unpack text) of
+    Just (name, n, []) | n == Text.length text -> Just name
+    _ -> Nothing
+
+{- | Every repository a scan of the body may ask 'Context' about, so the shell
+can ask gh about each first. Text inside a secret's span is never sent to
+gh: the scan never asks about it either. Whatever ends a secret counts as
+the end of a redaction, as it is to the scan. The target is listed too.
+-}
+repoCandidates :: [Span] -> Text -> Set RepoName
+repoCandidates secrets = Set.fromList . go 0 Nothing . Text.unpack
+  where
+    go _ _ [] = []
+    go offset before s@(c : more)
+        -- What follows a secret follows its placeholder.
+        | any (inside offset) secrets = go (offset + 1) (Just ']') more
+        | otherwise =
+            [name | Just (name, _, _) <- [repoAt before s]]
+                <> go (offset + 1) (Just c) more
 
 -- | A literal from the deny file: trimmed and non-empty.
 newtype DenyWord = DenyWord Text
@@ -132,7 +198,9 @@ data Context = Context
     , target :: RepoName
     , deny :: [DenyWord]
     , visibility :: Map RepoName Visibility
+    -- ^ gh's answer for every name 'repoCandidates' lists
     , secrets :: [Span]
+    -- ^ gitleaks' finds, from 'Upgrader.Scrub.Gitleaks.gitleaksSpans'
     }
     deriving stock (Show)
 
@@ -146,10 +214,12 @@ scrub ctx input =
         , hits = [Hit cls at.line at.column | Redacted at cls <- final]
         }
   where
-    final = fixpoint (scan (longest ctx)) (pieces input)
+    final = fixpoint (scan (longest ctx)) (pieces ctx.target input)
     fixpoint step ps = maybe ps (fixpoint step) (step ps)
 
--- | A body cut at its placeholders, each kept character at its input position.
+{- | A body cut at its placeholders and target mentions, each kept character
+at its input position.
+-}
 data Piece
     = Kept Position Char
     | Opaque Text
@@ -157,14 +227,22 @@ data Piece
 
 data Position = Position {offset :: Int, line :: Line, column :: Column}
 
-pieces :: Text -> [Piece]
-pieces = go (Position 0 (Line 1) (Column 1)) . Text.unpack
+pieces :: RepoName -> Text -> [Piece]
+pieces target = go Nothing (Position 0 (Line 1) (Column 1)) . Text.unpack
   where
-    go _ [] = []
-    go at s@(c : more) = case find (`isPrefixOf` s) placeholders of
-        -- A placeholder holds no LF.
-        Just held -> Opaque (Text.pack held) : go (along (length held) at) (drop (length held) s)
-        Nothing -> Kept at c : go (next c at) more
+    go _ _ [] = []
+    go before at s@(c : more) = case opaqueAt before s of
+        -- Neither a placeholder nor a repository name holds an LF.
+        Just n -> Opaque (Text.pack (take n s)) : go (Just ']') (along n at) (drop n s)
+        Nothing -> Kept at c : go (Just c) (next c at) more
+    opaqueAt before s =
+        listToMaybe $
+            [length held | held <- placeholders, held `isPrefixOf` s]
+                <> [ n
+                   | not (maybe False isOwnerChar before)
+                   , Just (name, n, _) <- [ownerName s]
+                   , name == foldRepo target
+                   ]
     placeholders = map (Text.unpack . placeholder) [minBound ..]
     along n (Position o l (Column col)) = Position (o + n) l (Column (col + n))
     next = \case
@@ -181,9 +259,16 @@ placeholder :: Class -> Text
 placeholder cls = "[redacted:" <> classId cls <> "]"
 
 {- | What a matcher sees at a position: the character before, or Nothing at
-the start, and the kept characters up to the next placeholder.
+the start, and the kept characters up to the next placeholder. @cutShort@
+says that placeholder is a redaction of an earlier pass: what it hides
+followed @rest@ when that pass looked here.
 -}
-data Cursor = Cursor {offset :: Int, before :: Maybe Char, rest :: String}
+data Cursor = Cursor
+    { offset :: Int
+    , before :: Maybe Char
+    , rest :: String
+    , cutShort :: Bool
+    }
 
 -- | The length of the longest match starting at the cursor, at least 1.
 type Matcher = Cursor -> Maybe Int
@@ -196,14 +281,26 @@ scan match input = case go Nothing input of
   where
     go _ [] = ([], False)
     go before ps@(Kept at c : more) =
-        case match Cursor {offset = at.offset, before, rest = keptRun ps} of
+        case match (cursorAt at.offset before ps) of
             Just (cls, n) -> (Redacted at cls : fst (go (Just ']') (drop n ps)), True)
             Nothing -> prepend (Kept at c) (go (Just c) more)
     go _ (piece : more) = prepend piece (go (Just ']') more)
     prepend piece (out, changed) = (piece : out, changed)
+    -- Lazy: a matcher reads a short prefix of the run, and the end only
+    -- when it reaches it.
+    cursorAt offset before ps =
+        let (rest, after) = keptRun ps
+         in Cursor
+                { offset
+                , before
+                , rest
+                , cutShort = case after of
+                    Redacted {} : _ -> True
+                    _ -> False
+                }
     keptRun = \case
-        Kept _ c : more -> c : keptRun more
-        _ -> []
+        Kept _ c : more -> let (cs, after) = keptRun more in (c : cs, after)
+        after -> ([], after)
 
 longest :: Context -> Cursor -> Maybe (Class, Int)
 longest ctx cursor =
@@ -212,17 +309,109 @@ longest ctx cursor =
 
 matcher :: Context -> Class -> Matcher
 matcher ctx = \case
-    -- gitleaks' spans in ctx.secrets are not matched yet.
-    Secret -> const Nothing
+    Secret -> inSecret ctx.secrets
     DenyList -> wordsOf [word | DenyWord word <- ctx.deny]
     AbsPath -> pathMatching isAbsPath
     UserHost -> atMatching (isUserHost ctx.user ctx.host)
     Email -> atMatching isEmail
-    -- gh's answers in ctx.visibility are not matched yet.
-    PrivateRepo -> const Nothing
+    PrivateRepo -> privateRepo ctx.secrets ctx.visibility
     Ip -> ip
     User -> pathMatching (isOwnedBy ctx.user)
     Host -> wordsOf (hostWords ctx.host)
+
+{- | The rest of a secret's span from the cursor on. Anywhere inside, not only
+at its start: when another match cut into the span first, the rest of the
+secret still goes. A span stops at a placeholder and goes on behind it.
+-}
+inSecret :: [Span] -> Matcher
+inSecret secrets cursor =
+    maximumMaybe
+        [ length (take (secret.end - cursor.offset) cursor.rest)
+        | secret <- secrets
+        , inside cursor.offset secret
+        ]
+
+inside :: Int -> Span -> Bool
+inside offset secret = secret.start <= offset && offset < secret.end
+
+{- | A repository gh called private or internal. A name gh was not asked
+about is a shell bug, so it throws: 'repoCandidates' lists every name a
+scan reaches. Hence no repository starts inside a secret, and none runs on
+into a redaction of an earlier pass: that pass saw its whole name.
+-}
+privateRepo :: [Span] -> Map RepoName Visibility -> Matcher
+privateRepo secrets visibility cursor
+    | any (inside cursor.offset) secrets = Nothing
+    | otherwise = do
+        (name, n, after) <- repoAt cursor.before cursor.rest
+        guard (not (null after && cursor.cutShort))
+        case Map.lookup name visibility of
+            Just Private -> Just n
+            Just Internal -> Just n
+            Just Public -> Nothing
+            Just NotFound -> Nothing
+            Nothing -> error ("no gh answer for " <> show name)
+
+-- Repositories ---------------------------------------------------------------
+
+{- | A repository named at the cursor, and the length to the end of its name:
+a GitHub URL (web, raw, API, SSH) with what follows it, or a bare
+@owner/name@ that is a whole token of two segments, perhaps with an issue
+@#12@ or a ref @\@v4@ behind it. A path @docs/adr/x@ is no repository.
+Also what follows the name's characters, as 'ownerName' gives it.
+-}
+repoAt :: Maybe Char -> String -> Maybe (RepoName, Int, String)
+repoAt before s
+    | maybe False isInToken before = Nothing
+    | otherwise = listToMaybe (mapMaybe url urlPrefixes) <|> bare
+  where
+    isInToken c = isAlphaNum c || c `elem` ("-_./\\@~" :: String)
+    url prefix = do
+        guard (sameFold prefix (take (length prefix) s))
+        (name, n, after) <- ownerName (drop (length prefix) s)
+        pure (name, length prefix + n, after)
+    bare = case ownerName s of
+        Just found@(_, _, after) | take 1 after /= "/" -> Just found
+        _ -> Nothing
+
+-- | What comes before @owner/name@ in a URL GitHub serves the repository at.
+urlPrefixes :: [String]
+urlPrefixes =
+    ["ssh://git@github.com/", "git@github.com:"]
+        <> [ scheme <> host
+           | scheme <- ["https://", "http://", ""]
+           , host <-
+                [ "raw.githubusercontent.com/"
+                , "api.github.com/repos/"
+                , "www.github.com/"
+                , "github.com/"
+                ]
+           ]
+
+{- | @owner/name@ at the start: the name in lower case, the length it takes
+and what follows the name's characters. A name loses the full stops that
+end a sentence and a @.git@ suffix.
+-}
+ownerName :: String -> Maybe (RepoName, Int, String)
+ownerName s = case span isOwnerChar s of
+    (owner@(first : _), '/' : afterSlash) | first /= '-' -> do
+        let (run, after) = span isNameChar afterSlash
+            name = dropGit (dropWhileEnd (== '.') run)
+        guard (name `notElem` ["", ".", ".."])
+        pure (RepoName (Text.pack (map foldCase (owner <> "/" <> name))), length owner + 1 + length name, after)
+    _ -> Nothing
+  where
+    isNameChar c = isOwnerChar c || c `elem` ("._" :: String)
+    dropGit name
+        | ".git" `isSuffixOf` name = take (length name - 4) name
+        | otherwise = name
+
+-- | GitHub owners: ASCII letters, digits and hyphens.
+isOwnerChar :: Char -> Bool
+isOwnerChar c = (isAscii c && isAlphaNum c) || c == '-'
+
+foldRepo :: RepoName -> RepoName
+foldRepo (RepoName name) = RepoName (Text.map foldCase name)
 
 {- | A whole word, in any case. Boundaries are any non-alphanumeric
 character, so @AcmeApp@ hides @acme@ from the word @acme@: camelCase is
