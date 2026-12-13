@@ -127,9 +127,8 @@ spec = describe "kernel architecture" $ do
         let data_ = kernelData kernel
         found <-
             traverse
-                ( \(name, feature) -> (name,) . filter (`Set.member` data_) <$> imports feature name
-                )
-                (Map.toList (Map.filterWithKey (\name _ -> "State." `isPrefixOf` name) kernel))
+                (\name -> (name,) . filter (`Set.member` data_) <$> importsOf kernel name)
+                (filter ("State." `isPrefixOf`) (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
     it "keeps the domain and the payload mapping out of the store's reach" $ do
@@ -165,9 +164,8 @@ spec = describe "kernel architecture" $ do
         kernel <- kernelModules
         found <-
             traverse
-                ( \(name, feature) -> (name,) . filter ("Database." `isPrefixOf`) <$> imports feature name
-                )
-                (Map.toList (Map.filterWithKey (\name _ -> not (isStore name)) kernel))
+                (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> importsOf kernel name)
+                (filter (not . isStore) (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
 {- | The kernel library's features, one source dir each. A feature imports
@@ -344,9 +342,10 @@ isEffect name =
 
 -- | The module a source file under a feature's dir defines; none for a file not @.hs@.
 moduleOf :: Feature -> FilePath -> Maybe String
-moduleOf feature file =
-    map dot . reverse
-        <$> (stripPrefix "sh." . reverse =<< stripPrefix (featureDir feature <> "/") file)
+moduleOf feature file = do
+    relative <- stripPrefix (featureDir feature <> "/") file
+    stem <- reverse <$> stripPrefix "sh." (reverse relative)
+    pure (map dot stem)
   where
     dot = \case
         '/' -> '.'

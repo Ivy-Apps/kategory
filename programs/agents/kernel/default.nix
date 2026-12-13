@@ -54,9 +54,8 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
-  # The `state` library's source dirs, one per feature, lower features first.
-  # Kept in step by hand with state.cabal's hs-source-dirs and ArchitectureSpec's
-  # `Feature`.
+  # The `state` library's source dirs, one per feature. Kept in step by hand
+  # with state.cabal's hs-source-dirs and ArchitectureSpec's `Feature`.
   libraryDirs = [
     "category"
     "flows"
@@ -68,6 +67,8 @@ let
     "cli"
   ];
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
+  # The non-library ones are kept in step by hand with state.cabal and
+  # ArchitectureSpec.hs.
   sourceDirs = [
     "app"
   ]
