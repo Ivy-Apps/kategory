@@ -11,18 +11,38 @@ module Upgrader.Detect.Item (
     marker,
 ) where
 
+import Data.List (isSuffixOf)
 import Data.Text (Text)
 import Upgrader.Detect.Marker (
     Glob,
     Marker (..),
+    assigns,
+    both,
     command,
+    contains,
     directlyIn,
     exactly,
+    extension,
     file,
     inDirNamed,
+    key,
+    nameWith,
+    named,
     namedIn,
+    oneOf,
     recipe,
+    starts,
     under,
+    within,
+ )
+import Upgrader.Detect.Stack (
+    cabalFile,
+    cargo,
+    gradleBuild,
+    gradleLine,
+    packageJson,
+    pyproject,
+    workflow,
  )
 
 -- | In the report's order: P0 first, by the task that brings each.
@@ -87,14 +107,127 @@ priority = \case
     ArchitectureChecks -> P1
     MutationTesting -> P2
 
--- | The item is present when its marker holds anywhere in the tree.
+{- | The item is present when its marker holds anywhere in the tree: one
+item per repository, so one stack's tool is enough. Markers sit at any depth
+unless a tool reads its file at the root only.
+-}
 marker :: Item -> Marker
 marker = \case
     JustfileCheck -> Line justfile (recipe "check")
-    Formatter -> AnyOf []
-    Linter -> AnyOf []
-    UnitTests -> AnyOf []
-    SnapshotTests -> AnyOf []
+    Formatter ->
+        AnyOf
+            [ Line justfile (recipe "fmt")
+            , Path
+                ( oneOf
+                    [ named
+                        [ "treefmt.toml"
+                        , ".treefmt.toml"
+                        , "fourmolu.yaml"
+                        , ".ormolu"
+                        , "ruff.toml"
+                        , ".ruff.toml"
+                        , "biome.json"
+                        , "biome.jsonc"
+                        , "rustfmt.toml"
+                        , ".rustfmt.toml"
+                        ]
+                    , nameWith ".prettierrc" ""
+                    , nameWith "prettier.config." ""
+                    ]
+                )
+            , Line flake (assigns "formatter")
+            , Line flake (contains "treefmt-nix")
+            , Line pyproject (exactly "[tool.ruff]")
+            , Line pyproject (starts "[tool.ruff.format")
+            , Line packageJson (key "prettier")
+            , gradleLine (contains "com.diffplug.spotless")
+            , gradleLine (contains "ktfmt")
+            ]
+    Linter ->
+        AnyOf
+            [ Path
+                ( oneOf
+                    [ named
+                        [ ".hlint.yaml"
+                        , "statix.toml"
+                        , "ruff.toml"
+                        , ".ruff.toml"
+                        , "biome.json"
+                        , "biome.jsonc"
+                        , "clippy.toml"
+                        , ".clippy.toml"
+                        , "lint-baseline.xml"
+                        , "detekt.yml"
+                        , ".shellcheckrc"
+                        , "pyrightconfig.json"
+                        , "mypy.ini"
+                        , ".mypy.ini"
+                        , ".typos.toml"
+                        , "typos.toml"
+                        , "_typos.toml"
+                        , "lychee.toml"
+                        ]
+                    , nameWith "eslint.config." ""
+                    , nameWith ".eslintrc" ""
+                    , nameWith ".markdownlint" ""
+                    , namedIn ["", ".github"] ["actionlint.yaml", "actionlint.yml"]
+                    , namedIn ["", ".github"] ["zizmor.yml", "zizmor.yaml"]
+                    ]
+                )
+            , AnyOf
+                [ Line source (command tool)
+                | source <- [justfile, flake]
+                , tool <- ["hlint", "statix", "shellcheck", "actionlint", "zizmor", "clippy"]
+                ]
+            , AnyOf
+                [ Line pyproject (starts section)
+                | section <-
+                    ["[tool.ruff.lint", "[tool.basedpyright", "[tool.pyright", "[tool.mypy"]
+                ]
+            , Line packageJson (key "eslint")
+            , Line packageJson (key "@biomejs/biome")
+            , Line gradleBuild (starts "lint {")
+            , gradleLine (contains "detekt")
+            ]
+    -- Rust's #[test] starts as a comment would, so only a tests/ directory
+    -- shows Rust tests.
+    UnitTests ->
+        AnyOf
+            [ Line cabalFile (starts "test-suite")
+            , Path
+                ( oneOf
+                    [ nameWith "test_" ".py"
+                    , nameWith "" "_test.py"
+                    , extension [".bats"]
+                    , oneOf
+                        [ nameWith "" (kind <> language)
+                        | kind <- [".test", ".spec"]
+                        , language <- [".ts", ".tsx", ".js", ".jsx"]
+                        ]
+                    , both (extension [".rs"]) (within [(== "tests")])
+                    , within [(== "src"), (== "test")]
+                    ]
+                )
+            , Line pyproject (starts "[tool.pytest")
+            , Line packageJson (key "vitest")
+            , Line packageJson (key "jest")
+            , Line flake (assigns "checks")
+            ]
+    -- The goldens themselves: Paparazzi's, Roborazzi's, Playwright's and
+    -- Vitest's, each in its tool's default directory.
+    SnapshotTests ->
+        AnyOf
+            [ Path
+                ( oneOf
+                    [ within [(== "src"), (== "test"), (== "snapshots")]
+                    , within [(== "src"), const True, (== "screenshots")]
+                    , within [("-snapshots" `isSuffixOf`)]
+                    , within [(== "__screenshots__")]
+                    ]
+                )
+            , gradleLine (contains "paparazzi")
+            , gradleLine (contains "roborazzi")
+            ]
     CiJustCheck ->
         AnyOf
             [ Line workflow (command "just check")
@@ -113,17 +246,47 @@ marker = \case
             [ Path (namedIn templateDirs ["pull_request_template.md"])
             , Path (inDirNamed templateDirs "pull_request_template")
             ]
-    PropertyTests -> AnyOf []
-    ArchitectureChecks -> AnyOf []
-    MutationTesting -> AnyOf []
+    PropertyTests ->
+        AnyOf
+            [ AnyOf
+                [Line cabalFile (contains tool) | tool <- ["hedgehog", "QuickCheck", "falsify"]]
+            , Line pyproject (contains "hypothesis")
+            , Line packageJson (key "fast-check")
+            , Line cargo (contains "proptest")
+            , Line cargo (contains "quickcheck")
+            , gradleLine (contains "kotest-property")
+            ]
+    ArchitectureChecks ->
+        AnyOf
+            [ Path (directlyIn "deslop/rules" [".yaml", ".yml"])
+            , Path (named [".importlinter"])
+            , Path (nameWith ".dependency-cruiser." "")
+            , Line pyproject (starts "[tool.importlinter")
+            , gradleLine (contains "konsist")
+            ]
+    MutationTesting ->
+        AnyOf
+            [ Line justfile (recipe "mutation")
+            , Line justfile (recipe "mutation-diff")
+            , Path
+                ( oneOf
+                    [ nameWith "stryker.config." ""
+                    , nameWith "stryker.conf." ""
+                    , file ".cargo/mutants.toml"
+                    ]
+                )
+            , Line pyproject (starts "[tool.mutmut")
+            , Line cabalFile (contains "sydtest-mutation")
+            , gradleLine (contains "pitest")
+            ]
 
 -- | Where just looks for its file at the root, by its names in any case.
 justfile :: Glob
 justfile = namedIn [""] ["justfile", ".justfile"]
 
--- | GitHub runs only the YAML files directly in the workflows directory.
-workflow :: Glob
-workflow = directlyIn ".github/workflows" [".yml", ".yaml"]
+-- | The flake the repository exposes: its outputs are the root's.
+flake :: Glob
+flake = file "flake.nix"
 
 -- | Where GitHub looks for a pull request template (docs.github.com).
 templateDirs :: [FilePath]

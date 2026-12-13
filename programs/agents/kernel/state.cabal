@@ -379,6 +379,7 @@ test-suite upgrader-test
   other-modules:
     SpecHook
     Upgrader.Detect.MarkerSpec
+    Upgrader.Detect.StackSpec
     Upgrader.DetectSpec
     Upgrader.E2ESpec
     Upgrader.Fixtures

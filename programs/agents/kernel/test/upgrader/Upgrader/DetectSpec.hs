@@ -6,15 +6,13 @@ import Data.Text (Text)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldNotContain)
 import Upgrader.Detect (
     Finding (..),
-    Report (..),
     Verdict (..),
     detect,
     verdict,
     wantsContent,
  )
 import Upgrader.Detect.Item (Item (..))
-import Upgrader.Detect.Stack (Stack (..))
-import Upgrader.Fixtures (listed, pathOf, present, rendered, treeOf)
+import Upgrader.Fixtures (atStandard, listed, pathOf, present, rendered, treeOf)
 import Upgrader.Golden (golden)
 
 spec :: Spec
@@ -113,6 +111,228 @@ spec = do
                 [".github/workflows/sub/ci.yml", ".github/workflows/ci.txt", "ci/check.yml"]
                 `shouldBe` [False, False, False]
 
+    describe "formatter" $ do
+        it "is a just recipe fmt" $
+            justfile Formatter "fmt:\n    treefmt\n" `shouldBe` True
+        it "is a formatter's config at any depth" $
+            missedPaths
+                Formatter
+                [ "treefmt.toml"
+                , "programs/agents/kernel/fourmolu.yaml"
+                , "web/biome.json"
+                , "web/.prettierrc.json"
+                , "rustfmt.toml"
+                ]
+                `shouldBe` []
+        it "is the root flake's formatter output" $
+            missedLines
+                Formatter
+                "flake.nix"
+                [ "      formatter = lib.forAllSystems (pkgs: treefmt pkgs);"
+                , "  formatter.x86_64-linux = fmt;"
+                , "    inputs.treefmt-nix.url = \"github:numtide/treefmt-nix\";"
+                ]
+                `shouldBe` []
+        it "is ruff's section in pyproject.toml" $
+            missedLines Formatter "pyproject.toml" ["[tool.ruff]", "[tool.ruff.format]"]
+                `shouldBe` []
+        it "is prettier in package.json" $
+            inFile
+                Formatter
+                "package.json"
+                "{\"devDependencies\": {\"prettier\": \"3.6.0\"}}\n"
+                `shouldBe` True
+        it "is Spotless or ktfmt in a Gradle build or the catalog" $
+            [ inFile
+                Formatter
+                "build.gradle.kts"
+                "plugins { id(\"com.diffplug.spotless\") }\n"
+            , inFile Formatter "gradle/libs.versions.toml" "ktfmt = \"0.54\"\n"
+            ]
+                `shouldBe` [True, True]
+        it "is not a comment, another attribute or a flake below the root" $
+            [ inFile Formatter "flake.nix" "      # formatter = treefmt;\n"
+            , inFile Formatter "flake.nix" "      formatters = [ treefmt ];\n"
+            , inFile Formatter "sub/flake.nix" "      formatter = treefmt;\n"
+            , inFile Formatter "pyproject.toml" "# [tool.ruff]\n"
+            ]
+                `shouldBe` [False, False, False, False]
+
+    describe "linter" $ do
+        it "is a linter's config at any depth" $
+            missedPaths
+                Linter
+                [ "programs/agents/kernel/.hlint.yaml"
+                , "statix.toml"
+                , "biome.json"
+                , "web/eslint.config.js"
+                , "web/.eslintrc.json"
+                , ".github/actionlint.yaml"
+                , ".github/zizmor.yml"
+                , ".markdownlint-cli2.jsonc"
+                , "app/lint-baseline.xml"
+                , ".shellcheckrc"
+                ]
+                `shouldBe` []
+        it "is a linter run by the justfile or the flake" $
+            [ justfile Linter "lint:\n    shellcheck bin/*.sh\n"
+            , justfile Linter "lint:\n    statix check .\n"
+            , inFile Linter "flake.nix" "        zizmor = zizmorCheck;\n"
+            , inFile Linter "flake.nix" "        actionlint = run [ actionlint ];\n"
+            ]
+                `shouldBe` [True, True, True, True]
+        it "is a lint section in pyproject.toml" $
+            missedLines
+                Linter
+                "pyproject.toml"
+                [ "[tool.ruff.lint]"
+                , "[tool.ruff.lint.per-file-ignores]"
+                , "[tool.basedpyright]"
+                , "[tool.mypy]"
+                ]
+                `shouldBe` []
+        it "is eslint or Biome in package.json" $
+            missedLines
+                Linter
+                "package.json"
+                ["  \"eslint\": \"9.0.0\",", "  \"@biomejs/biome\": \"2.2.0\","]
+                `shouldBe` []
+        it "is Android Lint's block or detekt in Gradle" $
+            [ inFile
+                Linter
+                "app/build.gradle.kts"
+                "android {\n    lint {\n        warningsAsErrors = true\n    }\n}\n"
+            , inFile
+                Linter
+                "gradle/libs.versions.toml"
+                "detekt = { id = \"io.gitlab.arturbosch.detekt\" }\n"
+            ]
+                `shouldBe` [True, True]
+        it "is not a shellcheck directive in a comment" $
+            justfile
+                Linter
+                "lint:\n    # shellcheck disable=SC2016 # the inner bash expands them\n    echo ok\n"
+                `shouldBe` False
+
+    describe "unit-tests" $ do
+        it "is a test-suite stanza in a cabal file at any depth, in any case" $
+            missedLines
+                UnitTests
+                "programs/k/state.cabal"
+                ["test-suite state-test", "Test-Suite spec"]
+                `shouldBe` []
+        it "is a test file of pytest, bats, Vitest or Jest, Cargo or Gradle" $
+            missedPaths
+                UnitTests
+                [ "tests/test_mod.py"
+                , "pkg/mod_test.py"
+                , "test/run.bats"
+                , "web/src/index.test.ts"
+                , "web/src/App.spec.tsx"
+                , "crates/core/tests/parse.rs"
+                , "app/src/test/java/com/example/ExampleUnitTest.kt"
+                ]
+                `shouldBe` []
+        it "is a test runner's config" $
+            [ inFile UnitTests "pyproject.toml" "[tool.pytest.ini_options]\n"
+            , inFile
+                UnitTests
+                "package.json"
+                "{\"devDependencies\": {\"vitest\": \"4.0.0\"}}\n"
+            , inFile
+                UnitTests
+                "package.json"
+                "{\"devDependencies\": {\"jest\": \"30.0.0\"}}\n"
+            , inFile UnitTests "flake.nix" "      checks = forAllSystems (pkgs: { });\n"
+            ]
+                `shouldBe` [True, True, True, True]
+        it "is not a source file, a comment or a word in a value" $
+            [ inFile UnitTests "foo.cabal" "-- test-suite later\nlibrary\n"
+            , inFile UnitTests "package.json" "{\"scripts\": {\"test\": \"vitest run\"}}\n"
+            ]
+                <> map
+                    (\path -> present UnitTests [(path, "")])
+                    ["src/testing.py", "src/main.rs", "lib/latest.ts"]
+                `shouldBe` [False, False, False, False, False]
+
+    describe "snapshot-tests" $ do
+        it "is the goldens of Paparazzi, Roborazzi, Playwright or Vitest" $
+            filter
+                (not . snapshotsWith . pure . (,""))
+                [ "app/src/test/snapshots/images/Greeting.png"
+                , "app/src/testDemo/screenshots/Greeting.png"
+                , "e2e/home.spec.ts-snapshots/home-chromium-linux.png"
+                , "src/__screenshots__/button.png"
+                ]
+                `shouldBe` []
+        it "is the Paparazzi or Roborazzi plugin in Gradle" $
+            [ snapshotsWith
+                [("app/build.gradle.kts", "plugins { id(\"app.cash.paparazzi\") }\n")]
+            , snapshotsWith
+                [
+                    ( "gradle/libs.versions.toml"
+                    , "roborazzi = { id = \"io.github.takahirom.roborazzi\" }\n"
+                    )
+                ]
+            ]
+                `shouldBe` [True, True]
+        it "is not an image outside a snapshot directory" $
+            map
+                (snapshotsWith . pure . (,""))
+                ["snapshots/a.png", "src/test/a.png", "docs/screenshots/a.png"]
+                `shouldBe` [False, False, False]
+
+    describe "property-tests" $ do
+        it "is a property library of any stack" $
+            [ inFile PropertyTests "k/state.cabal" "  build-depends:\n    , hedgehog\n"
+            , inFile PropertyTests "k/state.cabal" "  build-depends: QuickCheck >=2.14\n"
+            , inFile PropertyTests "pyproject.toml" "dev = [\"hypothesis>=6\"]\n"
+            , inFile PropertyTests "package.json" "  \"fast-check\": \"4.10.3\",\n"
+            , inFile PropertyTests "Cargo.toml" "proptest = \"1\"\n"
+            , inFile
+                PropertyTests
+                "gradle/libs.versions.toml"
+                "kotest-property = { module = \"io.kotest:kotest-property\" }\n"
+            ]
+                `shouldBe` [True, True, True, True, True, True]
+        it "is not a library named in a comment" $
+            inFile PropertyTests "pyproject.toml" "# hypothesis comes in the next release\n"
+                `shouldBe` False
+
+    describe "architecture-checks" $ do
+        it "is deslop's rules, import-linter, dependency-cruiser or Konsist" $
+            [ present ArchitectureChecks [("deslop/rules/architecture.yaml", "")]
+            , present ArchitectureChecks [(".importlinter", "")]
+            , present ArchitectureChecks [(".dependency-cruiser.cjs", "")]
+            , inFile ArchitectureChecks "pyproject.toml" "[tool.importlinter]\n"
+            , inFile
+                ArchitectureChecks
+                "gradle/libs.versions.toml"
+                "konsist = { module = \"com.lemonappdev:konsist\" }\n"
+            ]
+                `shouldBe` [True, True, True, True, True]
+        it "is not a deslop file beside its rules" $
+            present ArchitectureChecks [("deslop/baseline.yaml", "")] `shouldBe` False
+
+    describe "mutation-testing" $ do
+        it "is a just recipe mutation or mutation-diff" $
+            [ justfile MutationTesting "mutation:\n    just mutate\n"
+            , justfile MutationTesting "mutation-diff $base=\"origin/main\":\n    run\n"
+            ]
+                `shouldBe` [True, True]
+        it "is a mutation tool's config" $
+            [ present MutationTesting [("web/stryker.config.mjs", "")]
+            , present MutationTesting [(".cargo/mutants.toml", "")]
+            , inFile MutationTesting "pyproject.toml" "[tool.mutmut]\n"
+            , inFile
+                MutationTesting
+                "app/build.gradle.kts"
+                "plugins { id(\"pl.droidsonroids.pitest\") }\n"
+            ]
+                `shouldBe` [True, True, True, True]
+        it "is not another recipe" $
+            justfile MutationTesting "mutation-report:\n    run\n" `shouldBe` False
+
     describe "the shell's read set" $
         it "is the files a Line marker looks into" $
             map
@@ -120,10 +340,12 @@ spec = do
                 [ "Justfile"
                 , "CLAUDE.md"
                 , ".github/workflows/ci.yml"
+                , "web/package.json"
+                , "app/build.gradle.kts"
                 , "AGENTS.md"
                 , "src/Main.hs"
                 ]
-                `shouldBe` [True, True, True, False, False]
+                `shouldBe` [True, True, True, True, True, False, False]
 
     describe "the report" $
         it "lists snapshot-tests only for a repository with a UI" $
@@ -138,12 +360,8 @@ spec = do
 
     describe "the JSON" $ do
         it "of a repository at standard" $
-            golden "at-standard.json" . rendered $
-                Report
-                    { items = findings []
-                    , stacks = [Haskell, Android]
-                    , ui = True
-                    }
+            golden "at-standard.json" . rendered . detect . treeOf $
+                atStandard
         it "of a repository below it" $
             golden "below.json" . rendered . detect . treeOf $
                 [("AGENTS.md", ""), ("CLAUDE.md", "@AGENTS.md\n"), ("Justfile", "check:\n")]
@@ -154,7 +372,29 @@ findings missing =
     [Finding {item, present = item `notElem` missing} | item <- [minBound ..]]
 
 justfileHas :: Text -> Bool
-justfileHas content = present JustfileCheck [("Justfile", content)]
+justfileHas = justfile JustfileCheck
+
+-- | Whether the item is present with the text as the only file at the path.
+inFile :: Item -> FilePath -> Text -> Bool
+inFile item path content = present item [(path, content)]
+
+justfile :: Item -> Text -> Bool
+justfile item = inFile item "Justfile"
+
+-- | The paths that, each alone in a tree, do not show the item.
+missedPaths :: Item -> [FilePath] -> [FilePath]
+missedPaths item = filter (\path -> not (present item [(path, "")]))
+
+-- | The lines that, each alone in the file at the path, do not show the item.
+missedLines :: Item -> FilePath -> [Text] -> [Text]
+missedLines item path = filter (\line -> not (inFile item path (line <> "\n")))
+
+-- | Whether a UI repository with these files has snapshot tests.
+snapshotsWith :: [(FilePath, Text)] -> Bool
+snapshotsWith files =
+    present
+        SnapshotTests
+        (("package.json", "{\"dependencies\": {\"react\": \"19.0.0\"}}\n") : files)
 
 workflowHas :: Text -> Bool
-workflowHas content = present CiJustCheck [(".github/workflows/check.yml", content)]
+workflowHas = inFile CiJustCheck ".github/workflows/check.yml"

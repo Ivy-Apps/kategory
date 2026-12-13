@@ -24,16 +24,26 @@ module Upgrader.Detect.Marker (
     inDirNamed,
     directlyIn,
     under,
+    named,
+    nameWith,
+    extension,
+    within,
+    both,
+    oneOf,
 
     -- * Line matches
     exactly,
     recipe,
     command,
+    contains,
+    key,
+    assigns,
+    starts,
 ) where
 
 import Data.ByteString (ByteString)
 import Data.Char (isAlphaNum, toLower)
-import Data.List (isPrefixOf)
+import Data.List (isPrefixOf, isSuffixOf, tails)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -154,9 +164,45 @@ directlyIn dir extensions (RepoPath path) =
 
 -- | A file at any depth below the directory with the extension (@.md@).
 under :: FilePath -> String -> Glob
-under dir extension (RepoPath path) =
+under dir wanted (RepoPath path) =
     splitDirectories dir `isPrefixOf` splitDirectories (takeDirectory path)
-        && takeExtension path == extension
+        && takeExtension path == wanted
+
+-- | A file at any depth with exactly one of these names.
+named :: [FilePath] -> Glob
+named names (RepoPath path) = takeFileName path `elem` names
+
+{- | A file at any depth whose name starts with the first text and ends with
+the second: @nameWith "test_" ".py"@, @nameWith ".eslintrc" ""@.
+-}
+nameWith :: String -> String -> Glob
+nameWith prefix suffix (RepoPath path) =
+    prefix `isPrefixOf` name
+        && suffix `isSuffixOf` name
+        && length name >= length prefix + length suffix
+  where
+    name = takeFileName path
+
+-- | A file at any depth with one of the extensions (@.md@).
+extension :: [String] -> Glob
+extension extensions (RepoPath path) = takeExtension path `elem` extensions
+
+{- | A file at any depth below a run of directories, one after the other,
+that the tests match in order: @within [(== "src"), const True, (==
+"screenshots")]@ is any @src/<variant>/screenshots/@.
+-}
+within :: [FilePath -> Bool] -> Glob
+within tests (RepoPath path) = any run (tails (splitDirectories (takeDirectory path)))
+  where
+    run dirs = length dirs >= length tests && and (zipWith ($) tests dirs)
+
+-- | A file both globs match.
+both :: Glob -> Glob -> Glob
+both first second path = first path && second path
+
+-- | A file one of the globs matches.
+oneOf :: [Glob] -> Glob
+oneOf globs path = any ($ path) globs
 
 -- | The directory a path is directly in, @""@ for the root.
 directory :: FilePath -> FilePath
@@ -198,3 +244,30 @@ command phrase line = any bounded (Text.breakOnAll phrase line)
     endsInName = maybe False (nameChar . snd) . Text.unsnoc
     startsWithName = maybe False (nameChar . fst) . Text.uncons
     nameChar c = isAlphaNum c || c == '-' || c == '_'
+
+-- | The text appears anywhere in the line.
+contains :: Text -> LineMatch
+contains = Text.isInfixOf
+
+{- | The name is a JSON object key: quoted, then a @:@. A package's name in
+its @description@ or a dependency's version is not one.
+-}
+key :: Text -> LineMatch
+key name line = any keyed (Text.breakOnAll quoted line)
+  where
+    quoted = "\"" <> name <> "\""
+    keyed (_, match) =
+        ":" `Text.isPrefixOf` Text.stripStart (Text.drop (Text.length quoted) match)
+
+{- | The line sets the Nix attribute of this name, or one below it:
+@formatter = ...@ or @formatter.x86_64-linux = ...@, never @formatters = ...@.
+-}
+assigns :: Text -> LineMatch
+assigns name line = case Text.stripPrefix name (Text.stripStart line) of
+    Just rest -> any (`Text.isPrefixOf` Text.stripStart rest) ["=", "."]
+    Nothing -> False
+
+-- | The line starts with the text, in any case, after its indent.
+starts :: Text -> LineMatch
+starts prefix line =
+    Text.toCaseFold prefix `Text.isPrefixOf` Text.toCaseFold (Text.stripStart line)
