@@ -33,6 +33,7 @@ module Upgrader.Scrub (
     Context (..),
     Scrubbed (..),
     scrub,
+    tshow,
 ) where
 
 import Control.Applicative ((<|>))
@@ -52,7 +53,16 @@ import Data.Char (
     toLower,
     toUpper,
  )
-import Data.List (dropWhileEnd, find, isPrefixOf, isSuffixOf, nub, sortOn)
+import Data.List (
+    dropWhileEnd,
+    find,
+    inits,
+    isPrefixOf,
+    isSuffixOf,
+    nub,
+    sortOn,
+    tails,
+ )
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -166,20 +176,39 @@ repoNameText :: RepoName -> Text
 repoNameText (RepoName name) = name
 
 {- | Every repository a scan of the body may ask 'Context' about, so the shell
-can ask gh about each first. Text inside a secret's span is never sent to
-gh: the scan never asks about it either. Whatever ends a secret counts as
-the end of a redaction, as it is to the scan. The target is listed too.
+can ask gh about each first: 'mentionAt' at every offset outside a secret,
+so a superset. Text inside a secret's span is never sent to gh: the scan
+never asks about it either. The target is listed too.
+
+The scan sees the text behind a position as this does, but for a
+redaction or the target, which it sees as @]@. Each check on the text
+behind rejects at least as much for @]@ as for the text it hides, but a
+bare name's: so where a redaction can end right before an owner
+character, a name is looked for behind @]@ too. Only a secret and an
+address end so. Every other match ends at a character no owner character
+is: a word, label, path or name runs on through every owner character,
+and the target through every name character.
 -}
 repoCandidates :: [Span] -> Text -> Set RepoName
-repoCandidates secrets = Set.fromList . go 0 Nothing . Text.unpack
+repoCandidates secrets text =
+    Set.fromList
+        [ mention.name
+        | (offset, behind, rest) <- zip3 [0 ..] (scanl (flip (:)) [] s) (tails s)
+        , not (any (inside offset) secrets)
+        , view <- behind : ["]" | offset `Set.member` redactionEnds]
+        , Just mention <- [mentionAt secrets offset view rest]
+        ]
   where
-    go _ _ [] = []
-    go offset before s@(c : more)
-        -- What follows a secret follows its placeholder.
-        | any (inside offset) secrets = go (offset + 1) (Just ']') more
-        | otherwise =
-            [mention.name | Just mention <- [mentionAt secrets offset before s]]
-                <> go (offset + 1) (Just c) more
+    s = Text.unpack text
+    -- With @]@ behind, an address check rejects nothing: these are where
+    -- every address the scan can find ends, IPv4 or IPv6.
+    redactionEnds =
+        Set.fromList $
+            [secret.end | secret <- secrets]
+                <> [ offset + n
+                   | (offset, rest) <- zip [0 ..] (tails s)
+                   , n <- addressLengths "]" rest
+                   ]
 
 -- | A literal from the deny file: trimmed and non-empty.
 newtype DenyWord = DenyWord Text
@@ -266,45 +295,49 @@ pieceText = \case
 placeholder :: Class -> Text
 placeholder cls = "[redacted:" <> classId cls <> "]"
 
-{- | What a matcher sees at a position: the character before, or Nothing at
-the start; the kept characters before it back to the last placeholder,
-nearest first; and the kept characters up to the next placeholder.
-@cutShort@ says that placeholder hid text that went on: a redaction of an
-earlier pass, which hid what followed @rest@ when that pass looked here, or
-the target, which is cut out of a longer token.
+{- | What a matcher sees at a position: the kept characters before it back
+to the last placeholder, nearest first, then @]@ for that placeholder (its
+closing bracket: what it hid is out of reach), empty at the start; and the
+kept characters up to the next placeholder. @cutShort@ says that
+placeholder hid text that went on: a redaction of an earlier pass, which
+hid what followed @rest@ when that pass looked here, or the target, which
+is cut out of a longer token.
 -}
 data Cursor = Cursor
     { offset :: Int
-    , before :: Maybe Char
     , behind :: String
     , rest :: String
     , cutShort :: Bool
     }
+
+-- | The character before the cursor, Nothing at the start.
+charBefore :: Cursor -> Maybe Char
+charBefore cursor = listToMaybe cursor.behind
 
 -- | The length of the longest match starting at the cursor, at least 1.
 type Matcher = Cursor -> Maybe Int
 
 -- | One pass; Nothing when it redacts nothing.
 scan :: (Cursor -> Maybe (Class, Int)) -> [Piece] -> Maybe [Piece]
-scan match input = case go Nothing [] input of
+scan match input = case go [] input of
     (_, False) -> Nothing
     (out, True) -> Just out
   where
-    go _ _ [] = ([], False)
-    go before behind ps@(Kept at c : more) =
-        case match (cursorAt at.offset before behind ps) of
+    go _ [] = ([], False)
+    go behind ps@(Kept at c : more) =
+        case match (cursorAt at.offset behind ps) of
             Just (cls, n) -> (Redacted at cls : fst (opaque (drop n ps)), True)
-            Nothing -> prepend (Kept at c) (go (Just c) (c : behind) more)
-    go _ _ (piece@(Placeholder _) : more) = prepend piece (opaque more)
-    go _ _ (piece@(Target _) : more) = prepend piece (opaque more)
-    go _ _ (piece@(Redacted _ _) : more) = prepend piece (opaque more)
-    opaque = go (Just ']') []
+            Nothing -> prepend (Kept at c) (go (c : behind) more)
+    go _ (piece@(Placeholder _) : more) = prepend piece (opaque more)
+    go _ (piece@(Target _) : more) = prepend piece (opaque more)
+    go _ (piece@(Redacted _ _) : more) = prepend piece (opaque more)
+    opaque = go "]"
     prepend piece (out, changed) = (piece : out, changed)
     -- Lazy: a matcher reads a short prefix of the run, and the end only
     -- when it reaches it.
-    cursorAt offset before behind ps =
+    cursorAt offset behind ps =
         let (rest, cutShort) = keptRun ps
-         in Cursor {offset, before, behind, rest, cutShort}
+         in Cursor {offset, behind, rest, cutShort}
     keptRun = \case
         Kept _ c : more -> let (cs, cut) = keptRun more in (c : cs, cut)
         [] -> ([], False)
@@ -321,12 +354,12 @@ matcher :: Context -> Class -> Matcher
 matcher ctx = \case
     Secret -> inSecret ctx.secrets
     DenyList -> wordsOf [word | DenyWord word <- ctx.deny]
-    AbsPath -> pathMatching isAbsPath
+    AbsPath -> absPath
     UserHost -> atMatching (isUserHost ctx.user ctx.host)
     Email -> atMatching isEmail
     PrivateRepo -> privateRepo ctx.secrets ctx.visibility
-    Ip -> ip
-    User -> pathMatching (isOwnedBy ctx.user)
+    Ip -> \cursor -> addressAt cursor.behind cursor.rest
+    User -> userSegment ctx.user
     Host -> wordsOf (hostWords ctx.host)
 
 {- | The rest of a secret's span from the cursor on. Anywhere inside, not only
@@ -356,7 +389,7 @@ privateRepo :: [Span] -> Map RepoName Visibility -> Matcher
 privateRepo secrets visibility cursor
     | any (inside cursor.offset) secrets = Nothing
     | otherwise = do
-        mention <- mentionAt secrets cursor.offset cursor.before cursor.rest
+        mention <- mentionAt secrets cursor.offset cursor.behind cursor.rest
         guard (not (null mention.after && cursor.cutShort))
         case (Map.lookup mention.name visibility, mention.reference) of
             (Just Private, _) -> Just mention.end
@@ -390,25 +423,26 @@ data Reference
 {- | 'repoAt', unless a secret holds part of the name: gh never sees a
 secret, and the scan asks gh only about what 'repoCandidates' listed.
 -}
-mentionAt :: [Span] -> Int -> Maybe Char -> String -> Maybe Mention
-mentionAt secrets offset before s = do
-    mention <- repoAt before s
+mentionAt :: [Span] -> Int -> String -> String -> Maybe Mention
+mentionAt secrets offset behind s = do
+    mention <- repoAt behind s
     let name = Span (offset + mention.nameStart) (offset + mention.end)
     guard (not (any (overlaps name) secrets))
     pure mention
   where
     overlaps a b = a.start < b.end && b.start < a.end
 
-{- | A repository named at the cursor: a GitHub URL (web, raw, API, SSH,
-git) with what follows it, or a bare @owner/name@ that starts a token.
+{- | A repository named at the cursor, given the text behind it, nearest
+first: a GitHub reference wherever it stands (ruling :197), a URL (web,
+raw, API, SSH, git) or a flake reference with what follows it; or a bare
+@owner/name@ that starts a token, as inside one it is a path's segments.
 -}
-repoAt :: Maybe Char -> String -> Maybe Mention
-repoAt before s
-    | maybe False isInToken before = Nothing
-    | otherwise = gitHubUrl s <|> bare
+repoAt :: String -> String -> Maybe Mention
+repoAt behind s = gitHubUrl behind s <|> flakeRef behind s <|> bare
   where
     isInToken c = isAlphaNum c || c `elem` ("-_./\\@~" :: String)
     bare = do
+        guard (not (maybe False isInToken (listToMaybe behind)))
         (name, n, after) <- ownerName s
         pure
             Mention
@@ -425,10 +459,11 @@ repoAt before s
 
 {- | A URL of a host GitHub serves repositories at (RFC 3986): any scheme or
 none, as scheme-relative @//@, userinfo, a port, or the SCP form
-@git\@github.com:owner/name@.
+@git\@github.com:owner/name@. With neither scheme nor userinfo, a host
+that 'continuesName' is a longer one.
 -}
-gitHubUrl :: String -> Maybe Mention
-gitHubUrl s = do
+gitHubUrl :: String -> String -> Maybe Mention
+gitHubUrl behind s = do
     let scheme = maybe 0 length (find (`isPrefixFold` s) schemes)
         afterScheme = drop scheme s
         userinfo = case span isUserinfoChar afterScheme of
@@ -436,6 +471,7 @@ gitHubUrl s = do
             _ -> 0
         atHost = drop userinfo afterScheme
     host <- find (`isPrefixFold` atHost) hosts
+    guard (scheme + userinfo > 0 || not (continuesName behind))
     (separator, atOwner) <- pathStart (drop (length host) atHost)
     (name, n, after) <- ownerName atOwner
     let nameStart = scheme + userinfo + length host + separator
@@ -452,6 +488,8 @@ gitHubUrl s = do
     hosts =
         [ "api.github.com/repos"
         , "raw.githubusercontent.com"
+        , "codeload.github.com"
+        , "gist.github.com"
         , "www.github.com"
         , "github.com"
         ]
@@ -462,6 +500,35 @@ gitHubUrl s = do
             (port@(_ : _), '/' : path) -> Just (length port + 2, path)
             _ -> Just (1, more)
         _ -> Nothing
+
+-- | A Nix flake reference, @github:owner/name@.
+flakeRef :: String -> String -> Maybe Mention
+flakeRef behind s = do
+    guard (isPrefixFold scheme s && not (continuesName behind))
+    (name, n, after) <- ownerName (drop (length scheme) s)
+    pure
+        Mention
+            { name
+            , nameStart = length scheme
+            , end = length scheme + n
+            , after
+            , reference = GitHubReference
+            }
+  where
+    scheme = "github:"
+
+{- | The text behind, nearest first, goes on into what starts here, so that
+is a longer name: @docs.github.com@ is no GitHub host, @xgithub:@ no
+flake scheme. A closing bracket counts as a letter: behind a placeholder
+the scan cannot see the text it hid, which 'repoCandidates' sees.
+-}
+continuesName :: String -> Bool
+continuesName = \case
+    '.' : c : _ -> isNameChar c
+    c : _ -> isNameChar c
+    [] -> False
+  where
+    isNameChar c = isAlphaNum c || c `elem` ("-]" :: String)
 
 {- | @owner/name@ at the start: the name in lower case, the length it takes
 and what follows the name's characters. A name loses the full stops that
@@ -495,7 +562,7 @@ missed.
 -}
 wordsOf :: [Text] -> Matcher
 wordsOf literals cursor
-    | isWordChar cursor.before = Nothing
+    | isWordChar (charBefore cursor) = Nothing
     | otherwise =
         maximumMaybe
             [ n
@@ -519,32 +586,37 @@ firstLabel = Text.takeWhile (/= '.')
 
 -- Paths ------------------------------------------------------------------
 
-{- | A token that starts a path: after a delimiter or a short flag such as
-@-I@, up to white space or a closing quote or bracket, without a sentence's
-final punctuation. A path with a space stops at the space.
+{- Shape classes (ip, abs-path, the user's segment, GitHub references) fail
+closed (ruling :197): a candidate matches whatever precedes it, and only
+proof that it is none rejects it. -}
+
+{- | An absolute path at any position, up to white space or a closing quote
+or bracket, without a sentence's final punctuation. A path with a space
+stops at the space. So @./bin/x@ loses @/bin/x@: a false positive we
+accept. A URL's path after its host is none.
 -}
-pathMatching :: (String -> Bool) -> Matcher
-pathMatching holds cursor
-    | startsToken, holds token = Just (length token)
+absPath :: Matcher
+absPath cursor
+    | isAbsPath (charBefore cursor) token
+    , not (inUrlPath cursor.behind) =
+        Just (length token)
     | otherwise = Nothing
   where
-    startsToken = maybe True isTokenStart cursor.before || isFlag cursor.behind
     token =
         dropWhileEnd
             (`elem` (".,;:" :: String))
             (takeWhile (not . isTokenEnd) cursor.rest)
-    -- Nearest first: letters, then the dash that starts a token.
-    isFlag behind = case span isAsciiLetter behind of
-        (_ : _, '-' : more) -> maybe True isTokenStart (listToMaybe more)
-        _ -> False
-    isTokenStart c = isSpace c || c `elem` ("([{<>\"'`=,:|]*" :: String)
-    isTokenEnd c = isSpace c || c `elem` ("`'\")]}<>|[*" :: String)
+
+isTokenEnd :: Char -> Bool
+isTokenEnd c = isSpace c || c `elem` ("`'\")]}<>|[*" :: String)
 
 {- | POSIX paths under a root of FHS 3.0, macOS or Nix, so a web route like
-@/api/v1@ stays; a home path; a Windows drive or UNC path; a file URI.
+@/api/v1@ stays; a home path; a Windows drive or UNC path; a file URI. A
+drive letter or @file:@ after a letter is part of a longer word, such as a
+URL scheme.
 -}
-isAbsPath :: String -> Bool
-isAbsPath = \case
+isAbsPath :: Maybe Char -> String -> Bool
+isAbsPath before = \case
     '/' : path -> case splitOn '/' path of
         root : more -> root `elem` roots && not (all null more)
         [] -> False
@@ -554,9 +626,10 @@ isAbsPath = \case
         _ -> False
     drive : ':' : separator : path
         | isAsciiLetter drive && separator `elem` ("\\/" :: String) ->
-            startsSegment path
-    token -> sameFold "file:/" (take 6 token)
+            notInWord && startsSegment path
+    token -> notInWord && sameFold "file:/" (take 6 token)
   where
+    notInWord = not (maybe False isAlphaNum before)
     startsSegment = \case
         c : _ -> c `notElem` ("\\/" :: String)
         [] -> False
@@ -567,14 +640,42 @@ roots =
         "bin boot dev etc home lib lib32 lib64 media mnt opt proc root run sbin srv\
         \ sys tmp usr var nix Users Volumes private Applications Library System"
 
--- | @~user@, or an absolute path through a directory named for the user.
-isOwnedBy :: UserName -> String -> Bool
-isOwnedBy (UserName name) = \case
-    '~' : home -> isName (takeWhile (/= '/') home)
-    '/' : path -> any isName (splitOn '/' path)
-    _ -> False
+{- | @~user@, or the user's name as a whole segment of any path, after a
+slash or a backslash: @/data/user@, and @home/user@ in a relative path too.
+A URL's path after its host is none.
+-}
+userSegment :: UserName -> Matcher
+userSegment (UserName name) cursor
+    | null user || inUrlPath cursor.behind = Nothing
+    | otherwise = case (cursor.behind, cursor.rest) of
+        (_, '~' : home) | isUser home -> Just (1 + length user)
+        (separator : _, segment)
+            | separator `elem` ("/\\" :: String), isUser segment -> Just (length user)
+        _ -> Nothing
   where
-    isName segment = not (null segment) && sameFold (Text.unpack name) segment
+    user = Text.unpack name
+    isUser s =
+        sameFold
+            user
+            (dropWhileEnd (`elem` (".,;:" :: String)) (takeWhile (not . isSegmentEnd) s))
+    isSegmentEnd c = isTokenEnd c || c `elem` ("/\\" :: String)
+
+{- | The cursor is in a URL's path, after its host: the token behind it holds
+a scheme's @://@ or starts with @//@, then a host. A @file:///@ URI has no
+host: its path is a local one.
+-}
+inUrlPath :: String -> Bool
+inUrlPath behind = afterHost token || any schemeThenHost (tails token)
+  where
+    token =
+        reverse
+            (takeWhile (\c -> not (isTokenEnd c || c `elem` ("({" :: String))) behind)
+    schemeThenHost = \case
+        ':' : more -> afterHost more
+        _ -> False
+    afterHost = \case
+        '/' : '/' : c : _ -> c /= '/'
+        _ -> False
 
 -- user@host and email ------------------------------------------------------
 
@@ -590,7 +691,7 @@ atMatching :: (At -> Bool) -> Matcher
 atMatching holds cursor = case span isLocalChar cursor.rest of
     (local@(first : _), '@' : afterAt)
         | isWordChar first
-        , not (maybe False isWordChar cursor.before)
+        , not (maybe False isWordChar (charBefore cursor))
         , Just (domain, n, after) <- labels afterAt
         , holds At {local, domain, after} ->
             Just (length local + 1 + n)
@@ -636,34 +737,87 @@ isEmail at = case reverse (map (map foldCase) at.domain) of
 
 -- Addresses ---------------------------------------------------------------
 
-{- | A maximal run of address characters between non-word neighbours, so
-@v1.2.3.4@ and @std::io@ stay. A trailing full stop ends a sentence; a
-trailing colon may too. An IPv4 address takes its port. After a colon only
-an IPv4 address starts, as in @host:10.0.0.1@: the tail of an IPv6
-address, such as @db8::1@ in a documentation one, is one too.
+{- | The length of an address at the start of @rest@, the text behind it
+given nearest first, at any position. Only proof rejects one: an IPv4
+address inside a longer run of digits and dots, as in the version
+@1.2.3.4.5@; an IPv6 address inside a longer hex group, inside a longer
+address that starts earlier, or that a word character continues: its hex
+letters are digits, and @std::io@ is a path in code. The text behind only
+rejects, never changes a length: 'repoCandidates' relies on it.
 -}
-ip :: Matcher
-ip cursor = case cursor.before of
-    Just c | isNeighbour c -> Nothing
-    Just ':' -> addressBy isIPv4WithPort
-    _ -> addressBy isAddress
+addressAt :: String -> String -> Maybe Int
+addressAt behind rest = maximumMaybe (addressLengths behind rest)
+
+-- | The length of each address, IPv4 and IPv6, that 'addressAt' finds.
+addressLengths :: String -> String -> [Int]
+addressLengths behind rest =
+    [ length address
+    | Just address <- [ipv4At behind rest, ipv6At behind rest]
+    , not (isExempt address)
+    ]
+
+{- | Four dotted decimals (RFC 3986) and a port: the leading address of a host
+name too, as in @\<address\>.nip.io@.
+-}
+ipv4At :: String -> String -> Maybe String
+ipv4At behind rest = do
+    guard (not (digitsGoOn behind))
+    (address, after) <- dottedQuad rest
+    guard (isIPv4address address && not (digitsGoOn after))
+    pure (address <> port after)
   where
-    addressBy valid = case span isAddressChar cursor.rest of
-        (_, c : _) | isNeighbour c -> Nothing
-        (run, _) -> case find valid (candidates (dropWhileEnd (== '.') run)) of
-            Just address | not (isExempt address) -> Just (length address)
-            _ -> Nothing
-    isNeighbour c = isAlphaNum c || c `elem` ("_." :: String)
+    -- Either way: a digit, or a full stop then a digit.
+    digitsGoOn = \case
+        '.' : c : _ -> isDigit c
+        c : _ -> isDigit c
+        [] -> False
+    port = \case
+        ':' : more
+            | (digits@(_ : _), _) <- span isDigit more
+            , length digits <= 5 ->
+                ':' : digits
+        _ -> ""
+
+-- | Four runs of digits joined by full stops at the start, and what follows.
+dottedQuad :: String -> Maybe (String, String)
+dottedQuad = go (4 :: Int)
+  where
+    go n s = case span isDigit s of
+        ([], _) -> Nothing
+        (digits, more) | n == 1 -> Just (digits, more)
+        (digits, '.' : more) -> do
+            (others, after) <- go (n - 1) more
+            pure (digits <> "." <> others, after)
+        _ -> Nothing
+
+ipv6At :: String -> String -> Maybe String
+ipv6At behind rest = do
+    guard (not (inHexGroup behind || insideEarlier))
+    address <- longestIPv6 rest
+    guard (not (wordGoesOn (drop (length address) rest)))
+    pure address
+  where
+    inHexGroup = maybe False isHexDigit . listToMaybe
+    -- An earlier start, at a group's edge, whose address runs past the cursor.
+    insideEarlier =
+        or
+            [ maybe False ((> k) . length) (longestIPv6 (reverse (take k back) <> rest))
+            | k <- [1 .. length back]
+            , not (inHexGroup (drop k behind))
+            ]
+    back = takeWhile (\c -> isHexDigit c || c == ':') behind
+    wordGoesOn = \case
+        c : _ -> isAlphaNum c || c == '_'
+        [] -> False
+
+{- | The longest IPv6 address (RFC 4291 2.2) at the start. A bare @::@ is
+valid IPv6 but is Haskell's type annotation in prose.
+-}
+longestIPv6 :: String -> Maybe String
+longestIPv6 s = find valid (reverse (inits (takeWhile isAddressChar s)))
+  where
     isAddressChar c = isHexDigit c || c `elem` (".:" :: String)
-    candidates run = case reverse run of
-        ':' : shorter -> [run, reverse shorter]
-        _ -> [run]
-    -- A bare @::@ is valid IPv6 but is Haskell's type annotation in prose.
-    isAddress a = (isIPv6address a && any isHexDigit a) || isIPv4WithPort a
-    isIPv4WithPort a = case break (== ':') a of
-        (address, ':' : port) -> isIPv4address address && isPort port
-        (address, _) -> isIPv4address address
-    isPort port = not (null port) && length port <= 5 && all isDigit port
+    valid a = ':' `elem` a && any isHexDigit a && isIPv6address a
 
 {- | Documentation ranges (RFC 5737, RFC 6676; RFC 3849 as updated by
 RFC 9637) and loopback identify no machine.
@@ -686,8 +840,8 @@ v6Groups address = case Text.breakOn "::" address of
     (whole, "") -> groups whole
     (front, back) -> do
         heads <- groups front
-        tails <- groups (Text.drop 2 back)
-        pure (heads <> replicate (8 - length heads - length tails) 0 <> tails)
+        lasts <- groups (Text.drop 2 back)
+        pure (heads <> replicate (8 - length heads - length lasts) 0 <> lasts)
   where
     groups t
         | Text.null t = Just []

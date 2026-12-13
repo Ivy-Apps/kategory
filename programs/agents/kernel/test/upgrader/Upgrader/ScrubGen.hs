@@ -11,6 +11,7 @@ module Upgrader.ScrubGen (
     genNames,
     genCleanBody,
     genDirtyBody,
+    genGluedBody,
     repoNamed,
     token,
 ) where
@@ -129,24 +130,40 @@ data Dirty = Dirty {body :: Text, planted :: [Text]}
     deriving stock (Show)
 
 genCleanBody :: Gen Text
-genCleanBody = (.body) <$> genBody ((,[]) <$> genClean)
+genCleanBody = (.body) <$> genBody separators ((,[]) <$> genClean)
 
 genDirtyBody :: Names -> Gen Dirty
-genDirtyBody names =
-    genBody (Gen.frequency [(1, (,[]) <$> genClean), (1, genPlanted names)])
+genDirtyBody names = genBody separators (genFragment 1 names)
 
-{- | Fragments, each wrapped as Markdown might and set apart by a separator,
-with what they planted.
+{- | Fragments glued with no separator, so a hit ends where the next one
+starts: a body to look for a name the scan asks gh about but
+'repoCandidates' missed. Glued fragments hide each other's hits, so this
+body plants nothing to check.
 -}
-genBody :: Gen (Text, [Text]) -> Gen Dirty
-genBody genFragment = do
+genGluedBody :: Names -> Gen Text
+genGluedBody names =
+    foldMap fst <$> Gen.list (Range.linear 0 12) (genFragment 3 names)
+
+-- | A clean fragment or, WEIGHT times as often, a planted hit.
+genFragment :: Int -> Names -> Gen (Text, [Text])
+genFragment weight names =
+    Gen.frequency [(1, (,[]) <$> genClean), (weight, genPlanted names)]
+
+separators :: [Text]
+separators = [" ", "\n", "\r\n", ", ", ". ", ": ", " - "]
+
+{- | Fragments, each wrapped as Markdown might and set apart by one of the
+separators, with what they planted.
+-}
+genBody :: [Text] -> Gen (Text, [Text]) -> Gen Dirty
+genBody between genOne = do
     fragments <- Gen.list (Range.linear 0 12) fragment
     pure Dirty {body = foldMap fst fragments, planted = foldMap snd fragments}
   where
     fragment = do
         wrap <- Gen.element [id, around "`" "`", around "(" ")", around "**" "**"]
-        (text, planted) <- genFragment
-        separator <- Gen.element [" ", "\n", "\r\n", ", ", ". ", ": ", " - "]
+        (text, planted) <- genOne
+        separator <- Gen.element between
         pure (wrap text <> separator, planted)
     around open close text = open <> text <> close
 
@@ -207,11 +224,11 @@ genPlanted :: Names -> Gen (Text, [Text])
 genPlanted names =
     Gen.choice $
         [named =<< Gen.element names.deny | not (null names.deny)]
-            <> [ whole <$> genAbsPath
+            <> [ glued (whole <$> genAbsPath)
                , whole <$> genUserHost names
                , whole <$> genEmail
-               , whole <$> genIp
-               , whole <$> genUserPath names
+               , glued (whole <$> genIp)
+               , glued ((,[names.user]) <$> genUserPath names)
                , named =<< Gen.element [names.hostLabel, names.hostName]
                , genRepoMention =<< Gen.element names.repos
                , whole <$> Gen.element names.secrets
@@ -219,6 +236,16 @@ genPlanted names =
   where
     whole text = (text, [text])
     named word = (,[word]) <$> genCased word
+
+{- | A shape class's hit, sometimes glued to a character before it: shape
+classes match whatever precedes them (ruling :197). No letter: a letter
+before a drive makes a longer word.
+-}
+glued :: Gen (Text, [Text]) -> Gen (Text, [Text])
+glued genHit = do
+    glue <- Gen.element ["", ";", "&", ".", "=", "host:"]
+    (text, planted) <- genHit
+    pure (glue <> text, planted)
 
 genAbsPath :: Gen Text
 genAbsPath = do
@@ -255,15 +282,18 @@ genIp = do
     octets <-
         (:) <$> Gen.int (Range.linear 10 126) <*> Gen.list (Range.singleton 3) genOctet
     port <- Gen.element ["", ":443", ":8080"]
+    -- The leading address of a host name such as nip.io's.
+    suffix <- Gen.element ["", ".nip.io"]
     first <- Text.pack . flip showHex "" <$> Gen.int (Range.linear 0x2400 0x2fff)
     groups <- Gen.list (Range.singleton 7) genGroup
-    Gen.element
-        [ dotted octets <> port
-        , Text.intercalate ":" (first : groups)
-        , Text.intercalate ":" (first : take 1 groups)
-            <> "::"
-            <> Text.concat (drop 6 groups)
-        ]
+    (<> suffix)
+        <$> Gen.element
+            [ dotted octets <> port
+            , Text.intercalate ":" (first : groups)
+            , Text.intercalate ":" (first : take 1 groups)
+                <> "::"
+                <> Text.concat (drop 6 groups)
+            ]
   where
     genOctet = Gen.int (Range.linear 0 255)
 
@@ -300,6 +330,10 @@ genRepoMention (repo, visibility) = do
             , Right ("git://github.com/" <> cased)
             , Right ("//github.com/" <> cased)
             , Right ("https://zq@github.com/" <> cased)
+            , Right ("github:" <> cased)
+            , Right ("https://codeload.github.com/" <> cased <> "/tar.gz/main")
+            , Right ("https://gist.github.com/" <> cased)
+            , Right ("x;github.com/" <> cased)
             ]
     let text = either id id mention
     pure $ case (visibility, mention) of
@@ -319,6 +353,7 @@ genSecret =
             (Range.linear 24 40)
             (Gen.frequency [(30, Gen.alphaNum), (1, Gen.element ("+/" :: String))])
 
+-- | A path through the user's directory: an absolute or a relative one.
 genUserPath :: Names -> Gen Text
 genUserPath names = do
     segment <- genSegment
@@ -326,6 +361,9 @@ genUserPath names = do
         [ "~" <> names.user
         , "~" <> names.user <> "/" <> segment
         , "/data/" <> names.user <> "/" <> segment
+        , "../../home/" <> names.user <> "/" <> segment
+        , "home/" <> names.user
+        , "Users\\" <> names.user <> "\\" <> segment
         ]
 
 genName :: Gen Text
