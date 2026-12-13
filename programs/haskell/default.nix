@@ -11,7 +11,7 @@ let
 
   # The formatters and linter: the runners, the lint check and treefmt share
   # them. Every fourmolu write goes through fourmolu-fixpoint.
-  tools = {
+  tools = rec {
     inherit (pkgs) hlint fourmolu;
     cabal-fmt = pkgs.haskell.lib.compose.justStaticExecutables hpkgs.cabal-fmt;
     # fourmolu in place until the files stop changing: one pass of fourmolu
@@ -19,7 +19,7 @@ let
     fourmolu-fixpoint = shellCheck.writeShellApplication {
       name = "fourmolu-fixpoint";
       runtimeInputs = [
-        pkgs.fourmolu
+        fourmolu
         pkgs.coreutils
       ];
       text = shellCheck.fragment ./fourmolu-fixpoint.sh;

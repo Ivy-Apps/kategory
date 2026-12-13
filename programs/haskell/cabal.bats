@@ -17,7 +17,6 @@ setup() {
   for tool in cabal hlint fourmolu cabal-fmt; do
     stub "$tool" "echo \"$tool \$*\" >>\"\$log\"; [ \"\$1\" = list-bin ] && last=\${!#} && echo /built/\${last#exe:}; exit 0"
   done
-  # The real wrapper, around the fourmolu stub.
   script_on_path fourmolu-fixpoint "$BATS_TEST_DIRNAME/fourmolu-fixpoint.sh"
   cd "$BATS_TEST_TMPDIR" || return
 }
