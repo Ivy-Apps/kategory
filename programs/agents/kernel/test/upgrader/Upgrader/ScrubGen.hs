@@ -4,8 +4,10 @@ local name, address and deny word is built at runtime: the repo is public.
 -}
 module Upgrader.ScrubGen (
     Names (..),
+    Dirty (..),
     contextOf,
     coveredClasses,
+    dotted,
     genNames,
     genCleanBody,
     genDirtyBody,
@@ -14,6 +16,7 @@ module Upgrader.ScrubGen (
 ) where
 
 import Data.Char (toUpper)
+import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -50,7 +53,7 @@ data Names = Names
 
 {- | The facts the shell gathers about this body: gitleaks' find of every
 secret, and gh's answer for every repository a scan may ask about. A name
-not planted is one gh cannot see.
+not planted is a public one, as @actions/checkout@ is.
 -}
 contextOf :: Names -> Text -> Context
 contextOf names body =
@@ -72,7 +75,7 @@ contextOf names body =
     answers =
         Map.fromList
             [(name, v) | (repo, v) <- names.repos, Just name <- [parseRepoName repo]]
-    answer name = Map.findWithDefault NotFound name answers
+    answer name = Map.findWithDefault Public name answers
 
 -- | A name the test spells right: a typo is a test bug, so it throws.
 repoNamed :: Text -> RepoName
@@ -83,34 +86,68 @@ repoNamed name =
 coveredClasses :: [Class]
 coveredClasses = [minBound ..]
 
+{- | Names no redacted text hides in a text the scrub keeps, so that a
+planted text in the output is a leak and nothing else.
+-}
 genNames :: Gen Names
-genNames = do
+genNames = Gen.filter apart $ do
     user <- genName
     hostLabel <- genName
     domain <- Gen.element ["", ".lan", ".local"]
-    deny <- Gen.list (Range.linear 0 3) genDenyWord
+    -- An empty deny file has its unit test; here each body may plant a word.
+    deny <- Gen.list (Range.linear 1 3) genDenyWord
     repos <- Gen.list (Range.linear 1 3) genRepo
     secrets <- Gen.list (Range.linear 1 2) genSecret
     pure
         Names {user, hostLabel, hostName = hostLabel <> domain, deny, repos, secrets}
+  where
+    apart names =
+        length (nub (map fst names.repos)) == length names.repos
+            && and
+                [ not (Text.toLower hidden `Text.isInfixOf` Text.toLower kept)
+                | hidden <-
+                    names.deny
+                        <> [names.hostLabel, names.hostName]
+                        <> [repo | (repo, v) <- names.repos, isRedacted v]
+                , kept <-
+                    "zqowner/zqrepo"
+                        : [repo | (repo, v) <- names.repos, not (isRedacted v)]
+                ]
+
+-- | gh's answers that redact a repository however a body names it.
+isRedacted :: Visibility -> Bool
+isRedacted = \case
+    Private -> True
+    Internal -> True
+    Public -> False
+    NotFound -> False
+
+{- | A body with hits planted, and each text of them that must not survive
+the scrub, in any case.
+-}
+data Dirty = Dirty {body :: Text, planted :: [Text]}
+    deriving stock (Show)
 
 genCleanBody :: Gen Text
-genCleanBody = genBody genClean
+genCleanBody = (.body) <$> genBody ((,[]) <$> genClean)
 
-genDirtyBody :: Names -> Gen Text
+genDirtyBody :: Names -> Gen Dirty
 genDirtyBody names =
-    genBody (Gen.frequency [(1, genClean), (1, genPlanted names)])
+    genBody (Gen.frequency [(1, (,[]) <$> genClean), (1, genPlanted names)])
 
--- | Fragments, each wrapped as Markdown might and set apart by a separator.
-genBody :: Gen Text -> Gen Text
-genBody genFragment =
-    Text.concat <$> Gen.list (Range.linear 0 12) fragment
+{- | Fragments, each wrapped as Markdown might and set apart by a separator,
+with what they planted.
+-}
+genBody :: Gen (Text, [Text]) -> Gen Dirty
+genBody genFragment = do
+    fragments <- Gen.list (Range.linear 0 12) fragment
+    pure Dirty {body = foldMap fst fragments, planted = foldMap snd fragments}
   where
     fragment = do
         wrap <- Gen.element [id, around "`" "`", around "(" ")", around "**" "**"]
-        text <- genFragment
+        (text, planted) <- genFragment
         separator <- Gen.element [" ", "\n", "\r\n", ", ", ". ", ": ", " - "]
-        pure (wrap text <> separator)
+        pure (wrap text <> separator, planted)
     around open close text = open <> text <> close
 
 {- | No clean fragment holds "zq" but the target repository, which no class
@@ -134,7 +171,7 @@ genClean =
             , "/api/v1/orders"
             , "/10x-engineer"
             , "dev@example.com"
-            , "git@github.com"
+            , "git@github.com:zqowner/zqrepo.git"
             , "x :: Int"
             , "12:30:45"
             , "https://github.com/"
@@ -165,19 +202,23 @@ genDocumentationIp = do
         , "::1"
         ]
 
-genPlanted :: Names -> Gen Text
+-- | A hit and the texts of it the scrub must remove.
+genPlanted :: Names -> Gen (Text, [Text])
 genPlanted names =
     Gen.choice $
-        [genCased =<< Gen.element names.deny | not (null names.deny)]
-            <> [ genAbsPath
-               , genUserHost names
-               , genEmail
-               , genIp
-               , genUserPath names
-               , genCased =<< Gen.element [names.hostLabel, names.hostName]
-               , genRepoMention =<< Gen.element (map fst names.repos)
-               , Gen.element names.secrets
+        [named =<< Gen.element names.deny | not (null names.deny)]
+            <> [ whole <$> genAbsPath
+               , whole <$> genUserHost names
+               , whole <$> genEmail
+               , whole <$> genIp
+               , whole <$> genUserPath names
+               , named =<< Gen.element [names.hostLabel, names.hostName]
+               , genRepoMention =<< Gen.element names.repos
+               , whole <$> Gen.element names.secrets
                ]
+  where
+    whole text = (text, [text])
+    named word = (,[word]) <$> genCased word
 
 genAbsPath :: Gen Text
 genAbsPath = do
@@ -236,22 +277,37 @@ genRepo = do
     visibility <- Gen.element [Private, Private, Internal, Public, NotFound]
     pure (owner <> "/" <> name, visibility)
 
--- | Each way a body names a repository on GitHub, in any case.
-genRepoMention :: Text -> Gen Text
-genRepoMention repo = do
+{- | Each way a body names a repository on GitHub, in any case, and what of
+it must go: a private or internal name wherever it stands, and a GitHub
+reference to a name gh cannot see.
+-}
+genRepoMention :: (Text, Visibility) -> Gen (Text, [Text])
+genRepoMention (repo, visibility) = do
     cased <- genCased repo
-    Gen.element
-        [ cased
-        , cased <> "#12"
-        , cased <> "@v1.2"
-        , "github.com/" <> cased
-        , "https://github.com/" <> cased <> "/blob/main/x.md"
-        , "https://www.github.com/" <> cased <> ".git"
-        , "https://raw.githubusercontent.com/" <> cased <> "/main/x"
-        , "https://api.github.com/repos/" <> cased
-        , "git@github.com:" <> cased <> ".git"
-        , "ssh://git@github.com/" <> cased
-        ]
+    mention <-
+        Gen.element
+            [ Left cased
+            , Left (cased <> "/pull/3")
+            , Right (cased <> "#12")
+            , Right (cased <> "@v1.2")
+            , Right ("github.com/" <> cased)
+            , Right ("https://github.com/" <> cased <> "/blob/main/x.md")
+            , Right ("https://www.github.com/" <> cased <> ".git")
+            , Right ("https://raw.githubusercontent.com/" <> cased <> "/main/x")
+            , Right ("https://api.github.com/repos/" <> cased)
+            , Right ("git@github.com:" <> cased <> ".git")
+            , Right ("ssh://git@github.com/" <> cased)
+            , Right ("git://github.com/" <> cased)
+            , Right ("//github.com/" <> cased)
+            , Right ("https://zq@github.com/" <> cased)
+            ]
+    let text = either id id mention
+    pure $ case (visibility, mention) of
+        (Private, _) -> (text, [repo])
+        (Internal, _) -> (text, [repo])
+        (NotFound, Right _) -> (text, [text])
+        (NotFound, Left _) -> (text, [])
+        (Public, _) -> (text, [])
 
 {- | A key as gitleaks finds one: high in entropy, base64 letters, so some
 hold a slash and look like a repository.
