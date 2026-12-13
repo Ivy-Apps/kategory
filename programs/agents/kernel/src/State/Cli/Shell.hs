@@ -712,7 +712,8 @@ jobReply steps name input call job = case job of
             Nothing -> maybe Quiet Deny <$> unboundGate call slot gate
     Asks want ->
         callerBinding call >>= \(slot, bound) -> do
-            answer <- answering name bound (wantAnswer steps name input call want slot bound)
+            answer <-
+                answering name bound (wantAnswer steps name input call want slot bound)
             -- Asked after the spawn's own write: what it logged decides the deny.
             unadmitted <- case spawnCallOf want of
                 Just toolCall ->
@@ -1099,7 +1100,8 @@ wantAt ::
     Eff es Answer
 wantAt steps name call want bound linked = case want of
     SpanHandback message usage ->
-        Says <$> maybe (pure "") (endLinked call.session (endingOf message) usage) linked
+        Says
+            <$> maybe (pure "") (endLinked call.session (endingOf message) usage) linked
     Hook.HandedBack {} -> atRun steps name call want bound
     ResumeRun opened ->
         ( \model -> \case
@@ -1795,25 +1797,26 @@ runAnswer steps call found want = case want of
         -- Read before the lock, as @state next@ does: GitHub may take its whole timeout.
         (facts, told) <- readFacts
         tool <- spawnerTool
-        onHook facts.pr $ \stamp run -> Says <$> case commit
-            stamp
-            run
-            ( (Cli, SessionStarted (sessionOf call opened))
-                : [(Cli, event) | event <- maybeToList (restartOf steps opened.source run.state)]
-            ) of
-            Left refusal ->
-                ( []
-                , failureText
-                    "resume"
-                    (explainIn run.g run.state refusal)
-                )
-            Right (restart, after) ->
-                let (new, _, out) = adviceOf steps facts told Nothing tool stamp after
-                 in ( map (.envelope) restart <> new
-                    , recordedLines restart
-                        <> showRun steps after.g after.state (keptLines after)
-                        <> out.text
+        onHook facts.pr $ \stamp run ->
+            Says <$> case commit
+                stamp
+                run
+                ( (Cli, SessionStarted (sessionOf call opened))
+                    : [(Cli, event) | event <- maybeToList (restartOf steps opened.source run.state)]
+                ) of
+                Left refusal ->
+                    ( []
+                    , failureText
+                        "resume"
+                        (explainIn run.g run.state refusal)
                     )
+                Right (restart, after) ->
+                    let (new, _, out) = adviceOf steps facts told Nothing tool stamp after
+                     in ( map (.envelope) restart <> new
+                        , recordedLines restart
+                            <> showRun steps after.g after.state (keptLines after)
+                            <> out.text
+                        )
     SpawnRole spawned spawn origin -> do
         parent <- callerSpan call
         (facts, told) <- readFacts
@@ -1881,34 +1884,36 @@ runAnswer steps call found want = case want of
                               )
                                 <$> spawn
                             )
-        onHook facts.pr $ \stamp run -> Says <$> case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
-            <|> unadmitted stamp run of
-            {- The route hook denies a relay's refusal, the spawn hook the ready list's
-            ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
-            Just why ->
-                either
-                    (\refusal -> ([], failureText "spawn" (explainIn run.g run.state refusal)))
-                    (\(written, _) -> (map (.envelope) written, recordedLines written))
-                    ( commit
-                        stamp
-                        run
-                        [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
-                          , SelfResumed refusal
-                          )
-                        | let refusal = SpawnRefused spawned why
-                        ]
-                    )
-            Nothing -> spawnLogged stamp run
+        onHook facts.pr $ \stamp run ->
+            Says <$> case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
+                <|> unadmitted stamp run of
+                {- The route hook denies a relay's refusal, the spawn hook the ready list's
+                ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
+                Just why ->
+                    either
+                        (\refusal -> ([], failureText "spawn" (explainIn run.g run.state refusal)))
+                        (\(written, _) -> (map (.envelope) written, recordedLines written))
+                        ( commit
+                            stamp
+                            run
+                            [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
+                              , SelfResumed refusal
+                              )
+                            | let refusal = SpawnRefused spawned why
+                            ]
+                        )
+                Nothing -> spawnLogged stamp run
     StartsSpan spawn -> do
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn
         -- A subagent's spawn is no step of the flow, so GitHub is not asked.
-        onHook Nothing $ \stamp run -> Says <$> case commit stamp run (spanStarted run parent (Just (spawn, checkout))) of
-            Left refusal ->
-                ( []
-                , failureText "spawn" (explainIn run.g run.state refusal)
-                )
-            Right (written, _) -> (map (.envelope) written, "")
+        onHook Nothing $ \stamp run ->
+            Says <$> case commit stamp run (spanStarted run parent (Just (spawn, checkout))) of
+                Left refusal ->
+                    ( []
+                    , failureText "spawn" (explainIn run.g run.state refusal)
+                    )
+                Right (written, _) -> (map (.envelope) written, "")
     Hook.HandedBack message agent role usage -> do
         linked <- callerSpan call
         head' <- maybe (pure Nothing) spanHead linked
@@ -1995,7 +2000,9 @@ runAnswer steps call found want = case want of
                                 )
                             -- Denied only once its refusal is logged: the retry reads it.
                             Left refusal' ->
-                                ([], Says (failure <> failureText "handback" (explainIn run.g run.state refusal')))
+                                ( []
+                                , Says (failure <> failureText "handback" (explainIn run.g run.state refusal'))
+                                )
              in case ( loggedAlready run.logged sources || pipedFirst
                      , Fold.childRunsAwaited run.g run.state (familyOf steps role)
                      , followedAt steps run.g run.state role
@@ -2039,7 +2046,11 @@ runAnswer steps call found want = case want of
     -- One write, so one failure to read the log is told once.
     grownAt toolCall called tokens reached = case (Resume.contextCalls steps called, reached) of
         ([], Nothing) -> pure ""
-        _ -> answerText <$> onHook Nothing (\stamp run -> Says <$> contextAt toolCall called tokens reached stamp run)
+        _ ->
+            answerText
+                <$> onHook
+                    Nothing
+                    (\stamp run -> Says <$> contextAt toolCall called tokens reached stamp run)
     {- What the lead's call told of its context, then the limits it crossed,
     each logged once in its own run (a seq is per run), and what the
     crossings tell it.

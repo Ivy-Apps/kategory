@@ -209,8 +209,8 @@ import State.Run.Fold (
     over,
     unvoided,
  )
-import State.Run.Id (digestOf)
 import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
+import State.Run.Id (digestOf)
 import State.Run.Observation (
     ErrorKind,
     Observation (HandbackRefused),

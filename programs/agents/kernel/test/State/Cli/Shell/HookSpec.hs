@@ -271,19 +271,27 @@ spec = describe "state-hook over the doubles" $ do
                     otherLogged <- logged world
 
                     let reason = denialOf first
-                    (fmap (Text.isInfixOf "SubagentHandback") reason, fmap (Text.isInfixOf "READY") reason)
+                    ( fmap (Text.isInfixOf "SubagentHandback") reason
+                        , fmap (Text.isInfixOf "READY") reason
+                        )
                         `shouldBe` (Just True, Just True)
                     fmap (Text.isInfixOf "state handback") reason `shouldBe` Just False
                     refusals once `shouldBe` [NoToken]
-                    (same.code, denialOf same, refusals sameLogged) `shouldBe` (0, Nothing, [NoToken])
-                    (other.code, denialOf other, refusals otherLogged) `shouldBe` (0, Nothing, [NoToken, NoToken])
+                    (same.code, denialOf same, refusals sameLogged)
+                        `shouldBe` (0, Nothing, [NoToken])
+                    (other.code, denialOf other, refusals otherLogged)
+                        `shouldBe` (0, Nothing, [NoToken, NoToken])
 
             it "lets a worker's hand-back refused for another reason through" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
                 _ <- hook world "spawn" (spawnedSlice "s1")
                 _ <- hook world "bind" (spawnResult "implementer")
 
-                said <- hook world "handback" (handedBackBy "implementer" "a1" "READY done\nBrief: banana\n")
+                said <-
+                    hook
+                        world
+                        "handback"
+                        (handedBackBy "implementer" "a1" "READY done\nBrief: banana\n")
                 envelopes <- logged world
 
                 (said.code, denialOf said) `shouldBe` (0, Nothing)

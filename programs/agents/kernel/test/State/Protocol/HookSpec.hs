@@ -38,6 +38,7 @@ import State.Protocol.Binding (
     SpanLink (..),
     slotOf,
  )
+import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Run.Event (
     AgentRole (..),
@@ -45,7 +46,16 @@ import State.Run.Event (
     Checkout (..),
     DraftPr (..),
     Envelope (..),
-    Event (Observed, Restarted, SpanEnded, SpanStarted, Spawned, Stopped, Took, Voided),
+    Event (
+        Observed,
+        Restarted,
+        SpanEnded,
+        SpanStarted,
+        Spawned,
+        Stopped,
+        Took,
+        Voided
+    ),
     Harness (..),
     Model (..),
     ModelId (..),
@@ -66,9 +76,8 @@ import State.Run.Event (
  )
 import State.Run.EventGen (aWait, fuelSet, line, logOf, run, runId, started)
 import State.Run.Fold (RunState (..))
-import State.Run.Id (SpanId (..))
-import State.Protocol.Handback (tokenWords)
 import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
+import State.Run.Id (SpanId (..))
 import State.Run.Observation (
     ErrorKind (..),
     Observation (HandbackRefused),
@@ -1043,7 +1052,8 @@ spec = describe "the hooks" $ do
             map (`logWith` sources) [[], [hooked 1]] `shouldBe` [False, False]
 
     describe "a refused hand-back's verdict" $ do
-        let refusedBy key = Observed (HandbackRefused key (AgentRole "implementer") Nothing NoToken "done")
+        let refusedBy key =
+                Observed (HandbackRefused key (AgentRole "implementer") Nothing NoToken "done")
             keys = [Main, AgentKey (AgentId "a1"), AgentKey (AgentId "a2")]
         it "denies iff line 1 has no token and the log holds no refusal of this agent" $
             hedgehog $ do
@@ -1055,7 +1065,9 @@ spec = describe "the hooks" $ do
 
         it "tells the worker to call SubagentHandback again with a token" $
             case handbackVerdict Main [] NoTokenCase of
-                DenyOnce why -> filter (not . (`Text.isInfixOf` why)) ("SubagentHandback" : tokenWords) `shouldBe` []
+                DenyOnce why ->
+                    filter (not . (`Text.isInfixOf` why)) ("SubagentHandback" : tokenWords)
+                        `shouldBe` []
                 LetThrough -> expectationFailure "a first hand-back with no token is let through"
 
     describe "a session start" $ do
