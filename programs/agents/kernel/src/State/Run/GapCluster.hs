@@ -66,10 +66,11 @@ clusterStatus ::
     Links -> (EventRef -> Maybe GapStatus) -> EventRef -> Maybe ClusterStatus
 clusterStatus named statusOf gap = asCluster <$> statusOf (rootOf named gap)
   where
-    -- Slice S4 adds the arm for a stored Linked gap that resolves to itself
-    -- (its root voided): it maps to RootOpen.
     asCluster = \case
         Open -> RootOpen
+        -- A stored Linked gap that is its own root had its root voided: it is
+        -- open again.
+        Linked _ -> RootOpen
         FixProposed pr -> RootFixProposed pr
         Closed closure -> RootClosed closure
 
