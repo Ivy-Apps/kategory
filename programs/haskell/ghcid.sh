@@ -3,7 +3,7 @@
 # `<name>-quick-test`: a GHCi kept warm, so asking whether the code typechecks
 # costs a reload, not a build. Ported from Ivy-Apps/haskell-template's
 # nix/ghcid. Nix sets before it: name (the dev shell it spawns), package_dir,
-# source_dirs, test_flags, respawn_on and version.
+# source_dirs, skipped_dirs, test_flags, failure_report, respawn_on and version.
 #
 # What looks arbitrary:
 # - ghcid restarts on a cabal file edit: else an added module leaves a stale
@@ -16,7 +16,8 @@
 # - Kills go by process tree: the GHCi ghcid owns carries nothing to match on.
 # - quick-test runs in the same session through ghcid's `--test` hook, so a
 #   worktree holds one GHCi. It runs the unit suite (`testSuites.test`) only.
-#   Unfiltered it runs that suite compiled, faster for all of it.
+#   Unfiltered it runs that suite compiled, faster for all of it, and writes
+#   no failure report: `--rerun` reruns the last filtered run's failures.
 # - A typecheck first waits for a verdict newer than every source, then
 #   touches the reload trigger twice and takes only a verdict written after the
 #   second touch: ghcid never interrupts a running load, so a load that began
@@ -42,28 +43,109 @@ run_quick_typecheck() {
   typecheck
 }
 
-# With a filter, the examples `--match` selects run in the session: exit 0 when
-# they pass, 1 when they fail, none match or the code does not typecheck, 2 when
-# no answer could be had. Without one, the `<name>-test` runner of the same
-# suite. The filter may follow hspec's own `-m`/`--match`, as a rerun hint
-# prints it.
+# With a filter (see parse_quick_test), the examples it selects run in the
+# session: exit 0 when they pass, 1 when they fail, none match or the code does
+# not typecheck, 2 on a usage error or when no answer could be had. Without
+# one, the `<name>-test` runner of the same suite. Either way it first says how
+# many spec modules the other suites hold, which it never runs.
 run_quick_test() {
   enter_session
+  parse_quick_test "$@"
+  report_skipped
   if [ "$#" -eq 0 ]; then
     exec nix run "$root#$name-test"
   fi
-  case $1 in
-    -m | --match) shift ;;
-    *) ;;
-  esac
-  if [ "$#" -eq 0 ]; then
-    printf 'usage: %s-quick-test [-m|--match] <pattern>\n' "$name" >&2
-    exit 2
+  # shellcheck disable=SC2310 # a predicate
+  if "$rerun" && ! failures_recorded; then
+    printf '%s: no failure recorded in %s, so nothing to rerun\n' "$name" "$failure_report" >&2
+    exit 0
   fi
   typecheck
-  request_run "$@"
+  request_run
   await_run
-  report_run "$*"
+  report_run "${matches[@]}"
+}
+
+# Sets `matches`, hspec's `--match` patterns, ORed, and `rerun` from
+# quick-test's arguments. `-m`/`--match` starts a pattern, as hspec's rerun
+# hint prints it; the bare words after it join it, as `just` drops quoting. A
+# word ending in `Spec` or `.hs` selects the modules of the spec files it names
+# (spec_patterns). Other bare words join one pattern. `--rerun` reruns the
+# last run's failures. Exits 2 on anything else.
+parse_quick_test() {
+  matches=()
+  rerun=false
+  local words=""
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -m | --match)
+        add_match "$words"
+        words=""
+        ;;
+      --rerun) rerun=true ;;
+      -*)
+        printf 'usage: %s-quick-test [--rerun] [FooSpec | path/FooSpec.hs | -m pattern | word]...\n' "$name" >&2
+        exit 2
+        ;;
+      *Spec | *.hs)
+        add_match "$words"
+        words=""
+        spec_patterns "$1"
+        ;;
+      *) words=${words:+$words }$1 ;;
+    esac
+    shift
+  done
+  add_match "$words"
+}
+
+add_match() {
+  [ -z "$1" ] || matches+=("$1")
+}
+
+# Adds the describe path hspec-discover gives each spec file the token $1
+# names: `/State.Foo/` for test/State/FooSpec.hs. A bare `FooSpec` names every
+# FooSpec.hs, a path the one whose path it ends with or that ends with it: the
+# script runs in the package dir, so a path from the repository root is longer.
+# A source module's path names its spec's: src/State/Foo.hs, `/State.Foo/`.
+# Says which modules it found, as a basename repeats across dirs.
+spec_patterns() {
+  local token=$1 dir paths path module
+  local -a found=() patterns
+  [[ "$token" == *.hs ]] || token+=.hs
+  for dir in "${source_dirs[@]}"; do
+    paths=$(find "$dir" -type f -name "${token##*/}")
+    while IFS= read -r path; do
+      if [[ "/$path" == *"/$token" || "/$token" == *"/$path" ]]; then
+        module=${path#"$dir"/}
+        module=${module%.hs}
+        module=${module//\//.}
+        found+=("${module%Spec}")
+      fi
+    done <<<"$paths"
+  done
+  if [ "${#found[@]}" -eq 0 ]; then
+    printf '%s: no spec file matches "%s"\n' "$name" "$1" >&2
+    exit 2
+  fi
+  printf '%s: %s runs %s\n' "$name" "$1" "${found[*]}" >&2
+  patterns=("${found[@]/#//}")
+  matches+=("${patterns[@]/%//}")
+}
+
+# One line per suite quick-test never runs: its runner call names its spec dir
+# too (default.nix). Counts modules, not examples: those only a run can count.
+report_skipped() {
+  local dir specs
+  for dir in "${skipped_dirs[@]}"; do
+    specs=$(find "$dir" -type f -name '*Spec.hs' -printf x)
+    printf '%s: skipped %s spec modules in %s (run %s-%s)\n' "$name" "${#specs}" "$dir" "$name" "$dir" >&2
+  done
+}
+
+# hspec reruns the whole suite when its report is missing or lists no failure.
+failures_recorded() {
+  [ -s "$failure_report" ] && ! grep -q 'failureReportPaths = \[\]' "$failure_report"
 }
 
 # $1: the session's state directory, $2: its worktree root. Kills the daemon
@@ -370,11 +452,19 @@ report() {
 
 # ghcid takes no commands once running, so a run is requested through files:
 # the request id, then hspec's arguments, one per line. Touching the trigger
-# reloads, and after a good load the hook runs it.
+# reloads, and after a good load the hook runs it. Runs `matches` and, when
+# `rerun`, the failures hspec recorded last time. The report path is absolute:
+# GHCi's cwd is not the package dir.
 request_run() {
+  local -a args=(--no-color --format=failed-examples "${test_flags[@]}" "--failure-report=$PWD/$failure_report")
+  local pattern
+  for pattern in "${matches[@]}"; do
+    args+=(--match "$pattern")
+  done
+  ! "$rerun" || args+=(--rerun)
   request_id="$$-$RANDOM-$EPOCHSECONDS"
   rm -f "$test_report" "$test_result"
-  printf '%s\n' "$request_id" --no-color --format=failed-examples "${test_flags[@]}" --match "$*" >"$test_request"
+  printf '%s\n' "$request_id" "${args[@]}" >"$test_request"
   request_reload
 }
 
@@ -408,8 +498,8 @@ own_result() {
   [ "${line%% *}" = "$request_id" ]
 }
 
-# $1: the filter. The result line is `<id> <examples> <failures>`, or
-# `<id> aborted: <why>`.
+# The arguments: the filter's patterns. The result line is
+# `<id> <examples> <failures>`, or `<id> aborted: <why>`.
 report_run() {
   local result
   result=$(<"$test_result")
@@ -421,7 +511,11 @@ report_run() {
       exit 2
       ;;
     "0 "*)
-      printf '%s: no test matches "%s"\n' "$name" "$1" >&2
+      {
+        printf '%s: no test matches' "$name"
+        printf ' "%s"' "$@"
+        printf '\n'
+      } >&2
       exit 1
       ;;
     *" 0") print_capped "$test_report" <"$test_report" ;;
