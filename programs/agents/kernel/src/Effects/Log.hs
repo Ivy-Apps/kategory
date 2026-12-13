@@ -27,6 +27,8 @@ module Effects.Log (
     lastAt,
     placeOf,
     latestReviewOf,
+    openGaps,
+    openRootRead,
     report,
     sql,
     runLogIO,
@@ -100,7 +102,10 @@ import State.Run.Event (
     parseRunId,
     runIdText,
  )
+import State.Run.Gap (gapSourceText, parseGapText)
+import State.Run.GapSimilar (OpenRoot (..))
 import State.Run.Id (EventRef (..))
+import State.Step.Artifact (parseRepo)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -124,6 +129,8 @@ data Log :: Effect where
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    -- | Every open gap of every run, without the write lock.
+    OpenGaps :: Log m [OpenRoot]
     {- | A fixed report over every run, as TSV. Only the real store answers
     it, as SQLite computes it (#552 s9): the in-memory double has no SQL.
     -}
@@ -282,6 +289,29 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
 
+{- | Every open gap of every run, as the projections hold it, in no order.
+Each is a root, as a linked gap is not open ('Gaps.openStatuses'). A gap
+logged after this read is not among them, so read it before the lock of a
+command that logs one, and that gap is never its own match.
+-}
+openGaps :: (Log :> es) => Eff es [OpenRoot]
+openGaps = send OpenGaps
+
+{- | The open gap this row holds, or why the projection never writes it: a
+bug, as the store was edited.
+-}
+openRootRead :: Report.StoredOpen -> Either String OpenRoot
+openRootRead row =
+    maybe
+        (Left ("an open gap the projection never writes: " <> show row))
+        Right
+        ( OpenRoot
+            <$> (EventRef <$> parseRunId row.runId <*> pure row.id)
+            <*> lookup row.source [(gapSourceText s, s) | s <- [minBound .. maxBound]]
+            <*> traverse parseRepo row.repo
+            <*> parseGapText row.text
+        )
+
 -- | A fixed report's rows in this window, as TSV with a header.
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
@@ -333,6 +363,9 @@ onStore upcasts path op store = case op of
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    OpenGaps ->
+        Sql.readOnly path (Report.openGaps Gaps.openStatuses)
+            >>= either (throwIO . userError) pure . traverse openRootRead
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
         Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)

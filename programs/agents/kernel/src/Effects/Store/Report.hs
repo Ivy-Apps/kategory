@@ -8,6 +8,8 @@ order, then by time or id.
 Only the waits report's rest time and a run's tree, by "Data.Report", and
 each gap's cluster status, by "Data.Report.Gaps", are computed outside SQL,
 from rows read back here.
+
+The open gaps @state record gap@ compares a new gap with are read back here too.
 -}
 module Effects.Store.Report (
     Filter (..),
@@ -17,6 +19,8 @@ module Effects.Store.Report (
     gaps,
     feedback,
     waits,
+    StoredOpen (..),
+    openGaps,
 ) where
 
 import Control.Exception (throwIO)
@@ -30,6 +34,8 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Tsv (Cell (..), Result (..))
 import Database.SQLite3 (SQLData (..))
 import Effects.Store.Sql (ReadOnly, select)
+import GHC.Generics (Generic)
+import Numeric.Natural (Natural)
 
 {- | The rows a report keeps: at or after this time, as the store spells
 times, and of this run's tree, the run and every run below it, each when
@@ -210,6 +216,38 @@ waits ro window = do
         , "ORDER BY run_id, min(step_visit_id)"
         ]
         (params <> [SQLText (restsJson (rests visits spans))])
+
+{- | An open gap as the store holds it, its cells as @gaps@ spells them,
+and its run's repository as @run_states@ spells it, when the run named one.
+-}
+data StoredOpen = StoredOpen
+    { runId :: Text
+    , id :: Natural
+    , source :: Text
+    , repo :: Maybe Text
+    , text :: Text
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+{- | Every gap of every run whose status is one of these spellings: the
+caller passes the one open-gap rule, as to 'runs'.
+-}
+openGaps :: [Text] -> ReadOnly -> IO [StoredOpen]
+openGaps open ro =
+    readBack
+        ro
+        [ "SELECT json_group_array(json_object("
+        , "  'runId', gaps.run_id,"
+        , "  'id', gaps.id,"
+        , "  'source', gaps.source,"
+        , "  'repo', run_states.repo,"
+        , "  'text', gaps.text))"
+        , "FROM gaps"
+        , "LEFT JOIN run_states ON run_states.run_id = gaps.run_id"
+        , "WHERE gaps.status IN (SELECT value FROM json_each(?1))"
+        ]
+        [SQLText (jsonText open)]
 
 {- | Rows read back for Haskell: the statement selects one JSON array of
 them, which decodes to these. A statement or JSON the code does not match
