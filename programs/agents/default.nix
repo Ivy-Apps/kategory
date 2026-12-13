@@ -37,6 +37,7 @@ let
   guards = import ./hooks/guards {
     inherit pkgs;
     agentHook = hooks.module;
+    editRoles = lib.attrNames (lib.filterAttrs (_: role: lib.elem "edit" role.capabilities) roles);
   };
   dedupLib = import ./lib/passes/dedup.nix {
     inherit pkgs lib;

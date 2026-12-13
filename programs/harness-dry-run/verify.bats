@@ -19,22 +19,23 @@ setup() {
   git -C "$dir/repo" remote add origin "$dir/origin.git"
   git -C "$dir/repo" push -q origin main
   cd "$dir/repo" || return 1
-  root=$(state init --notes "$dir/notes" | sed -n 's/^run //p')
-  state record instructed goal "add hello.txt" >/dev/null
+  STATE=${STATE:-state}
+  root=$("$STATE" init --notes "$dir/notes" | sed -n 's/^run //p')
+  "$STATE" record instructed goal "add hello.txt" >/dev/null
 }
 
 verify() { bash -euo pipefail "$BATS_TEST_DIRNAME/verify.sh" "$@"; }
 
 handed_over_and_relayed() {
-  state handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null
-  state relay successor --session-name s --tmux-session none --platform linux >/dev/null
-  state relay ended >/dev/null
+  "$STATE" handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null
+  "$STATE" relay successor --session-name s --tmux-session none --platform linux >/dev/null
+  "$STATE" relay ended >/dev/null
 }
 
 finished() {
-  state override ready "the test skips the flow" >/dev/null
-  state record ready.done https://github.com/harness-dry-run/toy/pull/1 >/dev/null
-  state record gaps.done >/dev/null
+  "$STATE" override ready "the test skips the flow" >/dev/null
+  "$STATE" record ready.done https://github.com/harness-dry-run/toy/pull/1 >/dev/null
+  "$STATE" record gaps.done >/dev/null
 }
 
 # A branch on the origin whose hello.txt holds $1.
@@ -51,14 +52,14 @@ gh_called() { printf '%s\n' "$@" >>"$dir/gh/calls.log"; }
 # A review child run of run $1, started in a worktree named $2.
 review_started() {
   git worktree add -q "$dir/$2"
-  (cd "$dir/$2" && state init --notes "$dir/notes-$2" --flow review --parent "$1" --base main >/dev/null)
+  (cd "$dir/$2" && "$STATE" init --notes "$dir/notes-$2" --flow review --parent "$1" --base main >/dev/null)
 }
 
 # A review child run of run $1, in a worktree named $2, that finished.
 review_finished() {
   review_started "$1" "$2"
-  (cd "$dir/$2" && state override handback "the test skips the flow" >/dev/null &&
-    state record handback.done >/dev/null)
+  (cd "$dir/$2" && "$STATE" override handback "the test skips the flow" >/dev/null &&
+    "$STATE" record handback.done >/dev/null)
 }
 
 a_passing_run() {
@@ -166,9 +167,10 @@ ci_answered() { printf '%s\n' "$@" >>"$dir/gh/checks.log"; }
 # A 10x root run in place of the engineer one, its session s1 bound to it by
 # the bind hook, as Claude Code fires it after the lead's `state init`.
 a_10x_root() {
+  # The bind hook matches the command as the lead types it: `state`, not $STATE.
   local init=(state init --notes "$dir/notes-10x" --flow 10x --goal toy) printed
   rm -rf "$dir/state"
-  printed=$("${init[@]}")
+  printed=$("$STATE" "${init[@]:1}")
   root=$(sed -n 's/^started //p' <<<"$printed")
   fired bind "$(jq -nc --arg command "${init[*]}" --arg stdout "$printed" '{event: "afterTool",
     tool: "shell", call: null, input: {command: $command, description: "start the run"},
@@ -187,24 +189,24 @@ fired() {
 # child at work: its run id in c1.
 a_10x_run_at_its_fan_out() {
   a_10x_root
-  state override breakdown the test skips the flow >/dev/null
-  state epic open toy --repo harness-dry-run/toy --branch epic/toy >/dev/null
-  state task add t1 Hello --base on_epic:toy --branch hello --fuel low >/dev/null
-  state task add t2 Bye --base on_epic:toy --branch bye --fuel low >/dev/null
-  state record breakdown.done >/dev/null
+  "$STATE" override breakdown the test skips the flow >/dev/null
+  "$STATE" epic open toy --repo harness-dry-run/toy --branch epic/toy >/dev/null
+  "$STATE" task add t1 Hello --base on_epic:toy --branch hello --fuel low >/dev/null
+  "$STATE" task add t2 Bye --base on_epic:toy --branch bye --fuel low >/dev/null
+  "$STATE" record breakdown.done >/dev/null
   c1=$(child_started t1 hello)
 }
 
 # Task $1's engineer child started in a worktree on branch $2: its run id.
 child_started() {
-  state record spawning "$1" >/dev/null
+  "$STATE" record spawning "$1" >/dev/null
   git worktree add -q -b "$2" "$dir/$2"
-  (cd "$dir/$2" && state init --notes "$dir/notes-$2" --parent "$root" --task "$1") |
+  (cd "$dir/$2" && "$STATE" init --notes "$dir/notes-$2" --parent "$root" --task "$1") |
     sed -n 's/^started //p'
 }
 
 # Child run $1 hands back READY, as the 10x pipes it in.
-child_handed_back() { printf 'READY done\nRun: %s\n' "$1" | state handback engineer >/dev/null; }
+child_handed_back() { printf 'READY done\nRun: %s\n' "$1" | "$STATE" handback engineer >/dev/null; }
 
 # The lead's context past its warn limit after a tool call: the run drains.
 context_past_warn() {
@@ -217,14 +219,14 @@ context_past_warn() {
 # epic's PR to main merged and the run finished; the origin and the fake gh's
 # PRs as the merges left them.
 the_rest_merged() {
-  state record task t1 merged https://github.com/harness-dry-run/toy/pull/1 >/dev/null
+  "$STATE" record task t1 merged https://github.com/harness-dry-run/toy/pull/1 >/dev/null
   c2=$(child_started t2 bye)
   child_handed_back "$c2"
-  state record task t2 "${1-merged}" https://github.com/harness-dry-run/toy/pull/2 >/dev/null
-  state epic ready toy --pr https://github.com/harness-dry-run/toy/pull/3 >/dev/null
-  state epic merged toy >/dev/null
-  state record merge.done https://github.com/harness-dry-run/toy/pull/3 >/dev/null
-  state record gaps.done >/dev/null
+  "$STATE" record task t2 "${1-merged}" https://github.com/harness-dry-run/toy/pull/2 >/dev/null
+  "$STATE" epic ready toy --pr https://github.com/harness-dry-run/toy/pull/3 >/dev/null
+  "$STATE" epic merged toy >/dev/null
+  "$STATE" record merge.done https://github.com/harness-dry-run/toy/pull/3 >/dev/null
+  "$STATE" record gaps.done >/dev/null
   toy_pushed_to epic/toy main
   pr 1 MERGED "Adds hello.txt."
   pr 2 MERGED $'Adds bye.txt.\n\n## Decided without you\n\n- **IMPORTANT: bye.txt - the goal flags it**'
@@ -400,8 +402,8 @@ a_passing_10x_run() {
 # set, at its pick hub.
 architect_started() {
   rm -rf "$dir/state"
-  state init --flow architect --notes "$dir/architect-notes" >/dev/null
-  state record fuel.set Low >/dev/null
+  "$STATE" init --flow architect --notes "$dir/architect-notes" >/dev/null
+  "$STATE" record fuel.set Low >/dev/null
 }
 
 # The lead finalized a design, wrote it as doc $1 with text $2, and recorded
@@ -410,21 +412,21 @@ doc_written() {
   mkdir -p "$(dirname "$1")" "$dir/architect-notes"
   printf '%s' "$2" >"$1"
   printf 'the design' >"$dir/architect-notes/design.md"
-  state record architect.finalize >/dev/null
-  state record derisk.enough >/dev/null
-  state record derisk/notes.done >/dev/null
-  state record plan.done "$dir/architect-notes/design.md" >/dev/null
-  state record skip_refine.skip >/dev/null
-  state record present.done >/dev/null
-  state record confirm.confirmed >/dev/null
-  state record adopt.done >/dev/null
-  state record deliver.doc >/dev/null
-  state record doc.written "${3-$1}" >/dev/null
+  "$STATE" record architect.finalize >/dev/null
+  "$STATE" record derisk.enough >/dev/null
+  "$STATE" record derisk/notes.done >/dev/null
+  "$STATE" record plan.done "$dir/architect-notes/design.md" >/dev/null
+  "$STATE" record skip_refine.skip >/dev/null
+  "$STATE" record present.done >/dev/null
+  "$STATE" record confirm.confirmed >/dev/null
+  "$STATE" record adopt.done >/dev/null
+  "$STATE" record deliver.doc >/dev/null
+  "$STATE" record doc.written "${3-$1}" >/dev/null
 }
 
 architect_finished() {
-  state record architect.enough >/dev/null
-  state record architect/notes.done >/dev/null
+  "$STATE" record architect.enough >/dev/null
+  "$STATE" record architect/notes.done >/dev/null
 }
 
 @test "an architect run that wrote its doc and finished passes, with no self-resume" {
@@ -493,7 +495,7 @@ pr_review_started() {
   printf '{"number": 7, "url": "%s", "baseRefName": "main", "headRefName": "feat", "isDraft": false, "state": "OPEN",
     "title": "t", "body": "b", "comments": [], "reviews": [], "commits": []}\n' "$url" >"$dir/gh/prs/7.json"
   local init=(state init --notes "$dir/notes" --flow review --pr "$url") printed
-  printed=$("${init[@]}")
+  printed=$("$STATE" "${init[@]:1}")
   root=$(sed -n 's/^run //p' <<<"$printed")
   fired bind "$(jq -nc --arg command "${init[*]}" --arg stdout "$printed" '{event: "afterTool",
     tool: "shell", call: null, input: {command: $command, description: "start the run"},
@@ -524,21 +526,21 @@ agent_handed_back() {
 
 # The lead's loop: `state next`, then its record.
 step() {
-  state next >/dev/null
-  state record "$@" >/dev/null
+  "$STATE" next >/dev/null
+  "$STATE" record "$@" >/dev/null
 }
 
 # The review past its gather, at review_plan, its one requirement added.
 pr_review_gathered() {
   researched risk skeptic
   step risk/notes.done
-  state requirement add --source pr_body "a is a" >/dev/null
+  "$STATE" requirement add --source pr_body "a is a" >/dev/null
 }
 
 # The lead's plan: one shard holding a.txt, its reviewers planted.
 pr_review_planned() {
   pr_review_gathered
-  state shard add s --title s --why s --assign a.txt >/dev/null
+  "$STATE" shard add s --title s --why s --assign a.txt >/dev/null
   step review_plan.done code R1
   planned=1
 }
@@ -555,7 +557,7 @@ pr_review_ended() {
     step review_plan.done code R1
   }
   for attempt in 1 2 3 4 5; do
-    spawns=$(state next | sed -n 's/^SPAWN \([^ ]*\) --reviewer \([^ ]*\) .*/\1 \2/p')
+    spawns=$("$STATE" next | sed -n 's/^SPAWN \([^ ]*\) --reviewer \([^ ]*\) .*/\1 \2/p')
     [[ -n $spawns ]] || break
     while read -r role slot; do reviewer_handed_back "$role" "$slot" "$read" "$attempt"; done <<<"$spawns"
   done

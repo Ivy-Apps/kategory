@@ -46,7 +46,7 @@ tool call.
   | spawn | before a delegate | at a choice, records the spawn (a researcher's `spawned`); adds `state next` and a warning when a role off the advice is spawned; never rewrites the prompt |
   | handback | before a hand-back | records it and adds what it recorded, or the refusal and `fix:` |
   | bind | after a shell that ran `state init`; after a spawn | binds the agent to the run init printed, and records `session_started` (trigger `init`) when another session bound it last; binds a worker to its spawner's run |
-  | route | before a shell, an edit, a write or a delegate | the one denying hook (below) |
+  | route | before a shell, an edit, a write or a delegate | the one denying hook (below; amended: handback denies once too, see Options) |
   | begin | a subagent starts; a typed lead skill; a Skill call of one | tells a spawned lead its run starts at its prompt's `state init` line, a worker its `state brief`, a lead skill (`engineer`, `10x-engineer`, `architect`, `chief`) to begin with `state`, and marks it a lead |
   | stop | an agent stops; after a stop call | records that a child run's agent ended with no hand-back |
 
@@ -138,6 +138,10 @@ tool call.
 - **More denying hooks** (a spawn out of order, a Stop hook refusing
   "done"). Out for now: a refusal that blocks work costs more than one that
   tells. The kernel refuses an event off its flow instead (ADR 0014).
+  Amended: the handback hook denies a worker's hand-back whose line 1 opens
+  with no token, once per agent, so the worker fixes it itself. Its retry
+  goes through and the lead settles it as before (`handbackVerdict` in
+  `State.Protocol.Hook`).
 
 ## Consequences
 

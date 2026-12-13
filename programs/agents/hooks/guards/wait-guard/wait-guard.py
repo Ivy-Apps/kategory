@@ -17,7 +17,9 @@ not, the guard also blocks `gh pr checks --watch`, `gh run watch`, `pr-ci-wait`
 (the lead's CI wait), `watch` over
 a CI read, a status read (`gh pr checks`, `gh run view`, `gh run list`) in a
 `while`, `until` or `for` loop, and a status read the agent already made, in
-this command or an earlier one of the event's `history`. One status read stays
+this command or an earlier one of the event's `history`. A read is the same
+only with all the same words: one with another flag or operand is a new read.
+A command with `--help` or `-h` reads no CI. One status read stays
 allowed, because review agents read CI as evidence. So does a one-shot
 `gh pr checks <n>`, a call holding no other status read, an earlier one in the
 history or not: a subagent resumed after its caller waited reads the result
@@ -36,7 +38,7 @@ import sys
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from enum import Enum, auto
-from itertools import dropwhile, pairwise
+from itertools import dropwhile
 
 from agent_hook import BeforeTool, Deny, Spawned, Tool, emit_result, parse_event
 from bash_commands import Loop, Parsed, Simple, Unparsable, is_tail_follow, parse
@@ -68,21 +70,7 @@ UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=.*")
 SHELLS = {"bash", "sh"}
 SHELL_COMMAND_FLAG = re.compile(r"-[a-z]*c[a-z]*")
-# gh flags whose value is no operand of a status read. A filter such as `--branch`
-# stays out, so its value keeps reads of two branches apart.
-GH_VALUE_FLAGS = {
-    "-R",
-    "--repo",
-    "-q",
-    "--jq",
-    "-t",
-    "--template",
-    "--json",
-    "-L",
-    "--limit",
-    "-i",
-    "--interval",
-}
+HELP_FLAGS = {"--help", "-h"}
 # Parsing an earlier command spawns shfmt, so 500 of them cost seconds on each status
 # read. No command without this holds one, but for a `gh` split by a quote or a
 # continuation, which stays unseen: this guards accidents, not an adversary.
@@ -171,8 +159,10 @@ def is_one_shot_pr_checks(statuses: list[tuple[str, ...]]) -> bool:
             return False
 
 
-def ci_read(words: list[str]) -> CiRead:
+def ci_read(words: list[str]) -> CiRead:  # noqa: PLR0911 - one return per command
     match words:
+        case [*_] if HELP_FLAGS.intersection(words):
+            return CiRead.NONE
         case ["gh", "run", "watch", *_] | ["pr-ci-wait", *_]:
             return CiRead.WATCH
         case ["gh", "pr", "checks", *args]:
@@ -196,20 +186,8 @@ def is_watch_flag(arg: str) -> bool:
 
 
 def status_reads(steps: list[Step]) -> list[tuple[str, ...]]:
-    return [
-        status_key(step.words) for step in steps if ci_read(step.words) is CiRead.STATUS
-    ]
-
-
-def status_key(words: list[str]) -> tuple[str, ...]:
-    """What a status read asks about: its subcommand and first operand."""
-    args = words[3:]
-    operands = [
-        word
-        for before, word in pairwise(["", *args])
-        if not word.startswith("-") and before not in GH_VALUE_FLAGS
-    ]
-    return (*words[:3], *operands[:1])
+    """Each status read by all its words: only the very same read repeats."""
+    return [tuple(step.words) for step in steps if ci_read(step.words) is CiRead.STATUS]
 
 
 def parsed(command: str, around: Loop = Loop.NONE) -> list[Step]:

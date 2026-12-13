@@ -139,9 +139,10 @@ hooks run for their effect alone: what they print is dropped. So do
 `vocabulary.json`'s `errors` and `endReasons`. The tool
 `stopAgent` is one agent stopping another. The state hooks are `kernel/hooks.nix`, run by the Haskell
 `state-hook`: each finds its run through the agent's binding, at any depth,
-and `route`, their one denying hook, refuses a `state` call aimed at another
-run, a subagent's `state init` with no parent and a lead's write before its
-`state init`.
+and two deny. `route` refuses a `state` call aimed at another run, a
+subagent's `state init` with no parent and a lead's write before its
+`state init`. `handback` refuses a worker's hand-back whose line 1 opens with
+no token, once per agent: the worker calls again, and its retry goes through.
 Why: `docs/adr/0016-hooks-drive-the-state-record.md`.
 
 `hooks/guards/` holds the guards, Python programs on the contract that stop an

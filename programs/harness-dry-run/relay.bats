@@ -12,15 +12,16 @@ setup() {
   git init -q "$BATS_TEST_TMPDIR/repo"
   git -C "$BATS_TEST_TMPDIR/repo" commit -q --allow-empty -m base
   cd "$BATS_TEST_TMPDIR/repo" || return 1
-  run_id=$(state init --notes "$BATS_TEST_TMPDIR/notes" | sed -n 's/^run //p')
-  state record instructed goal "add hello.txt" >/dev/null
+  STATE=${STATE:-state}
+  run_id=$("$STATE" init --notes "$BATS_TEST_TMPDIR/notes" | sed -n 's/^run //p')
+  "$STATE" record instructed goal "add hello.txt" >/dev/null
 }
 
 relay() { bash -euo pipefail "$BATS_TEST_DIRNAME/relay.sh" "$@"; }
 
-launches() { state sql "SELECT count(*) FROM events WHERE type = 'successor_launched'" | tail -n 1; }
+launches() { "$STATE" sql "SELECT count(*) FROM events WHERE type = 'successor_launched'" | tail -n 1; }
 
-handed_over() { state handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null; }
+handed_over() { "$STATE" handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null; }
 
 @test "after a context handover it logs the successor's launch" {
   handed_over
