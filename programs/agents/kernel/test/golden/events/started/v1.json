@@ -1,0 +1,1 @@
+{"flow":"engineer","notes_dir":"/notes/r7f2","worktree":"/work/r7f2","repo":"o/r","deadline":"2026-12-10T12:00:00.000Z","principal":{"kind":"user","shape":{"kind":"own_pr"}},"interface":["ask_user","await","notify","hooks","background","spawner"]}

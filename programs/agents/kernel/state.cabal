@@ -209,6 +209,7 @@ test-suite state-test
     Data.FieldSpec
     Data.Payload.EventSpec
     Data.Payload.Fixtures
+    Data.Payload.SnapshotSpec
     Data.ReportSpec
     Data.TsvSpec
     Doubles.Clock
@@ -266,6 +267,7 @@ test-suite state-test
     State.Cli.ShellSpec
     State.Cli.ViewSpec
     State.E2ESpec
+    State.Files
     State.Flow.BlockSpec
     State.Flow.Collect
     State.Flow.CombinatorSpec

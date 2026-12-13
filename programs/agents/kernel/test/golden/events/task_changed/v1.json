@@ -1,0 +1,1 @@
+{"breakdown":2,"task":{"id":"t2","title":"Add the parser","deps":["t1"],"base":{"kind":"on_epic","epic":"parser-epic"},"branch":"parser","fuel":"balanced","qa":false,"heavy":true,"security":[],"shape":{"kind":"own_pr"},"plan":"child_confirms"}}
