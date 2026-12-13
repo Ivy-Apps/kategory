@@ -9,3 +9,13 @@ tests:    True
 -- builds do not read this file: nixpkgs passes its own -j.
 jobs:      $ncpus
 semaphore: True
+
+-- Fast local rebuilds, ADR 0029. -fomit-interface-pragmas keeps -O1 inside a
+-- module but leaves unfoldings out of its .hi, so a body edit no longer
+-- changes the interface hash and the other libraries stop recompiling
+-- (https://downloads.haskell.org/ghc/latest/docs/users_guide/using-optimisation.html#ghc-flag-fomit-interface-pragmas).
+-- -A64m: the bigger nursery ghc-capped gives the repl. CI and the installed
+-- `state` are nix builds that never read this file. The flag forces no
+-- rebuild: run `rm -rf dist-newstyle` once to drop old .hi files.
+package kategory
+  ghc-options: -fomit-interface-pragmas +RTS -A64m -RTS
