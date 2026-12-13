@@ -117,3 +117,9 @@ checks do.
   feature its testlib does not import. The upgrader (#16) follows the same
   layout: `upgrader-testlib`, run by `upgrader-test` and `unit-test`, and
   its E2E spec in `state-e2e`, so it has no check of its own.
+- #43: local builds take `-fomit-interface-pragmas +RTS -A64m -RTS` in
+  `cabal.project`. A body edit no longer changes the interface hash, so
+  importers in other libraries no longer recompile: the `State.Run.Event`
+  body edit builds in 8.5 s with 1 compile, down from 123 s with 103. A
+  cold build takes 105 s. CI and the installed `state` are nix builds,
+  untouched.
