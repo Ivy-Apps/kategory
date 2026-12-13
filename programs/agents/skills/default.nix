@@ -1,8 +1,6 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # name -> flake input store path of a third-party skill set.
-  externalSrcs,
   ...
 }:
 
@@ -23,16 +21,9 @@ let
   # upstream can reorganise its categories without breaking this list. A missing
   # or ambiguous name aborts evaluation.
   #
-  # To add a source: .claude/rules/agents-skills.md, "Adding a skill".
-  sources = {
-    vision = {
-      src = externalSrcs.vision;
-      roots = [ "skills" ];
-      skills = [
-        "vision" # /vision - draft and stress-test a repo's VISION.md; the upgrader names it
-      ];
-    };
-  };
+  # Empty today. To add a source: .claude/rules/agents-skills.md, "Adding a
+  # skill".
+  sources = { };
 
   # Custom skills committed under ./custom. Only names listed here are installed;
   # any other directory stays committed as a draft. See ./custom/README.md.

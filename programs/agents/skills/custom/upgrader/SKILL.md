@@ -129,10 +129,9 @@ The `gather` loop's `interview` step. Interview the owner as
 `~/.claude/skills/grilling/SKILL.md` says: one question at a time, facts
 found by researchers, decisions left to the owner. Cover these branches.
 
-**VISION.md**, when `vision-md` is missing. Read
-`~/.claude/skills/vision/SKILL.md`, then
-`${CLAUDE_SKILL_DIR}/references/vision.md`, whose overrides win. The result
-is approved VISION.md text, not a file yet. This branch is long, and that
+**VISION.md**, when `vision-md` is missing. Follow
+`${CLAUDE_SKILL_DIR}/references/vision.md`. The result is approved VISION.md
+text, not a file yet. This branch is long, and that
 is fine.
 
 **Toolchain.** Ask whether the dev shell is a Nix flake (recommended) or the
