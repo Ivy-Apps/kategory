@@ -75,12 +75,17 @@ repo. GitHub applies its template to every repo of that owner that has none.
 gh api repos/<owner>/.github --jq .private
 gh api "repos/<owner>/.github/git/trees/HEAD?recursive=1" \
   --jq '.tree[].path' | rg -i \
-  '^(\.github/|docs/)?(pull_request_template\.md|pull_request_template/.+)$'
+  '^(\.github/|docs/)?pull_request_template\.md$'
 ```
 
+- Only a single file in the root, `.github/` or `docs/` counts. A
+  `PULL_REQUEST_TEMPLATE/` folder fills a PR only by query, never by default.
 - A 404 or `true` means no default: the item stays missing.
 - A match means the owner has a default. Drop `pr-template` from the
   missing list. If that empties the list, the repo is at the standard.
+- This probe stays in prose for now. Detect cannot see the owner's `.github`
+  repo, and its report format is frozen. Moving the probe into detect is a
+  follow-up.
 
 Then:
 
@@ -106,7 +111,10 @@ stack's own toolchain. Either passes the standard. Our own repos always use
 a flake.
 
 **Commands and gotchas.** Ask what the owner runs to build, test and
-release. Ask what breaks for newcomers. These feed AGENTS.md in task 6.
+release. Ask what breaks for newcomers.
+
+The toolchain, commands and gotchas feed AGENTS.md in task 6. Ticket puts
+them in the epic body.
 
 **Delivery shape.** Ask how the PRs land:
 
@@ -114,7 +122,8 @@ release. Ask what breaks for newcomers. These feed AGENTS.md in task 6.
 - independent PRs to main (default when tasks do not depend on each other)
 - a PR stack
 
-Task 2 always lands alone on main, whatever the shape.
+Tasks 1 and 2 always land on main first, whatever the shape. The 10x tasks
+section says why.
 
 ## Plan
 
@@ -131,6 +140,7 @@ goes through Ticket below. Write the plan in the sections of
 - The missing items in priority order, P0 first.
 - For each item, its stack rows: tool, Justfile recipe, CI difference and
   traps, copied from the stack tables.
+- The interview answers: toolchain, commands and gotchas.
 - The 10x tasks below, only those with a missing item.
 - The P1 and P2 items as a follow-up epic, never as tasks.
 
@@ -142,11 +152,13 @@ part. The owner confirms before Ticket.
 **CI.** CI runs `just check` as one step, never the recipes one by one. A
 stack table's CI cell holds only what that row adds: a setup step, a diff
 upload, a separate workflow. A `-` adds nothing. Mutation testing always
-runs in its own workflow, never in `just check`.
+runs in its own workflow, never in `just check`. Pin every action by its
+full commit SHA.
 
 **Goldens.** `just snapshots-accept` records the goldens and prints the
 diff. `just check` and CI only verify, and CI uploads the diff images. CI
-never records.
+never records. Read each re-recorded golden before it lands. Never
+auto-commit them.
 
 ## The 10x tasks
 
@@ -155,7 +167,7 @@ One task per PR, in this order:
 | Task | Shape | Proof |
 |---|---|---|
 | 1 | dev shell (a Nix flake if chosen) and Justfile `check`, `test`, `fmt`, `lint` | each recipe runs |
-| 2 | formatter, applied once and mechanical; its own PR to main | `just fmt` leaves no diff |
+| 2 | formatter, applied once and mechanical | `just fmt` leaves no diff |
 | 3 | linter with a baseline, native or a count ratchet | `just lint` passes |
 | 4 | unit tests; snapshot tests for a UI repo | `just test` passes |
 | 5 | CI runs `just check` | a green CI run |
@@ -163,11 +175,19 @@ One task per PR, in this order:
 
 - A task installs the missing items whose `task` field is its number.
 - A task with no missing item is dropped. The others keep their numbers.
-- Task 3 waits for task 2's merge. It adds task 2's full 40-character squash
-  SHA, with a `#` comment, to the root `.git-blame-ignore-revs`.
-- Task 6's AGENTS.md names
-  `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
-- No other task waits on task 2. The 10x owns the bases and merges.
+- Tasks 1 and 2 each land on main as their own PR, in that order. Task 2
+  waits for task 1's merge: its proof needs task 1's `fmt` recipe. The 10x
+  squash-merges, and only a PR to main keeps task 2's SHA intact.
+- The other tasks land as the owner picked.
+- While the plan keeps task 2, two steps follow from it:
+  - Task 3 waits for task 2's merge. It adds task 2's full 40-character
+    squash SHA, with a `#` comment, to the root `.git-blame-ignore-revs`.
+  - Task 6's AGENTS.md names
+    `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+- When detect shows the formatter present, task 2 is dropped, and so are
+  both of those steps.
+- No task other than task 3 waits on task 2. The 10x owns the bases and
+  merges.
 
 ## Prose layout
 
@@ -208,8 +228,11 @@ docs/adr/            Nygard ADRs
 
 File one epic issue on the repo. Its body is the confirmed plan.
 
-1. Write the body to `<notes>/epic.md`. Put the approved VISION.md text in
-   its own section, verbatim, so task 6 commits it unattended.
+1. Write the body to `<notes>/epic.md`. Give these their own sections, so
+   task 6 works unattended:
+   - The approved VISION.md text, verbatim, inside a `~~~~markdown` fence.
+     Task 6 commits the fence contents byte for byte.
+   - The interview answers: toolchain, commands and gotchas.
 2. Scrub it into a second file, never in place:
 
    ```bash
@@ -234,8 +257,10 @@ It also holds:
 
 - The epic issue's URL.
 - One task per PR: the numbered tasks the plan kept.
-- The shape in words: "Task 2 lands alone as a PR to main. Task 3 waits for
-  its merge. The rest land as <shape>."
+- The shape in words. While the plan keeps task 2: "Tasks 1 and 2 each
+  land alone as a PR to main. Task 2 waits for task 1's merge. Task 3
+  waits for task 2's merge. The rest land as <shape>." With task 2
+  dropped: "Task 1 lands alone as a PR to main. The rest land as <shape>."
 
 Print the prompt in one code block, then its path. The owner starts the 10x.
 You never start it yourself. A later `/upgrader` run lists what is still

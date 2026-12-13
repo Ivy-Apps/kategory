@@ -8,8 +8,8 @@
 | TypeScript 7 `tsc --noEmit -p .` | types | `linter` | `lint` | - | 7.0 has no programmatic API. typescript-eslint typed rules and framework tooling still need TypeScript 6 beside it. |
 | Vitest `vitest run` | unit tests | `unit-tests` | `test` | - | Plain `vitest` is watch mode. Always pass `run` in recipes. |
 | Playwright `toHaveScreenshot` | web UI snapshots | `snapshot-tests` | `snapshots-accept` runs `playwright test --update-snapshots` | Run in the Playwright image; upload `test-results/` with `if: ${{ !cancelled() }}` | Record on Linux only, in the Playwright image of the exact `@playwright/test` version. A golden recorded on a Mac never matches Linux CI. |
-| Vitest 4+ browser mode `toMatchScreenshot`, only where browser mode is in use | web UI snapshots | `snapshot-tests` | `snapshots-accept` runs `vitest --update` | Upload the diffs | Goldens sit in `__screenshots__/`, named per browser and platform. Record them in CI or the same container. |
+| Vitest 4+ browser mode `toMatchScreenshot`, only where browser mode is in use | web UI snapshots | `snapshot-tests` | `snapshots-accept` runs `vitest run --update` | Upload the diffs | Goldens sit in `__screenshots__/`, named per browser and platform. Record them in CI or the same container. |
 | fast-check with `@fast-check/vitest` | property tests | `property-tests` | runs inside `test` | - | Fix the seed with `fc.configureGlobal({ seed })`. |
 | deslop or dependency-cruiser | architecture | `architecture-checks` | `architecture` | - | - |
 | StrykerJS with the Vitest runner | mutation | `mutation-testing` | `mutation-diff` runs `stryker run --incremental --mutate <file:lines>` | Its own workflow | Keep the incremental file between runs. |
-| Node setup | CI setup | `ci-just-check` | - | `actions/setup-node` with `node-version-file`, `npm ci`, then `npx playwright install --with-deps` when Playwright is in use | Take the latest action tags, pinned by SHA. |
+| Node setup | CI setup | `ci-just-check` | - | `actions/setup-node` with `node-version-file`, `npm ci`, then `npx playwright install --with-deps` when Playwright is in use | Take the latest action tags. |
