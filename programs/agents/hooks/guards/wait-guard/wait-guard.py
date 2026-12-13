@@ -295,8 +295,11 @@ def is_bare_kernel_test(words: list[str]) -> bool:
     `--` or an empty word alone is no pattern."""
     match words:
         case ["nix", "run", *args]:
-            target = list(dropwhile(lambda arg: not arg.endswith("#kernel-test"), args))
-            return bool(target) and not any(map(is_pattern_word, target[1:]))
+            match list(dropwhile(lambda arg: not arg.endswith("#kernel-test"), args)):
+                case [_, *rest]:
+                    return not any(map(is_pattern_word, rest))
+                case _:
+                    return False
         case ["just", "kernel", "test", *rest]:
             return not any(map(is_pattern_word, rest))
         case _:
