@@ -125,9 +125,9 @@ probe_key() {
 }
 
 # Runs the key file $2's flow and Fuel with the cli of commit $1, in a fresh
-# worktree, and stores its checks as run $3. Its output goes to stderr, its
-# stdout once it ends. A run
-# with no usable check stores nothing and exits 3, whatever its own status.
+# worktree, and stores its checks as run $3. All its output goes to stderr,
+# its stdout once it ends. A run with no usable check stores nothing and exits
+# 3, whatever its own status.
 probe_side() {
   local wt=$probe_tmp/$3 flow fuel status=0 checks
   flow=$(jq -r .flow "$2")

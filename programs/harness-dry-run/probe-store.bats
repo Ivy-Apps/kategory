@@ -231,7 +231,7 @@ EOF
 }
 
 @test "B4: per-check counts are the sum over runs, whatever order the runs are stored in" {
-  local order expected
+  local order n expected
   expected=$'pass\ta\tbase 2/3\npass\tb\tbase 1/1\npass\tc\tbase 0/2'
   for order in "1 2 3" "3 2 1" "2 3 1"; do
     rm -f "$db"

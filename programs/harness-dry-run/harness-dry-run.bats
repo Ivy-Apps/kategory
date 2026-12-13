@@ -34,10 +34,11 @@ esac"
   export claude_bin="$BATS_TEST_TMPDIR/bin/claude"
   stub claude "env >'$BATS_TEST_TMPDIR/env'; pwd -P >'$BATS_TEST_TMPDIR/cwd'"
 
-  # The driver's, the store's and the probe's functions, then the cli, under writeShellApplication's options.
+  # The fragments, then the cli, under writeShellApplication's options.
   {
     printf '#!%s\nset -euo pipefail\n' "$BASH"
-    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
+    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" \
+      "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
   } >"$BATS_TEST_TMPDIR/harness-dry-run"
   chmod +x "$BATS_TEST_TMPDIR/harness-dry-run"
 }
