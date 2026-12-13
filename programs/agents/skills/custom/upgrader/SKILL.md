@@ -175,9 +175,10 @@ One task per PR, in this order:
 
 - A task installs the missing items whose `task` field is its number.
 - A task with no missing item is dropped. The others keep their numbers.
-- Tasks 1 and 2 each land on main as their own PR, in that order. Task 2
-  waits for task 1's merge: its proof needs task 1's `fmt` recipe. The 10x
-  squash-merges, and only a PR to main keeps task 2's SHA intact.
+- Each of tasks 1 and 2 the plan keeps lands on main as its own PR, in
+  number order. While the plan keeps both, task 2 waits for task 1's
+  merge: its proof needs task 1's `fmt` recipe. The 10x squash-merges, and
+  only a PR to main keeps task 2's SHA intact.
 - The other tasks land as the owner picked.
 - While the plan keeps task 2, two steps follow from it:
   - Task 3 waits for task 2's merge. It adds task 2's full 40-character
@@ -257,10 +258,10 @@ It also holds:
 
 - The epic issue's URL.
 - One task per PR: the numbered tasks the plan kept.
-- The shape in words. While the plan keeps task 2: "Tasks 1 and 2 each
-  land alone as a PR to main. Task 2 waits for task 1's merge. Task 3
-  waits for task 2's merge. The rest land as <shape>." With task 2
-  dropped: "Task 1 lands alone as a PR to main. The rest land as <shape>."
+- The shape in words, `<early>` naming the kept tasks of 1 and 2: "Each
+  of <early> lands alone as a PR to main, in number order, after the
+  merge of the one before it. The rest land as <shape>." While the plan
+  keeps task 2, add: "Task 3 waits for task 2's merge."
 
 Print the prompt in one code block, then its path. The owner starts the 10x.
 You never start it yourself. A later `/upgrader` run lists what is still
