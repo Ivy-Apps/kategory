@@ -127,6 +127,7 @@ library
     State.Run.Feedback
     State.Run.Fold
     State.Run.Gap
+    State.Run.GapSimilar
     State.Run.HandbackRefusal
     State.Run.Id
     State.Run.IJson
@@ -339,6 +340,7 @@ test-suite state-test
     State.Run.EpicSpec
     State.Run.EventSpec
     State.Run.FoldSpec
+    State.Run.GapSimilarSpec
     State.Run.GapSpec
     State.Run.IJsonSpec
     State.Run.JobSpec
