@@ -15,28 +15,44 @@ build_all() {
   cabal build -v1 all
 }
 
-# The test suite $1, or with more arguments the examples of it `--match`
-# selects, which must be at least one.
+# A unit suite $1, or with more arguments the examples of it `--match`
+# selects, which must be at least one. Builds only that suite: `cabal test`
+# builds a suite's own dependencies, so one feature's edit compiles no other.
 run_test() {
-  local suite=$1
-  shift
+  test_run test_suite "$@"
+}
+
+# As run_test, for a suite whose specs run the package's executables: builds
+# every component first and exports bins.
+run_test_bins() {
+  test_run test_with_bins "$@"
+}
+
+# Runs the suite $2 through the function $1, with the hspec options the
+# words after them make.
+test_run() {
+  local how=$1 suite=$2
+  shift 2
   local -a options=(--no-color --format=failed-examples "${test_flags[@]}")
   if [ "$#" -gt 0 ]; then
     options+=(--match "$*" --fail-on=empty)
   fi
   seed_dist
-  run_logged test_suite "$suite" "${options[@]}"
+  run_logged "$how" "$suite" "${options[@]}"
 }
 
-# The test suite $1 with the hspec options after it. Builds first, in the same
-# log: a spec may run an executable. Chained, since run_logged's `||` turns off
-# `set -e` in here.
+# The test suite $1 with the hspec options after it.
 test_suite() {
   local suite=$1
   shift
+  cabal test -v1 "$suite" --test-show-details=direct "${@/#/--test-option=}"
+}
+
+# test_suite after building every component, in the same log, and exporting
+# bins. Chained, since run_logged's `||` turns off `set -e` in here.
+test_with_bins() {
   # shellcheck disable=SC2310 # each returns its own failure
-  build_all && export_bins &&
-    cabal test -v1 "$suite" --test-show-details=direct "${@/#/--test-option=}"
+  build_all && export_bins && test_suite "$@"
 }
 
 # Runs a command with all its output in a log under $TMPDIR, never the cwd:
@@ -194,7 +210,7 @@ run_repl() {
 }
 
 # Paths only: a session's executables are the last build's. Returns a failure
-# itself: test_suite calls it where `set -e` is off.
+# itself: test_with_bins calls it where `set -e` is off.
 export_bins() {
   local var path
   for var in "${!bins[@]}"; do

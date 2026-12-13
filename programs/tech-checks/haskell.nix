@@ -5,11 +5,10 @@
   kernelDev,
 }:
 {
-  # The hspec unit, e2e and upgrader suites, each run from the one kernel
-  # build that compiles them all: the installed kernel skips them.
+  # The hspec unit and e2e suites, each run from the one kernel build that
+  # compiles them all: the installed kernel skips them.
   haskell-tests = kernelDev.tests.test;
   haskell-e2e = kernelDev.tests.e2e;
-  haskell-upgrader = kernelDev.tests.upgrader;
 
   # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint -- --full` runs
   # them: the sandbox has no git, so the runner lints every file. The

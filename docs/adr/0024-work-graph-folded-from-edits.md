@@ -76,7 +76,7 @@ records ──join──► status σ
 ## Laws
 
 Each is a hedgehog property in
-`programs/agents/kernel/test/State/Run/WorkSpec.hs`.
+`programs/agents/kernel/test/run/State/Run/WorkSpec.hs`.
 
 | Law | Rule |
 |---|---|

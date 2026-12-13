@@ -9,10 +9,12 @@ module Effects.Console (
     outBytes,
     err,
     runConsoleIO,
+    useUtf8,
 ) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Foldable (traverse_)
 import Data.Text (Text)
 import Data.Text.IO qualified as Text
 import Effectful (
@@ -25,7 +27,8 @@ import Effectful (
     (:>),
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
-import System.IO (stderr)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
+import System.IO (hSetEncoding, mkTextEncoding, stderr, stdout, utf8)
 
 data Console :: Effect where
     ReadStdin :: Console m ByteString
@@ -57,3 +60,14 @@ runConsoleIO = interpret $ \_ -> \case
     Out text -> liftIO (Text.putStr text)
     OutBytes bytes -> liftIO (BS.putStr bytes)
     Err text -> liftIO (Text.hPutStr stderr text)
+
+{- | This process speaks UTF-8 whatever its locale, which may be none or the
+ASCII C one: the locale encoding, the file system's and the standard handles'.
+-}
+useUtf8 :: IO ()
+useUtf8 = do
+    setLocaleEncoding utf8
+    -- ROUNDTRIP keeps a path's bytes that are not UTF-8, as GHC's default one does (PEP 383).
+    setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP"
+    -- The standard handles took the locale's encoding when they opened.
+    traverse_ (`hSetEncoding` utf8) [stdout, stderr]

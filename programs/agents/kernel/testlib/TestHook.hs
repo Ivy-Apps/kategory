@@ -1,12 +1,19 @@
-{- | The hook every suite's @SpecHook@ applies to all its items: UTF-8 for
-the whole process, then a time limit on each item.
+{- | The hook every suite applies to all its items: UTF-8 for the whole
+process, then a time limit on each item.
 -}
-module TestHook (hook) where
+module TestHook (hook, unitHook) where
 
 import Control.Monad ((>=>))
-import State.Cli.Shell (useUtf8)
+import Effects.Console (useUtf8)
 import System.Timeout (timeout)
-import Test.Hspec (Spec, around_, expectationFailure, runIO)
+import Test.Hspec (Spec, around_, expectationFailure, parallel, runIO)
+
+{- | Unit items run in parallel: each has its own temp dir and database and
+shares no global state. The e2e suite keeps the serial 'hook', since its items
+spawn many processes and are timeout-sensitive under load (#787).
+-}
+unitHook :: Spec -> Spec
+unitHook = parallel . hook
 
 {- | UTF-8 before any spec runs: a runner may have no locale, and the C one is
 ASCII, yet the specs read and write UTF-8 files and speak it to the binaries.

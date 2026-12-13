@@ -374,8 +374,9 @@ below).
 
 ## Laws and tests
 
-Test paths are under `programs/agents/kernel/test/State/` unless they say
-otherwise. Names are the current test names.
+Test paths are under `programs/agents/kernel/test/<feature>/State/`, the
+feature whose testlib holds the spec, unless they say otherwise. Names are
+the current test names.
 
 ### Flow
 
@@ -529,15 +530,15 @@ work graph a fork schedules).
 
 [ty]: ../../programs/agents/kernel/category/State/Category/Ty.hs
 [step]: ../../programs/agents/kernel/category/State/Category/Step.hs
-[flowgen]: ../../programs/agents/kernel/testlib/State/Category/FlowGen.hs
-[pathspec]: ../../programs/agents/kernel/test/State/Category/PathSpec.hs
+[flowgen]: ../../programs/agents/kernel/test/flows/State/Category/FlowGen.hs
+[pathspec]: ../../programs/agents/kernel/test/flows/State/Category/PathSpec.hs
 [flow]: ../../programs/agents/kernel/category/State/Category/Flow.hs
 [join]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L72
-[laws]: ../../programs/agents/kernel/test/State/Category/LawsSpec.hs
+[laws]: ../../programs/agents/kernel/test/cli/State/Category/LawsSpec.hs
 [combinator]: ../../programs/agents/kernel/flows/State/Flow/Combinator.hs
 [meter]: ../../programs/agents/kernel/category/State/Category/Meter.hs
 [effect]: ../../programs/agents/kernel/category/State/Category/Effect.hs
-[flowspec]: ../../programs/agents/kernel/test/State/Category/FlowSpec.hs
+[flowspec]: ../../programs/agents/kernel/test/flows/State/Category/FlowSpec.hs
 [golden-engineer]: ../../programs/agents/kernel/test/golden/engineer.mmd
 [graph]: ../../programs/agents/kernel/category/State/Category/Graph.hs
 [path]: ../../programs/agents/kernel/category/State/Category/Path.hs
@@ -552,6 +553,6 @@ work graph a fork schedules).
 [part]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L311
 [glue]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L337
 [whole]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L193
-[graphspec]: ../../programs/agents/kernel/test/State/Category/GraphSpec.hs
+[graphspec]: ../../programs/agents/kernel/test/flows/State/Category/GraphSpec.hs
 [store]: ../../programs/agents/kernel/log/Effects/Store/Events.hs
 [configcheck]: ../../programs/claude-code/config-check.nix

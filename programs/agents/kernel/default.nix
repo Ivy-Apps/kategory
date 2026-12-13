@@ -11,9 +11,8 @@
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in
 # kategory.cabal is named here too: one missing fails the build at once. The test
-# suites, unit, e2e and upgrader, compile in one build of `tooling` and run in
-# its `tests`, the `haskell-tests`, `haskell-e2e` and `haskell-upgrader`
-# checks: the binaries the
+# suites compile in one build of `tooling`, and its `tests` run the unit and
+# e2e ones, the `haskell-tests` and `haskell-e2e` checks: the binaries the
 # wrapper installs skip them, so a profile never waits on them.
 # `steps` is the flows' step table as JSON (programs/agents/flows), which the
 # suite holds equal to the kernel's steps. `roles` is each role's family as
@@ -43,8 +42,7 @@
 let
   inherit (pkgs) lib;
   # What the suites read from the environment, under the nix checks, the cabal
-  # runners and the ghcid session alike: the e2e and upgrader suites run the
-  # executables.
+  # runners and the ghcid session alike: the e2e suite runs the executables.
   testEnv = {
     env = {
       STATE_STEPS = steps;
@@ -69,18 +67,22 @@ let
   libraries = lib.concatMap (
     line: lib.defaultTo [ ] (builtins.match "library ([a-z][a-z0-9-]*) *" line)
   ) (lib.splitString "\n" (builtins.readFile ./kategory.cabal));
-  # The feature libraries: each one's name is its source dir, as
-  # ArchitectureSpec holds.
-  libraryDirs = lib.remove "testlib" libraries;
+  # The features: every library but the shared `testlib` and each feature's
+  # `<feature>-testlib`. A feature's name is its source dir, and its specs'
+  # dir is `test/<feature>`, as ArchitectureSpec holds.
+  features = lib.filter (
+    library: library != "testlib" && !lib.hasSuffix "-testlib" library
+  ) libraries;
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  # Each library builds from the dir it is named after. The others are kept in
-  # step by hand with kategory.cabal.
+  # The others are kept in step by hand with kategory.cabal.
   sourceDirs = [
     "app"
   ]
-  ++ libraries
+  ++ features
+  ++ map (feature: "test/${feature}") features
   ++ [
-    "test"
+    "test/main"
+    "testlib"
     "e2e"
   ];
   # Through callPackage, not haskellPackages.mkDerivation directly:
@@ -123,14 +125,18 @@ let
             ./kategory.cabal
             ./fourmolu.yaml
             ./.hlint.yaml
+            # The goldens the specs compare against, from the package root.
+            ./test/golden
           ]
           ++ map (dir: ./. + "/${dir}") sourceDirs
         );
       };
       isLibrary = true;
       isExecutable = true;
-      # hedgehog, hspec and hspec-golden for the private `testlib`: cabal
-      # configures every library, so the dontCheck build compiles it too.
+      # The private testlibs' too (hedgehog, hspec, hspec-golden,
+      # hspec-hedgehog, temporary), as cabal2nix lists a sub-library's: cabal
+      # configures every component, so even `built`, which compiles none of
+      # them and drops the test deps, needs theirs.
       libraryHaskellDepends = [
         aeson
         base
@@ -144,6 +150,7 @@ let
         hedgehog
         hspec
         hspec-golden
+        hspec-hedgehog
         network-uri
         optparse-applicative
         process
@@ -164,16 +171,12 @@ let
         containers
         directory
         effectful
-        hedgehog
-        hspec
-        hspec-hedgehog
         filepath
-        optparse-applicative
+        hspec
         process
         sqlite-simple
         temporary
         text
-        time
       ];
       # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
       # review's diff on them (Effects.CtxSpec), gitleaks for upgrader-scrub's
@@ -190,9 +193,12 @@ let
       mainProgram = "state";
     };
   unwrapped = pkgs.haskellPackages.callPackage package { };
-  built = pkgs.haskell.lib.compose.justStaticExecutables (
-    pkgs.haskell.lib.compose.dontCheck unwrapped
-  );
+  # The executables the wrapper installs and the libraries they link, no testlib.
+  built = lib.pipe unwrapped [
+    pkgs.haskell.lib.compose.dontCheck
+    (pkgs.haskell.lib.compose.setBuildTargets (map (bin: "exe:${bin}") (stateBins ++ upgraderBins)))
+    pkgs.haskell.lib.compose.justStaticExecutables
+  ];
   # They run the session's own git, gh and ctx, the ones the agent already
   # works with: the gh on PATH is the one logged in, so these only fill in
   # for none.
@@ -222,7 +228,7 @@ pkgs.runCommand "state"
     passthru = {
       hooks = ./hooks.nix;
       stall = ./stall.json;
-      inherit libraryDirs;
+      libraryDirs = features;
       # The dev shell, runners and checks (programs/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
@@ -235,10 +241,12 @@ pkgs.runCommand "state"
           # runner call -> cabal suite. `test` is the unit suite: the quick
           # runners and the repl's first unit (its Main.spec) use it.
           testSuites = {
-            test = "state-test";
+            test = "unit-test";
             e2e = "state-e2e";
-            upgrader = "upgrader-test";
           };
+          # Each feature's `<feature>-test`, ArchitectureSpec holds one per
+          # feature: its runner kernel-test-<feature>.
+          unitSuites = lib.genAttrs features (feature: "${feature}-test");
           executables = stateBins ++ upgraderBins;
         };
         inherit testEnv testFlags;

@@ -44,9 +44,23 @@ write_sources() {
   grep -qx -- 'cabal test -v1 state-test --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351' "$log"
 }
 
-@test "a test sees each bin variable as the executable's built path" {
-  stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
+@test "a unit suite's test builds only that suite, no other component" {
   run_test state-test
+  run cat "$log"
+  [ "$output" = 'cabal test -v1 state-test --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351' ]
+}
+
+@test "a suite that runs the executables builds every component before it" {
+  run_test_bins state-e2e
+  local first
+  read -r first <"$log"
+  [ "$first" = 'cabal build -v1 all' ]
+  grep -q '^cabal test -v1 state-e2e ' "$log"
+}
+
+@test "a suite that runs the executables sees each bin variable as its built path" {
+  stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
+  run_test_bins state-e2e
   grep -qx /built/state "$log"
 }
 
@@ -256,7 +270,7 @@ write_sources() {
 
 @test "a failed build stops the test run before the suite" {
   stub cabal 'echo "cabal $*" >>"$log"; [ "$1" != build ]'
-  run run_test state-test
+  run run_test_bins state-e2e
   [ "$status" -eq 1 ]
   ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
 }
