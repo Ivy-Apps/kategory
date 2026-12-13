@@ -9,7 +9,7 @@
 #
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in
-# state.cabal is named here too: one missing fails the build at once. The test
+# kategory.cabal is named here too: one missing fails the build at once. The test
 # suites, unit and e2e, compile in one build of `tooling` and run in its
 # `tests`, the `haskell-tests` and `haskell-e2e` checks: the binaries the
 # wrapper installs skip them, so a profile never waits on them.
@@ -54,20 +54,17 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
-  # The `state` library's source dirs, one per feature. Kept in step by hand
-  # with state.cabal's hs-source-dirs and ArchitectureSpec's `Feature`.
-  libraryDirs = [
-    "category"
-    "flows"
-    "review"
-    "run"
-    "protocol"
-    "log"
-    "effects"
-    "cli"
-  ];
+  # The `library <name>` stanzas of kategory.cabal, read here rather than
+  # listed, so a library added there joins the repl and ghcid at once: one left
+  # out is compiled, not loaded, and ghcid stops on it.
+  libraries = lib.concatMap (
+    line: lib.defaultTo [ ] (builtins.match "library ([a-z][a-z0-9-]*) *" line)
+  ) (lib.splitString "\n" (builtins.readFile ./kategory.cabal));
+  # The feature libraries: each one's name is its source dir, as
+  # ArchitectureSpec holds.
+  libraryDirs = lib.remove "testlib" libraries;
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  # The non-library ones are kept in step by hand with state.cabal and
+  # The non-library ones are kept in step by hand with kategory.cabal and
   # ArchitectureSpec.hs.
   sourceDirs = [
     "app"
@@ -108,14 +105,14 @@ let
       unix,
     }:
     mkDerivation {
-      pname = "state";
+      pname = "kategory";
       version = "0.8.0";
       # The lint configs too, so `haskell-lint` reads the source through `src`.
       src = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions (
           [
-            ./state.cabal
+            ./kategory.cabal
             ./fourmolu.yaml
             ./.hlint.yaml
           ]
@@ -210,10 +207,7 @@ pkgs.runCommand "state"
         dir = "programs/agents/kernel";
         inherit sourceDirs;
         components = {
-          libraries = [
-            "state"
-            "testlib"
-          ];
+          inherit libraries;
           # runner call -> cabal suite. `test` is the unit suite: the quick
           # runners and the repl's first unit (its Main.spec) use it.
           testSuites = {

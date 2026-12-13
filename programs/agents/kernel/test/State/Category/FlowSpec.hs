@@ -252,7 +252,7 @@ headline =
         . takeWhile (not . ("In the " `isInfixOf`))
         . lines
 
-{- | The text without unit ids before names (@state-0.1.0.0-inplace:@, or a
+{- | The text without unit ids before names (@kategory-0.8.0-inplace-category:@, or a
 hash in place of @inplace@), whatever punctuation precedes them. A unit id is
 a run of letters, digits, dots and hyphens holding a version (a hyphen then a
 digit), directly followed by a colon.

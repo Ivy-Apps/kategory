@@ -3,11 +3,11 @@ module State.ArchitectureSpec (spec) where
 
 import Control.Applicative ((<|>))
 import Data.ByteString.Char8 qualified as ByteString
-import Data.Char (toLower)
-import Data.List (isPrefixOf, isSuffixOf, stripPrefix)
+import Data.Char (isSpace, toLower)
+import Data.List (isPrefixOf, isSuffixOf, nub, sort, stripPrefix)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import State.Files (packageFiles)
@@ -30,19 +30,29 @@ spec = describe "kernel architecture" $ do
             [feature | feature <- features, feature `notElem` Map.elems kernel]
                 `shouldBe` []
 
-        -- The scan reads only the feature dirs: a dir the library builds from
-        -- but no feature names would escape every rule here.
-        it "names every dir the library builds from, and no other" $ do
-            cabal <- readFile "state.cabal"
-            librarySourceDirs cabal `shouldBe` map featureDir features
+        -- Cabal lets a library import only the libraries it lists, so these
+        -- three hold the imports to 'allowed'. The scan reads only the feature
+        -- dirs: a library no feature names would escape every rule here.
+        it "names one library per feature, after its dir, and no other" $ do
+            libraries <- featureStanzas
+            sort (map (.name) libraries) `shouldBe` sort (map featureDir features)
 
-        it "keeps every import at its own feature or one it may depend on" $ do
-            kernel <- kernelModules
-            found <-
-                traverse
-                    (\(name, feature) -> (name,) . crossings kernel feature <$> imports feature name)
-                    (Map.toList kernel)
-            [bad | bad@(_, _ : _) <- found] `shouldBe` []
+        it "builds every feature library from its own dir alone" $ do
+            libraries <- featureLibraries
+            [ (library.name, library.sourceDirs)
+              | (library, feature) <- libraries
+              , library.sourceDirs /= [featureDir feature]
+              ]
+                `shouldBe` []
+
+        it "lets every feature library depend only on the features it may import" $ do
+            libraries <- featureLibraries
+            [ (library.name, outside)
+              | (library, feature) <- libraries
+              , let outside = filter (not . mayDepend feature) (internalDeps library)
+              , not (null outside)
+              ]
+                `shouldBe` []
 
     describe "the allowed feature dependencies" $ do
         it "let no feature depend on itself" $
@@ -97,11 +107,8 @@ spec = describe "kernel architecture" $ do
     -- any file the package builds from, tests and golden files too. The word
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
-        files <-
-            (["state.cabal"] <>) . concat
-                <$> traverse
-                    packageFiles
-                    (map featureDir features <> ["app", "testlib", "test", "e2e"])
+        dirs <- nub . concatMap (.sourceDirs) <$> cabalStanzas
+        files <- (cabalFile :) . concat <$> traverse packageFiles dirs
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
           | (file, source) <- sources
@@ -174,7 +181,7 @@ spec = describe "kernel architecture" $ do
                 (filter (not . isStore) (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
-{- | The kernel library's features, one source dir each. A feature imports
+{- | The kernel's features, one library and source dir each. A feature imports
 its own modules and those of the features 'allowed' names, never another.
 -}
 data Feature = Category | Flows | Review | Run | Protocol | Log | Effects | Cli
@@ -211,24 +218,103 @@ allowed =
         Log -> [Category, Flows, Review, Run, Protocol, Effects]
         Cli -> [Category, Flows, Review, Run, Protocol, Log, Effects]
 
-{- | A kernel module's imports that break the feature rule: a kernel module
-of a feature it may not import, or a kernel-looking name no feature dir
-holds. The prefix test catches a module the scan missed.
--}
-crossings :: Map String Feature -> Feature -> [String] -> [String]
-crossings kernel feature = filter crosses
-  where
-    crosses name = case Map.lookup name kernel of
-        Just target -> target /= feature && not (Set.member target (allowed feature))
-        Nothing -> "State." `isPrefixOf` name || "Effects." `isPrefixOf` name
+-- | The feature a library name names: the inverse of 'featureDir'.
+featureNamed :: Map String Feature
+featureNamed = Map.fromList [(featureDir feature, feature) | feature <- features]
 
--- | The @hs-source-dirs@ of the @library@ stanza in a cabal file, in order.
-librarySourceDirs :: String -> [String]
-librarySourceDirs cabal =
-    concat [dirs | "hs-source-dirs:" : dirs <- map words library]
+-- | Whether a library a feature's library lists is a feature 'allowed' names.
+mayDepend :: Feature -> String -> Bool
+mayDepend feature library =
+    maybe False (`Set.member` allowed feature) (Map.lookup library featureNamed)
+
+-- | The package's own libraries a stanza lists, by library name.
+internalDeps :: Stanza -> [String]
+internalDeps component = mapMaybe (stripPrefix (packageName <> ":")) component.deps
+
+-- | The package; the suite runs from its root, beside its cabal file.
+packageName :: String
+packageName = "kategory"
+
+cabalFile :: FilePath
+cabalFile = packageName <> ".cabal"
+
+{- | Every library stanza but the shared test helpers': one per feature, as
+the laws hold.
+-}
+featureStanzas :: IO [Stanza]
+featureStanzas =
+    filter
+        (\component -> component.kind == "library" && component.name /= "testlib")
+        <$> cabalStanzas
+
+-- | The feature libraries whose name a feature has, each with that feature.
+featureLibraries :: IO [(Stanza, Feature)]
+featureLibraries =
+    mapMaybe (\library -> (library,) <$> Map.lookup library.name featureNamed)
+        <$> featureStanzas
+
+cabalStanzas :: IO [Stanza]
+cabalStanzas = readFile cabalFile >>= either fail pure . stanzas
+
+-- | One stanza of a cabal file, with the two fields the laws read.
+data Stanza = Stanza
+    { kind :: String
+    -- ^ @library@, @executable@, @test-suite@ or @common@
+    , name :: String
+    , sourceDirs :: [FilePath]
+    , deps :: [String]
+    -- ^ the package names of @build-depends@, without their bounds
+    }
+
+{- | A cabal file's stanzas, in order. A stanza opens at an unindented line
+with no colon; an unindented field, such as @name:@, holds none. Fails on
+the brace form @pkg:{a,b}@, which it does not read, so no dependency escapes
+the laws unread.
+-}
+stanzas :: String -> Either String [Stanza]
+stanzas cabal =
+    sequence
+        [ stanza kind (unwords rest) body
+        | (header, body) <- blocks (filter content (lines cabal))
+        , ':' `notElem` header
+        , kind : rest <- [words header]
+        ]
   where
-    library = takeWhile stanzaBody (drop 1 (dropWhile (/= "library") (lines cabal)))
-    stanzaBody line = null line || " " `isPrefixOf` line
+    content line = not (all isSpace line || "--" `isPrefixOf` dropWhile isSpace line)
+
+stanza :: String -> String -> [String] -> Either String Stanza
+stanza kind name body = do
+    deps <- packageNames (field "build-depends")
+    pure Stanza {kind, name, sourceDirs = words (field "hs-source-dirs"), deps}
+  where
+    -- Each field starts at the body's least indent; its value runs on over
+    -- the lines indented deeper.
+    fields = blocks (map (drop (minimum (map (length . takeWhile isSpace) body))) body)
+    field key =
+        unwords
+            [ unwords (value : more)
+            | (line, more) <- fields
+            , (found, ':' : value) <- [break (== ':') line]
+            , found == key
+            ]
+
+-- | The package names of a @build-depends@ value.
+packageNames :: String -> Either String [String]
+packageNames value
+    | '{' `elem` value = Left ("build-depends in the brace form, unread: " <> value)
+    | otherwise = Right (mapMaybe (listToMaybe . words) (commaSeparated value))
+  where
+    commaSeparated text = case break (== ',') text of
+        (item, _ : rest) -> item : commaSeparated rest
+        (item, []) -> [item]
+
+-- | Each unindented line with the indented lines below it.
+blocks :: [String] -> [(String, [String])]
+blocks = \case
+    [] -> []
+    first : rest ->
+        let (body, next) = span (" " `isPrefixOf`) rest
+         in (first, body) : blocks next
 
 -- | Every kernel library module with the feature whose dir holds it, duplicates kept.
 scan :: IO [(String, Feature)]

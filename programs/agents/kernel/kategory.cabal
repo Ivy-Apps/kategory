@@ -1,5 +1,5 @@
-cabal-version: 3.0
-name:          state
+cabal-version: 3.4
+name:          kategory
 version:       0.8.0
 synopsis:
   The kernel of the agent flows: typed steps, the run log and its advice
@@ -10,7 +10,7 @@ build-type:    Simple
 -- its Prelude mixin: base's Prelude keeps the dependency set small.
 common shared-properties
   default-language:   GHC2024
-  ghc-options:        -Wall -Werror
+  ghc-options:        -Wall -Werror -Wunused-packages
   default-extensions:
     DataKinds
     DeriveAnyClass
@@ -28,9 +28,185 @@ common shared-properties
 
   build-depends:      base >=4.18 && <5
 
-library
+library category
   import:          shared-properties
-  hs-source-dirs:  category flows review run protocol log effects cli
+  hs-source-dirs:  category
+  exposed-modules:
+    State.Category.Effect
+    State.Category.Flow
+    State.Category.Fuel
+    State.Category.Graph
+    State.Category.Meter
+    State.Category.Path
+    State.Category.Step
+    State.Category.Ty
+    State.FlowName
+    State.Show
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , text
+    , time
+
+library flows
+  import:          shared-properties
+  hs-source-dirs:  flows
+  exposed-modules:
+    State.Artifact
+    State.Flow.Block
+    State.Flow.Combinator
+    State.Flow.Role.Architect
+    State.Flow.Role.Engineer
+    State.Flow.Role.TenX
+    State.LineCounts
+    State.Requirement
+    State.Requirement.Id
+    State.Review.BodyKind
+    State.Review.Reviewer
+    State.Review.Seed
+    State.Role
+    State.Run.Id
+    State.Step.Artifact
+    State.Step.Build
+    State.Step.Catalog
+    State.Step.Fan
+    State.Step.Fuel
+    State.Step.Gather
+    State.Step.Pick
+    State.Step.Plan
+    State.Step.Review
+    State.Step.ReviewRun
+    State.Step.Ship
+    State.Step.Ticket
+    State.Table
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , cryptohash-sha256
+    , filepath
+    , kategory:category
+    , network-uri
+    , text
+
+library review
+  import:          shared-properties
+  hs-source-dirs:  review
+  exposed-modules:
+    State.Review.Cause
+    State.Review.Finding
+    State.Review.Gather
+    State.Review.Handback
+    State.Review.Log
+    State.Review.Packet
+    State.Review.Render
+    State.Review.Skip
+    State.Review.Slot
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , kategory:category
+    , kategory:flows
+    , network-uri
+    , text
+    , time
+
+library run
+  import:          shared-properties
+  hs-source-dirs:  run
+  exposed-modules:
+    State.Review.Report
+    State.Run.Ask
+    State.Run.Codec
+    State.Run.Epic
+    State.Run.Event
+    State.Run.Feedback
+    State.Run.Fold
+    State.Run.Gap
+    State.Run.HandbackRefusal
+    State.Run.IJson
+    State.Run.Job
+    State.Run.Lifecycle
+    State.Run.Observation
+    State.Run.Place
+    State.Run.SelfResume
+    State.Run.Stall
+    State.Run.Stopgap
+    State.Run.Strictness
+    State.Run.Tier
+    State.Run.Trigger
+    State.Run.Wake
+    State.Run.Work
+    State.Run.Work.Reviewer
+    State.Run.Work.Slice
+    State.Run.Work.Task
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , kategory:category
+    , kategory:flows
+    , kategory:review
+    , scientific
+    , text
+    , time
+
+library protocol
+  import:          shared-properties
+  hs-source-dirs:  protocol
+  exposed-modules:
+    State.Protocol.Advice
+    State.Protocol.Attempt
+    State.Protocol.Binding
+    State.Protocol.Handback
+    State.Protocol.Hook
+    State.Protocol.Ready
+    State.Protocol.Record
+    State.Protocol.Relay
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , kategory:category
+    , kategory:flows
+    , kategory:review
+    , kategory:run
+    , text
+    , time
+
+library effects
+  import:          shared-properties
+  hs-source-dirs:  effects
+  exposed-modules:
+    Effects.Clock
+    Effects.Console
+    Effects.Environment
+    Effects.FileSystem
+    Effects.Random
+
+  build-depends:
+    , bytestring
+    , directory
+    , effectful
+    , filepath
+    , kategory:flows
+    , process
+    , text
+    , time
+    , unix
+
+library log
+  import:          shared-properties
+  hs-source-dirs:  log
   exposed-modules:
     Data.Entity.Blob
     Data.Entity.Event
@@ -55,15 +231,7 @@ library
     Data.Report
     Data.Table
     Data.Tsv
-    Effects.Clock
-    Effects.Console
-    Effects.Ctx
-    Effects.Environment
-    Effects.FileSystem
-    Effects.Gh
-    Effects.Git
     Effects.Log
-    Effects.Random
     Effects.Store.Connection
     Effects.Store.EventRows
     Effects.Store.Events
@@ -71,111 +239,60 @@ library
     Effects.Store.Projection
     Effects.Store.Report
     Effects.Store.Sql
-    State.Artifact
-    State.Category.Effect
-    State.Category.Flow
-    State.Category.Fuel
-    State.Category.Graph
-    State.Category.Meter
-    State.Category.Path
-    State.Category.Step
-    State.Category.Ty
+    State.Cli.Query
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , direct-sqlite
+    , directory
+    , effectful
+    , filepath
+    , kategory:category
+    , kategory:effects
+    , kategory:flows
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
+    , sqlite-simple
+    , text
+    , time
+
+library cli
+  import:          shared-properties
+  hs-source-dirs:  cli
+  exposed-modules:
+    Effects.Ctx
+    Effects.Gh
+    Effects.Git
     State.Cli.Command
     State.Cli.Packet
-    State.Cli.Query
     State.Cli.Render
     State.Cli.Render.Mermaid
     State.Cli.Resume
     State.Cli.Route
     State.Cli.Shell
     State.Cli.View
-    State.Flow.Block
-    State.Flow.Combinator
-    State.Flow.Role.Architect
-    State.Flow.Role.Engineer
-    State.Flow.Role.TenX
-    State.FlowName
-    State.LineCounts
-    State.Protocol.Advice
-    State.Protocol.Attempt
-    State.Protocol.Binding
-    State.Protocol.Handback
-    State.Protocol.Hook
-    State.Protocol.Ready
-    State.Protocol.Record
-    State.Protocol.Relay
-    State.Requirement
-    State.Requirement.Id
-    State.Review.BodyKind
-    State.Review.Cause
-    State.Review.Finding
-    State.Review.Gather
-    State.Review.Handback
-    State.Review.Log
-    State.Review.Packet
-    State.Review.Render
-    State.Review.Report
-    State.Review.Reviewer
-    State.Review.Seed
-    State.Review.Skip
-    State.Review.Slot
-    State.Role
-    State.Run.Ask
-    State.Run.Codec
-    State.Run.Epic
-    State.Run.Event
-    State.Run.Feedback
-    State.Run.Fold
-    State.Run.Gap
-    State.Run.HandbackRefusal
-    State.Run.Id
-    State.Run.IJson
-    State.Run.Job
-    State.Run.Lifecycle
-    State.Run.Observation
-    State.Run.Place
-    State.Run.SelfResume
-    State.Run.Stall
-    State.Run.Stopgap
-    State.Run.Strictness
-    State.Run.Tier
-    State.Run.Trigger
-    State.Run.Wake
-    State.Run.Work
-    State.Run.Work.Reviewer
-    State.Run.Work.Slice
-    State.Run.Work.Task
-    State.Show
-    State.Step.Artifact
-    State.Step.Build
-    State.Step.Catalog
-    State.Step.Fan
-    State.Step.Fuel
-    State.Step.Gather
-    State.Step.Pick
-    State.Step.Plan
-    State.Step.Review
-    State.Step.ReviewRun
-    State.Step.Ship
-    State.Step.Ticket
-    State.Table
 
-  other-modules:   Paths_state
-  autogen-modules: Paths_state
+  other-modules:   Paths_kategory
+  autogen-modules: Paths_kategory
   build-depends:
     , aeson
     , bytestring
     , containers
-    , cryptohash-sha256
-    , direct-sqlite
     , directory
     , effectful
     , filepath
-    , network-uri
+    , kategory:category
+    , kategory:effects
+    , kategory:flows
+    , kategory:log
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
     , optparse-applicative
     , process
-    , scientific
-    , sqlite-simple
     , text
     , time
     , unix
@@ -184,13 +301,13 @@ executable state
   import:         shared-properties
   hs-source-dirs: app/state
   main-is:        Main.hs
-  build-depends:  state
+  build-depends:  kategory:cli
 
 executable state-hook
   import:         shared-properties
   hs-source-dirs: app/state-hook
   main-is:        Main.hs
-  build-depends:  state
+  build-depends:  kategory:cli
 
 library testlib
   import:          shared-properties
@@ -228,8 +345,15 @@ library testlib
     , hedgehog
     , hspec
     , hspec-golden
+    , kategory:category
+    , kategory:cli
+    , kategory:effects
+    , kategory:flows
+    , kategory:log
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
     , sqlite-simple
-    , state
     , text
     , time
 
@@ -247,9 +371,16 @@ common test-properties
     , effectful
     , filepath
     , hspec
+    , kategory:category
+    , kategory:cli
+    , kategory:effects
+    , kategory:flows
+    , kategory:log
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
+    , kategory:testlib
     , sqlite-simple
-    , state
-    , state:testlib
     , temporary
     , text
 

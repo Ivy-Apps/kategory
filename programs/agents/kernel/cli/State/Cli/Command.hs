@@ -78,7 +78,7 @@ import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
 import Options.Applicative.NonEmpty (some1)
-import Paths_state (version)
+import Paths_kategory (version)
 import State.Artifact (
     AbsPath,
     FileKind,
