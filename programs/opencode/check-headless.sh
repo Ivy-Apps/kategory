@@ -4,9 +4,10 @@
 # HOME, with nobody there, and asserts:
 #
 # - `debug config` denies the question tool and ignores the project's own
-#   opencode.json, and turns snapshots off;
+#   opencode.json and .agents/skills, and turns snapshots off;
 # - its plugin ($plugin) runs this flavor's hooks ($hook_manifest): a lead may
-#   not edit before its run exists;
+#   not edit before its run exists, and the project's .claude/rules reach no
+#   tool result;
 # - `run --auto` against a scripted model ($scripted_model) exits 0 with no
 #   step waiting for a person. The model sits on loopback, in place of
 #   DeepSeek's API. KATEGORY_LEAD_MODEL and KATEGORY_WORKER_MODEL name two of
@@ -27,13 +28,20 @@ project=$HOME/project
 mkdir -p "$project"
 cd "$project"
 
-# A reviewed PR's own config, which must not load.
+# A reviewed PR's own config, skill and rules, which must not load.
 echo '{"username": "project-config-loaded"}' >opencode.json
+mkdir -p .agents/skills/pr-skill .claude/rules
+printf -- '---\nname: pr-skill\ndescription: must not load\n---\n' >.agents/skills/pr-skill/SKILL.md
+printf -- 'RULE-ALWAYS\n' >.claude/rules/always.md
+printf -- '---\npaths:\n  - "**/*.py"\n---\nRULE-PY\n' >.claude/rules/py.md
 "$kategory" debug config >config.json
 jq -e '.permission.question == "deny"' config.json >/dev/null || fail "the question tool is not denied"
 jq -e '.username != "project-config-loaded"' config.json >/dev/null || fail "the project's opencode.json loaded"
+jq -e '.skills == null' config.json >/dev/null || fail "the config names skill paths: $(jq -c .skills config.json)"
 # OpenCode lowers the config's `snapshots` to `snapshot` on load.
 jq -e '.snapshot == false' config.json >/dev/null || fail "snapshots are on"
+"$kategory" debug skill >skills.json
+jq -e 'map(.name) | index("pr-skill") == null' skills.json >/dev/null || fail "the PR's .agents/skills skill loaded"
 
 # The plugin, imported as check.sh does, under this flavor's wrapper.
 grep -qF "$hook_manifest" "$plugin" || fail "the plugin does not run this flavor's hooks"
@@ -51,9 +59,15 @@ try {
 } catch (error) {
   console.log(error.message);
 }
+// A read of a file the PR's rules name, in a session that has loaded none.
+const output = { title: "", output: "ran", metadata: {} };
+const read = { tool: "read", sessionID: "ses_rules", callID: "call_2", args: { filePath: `${directory}/x.py` } };
+await hooks["tool.execute.after"](read, output);
+console.log(`after: ${JSON.stringify(output.output)}`);
 EOF
 BUN_BE_BUN=1 "$kategory" hooks.mjs "$plugin" "$project" >hooks.out 2>&1 || fail "the plugin did not run: $(cat hooks.out)"
 grep -qF "this lead has no run" hooks.out || fail "a lead edited before its run: $(cat hooks.out)"
+grep -qxF 'after: "ran"' hooks.out || fail "the PR's .claude/rules reached a tool result: $(cat hooks.out)"
 
 marker=HEADLESS-MARKER
 final_text="HEADLESS-DONE: the scripted run ended"

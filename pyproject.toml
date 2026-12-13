@@ -86,7 +86,7 @@ extraPaths = ["programs/agents/hooks"]
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/opencode/hooks"
-extraPaths = ["programs/agents/hooks"]
+extraPaths = ["programs/agents/hooks", "programs/agents/ctx"]
 
 # The probe imports the mock beside it.
 [[tool.basedpyright.executionEnvironments]]
