@@ -65,7 +65,10 @@ gitleaksSpans body exit report = case exit of
         | otherwise -> Left ("gitleaks exited " <> tshow code)
   where
     spans = do
-        findings <- first (("unreadable gitleaks report: " <>) . Text.pack) (eitherDecodeStrict report)
+        findings <-
+            first
+                (("unreadable gitleaks report: " <>) . Text.pack)
+                (eitherDecodeStrict report)
         concat <$> traverse (findingSpans body) (findings :: [Finding])
 
 -- | One entry of the report, the keys this module reads.
@@ -91,7 +94,8 @@ instance FromJSON Finding where
 
 findingSpans :: Text -> Finding -> Either Text [Span]
 findingSpans body finding = case occurrences finding.secret body of
-    found@(_ : _) | not decoded -> Right [Span at (at + Text.length finding.secret) | at <- found]
+    found@(_ : _)
+        | not decoded -> Right [Span at (at + Text.length finding.secret) | at <- found]
     _ -> (: []) <$> columnSpan body finding
   where
     decoded = any ("decoded:" `Text.isPrefixOf`) finding.tags
@@ -130,7 +134,8 @@ columnSpan body finding =
             offset = column - if line == 1 then 0 else 1
         bytes <- encodeUtf8 <$> listToMaybe later
         guard (offset >= 0 && offset <= ByteString.length bytes)
-        prefix <- either (const Nothing) Just (decodeUtf8' (ByteString.take offset bytes))
+        prefix <-
+            either (const Nothing) Just (decodeUtf8' (ByteString.take offset bytes))
         -- Each earlier line ends in its LF.
         pure (sum (map ((+ 1) . Text.length) earlier) + Text.length prefix)
     outOfRange =

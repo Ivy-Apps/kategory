@@ -38,10 +38,13 @@ spec = do
     describe "a decoded find" $ do
         it "is its columns: bytes, one too high past line 1, end inclusive" $
             -- "üü tok " is 9 bytes, so the encoded text starts at byte column 10.
-            finds ("first\nsecond\nüü tok " <> encoded <> " end") [decodedFind (3, 11) (3, 42)]
+            finds
+                ("first\nsecond\nüü tok " <> encoded <> " end")
+                [decodedFind (3, 11) (3, 42)]
                 `shouldBe` Right [Span 20 52]
         it "is its columns on line 1, unshifted" $
-            finds (encoded <> " x") [decodedFind (1, 1) (1, 32)] `shouldBe` Right [Span 0 32]
+            finds (encoded <> " x") [decodedFind (1, 1) (1, 32)]
+                `shouldBe` Right [Span 0 32]
         it "is its columns even when the decoded secret occurs in the body" $
             finds (decoded <> " " <> encoded) [decodedFind (1, 34) (1, 65)]
                 `shouldBe` Right [Span 33 65]

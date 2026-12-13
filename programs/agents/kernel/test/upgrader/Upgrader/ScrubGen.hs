@@ -67,7 +67,9 @@ contextOf names body =
         , (front, _) <- Text.breakOnAll found body
         , let at = Text.length front
         ]
-    answers = Map.fromList [(name, v) | (repo, v) <- names.repos, Just name <- [parseRepoName repo]]
+    answers =
+        Map.fromList
+            [(name, v) | (repo, v) <- names.repos, Just name <- [parseRepoName repo]]
     answer name = Map.findWithDefault NotFound name answers
 
 -- | The classes the bodies plant: every one.
@@ -82,7 +84,8 @@ genNames = do
     deny <- Gen.list (Range.linear 0 3) genDenyWord
     repos <- Gen.list (Range.linear 1 3) genRepo
     secrets <- Gen.list (Range.linear 1 2) genSecret
-    pure Names {user, hostLabel, hostName = hostLabel <> domain, deny, repos, secrets}
+    pure
+        Names {user, hostLabel, hostName = hostLabel <> domain, deny, repos, secrets}
 
 genCleanBody :: Gen Text
 genCleanBody = genBody genClean
@@ -249,7 +252,9 @@ hold a slash and look like a repository.
 genSecret :: Gen Text
 genSecret =
     ("zq" <>)
-        <$> Gen.text (Range.linear 24 40) (Gen.frequency [(30, Gen.alphaNum), (1, Gen.element ("+/" :: String))])
+        <$> Gen.text
+            (Range.linear 24 40)
+            (Gen.frequency [(30, Gen.alphaNum), (1, Gen.element ("+/" :: String))])
 
 genUserPath :: Names -> Gen Text
 genUserPath names = do

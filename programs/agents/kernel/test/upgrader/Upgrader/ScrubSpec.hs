@@ -202,9 +202,15 @@ spec = do
                 , (repo <> "@v4", placeholderOf PrivateRepo <> "@v4")
                 , (repo <> ".", placeholderOf PrivateRepo <> ".")
                 , ("github.com/" <> repo, placeholderOf PrivateRepo)
-                , ("https://github.com/" <> repo <> "/blob/main/x.md", placeholderOf PrivateRepo <> "/blob/main/x.md")
+                ,
+                    ( "https://github.com/" <> repo <> "/blob/main/x.md"
+                    , placeholderOf PrivateRepo <> "/blob/main/x.md"
+                    )
                 , ("http://www.github.com/" <> repo, placeholderOf PrivateRepo)
-                , ("https://raw.githubusercontent.com/" <> repo <> "/main/x", placeholderOf PrivateRepo <> "/main/x")
+                ,
+                    ( "https://raw.githubusercontent.com/" <> repo <> "/main/x"
+                    , placeholderOf PrivateRepo <> "/main/x"
+                    )
                 , ("https://api.github.com/repos/" <> repo, placeholderOf PrivateRepo)
                 , ("git@github.com:" <> repo <> ".git", placeholderOf PrivateRepo <> ".git")
                 , ("ssh://git@github.com/" <> repo, placeholderOf PrivateRepo)
@@ -216,7 +222,9 @@ spec = do
             leavesRepos [(repo, Public)] ("see " <> repo <> " and github.com/" <> repo)
             leavesRepos [(repo, NotFound)] ("see " <> repo)
         it "asks about each repository once, in lower case, the target too" $
-            repoCandidates [] ("Zqorg/Zqapp zqorg/zqapp#3 git@github.com:zqorg/zqlib.git " <> target)
+            repoCandidates
+                []
+                ("Zqorg/Zqapp zqorg/zqapp#3 git@github.com:zqorg/zqlib.git " <> target)
                 `shouldBe` Set.fromList (map RepoName ["zqorg/zqapp", "zqorg/zqlib", target])
         it "asks nothing about a path, a scoped package or a web route" $
             repoCandidates [] "docs/adr/0001.md @scope/pkg /usr/bin x/y/z github.com/"
@@ -246,7 +254,8 @@ spec = do
 
     describe "the target repository" $ do
         it "is left wherever it appears, whatever would match it" $
-            let body = target <> ", https://github.com/ZQOWNER/zqrepo/issues/3 and " <> target <> "#4."
+            let body =
+                    target <> ", https://github.com/ZQOWNER/zqrepo/issues/3 and " <> target <> "#4."
                 ctx =
                     (reposOf [(target, Private)] body)
                         { host = HostName "zqowner"
@@ -270,12 +279,19 @@ spec = do
                 "GraphQL: Could not resolve to a Repository with the name 'zqo/zqn'. (repository)\n"
                 `shouldBe` Right NotFound
         it "is an error with gh's first line when gh fails otherwise" $
-            ghAnswer (ExitFailure 4) "" "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
+            ghAnswer
+                (ExitFailure 4)
+                ""
+                "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
                 `shouldBe` Left "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
         it "is an error for a network failure or an answer it cannot read" $
             mapM_
                 (\(exit, out, err) -> ghAnswer exit out err `shouldSatisfy` isLeft)
-                [ (ExitFailure 1, "", "Post \"https://api.github.com/graphql\": proxyconnect tcp: refused\n")
+                [
+                    ( ExitFailure 1
+                    , ""
+                    , "Post \"https://api.github.com/graphql\": proxyconnect tcp: refused\n"
+                    )
                 , (ExitSuccess, "{\"visibility\":\"SECRET\"}", "")
                 , (ExitSuccess, "not json", "")
                 ]
@@ -364,7 +380,10 @@ asked ctx body =
 
 reposOf :: [(Text, Visibility)] -> Text -> Context
 reposOf answers =
-    asked context {visibility = Map.fromList [(RepoName (Text.toLower r), v) | (r, v) <- answers]}
+    asked
+        context
+            { visibility = Map.fromList [(RepoName (Text.toLower r), v) | (r, v) <- answers]
+            }
 
 scrubRepos :: [(Text, Visibility)] -> Text -> Scrubbed
 scrubRepos answers body = scrub (reposOf answers body) body

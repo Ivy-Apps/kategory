@@ -61,8 +61,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Network.URI (isIPv4address, isIPv6address)
-import System.Exit (ExitCode (..))
 import Numeric (readHex)
+import System.Exit (ExitCode (..))
 import Text.Read (readMaybe)
 
 -- | The order is the overlap priority: on a tie the earlier class wins.
@@ -123,7 +123,8 @@ unanswered check must never let a body through.
 -}
 ghAnswer :: ExitCode -> ByteString -> ByteString -> Either Text Visibility
 ghAnswer exit out err = case exit of
-    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility")) =<< eitherDecodeStrict out of
+    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility"))
+        =<< eitherDecodeStrict out of
         Right ("PUBLIC" :: Text) -> Right Public
         Right "PRIVATE" -> Right Private
         Right "INTERNAL" -> Right Internal
@@ -398,7 +399,11 @@ ownerName s = case span isOwnerChar s of
         let (run, after) = span isNameChar afterSlash
             name = dropGit (dropWhileEnd (== '.') run)
         guard (name `notElem` ["", ".", ".."])
-        pure (RepoName (Text.pack (map foldCase (owner <> "/" <> name))), length owner + 1 + length name, after)
+        pure
+            ( RepoName (Text.pack (map foldCase (owner <> "/" <> name)))
+            , length owner + 1 + length name
+            , after
+            )
     _ -> Nothing
   where
     isNameChar c = isOwnerChar c || c `elem` ("._" :: String)
