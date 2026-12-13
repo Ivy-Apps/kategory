@@ -10,7 +10,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (rights)
 import Data.Foldable (traverse_)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -58,31 +58,49 @@ detectIn dir =
 exitWithLine :: Int -> Text -> IO ()
 exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure code)
 
+{- | The tree of DIR's whole work tree, so a DIR below its root reports the
+same as the root: @ls-files@ lists only the paths under DIR, relative to it.
+-}
 readTree :: FilePath -> IO (Either Text Tree)
 readTree dir =
-    trackedFiles dir
-        >>= traverse (\paths -> treeFrom paths <$> readWanted dir paths)
+    workTreeRoot dir >>= \case
+        Left failure -> pure (Left failure)
+        Right root ->
+            trackedFiles root
+                >>= traverse (\paths -> treeFrom paths <$> readWanted root paths)
 
-{- | @git -C DIR ls-files -z@: NUL-separated, so git quotes no path, each
+-- | @git -C DIR rev-parse --show-toplevel@, its one line without the newline.
+workTreeRoot :: FilePath -> IO (Either Text FilePath)
+workTreeRoot dir =
+    git dir ["rev-parse", "--show-toplevel"]
+        >>= traverse (\out -> decodePath (fromMaybe out (ByteString.stripSuffix "\n" out)))
+
+{- | @git -C ROOT ls-files -z@: NUL-separated, so git quotes no path, each
 decoded as the file system's encoding decodes a path.
 -}
 trackedFiles :: FilePath -> IO (Either Text [RepoPath])
-trackedFiles dir = do
+trackedFiles root =
+    git root ["ls-files", "-z"]
+        >>= traverse (fmap (mapMaybe repoPath) . traverse decodePath . ByteString.split 0)
+
+-- | @git -C DIR ARGS@: its stdout, or one line of ours when it fails.
+git :: FilePath -> [String] -> IO (Either Text ByteString)
+git dir args = do
     (outRead, outWrite) <- createPipe
     (errRead, errWrite) <- createPipe
-    (_, _, _, git) <-
+    (_, _, _, process) <-
         createProcess
-            (proc "git" ["-C", dir, "ls-files", "-z"])
+            (proc "git" ("-C" : dir : args))
                 { std_out = UseHandle outWrite
                 , std_err = UseHandle errWrite
                 }
     -- One pipe after the other: git writes to stderr only when it fails,
-    -- and then before any path.
+    -- and then before any output.
     out <- ByteString.hGetContents outRead
     err <- ByteString.hGetContents errRead
-    waitForProcess git >>= \case
-        ExitSuccess -> Right . mapMaybe repoPath <$> traverse decodePath (ByteString.split 0 out)
-        ExitFailure code -> pure (Left (gitFailure dir code err))
+    waitForProcess process >>= \case
+        ExitSuccess -> pure (Right out)
+        ExitFailure code -> pure (Left (gitFailure dir args code err))
 
 decodePath :: ByteString -> IO FilePath
 decodePath bytes = do
@@ -90,9 +108,11 @@ decodePath bytes = do
     ByteString.useAsCStringLen bytes (Foreign.peekCStringLen encoding)
 
 -- | One line of our own: git's stderr can run to several.
-gitFailure :: FilePath -> Int -> ByteString -> Text
-gitFailure dir code err =
-    "upgrader-detect: git ls-files failed in "
+gitFailure :: FilePath -> [String] -> Int -> ByteString -> Text
+gitFailure dir args code err =
+    "upgrader-detect: git "
+        <> Text.pack (unwords (take 1 args))
+        <> " failed in "
         <> Text.pack dir
         <> " (exit "
         <> Text.pack (show code)
