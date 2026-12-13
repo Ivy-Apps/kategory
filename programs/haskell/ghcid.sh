@@ -17,6 +17,10 @@
 # - quick-test runs in the same session through ghcid's `--test` hook, so a
 #   worktree holds one GHCi. It runs the unit suite (`testSuites.test`) only.
 #   Unfiltered it runs that suite compiled, faster for all of it.
+# - A typecheck touches the reload trigger twice and takes only a verdict
+#   written after the second touch: ghcid never interrupts a running load, so a
+#   load that began before the first touch still writes after it, with the old
+#   sources. Its rounds only move forward: 1, 2, then accept.
 
 idle_seconds=7200 # a session can hold tens of GB: reclaim it after 2h unused
 wait_seconds=180  # for a verdict, before giving up loudly
@@ -242,18 +246,32 @@ ghci_slice_defined() {
 
 # Returns 0 once the verdict describes what is on disk, 2 once the daemon is
 # gone, 3 once it is alive but no longer reacting (an input outside its module
-# graph), 1 when wait_seconds run out.
+# graph), 1 when wait_seconds run out. Round 1 waits for a load that ends after
+# the first request, round 2 for one that ends after the second.
 await_verdict() {
-  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 stale first
+  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 stale first round=1
   spawned_by=$((EPOCHSECONDS + spawn_seconds))
   settled_by=$((EPOCHSECONDS + settle_seconds))
+  request_reload
   while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
-    first=""
-    [ ! -s "$outf" ] || read -r first <"$outf" || true
-    stale=$(stale_inputs)
-    # ghcid writes this when `cabal repl` exits, then exits itself.
-    if [ -n "$first" ] && [ -z "$stale" ] && [ "$first" != "Ghcid has stopped." ]; then
-      return 0
+    # shellcheck disable=SC2310 # a predicate
+    if fresh; then
+      # shellcheck disable=SC2249 # round is 1 or 2, and each has its arm
+      case "$round" in
+        1)
+          request_reload
+          round=2
+          ;;
+        2)
+          first=""
+          [ ! -s "$outf" ] || read -r first <"$outf" || true
+          stale=$(stale_inputs)
+          # ghcid writes this when `cabal repl` exits, then exits itself.
+          if [ -n "$first" ] && [ -z "$stale" ] && [ "$first" != "Ghcid has stopped." ]; then
+            return 0
+          fi
+          ;;
+      esac
     fi
     # shellcheck disable=SC2310 # a predicate
     daemon_alive || return 2
@@ -268,6 +286,17 @@ await_verdict() {
     sleep "$poll_seconds"
   done
   return 1
+}
+
+# ghcid already reloads on a change to the trigger (`--reload`).
+request_reload() {
+  touch "$test_trigger"
+}
+
+# Whether a load ended after the last request. True when the trigger is
+# missing, so callers request first.
+fresh() {
+  [ "$outf" -nt "$test_trigger" ]
 }
 
 # A daemon spawned moments ago may not be in the process table yet.
@@ -317,7 +346,7 @@ request_run() {
   request_id="$$-$RANDOM-$EPOCHSECONDS"
   rm -f "$test_report" "$test_result"
   printf '%s\n' "$request_id" --no-color --format=failed-examples "${test_flags[@]}" --match "$*" >"$test_request"
-  touch "$test_trigger"
+  request_reload
 }
 
 # Waits for this request's result: one for another id is a run it cut short.
@@ -332,7 +361,7 @@ await_run() {
     fi
     # An edit between the typecheck and the run broke it.
     # shellcheck disable=SC2310 # its status is the verdict
-    if [ "$outf" -nt "$test_trigger" ] && ! report >/dev/null; then
+    if fresh && ! report >/dev/null; then
       report
       exit 1
     fi

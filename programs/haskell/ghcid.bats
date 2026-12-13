@@ -85,6 +85,42 @@ settled_daemon() {
   [ "${lines[-1]}" = src/B.hs ]
 }
 
+# A stand-in for ghcid with one load running: it snapshots src/A.hs as the
+# load starts and writes that snapshot only once the trigger changes, as ghcid
+# lets a load finish before it reloads. Each load takes a moment, and every
+# trigger change after a load starts makes one more. Each write is re-touched
+# until it is newer than the trigger, whatever the clock's granularity.
+slow_daemon() {
+  in_background bash -c '
+outf=$1 trigger=$2 seen=""
+snap=$(<src/A.hs)
+touch "$3"
+until [ -e "$trigger" ]; do sleep 0.05; done
+while :; do
+  printf "%s\n" "$snap" >"$outf"
+  until [ "$outf" -nt "$trigger" ]; do sleep 0.01; touch "$outf"; done
+  until [ "$(stat -c %y "$trigger")" != "$seen" ]; do sleep 0.05; done
+  seen=$(stat -c %y "$trigger")
+  snap=$(<src/A.hs)
+  sleep 0.3
+done' "ghcid --outputfile $outf" "$outf" "$test_trigger" "$BATS_TEST_TMPDIR/loading"
+  wait_for "$BATS_TEST_TMPDIR/loading"
+  version=1
+  echo "$version" >"$stamp"
+  respawn_on=()
+  wait_seconds=10
+}
+
+@test "a verdict from a load already running at the request is not reported" {
+  echo 'All good' >src/A.hs
+  slow_daemon
+  echo 'src/A.hs:1:1: error' >src/A.hs
+  run typecheck
+  stop_background
+  [ "$status" -eq 1 ]
+  [ "$output" = 'src/A.hs:1:1: error' ]
+}
+
 @test "a filter that runs no example fails" {
   request_id=7
   echo '7 0 0' >"$test_result"
