@@ -17,6 +17,11 @@ let
       command = "${statusline}/bin/claude-statusline";
     };
     autoMemoryEnabled = false;
+    # Mobile push through Remote Control: /config's "Push when Claude decides"
+    # and "Push when actions required". The factory runs unattended and is
+    # driven from a phone, so pushes are how the user comes back.
+    agentPushNotifEnabled = true;
+    inputNeededNotifEnabled = true;
     # In user settings the top-level key only reaches a fixed list of older
     # models. Opus 5.5 and later read modelSettings, which also takes an alias.
     inherit effortLevel model;
