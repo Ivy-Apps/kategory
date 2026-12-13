@@ -949,6 +949,12 @@ answerText = \case
     Says said -> said
     Denies why -> why
 
+-- | An answer with its context changed; a deny's why stays as it is.
+mapSaid :: (Text -> Text) -> Answer -> Answer
+mapSaid f = \case
+    Says said -> Says (f said)
+    Denies why -> Denies why
+
 -- | A disk or git error a hook tells as context: it never fails the agent.
 hookError :: HookName -> IOException -> Text
 hookError name e = "state hook " <> hookName name <> ": " <> tshow e
@@ -1104,10 +1110,7 @@ wantAt steps name call want bound linked = case want of
             <$> maybe (pure "") (endLinked call.session (endingOf message) usage) linked
     Hook.HandedBack {} -> atRun steps name call want bound
     ResumeRun opened ->
-        ( \model -> \case
-            Says said -> Says (model <> said)
-            Denies why -> Denies why
-        )
+        mapSaid . (<>)
             <$> stashModel name call opened.model
             <*> atRun steps name call want bound
     -- The route hook denies an unbound lead's spawn: no agent runs, so its run records none.
@@ -2150,10 +2153,8 @@ runAnswer steps call found want = case want of
             if silent branch ((.readiness) <$> pr) run.logged run.state
                 then ([], Right (Says ""))
                 else
-                    let named = \case
-                            Says said -> Says (aboutRun run.state.run said)
-                            Denies why -> Denies why
-                     in Right . named <$> act (Stamp stamp.ts stamp.head call.session) run
+                    Right . mapSaid (aboutRun run.state.run)
+                        <$> act (Stamp stamp.ts stamp.head call.session) run
         pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
