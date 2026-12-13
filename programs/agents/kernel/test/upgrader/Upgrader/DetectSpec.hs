@@ -3,16 +3,31 @@ module Upgrader.DetectSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldNotContain)
+import Hedgehog (forAll, (===))
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotContain)
+import Test.Hspec.Hedgehog (hedgehog)
 import Upgrader.Detect (
     Finding (..),
+    Report (..),
     Verdict (..),
     detect,
+    render,
     verdict,
     wantsContent,
  )
 import Upgrader.Detect.Item (Item (..))
-import Upgrader.Fixtures (atStandard, listed, pathOf, present, rendered, treeOf)
+import Upgrader.Detect.Marker (Tree, treeFrom)
+import Upgrader.DetectGen (RawTree (..), genGrowths, genPermuted, genRawTree)
+import Upgrader.Fixtures (
+    atStandard,
+    frozenTree,
+    kategory,
+    listed,
+    pathOf,
+    present,
+    rendered,
+    treeOf,
+ )
 import Upgrader.Golden (golden)
 
 spec :: Spec
@@ -347,9 +362,20 @@ spec = do
                 ]
                 `shouldBe` [True, True, True, True, True, False, False]
 
-    describe "the report" $
+    describe "the report" $ do
         it "lists snapshot-tests only for a repository with a UI" $
             listed [("AGENTS.md", "")] `shouldNotContain` [SnapshotTests]
+        it "is the same bytes whatever the order of git's paths and the reads"
+            . hedgehog
+            $ do
+                raw <- forAll genRawTree
+                permuted <- forAll (genPermuted raw)
+                render (detect (fromRaw permuted)) === render (detect (fromRaw raw))
+        it "keeps every stack when a file is added" . hedgehog $ do
+            (tree, growths) <- forAll genGrowths
+            let stacksIn = (.stacks) . detect . fromRaw
+                lost grown = filter (`notElem` stacksIn grown) (stacksIn tree)
+            concatMap lost growths === []
 
     describe "verdict" $ do
         it "is at standard when every P0 item is present, whatever P1 and P2" $
@@ -365,6 +391,18 @@ spec = do
         it "of a repository below it" $
             golden "below.json" . rendered . detect . treeOf $
                 [("AGENTS.md", ""), ("CLAUDE.md", "@AGENTS.md\n"), ("Justfile", "check:\n")]
+
+    describe "kategory at e9bf949" $ do
+        files <- runIO kategory
+        it "has every file a marker reads frozen" $
+            [path | (path, Nothing) <- files, wantsContent path] `shouldBe` []
+        it "lacks AGENTS.md, the CLAUDE.md import, VISION.md and a PR template" $
+            golden "kategory-e9bf949.json" . rendered . detect $
+                frozenTree files
+
+-- | The tree the shell would build from what git listed and what it read.
+fromRaw :: RawTree -> Tree
+fromRaw raw = treeFrom raw.paths raw.contents
 
 -- | Every item, all present but the ones named.
 findings :: [Item] -> [Finding]

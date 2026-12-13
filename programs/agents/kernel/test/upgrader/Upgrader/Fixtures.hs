@@ -13,15 +13,23 @@ module Upgrader.Fixtures (
     androidViews,
     androidCatalogOnly,
     atStandard,
+
+    -- * Frozen trees
+    kategory,
+    frozenTree,
 ) where
 
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import System.Directory (doesFileExist)
+import System.FilePath ((<.>), (</>))
 import Upgrader.Detect (Finding (..), Report (..), detect, render)
 import Upgrader.Detect.Item (Item)
-import Upgrader.Detect.Marker (RepoPath, Tree, repoPath, treeFrom)
+import Upgrader.Detect.Marker (RepoPath, Tree, repoPath, toFilePath, treeFrom)
 import Upgrader.Detect.Stack (Stack)
 
 -- | The tree of these tracked files, each read as the shell reads it.
@@ -193,3 +201,24 @@ atStandard =
            , ("deslop/rules/architecture.yaml", "rules: []\n")
            , ("app/src/test/snapshots/images/MainActivityTest_greeting.png", "")
            ]
+
+{- | Kategory's own tree at e9bf949: every path @git ls-tree@ listed there,
+each with the bytes of its file when the fixture froze them. Only the files
+a marker reads were frozen, each as @<path>.txt@, a suffix no repo tool
+formats, lints or loads.
+-}
+kategory :: IO [(RepoPath, Maybe ByteString)]
+kategory = do
+    paths <- map pathOf . lines <$> readFile (dir <.> "paths")
+    traverse (\path -> (path,) <$> frozen (dir </> toFilePath path <.> "txt")) paths
+  where
+    dir = "test/upgrader/fixtures/kategory-e9bf949"
+    frozen file =
+        doesFileExist file >>= \case
+            True -> Just <$> ByteString.readFile file
+            False -> pure Nothing
+
+-- | The tree of a frozen list of files, as the shell reads it.
+frozenTree :: [(RepoPath, Maybe ByteString)] -> Tree
+frozenTree files =
+    treeFrom (map fst files) [(path, bytes) | (path, Just bytes) <- files]

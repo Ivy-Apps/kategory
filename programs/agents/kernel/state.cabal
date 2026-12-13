@@ -380,6 +380,7 @@ test-suite upgrader-test
     SpecHook
     Upgrader.Detect.MarkerSpec
     Upgrader.Detect.StackSpec
+    Upgrader.DetectGen
     Upgrader.DetectSpec
     Upgrader.E2ESpec
     Upgrader.Fixtures
@@ -390,8 +391,10 @@ test-suite upgrader-test
     , containers
     , directory
     , filepath
+    , hedgehog
     , hspec
     , hspec-golden
+    , hspec-hedgehog
     , process
     , state:upgrader
     , temporary
