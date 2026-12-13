@@ -9,7 +9,11 @@ module Effects.Store.Events (
     exists,
     rows,
     locked,
-    lockedAt,
+    lockedWith,
+    placedRows,
+    holdingRows,
+    runRows,
+    linkingType,
     placedAt,
     placeOf,
     lastAt,
@@ -74,28 +78,39 @@ replaces the run's projection rows, in the same transaction.
 locked :: Store -> Text -> ([EventRow] -> (Maybe Batch, a)) -> IO a
 locked store run decide = lockedWith store (const (pure ())) run (const decide)
 
-{- | 'locked', @decide@ also given the rows of each run 'placedAt' this
-worktree with this status, its id read by @parse@, in the same transaction:
-two decisions over one worktree never both find it free (ADR 0014).
+{- | The rows of each run 'placedAt' this worktree with this status, read
+on this connection: under 'lockedWith', two decisions over one worktree
+never both find it free (ADR 0014).
 -}
-lockedAt ::
-    Store ->
-    Text ->
-    Text ->
-    Text ->
-    (Text -> IO r) ->
-    ([(r, [EventRow])] -> [EventRow] -> (Maybe Batch, a)) ->
-    IO a
-lockedAt store status worktree run parse =
-    lockedWith
-        store
-        ( \conn ->
-            traverse (\other -> (,) <$> parse other <*> selectRows conn other)
-                =<< placedIn conn status worktree
-        )
-        run
+placedRows :: Text -> Text -> Connection -> IO [(Text, [EventRow])]
+placedRows status worktree conn = runRows conn =<< placedIn conn status worktree
 
--- | A decision under the write lock, over what @beside@ reads and the run's rows.
+{- | The rows of each run holding an event of this type, oldest run first,
+read on this connection.
+-}
+holdingRows :: Text -> Connection -> IO [(Text, [EventRow])]
+holdingRows eventType conn =
+    runRows conn
+        =<< ids
+            conn
+            "SELECT r.id FROM runs r WHERE EXISTS \
+            \(SELECT 1 FROM events e WHERE e.run_id = r.id AND e.type = ?) ORDER BY r.rowid"
+            eventType
+
+-- | Each of these runs with its rows, read on this connection.
+runRows :: Connection -> [Text] -> IO [(Text, [EventRow])]
+runRows conn = traverse (\run -> (run,) <$> selectRows conn run)
+
+{- | The event type of a gap's link to the gap it duplicates: the codec's
+name of @GapSame@ ("State.Run.Codec"), which a test pins. A link reads
+every run holding one ('holdingRows').
+-}
+linkingType :: Text
+linkingType = "gap_same"
+
+{- | A decision under the write lock, over what @beside@ reads on the same
+connection, in the same transaction, and the run's rows.
+-}
 lockedWith ::
     Store ->
     (Connection -> IO b) ->

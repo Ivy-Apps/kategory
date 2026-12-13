@@ -13,7 +13,9 @@ module Effects.Log (
     readUntil,
     locked,
     appending,
-    appendingAt,
+    appendingBeside,
+    Beside (..),
+    linkedRoots,
     Appending (..),
     eventsOnly,
     blob,
@@ -38,7 +40,9 @@ module Effects.Log (
 ) where
 
 import Control.Exception (throwIO)
+import Control.Monad ((<=<))
 import Data.Bifunctor (bimap, first)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow)
 import Data.Entity.Event (EventRow (..))
 import Data.Field qualified as Field
@@ -88,13 +92,15 @@ import State.Artifact (Blob, Sha256, digestText)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
 import State.Run.Event (
-    Envelope,
+    Envelope (..),
+    Event (GapSame),
     EventId (..),
     RunId,
     Url (..),
     parseRunId,
     runIdText,
  )
+import State.Run.Id (EventRef (..))
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -106,7 +112,7 @@ data Log :: Effect where
     ReadUntil :: RunId -> Maybe Natural -> Log m (Either Unread Logged)
     Locked :: RunId -> (Either Unread Logged -> (Appending, a)) -> Log m a
     LockedAt ::
-        FilePath ->
+        Beside ->
         RunId ->
         ([(RunId, Either Unread Logged)] -> Either Unread Logged -> (Appending, a)) ->
         Log m a
@@ -191,17 +197,47 @@ appending ::
     RunId -> (Either Unread Logged -> (Appending, a)) -> Eff es a
 appending run = send . Locked run
 
-{- | 'appending', @decide@ also given the log of each run 'activeAt' this
-worktree, read under the same lock: two decisions over one worktree never
-both find it free (ADR 0014).
+{- | 'appending', @decide@ also given the log of each run 'Beside' names,
+read under the same lock.
 -}
-appendingAt ::
+appendingBeside ::
     (Log :> es) =>
-    FilePath ->
+    Beside ->
     RunId ->
     ([(RunId, Either Unread Logged)] -> Either Unread Logged -> (Appending, a)) ->
     Eff es a
-appendingAt worktree run = send . LockedAt worktree run
+appendingBeside beside run = send . LockedAt beside run
+
+-- | The other runs a locked decision reads, under its lock.
+data Beside
+    = {- | Each run 'activeAt' this worktree: two decisions over one
+      worktree never both find it free (ADR 0014).
+      -}
+      PlacedAt FilePath
+    | {- | Each run a gap's link reads, whose gap is in the run named: each
+      run holding a @gap_same@, then the runs their roots name and the run
+      named ('linkedRoots'). So two links never both find no cycle.
+      -}
+      GapLinked RunId
+    deriving stock (Eq, Show)
+
+{- | The runs a 'GapLinked' read adds to these, the logs of every run
+holding a @gap_same@: each run their links name, and this one, the
+link's root's, once each and none of those given. A link a void undid
+still names its run: one more read, never a wrong one.
+-}
+linkedRoots :: RunId -> [(RunId, Either Unread Logged)] -> [RunId]
+linkedRoots root holding =
+    filter
+        (`Set.notMember` Set.fromList (map fst holding))
+        ( nubOrd
+            ( root
+                : [ named.run
+                  | (_, Right logged) <- holding
+                  , Envelope {event = GapSame _ named} <- logged.events
+                  ]
+            )
+        )
 
 {- | The blob stored under this key, if any. A stored blob whose content
 does not hash to its key throws: the store was edited, an outage.
@@ -282,18 +318,12 @@ onStore upcasts path op store = case op of
     Rows run -> map dumpLine <$> Store.rows store (runIdText run)
     ReadUntil run k -> loggedUntil upcasts k <$> Store.rows store (runIdText run)
     Locked run decide -> Store.locked store (runIdText run) (decision upcasts decide)
-    LockedAt worktree run decide ->
-        Store.lockedAt
+    LockedAt beside run decide ->
+        Store.lockedWith
             store
-            active
-            (Text.pack worktree)
+            (besideOf beside)
             (runIdText run)
-            runIdIn
-            ( \beside ->
-                decision
-                    upcasts
-                    (decide [(other, loggedOf upcasts logged) | (other, logged) <- beside])
-            )
+            (decision upcasts . decide)
     ReadBlob key ->
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
@@ -309,6 +339,13 @@ onStore upcasts path op store = case op of
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
+    besideOf = \case
+        PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
+        GapLinked root -> \conn -> do
+            holding <- logsOf =<< Store.holdingRows Store.linkingType conn
+            (holding <>)
+                <$> (logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding)))
+    logsOf = traverse (\(raw, logged) -> (,loggedOf upcasts logged) <$> runIdIn raw)
     reportOf = \case
         RunsReport -> Report.runs Gaps.openStatuses
         StepsReport -> Report.steps

@@ -293,6 +293,7 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (GapChange, GapMove)
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
 import State.Run.Id (
     EventRef (..),
     ShardId,
@@ -1137,10 +1138,17 @@ commandInfo steps scope argv =
                                     <$> textArgument "<run:seq>"
                                     <*> textArgument gapSourceUsage
                                 )
+                            <> sub
+                                "same"
+                                "A gap duplicates another, maybe of another run: that gap's fix is its fix"
+                                ( (\dup root -> ChangeGap <$> gapAt dup <*> (Gap.SameAs <$> gapAt root))
+                                    <$> textArgument "<run:seq>"
+                                    <*> textArgument "<root run:seq>"
+                                )
                         )
                     )
                     ( Optparse.progDesc
-                        "Move a gap on: a fix proposed, fixed, or won't fix; or name who owns its fix"
+                        "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
             , sub "retier" "Move a note or artifact, by its seq, to another tier" $
@@ -2402,6 +2410,11 @@ data CommandRefusal
       replays.
       -}
       TriageRefused Log.TriageRefusal
+    | {- | A link of the gap of the first ref to the gap of the second, which
+      the runs together refuse ('GapCluster.decideLink'): the dup's run
+      logs it.
+      -}
+      LinkRefused EventRef EventRef GapCluster.LinkRefusal
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -2629,6 +2642,7 @@ explainRefusal g strict fuel at = \case
             (pure ("state dump " <> runIdText ref.run `commented` "name a line it prints"))
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
+    LinkRefused dup root refusal -> linkRefused dup root refusal
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -2887,6 +2901,40 @@ outsideRunTree ref caller open =
         )
         ("no run of run " <> runIdText caller <> "'s tree has such a line")
         (needCloses open)
+
+-- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
+linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
+linkRefused dup root = \case
+    GapCluster.UnknownRoot ->
+        refused
+            ("no run in the store has a gap at " <> eventRefText root)
+            ("state report gaps" `commented` "link it to a gap this lists, named run:seq")
+    GapCluster.ClosedRoot resolved closure ->
+        refused
+            ( "its cluster's root, gap "
+                <> eventRefText resolved
+                <> ", closed already, "
+                <> closureText closure
+                <> ": only a gap not closed takes a duplicate"
+            )
+            (gapMoveLine dup (Gap.Close closure) `commented` "if that close holds for it too")
+    GapCluster.Cycle ->
+        refused
+            ( "gap "
+                <> eventRefText root
+                <> " is gap "
+                <> eventRefText dup
+                <> " or links to it: the link would close a cycle"
+            )
+            ("state report gaps" `commented` "link it to a gap of another cluster, named run:seq")
+  where
+    refused why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
+
+-- | How a gap closed, as a refusal tells it.
+closureText :: Gap.Closure -> Text
+closureText = \case
+    Gap.Fixed pr -> "fixed by " <> uriText pr
+    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
 
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
@@ -3598,11 +3646,7 @@ explain g strict fuel at = \case
     GapClosed ref source closure ->
         refused
             ("gap " <> eventRefText ref)
-            ( "it closed already, "
-                <> case closure of
-                    Gap.Fixed pr -> "fixed by " <> uriText pr
-                    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
-            )
+            ("it closed already, " <> closureText closure)
             ( "state record gap "
                 <> slot TextSlot
                 <> " --source "
@@ -4298,6 +4342,10 @@ refusalCode =
             Log.DuplicateNotKept {} -> "duplicate_not_kept"
             Log.NoFileAtHead {} -> "no_file_at_head"
             Log.PastFileEnd {} -> "past_file_end"
+        LinkRefused _ _ inner -> case inner of
+            GapCluster.UnknownRoot -> "unknown_root"
+            GapCluster.ClosedRoot {} -> "root_closed"
+            GapCluster.Cycle -> "link_cycle"
 
 {- | The code of a work graph's refusal: an edit of the plan's names the
 kind (@task_cycle@, @slice_cycle@), a worker's is alike for every kind.

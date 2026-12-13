@@ -87,6 +87,7 @@ import State.Run.EventGen (
 import State.Run.Fold (Barred (..), Break (..), Refusal (..), RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
 import State.Run.Id (
     Digest (..),
     EventId (..),
@@ -264,6 +265,7 @@ reachableWhenStrict = \case
     UnreadyResearch {} -> True
     ResearchSpent {} -> True
     TriageRefused {} -> True
+    LinkRefused {} -> True
 
 -- | 'reachableWhenStrict' of the fold's refusal.
 foldReachableWhenStrict :: Refusal -> Bool
@@ -626,6 +628,15 @@ constructorSamples given =
            , FixSliceRefused (Fold.FixSlicesLive (slice :| [other]))
            , SliceJobFixed
                 (Event.Slice slice [] (titled "Fix it") (Event.Fixes (row "F1" :| [unmet 2])))
+           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.UnknownRoot
+           , LinkRefused
+                (EventRef run 5)
+                (EventRef (runId "a1b2") 3)
+                ( GapCluster.ClosedRoot
+                    (EventRef (runId "a1b2") 2)
+                    (Gap.Fixed (uri "https://github.com/o/r/pull/7"))
+                )
+           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.Cycle
            ]
   where
     task = given.task

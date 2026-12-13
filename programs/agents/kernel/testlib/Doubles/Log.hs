@@ -45,15 +45,23 @@ import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, get, put)
 import Effects.Log (
     Appending,
+    Beside (..),
     Log (..),
     Logged (..),
     Unread,
     blobRead,
     decision,
     firstOf,
+    linkedRoots,
     loggedUntil,
  )
-import Effects.Store.Events (Batch (..), Write (..), misnumbered, placingTypes)
+import Effects.Store.Events (
+    Batch (..),
+    Write (..),
+    linkingType,
+    misnumbered,
+    placingTypes,
+ )
 import State.Run.Event (
     Envelope (..),
     Event (Started),
@@ -101,12 +109,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     Rows run -> map dumpLine . rowsIn run <$> get
     ReadUntil run k -> loggedUntil upcasts k . rowsIn run <$> get
     Locked run decide -> lockedIn upcasts run (const decide)
-    LockedAt worktree run decide ->
-        lockedIn upcasts run $ \store ->
-            decide
-                [ (other, loggedUntil upcasts Nothing (rowsIn other store))
-                | other <- activeIn worktree store
-                ]
+    LockedAt beside run decide ->
+        lockedIn upcasts run (decide . besideIn upcasts beside)
     ReadBlob key ->
         get >>= \(Runs _ _ blobs) ->
             either
@@ -192,6 +196,20 @@ projected upcasts run write (Runs access kept blobs) =
             , Just (SqlText at) <- [lookup "worktree" (toList values)]
             , Just (SqlText status) <- [lookup "status" (toList values)]
             ]
+
+-- | The log of each run 'Beside' names, as the store's 'Effects.Log.runLogIO' reads them.
+besideIn :: Upcasts -> Beside -> Runs -> [(RunId, Either Unread Logged)]
+besideIn upcasts beside store = case beside of
+    PlacedAt worktree -> map logOf (activeIn worktree store)
+    GapLinked root -> holding <> map logOf (linkedRoots root holding)
+      where
+        holding =
+            [ logOf run
+            | (run, rows) <- rowsOf store
+            , any ((== linkingType) . (.eventType)) rows
+            ]
+  where
+    logOf run = (run, loggedUntil upcasts Nothing (rowsIn run store))
 
 -- | The runs 'placedIn' this worktree and active.
 activeIn :: FilePath -> Runs -> [RunId]

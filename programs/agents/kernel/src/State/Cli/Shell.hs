@@ -424,6 +424,7 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Evidence (..))
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
 import State.Run.HandbackRefusal (refusalCase)
 import State.Run.Id (
     EventRef (..),
@@ -2698,26 +2699,66 @@ storedLine ref =
         [] -> NoSuchRun
         events -> maybe NoSuchLine StoredLine (find ((== ref.seq) . (.seq)) events)
 
-{- | @state gap proposed|fixed|wontfix|source <run:seq>@: the gap's status
-or source event, appended to the gap's own run under its lock, in any state
-the run is in, and in a run the flow's graph has changed under since too,
-replayed leniently ('replayedLeniently'). A seq that is no gap, or a gap
-closed already, is refused there and logged; a run the store lacks is only
-told.
+{- | @state gap proposed|fixed|wontfix|source|same <run:seq>@: the gap's
+status, source or link event, appended to the gap's own run under its lock,
+in any state the run is in, and in a run the flow's graph has changed under
+since too, replayed leniently ('replayedLeniently'). A seq that is no gap,
+or a gap closed already, is refused there and logged; a run the store lacks
+is only told. A link is decided across runs first ('linkPlan').
 -}
 changeGap ::
     (Shell es) => EventRef -> Gap.GapChange -> Eff es (Either Failure Text)
-changeGap ref change =
-    inRunOf
-        replayedLeniently
-        ref
-        ( case change of
-            Gap.Moves move -> GapMoved ref.seq move
-            Gap.Sources source -> GapSourced ref.seq source
-            Gap.SameAs root -> GapSame ref.seq root
-        )
-        (Fold.UnknownGap ref.seq change [])
-        ("state resume" `commented` "it names the open gaps, each as run:seq")
+changeGap ref change = case change of
+    Gap.Moves move -> inRun (GapMoved ref.seq move)
+    Gap.Sources source -> inRun (GapSourced ref.seq source)
+    Gap.SameAs root ->
+        inRunWith
+            (Log.appendingBeside (Log.GapLinked root.run) ref.run)
+            replayedLeniently
+            ref
+            (linkPlan ref root)
+            unknown
+            fix
+  where
+    inRun event = inRunOf replayedLeniently ref event unknown fix
+    unknown = Fold.UnknownGap ref.seq change []
+    fix = "state resume" `commented` "it names the open gaps, each as run:seq"
+
+{- | The link of gap @dup@ to the gap @root@ names, decided across runs
+('GapCluster.decideLink') over the dup's run and the runs beside it, each
+replayed leniently: its @gap_same@, nothing when the link holds already, or
+the refusal. A run beside that does not read or replay holds no gap. The
+dup's own state, open and linked nowhere else, is the fold's to judge.
+-}
+linkPlan ::
+    EventRef ->
+    EventRef ->
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    Loaded ->
+    Either Unplanned Plan
+linkPlan dup root others run =
+    case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
+        GapCluster.Link -> Right (Plan [GapSame dup.seq root] (const recorded))
+        GapCluster.AlreadyHolds ->
+            Right (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
+        GapCluster.Refused why -> Left (Refusing (LinkRefused dup root why))
+  where
+    statuses =
+        Map.fromList
+            [ (EventRef state.run n, tracked.status)
+            | state <- run.state : beside
+            , (n, tracked) <- state.gaps
+            ]
+    beside =
+        [ state
+        | (other, Right Log.Logged {events = first : rest}) <- others
+        , other /= run.state.run
+        , Right (_, state) <- [replayedLeniently other (first :| rest)]
+        ]
+    named =
+        GapCluster.links
+            (`Map.member` statuses)
+            (Map.fromList [(gap, linked) | (gap, Gap.Linked linked) <- Map.toList statuses])
 
 {- | @state record user_needed <run:seq> --done@: the need's close,
 appended to the need's own run as a gap move is ('inRunOf'), when that run
@@ -2765,18 +2806,40 @@ inRunOf ::
     Fold.Refusal ->
     Text ->
     Eff es (Either Failure Text)
-inRunOf replaying ref event unknown fix = do
+inRunOf replaying ref event =
+    inRunWith
+        (\decide -> Log.appending ref.run (decide []))
+        replaying
+        ref
+        (\_ _ -> Right (Plan [event] (const recorded)))
+
+{- | 'inRunOf', the plan decided under this lock of the line's run, over
+the logs of the runs it reads beside it.
+-}
+inRunWith ::
+    (Shell es) =>
+    ( ( [(RunId, Either Log.Unread Log.Logged)] ->
+        Either Log.Unread Log.Logged ->
+        (Appending, Ran Output)
+      ) ->
+      Eff es (Ran Output)
+    ) ->
+    (RunId -> NonEmpty Envelope -> Either Failure (OpenGraph, RunState)) ->
+    EventRef ->
+    ([(RunId, Either Log.Unread Log.Logged)] -> Loaded -> Either Unplanned Plan) ->
+    Fold.Refusal ->
+    Text ->
+    Eff es (Either Failure Text)
+inRunWith lock replaying ref plan unknown fix = do
     stamp <- now
-    Log.appending
-        ref.run
-        ( loadedBy
-            replaying
-            ref.run
-            ( \run ->
-                Bifunctor.first
-                    eventsOnly
-                    (record stamp run (repeat Cli) (Right (Plan [event] (const recorded))))
-            )
+    lock
+        ( \others ->
+            loadedBy
+                replaying
+                ref.run
+                ( \run ->
+                    Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
+                )
         )
         <&> \case
             NoRun ->
@@ -5523,7 +5586,7 @@ appendingLog act run = do
     Log.appending run (loadedThen run (act stamp))
 
 {- | 'onRunLog', the command also given the live runs the store places at
-this worktree, read under the same lock ('Log.appendingAt').
+this worktree, read under the same lock ('Log.appendingBeside').
 -}
 onLogAt ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -5533,7 +5596,7 @@ onLogAt ::
     Eff es (Ran a)
 onLogAt top act run = do
     stamp <- now
-    Log.appendingAt (absPathText top) run $ \others ->
+    Log.appendingBeside (Log.PlacedAt (absPathText top)) run $ \others ->
         loadedThen run (Bifunctor.first eventsOnly . act (heldIn others) stamp)
 
 -- | A decision over the run's log, loaded and replayed; a log that does not read or replay decides nothing.
@@ -5717,7 +5780,7 @@ initRun here args = do
                               ]
                             , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
                             ]
-                result <- Log.appendingAt here fresh $ \others -> \case
+                result <- Log.appendingBeside (Log.PlacedAt here) fresh $ \others -> \case
                     Right Log.Logged {rows = 0} ->
                         case placed principal worktree own (Place.heldBy fresh (heldIn others)) of
                             Right at -> (eventsOnly (zipWith (stamped stamp Cli fresh) [1 ..] (begun at)), Right at)

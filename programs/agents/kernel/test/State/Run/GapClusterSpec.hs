@@ -37,10 +37,8 @@ spec = describe "State.Run.GapCluster" $ do
             clusterStatus' (world [(a, Open), (b, fixed)] [(a, b)]) a
                 `shouldBe` Just (RootClosed (Fixed pr))
 
-        -- A voided root's member is stored Open here; after slice S4 it is
-        -- stored Linked, and the same case pins that it maps to open.
-        it "is open for the member of a voided root" $
-            clusterStatus' (world [(a, Open)] [(a, b)]) a `shouldBe` Just RootOpen
+        it "is open for the member of a voided root, stored linked still" $
+            clusterStatus' (world [(a, Linked b)] [(a, b)]) a `shouldBe` Just RootOpen
 
         it "is unknown for a gap no log holds" $
             clusterStatus' (world [(a, Open)] []) b `shouldBe` Nothing
