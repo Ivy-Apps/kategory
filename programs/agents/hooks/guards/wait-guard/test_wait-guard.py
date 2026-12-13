@@ -313,13 +313,13 @@ AGENT_CASES: list[Case[tuple[Who, str, bool]]] = [
         ("polled", "gh run view 12", False),
     ),
     (
-        BLOCKED,
-        "a second read of the same run with other flags is blocked",
+        ALLOWED,
+        "a read of the same run with other flags is allowed",
         ("polled", "gh run view 12 --json status", False),
     ),
     (
-        BLOCKED,
-        "a repeated run read behind a value flag is blocked",
+        ALLOWED,
+        "a read of the same run behind a value flag is allowed",
         ("polled", "gh run view --repo o/r 12", False),
     ),
     (
@@ -358,13 +358,13 @@ AGENT_CASES: list[Case[tuple[Who, str, bool]]] = [
         ("polled", POLL, False),
     ),
     (
-        BLOCKED,
-        "a repeated read in one command with other flags is blocked",
+        ALLOWED,
+        "two reads in one command with other flags are allowed",
         ("fresh", "gh pr checks 7; gh pr checks 7 --json state", False),
     ),
     (
-        BLOCKED,
-        "a repeated read in one command behind a value flag is blocked",
+        ALLOWED,
+        "two reads in one command, one behind a value flag, are allowed",
         ("fresh", "gh pr checks --repo o/r 7; gh pr checks 7", False),
     ),
     (
@@ -536,6 +536,28 @@ AGENT_CASES: list[Case[tuple[Who, str, bool]]] = [
         "the lead may run pr-ci-wait in the background",
         ("lead", "pr-ci-wait https://github.com/o/r/pull/7", True),
     ),
+    (
+        ALLOWED,
+        "gh run watch --help is allowed",
+        ("fresh", "gh run watch --help", False),
+    ),
+    (ALLOWED, "pr-ci-wait -h is allowed", ("fresh", "pr-ci-wait -h", False)),
+    (
+        ALLOWED,
+        "a help read of checks read before is allowed",
+        ("polled", "gh run view 12 --help", False),
+    ),
+]
+
+# CI reads a subagent may not repeat or wait on, `{help}` where a help flag goes.
+CI_READS = [
+    "gh pr checks 7 --watch {help}",
+    "gh run watch {help} 12",
+    "pr-ci-wait {help}",
+    "watch gh pr checks {help} 7",
+    "gh run view 12 {help}",
+    "gh run list {help}",
+    "for i in 1 2; do gh pr checks 7 {help}; done",
 ]
 
 
@@ -642,6 +664,36 @@ def test_each_call_of_a_24_spawn_foreground_batch_is_allowed() -> None:
 @guard_cases(FAIL_OPEN_CASES)
 def test_raw_input(want: Decision, given: str) -> None:
     assert decision(judge([GUARD], given)) == want
+
+
+@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@given(
+    st.sampled_from(CI_READS),
+    st.sampled_from(["--help", "-h"]),
+    st.sampled_from(["polled", "fresh"]),
+    st.booleans(),
+)
+def test_a_help_read_of_ci_never_waits(
+    template: str,
+    flag: str,
+    who: Who,
+    background: bool,  # noqa: FBT001 - a parameter of the test
+) -> None:
+    command = template.format(help=flag)
+
+    verdict = judge([GUARD], call_by(who, command, background=background))
+
+    assert decision(verdict) == ALLOWED
+
+
+@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@given(st.lists(st.from_regex(r"[a-z0-9=-]{1,8}", fullmatch=True), min_size=1))
+def test_a_status_read_with_other_words_than_the_earlier_one_is_allowed(
+    extra: list[str],
+) -> None:
+    command = " ".join(["gh", "run", "view", "12", *extra])
+
+    assert decision(judge([GUARD], call_by("polled", command))) == ALLOWED
 
 
 @pytest.mark.parametrize(

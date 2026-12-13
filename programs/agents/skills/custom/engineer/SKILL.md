@@ -297,8 +297,8 @@ run with no parent, notify: the draft is complete and CI runs.
 ### Ship: await_ci, fix_pr, ready, gaps
 
 - The final state gets one full check when your instructions' Checks rules
-  call for it: brief the pr-describer to run it before its push, or run it in a
-  fresh `subagent_type: checker` agent. Otherwise CI is the full check.
+  call for it: run it in a fresh `subagent_type: checker` agent, never in the
+  pr-describer. Otherwise CI is the full check.
 - Before `gh pr ready`: every review comment on the PR has a reply or a
   triage; no question is pending (`state pending`); when the diff touches a
   workflow, every `secrets.*` it references, `GITHUB_TOKEN` aside, is in
