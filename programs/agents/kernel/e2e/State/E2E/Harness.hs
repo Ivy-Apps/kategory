@@ -4,90 +4,90 @@ bare origin, with a scripted @gh@ first on PATH. The calls of the binaries, the
 hook payloads and the store reads the specs share.
 -}
 module State.E2E.Harness (
-    Ran (..)
-    , state
-    , stateIn
-    , hook
-    , sessionStart
-    , sessionFrom
-    , sessionIn
-    , handedBack
-    , implementerBack
-    , reportedBack
-    , reportedBy
-    , reportedUsing
-    , stoppedWith
-    , stoppedSaying
-    , stoppedAfter
-    , erredWith
-    , sessionEndedFor
-    , spanEvents
-    , eventsOf
-    , field
-    , worker
-    , spawned
-    , spawnedWith
-    , spawnedAs
-    , spawnCall
-    , spawnResult
-    , initBound
-    , ranShell
-    , ranShellIn
-    , leadCalled
-    , boundGoalRun
-    , resumedBy
-    , commandInput
-    , calledShell
-    , loggedTypes
-    , column
-    , dumped
-    , dumpOf
-    , runOf
-    , sqlLoaded
-    , storeOf
-    , appendByHand
-    , replaceByHand
-    , storedRows
-    , OlderEvent (..)
-    , olderOf
-    , olderEvent
-    , shouldReturnContaining
-    , ranIn
-    , typed
-    , typedWith
-    , edited
-    , startedAs
-    , agentStarted
-    , replyField
-    , transcriptOf
-    , hookEvent
-    , mentions
-    , logLines
-    , succeeded
-    , startedRun
-    , goalRun
-    , startedIn
-    , shellLine
-    , lastMaybe
-    , worktree
-    , cLocale
-    , worktreeAt
-    , recorded
-    , prUrl
-    , prUrlString
-    , ciAwaited
-    , pullRequest
-    , Repo (..)
-    , exporting
-    , withRepo
-    , commitLine
-    , git
-    , gitOut
-    , keysUrl
+    stateSpec,
+    Ran (..),
+    state,
+    stateIn,
+    hook,
+    sessionStart,
+    sessionFrom,
+    sessionIn,
+    handedBack,
+    implementerBack,
+    reportedBack,
+    reportedBy,
+    reportedUsing,
+    stoppedWith,
+    stoppedSaying,
+    stoppedAfter,
+    erredWith,
+    sessionEndedFor,
+    spanEvents,
+    eventsOf,
+    field,
+    worker,
+    spawned,
+    spawnedWith,
+    spawnedAs,
+    spawnCall,
+    spawnResult,
+    initBound,
+    ranShell,
+    ranShellIn,
+    leadCalled,
+    boundGoalRun,
+    resumedBy,
+    commandInput,
+    calledShell,
+    loggedTypes,
+    column,
+    dumped,
+    dumpOf,
+    runOf,
+    sqlLoaded,
+    storeOf,
+    appendByHand,
+    replaceByHand,
+    storedRows,
+    OlderEvent (..),
+    olderOf,
+    olderEvent,
+    shouldReturnContaining,
+    ranIn,
+    typed,
+    typedWith,
+    edited,
+    startedAs,
+    agentStarted,
+    replyField,
+    transcriptOf,
+    hookEvent,
+    mentions,
+    logLines,
+    succeeded,
+    startedRun,
+    goalRun,
+    startedIn,
+    shellLine,
+    lastMaybe,
+    worktree,
+    cLocale,
+    worktreeAt,
+    recorded,
+    prUrl,
+    prUrlString,
+    ciAwaited,
+    pullRequest,
+    Repo (..),
+    exporting,
+    withRepo,
+    commitLine,
+    git,
+    gitOut,
+    keysUrl,
 ) where
 
-import Concurrently (bothAtOnce)
-import Control.Monad (replicateM_, void, (<=<))
+import Control.Monad (void)
 import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -95,86 +95,44 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Foldable (for_)
-import Data.IORef (atomicModifyIORef', newIORef, readIORef)
-import Data.List (isSuffixOf, sort)
-import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
-import Data.Payload.Upcast (shipped)
-import Data.Set qualified as Set
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Data.Text.IO qualified as Text
-import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
-import Effects.Log (projected)
-import Effects.Store.Connection (Durability (Unsynced), withStore)
-import Effects.Store.Events qualified as Store
-import Effects.Store.Projected (projectionRows, projectionTables)
-import State.Category.Flow (AgentRole, qualify)
-import State.Category.Fuel (Fuel (Low))
-import State.Category.Graph (Node (At), OpenGraph (..), Place (..), placeName)
-import State.Category.Step (stateNameText)
-import State.Cli.Shell.World (
-    childHandback,
-    keeping,
-    nextIn,
-    oneSliceTranscript,
-    ownWorktreeNamed,
-    plantedReviewers,
-    ready,
-    reviewed,
-    reviewerRole,
-    simplified,
- )
-import State.Cli.View qualified as View
-import State.Golden (golden)
-import State.Review.Handback (ReviewBlock (..), exampleBlock, parseBlock)
-import State.Role (flowText, graphOf, roleText, runnerRole)
-import State.Run.Event (Base (OnEpic), FlowName (..), Task (..))
-import State.Run.Event qualified as Event
-import State.Run.EventGen (epicNamed)
-import State.Run.Fold qualified as Fold
-import State.Run.RunGen (
-    breakdownArgs,
-    plainTask,
-    refinedTranscript,
-    resumeTail,
-    roundTask,
-    taskAddArgs,
- )
-import State.Step.Artifact (shellPath)
-import State.Step.Fan (breakdownName, fanOuts)
+import State.Cli.Shell.World (ready)
 import System.Directory (
-    canonicalizePath,
     createDirectory,
     createDirectoryIfMissing,
-    doesDirectoryExist,
-    doesFileExist,
-    emptyPermissions,
     findExecutable,
     getPermissions,
-    removeFile,
     setOwnerExecutable,
     setPermissions,
  )
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (
     Spec,
+    SpecWith,
     around,
     describe,
     expectationFailure,
-    it,
     runIO,
-    shouldBe,
     shouldContain,
-    shouldReturn,
-    shouldSatisfy,
  )
+
+{- | The e2e specs' one setup: the label each scenario's path starts with, the
+binaries under test from @$STATE_BIN@ and @$STATE_HOOK_BIN@, and a fresh 'Repo'
+around each example.
+-}
+stateSpec :: (FilePath -> FilePath -> SpecWith Repo) -> Spec
+stateSpec scenarios = describe "the state binary" $ do
+    bin <- runIO (getEnv "STATE_BIN")
+    hookBin <- runIO (getEnv "STATE_HOOK_BIN")
+    around withRepo (scenarios bin hookBin)
 
 -- | One call of the binary: its exit code and its output, line by line.
 data Ran = Ran {code :: Int, out :: [Text], err :: [Text]}

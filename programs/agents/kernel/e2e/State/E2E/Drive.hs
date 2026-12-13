@@ -2,96 +2,77 @@
 runs they set up, and the paths they walk.
 -}
 module State.E2E.Drive (
-    workerAt
-    , childEngineer
-    , relaySuccessor
-    , handedOverLaunchedApart
-    , lawRuns
-    , tenXAtFanOut
-    , Stopped (..)
-    , stoppedChildren
-    , reopenOf
-    , childRun
-    , directChild
-    , childAtWork
-    , childQuestion
-    , Tree (..)
-    , treeOfRuns
-    , brokenDown
-    , brokenDownTo
-    , briefedChild
-    , briefedInit
-    , childRunForks
-    , reachingFork
-    , initLineRunsIn
-    , fixOf
-    , followed
-    , askedQid
-    , writtenPlan
-    , taskAdd
-    , relay
-    , Act (..)
-    , spawnsOnPrompt
-    , drive
-    , driveOn
-    , reviewedIn
-    , strictlyReviewed
-    , strictlyAtPlan
-    , contextHandover
-    , researched
-    , toImplement
-    , atImplement
-    , toSliceStep
-    , throughDerisk
-    , toSimplifyPr
-    , balancedPath
-    , balancedTranscript
-    , cleanPath
-    , cleanTranscript
-    , trivialPath
-    , trivialTranscript
-    , roundPath
-    , roundUrlString
-    , atReview
-    , childRound
-    , reviewRound
-    , fixSlice
-    , fixed
+    workerAt,
+    childEngineer,
+    relaySuccessor,
+    handedOverLaunchedApart,
+    lawRuns,
+    tenXAtFanOut,
+    Stopped (..),
+    stoppedChildren,
+    reopenOf,
+    childRun,
+    directChild,
+    childAtWork,
+    childQuestion,
+    Tree (..),
+    treeOfRuns,
+    brokenDown,
+    brokenDownTo,
+    briefedChild,
+    briefedInit,
+    childRunForks,
+    reachingFork,
+    initLineRunsIn,
+    fixOf,
+    followed,
+    askedQid,
+    writtenPlan,
+    taskAdd,
+    relay,
+    Act (..),
+    spawnsOnPrompt,
+    drive,
+    driveOn,
+    reviewedIn,
+    strictlyReviewed,
+    strictlyAtPlan,
+    contextHandover,
+    researched,
+    toImplement,
+    atImplement,
+    toSliceStep,
+    throughDerisk,
+    toSimplifyPr,
+    balancedPath,
+    balancedTranscript,
+    cleanPath,
+    cleanTranscript,
+    trivialPath,
+    trivialTranscript,
+    roundPath,
+    roundUrlString,
+    atReview,
+    childRound,
+    reviewRound,
+    fixSlice,
+    fixed,
 ) where
 
-import Concurrently (bothAtOnce)
-import Control.Monad (replicateM_, void, (<=<))
-import Data.Aeson (Value (..), encode, object, (.=))
-import Data.Aeson qualified as Aeson
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Pair)
-import Data.ByteString.Lazy.Char8 qualified as LBS8
+import Control.Monad (void, (<=<))
+import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (atomicModifyIORef', newIORef, readIORef)
-import Data.List (isSuffixOf, sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
-import Data.Payload.Upcast (shipped)
-import Data.Set qualified as Set
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
-import Data.Text.IO qualified as Text
 import Data.Traversable (for)
-import Database.SQLite.Simple qualified as SQLite
-import Effects.Log (projected)
-import Effects.Store.Connection (Durability (Unsynced), withStore)
-import Effects.Store.Events qualified as Store
-import Effects.Store.Projected (projectionRows, projectionTables)
 import State.Category.Flow (AgentRole, qualify)
-import State.Category.Fuel (Fuel (Low))
 import State.Category.Graph (Node (At), OpenGraph (..), Place (..), placeName)
 import State.Category.Step (stateNameText)
 import State.Cli.Shell.World (
     childHandback,
     keeping,
-    nextIn,
     oneSliceTranscript,
     ownWorktreeNamed,
     plantedReviewers,
@@ -102,53 +83,20 @@ import State.Cli.Shell.World (
  )
 import State.Cli.View qualified as View
 import State.E2E.Harness
-import State.Golden (golden)
-import State.Review.Handback (ReviewBlock (..), exampleBlock, parseBlock)
-import State.Role (flowText, graphOf, roleText, runnerRole)
-import State.Run.Event (Base (OnEpic), FlowName (..), Task (..))
-import State.Run.Event qualified as Event
-import State.Run.EventGen (epicNamed)
+import State.Role (graphOf, runnerRole)
+import State.Run.Event (FlowName (..), Task (flow))
 import State.Run.Fold qualified as Fold
 import State.Run.RunGen (
     breakdownArgs,
     plainTask,
     refinedTranscript,
-    resumeTail,
-    roundTask,
     taskAddArgs,
  )
-import State.Step.Artifact (shellPath)
 import State.Step.Fan (breakdownName, fanOuts)
-import System.Directory (
-    canonicalizePath,
-    createDirectory,
-    createDirectoryIfMissing,
-    doesDirectoryExist,
-    doesFileExist,
-    emptyPermissions,
-    findExecutable,
-    getPermissions,
-    removeFile,
-    setOwnerExecutable,
-    setPermissions,
- )
-import System.Environment (getEnv, getEnvironment)
-import System.Exit (ExitCode (..))
-import System.FilePath (takeDirectory, (</>))
-import System.IO.Temp (withSystemTempDirectory)
-import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
-import Test.Hspec (
-    Spec,
-    around,
-    describe,
-    expectationFailure,
-    it,
-    runIO,
-    shouldBe,
-    shouldContain,
-    shouldReturn,
-    shouldSatisfy,
- )
+import System.Directory (doesDirectoryExist)
+import System.Environment (getEnv)
+import System.FilePath ((</>))
+import Test.Hspec (expectationFailure, shouldReturn, shouldSatisfy)
 
 {- | This agent spawns a researcher @w@, bound by the spawn's PostToolUse, which
 hands back its report; every hook fires in the repo's worktree. What the
