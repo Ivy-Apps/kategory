@@ -2,10 +2,10 @@
 
 Agents read a review diff from the folder instead of each deriving their own.
 A folder is content-addressed: its key hashes the from-commit, the head commit,
-the head tree, REVIEW_NOISE's globs and this file's own bytes, so the same
-inputs give the same folder and any change to this script is a new key. A
-folder is built in a temp folder and renamed into place, so a reader never sees
-half of one. Stdlib only.
+the head tree, REVIEW_NOISE's globs and the bytes of this file and its rule
+matcher, so the same inputs give the same folder and any change to either is a
+new key. A folder is built in a temp folder and renamed into place, so a reader
+never sees half of one. Stdlib only, plus rule_match.py beside it.
 """
 
 import errno
@@ -19,9 +19,11 @@ import tempfile
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Literal
+
+import rule_match
+from rule_match import CLAUDE_RULES, Front, Scoped, front_list, front_matter, matches
 
 type Kind = Literal["diff", "delta"]
 type Files = dict[str, bytes]
@@ -573,29 +575,6 @@ INSTRUCTIONS = (
 CONTRIBUTING_DIRS = (".github", ".", "docs")
 
 
-# A rule file's front matter lines, None when it has none.
-type Front = list[str] | None
-
-
-@dataclass(frozen=True)
-class Scoped:
-    """Rule files under `folder` at the repo root, at any depth, named
-    `*<suffix>`; each listed when `applies(its front matter, touched)`."""
-
-    folder: str
-    suffix: str
-    applies: Callable[[Front, list[PurePosixPath]], bool]
-
-
-def claude_rule(front: Front, touched: list[PurePosixPath]) -> bool:
-    """A rule with no `paths:` always loads, as in Claude Code."""
-    match front_list(front, "paths"):
-        case None:
-            return True
-        case globs:
-            return any(matches(g, str(path)) for g in globs for path in touched)
-
-
 def cursor_rule(front: Front, touched: list[PurePosixPath]) -> bool:
     """Cursor applies a rule always (`alwaysApply: true`) or to the files its
     `globs` match. Any other rule loads only when a model or the user picks
@@ -630,7 +609,7 @@ def anchored_hit(globs: list[str], touched: list[PurePosixPath]) -> bool:
 
 
 SCOPED = (
-    Scoped(".claude/rules/", ".md", claude_rule),
+    CLAUDE_RULES,
     Scoped(".cursor/rules/", ".mdc", cursor_rule),
     Scoped(".github/instructions/", ".instructions.md", copilot_instructions),
 )
@@ -736,151 +715,6 @@ def blobs(
             case _:
                 raise GitError("git cat-file --batch: an empty reply")
     return found
-
-
-def front_matter(text: str) -> Front:
-    """The lines of a rule's leading `---` block; None when it has none or the
-    block never closes."""
-    match text.splitlines():
-        case ["---", *rest] if "---" in rest:
-            return rest[: rest.index("---")]
-        case _:
-            return None
-
-
-def front_list(front: Front, name: str) -> list[str] | None:
-    """The values of top-level key `name`: a YAML block list or a comma string;
-    a scalar is a one-item list. None when there are none, which Claude Code
-    reads as "always load" for `paths`."""
-    lines = front or []
-    for i, line in enumerate(lines):
-        key, colon, value = line.partition(":")
-        match (key == name, colon, uncommented(value)):
-            case (True, ":", ""):
-                return block_list(lines[i + 1 :]) or None
-            case (True, ":", inline):
-                return comma_list(inline) or None
-            case _:
-                pass
-    return None
-
-
-def block_list(lines: list[str]) -> list[str]:
-    """`- item` lines up to the first line that is none, skipping blanks and
-    `#` comments."""
-    items: list[str] = []
-    for line in lines:
-        match line.strip():
-            case "" | "-":
-                continue
-            case comment if comment.startswith("#"):
-                continue
-            case item if item.startswith("- "):
-                items.append(scalar(item[2:]))
-            case _:
-                break
-    return [item for item in items if item]
-
-
-def comma_list(value: str) -> list[str]:
-    """`a, b` or `"a, b"`; a comma inside `{}` is a brace group's, not a
-    separator."""
-    parts = [p.strip() for p in top_level_split(scalar(value))]
-    return [part for part in parts if part]
-
-
-def top_level_split(text: str) -> list[str]:
-    parts: list[str] = []
-    depth, begin = 0, 0
-    for i, char in enumerate(text):
-        match char:
-            case "{":
-                depth += 1
-            case "}":
-                depth = max(depth - 1, 0)
-            case "," if depth == 0:
-                parts.append(text[begin:i])
-                begin = i + 1
-            case _:
-                pass
-    return [*parts, text[begin:]]
-
-
-def scalar(text: str) -> str:
-    """A YAML scalar's text: quotes dropped, a bare one's ` #` comment cut.
-    Escapes are not decoded."""
-    text = text.strip()
-    match text[:1]:
-        case '"' | "'" as quote if quote in text[1:]:
-            return text[1 : text.index(quote, 1)]
-        case _:
-            return uncommented(text)
-
-
-def uncommented(text: str) -> str:
-    stripped = text.strip()
-    return "" if stripped.startswith("#") else stripped.partition(" #")[0].strip()
-
-
-def matches(pattern: str, path: str) -> bool:
-    """Whether a Claude Code rule's `paths:` glob matches a repo path, per the
-    "Path-specific rules" docs: `{a,b}` expands; a pattern holding a `/`
-    anywhere is anchored at the root (as in gitignore), else it matches at any
-    depth; `\\[` is a literal `[`; an unclosed `[` matches nothing."""
-    return any(matches_one(p, PurePosixPath(path)) for p in expand_braces(pattern))
-
-
-def matches_one(pattern: str, path: PurePosixPath) -> bool:
-    glob = pattern.removeprefix("/").replace("\\[", "[[]")
-    match (glob, "/" in pattern):
-        case ("", _):
-            return False
-        case (_, _) if unclosed_bracket(glob):
-            return False
-        case (_, True):
-            return path.full_match(glob)
-        case (_, False):
-            return path.full_match(glob) or path.full_match(f"**/{glob}")
-
-
-def unclosed_bracket(glob: str) -> bool:
-    """A `[` with no `]` after it; `[]...]` and `[!]...]` hold a literal `]`."""
-    i = glob.find("[")
-    while i != -1:
-        body = i + 1
-        body += glob[body : body + 1] in {"!", "^"}
-        body += glob[body : body + 1] == "]"
-        close = glob.find("]", body)
-        if close == -1:
-            return True
-        i = glob.find("[", close + 1)
-    return False
-
-
-def expand_braces(pattern: str) -> list[str]:
-    """Bash brace expansion: `{a,b}` gives one pattern per item, groups
-    multiply; a group with no comma, or unclosed, stays literal."""
-    depth, begin, commas = 0, 0, list[int]()
-    for i, char in enumerate(pattern):
-        match char:
-            case "{":
-                if depth == 0:
-                    begin, commas = i, []
-                depth += 1
-            case "," if depth == 1:
-                commas.append(i)
-            case "}" if depth > 0:
-                depth -= 1
-                if depth == 0 and commas:
-                    head, tail = pattern[:begin], pattern[i + 1 :]
-                    return [
-                        expanded
-                        for a, b in pairwise([begin, *commas, i])
-                        for expanded in expand_braces(head + pattern[a + 1 : b] + tail)
-                    ]
-            case _:
-                pass
-    return [pattern]
 
 
 def similar(repo: Path, start: str, names: list[bytes]) -> bytes:
@@ -1176,7 +1010,9 @@ def main(argv: list[str], cwd: Path, store: Path = STORE, noise: str = "") -> in
         case (Failure() as failure, _) | (Request(), Failure() as failure):
             return report(failure)
         case (Request() as parsed, NoiseGlobs() as globs):
-            version = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+            version = hashlib.sha256(
+                b"".join(Path(f).read_bytes() for f in [__file__, rule_match.__file__])
+            ).hexdigest()
             try:
                 result = ctx(cwd, parsed, store, version, globs)
             except GitError as error:
