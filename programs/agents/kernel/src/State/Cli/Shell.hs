@@ -424,9 +424,11 @@ import State.Run.Fold (
     replay,
  )
 import State.Run.Fold qualified as Fold
-import State.Run.Gap (Evidence (..))
+import State.Run.Gap (Evidence (..), GapDraft (..))
 import State.Run.Gap qualified as Gap
 import State.Run.GapCluster qualified as GapCluster
+import State.Run.GapSimilar (OpenRoot (..), Scored (..))
+import State.Run.GapSimilar qualified as GapSimilar
 import State.Run.HandbackRefusal (refusalCase)
 import State.Run.Id (
     EventRef (..),
@@ -2423,6 +2425,8 @@ execute steps = \case
                     -- And the file the command names, and the run's files.
                     file <- traverse readAt (fileOf command)
                     unknown <- Monad.filterM unstored (evidenceOf command)
+                    -- The gaps a filed gap may repeat: read before it is logged, never itself.
+                    roots <- concat <$> sequence [Log.openGaps | Record (Filing _) <- [command]]
                     absent <- portsAbsent command
                     again <- rereadable
                     handingBack
@@ -2443,6 +2447,7 @@ execute steps = \case
                                                 file
                                                 atHead
                                                 unknown
+                                                roots
                                                 absent
                                                 reviewing
                                                 judged
@@ -3865,11 +3870,13 @@ epicMoved after epic move =
 
 {- | What a recording prints: a task's head as its row, @task t4 head
 <sha>@; a requirement's edit, where the requirement stands after it, then
-a line per event it wrote; any other, a line per event it wrote. Then the
-command to run next.
+a line per event it wrote; a gap, its line, then each open gap it may
+repeat ('similar') with the link that names it its root; any other, a line
+per event it wrote. Then the command to run next.
 -}
-recordedAs :: RunState -> Recording -> [Written] -> Output
-recordedAs after recording written = case recording of
+recordedAs ::
+    RunState -> (GapDraft -> [Scored]) -> Recording -> [Written] -> Output
+recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> Codec.shaText sha <> "\n" <> nextLine)
@@ -3881,7 +3888,12 @@ recordedAs after recording written = case recording of
     Picking {} -> recorded written
     AtHead _ -> recorded written
     NamesFile {} -> recorded written
-    Filing _ -> recorded written
+    Filing draft ->
+        printed
+            ( recordedLines written
+                <> foldMap (\new -> foldMap (similarLines new) (alike draft)) (filedRef written)
+                <> nextLine
+            )
     OnTask _ _ -> recorded written
     OnChild _ _ -> recorded written
     AddsTask _ -> recorded written
@@ -3913,6 +3925,38 @@ requirementsEdited after written =
 -- | What every write that prints no advice of its own says to run next.
 nextLine :: Text
 nextLine = "next: state next\n"
+
+-- | The gap these lines logged, if they logged one.
+filedRef :: [Written] -> Maybe EventRef
+filedRef written =
+    listToMaybe
+        [ EventRef w.envelope.run w.envelope.seq
+        | w <- written
+        , Event.Gapped _ <- [w.envelope.event]
+        ]
+
+{- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
+and the link that makes it the new gap's root.
+-}
+similarLines :: EventRef -> Scored -> Text
+similarLines new scored =
+    "similar: "
+        <> eventRefText scored.root.ref
+        <> " "
+        <> scoreText scored.score
+        <> " "
+        <> Gap.gapTextText scored.root.text
+        <> "\nfix: state gap same "
+        <> eventRefText new
+        <> " "
+        <> eventRefText scored.root.ref
+        <> "\n"
+
+-- | A score in [0, 1] with two decimals, rounded half to even, as @0.25@.
+scoreText :: Rational -> Text
+scoreText score = tshow whole <> "." <> Text.justifyRight 2 '0' (tshow hundredths)
+  where
+    (whole, hundredths) = (round (score * 100) :: Integer) `divMod` 100
 
 -- | A slice's move that holds already, recorded by the hook and the lead both: it logs nothing.
 sliceAlready :: SliceId -> SliceMove -> Plan
@@ -4024,6 +4068,8 @@ planOf ::
     -- | A triage's false positives, each beside its file at the reviewed head.
     [ReviewLog.LineAtHead] ->
     [EventRef] ->
+    -- | The open gaps a filed gap may repeat, read before the lock ('Log.openGaps').
+    [OpenRoot] ->
     -- | The paths a shard the command plans ports from that the checkout lacks ('portsAbsent').
     [Finding.Path] ->
     -- | Where the run keeps the requirements its review is checked against.
@@ -4039,7 +4085,7 @@ planOf ::
     QId ->
     RunCommand ->
     Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence absent reviewing judged g state kept mode next = \case
+planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -4189,7 +4235,20 @@ planOf steps worktreeHead file atHead unstoredEvidence absent reviewing judged g
                     <> decisionsOf recording
                     <> [event]
                 )
-                (\after written -> printed unread <> recordedAs after recording written)
+                ( \after written ->
+                    printed unread
+                        <> recordedAs
+                            after
+                            ( \draft ->
+                                GapSimilar.similar
+                                    draft.text
+                                    draft.source
+                                    (snd (placeOf state.start kept))
+                                    roots
+                            )
+                            recording
+                            written
+                )
             )
     NoteOn topic text labels tier ->
         Right

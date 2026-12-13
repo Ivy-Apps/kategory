@@ -130,41 +130,13 @@ refusals =
 gapsHere :: IORef World -> [Text] -> IO [Text]
 gapsHere world texts = startedRun world >> traverse (filed world notes) texts
 
-{- | The gaps with these texts, each as run:seq, in a run started in a
-worktree of its own; later calls run here again.
--}
+-- | The gaps with these texts, each as run:seq, in 'inOtherRun'.
 gapsOther :: IORef World -> [Text] -> IO [Text]
-gapsOther world texts = do
-    addWorktree world "/other"
-    atWorktree world "/other"
-    _ <- startedIn world ["--notes", Text.pack otherNotes]
-    gaps <- traverse (filed world otherNotes) texts
-    gaps <$ atWorktree world "/work"
+gapsOther world texts = inOtherRun world (traverse (filed world otherNotes) texts)
 
--- | A gap with this text recorded in the run of these notes, as run:seq.
+-- | A harness gap with this text recorded in the run of these notes, as run:seq.
 filed :: IORef World -> FilePath -> Text -> IO Text
-filed world dir text = do
-    _ <-
-        succeeded
-            =<< state
-                world
-                [ "record"
-                , "gap"
-                , "--source"
-                , "harness"
-                , "--kind"
-                , "kernel"
-                , "--severity"
-                , "papercut"
-                , text
-                ]
-    rows <- logRowsIn world dir
-    pure $ case reverse rows of
-        row : _ -> row.runId <> ":" <> Text.pack (show row.seq)
-        [] -> ""
-
-otherNotes :: FilePath
-otherNotes = "/other-notes"
+filed world dir text = fst <$> filedGap world dir "harness" text
 
 -- | Each link of the gaps of both runs.
 allLinks :: IORef World -> IO [(Text, Text)]

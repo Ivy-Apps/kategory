@@ -301,6 +301,7 @@ test-suite state-test
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
