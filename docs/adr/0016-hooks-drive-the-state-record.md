@@ -118,7 +118,9 @@ tool call.
   OpenCode runs them in order. The dispatcher makes both the same.
 - **Claude Code is the first backend.** `codegen/hooks.nix` maps the events
   to `SessionStart`, `PreToolUse`, `PostToolUse`, `SubagentStart`,
-  `UserPromptExpansion`, and `agentStop` to both `SubagentStop` and `Stop`,
+  `UserPromptExpansion`, `afterTool` to `PostToolUseFailure` too (it runs no
+  hook: the adapter only logs the failed call's timing), and `agentStop` to
+  both `SubagentStop` and `Stop`,
   and the tools to a matcher through `codegen/tools.nix`; a tool with no
   Claude name throws. `hooks/adapter` (`agent-hook-claude`) translates
   Claude's JSON to the contract and back.

@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from model import (
     ALLOW,
     BLOCK,
+    FAILING_COMMAND,
     HANDBACK_MESSAGE,
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
@@ -70,8 +71,14 @@ def test_the_lead_opens_with_the_command_the_hook_rewrites() -> None:
     )
 
 
+def test_the_lead_runs_a_command_that_fails_before_it_spawns() -> None:
+    assert reply(conversation(LEAD_SYSTEM, 3)) == ToolUse(
+        "Bash", {"command": FAILING_COMMAND, "description": FAILING_COMMAND}
+    )
+
+
 def test_the_lead_spawns_its_subagent_in_the_foreground() -> None:
-    match reply(conversation(LEAD_SYSTEM, 3)):
+    match reply(conversation(LEAD_SYSTEM, 4)):
         case ToolUse("Agent", {"subagent_type": "probe", "run_in_background": False}):
             pass
         case other:
@@ -79,11 +86,11 @@ def test_the_lead_spawns_its_subagent_in_the_foreground() -> None:
 
 
 def test_the_lead_ends_in_text_after_the_spawn() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 4)) == Text("LEAD-DONE")
+    assert reply(conversation(LEAD_SYSTEM, 5)) == Text("LEAD-DONE")
 
 
 def test_a_request_past_the_script_names_its_speaker_and_turn() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 5)) == Unscripted(Speaker.LEAD, 5)
+    assert reply(conversation(LEAD_SYSTEM, 6)) == Unscripted(Speaker.LEAD, 6)
 
 
 def test_the_subagent_is_told_apart_by_the_marker_in_its_system_prompt() -> None:

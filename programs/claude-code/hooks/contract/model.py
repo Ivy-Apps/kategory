@@ -34,6 +34,9 @@ SPAWN_TAG = "SPAWN-TAG"
 HANDBACK_TAG = "HANDBACK-TAG"
 WITNESSES = (REWRITE_TAG, SPAWN_TAG, HANDBACK_TAG)
 HANDBACK_MESSAGE = "PROBE-HANDBACK"
+# A call the probe's settings allow that fails: the client sends a
+# PostToolUseFailure for it, its error's first line the exit code.
+FAILING_COMMAND = "cd missing"
 
 
 class Speaker(Enum):
@@ -78,6 +81,7 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash(ORIGINAL_COMMAND),
         bash("cd sub"),
         bash("pwd"),
+        bash(FAILING_COMMAND),
         ToolUse(
             "Agent",
             {

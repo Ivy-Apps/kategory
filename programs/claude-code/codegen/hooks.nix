@@ -29,7 +29,8 @@ let
       );
 
   # Each vendor-free event as the Claude events it covers: one, but for an
-  # agent stopping, which Claude splits into a subagent's and the lead's.
+  # agent stopping, which Claude splits into a subagent's and the lead's, and
+  # a tool's end, which it splits into a call that ran and one that failed.
   events = {
     sessionStart = [
       {
@@ -43,9 +44,15 @@ let
         matcher = toolMatcher;
       }
     ];
+    # A failed call runs no afterTool hook: the adapter only logs its timing,
+    # as it does for every call the PostToolUse entry sees.
     afterTool = [
       {
         name = "PostToolUse";
+        matcher = toolMatcher;
+      }
+      {
+        name = "PostToolUseFailure";
         matcher = toolMatcher;
       }
     ];

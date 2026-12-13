@@ -79,6 +79,15 @@ and pass the copy as `--root DIR`.
 - `largest-results`, `tool-times`, `bash-times`: tool results by size, and
   tool time from a call's response end to its result; a background call ends
   at its task notification.
+- `tool-call-log`: the hooks' own timing log, one line per ended tool call
+  in `<state home>/agents/tool-calls/<YYYY-MM-DD>.jsonl` (XDG state home).
+  Rows by shape, most total time first: a shell call's command as in
+  `bash-times`, else the harness's tool name. p50 and p90 are nearest ranks
+  over the duration the harness reports. A failed call counts in n, failed
+  and the percentiles. Left out: background calls (the duration may be the
+  launch only), calls with no duration and unreadable lines. `--since` and
+  `--project` select by a call's end and working directory. Empty until a
+  deployed adapter writes the log.
 - `state-ctx`: `state` and `ctx` calls by subcommand, read as Bash steps, so
   prose, quoted text and heredoc bodies do not count. A failed Bash call
   fails each step in it. `overrides` lists `state override` by target state,
