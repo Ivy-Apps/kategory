@@ -1,6 +1,6 @@
 ---
 name: close-gaps
-description: Closes the agent gaps recorded in the state store with one incremental, net-positive PR. Reconciles the gaps already proposed, links duplicates, repairs defaulted sources, researches each open gap on origin/main, triages them with the user and builds only the clear wins, each with a red-first test or probe. Sweeps the harness gaps in the harness repo and the code and setup gaps of the repo it runs in. Restates every gap in generic words in public text. Use when the user asks to close, sweep or fix the recorded agent gaps.
+description: Closes the agent gaps recorded in the state store with one incremental, net-positive PR. Reconciles the gaps already proposed, repairs defaulted sources, proposes duplicate links, researches each open gap on origin/main, triages them and the links with the user and builds only the clear wins, each with a red-first test or probe. Sweeps the harness gaps in the harness repo and the code and setup gaps of the repo it runs in. Restates every gap in generic words in public text. Use when the user asks to close, sweep or fix the recorded agent gaps.
 disable-model-invocation: true
 argument-hint: "[Fuel: low|balanced|max]"
 ---
@@ -46,10 +46,11 @@ A typed `/close-gaps` starts no run, so loading `engineer` does.
   Some older kernels stored a missing source as `harness`, so the query
   misses those. Judge the text of every open `harness` root too, and
   re-source one a repo owns the same way. Then read the scope again.
-- **Link duplicates:** group the open gaps in scope that name one friction,
-  across runs and repos. Link each other one to the group's root: `state
-  gap same <dup> <root>`. A dup must be exactly `open`. A root must not be
-  `fixed` or `wont_fix`.
+- **Propose duplicate links:** group the open gaps in scope that name one
+  friction, across runs and repos. Propose to link each other one to the
+  group's root. Link nothing yet: a link lands on another run's log and
+  stays, so the user confirms it in triage. A dup must be exactly `open`. A
+  root must not be `fixed` or `wont_fix`.
   - The root is the oldest: the earliest run `created_at` (`state sql
     "SELECT id, created_at FROM runs"`), then the lowest seq.
   - A gap whose fix PR closed unmerged counts as open, but its status stays
@@ -58,14 +59,17 @@ A typed `/close-gaps` starts no run, so loading `engineer` does.
   - `state void` acts only on the run here. A wrong link on one of this
     run's own gaps is undone with `state void <seq> "<why>"` on its
     `gap_same` line. A wrong link on another run's gap stays.
-  - The first run after `state gap same` shipped links the whole backlog.
-- **Research:** pack the roots into the researchers your Researchers Fuel
+  - The first run after `state gap same` shipped proposes links for the
+    whole backlog.
+- **Research:** pack the proposed roots into the researchers your Researchers Fuel
   row allows. Each reports per gap: proven on `origin/main` or not, a fix
   sketch, its size, its risk and a clear-win verdict by the test below.
 - **Triage:** the triage table is the plan: each root, its verdict, risk
-  and complexity. The `confirm` state asks it. After the user confirms, run
-  `state gap wontfix <run:seq> "<reason>"` for each rejected root. The
-  reason may name a tracking issue.
+  and complexity, with each proposed link `<dup> -> <root>` under its root.
+  The `confirm` state asks it. After the user confirms, run `state gap same
+  <dup> <root>` for each confirmed link. Then run `state gap wontfix
+  <run:seq> "<reason>"` for each rejected root. The reason may name a
+  tracking issue.
 - **Build:** the clear wins in one PR. Each fix has a red-first test or a
   probe proving the gap is gone. After the final diff, before `gh pr
   ready`, run `state gap proposed <run:seq> --pr <url>` for each root it
