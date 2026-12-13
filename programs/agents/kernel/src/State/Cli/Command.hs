@@ -67,6 +67,7 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Report.Gaps qualified as Gaps
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -412,6 +413,10 @@ data Command
       MergeSlice SliceId Artifact.Sha
     | -- | A fixed report over every run, its rows in this window, as TSV.
       Report Report Window
+    | {- | Each gap whose @gap@ line is in this window, of this repo's runs if
+      one is given, in this format.
+      -}
+      ReportGaps Window (Maybe Repo) Gaps.Format
     | -- | The report of the review run started last on this PR, in this format.
       ReportReview Artifact.Url Review.Format
     | -- | One read-only SELECT over the run store, its rows as TSV.
@@ -1162,6 +1167,25 @@ commandInfo steps scope argv =
                     ( Optparse.hsubparser
                         ( foldMap reportOf [minBound .. maxBound]
                             <> sub
+                                "gaps"
+                                "Each gap: who owns its fix, where it stands, and who reported it"
+                                ( ( \window repo format -> ReportGaps <$> window <*> traverse repoOf repo <*> pure format
+                                  )
+                                    <$> windowOf
+                                    <*> optional
+                                        ( textOption
+                                            "repo"
+                                            "<owner/name>"
+                                            "only the gaps of runs in this GitHub repo, in any case"
+                                        )
+                                    <*> Optparse.flag
+                                        Gaps.Tsv
+                                        Gaps.Json
+                                        ( Optparse.long "json"
+                                            <> Optparse.help ("the versioned JSON: " <> Text.unpack Gaps.schemaName)
+                                        )
+                                )
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( (\pr format -> (`ReportReview` format) <$> reviewedPr pr)
@@ -1195,28 +1219,29 @@ commandInfo steps scope argv =
             , sub "help" "Print this help" (pure (Right Help))
             ]
     reportOf kind =
-        sub (Text.unpack (reportName kind)) (reportAbout kind) $
-            ( \since run ->
-                Report kind <$> (Window <$> traverse sinceOf since <*> traverse runId run)
-            )
-                <$> optional
-                    ( textOption
-                        "since"
-                        "<time>"
-                        "only rows at or after this RFC 3339 time, by each row's own time"
-                    )
-                <*> optional
-                    ( textOption
-                        "run"
-                        "<run>"
-                        "only the rows of this run's tree: it and every run below it"
-                    )
+        sub
+            (Text.unpack (reportName kind))
+            (reportAbout kind)
+            (fmap (Report kind) <$> windowOf)
+    windowOf =
+        (\since run -> Window <$> traverse sinceOf since <*> traverse runId run)
+            <$> optional
+                ( textOption
+                    "since"
+                    "<time>"
+                    "only rows at or after this RFC 3339 time, by each row's own time"
+                )
+            <*> optional
+                ( textOption
+                    "run"
+                    "<run>"
+                    "only the rows of this run's tree: it and every run below it"
+                )
     reportAbout = \case
         RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
-        GapsReport -> "Each gap: who owns its fix, where it stands, and who reported it"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     sinceOf raw =
@@ -2466,6 +2491,7 @@ hatchOf = \case
     Resume {} -> Nothing
     ChangeGap {} -> Nothing
     Report {} -> Nothing
+    ReportGaps {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Reviewers {} -> Nothing

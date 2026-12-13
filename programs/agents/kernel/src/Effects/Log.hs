@@ -28,6 +28,7 @@ module Effects.Log (
     placeOf,
     latestReviewOf,
     report,
+    reportedGaps,
     sql,
     runLogIO,
     Upcasts,
@@ -65,6 +66,7 @@ import Data.Projection (Projections (..))
 import Data.Projection.Gaps qualified as Gaps
 import Data.Projection.Registry qualified as Registry
 import Data.Projection.Runs (StatusCase (ActiveCase), statusName)
+import Data.Report.Gaps (ReportedGap)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -128,6 +130,8 @@ data Log :: Effect where
     it, as SQLite computes it (#552 s9): the in-memory double has no SQL.
     -}
     Report :: Report -> Window -> Log m Text
+    -- | The gaps report's rows in this window. Only the real store answers it, as 'Report'.
+    ReportedGaps :: Window -> Log m [ReportedGap]
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -286,6 +290,10 @@ latestReviewOf = send . LatestReviewOf
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
 
+-- | The gaps in this window, each with its cluster's root and status ("Data.Report.Gaps").
+reportedGaps :: (Log :> es) => Window -> Eff es [ReportedGap]
+reportedGaps = send . ReportedGaps
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
@@ -336,6 +344,7 @@ onStore upcasts path op store = case op of
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
         Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)
+    ReportedGaps window -> Sql.readOnly path $ \ro -> Report.gaps ro (filterOf window)
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
@@ -350,7 +359,6 @@ onStore upcasts path op store = case op of
         RunsReport -> Report.runs Gaps.openStatuses
         StepsReport -> Report.steps
         SignalsReport -> Report.signals
-        GapsReport -> Report.gaps
         FeedbackReport -> Report.feedback
         WaitsReport -> Report.waits
     filterOf window =

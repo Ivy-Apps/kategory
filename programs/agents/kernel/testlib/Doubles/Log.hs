@@ -139,6 +139,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                 )
     -- SQLite computes these: their specs run the real store (#552), never this double.
     Report _ _ -> throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    ReportedGaps _ ->
+        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
 

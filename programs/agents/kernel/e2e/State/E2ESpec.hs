@@ -1919,6 +1919,74 @@ spec = describe "the state binary" $ do
                                    )
 
             it
+                "reports by --repo only the gaps of that repo's runs, in any case, as TSV and as the versioned JSON"
+                $ \repo -> do
+                    let origin name =
+                            git
+                                repo
+                                [ "config"
+                                , "remote.origin.url"
+                                , "https://github.com/Ivy-Apps/" <> name <> ".git"
+                                ]
+                    origin "alpha"
+                    alpha <- startedIn bin repo ["--notes", repo.notes]
+                    _ <-
+                        succeeded
+                            =<< state
+                                bin
+                                repo
+                                ["record", "gap", "--source", "code", "alpha", "builds", "slowly"]
+                    -- Worktrees share the config: the second run's start reads the new origin.
+                    w1 <- worktree repo "w1"
+                    origin "beta"
+                    beta <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+                    _ <-
+                        succeeded
+                            =<< state
+                                bin
+                                w1
+                                ["record", "gap", "--source", "setup", "beta", "has", "no", "cache"]
+                    betaGap <-
+                        (succeeded =<< state bin repo ["report", "gaps", "--run", Text.unpack beta]) >>= \case
+                            [_, row] -> pure (Text.takeWhile (/= '\t') row)
+                            other -> fail ("not one gap: " <> show other)
+                    tsv <-
+                        succeeded =<< state bin repo ["report", "gaps", "--repo", "ivy-apps/ALPHA"]
+                    json <-
+                        succeeded
+                            =<< state bin repo ["report", "gaps", "--json", "--repo", "Ivy-Apps/beta"]
+                    none <-
+                        succeeded =<< state bin repo ["report", "gaps", "--repo", "Ivy-Apps/gamma"]
+                    bad <- state bin repo ["report", "gaps", "--repo", "not-a-repo"]
+                    ( map (Text.takeWhile (/= ':')) (drop 1 tsv)
+                        , Aeson.decodeStrictText (Text.unlines json)
+                        , none == take 1 tsv
+                        , bad.code
+                        )
+                        `shouldBe` ( [alpha]
+                                   , Just
+                                        ( object
+                                            [ "version" .= (1 :: Int)
+                                            , "gaps"
+                                                .= [ object
+                                                        [ "ref" .= betaGap
+                                                        , "run" .= beta
+                                                        , "repo" .= ("Ivy-Apps/beta" :: Text)
+                                                        , "kind" .= ("other" :: Text)
+                                                        , "source" .= ("setup" :: Text)
+                                                        , "severity" .= ("slowdown" :: Text)
+                                                        , "status" .= ("open" :: Text)
+                                                        , "root" .= betaGap
+                                                        , "text" .= ("beta has no cache" :: Text)
+                                                        ]
+                                                   ]
+                                            ]
+                                        )
+                                   , True
+                                   , 2
+                                   )
+
+            it
                 "reports the gaps of a run the flow's graph refuses, rebuilt, and takes a gap's fix and source on it"
                 $ \repo -> do
                     _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]

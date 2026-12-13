@@ -95,11 +95,11 @@ signals ro window =
             , "ORDER BY run_id, seq"
             ]
 
-{- | One row per gap, named @<run_id>:<id>@, by the time of its @gap@ line,
-its status its cluster's ("Data.Report.Gaps"). Every gap is read back, the
-filter only marking those it keeps: a kept duplicate's root may lie outside it.
+{- | Each gap, by the time of its @gap@ line, its status its cluster's
+("Data.Report.Gaps"). Every gap is read back, the filter only marking those
+it keeps: a kept duplicate's root may lie outside it.
 -}
-gaps :: ReadOnly -> Filter -> IO Result
+gaps :: ReadOnly -> Filter -> IO [Gaps.ReportedGap]
 gaps ro window = do
     params <- bound ro window
     stored <-
@@ -111,6 +111,7 @@ gaps ro window = do
             , "  'kept', json(iif((?1 IS NULL OR events.time >= ?1) AND "
                 <> inRun "gaps.run_id"
                 <> ", 'true', 'false')),"
+            , "  'repo', run_states.repo,"
             , "  'source', gaps.source,"
             , "  'kind', gaps.kind,"
             , "  'severity', gaps.severity,"
@@ -124,11 +125,12 @@ gaps ro window = do
             , "  'text', gaps.text))"
             , "FROM gaps"
             , "JOIN events ON events.run_id = gaps.run_id AND events.seq = gaps.id"
+            , "LEFT JOIN run_states ON run_states.run_id = gaps.run_id"
             ]
             params
     either
         (throwIO . userError . ("a report's gaps: " <>) . Text.unpack)
-        (pure . Gaps.table)
+        pure
         (Gaps.reported stored)
 
 {- | One row per feedback line, named @<run_id>:<id>@, by its time: where

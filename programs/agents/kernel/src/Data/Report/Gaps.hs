@@ -2,21 +2,27 @@
 cluster's. A duplicate's row shows its root's status, which may lie in
 another run, so the roots are resolved here over every gap the store holds
 ("State.Run.GapCluster"), not in SQL: the read-only authorizer refuses the
-recursive CTE a chain of links needs.
+recursive CTE a chain of links needs. The rows print as TSV or as the
+versioned JSON 'schemaName' states.
 -}
 module Data.Report.Gaps (
     StoredGap (..),
     ReportedGap (..),
     reported,
+    ofRepo,
+    Format (..),
+    printed,
+    schemaName,
     table,
 ) where
 
-import Data.Aeson (FromJSON)
+import Data.Aeson (FromJSON, Value, object, (.=))
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Projection.Gaps (StatusCells (..), statusCells, storedStatus)
 import Data.Text (Text)
-import Data.Tsv (Cell (..), Result (..))
+import Data.Text qualified as Text
+import Data.Tsv (Cell (..), Result (..), tsv)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import State.Run.Gap (GapStatus)
@@ -27,15 +33,19 @@ import State.Run.GapCluster (
     rootOf,
     rootStatus,
  )
-import State.Run.Id (EventRef (..), eventRefText, parseRunId)
+import State.Run.Id (EventRef (..), eventRefText, parseRunId, runIdText)
+import State.Show (jsonText, tshow)
+import State.Step.Artifact (Repo, parseRepo, repoText)
 
-{- | A gap's row as the store holds it, its cells as @gaps@ spells them;
-@kept@ when the report's filter keeps it. Read back as a JSON object.
+{- | A gap's row as the store holds it, its cells as @gaps@ spells them, and
+its run's repo as @run_states@ spells it; @kept@ when the report's filter keeps
+it. Read back as a JSON object.
 -}
 data StoredGap = StoredGap
     { runId :: Text
     , id :: Natural
     , kept :: Bool
+    , repo :: Maybe Text
     , source :: Text
     , kind :: Text
     , severity :: Text
@@ -51,11 +61,14 @@ data StoredGap = StoredGap
     deriving stock (Eq, Show, Generic)
     deriving anyclass (FromJSON)
 
--- | A gap as the report shows it: its cluster's root and that root's status.
+{- | A gap as the report shows it: its cluster's root and that root's
+status, and its run's repo, which a run outside a GitHub clone has none of.
+-}
 data ReportedGap = ReportedGap
     { ref :: EventRef
     , root :: EventRef
     , status :: ClusterStatus
+    , repo :: Maybe Repo
     , source :: Text
     , kind :: Text
     , severity :: Text
@@ -65,6 +78,10 @@ data ReportedGap = ReportedGap
     }
     deriving stock (Eq, Show)
 
+-- | A stored gap read: its ref, its own status and its run's repo.
+data Parsed = Parsed
+    {ref :: EventRef, status :: GapStatus, repo :: Maybe Repo, row :: StoredGap}
+
 {- | The kept gaps, in run then seq order, each with its cluster's root and
 status over every gap stored. 'Left' names a row whose cells the
 projection never writes, or whose root is no stored gap: a bug.
@@ -72,21 +89,19 @@ projection never writes, or whose root is no stored gap: a bug.
 reported :: [StoredGap] -> Either Text [ReportedGap]
 reported stored = do
     gaps <- traverse parsed stored
-    let statuses = Map.fromList [(ref, status) | (ref, status, _) <- gaps]
+    let statuses = Map.fromList [(gap.ref, gap.status) | gap <- gaps]
         named = linksAmong statuses
-        resolved (ref, _, row) = case clusterStatus named (`Map.lookup` statuses) ref of
-            Just status -> Right (reportedAs ref (rootOf named ref) status row)
-            Nothing -> Left ("gap " <> eventRefText ref <> " resolves to no stored gap")
-    traverse
-        resolved
-        (sortOn (\(ref, _, _) -> ref) [gap | gap@(_, _, row) <- gaps, row.kept])
+        resolved gap = case clusterStatus named (`Map.lookup` statuses) gap.ref of
+            Just status -> Right (reportedAs (rootOf named gap.ref) status gap)
+            Nothing -> Left ("gap " <> eventRefText gap.ref <> " resolves to no stored gap")
+    traverse resolved (sortOn (.ref) [gap | gap <- gaps, gap.row.kept])
   where
-    parsed :: StoredGap -> Either Text (EventRef, GapStatus, StoredGap)
+    parsed :: StoredGap -> Either Text Parsed
     parsed row =
         maybe
             (Left ("a gaps row the projection never writes: " <> row.runId))
             Right
-            ( (,,)
+            ( Parsed
                 <$> (EventRef <$> parseRunId row.runId <*> pure row.id)
                 <*> storedStatus
                     StatusCells
@@ -95,22 +110,68 @@ reported stored = do
                         , wontFixReason = row.wontFixReason
                         , root = EventRef <$> (parseRunId =<< row.rootRunId) <*> row.rootSeq
                         }
+                <*> traverse parseRepo row.repo
                 <*> pure row
             )
 
-reportedAs :: EventRef -> EventRef -> ClusterStatus -> StoredGap -> ReportedGap
-reportedAs ref root status row =
+reportedAs :: EventRef -> ClusterStatus -> Parsed -> ReportedGap
+reportedAs root status gap =
     ReportedGap
-        { ref
+        { ref = gap.ref
         , root
         , status
-        , source = row.source
-        , kind = row.kind
-        , severity = row.severity
-        , area = row.area
-        , reporterRole = row.reporterRole
-        , text = row.text
+        , repo = gap.repo
+        , source = gap.row.source
+        , kind = gap.row.kind
+        , severity = gap.row.severity
+        , area = gap.row.area
+        , reporterRole = gap.row.reporterRole
+        , text = gap.row.text
         }
+
+{- | The gaps of this repo's runs, its owner and name compared case-folded:
+GitHub's are case-insensitive. A run with no repo is of none.
+-}
+ofRepo :: Repo -> [ReportedGap] -> [ReportedGap]
+ofRepo repo = filter (\gap -> fmap folded gap.repo == Just (folded repo))
+  where
+    folded = Text.toCaseFold . repoText
+
+-- | How the report prints: TSV for people and @state sql@ habits, or the versioned JSON.
+data Format = Tsv | Json
+    deriving stock (Eq, Show)
+
+printed :: Format -> [ReportedGap] -> Text
+printed = \case
+    Tsv -> tsv . table
+    Json -> (<> "\n") . jsonText . json
+
+-- | The JSON's version: a change of a field's meaning makes the next, in a new schema file.
+reportVersion :: Int
+reportVersion = 1
+
+-- | The schema the JSON follows, in @programs/agents/kernel/schema/@.
+schemaName :: Text
+schemaName = "gaps-report.v" <> tshow reportVersion <> ".schema.json"
+
+{- | The rows as 'schemaName' states them: each gap's status its cluster's,
+its root itself for a root.
+-}
+json :: [ReportedGap] -> Value
+json gaps = object ["version" .= reportVersion, "gaps" .= map gapJson gaps]
+  where
+    gapJson gap =
+        object
+            [ "ref" .= eventRefText gap.ref
+            , "run" .= runIdText gap.ref.run
+            , "repo" .= fmap repoText gap.repo
+            , "kind" .= gap.kind
+            , "source" .= gap.source
+            , "severity" .= gap.severity
+            , "status" .= (statusCells (rootStatus gap.status)).status
+            , "root" .= eventRefText gap.root
+            , "text" .= gap.text
+            ]
 
 {- | The rows as @report gaps@ prints them: each gap as @<run>:<seq>@, and
 its cluster's status, fix and reason in the columns @gaps@ names them by.

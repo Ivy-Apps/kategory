@@ -37,6 +37,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Report.Gaps qualified as Gaps
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -2308,6 +2309,10 @@ execute steps = \case
     Register location from by labels tier -> saying $ registerArtifact location from by labels tier
     Dump run -> saying $ dump run
     Report kind window -> saying $ Right <$> Log.report kind window
+    ReportGaps window repo format ->
+        saying $
+            Right . Gaps.printed format . maybe id Gaps.ofRepo repo
+                <$> Log.reportedGaps window
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Resume run k -> saying $ resumePacket run k

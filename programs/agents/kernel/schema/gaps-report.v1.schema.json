@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ILIYANGERMANOV/nixos/main/programs/agents/kernel/schema/gaps-report.v1.schema.json",
+  "title": "Gaps report, version 1",
+  "description": "What `state report gaps --json` prints: each gap the run store holds in the window and repo asked for, in run then seq order. A gap that duplicates another is linked into that gap's cluster: its `status` is its cluster root's, and `root` names that root. Version policy: a new optional field keeps `version` 1; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`.",
+  "$comment": "Written by Data.Report.Gaps in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_gaps_report_schema.py validates the kernel's golden report against it.",
+  "type": "object",
+  "required": ["version", "gaps"],
+  "properties": {
+    "version": { "const": 1 },
+    "gaps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/gap" }
+    }
+  },
+  "$defs": {
+    "eventRef": {
+      "description": "A line of a run's log as `<run>:<seq>`, the seq counting from 1.",
+      "type": "string",
+      "pattern": "^[^:]+:[1-9][0-9]*$"
+    },
+    "gap": {
+      "type": "object",
+      "required": [
+        "ref",
+        "run",
+        "repo",
+        "kind",
+        "source",
+        "severity",
+        "status",
+        "root",
+        "text"
+      ],
+      "properties": {
+        "ref": {
+          "description": "The gap: the line of its run's log that logged it.",
+          "$ref": "#/$defs/eventRef"
+        },
+        "run": {
+          "description": "The run that logged the gap: `ref`'s run.",
+          "type": "string",
+          "minLength": 1
+        },
+        "repo": {
+          "description": "The GitHub repo of the run's worktree as `owner/name`; null for a run whose origin names none.",
+          "oneOf": [
+            { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+            { "type": "null" }
+          ]
+        },
+        "kind": {
+          "description": "The part at fault.",
+          "enum": [
+            "kernel",
+            "prose",
+            "tool",
+            "permission",
+            "ci",
+            "process",
+            "other"
+          ]
+        },
+        "source": {
+          "description": "Whose fix it is: the agent harness, the project's code, or its tooling and CI.",
+          "enum": ["harness", "code", "setup"]
+        },
+        "severity": {
+          "description": "How much the gap hurt the run.",
+          "enum": ["blocker", "slowdown", "papercut"]
+        },
+        "status": {
+          "description": "Where the cluster's fix stands, as the run store's gaps.status spells it: the root's own status, so never `linked`.",
+          "enum": ["open", "fix_proposed", "fixed", "wont_fix"]
+        },
+        "root": {
+          "description": "The gap's cluster root: `ref` itself for a gap linked to none.",
+          "$ref": "#/$defs/eventRef"
+        },
+        "text": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
