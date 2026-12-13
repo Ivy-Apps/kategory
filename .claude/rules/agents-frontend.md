@@ -18,8 +18,9 @@ Nothing in `programs/agents` may reach `programs/claude-code`, `opencode` or
 `adapters/agents.nix` is its only adapter: it injects `playwright`'s `qa`, the
 host's `secrets` and any `flake = false` skill source as `externalSrcs`.
 It also passes `profiles = { local, factory }`, the caller's profile lists:
-each given key replaces that profile with the fold of its list, for every
-reader. An absent key keeps kategory's profile; an unknown key throws.
+the slots `local` and `factory` each become the fold of their list, for every
+reader. kategory ships no profile for either, so an absent key is empty; an
+unknown key throws.
 `checks.flake-lib` proves each key reaches exactly its flavors.
 
 ### Source

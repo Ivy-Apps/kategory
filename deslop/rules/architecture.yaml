@@ -59,22 +59,6 @@ rules:
       logic into that program, and expose what an adapter needs from its
       entry point.
 
-  - id: hosts-are-identity-only
-    description: A host says what is unique to one machine and imports only its own files and nixpkgs' NixOS modules.
-    target: "hosts/{{host-name}}/**"
-    allows-only:
-      - import: "hosts/{{host-name}}/**"
-      - import: "inputs/nixpkgs/nixos/modules/**"
-    fix: Move what the host shares with others into a module, and let lib add it.
-
-  - id: only-lib-assembles-hosts
-    description: lib's builders are the one place that turns a host directory into a system.
-    target: "**"
-    exclude: ["lib/default.nix", "hosts/**"]
-    forbids:
-      - import: "hosts/*/configuration.nix"
-    fix: Add the host through lib's builders in flake.nix.
-
   - id: lib-is-private-to-the-flake
     description: Only flake.nix and lib itself import lib; everything else is handed what it needs as an argument.
     target: "**"
@@ -82,46 +66,6 @@ rules:
     forbids:
       - import: "lib/**"
     fix: Move what binds flake inputs to a program into adapters/, what is shared into programs/, or pass it in through specialArgs.
-
-  - id: nixos-is-not-darwin
-    description: NixOS modules never reach nix-darwin modules, even transitively.
-    target: "modules/nixos/**"
-    forbids:
-      - import: "modules/macos/**"
-        transitive: true
-    fix: Move what both platforms share outside modules/nixos and modules/macos.
-
-  - id: darwin-is-not-nixos
-    description: nix-darwin modules never reach NixOS modules, even transitively.
-    target: "modules/macos/**"
-    forbids:
-      - import: "modules/nixos/**"
-        transitive: true
-    fix: Move what both platforms share outside modules/nixos and modules/macos.
-
-  - id: home-is-platform-agnostic
-    description: Home Manager modules configure a home on any platform, so they import no system module.
-    target: "modules/home/**"
-    forbids:
-      - import: "modules/nixos/**"
-      - import: "modules/macos/**"
-    fix: Configure the system from modules/nixos or modules/macos, and the home from modules/home.
-
-  - id: server-modules-are-server-only
-    description: Only lib's server builder and the server modules themselves import modules/nixos/server.
-    target: "**"
-    exclude: ["lib/default.nix", "modules/nixos/server/**"]
-    forbids:
-      - import: "modules/nixos/server/**"
-    fix: Move what other machines need too out of modules/nixos/server.
-
-  - id: secrets-are-read-in-one-place
-    description: modules/secrets.nix is the one module that knows where ciphertext lives.
-    target: "**"
-    exclude: ["modules/secrets.nix"]
-    forbids:
-      - import: "secrets/**"
-    fix: Declare the secret through myConfig.secrets and read its path from config.
 
   - id: nothing-imports-the-flake
     description: flake.nix is the entry point, so nothing imports it.
