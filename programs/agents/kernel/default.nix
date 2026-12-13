@@ -53,6 +53,15 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
+  # Haskell source dirs, for the src fileset. Kept in step by hand with
+  # state.cabal's hs-source-dirs, ArchitectureSpec.hs and hie.yaml.
+  sourceDirs = [
+    "app"
+    "src"
+    "testlib"
+    "test"
+    "e2e"
+  ];
   # Through callPackage, not haskellPackages.mkDerivation directly:
   # justStaticExecutables overrides the `mkDerivation` argument.
   package =
@@ -88,17 +97,19 @@ let
       # The lint configs too, so `haskell-lint` reads the source through `src`.
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.unions [
-          ./state.cabal
-          ./fourmolu.yaml
-          ./.hlint.yaml
-          ./app
-          ./src
-          ./test
-        ];
+        fileset = lib.fileset.unions (
+          [
+            ./state.cabal
+            ./fourmolu.yaml
+            ./.hlint.yaml
+          ]
+          ++ map (dir: ./. + "/${dir}") sourceDirs
+        );
       };
       isLibrary = true;
       isExecutable = true;
+      # hedgehog, hspec and hspec-golden for the private `testlib`: cabal
+      # configures every library, so the dontCheck build compiles it too.
       libraryHaskellDepends = [
         aeson
         base
@@ -109,6 +120,9 @@ let
         directory
         effectful
         filepath
+        hedgehog
+        hspec
+        hspec-golden
         network-uri
         optparse-applicative
         process
@@ -130,7 +144,6 @@ let
         effectful
         hedgehog
         hspec
-        hspec-golden
         hspec-hedgehog
         filepath
         optparse-applicative
