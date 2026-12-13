@@ -26,8 +26,9 @@ refactors, DRY and large files do not.
 - `state gap same <dup> <root>` links a duplicate to its root, across runs:
   the root's fix is its fix. The dup must be exactly open and the root not
   fixed or won't fix. A member shows its root's status, and its own
-  `proposed`, `fixed` or `wontfix` is refused, naming the root. Void the
-  `gap_same` line to undo a link.
+  `proposed`, `fixed` or `wontfix` is refused, naming the root. `state void`
+  acts only on the run here: voiding the `gap_same` line undoes a link on
+  one of this run's own gaps. A link on another run's gap stays.
 - `state resume` lists the open gaps by `<run:seq>`. Run
   `state gap proposed <run:seq> --pr <url>` when the fix PR opens and
   `state gap fixed <run:seq> --pr <url>` when it merges, or

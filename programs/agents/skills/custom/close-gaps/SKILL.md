@@ -16,17 +16,20 @@ A typed `/close-gaps` starts no run, so loading `engineer` does.
 - **Goal:** one incremental, net-positive PR per run, in the repo you run
   in. Build only the clear wins (below). When a verdict is not obvious,
   triage it with the user.
-- **Scope:** the gaps this repo owns. Leave every other gap open.
+- **Scope:** the gaps this repo owns. Leave every other gap open. The
+  report lists every source, so filter on `source` yourself.
   - `harness` gaps, only in the harness repo (it holds
-    `programs/agents/kernel/`): `state report gaps --json`.
+    `programs/agents/kernel/`): `state report gaps --json | jq '.gaps[] |
+    select(.source == "harness")'`.
   - `code` and `setup` gaps of runs in this repo: `state report gaps --json
-    --repo <owner/name>`. `gh repo view --json nameWithOwner` names it.
+    --repo <owner/name> | jq '.gaps[] | select(.source != "harness")'`.
+    `gh repo view --json nameWithOwner` names the repo.
   - A JSON row holds `ref`, `run`, `repo`, `kind`, `source`, `severity`,
     `status`, `root` and `text`. A row whose `root` is not its `ref` is a
     member: its status is its root's. Act on roots only.
 - **Reconcile first:** for each root in scope with status `fix_proposed`,
-  take its `fix_pr_url` from `state report gaps` and run `gh pr view <url>
-  --json state`.
+  take its `fix_pr_url` from the table `state report gaps` prints. The JSON
+  has no PR url. Then run `gh pr view <url> --json state`.
   - `MERGED`: `state gap fixed <run:seq> --pr <url>`.
   - `OPEN`: skip the gap; its PR may still fix it.
   - `CLOSED`: it counts as open again. Triage it with the rest: `state gap
@@ -39,14 +42,23 @@ A typed `/close-gaps` starts no run, so loading `engineer` does.
   ```
 
   Judge each open one by its text. Run `state gap source <run:seq>
-  <harness|code|setup>` for each that a repo's code or setup owns. Fix any
-  other wrong source you meet the same way. Then read the scope again.
+  <harness|code|setup>` for each that a repo's code or setup owns.
+  Some older kernels stored a missing source as `harness`, so the query
+  misses those. Judge the text of every open `harness` root too, and
+  re-source one a repo owns the same way. Then read the scope again.
 - **Link duplicates:** group the open gaps in scope that name one friction,
-  across runs and repos. Keep the oldest as the root. Link each other one:
-  `state gap same <dup> <root>`. A dup must be exactly open. A root must not
-  be fixed or won't fix. A wrong link is undone by voiding its `gap_same`
-  line in the dup's run: `state void <seq> "<why>"`. The first run after
-  `state gap same` shipped links the whole backlog.
+  across runs and repos. Link each other one to the group's root: `state
+  gap same <dup> <root>`. A dup must be exactly `open`. A root must not be
+  `fixed` or `wont_fix`.
+  - The root is the oldest: the earliest run `created_at` (`state sql
+    "SELECT id, created_at FROM runs"`), then the lowest seq.
+  - A gap whose fix PR closed unmerged counts as open, but its status stays
+    `fix_proposed`, so it cannot be a dup. Make it the root of its group.
+    Leave a second such gap unlinked.
+  - `state void` acts only on the run here. A wrong link on one of this
+    run's own gaps is undone with `state void <seq> "<why>"` on its
+    `gap_same` line. A wrong link on another run's gap stays.
+  - The first run after `state gap same` shipped links the whole backlog.
 - **Research:** pack the roots into the researchers your Researchers Fuel
   row allows. Each reports per gap: proven on `origin/main` or not, a fix
   sketch, its size, its risk and a clear-win verdict by the test below.
