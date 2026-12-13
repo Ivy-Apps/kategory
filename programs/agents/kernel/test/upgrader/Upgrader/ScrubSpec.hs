@@ -54,6 +54,7 @@ import Upgrader.ScrubGen (
     genDirtyBody,
     genGluedBody,
     genNames,
+    nameBehindSecret,
     repoNamed,
     token,
  )
@@ -130,6 +131,19 @@ spec = do
                     [hit AbsPath 1 3, hit AbsPath 1 14, hit AbsPath 1 26]
         it "leaves the path of a URL after its host, and a drive inside a word" $
             leaves context "https://example.com/usr/bin/x see:/api/v1"
+        it "redacts a local path after a colon behind a web URL in one token" $
+            redactsAfter
+                AbsPath
+                "NIX_PATH=nixpkgs=https://github.com/zqo/zqn/x.tar.gz:"
+                ("/home/" <> userName <> "/.nix-defexpr")
+        it "redacts a local path after a comma behind a web URL in one token" $
+            redactsAfter AbsPath "url=https://zqa/x,cwd=" ("/home/" <> userName <> "/p")
+        it "redacts the path of a vscode URL" $
+            redactsAfter AbsPath "vscode://file" ("/home/" <> userName <> "/x")
+        it "redacts the path of an smb URL" $
+            redactsAfter AbsPath ("smb://" <> server) ("/Users/" <> userName <> "/x")
+        it "redacts the path of a scheme-relative or UNC-style URL" $
+            redactsAfter AbsPath "//wsl$/Ubuntu" ("/home/" <> userName)
 
     describe "user-host" $ do
         it "redacts the local user at any host" $
@@ -231,6 +245,9 @@ spec = do
             leaves
                 context
                 (userName <> " ran /data/" <> userName <> "x https://example.com/" <> userName)
+        it "redacts the user's segment in a path of no web URL" $ do
+            redactsAfter User ("smb://" <> server <> "/data/") userName
+            redactsAfter User "url=https://zqa/x,cwd=data/" userName
 
     describe "host" $ do
         it "redacts the host's first label and its full name, in any case" $
@@ -301,6 +318,7 @@ spec = do
                     [hit Secret 1 1, hit PrivateRepo 1 6]
         it "asks about a name right behind an address, as the scan sees it" $ do
             let body = dotted [10, 20, 30, 40] <> repo
+            repoCandidates [] body `shouldBe` Set.singleton (repoNamed repo)
             scrubRepos [(repo, Private)] body
                 `shouldBe` Scrubbed
                     (placeholderOf Ip <> placeholderOf PrivateRepo)
@@ -418,6 +436,7 @@ spec = do
                     -- A name gh was not asked about throws: evaluating the result is the check.
                     let out = scrub (contextOf names body) body
                     cover 5 "a redaction" (not (null out.hits))
+                    cover 5 "a name right behind a secret" (nameBehindSecret names body)
                     _ <- eval (Text.length out.body + length out.hits)
                     pure ()
   where
@@ -442,6 +461,15 @@ redactsWhole cls ctx x =
      in scrub (asked ctx body) body
             `shouldBe` Scrubbed ("see " <> placeholderOf cls <> " now") [hit cls 1 5]
 
+-- | The body @<prefix><x>@ comes back with x replaced whole, as one hit.
+redactsAfter :: Class -> Text -> Text -> Expectation
+redactsAfter cls prefix x =
+    let body = prefix <> x
+     in scrub (asked context body) body
+            `shouldBe` Scrubbed
+                (prefix <> placeholderOf cls)
+                [hit cls 1 (Text.length prefix + 1)]
+
 leaves :: Context -> Text -> Expectation
 leaves ctx body = scrub (asked ctx body) body `shouldBe` Scrubbed body []
 
@@ -452,9 +480,10 @@ withDeny :: Text -> Context
 withDeny file = context {deny = parseDenyFile file}
 
 -- | Built at runtime, so no real-looking name sits in the source.
-userName, hostLabel, repo, target :: Text
+userName, hostLabel, server, repo, target :: Text
 userName = "zq" <> "dev"
 hostLabel = "zq" <> "box"
+server = "zq" <> "srv"
 repo = "zqorg/" <> "zqapp"
 target = "zqowner/" <> "zqrepo"
 

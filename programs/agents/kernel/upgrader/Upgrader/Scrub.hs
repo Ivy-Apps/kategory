@@ -593,12 +593,12 @@ proof that it is none rejects it. -}
 {- | An absolute path at any position, up to white space or a closing quote
 or bracket, without a sentence's final punctuation. A path with a space
 stops at the space. So @./bin/x@ loses @/bin/x@: a false positive we
-accept. A URL's path after its host is none.
+accept. A web URL's path after its host is none.
 -}
 absPath :: Matcher
 absPath cursor
     | isAbsPath (charBefore cursor) token
-    , not (inUrlPath cursor.behind) =
+    , not (inUrlPath cursor) =
         Just (length token)
     | otherwise = Nothing
   where
@@ -642,11 +642,11 @@ roots =
 
 {- | @~user@, or the user's name as a whole segment of any path, after a
 slash or a backslash: @/data/user@, and @home/user@ in a relative path too.
-A URL's path after its host is none.
+A web URL's path after its host is none.
 -}
 userSegment :: UserName -> Matcher
 userSegment (UserName name) cursor
-    | null user || inUrlPath cursor.behind = Nothing
+    | null user || inUrlPath cursor = Nothing
     | otherwise = case (cursor.behind, cursor.rest) of
         (_, '~' : home) | isUser home -> Just (1 + length user)
         (separator : _, segment)
@@ -660,22 +660,42 @@ userSegment (UserName name) cursor
             (dropWhileEnd (`elem` (".,;:" :: String)) (takeWhile (not . isSegmentEnd) s))
     isSegmentEnd c = isTokenEnd c || c `elem` ("/\\" :: String)
 
-{- | The cursor is in a URL's path, after its host: the token behind it holds
-a scheme's @://@ or starts with @//@, then a host. A @file:///@ URI has no
-host: its path is a local one.
+{- | The cursor is in a web URL's path, after its host (ruling :221): the
+token behind it ends in @http://@ or @https://@, not inside a longer word,
+then a host, an optional port and path characters alone up to the cursor.
+The character at the cursor joins the path, so the path starts with @/@.
+Any other scheme (@file:@, @vscode:@, @smb:@), a scheme-relative or UNC
+@//@, and a path behind a @:@, @,@, @;@ or @=@ is no exemption: in
+@url=https:\/\/a\/x,cwd=\/home\/u@ the second path is a local one.
 -}
-inUrlPath :: String -> Bool
-inUrlPath behind = afterHost token || any schemeThenHost (tails token)
+inUrlPath :: Cursor -> Bool
+inUrlPath cursor =
+    or
+        [ not (maybe False isAlphaNum before) && isWebUrlPath url
+        | (before, url) <- zip (Nothing : map Just token) (tails token)
+        ]
   where
     token =
-        reverse
-            (takeWhile (\c -> not (isTokenEnd c || c `elem` ("({" :: String))) behind)
-    schemeThenHost = \case
-        ':' : more -> afterHost more
+        reverse (takeWhile (not . isTokenEnd) cursor.behind)
+            <> take 1 cursor.rest
+
+-- | The whole text is a web URL up to a point in its path.
+isWebUrlPath :: String -> Bool
+isWebUrlPath url = case break (== ':') url of
+    (scheme, ':' : '/' : '/' : afterScheme)
+        | map foldCase scheme `elem` ["http", "https"]
+        , (authority, '/' : path) <- break (== '/') afterScheme ->
+            isAuthority authority && all isPathChar path
+    _ -> False
+  where
+    isAuthority authority = case break (== ':') authority of
+        (host, port) -> not (null host) && all isHostChar host && isPort port
+    isPort = \case
+        [] -> True
+        ':' : digits -> not (null digits) && all isDigit digits
         _ -> False
-    afterHost = \case
-        '/' : '/' : c : _ -> c /= '/'
-        _ -> False
+    isHostChar c = isAlphaNum c || c `elem` (".-" :: String)
+    isPathChar c = isAlphaNum c || c `elem` ("/-._~%+" :: String)
 
 -- user@host and email ------------------------------------------------------
 

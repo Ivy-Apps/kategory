@@ -12,6 +12,7 @@ module Upgrader.ScrubGen (
     genCleanBody,
     genDirtyBody,
     genGluedBody,
+    nameBehindSecret,
     repoNamed,
     token,
 ) where
@@ -138,11 +139,32 @@ genDirtyBody names = genBody separators (genFragment 1 names)
 {- | Fragments glued with no separator, so a hit ends where the next one
 starts: a body to look for a name the scan asks gh about but
 'repoCandidates' missed. Glued fragments hide each other's hits, so this
-body plants nothing to check.
+body plants nothing to check. A name right behind a secret or an address
+is the case 'repoCandidates' looks behind a redaction for, so it is
+planted often rather than left to chance.
 -}
 genGluedBody :: Names -> Gen Text
 genGluedBody names =
-    foldMap fst <$> Gen.list (Range.linear 0 12) (genFragment 3 names)
+    Text.concat
+        <$> Gen.list
+            (Range.linear 0 12)
+            (Gen.frequency [(4, fst <$> genFragment 3 names), (1, nameBehindHit)])
+  where
+    nameBehindHit = do
+        hit <- Gen.choice [Gen.element names.secrets, genIp]
+        (repo, _) <- Gen.element names.repos
+        (hit <>) <$> genCased repo
+
+-- | A repository's name, in any case, starts right where a secret ends.
+nameBehindSecret :: Names -> Text -> Bool
+nameBehindSecret names body =
+    or
+        [ Text.toLower repo
+            `Text.isPrefixOf` Text.toLower (Text.drop (Text.length found) rest)
+        | found <- names.secrets
+        , (_, rest) <- Text.breakOnAll found body
+        , (repo, _) <- names.repos
+        ]
 
 -- | A clean fragment or, WEIGHT times as often, a planted hit.
 genFragment :: Int -> Names -> Gen (Text, [Text])
