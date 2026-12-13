@@ -249,6 +249,7 @@ in
           # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
           lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
           format = cabalRunner (lib.attrValues tools) { call = "format"; };
+          accept = cabalRunner ghcidRuntime { call = "accept"; };
         };
 
       # The package with every suite compiled and their binaries installed,

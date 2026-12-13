@@ -16,6 +16,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | `nix run .#kernel-test [-- <pattern>]` | `cabal test state-test`, the unit suite, fixed seed |
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
+| `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
 | `nix develop -c just tech haskell` | One Nix build of both suites and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
@@ -58,7 +59,10 @@ In the kernel, each module is found by hspec-discover but also listed in its
   `testlib/`, the private `library testlib`.
 
 A new dependency goes in both `state.cabal` and `default.nix`. A golden file
-under `test/golden` is never created by the check: a missing one fails.
+under `test/golden` is never created by the check: a missing one fails. Each
+run writes the output beside its golden as a gitignored `.actual`. To accept
+a changed output, run the suite, then `just kernel accept`, then read
+`git diff`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `programs/agents/kernel/default.nix` does:

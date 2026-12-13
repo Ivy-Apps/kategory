@@ -130,6 +130,34 @@ full_targets() {
   cabal=("$cabal_file")
 }
 
+# Accepts the outputs a test run wrote: hspec-golden writes each beside its
+# golden as `<golden>.actual`, on every run. One newer than its golden, or
+# with none, replaces it. An older one is stale, from a run before the golden
+# last changed, so it is deleted: a partial run never reverts a golden.
+# hspec-golden writes a missing golden just after its actual, so a first
+# run's actual is deleted too, by design. Runs no git: `git diff` shows what
+# changed.
+run_accept() {
+  local actual golden
+  local -a actuals revived=()
+  shopt -s globstar nullglob
+  actuals=(test/**/*.actual)
+  shopt -u globstar nullglob
+  for actual in "${actuals[@]}"; do
+    golden=${actual%.actual}
+    # True too when the golden is missing.
+    if [ "$actual" -nt "$golden" ]; then
+      [ -e "$golden" ] || revived+=("$golden")
+      mv "$actual" "$golden"
+    else
+      rm "$actual"
+    fi
+  done
+  for golden in "${revived[@]}"; do
+    echo "check this golden should exist, then git add it: $golden"
+  done
+}
+
 # Each formatter, each running, so a fourmolu failure still formats the cabal
 # file.
 run_format() {
