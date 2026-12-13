@@ -355,6 +355,7 @@ library upgrader
     Upgrader.Detect.Marker
     Upgrader.Detect.Stack
     Upgrader.Scrub
+    Upgrader.Scrub.Gitleaks
     Upgrader.Shell
 
   build-depends:
@@ -386,12 +387,14 @@ test-suite upgrader-test
     Upgrader.DetectSpec
     Upgrader.E2ESpec
     Upgrader.Fixtures
+    Upgrader.GitleaksSpec
     Upgrader.Golden
     Upgrader.ScrubGen
     Upgrader.ScrubSpec
     Upgrader.StackFilesSpec
 
   build-depends:
+    , aeson
     , bytestring
     , containers
     , directory

@@ -25,8 +25,12 @@ import Upgrader.Scrub (
     Context (..),
     HostName (..),
     RepoName (..),
+    Span (..),
     UserName (..),
+    Visibility (..),
     parseDenyWord,
+    parseRepoName,
+    repoCandidates,
  )
 
 -- | The local facts a context holds, kept as text so a body can plant them.
@@ -35,25 +39,42 @@ data Names = Names
     , hostLabel :: Text
     , hostName :: Text
     , deny :: [Text]
+    , repos :: [(Text, Visibility)]
+    -- ^ @owner/name@ and what gh says of it
+    , secrets :: [Text]
+    -- ^ what gitleaks finds
     }
     deriving stock (Show)
 
-contextOf :: Names -> Context
-contextOf names =
+{- | The facts the shell gathers about this body: gitleaks' find of every
+secret, and gh's answer for every repository a scan may ask about. A name
+not planted is one gh cannot see.
+-}
+contextOf :: Names -> Text -> Context
+contextOf names body =
     Context
         { user = UserName names.user
         , host = HostName names.hostName
         , target = RepoName "zqowner/zqrepo"
         , deny = mapMaybe parseDenyWord names.deny
-        , visibility = Map.empty
-        , secrets = []
+        , visibility = Map.fromSet answer (repoCandidates secrets body)
+        , secrets
         }
+  where
+    secrets =
+        [ Span at (at + Text.length found)
+        | found <- names.secrets
+        , (front, _) <- Text.breakOnAll found body
+        , let at = Text.length front
+        ]
+    answers =
+        Map.fromList
+            [(name, v) | (repo, v) <- names.repos, Just name <- [parseRepoName repo]]
+    answer name = Map.findWithDefault NotFound name answers
 
-{- | The classes the bodies plant. Private-repo and secret hits need gh
-answers and gitleaks spans in the context, which 'contextOf' leaves empty.
--}
+-- | The classes the bodies plant: every one.
 coveredClasses :: [Class]
-coveredClasses = [DenyList, AbsPath, UserHost, Email, Ip, User, Host]
+coveredClasses = [minBound ..]
 
 genNames :: Gen Names
 genNames = do
@@ -61,14 +82,17 @@ genNames = do
     hostLabel <- genName
     domain <- Gen.element ["", ".lan", ".local"]
     deny <- Gen.list (Range.linear 0 3) genDenyWord
-    pure Names {user, hostLabel, hostName = hostLabel <> domain, deny}
+    repos <- Gen.list (Range.linear 1 3) genRepo
+    secrets <- Gen.list (Range.linear 1 2) genSecret
+    pure
+        Names {user, hostLabel, hostName = hostLabel <> domain, deny, repos, secrets}
 
 genCleanBody :: Gen Text
 genCleanBody = genBody genClean
 
 genDirtyBody :: Names -> Gen Text
 genDirtyBody names =
-    genBody (Gen.frequency [(3, genClean), (2, genPlanted names)])
+    genBody (Gen.frequency [(1, genClean), (1, genPlanted names)])
 
 -- | Fragments, each wrapped as Markdown might and set apart by a separator.
 genBody :: Gen Text -> Gen Text
@@ -82,7 +106,9 @@ genBody genFragment =
         pure (wrap text <> separator)
     around open close text = open <> text <> close
 
--- | No clean fragment holds "zq", so a local name never hits by chance.
+{- | No clean fragment holds "zq" but the target repository, which no class
+matches, so a local name never hits by chance.
+-}
 genClean :: Gen Text
 genClean =
     Gen.choice
@@ -109,6 +135,9 @@ genClean =
             , "100%"
             , "C++"
             , "[redacted:host]"
+            , "zqowner/zqrepo"
+            , "zqowner/zqrepo#12"
+            , "https://github.com/zqowner/zqrepo/pull/7"
             ]
         , Gen.text (Range.linear 7 40) Gen.hexit
         , genDocumentationIp
@@ -139,6 +168,8 @@ genPlanted names =
                , genIp
                , genUserPath names
                , genCased =<< Gen.element [names.hostLabel, names.hostName]
+               , genRepoMention =<< Gen.element (map fst names.repos)
+               , Gen.element names.secrets
                ]
 
 genAbsPath :: Gen Text
@@ -187,6 +218,43 @@ genIp = do
         ]
   where
     genOctet = Gen.int (Range.linear 0 255)
+
+{- | A repository gh calls private, internal or public, or one it cannot
+see: the last two must stay.
+-}
+genRepo :: Gen (Text, Visibility)
+genRepo = do
+    owner <- genName
+    name <- (<>) <$> genName <*> Gen.element ["", "-cli", ".js", "_2"]
+    visibility <- Gen.element [Private, Private, Internal, Public, NotFound]
+    pure (owner <> "/" <> name, visibility)
+
+-- | Each way a body names a repository on GitHub, in any case.
+genRepoMention :: Text -> Gen Text
+genRepoMention repo = do
+    cased <- genCased repo
+    Gen.element
+        [ cased
+        , cased <> "#12"
+        , cased <> "@v1.2"
+        , "github.com/" <> cased
+        , "https://github.com/" <> cased <> "/blob/main/x.md"
+        , "https://www.github.com/" <> cased <> ".git"
+        , "https://raw.githubusercontent.com/" <> cased <> "/main/x"
+        , "https://api.github.com/repos/" <> cased
+        , "git@github.com:" <> cased <> ".git"
+        , "ssh://git@github.com/" <> cased
+        ]
+
+{- | A key as gitleaks finds one: high in entropy, base64 letters, so some
+hold a slash and look like a repository.
+-}
+genSecret :: Gen Text
+genSecret =
+    ("zq" <>)
+        <$> Gen.text
+            (Range.linear 24 40)
+            (Gen.frequency [(30, Gen.alphaNum), (1, Gen.element ("+/" :: String))])
 
 genUserPath :: Names -> Gen Text
 genUserPath names = do
