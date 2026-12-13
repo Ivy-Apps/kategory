@@ -414,7 +414,7 @@ withLinked program =
             (Started how :| fuelSet Balanced : events)
 
 rootRunId, memberRunId :: RunId
-rootRunId = runId "r0ot"
+rootRunId = runId "rt1"
 memberRunId = runId "m3mb"
 
 rootRepo :: Repo

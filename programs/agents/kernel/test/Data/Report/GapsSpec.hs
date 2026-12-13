@@ -29,13 +29,13 @@ spec = do
 
         it "resolves a kept gap's root among the gaps the filter leaves out" $
             roots
-                [ stored "r0ot" 3 False (Fixed' pr)
-                , stored "a1" 4 True (Linked' "r0ot" 3)
+                [ stored "rt1" 3 False (Fixed' pr)
+                , stored "a1" 4 True (Linked' "rt1" 3)
                 , stored "a1" 3 True Open'
                 ]
                 `shouldBe` Right
                     [ (ref "a1" 3, ref "a1" 3, RootOpen)
-                    , (ref "a1" 4, ref "r0ot" 3, RootClosed (Fixed (uri pr)))
+                    , (ref "a1" 4, ref "rt1" 3, RootClosed (Fixed (uri pr)))
                     ]
 
         it "refuses a row whose cells the projection never writes" $
@@ -89,7 +89,7 @@ goldenRows =
         (RootClosed (Fixed (uri (pull 8))))
         Nothing
         ("harness", "other", "slowdown")
-        (EventRef (runId "r0ot") 12)
+        (EventRef (runId "rt1") 12)
         "a \"quoted\" word, and a tab\tin it"
     , gapOf
         4
