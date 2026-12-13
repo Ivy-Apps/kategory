@@ -1,6 +1,8 @@
 {
   pkgs,
   lib ? pkgs.lib,
+  # name -> flake input store path of a third-party skill set.
+  externalSrcs,
   ...
 }:
 
@@ -21,9 +23,16 @@ let
   # upstream can reorganise its categories without breaking this list. A missing
   # or ambiguous name aborts evaluation.
   #
-  # Empty today. To add a source: .claude/rules/agents-skills.md, "Adding a
-  # skill".
-  sources = { };
+  # To add a source: .claude/rules/agents-skills.md, "Adding a skill".
+  sources = {
+    vision = {
+      src = externalSrcs.vision;
+      roots = [ "skills" ];
+      skills = [
+        "vision" # /vision - draft and stress-test a repo's VISION.md; the upgrader names it
+      ];
+    };
+  };
 
   # Custom skills committed under ./custom. Only names listed here are installed;
   # any other directory stays committed as a draft. See ./custom/README.md.
@@ -39,7 +48,7 @@ let
     "pr-description" # PR body from the repo template or a default format, model-invoked before gh pr create
     "qa" # /qa - plan, run and record QA proof on a PR, report-only on bugs, only when the user asks
     "ui-coding" # UI-specific rules on top of the engineering instructions, read by path on UI work
-    "upgrader" # bring a repo to the agent setup standard; a user command (/upgrader) with no reader, in no profile until the upgrader epic's install task (T9)
+    "upgrader" # bring a repo to the agent setup standard; a user command (/upgrader) with no reader, installed by the base profile
   ];
 
   # Custom skills go through the same resolution as external sources so they get

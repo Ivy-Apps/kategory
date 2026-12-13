@@ -19,6 +19,11 @@
       url = "github:Ivy-Apps/deslop";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The /vision skill (MIT), a third-party skill set: programs/agents/skills.
+    vision-skills = {
+      url = "github:kunchenguid/vision";
+      flake = false;
+    };
   };
 
   outputs =

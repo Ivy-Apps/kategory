@@ -6,7 +6,8 @@
   secrets ? { },
   # `{ local, factory }` profile lists: see programs/agents.
   profiles ? { },
-  # Callers pass `inputs`; no `flake = false` skill source uses it today.
+  # This flake's inputs: the `flake = false` skill sources come from it.
+  inputs,
   ...
 }:
 
@@ -17,6 +18,7 @@ import "${root}/programs/agents" {
     secrets
     profiles
     ;
+  externalSrcs.vision = inputs.vision-skills;
   inherit (import "${root}/programs/playwright" { inherit pkgs; }) qa;
   haskell = import "${root}/programs/haskell" { inherit pkgs; };
   shellCheck = import "${root}/programs/shell-check" { inherit pkgs; };
