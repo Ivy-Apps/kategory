@@ -60,18 +60,22 @@ let
   libraries = lib.concatMap (
     line: lib.defaultTo [ ] (builtins.match "library ([a-z][a-z0-9-]*) *" line)
   ) (lib.splitString "\n" (builtins.readFile ./kategory.cabal));
-  # The feature libraries: each one's name is its source dir, as
-  # ArchitectureSpec holds.
-  libraryDirs = lib.remove "testlib" libraries;
+  # The features: every library but the shared `testlib` and each feature's
+  # `<feature>-testlib`. A feature's name is its source dir, and its specs'
+  # dir is `test/<feature>`, as ArchitectureSpec holds.
+  features = lib.filter (
+    library: library != "testlib" && !lib.hasSuffix "-testlib" library
+  ) libraries;
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  # Each library builds from the dir it is named after. The others are kept in
-  # step by hand with kategory.cabal.
+  # The others are kept in step by hand with kategory.cabal.
   sourceDirs = [
     "app"
   ]
-  ++ libraries
+  ++ features
+  ++ map (feature: "test/${feature}") features
   ++ [
-    "test"
+    "test/main"
+    "testlib"
     "e2e"
   ];
   # Through callPackage, not haskellPackages.mkDerivation directly:
@@ -114,14 +118,17 @@ let
             ./kategory.cabal
             ./fourmolu.yaml
             ./.hlint.yaml
+            # The goldens the specs compare against, from the package root.
+            ./test/golden
           ]
           ++ map (dir: ./. + "/${dir}") sourceDirs
         );
       };
       isLibrary = true;
       isExecutable = true;
-      # hedgehog, hspec and hspec-golden for the private `testlib`: cabal
-      # configures every library, so the dontCheck build compiles it too.
+      # hedgehog, hspec and hspec-golden for the private testlibs: cabal
+      # configures every library, so even `built`, which compiles none of
+      # them, needs their dependencies.
       libraryHaskellDepends = [
         aeson
         base
@@ -178,9 +185,15 @@ let
       mainProgram = "state";
     };
   unwrapped = pkgs.haskellPackages.callPackage package { };
-  built = pkgs.haskell.lib.compose.justStaticExecutables (
-    pkgs.haskell.lib.compose.dontCheck unwrapped
-  );
+  # The two executables and the libraries they link, no testlib.
+  built = lib.pipe unwrapped [
+    pkgs.haskell.lib.compose.dontCheck
+    (pkgs.haskell.lib.compose.setBuildTargets [
+      "exe:state"
+      "exe:state-hook"
+    ])
+    pkgs.haskell.lib.compose.justStaticExecutables
+  ];
   # They run the session's own git, gh and ctx, the ones the agent already
   # works with: the gh on PATH is the one logged in, so these only fill in
   # for none.
@@ -197,7 +210,7 @@ pkgs.runCommand "state"
     passthru = {
       hooks = ./hooks.nix;
       stall = ./stall.json;
-      inherit libraryDirs;
+      libraryDirs = features;
       # The dev shell, runners and checks (programs/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
@@ -210,7 +223,7 @@ pkgs.runCommand "state"
           # runner call -> cabal suite. `test` is the unit suite: the quick
           # runners and the repl's first unit (its Main.spec) use it.
           testSuites = {
-            test = "state-test";
+            test = "unit-test";
             e2e = "state-e2e";
           };
           executables = [

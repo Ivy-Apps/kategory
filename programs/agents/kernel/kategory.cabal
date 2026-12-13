@@ -314,87 +314,227 @@ executable state-hook
   build-depends:  kategory:cli
 
 library testlib
-  import:          shared-properties
-  hs-source-dirs:  testlib
+  import:             shared-properties
+  hs-source-dirs:     testlib
   exposed-modules:
     Concurrently
-    Doubles.Clock
-    Doubles.Console
-    Doubles.Ctx
-    Doubles.Environment
-    Doubles.FileSystem
-    Doubles.Gh
-    Doubles.Git
-    Doubles.Log
-    Doubles.Random
-    Effects.Store.Projected
-    State.Category.FlowGen
-    State.Cli.Shell.World
+    State.Files
+    State.Golden
+    TestHook
+
+  build-depends:
+    , directory
+    , hspec
+    , hspec-golden
+    , kategory:effects
+    , text
+
+library category-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/category
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    CategorySpecs
     State.Cli.SimilarGaps
+
+  other-modules:
+    State.ArchitectureSpec
+    State.Category.FuelSpec
+
+  build-depends:
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:category
+    , kategory:testlib
+    , text
+
+library flows-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/flows
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    FlowsSpecs
+    State.Category.FlowGen
     State.Flow.Collect
     State.Flow.Triage
-    State.Golden
-    State.Protocol.ActionGen
-    State.Protocol.SlotFill
+
+  other-modules:
+    State.Category.FlowSpec
+    State.Category.GraphSpec
+    State.Category.PathSpec
+    State.Flow.BlockSpec
+    State.Flow.CombinatorSpec
+    State.Flow.Role.EngineerSpec
+    State.Flow.Role.TenXSpec
+    State.Review.BodyKindSpec
+    State.Review.ReviewerSpec
+    State.RoleSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:category
+    , kategory:flows
+    , text
+
+library review-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/review
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    ReviewSpecs
     State.Review.FindingGen
+
+  build-depends:
+    , hedgehog
+    , hspec
+    , kategory:flows
+    , kategory:review
+    , text
+
+library run-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/run
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    RunSpecs
     State.Review.Fixtures
     State.Run.EventGen
     State.Run.RunGen
-    TestHook
+
+  other-modules:
+    State.ArtifactSpec
+    State.LineCountsSpec
+    State.RequirementSpec
+    State.Review.CauseSpec
+    State.Review.FindingSpec
+    State.Review.GatherSpec
+    State.Review.HandbackSpec
+    State.Review.LogSpec
+    State.Review.PacketSpec
+    State.Review.RenderSpec
+    State.Review.ReportSpec
+    State.Review.SeedSpec
+    State.Run.AskSpec
+    State.Run.CodecSpec
+    State.Run.EpicSpec
+    State.Run.EventSpec
+    State.Run.GapClusterSpec
+    State.Run.GapReportSpec
+    State.Run.GapSimilarSpec
+    State.Run.GapSpec
+    State.Run.IJsonSpec
+    State.Run.JobSpec
+    State.Run.LifecycleSpec
+    State.Run.PlaceSpec
+    State.Run.StallSpec
+    State.Run.StopgapSpec
+    State.Run.StrictnessSpec
+    State.Run.WakeSpec
+    State.Run.Work.ReviewerSpec
+    State.Run.Work.SliceSpec
+    State.Run.WorkSpec
+    State.TableSpec
 
   build-depends:
     , aeson
     , bytestring
     , containers
-    , effectful
     , filepath
     , hedgehog
     , hspec
-    , hspec-golden
+    , hspec-hedgehog
     , kategory:category
-    , kategory:cli
-    , kategory:effects
     , kategory:flows
-    , kategory:log
-    , kategory:protocol
+    , kategory:flows-testlib
     , kategory:review
+    , kategory:review-testlib
     , kategory:run
-    , sqlite-simple
+    , kategory:testlib
     , text
     , time
 
--- What both suites share. Threaded: the run store's spec runs two writers at
--- once, and one waiting on SQLite's lock must not stop the other.
--- -N: the test binary uses every core, in CI too.
-common test-properties
+library protocol-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/protocol
   build-tool-depends: hspec-discover:hspec-discover
-  ghc-options:        -threaded -with-rtsopts=-N
+  exposed-modules:
+    ProtocolSpecs
+    State.Protocol.ActionGen
+    State.Protocol.AdviceLint
+    State.Protocol.Printed
+    State.Protocol.SlotFill
+
+  other-modules:
+    State.Protocol.AdviceLintSpec
+    State.Protocol.AttemptSpec
+    State.Protocol.BindingSpec
+    State.Protocol.HandbackSpec
+    State.Protocol.HookSpec
+    State.Protocol.ReadySpec
+    State.Protocol.RelaySpec
+    State.Run.Work.TaskSpec
+
   build-depends:
     , aeson
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:category
+    , kategory:flows
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
+    , kategory:run-testlib
+    , text
+    , time
+
+library effects-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/effects
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    Doubles.Clock
+    Doubles.Console
+    Doubles.Environment
+    Doubles.FileSystem
+    Doubles.Random
+    EffectsSpecs
+
+  other-modules:
+    Effects.FileSystemSpec
+    Effects.RandomSpec
+
+  build-depends:
     , bytestring
     , containers
     , directory
     , effectful
     , filepath
     , hspec
-    , kategory:category
-    , kategory:cli
     , kategory:effects
     , kategory:flows
-    , kategory:log
-    , kategory:protocol
-    , kategory:review
-    , kategory:run
     , kategory:testlib
-    , sqlite-simple
     , temporary
     , text
+    , time
 
-test-suite state-test
-  import:         shared-properties, test-properties
-  type:           exitcode-stdio-1.0
-  hs-source-dirs: test
-  main-is:        Main.hs
+library log-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/log
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    Doubles.Log
+    Effects.Store.Projected
+    LogSpecs
+
   other-modules:
     Data.FieldSpec
     Data.Payload.EventSpec
@@ -404,25 +544,55 @@ test-suite state-test
     Data.Report.GapsSpec
     Data.ReportSpec
     Data.TsvSpec
-    Effects.FileSystemSpec
     Effects.LogSpec
-    Effects.RandomSpec
     Effects.Store.Fixtures
     Effects.Store.MigrationSpec
     Effects.Store.ProjectionSpec
     Effects.Store.ReadSpec
-    SpecHook
-    State.ArchitectureSpec
-    State.ArtifactSpec
-    State.Category.FlowSpec
-    State.Category.FuelSpec
-    State.Category.GraphSpec
+    State.Cli.QuerySpec
+    State.Run.FoldSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:category
+    , kategory:effects-testlib
+    , kategory:flows
+    , kategory:flows-testlib
+    , kategory:log
+    , kategory:protocol
+    , kategory:review
+    , kategory:review-testlib
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:testlib
+    , sqlite-simple
+    , temporary
+    , text
+    , time
+
+library cli-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/cli
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    CliSpecs
+    Doubles.Ctx
+    Doubles.Git
+    State.Cli.Shell.World
+
+  other-modules:
+    Doubles.Gh
     State.Category.LawsSpec
-    State.Category.PathSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
     State.Cli.PacketSpec
-    State.Cli.QuerySpec
     State.Cli.Render.MermaidSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
@@ -437,80 +607,142 @@ test-suite state-test
     State.Cli.Shell.MainSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RequirementSpec
-    State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
+    State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.WakeSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
-    State.Files
-    State.Flow.BlockSpec
-    State.Flow.CombinatorSpec
     State.Flow.InlineSpec
-    State.Flow.Role.EngineerSpec
-    State.Flow.Role.TenXSpec
-    State.LineCountsSpec
     State.Protocol.AdviceGoldenSpec
-    State.Protocol.AdviceLint
-    State.Protocol.AdviceLintSpec
     State.Protocol.AdviceSpec
-    State.Protocol.AttemptSpec
-    State.Protocol.BindingSpec
-    State.Protocol.HandbackSpec
-    State.Protocol.HookSpec
-    State.Protocol.Printed
-    State.Protocol.ReadySpec
-    State.Protocol.RelaySpec
-    State.RequirementSpec
-    State.Review.BodyKindSpec
-    State.Review.CauseSpec
-    State.Review.FindingSpec
-    State.Review.GatherSpec
-    State.Review.HandbackSpec
-    State.Review.LogSpec
-    State.Review.PacketSpec
-    State.Review.RenderSpec
-    State.Review.ReportSpec
-    State.Review.ReviewerSpec
-    State.Review.SeedSpec
-    State.RoleSpec
-    State.Run.AskSpec
-    State.Run.CodecSpec
-    State.Run.EpicSpec
-    State.Run.EventSpec
-    State.Run.FoldSpec
-    State.Run.GapClusterSpec
-    State.Run.GapReportSpec
-    State.Run.GapSimilarSpec
-    State.Run.GapSpec
-    State.Run.IJsonSpec
-    State.Run.JobSpec
-    State.Run.LifecycleSpec
-    State.Run.PlaceSpec
     State.Run.ReplaySpec
-    State.Run.StallSpec
-    State.Run.StopgapSpec
-    State.Run.StrictnessSpec
-    State.Run.WakeSpec
-    State.Run.Work.ReviewerSpec
-    State.Run.Work.SliceSpec
-    State.Run.Work.TaskSpec
-    State.Run.WorkSpec
-    State.TableSpec
 
   build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
     , hedgehog
+    , hspec
     , hspec-hedgehog
+    , kategory:category
+    , kategory:category-testlib
+    , kategory:cli
+    , kategory:effects-testlib
+    , kategory:flows
+    , kategory:flows-testlib
+    , kategory:log
+    , kategory:log-testlib
+    , kategory:protocol
+    , kategory:protocol-testlib
+    , kategory:review
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:testlib
     , optparse-applicative
+    , text
     , time
+
+-- What every suite shares. Threaded: the run store's spec runs two writers at
+-- once, and one waiting on SQLite's lock must not stop the other.
+-- -N: the test binary uses every core, in CI too.
+common test-properties
+  ghc-options:   -threaded -with-rtsopts=-N
+  build-depends:
+    , hspec
+    , kategory:testlib
+
+-- The category feature's unit specs alone.
+test-suite category-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        category.hs
+  build-depends:  kategory:category-testlib
+
+-- The flows feature's unit specs alone.
+test-suite flows-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        flows.hs
+  build-depends:  kategory:flows-testlib
+
+-- The review feature's unit specs alone.
+test-suite review-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        review.hs
+  build-depends:  kategory:review-testlib
+
+-- The run feature's unit specs alone.
+test-suite run-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        run.hs
+  build-depends:  kategory:run-testlib
+
+-- The protocol feature's unit specs alone.
+test-suite protocol-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        protocol.hs
+  build-depends:  kategory:protocol-testlib
+
+-- The effects feature's unit specs alone.
+test-suite effects-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        effects.hs
+  build-depends:  kategory:effects-testlib
+
+-- The log feature's unit specs alone.
+test-suite log-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        log.hs
+  build-depends:  kategory:log-testlib
+
+-- The cli feature's unit specs alone.
+test-suite cli-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        cli.hs
+  build-depends:  kategory:cli-testlib
+
+-- Every feature's unit specs in one binary: CI's suite, and the quick
+-- runners' first GHCi unit.
+test-suite unit-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        unit.hs
+  build-depends:
+    , kategory:category-testlib
+    , kategory:cli-testlib
+    , kategory:effects-testlib
+    , kategory:flows-testlib
+    , kategory:log-testlib
+    , kategory:protocol-testlib
+    , kategory:review-testlib
+    , kategory:run-testlib
 
 -- The specs that run the built binaries, git or ctx: process-bound, slower.
 test-suite state-e2e
-  import:         shared-properties, test-properties
-  type:           exitcode-stdio-1.0
-  hs-source-dirs: e2e
-  main-is:        Main.hs
+  import:             shared-properties, test-properties
+  type:               exitcode-stdio-1.0
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     e2e
+  main-is:            Main.hs
   other-modules:
     Effects.CtxSpec
     Effects.GhSpec
@@ -528,4 +760,27 @@ test-suite state-e2e
     State.E2E.StoreSpec
     State.E2E.TenXSpec
 
-  build-depends:  process
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , kategory:category
+    , kategory:category-testlib
+    , kategory:cli
+    , kategory:cli-testlib
+    , kategory:effects
+    , kategory:effects-testlib
+    , kategory:flows
+    , kategory:log
+    , kategory:log-testlib
+    , kategory:protocol
+    , kategory:review
+    , kategory:run
+    , kategory:run-testlib
+    , process
+    , sqlite-simple
+    , temporary
+    , text
