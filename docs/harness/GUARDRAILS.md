@@ -228,8 +228,9 @@ Seven state hooks, each `state-hook <name>`
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 
-`state-route` is the only state hook that denies
-([`Route.hs`](../../programs/agents/kernel/src/State/Cli/Route.hs)). It denies:
+`state-route` is the only state hook that denies a call outright
+([`Route.hs`](../../programs/agents/kernel/src/State/Cli/Route.hs));
+`state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;
 - a `state` call aimed at another run than the agent's own or its child's;
