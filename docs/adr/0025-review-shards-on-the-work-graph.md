@@ -94,15 +94,15 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
 
 | Law | Rule | Test |
 |---|---|---|
-| Partition | a plan is refused exactly when a file is in no shard, naming each one | `test/State/Review/LogSpec.hs` |
-| Seams | two or more shards hold `seams`, which waits on none however the plan is built; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `test/State/Cli/Shell/ReviewRunSpec.hs` |
+| Partition | a plan is refused exactly when a file is in no shard, naming each one | `test/run/State/Review/LogSpec.hs` |
+| Seams | two or more shards hold `seams`, which waits on none however the plan is built; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
 | Shard size | `state shard add` refuses a shard covering more than 12 files of the diff, filtered and deferred ones aside, or porting from a path neither in the checkout nor deleted by the diff | `LogSpec.hs`, `ReviewRunSpec.hs` |
-| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/State/Run/Work/ReviewerSpec.hs` |
+| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/run/State/Run/Work/ReviewerSpec.hs` |
 | In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
-| Pure packet | the same log gives a seams slot the same packet | golden `test/State/Review/PacketSpec.hs` |
-| Verdict | the merge verdict is a join: the worst kept severity sets it, and a Not met requirement makes it at least Changes needed | `test/State/Review/FindingSpec.hs` |
-| Partial accept | every finding bullet is kept as a finding or dropped as written, never both, never lost | `test/State/Review/HandbackSpec.hs` |
+| Pure packet | the same log gives a seams slot the same packet | golden `test/run/State/Review/PacketSpec.hs` |
+| Verdict | the merge verdict is a join: the worst kept severity sets it, and a Not met requirement makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
+| Partial accept | every finding bullet is kept as a finding or dropped as written, never both, never lost | `test/run/State/Review/HandbackSpec.hs` |
 | Antichain | slots with no edge run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
 Test paths are under `programs/agents/kernel/` unless named in full.
