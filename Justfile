@@ -45,7 +45,7 @@ tech NAME: (_build-checks (NAME + "-.*"))
 links: (_build-checks "links")
 
 # CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
-# `just kernel test-log Data.Table` runs one feature's specs matching a pattern.
+# `just kernel test-log Data.Tsv` runs one feature's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
 #
 # Run a Haskell kernel runner, such as `just kernel quick-test State.Table`
