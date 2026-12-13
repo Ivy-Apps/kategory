@@ -13,9 +13,9 @@
   # name -> decrypted-file path, for the secrets THIS host provides. Paths only,
   # never values. A server or secret file whose secret is absent is dropped.
   secrets ? { },
-  # Profile lists by slot, `local` or `factory`, each replacing that profile
-  # with the fold of its list for every reader: a host builds the flavors from
-  # its own profiles. An absent key keeps kategory's profile; another key throws.
+  # Profile lists by slot, `local` or `factory`, each slot the fold of its list
+  # for every reader: a host builds the flavors from its own profiles. An
+  # absent key is the empty profile; another key throws.
   profiles ? { },
   ...
 }:
@@ -315,8 +315,9 @@ let
   vale-house = import ./vale { inherit pkgs; };
   # `pr-ci-wait`: the lead's CI wait on a PR, on PATH beside `ctx`.
   pr-ci-wait = import ./pr-ci-wait { inherit pkgs shellCheck; };
-  # The folder table, its `local` and `factory` replaced by the caller's lists:
-  # every reader here and in each agent program sees the same profiles.
+  # The folder table plus the `local` and `factory` slots, each the fold of the
+  # caller's list or of none: every reader here and in each agent program sees
+  # the same profiles.
   profiles =
     let
       folders = import ./profiles {
@@ -334,10 +335,15 @@ let
           ;
         inherit (pkgs) ast-grep;
       };
-      unknown = lib.subtractLists [ "local" "factory" ] (lib.attrNames givenProfiles);
+      # The valid slots and their default lists.
+      slots = {
+        local = [ ];
+        factory = [ ];
+      };
+      unknown = lib.subtractLists (lib.attrNames slots) (lib.attrNames givenProfiles);
     in
     lib.throwIfNot (unknown == [ ]) "agents: unknown profiles key(s) ${toString unknown}" (
-      folders // lib.mapAttrs (_: profileLib.fold) givenProfiles
+      folders // lib.mapAttrs (_: profileLib.fold) (slots // givenProfiles)
     );
 
   # Law: every role's render holds roles/shared/common.md exactly once, and the

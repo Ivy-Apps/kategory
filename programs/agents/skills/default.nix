@@ -28,8 +28,8 @@ let
   # Custom skills committed under ./custom. Only names listed here are installed;
   # any other directory stays committed as a draft. See ./custom/README.md.
   custom = [
-    "10x-engineer" # /10x-engineer - run engineers across issues and repos, merge what the user approved, factory only
-    "android" # Android and Kotlin Multiplatform builds on the factory's global toolchain, read by path, factory only
+    "10x-engineer" # /10x-engineer - run engineers across issues and repos, merge what the user approved, in the tenx profile
+    "android" # Android and Kotlin Multiplatform builds on a host's global toolchain, read by path; for a host profile that lists it
     "architect" # /architect - design talk on abstraction levels on the state kernel: an issue, a doc or one child engineer
     "category-theory-doc" # Category Theory model of a design; a user command (/category-theory-doc) with no reader until the standards-plan lens reads it by path (#612 task p3)
     "deep-security" # DEEP security checklists of a review, read by path by the review-lead and blockers-reviewer at the sensitive tier

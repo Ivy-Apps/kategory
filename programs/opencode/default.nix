@@ -1,14 +1,15 @@
 # OpenCode, as three flavors (see flavor.nix):
 #
-# - opencode-kategory: the base, qa and local profiles, for a person at a
-#   terminal;
+# - opencode-kategory: the base, qa and tenx profiles plus the host's local
+#   slot, for a person at a terminal;
 # - opencode-kategory-headless: the same plus the headless profile, for a run
 #   with nobody there, such as a CI job. Its lead answers every question
 #   itself, and OpenCode's question tool is off;
-# - opencode-kategory-review: headless without the qa and local profiles, for
-#   a PR review in CI. It never runs /qa, so it leaves out the ~2.3 GiB of
-#   browser tooling. It leaves out the local profile, made for a person's
-#   machine, and it ignores the reviewed repo's own OpenCode config.
+# - opencode-kategory-review: headless without the qa, tenx and local
+#   profiles, for a PR review in CI. It never runs /qa, so it leaves out the
+#   ~2.3 GiB of browser tooling. It leaves out /10x-engineer and the local
+#   slot, made for a person's machine, and it ignores the reviewed repo's own
+#   OpenCode config.
 {
   pkgs,
   lib ? pkgs.lib,
@@ -32,6 +33,7 @@ let
   localProfiles = [
     agents.profiles.base
     agents.profiles.qa
+    agents.profiles.tenx
     agents.profiles.local
   ];
 
@@ -130,7 +132,7 @@ in
       '';
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser
-  # QA, and its config holds none of the local profile's skills. Its output
+  # QA, and its config holds none of the tenx profile's skills. Its output
   # links the wrapper, so Nix fails the build when anything it reaches is one
   # of the disallowed requisites.
   checkReviewClosure =
@@ -142,9 +144,9 @@ in
         ];
       }
       ''
-        for skill in ${lib.escapeShellArgs agents.profiles.local.skills}; do
+        for skill in ${lib.escapeShellArgs agents.profiles.tenx.skills}; do
           if test -e ${review.kategory.configDir}/skills/"$skill"; then
-            echo "review flavor ships local skill $skill"
+            echo "review flavor ships tenx skill $skill"
             exit 1
           fi
         done

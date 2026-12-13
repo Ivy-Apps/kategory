@@ -170,20 +170,27 @@
               root = self;
             }).check;
           # Each `lib` function evaluates with this flake's pkgs and builds
-          # the same derivation as the package it overlaps. The `profiles`
-          # argument reaches every Claude and OpenCode flavor, one key apiece.
+          # the same derivation as the package it overlaps. Each `profiles`
+          # slot reaches exactly its Claude and OpenCode flavors.
           flake-lib =
             let
               inherit (pkgs) lib;
               packages = self.packages.${pkgs.stdenv.hostPlatform.system};
               same = a: b: a.drvPath == b.drvPath;
               agents = self.lib.agents { inherit pkgs; };
-              # A host's path: its profile.nix through the exported mkProfile.
-              rebuild =
-                profile:
-                agents.mkProfile (profile {
-                  inherit (agents) mkFragment mkInstructions;
-                });
+              # A host's profile, built with the exported mkProfile,
+              # mkInstructions and mkFragment.
+              probe = agents.mkProfile {
+                skills = [ "android" ];
+                instructions = agents.mkInstructions {
+                  forLead = [
+                    (agents.mkFragment {
+                      layer = "context";
+                      file = builtins.toFile "probe.md" "A host's lead prose.\n";
+                    })
+                  ];
+                };
+              };
               # Every Claude and OpenCode flavor, by binary name.
               flavors =
                 profiles:
@@ -203,24 +210,22 @@
               changed =
                 profiles:
                 lib.attrNames (lib.filterAttrs (name: flavor: !same flavor default.${name}) (flavors profiles));
-              explicit = changed {
-                local = [ (rebuild (import ./programs/agents/profiles/local/profile.nix)) ];
-                factory = [ (rebuild (import ./programs/agents/profiles/factory/profile.nix)) ];
+              # The flavors each slot reaches.
+              slotFlavors = {
+                local = [
+                  "claude"
+                  "claude-all"
+                  "claude-ts"
+                  "claude-web-ui"
+                  "opencode-kategory"
+                  "opencode-kategory-headless"
+                ];
+                factory = [
+                  "claude-factory"
+                  "claude-kategory"
+                ];
               };
-              noLocal = changed { local = [ ]; };
-              noFactory = changed { factory = [ ]; };
-              localFlavors = [
-                "claude"
-                "claude-all"
-                "claude-ts"
-                "claude-web-ui"
-                "opencode-kategory"
-                "opencode-kategory-headless"
-              ];
-              factoryFlavors = [
-                "claude-factory"
-                "claude-kategory"
-              ];
+              explicit = changed (lib.mapAttrs (_: _: [ ]) slotFlavors);
             in
             assert same agents.state packages.state;
             assert same default.claude-kategory packages.claude-kategory;
@@ -228,12 +233,15 @@
             assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
             assert lib.assertMsg (
               explicit == [ ]
-            ) "flake-lib: today's profiles passed as `profiles` change ${toString explicit}";
-            assert lib.assertMsg (
-              noLocal == localFlavors
-            ) "flake-lib: `local = [ ]` changes ${toString noLocal}, not exactly ${toString localFlavors}";
-            assert lib.assertMsg (noFactory == factoryFlavors)
-              "flake-lib: `factory = [ ]` changes ${toString noFactory}, not exactly ${toString factoryFlavors}";
+            ) "flake-lib: empty slots passed as `profiles` change ${toString explicit}";
+            assert lib.all (
+              slot:
+              let
+                got = changed { ${slot} = [ probe ]; };
+              in
+              lib.assertMsg (got == slotFlavors.${slot})
+                "flake-lib: a profile in `${slot}` changes ${toString got}, not exactly ${toString slotFlavors.${slot}}"
+            ) (lib.attrNames slotFlavors);
             assert lib.assertMsg (
               !(builtins.tryEval (flavors { locals = [ ]; }).claude-kategory.drvPath).success
             ) "flake-lib: an unknown `profiles` key did not throw";

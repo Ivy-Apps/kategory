@@ -4,8 +4,8 @@
 # visible diff that says a change costs every agent more start-up context.
 # It also holds the rendered subagents to their contract: an allowlist of tools
 # with no MCP, only fields that are known (fixtures/ proves an unknown one and a
-# bad cacheTtl fail), every preload installed, and the factory section in the
-# factory's render alone, and every flavor's settings to running the state
+# bad cacheTtl fail), every preload installed, and every flavor's settings to
+# running the state
 # hooks and the guards through the adapter, and nothing else but the lead's
 # sleeper, to denying the picker, as every question is text, and to turning
 # fork mode off, so a subagent's spawn runs in the foreground. Every flavor's
@@ -122,11 +122,6 @@ pkgs.runCommand "claude-config-check"
       lib.mapAttrsToList (name: source: ''
         check_agent ${name} ${source}
         check_agent ${name} ${factoryAgentSources.${name}}
-        if grep -q '^# Software factory$' ${source}; then
-          die ${name} "the factory section reached another host"
-        fi
-        grep -q '^# Software factory$' ${factoryAgentSources.${name}} ||
-          die ${name} "no factory section in the factory's render"
       '') agentSources
     )}
 

@@ -74,7 +74,9 @@ let
   };
   inherit (budget) skillOverrides;
 
-  # The profiles every flavor starts from, and the factory's. A profile's
+  # The profiles every flavor starts from, and the factory's: kategory's own
+  # plus the host's `local` and `factory` slots, empty unless the host passes
+  # them (programs/agents `profiles`). A profile's
   # instructions are installed the way Claude Code expects them: the lead's
   # render as user-scope memory at ~/.claude/CLAUDE.md, each role's in its
   # agents/<role>.md. Claude Code does not read AGENTS.md at user scope, so the
@@ -87,11 +89,13 @@ let
     pm
     local
     qa
+    tenx
     ;
   baseProfiles = [ base ];
   factoryProfiles = [
     base
     qa
+    tenx
     agents.profiles.factory
   ];
   baseProfile = agents.fold baseProfiles;
@@ -193,12 +197,13 @@ rec {
   applies = import ./load/applies.nix { inherit lib; };
 
   # One entry per flavor; the attr name is the binary name. Only `profiles` is
-  # required - `claude` is the base and qa profiles plus `local`, the delta
-  # every non-factory flavor gets.
+  # required - `claude` is the base, qa and tenx profiles plus the host's
+  # `local` slot, the delta every non-factory flavor gets.
   packages = mkClaudeFlavors {
     claude.profiles = [
       base
       qa
+      tenx
       local
     ];
 
@@ -206,6 +211,7 @@ rec {
       profiles = [
         base
         qa
+        tenx
         local
       ];
       extraSettings.enabledPlugins = {
@@ -218,6 +224,7 @@ rec {
         base
         qa
         web-ui
+        tenx
         local
       ];
       extraSettings.enabledPlugins = {
@@ -235,6 +242,7 @@ rec {
         qa
         web-ui
         pm
+        tenx
         local
       ];
       extraSettings.enabledPlugins = {
