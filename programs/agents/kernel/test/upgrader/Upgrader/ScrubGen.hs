@@ -9,12 +9,13 @@ module Upgrader.ScrubGen (
     genNames,
     genCleanBody,
     genDirtyBody,
+    repoNamed,
     token,
 ) where
 
 import Data.Char (toUpper)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen)
@@ -25,7 +26,7 @@ import Upgrader.Scrub (
     Class (..),
     Context (..),
     HostName (..),
-    RepoName (..),
+    RepoName,
     Span (..),
     UserName (..),
     Visibility (..),
@@ -56,7 +57,7 @@ contextOf names body =
     Context
         { user = UserName names.user
         , host = HostName names.hostName
-        , target = RepoName "zqowner/zqrepo"
+        , target = repoNamed "zqowner/zqrepo"
         , deny = mapMaybe parseDenyWord names.deny
         , visibility = Map.fromSet answer (repoCandidates secrets body)
         , secrets
@@ -72,6 +73,11 @@ contextOf names body =
         Map.fromList
             [(name, v) | (repo, v) <- names.repos, Just name <- [parseRepoName repo]]
     answer name = Map.findWithDefault NotFound name answers
+
+-- | A name the test spells right: a typo is a test bug, so it throws.
+repoNamed :: Text -> RepoName
+repoNamed name =
+    fromMaybe (error ("no owner/name: " <> Text.unpack name)) (parseRepoName name)
 
 -- | The classes the bodies plant: every one.
 coveredClasses :: [Class]

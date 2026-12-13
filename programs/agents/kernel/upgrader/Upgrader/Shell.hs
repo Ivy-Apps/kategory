@@ -70,7 +70,7 @@ import Upgrader.Scrub (
     Context (..),
     DenyWord,
     HostName (..),
-    RepoName (..),
+    RepoName,
     Scrubbed (..),
     Span,
     UserName (..),
@@ -80,6 +80,7 @@ import Upgrader.Scrub (
     parseRepoName,
     renderHit,
     repoCandidates,
+    repoNameText,
     scrub,
  )
 import Upgrader.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
@@ -217,13 +218,18 @@ named so a @GH_HOST@ of an enterprise server cannot answer for github.com;
 @GH_DEBUG@ is unset so its log stays off stderr.
 -}
 askGh :: RepoName -> IO (Either Text Visibility)
-askGh (RepoName name) = do
+askGh name = do
     env <- environmentWithout ["GH_DEBUG"]
     (exit, out, err) <-
         readProcessBytes
             ( proc
                 "gh"
-                ["repo", "view", "github.com/" <> Text.unpack name, "--json", "visibility"]
+                [ "repo"
+                , "view"
+                , "github.com/" <> Text.unpack (repoNameText name)
+                , "--json"
+                , "visibility"
+                ]
             )
                 { env = Just env
                 }

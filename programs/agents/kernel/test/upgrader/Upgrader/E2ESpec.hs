@@ -33,7 +33,15 @@ import System.Process (
     readCreateProcessWithExitCode,
     waitForProcess,
  )
-import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Expectation,
+    Spec,
+    describe,
+    it,
+    runIO,
+    shouldBe,
+    shouldSatisfy,
+ )
 import Upgrader.Detect (detect)
 import Upgrader.Fixtures (frozenTree, pathOf, rendered, treeOf)
 import Upgrader.ScrubGen (token)
@@ -89,21 +97,15 @@ scrubSpec = describe "upgrader-scrub" $ do
             out `shouldSatisfy` (not . Text.isInfixOf secret)
     it "exits 2 with one line of its own when stdin is not UTF-8" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (code, out, err) <- run root repoArgs "caf\xe9\n"
-            (code, out, length err) `shouldBe` (ExitFailure 2, "", 1)
-            err `shouldSatisfy` all ("upgrader-scrub: " `Text.isPrefixOf`)
+            failsWithOneLine =<< run root repoArgs "caf\xe9\n"
     it "exits 2 with one line of its own when the deny file is missing" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (code, out, err) <-
-                run root (repoArgs <> ["--deny-file", root </> "missing"]) "fine\n"
-            (code, out, length err) `shouldBe` (ExitFailure 2, "", 1)
-            err `shouldSatisfy` all ("upgrader-scrub: " `Text.isPrefixOf`)
+            failsWithOneLine
+                =<< run root (repoArgs <> ["--deny-file", root </> "missing"]) "fine\n"
     it "exits 2 when gh cannot answer, and prints none of the body" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (code, out, err) <-
-                run root repoArgs (encodeUtf8 ("See " <> unanswered <> ".\n"))
-            (code, out, length err) `shouldBe` (ExitFailure 2, "", 1)
-            err `shouldSatisfy` all ("upgrader-scrub: " `Text.isPrefixOf`)
+            failsWithOneLine
+                =<< run root repoArgs (encodeUtf8 ("See " <> unanswered <> ".\n"))
     it "prints its usage and exits 2 without --repo" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
             result <- run root [] "fine\n"
@@ -163,6 +165,12 @@ scrubSpec = describe "upgrader-scrub" $ do
                   | kv@(name, value) <- env
                   , name /= "GH_DEBUG"
                   ]
+
+-- | Exit 2, nothing on stdout, and one stderr line of its own.
+failsWithOneLine :: (ExitCode, Text, [Text]) -> Expectation
+failsWithOneLine (code, out, err) = do
+    (code, out, length err) `shouldBe` (ExitFailure 2, "", 1)
+    err `shouldSatisfy` all ("upgrader-scrub: " `Text.isPrefixOf`)
 
 -- | @<class>\\t<line>:<col>@ of the first NEEDLE in BODY, 1-based code points.
 hitAt :: Text -> Text -> Text -> Text

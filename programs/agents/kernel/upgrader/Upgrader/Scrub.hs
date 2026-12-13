@@ -23,8 +23,9 @@ module Upgrader.Scrub (
     ghAnswer,
     UserName (..),
     HostName (..),
-    RepoName (..),
+    RepoName,
     parseRepoName,
+    repoNameText,
     repoCandidates,
     DenyWord,
     parseDenyWord,
@@ -160,6 +161,9 @@ parseRepoName text = case ownerName (Text.unpack text) of
     Just (name, n, []) | n == Text.length text -> Just name
     _ -> Nothing
 
+repoNameText :: RepoName -> Text
+repoNameText (RepoName name) = name
+
 {- | Every repository a scan of the body may ask 'Context' about, so the shell
 can ask gh about each first. Text inside a secret's span is never sent to
 gh: the scan never asks about it either. Whatever ends a secret counts as
@@ -242,7 +246,7 @@ pieces target = go Nothing (Position 0 (Line 1) (Column 1)) . Text.unpack
                 <> [ n
                    | not (maybe False isOwnerChar before)
                    , Just (name, n, _) <- [ownerName s]
-                   , name == foldRepo target
+                   , name == target
                    ]
     placeholders = map (Text.unpack . placeholder) [minBound ..]
     along n (Position o l (Column col)) = Position (o + n) l (Column (col + n))
@@ -414,9 +418,6 @@ ownerName s = case span isOwnerChar s of
 -- | GitHub owners: ASCII letters, digits and hyphens.
 isOwnerChar :: Char -> Bool
 isOwnerChar c = (isAscii c && isAlphaNum c) || c == '-'
-
-foldRepo :: RepoName -> RepoName
-foldRepo (RepoName name) = RepoName (Text.map foldCase name)
 
 {- | A whole word, in any case. Boundaries are any non-alphanumeric
 character, so @AcmeApp@ hides @acme@ from the word @acme@: camelCase is

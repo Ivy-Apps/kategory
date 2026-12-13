@@ -32,7 +32,6 @@ import Upgrader.Scrub (
     Hit (..),
     HostName (..),
     Line (..),
-    RepoName (..),
     Scrubbed (..),
     Span (..),
     UserName (..),
@@ -51,6 +50,7 @@ import Upgrader.ScrubGen (
     genCleanBody,
     genDirtyBody,
     genNames,
+    repoNamed,
  )
 
 spec :: Spec
@@ -225,7 +225,7 @@ spec = do
             repoCandidates
                 []
                 ("Zqorg/Zqapp zqorg/zqapp#3 git@github.com:zqorg/zqlib.git " <> target)
-                `shouldBe` Set.fromList (map RepoName ["zqorg/zqapp", "zqorg/zqlib", target])
+                `shouldBe` Set.fromList (map repoNamed ["zqorg/zqapp", "zqorg/zqlib", target])
         it "asks nothing about a path, a scoped package or a web route" $
             repoCandidates [] "docs/adr/0001.md @scope/pkg /usr/bin x/y/z github.com/"
                 `shouldBe` Set.empty
@@ -234,11 +234,11 @@ spec = do
         it "asks about a name right behind a secret, as the scan sees it" $ do
             let body = "zqkey" <> repo
                 secrets = [Span 0 5]
-            repoCandidates secrets body `shouldBe` Set.singleton (RepoName repo)
+            repoCandidates secrets body `shouldBe` Set.singleton (repoNamed repo)
             scrub
                 context
                     { secrets
-                    , visibility = Map.singleton (RepoName repo) Private
+                    , visibility = Map.singleton (repoNamed repo) Private
                     }
                 body
                 `shouldBe` Scrubbed
@@ -348,7 +348,7 @@ redactsWhole :: Class -> Context -> Text -> Expectation
 redactsWhole cls ctx x =
     let body = "see " <> x <> " now"
      in scrub (asked ctx body) body
-            `shouldBe` Scrubbed ("see [redacted:" <> classId cls <> "] now") [hit cls 1 5]
+            `shouldBe` Scrubbed ("see " <> placeholderOf cls <> " now") [hit cls 1 5]
 
 leaves :: Context -> Text -> Expectation
 leaves ctx body = scrub (asked ctx body) body `shouldBe` Scrubbed body []
@@ -382,7 +382,7 @@ reposOf :: [(Text, Visibility)] -> Text -> Context
 reposOf answers =
     asked
         context
-            { visibility = Map.fromList [(RepoName (Text.toLower r), v) | (r, v) <- answers]
+            { visibility = Map.fromList [(repoNamed r, v) | (r, v) <- answers]
             }
 
 scrubRepos :: [(Text, Visibility)] -> Text -> Scrubbed
@@ -399,7 +399,7 @@ context =
     Context
         { user = UserName userName
         , host = HostName (hostLabel <> ".lan")
-        , target = RepoName target
+        , target = repoNamed target
         , deny = []
         , visibility = Map.empty
         , secrets = []
