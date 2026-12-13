@@ -25,9 +25,10 @@ run_test() {
   output=$(mktemp)
   trap 'rm -f "$output"' RETURN
   options+=(--match "$*")
-  # PIPESTATUS, not the caller's pipefail: a failing example fails the run.
-  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" | tee "$output"
-  local status=${PIPESTATUS[0]}
+  # No pipe into tee: a pipe would mask cabal's status without pipefail.
+  local status=0
+  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" >"$output" || status=$?
+  cat "$output"
   if [ "$status" -ne 0 ]; then
     return "$status"
   fi
