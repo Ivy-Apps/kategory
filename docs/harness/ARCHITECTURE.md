@@ -55,8 +55,10 @@ The kernel is `state` and its hook entry point `state-hook`
 one; a test holds it ([layers test][archlayers], [`layers`][layers]).
 Paths below are under one of the kernel's feature dirs, such as
 `programs/agents/kernel/run/` for `State/Run/Fold.hs`. Each feature is one
-source dir, and the features import one way, a DAG `ArchitectureSpec`
-holds: [`.claude/rules/agents-frontend.md`](../../.claude/rules/agents-frontend.md#kernel)
+internal library of the cabal package `kategory`, built from its own source
+dir ([ADR 0029](../adr/0029-one-internal-library-per-feature.md)). The
+features import one way, a DAG that each library's `build-depends` and
+`ArchitectureSpec` hold: [`.claude/rules/agents-frontend.md`](../../.claude/rules/agents-frontend.md#kernel)
 lists them.
 
 | Layer | Holds | Start reading |
@@ -170,7 +172,7 @@ and the tools, skills, operations and prose it needs.
 The one list of the harness's decisions. Some ADRs were merged into a
 later one; each merged number keeps its row and links its old text at the
 last commit that had it. Numbers are never reused: the next new ADR is
-0029.
+0030.
 
 | ADR | Decides |
 |---|---|
@@ -191,6 +193,7 @@ last commit that had it. Numbers are never reused: the next new ADR is
 | [0025](../adr/0025-review-shards-on-the-work-graph.md) | a review's shards are reviewer slots on the work graph, with a seams shard beside them; its lead answers every question |
 | [0026](../adr/0026-strict-review-runs.md) | a review run a user starts is strict: no hatches, no dead ends, bounded respawn |
 | [0028](../adr/0028-review-core.md) | one review core; a child review takes its inherited sources with no lead turn; a standalone one runs the skeptic alone |
+| [0029](../adr/0029-one-internal-library-per-feature.md) | the kernel is one cabal package, `kategory`, with one internal library per feature; cabal enforces the feature DAG |
 
 [adr0012]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0012-engineer-state-machine.md
 [adr0015]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0015-state-program.md
