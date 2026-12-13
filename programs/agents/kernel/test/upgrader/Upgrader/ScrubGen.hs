@@ -9,6 +9,7 @@ module Upgrader.ScrubGen (
     genNames,
     genCleanBody,
     genDirtyBody,
+    token,
 ) where
 
 import Data.Char (toUpper)
@@ -288,3 +289,11 @@ genGroup = Text.pack . flip showHex "" <$> Gen.int (Range.linear 0 0xffff)
 
 dotted :: [Int] -> Text
 dotted = Text.intercalate "." . map (Text.pack . show)
+
+-- | LENGTH letters and digits from a fixed SEED: high in entropy, as a key is.
+token :: Int -> Int -> Text
+token len seed = Text.pack (take len (map pick (drop 1 (iterate step seed))))
+  where
+    step x = (x * 1103515245 + 12345) `mod` 2147483648
+    pick x = alphabet !! ((x `div` 65536) `mod` length alphabet)
+    alphabet = ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9']

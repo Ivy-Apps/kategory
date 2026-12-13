@@ -365,11 +365,19 @@ library upgrader
     , filepath
     , network-uri
     , process
+    , temporary
     , text
+    , unix
 
 executable upgrader-detect
   import:         shared-properties
   hs-source-dirs: app/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  state:upgrader
+
+executable upgrader-scrub
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-scrub
   main-is:        Main.hs
   build-depends:  state:upgrader
 

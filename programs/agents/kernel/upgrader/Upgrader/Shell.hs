@@ -1,19 +1,38 @@
-{- | The effects of @upgrader-detect [DIR]@: git's list of the tracked files,
-the reads of the files a marker looks into, and the printed report. Exit 0
-whatever the verdict; 1 with one line of our own when git fails.
--}
-module Upgrader.Shell (runDetect) where
+{- | The effects of the upgrader's commands.
 
-import Control.Exception (IOException, try)
+@upgrader-detect [DIR]@: git's list of the tracked files, the reads of the
+files a marker looks into, and the printed report. Exit 0 whatever the
+verdict; 1 with one line of our own when git fails.
+
+@upgrader-scrub --repo <owner/name> [--deny-file <path>] < body@: reads every
+local fact (the body, the deny file, the user and host, gitleaks' finds, gh's
+answer for each repository), then hands them to the pure 'scrub'.
+-}
+module Upgrader.Shell (runDetect, runScrub) where
+
+import Control.Concurrent (forkIO)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (
+    IOException,
+    SomeAsyncException,
+    SomeException,
+    displayException,
+    evaluate,
+    fromException,
+    throwIO,
+    try,
+ )
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (rights)
 import Data.Foldable (traverse_)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8Lenient)
+import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
 import Data.Text.IO qualified as TextIO
 import GHC.Foreign qualified as Foreign
 import GHC.IO.Encoding (
@@ -21,11 +40,22 @@ import GHC.IO.Encoding (
     setFileSystemEncoding,
     setLocaleEncoding,
  )
-import System.Environment (getArgs)
+import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
-import System.IO (hSetEncoding, stderr, stdout, utf8)
+import System.IO (
+    hClose,
+    hIsTerminalDevice,
+    hSetEncoding,
+    stderr,
+    stdin,
+    stdout,
+    utf8,
+ )
 import System.IO qualified as IO
+import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.Unistd (getSystemID, nodeName)
+import System.Posix.User (getEffectiveUserName)
 import System.Process (
     CreateProcess (..),
     StdStream (..),
@@ -36,24 +66,221 @@ import System.Process (
  )
 import Upgrader.Detect (detect, render, wantsContent)
 import Upgrader.Detect.Marker (RepoPath, Tree, repoPath, toFilePath, treeFrom)
+import Upgrader.Scrub (
+    Context (..),
+    DenyWord,
+    HostName (..),
+    RepoName (..),
+    Scrubbed (..),
+    Span,
+    UserName (..),
+    Visibility,
+    ghAnswer,
+    parseDenyFile,
+    parseRepoName,
+    renderHit,
+    repoCandidates,
+    scrub,
+ )
+import Upgrader.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
 
 runDetect :: IO ()
 runDetect = do
-    setLocaleEncoding utf8
-    -- ROUNDTRIP keeps a path's bytes that are not UTF-8 (PEP 383), as in the
-    -- kernel's runArgvIO.
-    setFileSystemEncoding =<< IO.mkTextEncoding "UTF-8//ROUNDTRIP"
-    traverse_ (`hSetEncoding` utf8) [stdout, stderr]
+    setUtf8
     getArgs >>= \case
         [] -> detectIn "."
         [dir] -> detectIn dir
         _ -> exitWithLine 2 "usage: upgrader-detect [DIR]"
+
+{- | Exit 0 when the body was clean, 1 when something was redacted, 2 on any
+error: POSIX @diff@'s codes. An error never exits 1, so a caller cannot take a
+failed scrub for a redacted body.
+-}
+runScrub :: IO ()
+runScrub = do
+    setUtf8
+    -- A body typed at a terminal is a mistake (clig.dev): say how to call it.
+    terminal <- hIsTerminalDevice stdin
+    args <- getArgs
+    case (terminal, parseScrubArgs args) of
+        (False, Just opts) ->
+            tryScrub opts >>= \case
+                Left failure -> exitWithLine 2 ("upgrader-scrub: " <> failure)
+                Right result -> do
+                    ByteString.putStr (encodeUtf8 result.body)
+                    case result.hits of
+                        [] -> pure ()
+                        hits -> do
+                            traverse_ (TextIO.hPutStrLn stderr . renderHit) hits
+                            exitWith (ExitFailure 1)
+        _ -> exitWithLine 2 scrubUsage
+
+scrubUsage :: Text
+scrubUsage = "usage: upgrader-scrub --repo <owner/name> [--deny-file <path>] < body"
+
+data ScrubArgs = ScrubArgs {repo :: RepoName, denyFile :: Maybe FilePath}
+
+-- | The flags in any order, each at most once; @--repo@ is required.
+parseScrubArgs :: [String] -> Maybe ScrubArgs
+parseScrubArgs = go Nothing Nothing
+  where
+    go repo denyFile = \case
+        [] -> (`ScrubArgs` denyFile) <$> repo
+        "--repo" : name : more
+            | Nothing <- repo ->
+                parseRepoName (Text.pack name) >>= \r -> go (Just r) denyFile more
+        "--deny-file" : path : more
+            | Nothing <- denyFile -> go repo (Just path) more
+        _ -> Nothing
+
+{- | 'scrubBody', its result forced: 'scrub' throws on a shell bug, and that
+must exit 2 before any of the body reaches stdout. Any exception is one
+line of ours; cancellation still propagates.
+-}
+tryScrub :: ScrubArgs -> IO (Either Text Scrubbed)
+tryScrub opts =
+    try @SomeException (scrubBody opts >>= traverse forced) >>= \case
+        Right result -> pure result
+        Left e
+            | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
+            | otherwise ->
+                pure
+                    (Left (fromMaybe "" (listToMaybe (Text.lines (Text.pack (displayException e))))))
+  where
+    -- Strict Text: evaluating the whole stderr text forces every hit.
+    forced result = do
+        _ <- evaluate result.body
+        _ <- evaluate (Text.unlines (map renderHit result.hits))
+        pure result
+
+{- | Every fact first, in this order: the body and deny file (the input), the
+user and host, gitleaks' finds, then gh's answer for each repository outside
+a secret, so no secret reaches gh.
+-}
+scrubBody :: ScrubArgs -> IO (Either Text Scrubbed)
+scrubBody opts = do
+    input <- decodeUtf8' <$> ByteString.getContents
+    deny <- traverse readDenyFile opts.denyFile
+    case (input, sequence deny) of
+        (Left _, _) -> pure (Left "stdin is not UTF-8")
+        (_, Left failure) -> pure (Left failure)
+        (Right body, Right denyWords) -> do
+            user <- UserName . Text.pack <$> getEffectiveUserName
+            host <- HostName . Text.pack . nodeName <$> getSystemID
+            runGitleaks body >>= \case
+                Left failure -> pure (Left failure)
+                Right secrets -> do
+                    answers <-
+                        traverse
+                            (\name -> fmap (name,) <$> askGh name)
+                            (Set.toList (repoCandidates secrets body))
+                    pure $ case sequence answers of
+                        Left failure -> Left failure
+                        Right visibility ->
+                            Right
+                                ( scrub
+                                    Context
+                                        { user
+                                        , host
+                                        , target = opts.repo
+                                        , deny = fromMaybe [] denyWords
+                                        , visibility = Map.fromList visibility
+                                        , secrets
+                                        }
+                                    body
+                                )
+
+readDenyFile :: FilePath -> IO (Either Text [DenyWord])
+readDenyFile path =
+    try @IOException (ByteString.readFile path) >>= \case
+        Left e ->
+            pure (Left ("cannot read the deny file: " <> Text.pack (displayException e)))
+        Right bytes -> pure $ case decodeUtf8' bytes of
+            Left _ -> Left ("the deny file " <> Text.pack path <> " is not UTF-8")
+            Right text -> Right (parseDenyFile text)
+
+{- | gitleaks on the body, in an empty directory so no @.gitleaks.toml@ of the
+caller's applies, and with no config of the environment's either.
+-}
+runGitleaks :: Text -> IO (Either Text [Span])
+runGitleaks body = withSystemTempDirectory "upgrader-scrub" $ \dir -> do
+    env <- environmentWithout ["GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"]
+    (exit, report, _) <-
+        readProcessBytes
+            (proc "gitleaks" gitleaksArgs) {cwd = Just dir, env = Just env}
+            (encodeUtf8 body)
+    -- Its stderr is left out: a log line might quote the body.
+    pure (gitleaksSpans body exit report)
+
+{- | @gh repo view github.com/<owner/name> --json visibility@. The host is
+named so a @GH_HOST@ of an enterprise server cannot answer for github.com;
+@GH_DEBUG@ is unset so its log stays off stderr.
+-}
+askGh :: RepoName -> IO (Either Text Visibility)
+askGh (RepoName name) = do
+    env <- environmentWithout ["GH_DEBUG"]
+    (exit, out, err) <-
+        readProcessBytes
+            ( proc
+                "gh"
+                ["repo", "view", "github.com/" <> Text.unpack name, "--json", "visibility"]
+            )
+                { env = Just env
+                }
+            ""
+    pure (ghAnswer exit out err)
+
+environmentWithout :: [String] -> IO [(String, String)]
+environmentWithout names =
+    filter ((`notElem` names) . fst) <$> getEnvironment
+
+{- | Runs the process with INPUT on its stdin, and returns its exit code,
+stdout and stderr. Writer and stderr reader run beside the stdout reader, so
+no full pipe stalls the process; both are awaited and their failures
+rethrown.
+-}
+readProcessBytes ::
+    CreateProcess -> ByteString -> IO (ExitCode, ByteString, ByteString)
+readProcessBytes process input = do
+    (inRead, inWrite) <- createPipe
+    (outRead, outWrite) <- createPipe
+    (errRead, errWrite) <- createPipe
+    (_, _, _, handle) <-
+        createProcess
+            process
+                { std_in = UseHandle inRead
+                , std_out = UseHandle outWrite
+                , std_err = UseHandle errWrite
+                , -- Else the child holds its stdin's write end too, and
+                  -- never reads to its end.
+                  close_fds = True
+                }
+    written <- beside (ByteString.hPut inWrite input >> hClose inWrite)
+    err <- beside (ByteString.hGetContents errRead)
+    out <- ByteString.hGetContents outRead
+    either throwIO pure =<< takeMVar written
+    errBytes <- either throwIO pure =<< takeMVar err
+    exit <- waitForProcess handle
+    pure (exit, out, errBytes)
+  where
+    beside action = do
+        result <- newEmptyMVar
+        _ <- forkIO (try @SomeException action >>= putMVar result)
+        pure result
 
 detectIn :: FilePath -> IO ()
 detectIn dir =
     readTree dir >>= \case
         Left failure -> exitWithLine 1 failure
         Right tree -> Lazy.putStr (render (detect tree))
+
+setUtf8 :: IO ()
+setUtf8 = do
+    setLocaleEncoding utf8
+    -- ROUNDTRIP keeps a path's bytes that are not UTF-8 (PEP 383), as in the
+    -- kernel's runArgvIO.
+    setFileSystemEncoding =<< IO.mkTextEncoding "UTF-8//ROUNDTRIP"
+    traverse_ (`hSetEncoding` utf8) [stdout, stderr]
 
 exitWithLine :: Int -> Text -> IO ()
 exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure code)
