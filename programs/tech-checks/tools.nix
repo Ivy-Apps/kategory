@@ -21,6 +21,6 @@
     biome
     ;
 }
-# hlint, fourmolu and cabal-fmt: the Haskell runners' own, so a check and a
-# runner never meet different versions.
+# hlint, fourmolu, fourmolu-fixpoint and cabal-fmt: the Haskell runners' own,
+# so a check, treefmt and a runner never meet different versions.
 // (import ../haskell { inherit pkgs; }).tools

@@ -24,7 +24,7 @@ pkgs.treefmt.withConfig {
     justFormatEach
     tools.biome
     tools.ruff
-    tools.fourmolu
+    tools.fourmolu-fixpoint
     tools.cabal-fmt
   ];
   settings = {
@@ -74,13 +74,10 @@ pkgs.treefmt.withConfig {
         options = [ "format" ];
         includes = [ "*.py" ];
       };
-      # Reads the fourmolu.yaml and .cabal extensions beside each file.
+      # fourmolu in place to a fixpoint, so the runners' check passes after one
+      # run. Config rule: programs/haskell/fourmolu-fixpoint.sh.
       fourmolu = {
-        command = "fourmolu";
-        options = [
-          "--mode"
-          "inplace"
-        ];
+        command = "fourmolu-fixpoint";
         includes = [ "*.hs" ];
       };
       cabal-fmt = {

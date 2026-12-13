@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016 # a stub's body expands when the stub runs
-# The cabal runners, with cabal and the linters stubbed to log their arguments.
+# The cabal runners, with cabal and the linters stubbed to log their arguments,
+# and format's fourmolu-fixpoint the real wrapper around that fourmolu stub.
 
 load ../shell-check/test_helper.bash
 
@@ -16,6 +17,16 @@ setup() {
   for tool in cabal hlint fourmolu cabal-fmt; do
     stub "$tool" "echo \"$tool \$*\" >>\"\$log\"; [ \"\$1\" = list-bin ] && last=\${!#} && echo /built/\${last#exe:}; exit 0"
   done
+  # The real wrapper, around the fourmolu stub.
+  script_on_path fourmolu-fixpoint "$BATS_TEST_DIRNAME/fourmolu-fixpoint.sh"
+  cd "$BATS_TEST_TMPDIR" || return
+}
+
+# Sources the format and lint runners find, one hidden and nested, and a file
+# that is not Haskell.
+write_sources() {
+  mkdir -p src/Deep test
+  touch src/A.hs src/Deep/.B.hs src/notes.txt test/ASpec.hs
 }
 
 @test "a filtered test matches one pattern however many words, and fails on none" {
@@ -30,11 +41,28 @@ setup() {
 }
 
 @test "lint runs every linter and fails when one fails" {
+  write_sources
   stub hlint 'echo "hlint $*" >>"$log"; exit 1'
   run run_lint
   [ "$status" -eq 1 ]
-  grep -q '^fourmolu -q --mode check src test$' "$log"
-  grep -q '^cabal-fmt --check state.cabal$' "$log"
+  grep -qx -- 'fourmolu -q --mode check -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'cabal-fmt --check state.cabal' "$log"
+}
+
+@test "format runs the fixpoint wrapper on every .hs under the source dirs" {
+  write_sources
+  run run_format
+  [ "$status" -eq 0 ]
+  grep -qx -- 'fourmolu -q --mode inplace -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'cabal-fmt --inplace state.cabal' "$log"
+}
+
+@test "format still formats the cabal file when fourmolu fails, and fails" {
+  write_sources
+  stub fourmolu 'echo "fourmolu $*" >>"$log"; exit 102'
+  run run_format
+  [ "$status" -ne 0 ]
+  grep -qx -- 'cabal-fmt --inplace state.cabal' "$log"
 }
 
 @test "the repl runs GHC through the heap-capped wrapper" {
