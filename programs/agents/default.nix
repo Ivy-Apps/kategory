@@ -587,7 +587,9 @@ in
           ${noneSh}
           none "home-paths: the lines above miss the home path pattern" grep -vE ${pattern} ${hits}
           none "home-paths: the lines above hit the home path pattern" grep -E ${pattern} ${misses}
-          none "home-paths: the kernel prints the ~/.claude paths above" grep -rnoIE ${pattern} ${flows.steps} ${lib.concatMapStringsSep " " (dir: "${dir}") kernelCode} ${./kernel/hooks.nix}
+          none "home-paths: the kernel prints the ~/.claude paths above" grep -rnoIE ${pattern} ${flows.steps} ${
+            lib.concatMapStringsSep " " (dir: "${dir}") kernelCode
+          } ${./kernel/hooks.nix}
           touch "$out"
         '';
     }

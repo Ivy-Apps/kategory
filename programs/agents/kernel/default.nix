@@ -68,7 +68,11 @@ let
     "cli"
   ];
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  sourceDirs = [ "app" ] ++ libraryDirs ++ [
+  sourceDirs = [
+    "app"
+  ]
+  ++ libraryDirs
+  ++ [
     "testlib"
     "test"
     "e2e"
