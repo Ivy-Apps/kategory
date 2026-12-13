@@ -2,7 +2,7 @@ module Data.Report.GapsSpec (spec) where
 
 import Data.Aeson (object, (.=))
 import Data.ByteString qualified as BS
-import Data.Either (isLeft)
+import Data.Projection.Gaps (StatusCells (..), statusCells)
 import Data.Report.Gaps (
     Format (..),
     ReportedGap (..),
@@ -25,11 +25,11 @@ import State.Run.Gap (
     gapSourceText,
     severityText,
  )
-import State.Run.GapCluster (ClusterStatus (..))
+import State.Run.GapCluster (ClusterStatus (..), rootStatus)
 import State.Run.Id (EventRef (..))
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (Repo (..))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = do
@@ -50,17 +50,19 @@ spec = do
                     ]
 
         it "refuses a row whose cells the projection never writes" $
-            roots [stored "a1" 3 True Broken] `shouldSatisfy` isLeft
+            roots [stored "a1" 3 True Broken] `shouldBe` Left neverWritten
 
         it "refuses a kind the projection never writes" $
-            roots [(stored "a1" 3 True Open') {Stored.kind = "nope"}] `shouldSatisfy` isLeft
+            roots [(stored "a1" 3 True Open') {Stored.kind = "nope"}]
+                `shouldBe` Left neverWritten
 
         it "reads each gap's run's repo" $
             map (.repo) <$> reported [storedIn (Just "o/n") "a1" 3 True Open']
                 `shouldBe` Right [Just (Repo "o" "n")]
 
         it "refuses a repo the run_states table never writes" $
-            reported [storedIn (Just "not a repo") "a1" 3 True Open'] `shouldSatisfy` isLeft
+            reported [storedIn (Just "not a repo") "a1" 3 True Open']
+                `shouldBe` Left neverWritten
 
     describe "Data.Report.Gaps.ofRepo" $ do
         it "keeps the gaps of the repo's runs, its owner and name in any case" $
@@ -79,25 +81,36 @@ spec = do
             expected <- BS.readFile "test/golden/report/gaps-report.json"
             encodeUtf8 (printed Json goldenRows) `shouldBe` expected
 
-    describe "the schema's enums" $
-        it "are the kernel's wire names of each gap source, kind and severity" $
-            golden
-                "report/gap-enums.json"
-                ( jsonText
-                    ( object
-                        [ "source" .= map gapSourceText [minBound .. maxBound]
-                        , "kind" .= map gapKindText [minBound .. maxBound]
-                        , "severity" .= map severityText [minBound .. maxBound]
-                        ]
-                    )
-                    <> "\n"
+    describe "the schema's enums"
+        $ it
+            "are the kernel's wire names of each gap source, kind, severity and cluster status"
+        $ golden
+            "report/gap-enums.json"
+            ( jsonText
+                ( object
+                    [ "source" .= map gapSourceText [minBound .. maxBound]
+                    , "kind" .= map gapKindText [minBound .. maxBound]
+                    , "severity" .= map severityText [minBound .. maxBound]
+                    , "status" .= map statusName clusterStatuses
+                    ]
                 )
+                <> "\n"
+            )
   where
     pr = "https://github.com/o/n/pull/1"
+    neverWritten = "a gaps row the projection never writes: a1"
     roots = fmap (map (\gap -> (gap.ref, gap.root, gap.status))) . reported
     kategory = Repo "Ivy-Apps" "kategory"
     other = Repo "o" "n"
     inRepo n repo = reportedGap n RootOpen (Just repo)
+    statusName status = (statusCells (rootStatus status)).status
+    -- One of each case: a cluster status has no Bounded, as its cases carry data.
+    clusterStatuses =
+        [ RootOpen
+        , RootFixProposed (uri pr)
+        , RootClosed (Fixed (uri pr))
+        , RootClosed (WontFix (oneLine "not worth it"))
+        ]
 
 {- | One gap of each cluster status, a linked one among them, and one of a
 run with no repo: the golden JSON test_gaps_report_schema.py validates.

@@ -5,8 +5,8 @@ module State.Cli.Shell.RecordGapSpec (spec) where
 
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
-import Data.Text qualified as Text
 import State.Cli.Shell.World
+import State.Cli.SimilarGaps (alike, similarIn)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -67,22 +67,6 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
   where
     timeout = "ghcid session dies idle timeout"
     idle = ("ghcid session dies idle" <>)
-
--- | The lines @record gap@ prints for each open gap the new one may repeat.
-similarIn :: [Text] -> [Text]
-similarIn =
-    filter
-        (\line -> any (`Text.isPrefixOf` line) ["similar: ", "fix: state gap same "])
-
--- | The lines for these open gaps, each its run:seq, score and text, as the new gap's roots.
-alike :: Text -> [(Text, Text, Text)] -> [Text]
-alike new =
-    concatMap
-        ( \(root, score, text) ->
-            [ "similar: " <> root <> " " <> score <> " " <> text
-            , "fix: state gap same " <> new <> " " <> root
-            ]
-        )
 
 -- | Runs started from now on name this remote's repository.
 withOrigin :: IORef World -> Text -> IO ()

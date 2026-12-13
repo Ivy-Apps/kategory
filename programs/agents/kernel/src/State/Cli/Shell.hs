@@ -2747,9 +2747,11 @@ changeGap ref change = case change of
     unknown = Fold.UnknownGap ref.seq change []
     fix = "state resume" `commented` "it names the open gaps, each as run:seq"
 
-{- | The move of gap @gap@, refused while it is linked to a root that still
-holds it ('GapCluster.linkedTo'), as its root moves for it. A member of a
-voided root is open again and moves. The rest is the fold's to judge.
+{- | The move of gap @gap@, refused while it is linked to a gap that still
+holds it ('GapCluster.linkedTo'), as its root moves for it. The refusal
+names the cluster's root ('GapCluster.rootOf'), not the gap linked to, so
+its fix line works at any chain depth. A member of a voided root is open
+again and moves. The rest is the fold's to judge.
 -}
 movePlan ::
     EventRef ->
@@ -2758,9 +2760,15 @@ movePlan ::
     Loaded ->
     Either Unplanned Plan
 movePlan gap move others run =
-    case GapCluster.linkedTo (GapCluster.linksAmong (gapsAround others run)) gap of
-        Just root -> Left (Refusing (FoldRefused (Fold.GapLinked gap root (Gap.Moving move))))
+    case GapCluster.linkedTo named gap of
+        Just _ ->
+            Left
+                ( Refusing
+                    (FoldRefused (Fold.GapLinked gap (GapCluster.rootOf named gap) (Gap.Moving move)))
+                )
         Nothing -> Right (Plan [GapMoved gap.seq move] (const recorded))
+  where
+    named = GapCluster.linksAmong (gapsAround others run.state)
 
 {- | The link of gap @dup@ to the gap @root@ names, decided across runs
 ('GapCluster.decideLink') over the dup's run and the runs beside it: its
@@ -2778,32 +2786,40 @@ linkPlan ::
 linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
         GapCluster.Link -> case GapCluster.linkedTo named dup of
-            Just held -> Left (Refusing (FoldRefused (Fold.GapLinked dup held (Gap.Linking root))))
+            Just _ ->
+                Left
+                    ( Refusing
+                        ( FoldRefused
+                            (Fold.GapLinked dup (GapCluster.rootOf named dup) (Gap.Linking root))
+                        )
+                    )
             Nothing -> Right (Plan [GapSame dup.seq root] (const recorded))
         GapCluster.AlreadyHolds ->
             Right
                 (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
         GapCluster.Refused why -> Left (Refusing (LinkRefused dup root why))
   where
-    statuses = gapsAround others run
+    statuses = gapsAround others run.state
     named = GapCluster.linksAmong statuses
 
 {- | Every gap of this run and the runs beside it, each replayed leniently,
 by its status. A run beside that does not read or replay holds no gap.
 -}
 gapsAround ::
-    [(RunId, Either Log.Unread Log.Logged)] -> Loaded -> Map EventRef Gap.GapStatus
-gapsAround others run =
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    RunState ->
+    Map EventRef Gap.GapStatus
+gapsAround others current =
     Map.fromList
         [ (EventRef state.run n, tracked.status)
-        | state <- run.state : beside
+        | state <- current : beside
         , (n, tracked) <- state.gaps
         ]
   where
     beside =
         [ state
         | (other, Right Log.Logged {events = first : rest}) <- others
-        , other /= run.state.run
+        , other /= current.run
         , Right (_, state) <- [replayedLeniently other (first :| rest)]
         ]
 

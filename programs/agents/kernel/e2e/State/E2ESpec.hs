@@ -46,6 +46,7 @@ import State.Cli.Shell.World (
     reviewerRole,
     simplified,
  )
+import State.Cli.SimilarGaps (alike, similarIn)
 import State.Cli.View qualified as View
 import State.Golden (golden)
 import State.Review.Handback (ReviewBlock (..), exampleBlock, parseBlock)
@@ -1470,17 +1471,13 @@ spec = describe "the state binary" $ do
                     succeeded
                         =<< state bin repo ["record", "gap", "--source", "harness", idle ""]
                 let filed = [seq' | ["recorded", seq', "gap", "->", _] <- map Text.words out]
-                    root n = other <> ":" <> Text.pack (show (n :: Int))
-                    alike n text =
-                        [ "similar: " <> root n <> " 0.80 " <> Text.pack (idle text)
-                        , "fix: state gap same " <> new <> ":" <> Text.concat filed <> " " <> root n
-                        ]
-                ( length filed
-                    , filter
-                        (\line -> any (`Text.isPrefixOf` line) ["similar: ", "fix: state gap same "])
-                        out
-                    )
-                    `shouldBe` (1, alike 2 " alpha" <> alike 3 " beta" <> alike 4 " gamma")
+                    root n text = (other <> ":" <> Text.pack (show (n :: Int)), "0.80", Text.pack (idle text))
+                (length filed, similarIn out)
+                    `shouldBe` ( 1
+                               , alike
+                                    (new <> ":" <> Text.concat filed)
+                                    [root 2 " alpha", root 3 " beta", root 4 " gamma"]
+                               )
 
         it
             "refuses a self link and a cycle link_cycle, an unknown root unknown_root and a closed root root_closed, appending no gap_same"

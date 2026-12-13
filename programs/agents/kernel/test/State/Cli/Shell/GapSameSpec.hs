@@ -77,6 +77,16 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
         links <- allLinks world
         (dup, other) `elem` links `shouldBe` True
 
+    for_ chainRefusals $ \(name, argv) ->
+        it ("refuses " <> name <> " in a chain with a fix naming the chain's root") $ \world -> do
+            [dup, middle, other] <- gapsHere world ["a", "c", "d"]
+            [root] <- gapsOther world ["b"]
+            _ <- succeeded =<< state world ["gap", "same", dup, middle]
+            _ <- succeeded =<< state world ["gap", "same", middle, root]
+            (_, fixes) <- refusal world "" (argv dup other)
+            (any (root `Text.isInfixOf`) fixes, any (middle `Text.isInfixOf`) fixes)
+                `shouldBe` (True, False)
+
     it "refuses a link to a closed root with the fix closing the dup alike" $ \world -> do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
@@ -91,6 +101,18 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
                        ]
   where
     pr = "https://github.com/o/r/pull/7"
+
+{- | Each change of a gap two links from its root, given that gap and an
+open gap outside its cluster: refused, as its root moves for it.
+-}
+chainRefusals :: [(String, Text -> Text -> [Text])]
+chainRefusals =
+    [
+        ( "a move"
+        , \dup _ -> ["gap", "fixed", dup, "--pr", "https://github.com/o/r/pull/7"]
+        )
+    , ("a link elsewhere", \dup other -> ["gap", "same", dup, other])
+    ]
 
 {- | Each refusal: its name, its code, and the @gap same@ it refuses after
 any setup, given gaps a and c of this run and b of another. The dup's run

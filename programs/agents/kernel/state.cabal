@@ -212,6 +212,7 @@ library testlib
     Effects.Store.Projected
     State.Category.FlowGen
     State.Cli.Shell.World
+    State.Cli.SimilarGaps
     State.Flow.Collect
     State.Flow.Triage
     State.Golden
