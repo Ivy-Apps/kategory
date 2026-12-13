@@ -15,8 +15,10 @@
   tenX,
   architect,
   # Each Fuel role's SKILL.md or role.md, by role: it pastes the role's rows,
-  # and the review-lead's role.md its flow's states and init line.
+  # and a lead's file its flow's states and init line.
   fuelSkills,
+  # Each flow by its wire name, and the role that leads it.
+  leads,
   # The instructions every agent loads.
   agent,
   # The bar every review role judges at, which pastes a reviewer's hand-back block.
@@ -41,29 +43,25 @@ pkgs.runCommand "agents-rendered" { nativeBuildInputs = [ state ]; } ''
     grep -Fq -- "\`$(cat rendered)\`" "$1" || fail "$1" "$2" rendered
   }
 
-  block ${engineer}/SKILL.md "states --flow engineer"
   block ${engineer}/SKILL.md hooks
   block ${tenX}/SKILL.md hooks
   block ${architect}/SKILL.md hooks
+  block ${fuelSkills.upgrader} hooks
   block ${engineer}/references/blockers.md stop-rule
   block ${engineer}/references/blockers.md plan-wrong
   block ${engineer}/references/blockers.md kinds
-  block ${tenX}/SKILL.md "states --flow 10x"
   block ${tenX}/SKILL.md kinds
   ${pkgs.lib.concatLines (
     pkgs.lib.mapAttrsToList (role: skill: ''block ${skill} "fuel --role ${role}"'') fuelSkills
   )}
   block ${agent} gaps
   block ${bar} review-handback
-  inline ${engineer}/SKILL.md "init --flow engineer"
-  inline ${tenX}/SKILL.md "init --flow 10x"
-  block ${architect}/SKILL.md "states --flow architect"
-  inline ${architect}/SKILL.md "init --flow architect"
-  block ${fuelSkills.review-lead} "states --flow review"
-  inline ${fuelSkills.review-lead} "init --flow review"
-  block ${flows} "mermaid --flow engineer"
-  block ${flows} "mermaid --flow 10x"
-  block ${flows} "mermaid --flow architect"
-  block ${flows} "mermaid --flow review"
+  ${pkgs.lib.concatLines (
+    pkgs.lib.mapAttrsToList (flow: role: ''
+      block ${fuelSkills.${role}} "states --flow ${flow}"
+      inline ${fuelSkills.${role}} "init --flow ${flow}"
+      block ${flows} "mermaid --flow ${flow}"
+    '') leads
+  )}
   touch "$out"
 ''
