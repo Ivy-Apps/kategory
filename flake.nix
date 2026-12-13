@@ -266,7 +266,7 @@
 
       # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
       # `kernel-quick-test`, `kernel-build`, `kernel-test` (the unit suite),
-      # `kernel-e2e`, `kernel-lint` and `kernel-format`. See
+      # `kernel-e2e`, `kernel-lint`, `kernel-format` and `kernel-accept`. See
       # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
