@@ -47,6 +47,7 @@ import Data.Char (
     isAsciiUpper,
     isDigit,
     isHexDigit,
+    isMark,
     isSpace,
     toLower,
     toUpper,
@@ -177,7 +178,7 @@ repoCandidates secrets = Set.fromList . go 0 Nothing . Text.unpack
         -- What follows a secret follows its placeholder.
         | any (inside offset) secrets = go (offset + 1) (Just ']') more
         | otherwise =
-            [name | Just (name, _, _) <- [repoAt before s]]
+            [mention.name | Just mention <- [mentionAt secrets offset before s]]
                 <> go (offset + 1) (Just c) more
 
 -- | A literal from the deny file: trimmed and non-empty.
@@ -223,11 +224,12 @@ scrub ctx input =
     fixpoint step ps = maybe ps (fixpoint step) (step ps)
 
 {- | A body cut at its placeholders and target mentions, each kept character
-at its input position.
+at its input position. Both are opaque: no matcher looks into them.
 -}
 data Piece
     = Kept Position Char
-    | Opaque Text
+    | Placeholder Text
+    | Target Text
     | Redacted Position Class
 
 data Position = Position {offset :: Int, line :: Line, column :: Column}
@@ -238,12 +240,12 @@ pieces target = go Nothing (Position 0 (Line 1) (Column 1)) . Text.unpack
     go _ _ [] = []
     go before at s@(c : more) = case opaqueAt before s of
         -- Neither a placeholder nor a repository name holds an LF.
-        Just n -> Opaque (Text.pack (take n s)) : go (Just ']') (along n at) (drop n s)
+        Just (piece, n) -> piece (Text.pack (take n s)) : go (Just ']') (along n at) (drop n s)
         Nothing -> Kept at c : go (Just c) (next c at) more
     opaqueAt before s =
         listToMaybe $
-            [length held | held <- placeholders, held `isPrefixOf` s]
-                <> [ n
+            [(Placeholder, length held) | held <- placeholders, held `isPrefixOf` s]
+                <> [ (Target, n)
                    | not (maybe False isOwnerChar before)
                    , Just (name, n, _) <- [ownerName s]
                    , name == target
@@ -257,20 +259,24 @@ pieces target = go Nothing (Position 0 (Line 1) (Column 1)) . Text.unpack
 pieceText :: Piece -> Text
 pieceText = \case
     Kept _ c -> Text.singleton c
-    Opaque held -> held
+    Placeholder held -> held
+    Target held -> held
     Redacted _ cls -> placeholder cls
 
 placeholder :: Class -> Text
 placeholder cls = "[redacted:" <> classId cls <> "]"
 
 {- | What a matcher sees at a position: the character before, or Nothing at
-the start, and the kept characters up to the next placeholder. @cutShort@
-says that placeholder is a redaction of an earlier pass: what it hides
-followed @rest@ when that pass looked here.
+the start; the kept characters before it back to the last placeholder,
+nearest first; and the kept characters up to the next placeholder.
+@cutShort@ says that placeholder hid text that went on: a redaction of an
+earlier pass, which hid what followed @rest@ when that pass looked here, or
+the target, which is cut out of a longer token.
 -}
 data Cursor = Cursor
     { offset :: Int
     , before :: Maybe Char
+    , behind :: String
     , rest :: String
     , cutShort :: Bool
     }
@@ -280,32 +286,31 @@ type Matcher = Cursor -> Maybe Int
 
 -- | One pass; Nothing when it redacts nothing.
 scan :: (Cursor -> Maybe (Class, Int)) -> [Piece] -> Maybe [Piece]
-scan match input = case go Nothing input of
+scan match input = case go Nothing [] input of
     (_, False) -> Nothing
     (out, True) -> Just out
   where
-    go _ [] = ([], False)
-    go before ps@(Kept at c : more) =
-        case match (cursorAt at.offset before ps) of
-            Just (cls, n) -> (Redacted at cls : fst (go (Just ']') (drop n ps)), True)
-            Nothing -> prepend (Kept at c) (go (Just c) more)
-    go _ (piece : more) = prepend piece (go (Just ']') more)
+    go _ _ [] = ([], False)
+    go before behind ps@(Kept at c : more) =
+        case match (cursorAt at.offset before behind ps) of
+            Just (cls, n) -> (Redacted at cls : fst (opaque (drop n ps)), True)
+            Nothing -> prepend (Kept at c) (go (Just c) (c : behind) more)
+    go _ _ (piece@(Placeholder _) : more) = prepend piece (opaque more)
+    go _ _ (piece@(Target _) : more) = prepend piece (opaque more)
+    go _ _ (piece@(Redacted _ _) : more) = prepend piece (opaque more)
+    opaque = go (Just ']') []
     prepend piece (out, changed) = (piece : out, changed)
     -- Lazy: a matcher reads a short prefix of the run, and the end only
     -- when it reaches it.
-    cursorAt offset before ps =
-        let (rest, after) = keptRun ps
-         in Cursor
-                { offset
-                , before
-                , rest
-                , cutShort = case after of
-                    Redacted {} : _ -> True
-                    _ -> False
-                }
+    cursorAt offset before behind ps =
+        let (rest, cutShort) = keptRun ps
+         in Cursor {offset, before, behind, rest, cutShort}
     keptRun = \case
-        Kept _ c : more -> let (cs, after) = keptRun more in (c : cs, after)
-        after -> ([], after)
+        Kept _ c : more -> let (cs, cut) = keptRun more in (c : cs, cut)
+        [] -> ([], False)
+        Placeholder _ : _ -> ([], False)
+        Target _ : _ -> ([], True)
+        Redacted _ _ : _ -> ([], True)
 
 longest :: Context -> Cursor -> Maybe (Class, Int)
 longest ctx cursor =
@@ -339,59 +344,124 @@ inSecret secrets cursor =
 inside :: Int -> Span -> Bool
 inside offset secret = secret.start <= offset && offset < secret.end
 
-{- | A repository gh called private or internal. A name gh was not asked
-about is a shell bug, so it throws: 'repoCandidates' lists every name a
-scan reaches. Hence no repository starts inside a secret, and none runs on
-into a redaction of an earlier pass: that pass saw its whole name.
+{- | A repository gh called private or internal, or one it cannot see named
+by a GitHub reference: GitHub answers not-found for a private repository
+the token cannot see too. A bare name it cannot see stays, as most such
+pairs are paths. A name gh was not asked about is a shell bug, so it
+throws: 'repoCandidates' lists every name a scan reaches. Hence no
+repository starts inside a secret, and none runs on into a redaction of an
+earlier pass or the target: the candidate saw its whole name.
 -}
 privateRepo :: [Span] -> Map RepoName Visibility -> Matcher
 privateRepo secrets visibility cursor
     | any (inside cursor.offset) secrets = Nothing
     | otherwise = do
-        (name, n, after) <- repoAt cursor.before cursor.rest
-        guard (not (null after && cursor.cutShort))
-        case Map.lookup name visibility of
-            Just Private -> Just n
-            Just Internal -> Just n
-            Just Public -> Nothing
-            Just NotFound -> Nothing
-            Nothing -> error ("no gh answer for " <> show name)
+        mention <- mentionAt secrets cursor.offset cursor.before cursor.rest
+        guard (not (null mention.after && cursor.cutShort))
+        case (Map.lookup mention.name visibility, mention.reference) of
+            (Just Private, _) -> Just mention.end
+            (Just Internal, _) -> Just mention.end
+            (Just NotFound, GitHubReference) -> Just mention.end
+            (Just NotFound, BareName) -> Nothing
+            (Just Public, _) -> Nothing
+            (Nothing, _) -> error ("no gh answer for " <> show mention.name)
 
 -- Repositories ---------------------------------------------------------------
 
-{- | A repository named at the cursor, and the length to the end of its name:
-a GitHub URL (web, raw, API, SSH) with what follows it, or a bare
-@owner/name@ that is a whole token of two segments, perhaps with an issue
-@#12@ or a ref @\@v4@ behind it. A path @docs/adr/x@ is no repository.
-Also what follows the name's characters, as 'ownerName' gives it.
+-- | A repository named in the body, from the position it starts at.
+data Mention = Mention
+    { name :: RepoName
+    , nameStart :: Int
+    -- ^ where @owner/name@ starts
+    , end :: Int
+    -- ^ where @owner/name@ ends
+    , after :: String
+    -- ^ what follows the name's characters, as 'ownerName' gives it
+    , reference :: Reference
+    }
+
+-- | How a body names a repository.
+data Reference
+    = -- | A GitHub URL, or @owner/name@ with an issue @#12@ or a ref @\@v4@
+      GitHubReference
+    | -- | @owner/name@, perhaps with more path behind it
+      BareName
+
+{- | 'repoAt', unless a secret holds part of the name: gh never sees a
+secret, and the scan asks gh only about what 'repoCandidates' listed.
 -}
-repoAt :: Maybe Char -> String -> Maybe (RepoName, Int, String)
+mentionAt :: [Span] -> Int -> Maybe Char -> String -> Maybe Mention
+mentionAt secrets offset before s = do
+    mention <- repoAt before s
+    let name = Span (offset + mention.nameStart) (offset + mention.end)
+    guard (not (any (overlaps name) secrets))
+    pure mention
+  where
+    overlaps a b = a.start < b.end && b.start < a.end
+
+{- | A repository named at the cursor: a GitHub URL (web, raw, API, SSH,
+git) with what follows it, or a bare @owner/name@ that starts a token.
+-}
+repoAt :: Maybe Char -> String -> Maybe Mention
 repoAt before s
     | maybe False isInToken before = Nothing
-    | otherwise = listToMaybe (mapMaybe url urlPrefixes) <|> bare
+    | otherwise = gitHubUrl s <|> bare
   where
     isInToken c = isAlphaNum c || c `elem` ("-_./\\@~" :: String)
-    url prefix = do
-        guard (sameFold prefix (take (length prefix) s))
-        (name, n, after) <- ownerName (drop (length prefix) s)
-        pure (name, length prefix + n, after)
-    bare = case ownerName s of
-        Just found@(_, _, after) | take 1 after /= "/" -> Just found
-        _ -> Nothing
+    bare = do
+        (name, n, after) <- ownerName s
+        pure
+            Mention
+                { name
+                , nameStart = 0
+                , end = n
+                , after
+                , reference = if isIssueOrRef after then GitHubReference else BareName
+                }
+    isIssueOrRef = \case
+        '#' : c : _ -> isDigit c
+        '@' : c : _ -> isAlphaNum c
+        _ -> False
 
--- | What comes before @owner/name@ in a URL GitHub serves the repository at.
-urlPrefixes :: [String]
-urlPrefixes =
-    ["ssh://git@github.com/", "git@github.com:"]
-        <> [ scheme <> host
-           | scheme <- ["https://", "http://", ""]
-           , host <-
-                [ "raw.githubusercontent.com/"
-                , "api.github.com/repos/"
-                , "www.github.com/"
-                , "github.com/"
-                ]
-           ]
+{- | A URL of a host GitHub serves repositories at (RFC 3986): any scheme or
+none, as scheme-relative @//@, userinfo, a port, or the SCP form
+@git\@github.com:owner/name@.
+-}
+gitHubUrl :: String -> Maybe Mention
+gitHubUrl s = do
+    let scheme = maybe 0 length (find (`isPrefixFold` s) schemes)
+        afterScheme = drop scheme s
+        userinfo = case span isUserinfoChar afterScheme of
+            (info, '@' : _) -> length info + 1
+            _ -> 0
+        atHost = drop userinfo afterScheme
+    host <- find (`isPrefixFold` atHost) hosts
+    (separator, atOwner) <- pathStart (drop (length host) atHost)
+    (name, n, after) <- ownerName atOwner
+    let nameStart = scheme + userinfo + length host + separator
+    pure
+        Mention
+            { name
+            , nameStart
+            , end = nameStart + n
+            , after
+            , reference = GitHubReference
+            }
+  where
+    schemes = ["https://", "http://", "ssh://", "git+ssh://", "git://", "//"]
+    hosts =
+        [ "api.github.com/repos"
+        , "raw.githubusercontent.com"
+        , "www.github.com"
+        , "github.com"
+        ]
+    isUserinfoChar c = not (isSpace c || c `elem` ("/@[]()<>\"'`" :: String))
+    pathStart = \case
+        '/' : path -> Just (1, path)
+        ':' : more -> case span isDigit more of
+            (port@(_ : _), '/' : path) -> Just (length port + 2, path)
+            _ -> Just (1, more)
+        _ -> Nothing
 
 {- | @owner/name@ at the start: the name in lower case, the length it takes
 and what follows the name's characters. A name loses the full stops that
@@ -449,19 +519,24 @@ firstLabel = Text.takeWhile (/= '.')
 
 -- Paths ------------------------------------------------------------------
 
-{- | A token that starts a path: after a delimiter, up to white space or a
-closing quote or bracket, without a sentence's final punctuation. A path
-with a space stops at the space.
+{- | A token that starts a path: after a delimiter or a short flag such as
+@-I@, up to white space or a closing quote or bracket, without a sentence's
+final punctuation. A path with a space stops at the space.
 -}
 pathMatching :: (String -> Bool) -> Matcher
 pathMatching holds cursor
-    | maybe True isTokenStart cursor.before, holds token = Just (length token)
+    | startsToken, holds token = Just (length token)
     | otherwise = Nothing
   where
+    startsToken = maybe True isTokenStart cursor.before || isFlag cursor.behind
     token =
         dropWhileEnd
             (`elem` (".,;:" :: String))
             (takeWhile (not . isTokenEnd) cursor.rest)
+    -- Nearest first: letters, then the dash that starts a token.
+    isFlag behind = case span isAsciiLetter behind of
+        (_ : _, '-' : more) -> maybe True isTokenStart (listToMaybe more)
+        _ -> False
     isTokenStart c = isSpace c || c `elem` ("([{<>\"'`=,:|]*" :: String)
     isTokenEnd c = isSpace c || c `elem` ("`'\")]}<>|[*" :: String)
 
@@ -485,7 +560,6 @@ isAbsPath = \case
     startsSegment = \case
         c : _ -> c `notElem` ("\\/" :: String)
         [] -> False
-    isAsciiLetter c = isAsciiLower c || isAsciiUpper c
 
 roots :: [String]
 roots =
@@ -504,33 +578,41 @@ isOwnedBy (UserName name) = \case
 
 -- user@host and email ------------------------------------------------------
 
--- | @local\@domain@, the domain dotted labels.
-data At = At {local :: String, domain :: [String]}
+{- | @local\@domain@, the domain dotted labels, and what follows the last
+label.
+-}
+data At = At {local :: String, domain :: [String], after :: String}
 
+{- | A local part starts at a letter or digit that starts a word, so the
+Markdown or URL around an address stays: @\`a\@b.io\`@, @ssh:\/\/git\@host@.
+-}
 atMatching :: (At -> Bool) -> Matcher
 atMatching holds cursor = case span isLocalChar cursor.rest of
-    (local@(_ : _), '@' : after)
-        | not (maybe False isLocalChar cursor.before)
-        , Just (domain, n) <- labels after
-        , holds At {local, domain} ->
+    (local@(first : _), '@' : afterAt)
+        | isWordChar first
+        , not (maybe False isWordChar cursor.before)
+        , Just (domain, n, after) <- labels afterAt
+        , holds At {local, domain, after} ->
             Just (length local + 1 + n)
     _ -> Nothing
   where
     labels s = case span isLabelChar s of
         ([], _) -> Nothing
         (label, '.' : more)
-            | Just (others, n) <- labels more -> Just (label : others, length label + 1 + n)
-        (label, _) -> Just ([label], length label)
+            | Just (others, n, after) <- labels more ->
+                Just (label : others, length label + 1 + n, after)
+        (label, after) -> Just ([label], length label, after)
+    isWordChar c = isAlphaNum c || isMark c
 
-{- | WHATWG's local part narrowed to what an address in prose holds: atext
-also allows backticks, quotes and slashes, which would swallow Markdown.
-Letters are Unicode, as in an internationalized address.
+{- | WHATWG's local part: ASCII atext and full stops, with letters and
+digits Unicode, as in an internationalized address. Combining marks count,
+so a decomposed (NFD) letter stays in it.
 -}
 isLocalChar :: Char -> Bool
-isLocalChar c = isAlphaNum c || c `elem` ("._%+-" :: String)
+isLocalChar c = isAlphaNum c || isMark c || c `elem` ("!#$%&'*+/=?^_`{|}~-." :: String)
 
 isLabelChar :: Char -> Bool
-isLabelChar c = isAlphaNum c || c == '-'
+isLabelChar c = isAlphaNum c || isMark c || c == '-'
 
 -- | The local user at any host, or anyone at the local host.
 isUserHost :: UserName -> HostName -> At -> Bool
@@ -539,8 +621,9 @@ isUserHost (UserName name) host at =
         || any ((`elem` hostWords host) . Text.pack . map foldCase) (take 1 at.domain)
 
 {- | A dotted domain whose last label is not all digits (RFC 3696 2), so
-@pkg\@1.2.3@ stays. RFC 2606's reserved names and git's shared SSH user
-identify nobody.
+@pkg\@1.2.3@ stays. RFC 2606's reserved names identify nobody, nor does
+git's shared SSH user in a remote URL: @git\@host:owner/name@ or
+@ssh:\/\/git\@host\/owner/name@.
 -}
 isEmail :: At -> Bool
 isEmail at = case reverse (map (map foldCase) at.domain) of
@@ -548,25 +631,29 @@ isEmail at = case reverse (map (map foldCase) at.domain) of
         not (all isDigit tld)
             && tld `notElem` ["test", "example", "invalid", "localhost"]
             && not (second == "example" && tld `elem` ["com", "net", "org"])
-            && map foldCase at.local /= "git"
+            && not (map foldCase at.local == "git" && take 1 at.after `elem` [":", "/"])
     _ -> False
 
 -- Addresses ---------------------------------------------------------------
 
 {- | A maximal run of address characters between non-word neighbours, so
 @v1.2.3.4@ and @std::io@ stay. A trailing full stop ends a sentence; a
-trailing colon may too. An IPv4 address takes its port.
+trailing colon may too. An IPv4 address takes its port. After a colon only
+an IPv4 address starts, as in @host:10.0.0.1@: the tail of an IPv6
+address, such as @db8::1@ in a documentation one, is one too.
 -}
 ip :: Matcher
-ip cursor
-    | maybe False isNeighbour cursor.before = Nothing
-    | otherwise = case span isAddressChar cursor.rest of
+ip cursor = case cursor.before of
+    Just c | isNeighbour c -> Nothing
+    Just ':' -> addressBy isIPv4WithPort
+    _ -> addressBy isAddress
+  where
+    addressBy valid = case span isAddressChar cursor.rest of
         (_, c : _) | isNeighbour c -> Nothing
-        (run, _) -> case find isAddress (candidates (dropWhileEnd (== '.') run)) of
+        (run, _) -> case find valid (candidates (dropWhileEnd (== '.') run)) of
             Just address | not (isExempt address) -> Just (length address)
             _ -> Nothing
-  where
-    isNeighbour c = isAlphaNum c || c `elem` ("_.:" :: String)
+    isNeighbour c = isAlphaNum c || c `elem` ("_." :: String)
     isAddressChar c = isHexDigit c || c `elem` (".:" :: String)
     candidates run = case reverse run of
         ':' : shorter -> [run, reverse shorter]
@@ -616,6 +703,12 @@ v6Groups address = case Text.breakOn "::" address of
 -- | Case-insensitive per character, so lengths never change.
 sameFold :: String -> String -> Bool
 sameFold a b = map foldCase a == map foldCase b
+
+isPrefixFold :: String -> String -> Bool
+isPrefixFold prefix s = sameFold prefix (take (length prefix) s)
+
+isAsciiLetter :: Char -> Bool
+isAsciiLetter c = isAsciiLower c || isAsciiUpper c
 
 foldCase :: Char -> Char
 foldCase = toLower . toUpper

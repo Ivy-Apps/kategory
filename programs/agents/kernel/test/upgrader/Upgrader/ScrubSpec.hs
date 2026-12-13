@@ -45,12 +45,15 @@ import Upgrader.Scrub (
     scrub,
  )
 import Upgrader.ScrubGen (
+    Dirty (..),
     contextOf,
     coveredClasses,
+    dotted,
     genCleanBody,
     genDirtyBody,
     genNames,
     repoNamed,
+    token,
  )
 
 spec :: Spec
@@ -109,6 +112,11 @@ spec = do
             mapM_
                 (redacts AbsPath)
                 ["~/notes/a.md", "C:\\Users\\x\\a.txt", "\\\\srv\\share", "file:///var/x"]
+        it "redacts a path glued to a flag" $
+            scrub context "cc -I/usr/include/x --prefix=/opt/zq/a"
+                `shouldBe` Scrubbed
+                    "cc -I[redacted:abs-path] --prefix=[redacted:abs-path]"
+                    [hit AbsPath 1 6, hit AbsPath 1 30]
         it "leaves web routes, slash commands, URLs and relative paths" $
             leaves
                 context
@@ -129,8 +137,18 @@ spec = do
             redacts Email "jörg@mail.de"
         it "redacts an address at a .local machine" $
             redacts Email "x@box.local"
-        it "leaves RFC 2606 domains and git's SSH user" $
-            leaves context "dev@example.com a@b.test x@y.example git@github.com"
+        it "redacts an address in decomposed form (NFD)" $
+            redacts Email "jo\x0308rg@mu\x0308ller.de"
+        it "redacts a local part of every character WHATWG allows" $
+            redacts Email "a!b#c$d%e&f'g*h+i/j=k?l^m_n`o{p|q}r~s-t.u@mail.io"
+        it "redacts git's SSH user outside a remote URL" $
+            redacts Email "git@mail.io"
+        it "leaves RFC 2606 domains and git's SSH remote URLs" $
+            leaves context . Text.unwords $
+                [ "dev@example.com a@b.test x@y.example"
+                , "git@github.com:" <> repo <> ".git"
+                , "ssh://git@github.com/" <> repo
+                ]
         it "leaves an all-numeric top-level label" $
             leaves context "tool@2.0.1"
 
@@ -145,6 +163,9 @@ spec = do
                 [ colons ["2400", "cafe", "", "1"]
                 , colons ["2a00", "1", "2", "3", "4", "5", "6", "7"]
                 ]
+        it "redacts an IPv4 address right after a label's colon" $
+            scrub context ("host:" <> dotted [10, 20, 30, 40] <> ":22")
+                `shouldBe` Scrubbed "host:[redacted:ip]" [hit Ip 1 6]
         it "redacts a bare four-part version: the false positive we accept" $
             redacts Ip (dotted [1, 2, 3, 4])
         it "leaves the documentation ranges and loopback" $
@@ -192,29 +213,16 @@ spec = do
 
     describe "private-repo" $ do
         it "redacts each way a body names a private repository" $
-            mapM_
-                ( \(mention, redacted) ->
-                    scrubRepos [(repo, Private)] ("see " <> mention <> " now")
-                        `shouldBe` Scrubbed ("see " <> redacted <> " now") [hit PrivateRepo 1 5]
-                )
-                [ (repo, placeholderOf PrivateRepo)
-                , (repo <> "#12", placeholderOf PrivateRepo <> "#12")
-                , (repo <> "@v4", placeholderOf PrivateRepo <> "@v4")
-                , (repo <> ".", placeholderOf PrivateRepo <> ".")
-                , ("github.com/" <> repo, placeholderOf PrivateRepo)
-                ,
-                    ( "https://github.com/" <> repo <> "/blob/main/x.md"
-                    , placeholderOf PrivateRepo <> "/blob/main/x.md"
-                    )
-                , ("http://www.github.com/" <> repo, placeholderOf PrivateRepo)
-                ,
-                    ( "https://raw.githubusercontent.com/" <> repo <> "/main/x"
-                    , placeholderOf PrivateRepo <> "/main/x"
-                    )
-                , ("https://api.github.com/repos/" <> repo, placeholderOf PrivateRepo)
-                , ("git@github.com:" <> repo <> ".git", placeholderOf PrivateRepo <> ".git")
-                , ("ssh://git@github.com/" <> repo, placeholderOf PrivateRepo)
-                ]
+            mapM_ (redactsMention Private) (bareMentions <> references)
+        it "redacts one gh cannot see when a GitHub reference names it" $
+            mapM_ (redactsMention NotFound) references
+        it "redacts nothing a secret holds when a name runs into it" $
+            let body = "see zqorg/" <> secret
+                secrets = [Span 10 (10 + Text.length secret)]
+             in do
+                    repoCandidates secrets body `shouldBe` Set.empty
+                    scrub context {secrets} body
+                        `shouldBe` Scrubbed ("see zqorg/" <> placeholderOf Secret) [hit Secret 1 11]
         it "redacts an internal one, in any case" $
             scrubRepos [(repo, Internal)] (Text.toUpper repo)
                 `shouldBe` Scrubbed (placeholderOf PrivateRepo) [hit PrivateRepo 1 1]
@@ -226,8 +234,11 @@ spec = do
                 []
                 ("Zqorg/Zqapp zqorg/zqapp#3 git@github.com:zqorg/zqlib.git " <> target)
                 `shouldBe` Set.fromList (map repoNamed ["zqorg/zqapp", "zqorg/zqlib", target])
-        it "asks nothing about a path, a scoped package or a web route" $
-            repoCandidates [] "docs/adr/0001.md @scope/pkg /usr/bin x/y/z github.com/"
+        it "asks about the first two segments of a relative path" $
+            repoCandidates [] "docs/adr/0001.md"
+                `shouldBe` Set.singleton (repoNamed "docs/adr")
+        it "asks nothing about an absolute path, a scoped package or a web route" $
+            repoCandidates [] "@scope/pkg /usr/bin github.com/ /api/v1"
                 `shouldBe` Set.empty
         it "asks nothing about text inside a secret" $
             repoCandidates [Span 4 9] "key ab/cd" `shouldBe` Set.empty
@@ -262,6 +273,8 @@ spec = do
                         , deny = parseDenyFile "zqrepo"
                         }
              in scrub ctx body `shouldBe` Scrubbed body []
+        it "is left after a full stop or an underscore that ends a path" $
+            leaves context ("zqo/zqa." <> target <> " zqo/zqa_" <> target)
         it "does not hide a longer name that starts like it" $
             scrubRepos [(target <> "-x", Private)] (target <> "-x")
                 `shouldBe` Scrubbed (placeholderOf PrivateRepo) [hit PrivateRepo 1 1]
@@ -311,15 +324,16 @@ spec = do
                     [hit AbsPath 1 3, hit Host 2 2, hit Host 2 8]
 
     describe "properties" $ do
-        it "P-s1: no class matches the output" $ hedgehog $ do
+        it "P-s1: no class matches the output: no planted hit survives" $ hedgehog $ do
             names <- forAll genNames
-            body <- forAll (genDirtyBody names)
-            let out = scrub (contextOf names body) body
+            dirty <- forAll (genDirtyBody names)
+            let out = scrub (contextOf names dirty.body) dirty.body
+                survives hidden = Text.toLower hidden `Text.isInfixOf` Text.toLower out.body
             coverClasses out
-            (scrub (contextOf names out.body) out.body).hits === []
+            filter survives dirty.planted === []
         it "P-s2: scrubbing the output gives it back with no hits" $ hedgehog $ do
             names <- forAll genNames
-            body <- forAll (genDirtyBody names)
+            body <- (.body) <$> forAll (genDirtyBody names)
             let out = scrub (contextOf names body) body
             coverClasses out
             scrub (contextOf names out.body) out.body === Scrubbed out.body []
@@ -367,7 +381,7 @@ repo = "zqorg/" <> "zqapp"
 target = "zqowner/" <> "zqrepo"
 
 {- | The context with gh's answer for every repository the body names, as
-the shell asks: a name it holds no answer for is one gh cannot see.
+the shell asks: a name it holds no answer for is a public one.
 -}
 asked :: Context -> Text -> Context
 asked ctx body =
@@ -375,7 +389,7 @@ asked ctx body =
         { visibility =
             Map.union
                 ctx.visibility
-                (Map.fromSet (const NotFound) (repoCandidates ctx.secrets body))
+                (Map.fromSet (const Public) (repoCandidates ctx.secrets body))
         }
 
 reposOf :: [(Text, Visibility)] -> Text -> Context
@@ -391,6 +405,48 @@ scrubRepos answers body = scrub (reposOf answers body) body
 leavesRepos :: [(Text, Visibility)] -> Text -> Expectation
 leavesRepos answers body = scrubRepos answers body `shouldBe` Scrubbed body []
 
+-- | The body @see <mention> now@ comes back with the repository redacted.
+redactsMention :: Visibility -> (Text, Text) -> Expectation
+redactsMention visibility (mention, redacted) =
+    scrubRepos [(repo, visibility)] ("see " <> mention <> " now")
+        `shouldBe` Scrubbed ("see " <> redacted <> " now") [hit PrivateRepo 1 5]
+
+-- | A bare name, and what of it stays once redacted.
+bareMentions :: [(Text, Text)]
+bareMentions =
+    [ (repo, placeholderOf PrivateRepo)
+    , (repo <> ".", placeholderOf PrivateRepo <> ".")
+    , (repo <> "/pull/3", placeholderOf PrivateRepo <> "/pull/3")
+    ]
+
+-- | Each explicit GitHub reference, and what of it stays once redacted.
+references :: [(Text, Text)]
+references =
+    [ (repo <> "#12", placeholderOf PrivateRepo <> "#12")
+    , (repo <> "@v4", placeholderOf PrivateRepo <> "@v4")
+    , ("github.com/" <> repo, placeholderOf PrivateRepo)
+    ,
+        ( "https://github.com/" <> repo <> "/blob/main/x.md"
+        , placeholderOf PrivateRepo <> "/blob/main/x.md"
+        )
+    , ("http://www.github.com/" <> repo, placeholderOf PrivateRepo)
+    ,
+        ( "https://raw.githubusercontent.com/" <> repo <> "/main/x"
+        , placeholderOf PrivateRepo <> "/main/x"
+        )
+    , ("https://api.github.com/repos/" <> repo, placeholderOf PrivateRepo)
+    , ("git@github.com:" <> repo <> ".git", placeholderOf PrivateRepo <> ".git")
+    , ("ssh://git@github.com/" <> repo, placeholderOf PrivateRepo)
+    , ("ssh://git@github.com:22/" <> repo, placeholderOf PrivateRepo)
+    , ("git://github.com/" <> repo, placeholderOf PrivateRepo)
+    , ("//github.com/" <> repo, placeholderOf PrivateRepo)
+    , ("https://zq:" <> secret <> "@github.com/" <> repo, placeholderOf PrivateRepo)
+    ]
+
+-- | High in entropy, as gitleaks finds a key, and built at runtime.
+secret :: Text
+secret = token 24 7
+
 placeholderOf :: Class -> Text
 placeholderOf cls = "[redacted:" <> classId cls <> "]"
 
@@ -404,9 +460,6 @@ context =
         , visibility = Map.empty
         , secrets = []
         }
-
-dotted :: [Int] -> Text
-dotted = Text.intercalate "." . map (Text.pack . show)
 
 colons :: [Text] -> Text
 colons = Text.intercalate ":"
