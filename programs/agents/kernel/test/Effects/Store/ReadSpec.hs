@@ -8,8 +8,6 @@ import Data.Field qualified as Field
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Report.Gaps (ReportedGap (..))
-import Data.Report.Gaps qualified as Gaps
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
@@ -42,6 +40,7 @@ import State.Run.Feedback (Sentiment (Negative))
 import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Closure (..), GapMove (..), Tracked (..), isOpen)
+import State.Run.GapReport (Format (Tsv), ReportedGap (..))
 import State.Run.Id (EventRef (..))
 import State.Run.RunGen (g, genAccepted)
 import State.Step.Artifact (Repo (..))
@@ -422,7 +421,7 @@ rootRepo = Repo "Ivy-Apps" "kategory"
 
 -- | The gaps report as @state report gaps@ prints it with no flag.
 gapsTsv :: (Log :> es) => Window -> Eff es Text
-gapsTsv window = Gaps.printed Gaps.Tsv <$> Log.reportedGaps window
+gapsTsv window = Log.gapsReport window Nothing Tsv
 
 fixUrl :: Text
 fixUrl = "https://github.com/o/n/pull/1"

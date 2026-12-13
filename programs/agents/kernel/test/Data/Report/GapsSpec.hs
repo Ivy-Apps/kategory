@@ -3,15 +3,9 @@ module Data.Report.GapsSpec (spec) where
 import Data.Aeson (object, (.=))
 import Data.ByteString qualified as BS
 import Data.Projection.Gaps (StatusCells (..), statusCells)
-import Data.Report.Gaps (
-    Format (..),
-    ReportedGap (..),
-    StoredGap (..),
-    ofRepo,
-    printed,
-    reported,
- )
-import Data.Report.Gaps qualified as Stored (StoredGap (..))
+import Data.Report (StoredGap (..))
+import Data.Report qualified as Stored (StoredGap (..))
+import Data.Report.Gaps (printed, reported)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import State.Golden (golden)
@@ -26,6 +20,7 @@ import State.Run.Gap (
     severityText,
  )
 import State.Run.GapCluster (ClusterStatus (..), rootStatus)
+import State.Run.GapReport (Format (..), ReportedGap (..))
 import State.Run.Id (EventRef (..))
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (Repo (..))
@@ -34,11 +29,7 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = do
     describe "Data.Report.Gaps.reported" $ do
-        it "gives a gap linked to a root the store lacks its own root, open" $
-            roots [stored "a1" 3 True (Linked' "gone" 9)]
-                `shouldBe` Right [(ref "a1" 3, ref "a1" 3, RootOpen)]
-
-        it "resolves a kept gap's root among the gaps the filter leaves out" $
+        it "reads each row's status cells, its root's run and seq among them" $
             roots
                 [ stored "rt1" 3 False (Fixed' pr)
                 , stored "a1" 4 True (Linked' "rt1" 3)
@@ -63,16 +54,6 @@ spec = do
         it "refuses a repo the run_states table never writes" $
             reported [storedIn (Just "not a repo") "a1" 3 True Open']
                 `shouldBe` Left neverWritten
-
-    describe "Data.Report.Gaps.ofRepo" $ do
-        it "keeps the gaps of the repo's runs, its owner and name in any case" $
-            map
-                (.ref)
-                (ofRepo (Repo "ivy-apps" "KATEGORY") [inRepo 1 kategory, inRepo 2 other])
-                `shouldBe` [ref "a1" 1]
-
-        it "keeps no gap of a run with no repo" $
-            ofRepo kategory [reportedGap 1 RootOpen Nothing] `shouldBe` []
 
     describe "Data.Report.Gaps.printed"
         $ it
@@ -100,9 +81,6 @@ spec = do
     pr = "https://github.com/o/n/pull/1"
     neverWritten = "a gaps row the projection never writes: a1"
     roots = fmap (map (\gap -> (gap.ref, gap.root, gap.status))) . reported
-    kategory = Repo "Ivy-Apps" "kategory"
-    other = Repo "o" "n"
-    inRepo n repo = reportedGap n RootOpen (Just repo)
     statusName status = (statusCells (rootStatus status)).status
     -- One of each case: a cluster status has no Bounded, as its cases carry data.
     clusterStatuses =

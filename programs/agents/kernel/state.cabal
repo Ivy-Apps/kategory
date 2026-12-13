@@ -129,6 +129,7 @@ library
     State.Run.Fold
     State.Run.Gap
     State.Run.GapCluster
+    State.Run.GapReport
     State.Run.GapSimilar
     State.Run.HandbackRefusal
     State.Run.Id
@@ -348,6 +349,7 @@ test-suite state-test
     State.Run.EventSpec
     State.Run.FoldSpec
     State.Run.GapClusterSpec
+    State.Run.GapReportSpec
     State.Run.GapSimilarSpec
     State.Run.GapSpec
     State.Run.IJsonSpec

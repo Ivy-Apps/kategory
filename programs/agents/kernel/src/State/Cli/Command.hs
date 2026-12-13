@@ -68,7 +68,6 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
-import Data.Report.Gaps qualified as Gaps
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -296,6 +295,7 @@ import State.Run.Fold qualified as Fold
 import State.Run.Gap (GapChange, GapMove)
 import State.Run.Gap qualified as Gap
 import State.Run.GapCluster qualified as GapCluster
+import State.Run.GapReport qualified as Gaps
 import State.Run.Id (
     EventRef (..),
     ShardId,

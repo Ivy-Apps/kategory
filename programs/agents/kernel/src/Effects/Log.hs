@@ -31,6 +31,7 @@ module Effects.Log (
     openRootRead,
     report,
     reportedGaps,
+    gapsReport,
     sql,
     runLogIO,
     Upcasts,
@@ -68,7 +69,7 @@ import Data.Projection (Projections (..))
 import Data.Projection.Gaps qualified as Gaps
 import Data.Projection.Registry qualified as Registry
 import Data.Projection.Runs (StatusCase (ActiveCase), statusName)
-import Data.Report.Gaps (ReportedGap)
+import Data.Report.Gaps qualified as GapsReport
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -107,9 +108,10 @@ import State.Run.Event (
     runIdText,
  )
 import State.Run.Gap (gapSourceText, parseGapText)
+import State.Run.GapReport (Format, ReportedGap, ofRepo)
 import State.Run.GapSimilar (OpenRoot (..))
 import State.Run.Id (EventRef (..))
-import State.Step.Artifact (parseRepo)
+import State.Step.Artifact (Repo, parseRepo)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -322,9 +324,14 @@ openRootRead row =
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
 
--- | The gaps in this window, each with its cluster's root and status ("Data.Report.Gaps").
+-- | The gaps in this window, each with its cluster's root and status ("State.Run.GapReport").
 reportedGaps :: (Log :> es) => Window -> Eff es [ReportedGap]
 reportedGaps = send . ReportedGaps
+
+-- | The gaps report of this window, of this repo's runs when one is named, in this format.
+gapsReport :: (Log :> es) => Window -> Maybe Repo -> Format -> Eff es Text
+gapsReport window repo format =
+    GapsReport.printed format . maybe id ofRepo repo <$> reportedGaps window
 
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
@@ -379,7 +386,10 @@ onStore upcasts path op store = case op of
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
         Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)
-    ReportedGaps window -> Sql.readOnly path $ \ro -> Report.gaps ro (filterOf window)
+    ReportedGaps window ->
+        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window))
+            >>= either (throwIO . userError . ("a report's gaps: " <>) . Text.unpack) pure
+                . GapsReport.reported
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
