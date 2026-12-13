@@ -71,11 +71,12 @@ run_quick_test() {
 # hint prints it; the bare words after it join it, as `just` drops quoting. A
 # word ending in `Spec` or `.hs` selects the modules of the spec files it names
 # (spec_patterns). Other bare words join one pattern. `--rerun` reruns the
-# last run's failures. Exits 2 on anything else.
+# last run's failures. Exits 2 on anything else, and on arguments that select
+# nothing, such as a bare `-m`: hspec would run the whole suite.
 parse_quick_test() {
   matches=()
   rerun=false
-  local words=""
+  local words="" given=$#
   while [ "$#" -gt 0 ]; do
     case $1 in
       -m | --match)
@@ -83,10 +84,7 @@ parse_quick_test() {
         words=""
         ;;
       --rerun) rerun=true ;;
-      -*)
-        printf 'usage: %s-quick-test [--rerun] [FooSpec | path/FooSpec.hs | -m pattern | word]...\n' "$name" >&2
-        exit 2
-        ;;
+      -*) quick_test_usage ;;
       *Spec | *.hs)
         add_match "$words"
         words=""
@@ -97,6 +95,14 @@ parse_quick_test() {
     shift
   done
   add_match "$words"
+  if [ "$given" -gt 0 ] && [ "${#matches[@]}" -eq 0 ] && ! "$rerun"; then
+    quick_test_usage
+  fi
+}
+
+quick_test_usage() {
+  printf 'usage: %s-quick-test [--rerun] [FooSpec | path/FooSpec.hs | -m pattern | word]...\n' "$name" >&2
+  exit 2
 }
 
 add_match() {

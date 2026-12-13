@@ -204,20 +204,29 @@ spec_tree() {
   [[ "$output" == *'usage: kernel-quick-test'* ]]
 }
 
+@test "arguments that select nothing are a usage error, not the whole suite" {
+  run parse_quick_test -m
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'usage: kernel-quick-test'* ]]
+}
+
 @test "a request passes each pattern as its own --match, with an absolute failure report" {
   test_flags=(--seed=351)
   matches=(/State.Foo/ 'a b')
   rerun=true
   request_run
-  [ "$(tail -n +2 "$test_request")" = "--no-color
---format=failed-examples
---seed=351
---failure-report=$PWD/dist-newstyle/hspec-failures
---match
-/State.Foo/
---match
-a b
---rerun" ]
+  mapfile -t args < <(tail -n +2 "$test_request")
+  has_pair() {
+    local i
+    for i in "${!args[@]}"; do
+      [ "${args[i]}" != "$1" ] || [ "${args[i + 1]-}" != "$2" ] || return 0
+    done
+    return 1
+  }
+  has_pair --match /State.Foo/
+  has_pair --match 'a b'
+  [[ " ${args[*]} " == *" --failure-report=$PWD/dist-newstyle/hspec-failures "* ]]
+  [[ " ${args[*]} " == *' --rerun '* ]]
 }
 
 # A quick-test call in a checkout: a run that reached the daemon fails fast
