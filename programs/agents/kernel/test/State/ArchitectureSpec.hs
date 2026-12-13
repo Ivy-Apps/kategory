@@ -41,7 +41,8 @@ spec = describe "kernel architecture" $ do
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
         files <-
-            (["state.cabal"] <>) . concat <$> traverse packageFiles ["src", "app", "test"]
+            (["state.cabal"] <>) . concat
+                <$> traverse packageFiles ["src", "app", "testlib", "test", "e2e"]
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
           | (file, source) <- sources

@@ -1,36 +1,41 @@
 # shellcheck shell=bash disable=SC2154 # Nix sets the package values first
 # The cabal runners of a Haskell package (programs/haskell), run in its
 # directory with its toolchain on PATH. Nix sets before it: cabal_file,
-# source_dirs, components, test_flags and bins, the suite's variables naming a
-# built executable.
+# source_dirs, components, test_flags and bins, the variables the test suites
+# read naming a built executable.
 
 run_build() {
   seed_dist
   run_logged build_all
 }
 
-# Every component, the test suite too: cabal.project enables tests.
+# Every component, the test suites too: cabal.project enables tests.
 build_all() {
   cabal build -v1 all
 }
 
-# The suite, or with arguments the examples `--match` selects, which must be
-# at least one.
+# The test suite $1, or with more arguments the examples of it `--match`
+# selects, which must be at least one.
 run_test() {
+  local suite=$1
+  shift
   local -a options=(--no-color --format=failed-examples "${test_flags[@]}")
   if [ "$#" -gt 0 ]; then
     options+=(--match "$*" --fail-on=empty)
   fi
   seed_dist
-  run_logged test_suite "${options[@]}"
+  run_logged test_suite "$suite" "${options[@]}"
 }
 
-# Builds first, in the same log: a spec may run an executable. Chained, since
-# run_logged's `||` turns off `set -e` in here.
+# The test suite $1 with the hspec options after it. Builds first, in the same
+# log: a spec may run an executable. Chained, since run_logged's `||` turns off
+# `set -e` in here.
 test_suite() {
+  local suite=$1
+  shift
   # shellcheck disable=SC2310 # each returns its own failure
   build_all && export_bins &&
-    cabal test -v1 --test-show-details=direct "${@/#/--test-option=}"
+    cabal test -v1 "$suite" --test-show-details=direct "${@/#/--test-option=}"
 }
 
 # Runs a command with all its output in a log under $TMPDIR, never the cwd:

@@ -30,7 +30,6 @@ import Effects.Log (projected)
 import Effects.Store.Connection (Durability (Unsynced), withStore)
 import Effects.Store.Events qualified as Store
 import Effects.Store.Projected (projectionRows, projectionTables)
-import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import State.Category.Flow (AgentRole, qualify)
 import State.Category.Fuel (Fuel (Low))
 import State.Category.Graph (Node (At), OpenGraph (..), Place (..), placeName)
@@ -81,7 +80,6 @@ import System.Directory (
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
-import System.IO (utf8)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (
@@ -101,9 +99,6 @@ spec :: Spec
 spec = describe "the state binary" $ do
     bin <- runIO (getEnv "STATE_BIN")
     hookBin <- runIO (getEnv "STATE_HOOK_BIN")
-    -- This process speaks UTF-8 to the binary whatever its own locale: a
-    -- runner outside the Nix build may have none, and the C one is ASCII.
-    runIO (setLocaleEncoding utf8 *> setFileSystemEncoding utf8)
     around withRepo $ do
         it "runs the engineer flow at Balanced from init to its end" $ \repo -> do
             transcript <- drive bin repo balancedPath
