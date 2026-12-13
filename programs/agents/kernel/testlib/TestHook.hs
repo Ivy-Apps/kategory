@@ -8,7 +8,7 @@ import State.Cli.Shell (useUtf8)
 import System.Timeout (timeout)
 import Test.Hspec (Spec, around_, expectationFailure, runIO)
 
-{- | UTF-8 before any spec runs: a Nix check has no locale, and the C one is
+{- | UTF-8 before any spec runs: a runner may have no locale, and the C one is
 ASCII, yet the specs read and write UTF-8 files and speak it to the binaries.
 
 No item may run past 'limitSeconds': a fold or property that never leaves
