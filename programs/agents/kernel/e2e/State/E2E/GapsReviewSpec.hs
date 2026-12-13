@@ -10,8 +10,10 @@ import Data.List (isSuffixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World (ready, reviewed)
+import State.Cli.SimilarGaps (alike, similarIn)
 import State.E2E.Drive
 import State.E2E.Harness
 import State.Golden (golden)
@@ -22,7 +24,7 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldSatisfy)
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
     it
-        "logs a gap per Gap: line of a hand-back, telling a malformed one the allowed words, then shows them and resumes the open blocker, counting the rest"
+        "logs a gap per well-formed Gap: line of a hand-back, telling each malformed one the allowed words and its fix, then shows them and resumes the open blocker, counting the rest"
         $ \repo -> do
             _ <-
                 drive
@@ -42,19 +44,26 @@ spec = stateSpec $ \bin hookBin -> do
                             repo
                             "researcher"
                             ( researched
-                                <> "Gap: setup tool papercut slow grep\nGap: kernel blocker the fold drops a line\nGap: odd words\n"
+                                <> "Gap: setup tool papercut slow grep\nGap: harness kernel blocker the fold drops a line\nGap: ci blocker the runner flakes\nGap: odd words\n"
                             )
                         )
             shown <- Text.unlines <$> (succeeded =<< state bin repo ["show"])
             resumed <- succeeded =<< state bin repo ["resume"]
+            let unlogged text =
+                    [ "gap not logged: "
+                        <> text
+                        <> ", its words not Gap: <source> <kind> <severity> <text>, "
+                        <> "source harness|code|setup, kind kernel|prose|tool|permission|ci|process|other, severity blocker|slowdown|papercut"
+                    , "fix: state record gap --source <harness|code|setup> --kind <kind> --severity <severity> "
+                    ]
             ( any ("gap -> " `Text.isInfixOf`) back
-                , any
-                    ( Text.isInfixOf
-                        ( "gap logged as harness other slowdown, its words not Gap: <source> <kind> <severity> <text>, "
-                            <> "source harness|code|setup, kind kernel|prose|tool|permission|ci|process|other, severity blocker|slowdown|papercut"
-                        )
+                , all
+                    (\expected -> any (expected `Text.isInfixOf`) back)
+                    ( unlogged "ci blocker the runner flakes"
+                        <> ["'ci blocker the runner flakes'"]
+                        <> unlogged "odd words"
+                        <> ["'odd words'"]
                     )
-                    back
                 , all
                     (`Text.isInfixOf` shown)
                     [ "setup tool papercut \"slow grep\""
@@ -63,15 +72,15 @@ spec = stateSpec $ \bin hookBin -> do
                     ]
                 , drop
                     1
-                    (dropWhile (not . ("open gaps (3, 1 blocker):" `Text.isPrefixOf`)) resumed)
+                    (dropWhile (not . ("open gaps (2, 1 blocker):" `Text.isPrefixOf`)) resumed)
                 )
                 `shouldSatisfy` \case
                     (True, True, True, blocker : rest : _) ->
                         " kernel blocker \"the fold drops a line\"" `Text.isSuffixOf` blocker
-                            && rest == "  ... 2 more, none a blocker: state show"
+                            && rest == "  ... 1 more, none a blocker: state show"
                     _ -> False
             types <- loggedTypes bin repo
-            length (filter (== "gap") types) `shouldBe` 3
+            length (filter (== "gap") types) `shouldBe` 2
 
     it
         "records an instruction, a need and a stopgap, each printing its row and the next command, then resumes them"
@@ -258,6 +267,73 @@ spec = stateSpec $ \bin hookBin -> do
                         <$> dumpOf bin repo run
             moves <- traverse fixes [filer, mover]
             (filer /= mover, moves) `shouldBe` (True, [1, 0])
+
+    it
+        "links a gap to a gap of another run, logging gap_same in the dup's run only, and takes the link again writing nothing"
+        $ \repo -> do
+            (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
+            let link = ["gap", "same", Text.unpack dupRun <> ":2", Text.unpack rootRun <> ":2"]
+            _ <- succeeded =<< state bin repo link
+            again <- succeeded =<< state bin w1 link
+            links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+            (any ("already: nothing written" `Text.isInfixOf`) again, links)
+                `shouldBe` (True, [1, 0])
+
+    it
+        "lists the at most 3 open gaps of another run alike a recorded gap, of its source only, each with its link"
+        $ \repo -> do
+            _ <- drive bin repo []
+            new <- runOf bin repo
+            w1 <- worktree repo "w1"
+            other <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+            let idle = ("ghcid session dies idle" <>)
+            for_
+                [ ("harness", idle " alpha")
+                , ("harness", idle " beta")
+                , ("harness", idle " gamma")
+                , ("harness", idle " delta")
+                , ("code", idle "")
+                ]
+                $ \(source, text) ->
+                    succeeded =<< state bin w1 ["record", "gap", "--source", source, text]
+            out <-
+                succeeded
+                    =<< state bin repo ["record", "gap", "--source", "harness", idle ""]
+            let filed = [seq' | ["recorded", seq', "gap", "->", _] <- map Text.words out]
+                root n text = (other <> ":" <> Text.pack (show (n :: Int)), "0.80", Text.pack (idle text))
+            (length filed, similarIn out)
+                `shouldBe` ( 1
+                           , alike
+                                (new <> ":" <> Text.concat filed)
+                                [root 2 " alpha", root 3 " beta", root 4 " gamma"]
+                           )
+
+    it
+        "refuses a self link and a cycle link_cycle, an unknown root unknown_root and a closed root root_closed, appending no gap_same"
+        $ \repo -> do
+            (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
+            _ <-
+                succeeded
+                    =<< state bin w1 ["record", "gap", "--source", "harness", "a closed gap"]
+            let a = Text.unpack dupRun <> ":2"
+                b = Text.unpack rootRun <> ":2"
+                closed = Text.unpack rootRun <> ":3"
+            _ <- succeeded =<< state bin w1 ["gap", "wontfix", closed, "out", "of", "scope"]
+            _ <- succeeded =<< state bin repo ["gap", "same", a, b]
+            refused <-
+                traverse
+                    (fmap (.code) . state bin repo . (\(dup, root) -> ["gap", "same", dup, root]))
+                    [(a, a), (b, a), (a, "nope:1"), (b, closed)]
+            links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+            rows <- concat <$> traverse (dumpOf bin repo) [dupRun, rootRun]
+            ( refused
+                , links
+                , [ code
+                  | code <- ["link_cycle", "unknown_root", "root_closed"]
+                  , any (("\"code\":\"" <> code <> "\"") `Text.isInfixOf`) rows
+                  ]
+                )
+                `shouldBe` ([2, 2, 2, 2], [1, 0], ["link_cycle", "unknown_root", "root_closed"])
 
     it "tells a gap move naming a run the store lacks unknown_gap, logging nothing" $ \repo -> do
         _ <- drive bin repo []
@@ -681,3 +757,25 @@ spec = stateSpec $ \bin hookBin -> do
                                    , "Once init succeeds, record the Fuel line in a new call: state record fuel.set <level>."
                                    ]
                                )
+
+{- | A run in the repo and one in its worktree @w1@, each with one gap at
+seq 2: the two runs' ids and that worktree.
+-}
+gapsInTwoRuns :: FilePath -> Repo -> IO (Text, Text, Repo)
+gapsInTwoRuns bin repo = do
+    _ <- drive bin repo []
+    _ <-
+        succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
+    dup <- runOf bin repo
+    w1 <- worktree repo "w1"
+    root <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+    _ <-
+        succeeded
+            =<< state bin w1 ["record", "gap", "--source", "harness", "the same gap"]
+    pure (dup, root, w1)
+
+-- | How many @gap_same@ rows a run's log holds.
+gapLinksIn :: FilePath -> Repo -> Text -> IO Int
+gapLinksIn bin repo run =
+    length . filter ("\"type\":\"gap_same\"" `Text.isInfixOf`)
+        <$> dumpOf bin repo run

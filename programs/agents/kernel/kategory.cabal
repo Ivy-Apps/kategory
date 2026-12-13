@@ -128,6 +128,9 @@ library run
     State.Run.Feedback
     State.Run.Fold
     State.Run.Gap
+    State.Run.GapCluster
+    State.Run.GapReport
+    State.Run.GapSimilar
     State.Run.HandbackRefusal
     State.Run.IJson
     State.Run.Job
@@ -229,6 +232,7 @@ library log
     Data.Projection.Tasks
     Data.Projection.Views
     Data.Report
+    Data.Report.Gaps
     Data.Table
     Data.Tsv
     Effects.Log
@@ -326,6 +330,7 @@ library testlib
     Effects.Store.Projected
     State.Category.FlowGen
     State.Cli.Shell.World
+    State.Cli.SimilarGaps
     State.Flow.Collect
     State.Flow.Triage
     State.Golden
@@ -394,6 +399,8 @@ test-suite state-test
     Data.Payload.EventSpec
     Data.Payload.Fixtures
     Data.Payload.SnapshotSpec
+    Data.Projection.GapsSpec
+    Data.Report.GapsSpec
     Data.ReportSpec
     Data.TsvSpec
     Effects.FileSystemSpec
@@ -423,9 +430,11 @@ test-suite state-test
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec
     State.Cli.Shell.FixSpec
+    State.Cli.Shell.GapSameSpec
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
@@ -470,6 +479,9 @@ test-suite state-test
     State.Run.EpicSpec
     State.Run.EventSpec
     State.Run.FoldSpec
+    State.Run.GapClusterSpec
+    State.Run.GapReportSpec
+    State.Run.GapSimilarSpec
     State.Run.GapSpec
     State.Run.IJsonSpec
     State.Run.JobSpec

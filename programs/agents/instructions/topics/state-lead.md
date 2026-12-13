@@ -14,8 +14,14 @@ lead's part of that log.
   plus `--area` and `--evidence` when known. Pick the source, kind and severity as
   the Gaps rules above say. Fix a wrong source with
   `state gap source <run:seq> <harness|code|setup>`.
-- A worker's `Gap:` lines are logged when its hand-back is recorded. Log one
-  yourself only when that hand-back was not recorded.
+- `state record gap` prints up to 3 open gaps like the new one, each as
+  `similar: <run:seq> <score> <text>` with its
+  `fix: state gap same <new> <root>`. Run it for a clear duplicate: the
+  root's fix is then its fix.
+- A worker's `Gap:` lines are logged when its hand-back is recorded. A line
+  without a valid source is not logged: recording prints it with a fix
+  line: fill its slots and run it. Log one yourself only when that hand-back was not
+  recorded.
 - Refusals, overrides, voids and stuck questions are logged as events, not as
   gaps.
 - The idle wake `No run event for <n>m. Run state next.` is a feature, not a

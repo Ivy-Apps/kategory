@@ -15,6 +15,7 @@
 {
   # Every flavor gets these. An optional skill stays installed here because
   # the prose every flavor loads names its path (.claude/rules/agents-skills.md).
+  # /10x-engineer is in the tenx profile instead, out of the review flavor.
   skills = [
     "architect"
     "category-theory-doc"

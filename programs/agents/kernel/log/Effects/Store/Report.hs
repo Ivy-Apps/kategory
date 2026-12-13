@@ -5,8 +5,11 @@ time, and of one run's tree. Stored times are the store's fixed-width UTC text, 
 text order is time order and @col >= ?@ compares times. Rows come in run
 order, then by time or id.
 
-Only the waits report's rest time and a run's tree are computed outside
-SQL, by "Data.Report", from rows read back here.
+Only the waits report's rest time and a run's tree, by "Data.Report", and
+each gap's cluster status, by "State.Run.GapReport", are computed outside SQL,
+from rows read back here.
+
+The open gaps @state record gap@ compares a new gap with are read back here too.
 -}
 module Effects.Store.Report (
     Filter (..),
@@ -16,18 +19,29 @@ module Effects.Store.Report (
     gaps,
     feedback,
     waits,
+    StoredOpen (..),
+    openGaps,
 ) where
 
 import Control.Exception (throwIO)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Json (jsonText)
-import Data.Report (SpanTime (..), Visit (..), rests, restsJson, runTree)
+import Data.Report (
+    SpanTime (..),
+    StoredGap,
+    Visit (..),
+    rests,
+    restsJson,
+    runTree,
+ )
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Tsv (Cell (..), Result (..))
 import Database.SQLite3 (SQLData (..))
 import Effects.Store.Sql (ReadOnly, select)
+import GHC.Generics (Generic)
+import Numeric.Natural (Natural)
 
 {- | The rows a report keeps: at or after this time, as the store spells
 times, and of this run's tree, the run and every run below it, each when
@@ -93,28 +107,38 @@ signals ro window =
             , "ORDER BY run_id, seq"
             ]
 
--- | One row per gap, named @<run_id>:<id>@, by the time of its @gap@ line.
-gaps :: ReadOnly -> Filter -> IO Result
-gaps ro window =
-    bound ro window
-        >>= fixed
-            ro
-            [ "SELECT"
-            , "  gaps.run_id || ':' || gaps.id AS gap,"
-            , "  gaps.source,"
-            , "  gaps.kind,"
-            , "  gaps.severity,"
-            , "  gaps.area,"
-            , "  gaps.status,"
-            , "  gaps.fix_pr_url,"
-            , "  gaps.wont_fix_reason,"
-            , "  gaps.reporter_role,"
-            , "  gaps.text"
-            , "FROM gaps"
-            , "JOIN events ON events.run_id = gaps.run_id AND events.seq = gaps.id"
-            , "WHERE (?1 IS NULL OR events.time >= ?1) AND " <> inRun "gaps.run_id"
-            , "ORDER BY gaps.run_id, gaps.id"
-            ]
+{- | Each gap's row, @kept@ by the time of its @gap@ line. Every gap is
+read back, the filter only marking those it keeps: a kept duplicate's root,
+whose status its row shows ("State.Run.GapReport"), may lie outside it.
+-}
+gaps :: ReadOnly -> Filter -> IO [StoredGap]
+gaps ro window = do
+    params <- bound ro window
+    readBack
+        ro
+        [ "SELECT json_group_array(json_object("
+        , "  'runId', gaps.run_id,"
+        , "  'id', gaps.id,"
+        , "  'kept', json(CASE WHEN (?1 IS NULL OR events.time >= ?1) AND "
+            <> inRun "gaps.run_id"
+            <> " THEN 'true' ELSE 'false' END),"
+        , "  'repo', run_states.repo,"
+        , "  'source', gaps.source,"
+        , "  'kind', gaps.kind,"
+        , "  'severity', gaps.severity,"
+        , "  'area', gaps.area,"
+        , "  'status', gaps.status,"
+        , "  'fixPrUrl', gaps.fix_pr_url,"
+        , "  'wontFixReason', gaps.wont_fix_reason,"
+        , "  'rootRunId', gaps.root_run_id,"
+        , "  'rootSeq', gaps.root_seq,"
+        , "  'reporterRole', gaps.reporter_role,"
+        , "  'text', gaps.text))"
+        , "FROM gaps"
+        , "JOIN events ON events.run_id = gaps.run_id AND events.seq = gaps.id"
+        , "LEFT JOIN run_states ON run_states.run_id = gaps.run_id"
+        ]
+        params
 
 {- | One row per feedback line, named @<run_id>:<id>@, by its time: where
 the run stood then, its task its spawn's when a fan-out spawned it.
@@ -195,6 +219,38 @@ waits ro window = do
         , "ORDER BY run_id, min(step_visit_id)"
         ]
         (params <> [SQLText (restsJson (rests visits spans))])
+
+{- | An open gap as the store holds it, its cells as @gaps@ spells them,
+and its run's repository as @run_states@ spells it, when the run named one.
+-}
+data StoredOpen = StoredOpen
+    { runId :: Text
+    , id :: Natural
+    , source :: Text
+    , repo :: Maybe Text
+    , text :: Text
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+{- | Every gap of every run whose status is one of these spellings: the
+caller passes the one open-gap rule, as to 'runs'.
+-}
+openGaps :: [Text] -> ReadOnly -> IO [StoredOpen]
+openGaps open ro =
+    readBack
+        ro
+        [ "SELECT json_group_array(json_object("
+        , "  'runId', gaps.run_id,"
+        , "  'id', gaps.id,"
+        , "  'source', gaps.source,"
+        , "  'repo', run_states.repo,"
+        , "  'text', gaps.text))"
+        , "FROM gaps"
+        , "LEFT JOIN run_states ON run_states.run_id = gaps.run_id"
+        , "WHERE gaps.status IN (SELECT value FROM json_each(?1))"
+        ]
+        [SQLText (jsonText open)]
 
 {- | Rows read back for Haskell: the statement selects one JSON array of
 them, which decodes to these. A statement or JSON the code does not match

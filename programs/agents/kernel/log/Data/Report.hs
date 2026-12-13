@@ -8,6 +8,8 @@ beside the SQL columns.
 
 A run's tree, the runs @--run@ keeps ('runTree'): the read-only connection
 refuses a recursive CTE (D16), so the store reads back each run's parent.
+
+The gaps report's rows ('StoredGap'), which "Data.Report.Gaps" reads in.
 -}
 module Data.Report (
     runTree,
@@ -16,14 +18,18 @@ module Data.Report (
     Rest (..),
     rests,
     restsJson,
+    StoredGap (..),
 ) where
 
+import Data.Aeson (FromJSON)
 import Data.Int (Int64)
 import Data.Json (jsonText)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import GHC.Generics (Generic)
+import Numeric.Natural (Natural)
 
 {- | A visit the run has left: its run, its step, and when it began and
 ended, in milliseconds since the epoch.
@@ -36,6 +42,30 @@ milliseconds since the epoch. One with no end is open until the visit ends.
 -}
 data SpanTime = SpanTime {runId :: Text, started :: Int64, ended :: Maybe Int64}
     deriving stock (Eq, Show)
+
+{- | A gap's row as the store holds it, its cells as @gaps@ spells them, and
+its run's repo as @run_states@ spells it; @kept@ when the report's filter keeps
+it. Read back as a JSON object.
+-}
+data StoredGap = StoredGap
+    { runId :: Text
+    , id :: Natural
+    , kept :: Bool
+    , repo :: Maybe Text
+    , source :: Text
+    , kind :: Text
+    , severity :: Text
+    , area :: Text
+    , status :: Text
+    , fixPrUrl :: Maybe Text
+    , wontFixReason :: Maybe Text
+    , rootRunId :: Maybe Text
+    , rootSeq :: Maybe Natural
+    , reporterRole :: Text
+    , text :: Text
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
 
 -- | The time a run spent at a step with no span open, summed over its visits.
 data Rest = Rest {runId :: Text, step :: Text, millis :: Int64}

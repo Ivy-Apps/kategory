@@ -34,9 +34,11 @@ import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Payload.Event (dumpLine)
 import Data.Payload.Upcast (Upcasts)
+import Data.Projection (Projections (..))
+import Data.Projection.Gaps qualified as Gaps
 import Data.Projection.Registry qualified as Registry
 import Data.Projection.Runs (StatusCase (ActiveCase), statusName)
-import Data.Table (Insert (..), Value (SqlText))
+import Data.Table (Insert (..), Value (SqlInteger, SqlText))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
@@ -45,15 +47,26 @@ import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, get, put)
 import Effects.Log (
     Appending,
+    Beside (..),
     Log (..),
     Logged (..),
     Unread,
     blobRead,
     decision,
     firstOf,
+    linkedRoots,
     loggedUntil,
+    openRootRead,
  )
-import Effects.Store.Events (Batch (..), Write (..), misnumbered, placingTypes)
+import Effects.Log qualified as Log
+import Effects.Store.Events (
+    Batch (..),
+    Write (..),
+    misnumbered,
+    placingTypes,
+ )
+import Effects.Store.Report (StoredOpen (..))
+import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
     Event (Started),
@@ -101,12 +114,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     Rows run -> map dumpLine . rowsIn run <$> get
     ReadUntil run k -> loggedUntil upcasts k . rowsIn run <$> get
     Locked run decide -> lockedIn upcasts run (const decide)
-    LockedAt worktree run decide ->
-        lockedIn upcasts run $ \store ->
-            decide
-                [ (other, loggedUntil upcasts Nothing (rowsIn other store))
-                | other <- activeIn worktree store
-                ]
+    LockedAt beside run decide ->
+        lockedIn upcasts run (decide . besideIn upcasts beside)
     ReadBlob key ->
         get >>= \(Runs _ _ blobs) ->
             either
@@ -133,8 +142,15 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , start.flow == Reviews (ReviewsPr pr)
                     ]
                 )
+    OpenGaps ->
+        get
+            >>= either (throwIO . userError) pure
+                . traverse openRootRead
+                . openIn upcasts
     -- SQLite computes these: their specs run the real store (#552), never this double.
     Report _ _ -> throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    ReportedGaps _ ->
+        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
 
@@ -192,6 +208,45 @@ projected upcasts run write (Runs access kept blobs) =
             , Just (SqlText at) <- [lookup "worktree" (toList values)]
             , Just (SqlText status) <- [lookup "status" (toList values)]
             ]
+
+-- | The log of each run 'Beside' names, as the store's 'Effects.Log.runLogIO' reads them.
+besideIn :: Upcasts -> Beside -> Runs -> [(RunId, Either Unread Logged)]
+besideIn upcasts beside store = case beside of
+    PlacedAt worktree -> map logOf (activeIn worktree store)
+    GapLinked root -> holding <> map logOf (linkedRoots root holding)
+      where
+        holding =
+            [ logOf run
+            | (run, rows) <- rowsOf store
+            , any ((== linkingType) . (.eventType)) rows
+            ]
+  where
+    logOf run = (run, loggedUntil upcasts Nothing (rowsIn run store))
+
+{- | Every open gap of every run, as the store's @gaps@ rows hold it, joined
+to its run's @run_states@ repository: both folded from the run's rows, as
+the store's projections are, so a run with a row it cannot read has none.
+-}
+openIn :: Upcasts -> Runs -> [StoredOpen]
+openIn upcasts store =
+    [ StoredOpen {runId, id = fromIntegral gap, source, repo, text}
+    | (_, rows) <- rowsOf store
+    , let inserts = (Log.projected upcasts).refold rows
+          repo =
+            listToMaybe
+                [ named
+                | Insert {table = "run_states", values} <- inserts
+                , Just (SqlText named) <- [lookup "repo" (toList values)]
+                ]
+    , Insert {table = "gaps", values} <- inserts
+    , let cell name = lookup name (toList values)
+    , Just (SqlText status) <- [cell "status"]
+    , status `elem` Gaps.openStatuses
+    , Just (SqlText runId) <- [cell "run_id"]
+    , Just (SqlInteger gap) <- [cell "id"]
+    , Just (SqlText source) <- [cell "source"]
+    , Just (SqlText text) <- [cell "text"]
+    ]
 
 -- | The runs 'placedIn' this worktree and active.
 activeIn :: FilePath -> Runs -> [RunId]

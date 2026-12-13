@@ -133,6 +133,7 @@ import State.Cli.Command (
     explain,
     explainRefusal,
     failureText,
+    gapSameLine,
     hatchOf,
     help,
     initFix,
@@ -319,6 +320,7 @@ import State.Protocol.Record (
     concernRaiseCommand,
     failedHandback,
     failedPipe,
+    recordGapCommand,
     recordGone,
     reviewPlanDone,
  )
@@ -422,8 +424,11 @@ import State.Run.Fold (
     replay,
  )
 import State.Run.Fold qualified as Fold
-import State.Run.Gap (Evidence (..))
+import State.Run.Gap (Evidence (..), GapDraft (..))
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
+import State.Run.GapSimilar (OpenRoot (..), Scored (..))
+import State.Run.GapSimilar qualified as GapSimilar
 import State.Run.HandbackRefusal (refusalCase)
 import State.Run.Id (
     EventRef (..),
@@ -1158,7 +1163,9 @@ reviewerHandback stamp run role reviewer message
     | otherwise =
         Plan
             (added <> [ReviewerMoved reviewer move])
-            (\_ new -> printed (recordedLines new))
+            ( \_ new ->
+                printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
+            )
   where
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing message
@@ -2031,8 +2038,15 @@ runAnswer steps call found want = case want of
                     (False, Just (child : _), _, _) -> handedBackOf (Just child)
                     (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
                     (False, Nothing, True, _) -> handedBackOf Nothing
-                    -- A worker beside the advice returns, its report its spawner's alone: silent.
-                    (False, Nothing, False, back) -> Says . said <$> told (Plan (maybeToList back) (\_ _ -> mempty))
+                    {- A worker beside the advice returns, a reviewer among them, its report its
+                    spawner's alone: silent but for each Gap: line that logs no gap. -}
+                    (False, Nothing, False, back) ->
+                        Says . said
+                            <$> told
+                                ( Plan
+                                    (maybeToList back)
+                                    (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
+                                )
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2297,6 +2311,7 @@ execute steps = \case
     Register location from by labels tier -> saying $ registerArtifact location from by labels tier
     Dump run -> saying $ dump run
     Report kind window -> saying $ Right <$> Log.report kind window
+    ReportGaps window repo format -> saying $ Right <$> Log.gapsReport window repo format
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Resume run k -> saying $ resumePacket run k
@@ -2407,6 +2422,8 @@ execute steps = \case
                     -- And the file the command names, and the run's files.
                     file <- traverse readAt (fileOf command)
                     unknown <- Monad.filterM unstored (evidenceOf command)
+                    -- The gaps a filed gap may repeat: read before it is logged, never itself.
+                    roots <- concat <$> sequence [Log.openGaps | Record (Filing _) <- [command]]
                     absent <- portsAbsent command
                     again <- rereadable
                     handingBack
@@ -2427,6 +2444,7 @@ execute steps = \case
                                                 file
                                                 atHead
                                                 unknown
+                                                roots
                                                 absent
                                                 reviewing
                                                 judged
@@ -2698,25 +2716,108 @@ storedLine ref =
         [] -> NoSuchRun
         events -> maybe NoSuchLine StoredLine (find ((== ref.seq) . (.seq)) events)
 
-{- | @state gap proposed|fixed|wontfix|source <run:seq>@: the gap's status
-or source event, appended to the gap's own run under its lock, in any state
-the run is in, and in a run the flow's graph has changed under since too,
-replayed leniently ('replayedLeniently'). A seq that is no gap, or a gap
-closed already, is refused there and logged; a run the store lacks is only
-told.
+{- | @state gap proposed|fixed|wontfix|source|same <run:seq>@: the gap's
+status, source or link event, appended to the gap's own run under its lock,
+in any state the run is in, and in a run the flow's graph has changed under
+since too, replayed leniently ('replayedLeniently'). A seq that is no gap,
+or a gap closed already, is refused there and logged; a run the store lacks
+is only told. A move or a link is decided across runs first ('movePlan',
+'linkPlan'), as only the root's run says whether a link still holds.
 -}
 changeGap ::
     (Shell es) => EventRef -> Gap.GapChange -> Eff es (Either Failure Text)
-changeGap ref change =
-    inRunOf
-        replayedLeniently
-        ref
-        ( case change of
-            Gap.Moves move -> GapMoved ref.seq move
-            Gap.Sources source -> GapSourced ref.seq source
-        )
-        (Fold.UnknownGap ref.seq change [])
-        ("state resume" `commented` "it names the open gaps, each as run:seq")
+changeGap ref change = case change of
+    Gap.Moves move -> acrossRuns ref.run (movePlan ref move)
+    Gap.Sources source ->
+        inRunOf replayedLeniently ref (GapSourced ref.seq source) unknown fix
+    Gap.SameAs root -> acrossRuns root.run (linkPlan ref root)
+  where
+    acrossRuns named plan =
+        inRunWith
+            (Log.appendingBeside (Log.GapLinked named) ref.run)
+            replayedLeniently
+            ref
+            plan
+            unknown
+            fix
+    unknown = Fold.UnknownGap ref.seq change []
+    fix = "state resume" `commented` "it names the open gaps, each as run:seq"
+
+{- | The move of gap @gap@, refused while it is linked to a gap that still
+holds it ('GapCluster.linkedTo'), as its root moves for it. The refusal
+names the cluster's root ('GapCluster.rootOf'), not the gap linked to, so
+its fix line works at any chain depth. A member of a voided root is open
+again and moves. The rest is the fold's to judge.
+-}
+movePlan ::
+    EventRef ->
+    Gap.GapMove ->
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    Loaded ->
+    Either Unplanned Plan
+movePlan gap move others run =
+    case GapCluster.linkedTo named gap of
+        Just _ ->
+            Left
+                ( Refusing
+                    (FoldRefused (Fold.GapLinked gap (GapCluster.rootOf named gap) (Gap.Moving move)))
+                )
+        Nothing -> Right (Plan [GapMoved gap.seq move] (const recorded))
+  where
+    named = GapCluster.linksAmong (gapsAround others run.state)
+
+{- | The link of gap @dup@ to the gap @root@ names, decided across runs
+('GapCluster.decideLink') over the dup's run and the runs beside it: its
+@gap_same@, nothing when the link holds already, or the refusal. A dup
+linked to a root that still holds it links nowhere else; a member of a
+voided root is open again. The dup's own state, open, is the fold's to
+judge.
+-}
+linkPlan ::
+    EventRef ->
+    EventRef ->
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    Loaded ->
+    Either Unplanned Plan
+linkPlan dup root others run =
+    case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
+        GapCluster.Link -> case GapCluster.linkedTo named dup of
+            Just _ ->
+                Left
+                    ( Refusing
+                        ( FoldRefused
+                            (Fold.GapLinked dup (GapCluster.rootOf named dup) (Gap.Linking root))
+                        )
+                    )
+            Nothing -> Right (Plan [GapSame dup.seq root] (const recorded))
+        GapCluster.AlreadyHolds ->
+            Right
+                (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
+        GapCluster.Refused why -> Left (Refusing (LinkRefused dup root why))
+  where
+    statuses = gapsAround others run.state
+    named = GapCluster.linksAmong statuses
+
+{- | Every gap of this run and the runs beside it, each replayed leniently,
+by its status. A run beside that does not read or replay holds no gap.
+-}
+gapsAround ::
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    RunState ->
+    Map EventRef Gap.GapStatus
+gapsAround others current =
+    Map.fromList
+        [ (EventRef state.run n, tracked.status)
+        | state <- current : beside
+        , (n, tracked) <- state.gaps
+        ]
+  where
+    beside =
+        [ state
+        | (other, Right Log.Logged {events = first : rest}) <- others
+        , other /= current.run
+        , Right (_, state) <- [replayedLeniently other (first :| rest)]
+        ]
 
 {- | @state record user_needed <run:seq> --done@: the need's close,
 appended to the need's own run as a gap move is ('inRunOf'), when that run
@@ -2764,18 +2865,40 @@ inRunOf ::
     Fold.Refusal ->
     Text ->
     Eff es (Either Failure Text)
-inRunOf replaying ref event unknown fix = do
+inRunOf replaying ref event =
+    inRunWith
+        (\decide -> Log.appending ref.run (decide []))
+        replaying
+        ref
+        (\_ _ -> Right (Plan [event] (const recorded)))
+
+{- | 'inRunOf', the plan decided under this lock of the line's run, over
+the logs of the runs it reads beside it.
+-}
+inRunWith ::
+    (Shell es) =>
+    ( ( [(RunId, Either Log.Unread Log.Logged)] ->
+        Either Log.Unread Log.Logged ->
+        (Appending, Ran Output)
+      ) ->
+      Eff es (Ran Output)
+    ) ->
+    (RunId -> NonEmpty Envelope -> Either Failure (OpenGraph, RunState)) ->
+    EventRef ->
+    ([(RunId, Either Log.Unread Log.Logged)] -> Loaded -> Either Unplanned Plan) ->
+    Fold.Refusal ->
+    Text ->
+    Eff es (Either Failure Text)
+inRunWith lock replaying ref plan unknown fix = do
     stamp <- now
-    Log.appending
-        ref.run
-        ( loadedBy
-            replaying
-            ref.run
-            ( \run ->
-                Bifunctor.first
-                    eventsOnly
-                    (record stamp run (repeat Cli) (Right (Plan [event] (const recorded))))
-            )
+    lock
+        ( \others ->
+            loadedBy
+                replaying
+                ref.run
+                ( \run ->
+                    Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
+                )
         )
         <&> \case
             NoRun ->
@@ -3788,11 +3911,13 @@ epicMoved after epic move =
 
 {- | What a recording prints: a task's head as its row, @task t4 head
 <sha>@; a requirement's edit, where the requirement stands after it, then
-a line per event it wrote; any other, a line per event it wrote. Then the
-command to run next.
+a line per event it wrote; a gap, its line, then each open gap it may
+repeat ('similar') with the link that names it its root; any other, a line
+per event it wrote. Then the command to run next.
 -}
-recordedAs :: RunState -> Recording -> [Written] -> Output
-recordedAs after recording written = case recording of
+recordedAs ::
+    RunState -> (GapDraft -> [Scored]) -> Recording -> [Written] -> Output
+recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> Codec.shaText sha <> "\n" <> nextLine)
@@ -3804,7 +3929,12 @@ recordedAs after recording written = case recording of
     Picking {} -> recorded written
     AtHead _ -> recorded written
     NamesFile {} -> recorded written
-    Filing _ -> recorded written
+    Filing draft ->
+        printed
+            ( recordedLines written
+                <> foldMap (\new -> foldMap (similarLines new) (alike draft)) (filedRef written)
+                <> nextLine
+            )
     OnTask _ _ -> recorded written
     OnChild _ _ -> recorded written
     AddsTask _ -> recorded written
@@ -3836,6 +3966,36 @@ requirementsEdited after written =
 -- | What every write that prints no advice of its own says to run next.
 nextLine :: Text
 nextLine = "next: state next\n"
+
+-- | The gap these lines logged, if they logged one.
+filedRef :: [Written] -> Maybe EventRef
+filedRef written =
+    listToMaybe
+        [ EventRef w.envelope.run w.envelope.seq
+        | w <- written
+        , Event.Gapped _ <- [w.envelope.event]
+        ]
+
+{- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
+and the link that makes it the new gap's root.
+-}
+similarLines :: EventRef -> Scored -> Text
+similarLines new scored =
+    "similar: "
+        <> eventRefText scored.root.ref
+        <> " "
+        <> scoreText scored.score
+        <> " "
+        <> Gap.gapTextText scored.root.text
+        <> "\nfix: "
+        <> gapSameLine new scored.root.ref
+        <> "\n"
+
+-- | A score in [0, 1] with two decimals, rounded half to even, as @0.25@.
+scoreText :: Rational -> Text
+scoreText score = tshow whole <> "." <> Text.justifyRight 2 '0' (tshow hundredths)
+  where
+    (whole, hundredths) = (round (score * 100) :: Integer) `divMod` 100
 
 -- | A slice's move that holds already, recorded by the hook and the lead both: it logs nothing.
 sliceAlready :: SliceId -> SliceMove -> Plan
@@ -3947,6 +4107,8 @@ planOf ::
     -- | A triage's false positives, each beside its file at the reviewed head.
     [ReviewLog.LineAtHead] ->
     [EventRef] ->
+    -- | The open gaps a filed gap may repeat, read before the lock ('Log.openGaps').
+    [OpenRoot] ->
     -- | The paths a shard the command plans ports from that the checkout lacks ('portsAbsent').
     [Finding.Path] ->
     -- | Where the run keeps the requirements its review is checked against.
@@ -3962,7 +4124,7 @@ planOf ::
     QId ->
     RunCommand ->
     Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence absent reviewing judged g state kept mode next = \case
+planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -4112,7 +4274,20 @@ planOf steps worktreeHead file atHead unstoredEvidence absent reviewing judged g
                     <> decisionsOf recording
                     <> [event]
                 )
-                (\after written -> printed unread <> recordedAs after recording written)
+                ( \after written ->
+                    printed unread
+                        <> recordedAs
+                            after
+                            ( \draft ->
+                                GapSimilar.similar
+                                    draft.text
+                                    draft.source
+                                    (snd (placeOf state.start kept))
+                                    roots
+                            )
+                            recording
+                            written
+                )
             )
     NoteOn topic text labels tier ->
         Right
@@ -4675,19 +4850,6 @@ handbackPlan steps worktreeHead g state next role agent child slice message = do
                 <> "\nfix: state ask --kind <kind> --from "
                 <> from
                 <> " <question>\n"
-        -- A malformed Gap: line is logged with the defaults, never refused: say how it reads.
-        untyped =
-            [ "gap logged as "
-                <> Gap.gapSourceText defaults.source
-                <> " "
-                <> Gap.gapKindText defaults.kind
-                <> " "
-                <> Gap.severityText defaults.severity
-                <> ", its words not "
-                <> Gap.gapLineRule
-                <> "\n"
-            | defaults <- take 1 [Gap.draft text | Gap.Malformed text <- parsed.gaps]
-            ]
     -- The hook and the lead both record one hand-back: the second finds its slice's end held.
     Right $ case [ (slice', move)
                  | SliceMoved slice' move <- typed.events
@@ -4705,8 +4867,24 @@ handbackPlan steps worktreeHead g state next role agent child slice message = do
                 typed.events
                 ( \_ new ->
                     printed
-                        (recordedLines new <> foldMap triage typed.untriaged <> Text.concat untyped)
+                        (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps parsed.gaps)
                 )
+
+{- | Each malformed @Gap:@ line, which logs no gap and never refuses its
+hand-back: its text, the words it lacks and the fix that logs it.
+-}
+unloggedGaps :: [Gap.GapLine] -> Text
+unloggedGaps gapLines =
+    Text.concat
+        [ "gap not logged: "
+            <> Gap.gapTextText text
+            <> ", its words not "
+            <> Gap.gapLineRule
+            <> "\nfix: "
+            <> recordGapCommand text
+            <> "\n"
+        | Gap.Malformed text <- gapLines
+        ]
 
 -- | Why this role's hand-back records nothing, with its fix: the hook and @state handback@ both tell it.
 handbackFailure ::
@@ -5522,7 +5700,7 @@ appendingLog act run = do
     Log.appending run (loadedThen run (act stamp))
 
 {- | 'onRunLog', the command also given the live runs the store places at
-this worktree, read under the same lock ('Log.appendingAt').
+this worktree, read under the same lock ('Log.appendingBeside').
 -}
 onLogAt ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -5532,7 +5710,7 @@ onLogAt ::
     Eff es (Ran a)
 onLogAt top act run = do
     stamp <- now
-    Log.appendingAt (absPathText top) run $ \others ->
+    Log.appendingBeside (Log.PlacedAt (absPathText top)) run $ \others ->
         loadedThen run (Bifunctor.first eventsOnly . act (heldIn others) stamp)
 
 -- | A decision over the run's log, loaded and replayed; a log that does not read or replay decides nothing.
@@ -5716,7 +5894,7 @@ initRun here args = do
                               ]
                             , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
                             ]
-                result <- Log.appendingAt here fresh $ \others -> \case
+                result <- Log.appendingBeside (Log.PlacedAt here) fresh $ \others -> \case
                     Right Log.Logged {rows = 0} ->
                         case placed principal worktree own (Place.heldBy fresh (heldIn others)) of
                             Right at -> (eventsOnly (zipWith (stamped stamp Cli fresh) [1 ..] (begun at)), Right at)

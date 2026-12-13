@@ -74,8 +74,8 @@ The skills to run, `/engineer` first:
 [Where to start](harness/README.md#where-to-start).
 
 It is built for the author's headless "software factory" server. On a laptop
-the factory-only parts do not apply: `/10x-engineer`, push notifications and
-PR-activity wake-ups.
+the factory-only parts do not apply: push notifications and PR-activity
+wake-ups.
 
 ## What you can change
 

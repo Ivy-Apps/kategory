@@ -123,6 +123,7 @@ stateCalls steps cwd command =
         OnRun _ -> True
         -- They read every run and write nothing, whatever directory they run in.
         Report _ _ -> False
+        ReportGaps {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
 

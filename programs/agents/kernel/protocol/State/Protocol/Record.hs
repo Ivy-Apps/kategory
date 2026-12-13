@@ -44,6 +44,7 @@ module State.Protocol.Record (
     causeSettledCommand,
     requirementAddUsage,
     gapSourceUsage,
+    recordGapCommand,
     Slot (..),
     slotName,
     fillWith,
@@ -160,8 +161,10 @@ import State.Run.Gap (
     Evidence (..),
     GapArea (..),
     GapDraft (..),
+    GapText,
     gapKindText,
     gapSourceText,
+    gapTextText,
     parseGapText,
     severityText,
  )
@@ -180,6 +183,7 @@ import State.Step.Artifact (
     parseTaskId,
     prUrlRule,
     shaRule,
+    shellWord,
  )
 import State.Step.Build (Outcome (..), Sing (..))
 import State.Step.Catalog qualified as Catalog
@@ -1198,12 +1202,12 @@ or severity is refused with the allowed words; evidence is read as
 draftOf :: Text -> Args -> Either Text GapDraft
 draftOf words' a = do
     text <- maybe (Left "the gap, one line") Right (parseGapText words')
-    let bare = Gap.draft text
     source <-
         maybe
             (Left ("who owns the fix, as --source " <> gapSourceUsage))
             (allowed "gap source" gapSourceText)
             (option "source" a)
+    let bare = Gap.draft source text
     kind <- traverse (allowed "gap kind" gapKindText) (option "kind" a)
     severity <- traverse (allowed "severity" severityText) (option "severity" a)
     area <- traverse areaOf (option "area" a)
@@ -1234,6 +1238,14 @@ draftOf words' a = do
 -- | The value @--source@ takes on a gap.
 gapSourceUsage :: Text
 gapSourceUsage = "<" <> choices gapSourceText <> ">"
+
+-- | @state record gap@ of this text, its source, kind and severity slots the agent fills.
+recordGapCommand :: GapText -> Text
+recordGapCommand text =
+    "state record gap --source "
+        <> gapSourceUsage
+        <> " --kind <kind> --severity <severity> "
+        <> shellWord (gapTextText text)
 
 -- | @--after@: the tasks a task waits on, or @none@ ('parseNamesOrNone').
 depsOf :: Text -> Either Text (Set TaskId)

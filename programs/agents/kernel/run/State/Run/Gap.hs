@@ -32,6 +32,8 @@ module State.Run.Gap (
     Closure (..),
     GapMove (..),
     GapChange (..),
+    StatusChange (..),
+    statusGapChange,
     Transition (..),
     transition,
     Tracked (..),
@@ -160,10 +162,10 @@ data GapDraft = GapDraft
     deriving stock (Eq, Show)
 
 {- | A bare gap's defaults (#552's Appendix B): kind other, severity slowdown,
-no evidence; and source harness, as an unsourced @Gap:@ line reads.
+no evidence. Its source has none: the reporter names who owns the fix.
 -}
-draft :: GapText -> GapDraft
-draft text = GapDraft Harness Other Slowdown Nothing text []
+draft :: GapSource -> GapText -> GapDraft
+draft source text = GapDraft source Other Slowdown Nothing text []
 
 -- | The gap a draft logs, met here by this role.
 filed :: GapArea -> AgentRole -> GapDraft -> Gap
@@ -178,9 +180,9 @@ filed here reporter d =
         , evidence = d.evidence
         }
 
-{- | A hand-back's @Gap: [<source>] <kind> <severity> <text>@ line, the
-source 'Harness' when left out, or one whose words do not read so: never
-refused, it logs the whole value with the defaults.
+{- | A hand-back's @Gap: <source> <kind> <severity> <text>@ line, or one
+whose words do not read so, its source left out among them: never refused,
+it logs no gap, and recording it prints the fix that logs it.
 -}
 data GapLine = WellFormed GapSource GapKind Severity GapText | Malformed GapText
     deriving stock (Eq, Show)
@@ -197,25 +199,21 @@ parseGapLine line = Text.stripPrefix "Gap:" (unlisted (Text.stripStart line)) >>
             Text.stripStart
             (asum [Text.stripPrefix marker text | marker <- ["- ", "* "]])
 
-{- | The value after @Gap:@: source, kind and severity, else kind and
-severity with source 'Harness', else malformed. No source word is a kind
-word, so the two forms never read the same line two ways.
+{- | The value after @Gap:@: source, kind, severity and text, else
+malformed. A line with no source word is malformed: no default names who
+owns the fix.
 -}
 parseGapValue :: Text -> Maybe GapLine
-parseGapValue raw =
-    asum [sourced, unsourced] <|> (Malformed <$> parseGapText value)
+parseGapValue raw = sourced <|> (Malformed <$> parseGapText value)
   where
     value = Text.strip raw
     sourced = do
-        let (sourceWord, rest) = word value
-        source <- parseByName gapSourceText sourceWord
-        rated source rest
-    unsourced = rated Harness value
-    rated source words' = do
-        let (kindWord, afterKind) = word words'
+        let (sourceWord, afterSource) = word value
+            (kindWord, afterKind) = word afterSource
             (severityWord, rest) = word afterKind
-        WellFormed source
-            <$> parseByName gapKindText kindWord
+        WellFormed
+            <$> parseByName gapSourceText sourceWord
+            <*> parseByName gapKindText kindWord
             <*> parseByName severityText severityWord
             <*> parseGapText (Text.strip rest)
     word = Text.break isSpace . Text.stripStart
@@ -242,15 +240,19 @@ gapLineRule =
         <> ", severity "
         <> choices severityText
 
--- | The gap a hand-back's line logs, met at the step it closes by the worker that sent it.
-lineGap :: GapArea -> AgentRole -> GapLine -> Gap
+{- | The gap a hand-back's line logs, met at the step it closes by the worker
+that sent it: none for a malformed line.
+-}
+lineGap :: GapArea -> AgentRole -> GapLine -> Maybe Gap
 lineGap here reporter = \case
     WellFormed source kind severity text ->
-        filed here reporter (GapDraft source kind severity Nothing text [])
-    Malformed text -> filed here reporter (draft text)
+        Just (filed here reporter (GapDraft source kind severity Nothing text []))
+    Malformed _ -> Nothing
 
--- | Where a gap's fix stands.
-data GapStatus = Open | FixProposed Uri | Closed Closure
+{- | Where a gap's fix stands. A linked gap duplicates the gap it names,
+maybe in another run: that gap's fix is its fix.
+-}
+data GapStatus = Open | FixProposed Uri | Closed Closure | Linked EventRef
     deriving stock (Eq, Show)
 
 -- | How a gap closed: fixed by a PR, or left as it is, and why.
@@ -262,31 +264,51 @@ data GapMove = Propose Uri | Close Closure
     deriving stock (Eq, Show)
 
 {- | What a later event does to a logged gap, naming it by its seq: move its
-status on, or name who owns its fix.
+status on, name who owns its fix, or link it to the gap it duplicates.
 -}
-data GapChange = Moves GapMove | Sources GapSource
+data GapChange = Moves GapMove | Sources GapSource | SameAs EventRef
     deriving stock (Eq, Show)
 
--- | What a status event does to a gap.
+-- | A change to where a gap's fix stands: a move, or a link to the gap it duplicates.
+data StatusChange = Moving GapMove | Linking EventRef
+    deriving stock (Eq, Show)
+
+-- | A status change as the change a gap command names.
+statusGapChange :: StatusChange -> GapChange
+statusGapChange = \case
+    Moving move -> Moves move
+    Linking root -> SameAs root
+
+-- | What a status change does to a gap.
 data Transition
     = To GapStatus
-    | -- | The PR proposed already is proposed again: a no-op.
+    | -- | The PR proposed already is proposed again, or the link made already made again: a no-op.
       Again
-    | -- | The gap closed already, so: every move is refused.
+    | -- | The gap closed already, so: every change is refused.
       Shut Closure
+    | -- | A fix is proposed in this PR, so: a link is refused, as only an open gap links.
+      Pending Uri
     deriving stock (Eq, Show)
 
-{- | Appendix B's gap table: an open gap or one with a fix proposed takes
-every move, a new PR replacing the last; a closed one takes none.
+{- | Appendix B's gap table, as one run sees it: an open gap or one with a
+fix proposed takes every move, a new PR replacing the last; a closed one
+takes none. Only an exactly open gap links. A linked gap takes a move or a
+link elsewhere here: whether its root still holds it, so that its root moves
+for it, needs the root's run, which 'State.Run.GapCluster.linkedTo' judges
+before the event is logged. A member of a voided root is open again.
 -}
-transition :: GapStatus -> GapMove -> Transition
-transition status move = case status of
-    Closed closure -> Shut closure
-    Open -> To (after move)
-    FixProposed current -> case move of
-        Propose pr | pr == current -> Again
-        Propose _ -> To (after move)
-        Close _ -> To (after move)
+transition :: GapStatus -> StatusChange -> Transition
+transition status change = case (status, change) of
+    (Closed closure, Moving _) -> Shut closure
+    (Closed closure, Linking _) -> Shut closure
+    (Linked _, Moving move) -> To (after move)
+    (Linked root, Linking again) | again == root -> Again
+    (Linked _, Linking root) -> To (Linked root)
+    (Open, Moving move) -> To (after move)
+    (Open, Linking root) -> To (Linked root)
+    (FixProposed current, Moving (Propose pr)) | pr == current -> Again
+    (FixProposed _, Moving move) -> To (after move)
+    (FixProposed current, Linking _) -> Pending current
   where
     after = \case
         Propose pr -> FixProposed pr
@@ -300,8 +322,8 @@ data Tracked = Tracked {gap :: Gap, status :: GapStatus}
 isOpen :: GapStatus -> Bool
 isOpen = openCase . statusCase
 
--- | A status by its case alone, its PR and reason dropped, as a gap's row spells it.
-data StatusCase = OpenCase | FixProposedCase | FixedCase | WontFixCase
+-- | A status by its case alone, its PR, reason and root dropped, as a gap's row spells it.
+data StatusCase = OpenCase | FixProposedCase | FixedCase | WontFixCase | LinkedCase
     deriving stock (Eq, Show, Enum, Bounded)
 
 statusCase :: GapStatus -> StatusCase
@@ -310,9 +332,11 @@ statusCase = \case
     FixProposed _ -> FixProposedCase
     Closed (Fixed _) -> FixedCase
     Closed (WontFix _) -> WontFixCase
+    Linked _ -> LinkedCase
 
 {- | Whether gaps of this case are open: the one open-gap rule, which
-'isOpen', resume's open gaps and the runs report's count share.
+'isOpen', resume's open gaps and the runs report's count share. A linked
+gap is not: its root counts for it.
 -}
 openCase :: StatusCase -> Bool
 openCase = \case
@@ -320,3 +344,4 @@ openCase = \case
     FixProposedCase -> True
     FixedCase -> False
     WontFixCase -> False
+    LinkedCase -> False

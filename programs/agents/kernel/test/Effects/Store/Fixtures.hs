@@ -62,6 +62,7 @@ import State.Run.Event (
         FedBack,
         Forwarded,
         GapMoved,
+        GapSame,
         GapSourced,
         Gapped,
         HandedOver,
@@ -119,6 +120,7 @@ import State.Run.EventGen (
     ijson,
     line,
     run,
+    runId,
     started,
     stopgapKey,
     titled,
@@ -127,7 +129,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (Pending (..), RunState (..), Worker (..))
 import State.Run.Fold qualified as Fold
-import State.Run.Id (SpanId (..))
+import State.Run.Id (EventRef (..), SpanId (..))
 import State.Run.RunGen (g)
 import State.Run.Stopgap (StopgapAt (..))
 import State.Run.Tier (Tier (..))
@@ -137,7 +139,7 @@ import System.FilePath ((</>))
 {- | The log of these events with questions and context put between them.
 A question asked, retagged, ruled on, forwarded, answered or parked; a
 note, an artifact (from an earlier one, by an earlier span), a hand-over, a
-span started or ended, a gap logged or moved, a stopgap set or unset: each
+span started or ended, a gap logged, moved or linked, a stopgap set or unset: each
 where the fold takes it, and at times a stop at its end. An event the fold
 refuses after one put between ends the log there.
 -}
@@ -235,6 +237,14 @@ asking events = do
                    ]
                 <> [ GapSourced gap <$> Gen.enumBounded
                    | (gap, _) <- take 1 state.gaps
+                   ]
+                -- A link names a gap of this run or of another, which the store need not hold.
+                <> [ GapSame gap
+                        <$> Gen.element
+                            ( EventRef (runId "f0re") 3
+                                : [EventRef run other | (other, _) <- state.gaps, other /= gap]
+                            )
+                   | (gap, _) <- take 1 (reverse state.gaps)
                    ]
                 <> [ StopgapUnset place <$> genNonBlank
                    | place <- take 1 (Map.keys state.stopgaps)

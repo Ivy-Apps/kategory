@@ -1,6 +1,6 @@
 ---
 name: 10x-engineer
-description: Runs a team of engineers as a principal engineer - takes issues, PR links or a big goal across repos, researches, spikes blockers, interviews the user, confirms a task breakdown with a Fuel per task, runs whole /engineer flows in worktrees, one per task, answers their questions as the authority table allows and asks the user the rest with context until the breakdown is confirmed, then rules them all, owns CI waits and delivery, keeps a batched review queue, merges what the user approved head-bound and never on red, and finishes with a fresh-context audit. Driven by the `state` kernel, resumable with `resume`. Factory only.
+description: Runs a team of engineers as a principal engineer - takes issues, PR links or a big goal across repos, researches, spikes blockers, interviews the user, confirms a task breakdown with a Fuel per task, runs whole /engineer flows in worktrees, one per task, answers their questions as the authority table allows and asks the user the rest with context until the breakdown is confirmed, then rules them all, owns CI waits and delivery, keeps a batched review queue, merges what the user approved head-bound and never on red, and finishes with a fresh-context audit. Driven by the `state` kernel, resumable with `resume`.
 argument-hint: "[issues, PR links, a goal] | resume [run]"
 ---
 
@@ -418,7 +418,8 @@ yours and the children's, IMPORTANT ones first, each in bold.
 **Gaps.** `merge.done` leads to `gaps`, over the whole run: every child
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
 its own `gaps` step. Log a gap only the children together show, such as one
-friction three of them hit, and fix each wrong source. Fix or close none.
+friction three of them hit, and fix each wrong source. Link a clear
+duplicate a `similar:` line names with `state gap same`. Fix or close none.
 
 ## Epics
 
