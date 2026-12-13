@@ -30,6 +30,12 @@ spec = describe "kernel architecture" $ do
             [feature | feature <- features, feature `notElem` Map.elems kernel]
                 `shouldBe` []
 
+        -- The scan reads only the feature dirs: a dir the library builds from
+        -- but no feature names would escape every rule here.
+        it "names every dir the library builds from, and no other" $ do
+            cabal <- readFile "state.cabal"
+            librarySourceDirs cabal `shouldBe` map featureDir features
+
         it "keeps every import at its own feature or one it may depend on" $ do
             kernel <- kernelModules
             found <-
@@ -215,6 +221,14 @@ crossings kernel feature = filter crosses
     crosses name = case Map.lookup name kernel of
         Just target -> target /= feature && not (Set.member target (allowed feature))
         Nothing -> "State." `isPrefixOf` name || "Effects." `isPrefixOf` name
+
+-- | The @hs-source-dirs@ of the @library@ stanza in a cabal file, in order.
+librarySourceDirs :: String -> [String]
+librarySourceDirs cabal =
+    concat [dirs | "hs-source-dirs:" : dirs <- map words library]
+  where
+    library = takeWhile stanzaBody (drop 1 (dropWhile (/= "library") (lines cabal)))
+    stanzaBody line = null line || " " `isPrefixOf` line
 
 -- | Every kernel library module with the feature whose dir holds it, duplicates kept.
 scan :: IO [(String, Feature)]
