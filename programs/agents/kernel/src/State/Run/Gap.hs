@@ -32,6 +32,7 @@ module State.Run.Gap (
     Closure (..),
     GapMove (..),
     GapChange (..),
+    StatusChange (..),
     Transition (..),
     transition,
     Tracked (..),
@@ -249,8 +250,10 @@ lineGap here reporter = \case
         filed here reporter (GapDraft source kind severity Nothing text [])
     Malformed text -> filed here reporter (draft text)
 
--- | Where a gap's fix stands.
-data GapStatus = Open | FixProposed Uri | Closed Closure
+{- | Where a gap's fix stands. A linked gap duplicates the gap it names,
+maybe in another run: that gap's fix is its fix.
+-}
+data GapStatus = Open | FixProposed Uri | Closed Closure | Linked EventRef
     deriving stock (Eq, Show)
 
 -- | How a gap closed: fixed by a PR, or left as it is, and why.
@@ -262,31 +265,45 @@ data GapMove = Propose Uri | Close Closure
     deriving stock (Eq, Show)
 
 {- | What a later event does to a logged gap, naming it by its seq: move its
-status on, or name who owns its fix.
+status on, name who owns its fix, or link it to the gap it duplicates.
 -}
-data GapChange = Moves GapMove | Sources GapSource
+data GapChange = Moves GapMove | Sources GapSource | SameAs EventRef
     deriving stock (Eq, Show)
 
--- | What a status event does to a gap.
+-- | A change to where a gap's fix stands: a move, or a link to the gap it duplicates.
+data StatusChange = Moving GapMove | Linking EventRef
+    deriving stock (Eq, Show)
+
+-- | What a status change does to a gap.
 data Transition
     = To GapStatus
-    | -- | The PR proposed already is proposed again: a no-op.
+    | -- | The PR proposed already is proposed again, or the link made already made again: a no-op.
       Again
-    | -- | The gap closed already, so: every move is refused.
+    | -- | The gap closed already, so: every change is refused.
       Shut Closure
+    | -- | The gap is linked to this one, so: its own moves and a link elsewhere are refused.
+      Follows EventRef
+    | -- | A fix is proposed in this PR, so: a link is refused, as only an open gap links.
+      Pending Uri
     deriving stock (Eq, Show)
 
 {- | Appendix B's gap table: an open gap or one with a fix proposed takes
-every move, a new PR replacing the last; a closed one takes none.
+every move, a new PR replacing the last; a closed one takes none. Only an
+exactly open gap links; a linked one takes no move, as its root moves for
+it, and no link but the one it has.
 -}
-transition :: GapStatus -> GapMove -> Transition
-transition status move = case status of
-    Closed closure -> Shut closure
-    Open -> To (after move)
-    FixProposed current -> case move of
-        Propose pr | pr == current -> Again
-        Propose _ -> To (after move)
-        Close _ -> To (after move)
+transition :: GapStatus -> StatusChange -> Transition
+transition status change = case (status, change) of
+    (Closed closure, Moving _) -> Shut closure
+    (Closed closure, Linking _) -> Shut closure
+    (Linked root, Moving _) -> Follows root
+    (Linked root, Linking again) | again == root -> Again
+    (Linked root, Linking _) -> Follows root
+    (Open, Moving move) -> To (after move)
+    (Open, Linking root) -> To (Linked root)
+    (FixProposed current, Moving (Propose pr)) | pr == current -> Again
+    (FixProposed _, Moving move) -> To (after move)
+    (FixProposed current, Linking _) -> Pending current
   where
     after = \case
         Propose pr -> FixProposed pr
@@ -300,8 +317,8 @@ data Tracked = Tracked {gap :: Gap, status :: GapStatus}
 isOpen :: GapStatus -> Bool
 isOpen = openCase . statusCase
 
--- | A status by its case alone, its PR and reason dropped, as a gap's row spells it.
-data StatusCase = OpenCase | FixProposedCase | FixedCase | WontFixCase
+-- | A status by its case alone, its PR, reason and root dropped, as a gap's row spells it.
+data StatusCase = OpenCase | FixProposedCase | FixedCase | WontFixCase | LinkedCase
     deriving stock (Eq, Show, Enum, Bounded)
 
 statusCase :: GapStatus -> StatusCase
@@ -310,9 +327,11 @@ statusCase = \case
     FixProposed _ -> FixProposedCase
     Closed (Fixed _) -> FixedCase
     Closed (WontFix _) -> WontFixCase
+    Linked _ -> LinkedCase
 
 {- | Whether gaps of this case are open: the one open-gap rule, which
-'isOpen', resume's open gaps and the runs report's count share.
+'isOpen', resume's open gaps and the runs report's count share. A linked
+gap is not: its root counts for it.
 -}
 openCase :: StatusCase -> Bool
 openCase = \case
@@ -320,3 +339,4 @@ openCase = \case
     FixProposedCase -> True
     FixedCase -> False
     WontFixCase -> False
+    LinkedCase -> False

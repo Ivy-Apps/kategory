@@ -215,6 +215,10 @@ unknown_gap
   fix: state gap wontfix r7f2:4 'it'\''s out of scope'
 gap_closed
   fix: state record gap "<text>" --source code --evidence r7f2:5  # only if it came back
+gap_linked
+  fix: state gap fixed r7f2:3 --pr 'https://github.com/o/r/pull/7'
+gap_pending
+  fix: state gap fixed r7f2:5 --pr 'https://github.com/o/r/pull/7'  # once that PR merged
 span_not_open
   fix: state next
 epic_exists

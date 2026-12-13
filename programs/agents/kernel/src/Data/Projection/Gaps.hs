@@ -82,6 +82,7 @@ gapStatusName = \case
     FixProposedCase -> "fix_proposed"
     FixedCase -> "fixed"
     WontFixCase -> "wont_fix"
+    LinkedCase -> "linked"
 
 {- | The spellings of the statuses 'openCase' holds open: the runs report
 counts a run's open gaps by them, so open has one definition.
@@ -121,6 +122,7 @@ gapInsert row =
         FixProposed url -> (Just url, Nothing)
         Closed (Fixed url) -> (Just url, Nothing)
         Closed (WontFix reason) -> (Nothing, Just reason)
+        Linked _ -> (Nothing, Nothing)
 
 -- | Each piece of a gap's evidence, in the order given, from 1.
 evidenceInserts :: GapRow -> [Insert]
@@ -180,7 +182,7 @@ gaps =
         , "  text            TEXT    NOT NULL,"
         , "  -- The role that reported it: the lead's, or the worker whose hand-back held a Gap: line."
         , "  reporter_role   TEXT    NOT NULL,"
-        , "  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason."
+        , "  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason. linked: a duplicate, its root's fix its fix."
         , "  status          TEXT    NOT NULL"
         , "                  CONSTRAINT gaps_status_enum CHECK (status IN "
             <> spellings gapStatusName

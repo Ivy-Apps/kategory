@@ -521,6 +521,7 @@ eventData = \case
             Close (Fixed pr) -> "pr_url" .= uriText pr
             Close (WontFix why) -> "reason" .= oneLineText why
     GapSourced n source -> "gap" .= n <> "source" .= gapSourceText source
+    GapSame n root -> "gap" .= n <> "root" .= eventRefText root
     -- The family only when it is not the role itself, as a line without it reads.
     SpanStarted start ->
         "agent_role" .= roleText start.role
@@ -811,6 +812,13 @@ eventDecoders =
     ,
         ( "gap_sourced"
         , \obj -> GapSourced <$> gapSeq obj <*> (obj .: "source" >>= gapSourceOf)
+        )
+    ,
+        ( "gap_same"
+        , \obj ->
+            GapSame
+                <$> gapSeq obj
+                <*> (obj .: "root" >>= named "root, <run>:<seq>" parseEventRef)
         )
     , -- A line without a family, as every line before families, is its role's own.
 

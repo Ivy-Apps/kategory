@@ -140,6 +140,7 @@ eventType = \case
         Close (Fixed _) -> "gap_fixed"
         Close (WontFix _) -> "gap_wont_fix"
     GapSourced _ _ -> "gap_sourced"
+    GapSame _ _ -> "gap_same"
     SpanStarted _ -> "span_started"
     SpanEnded {} -> "span_ended"
     EpicMoved _ move -> case move of

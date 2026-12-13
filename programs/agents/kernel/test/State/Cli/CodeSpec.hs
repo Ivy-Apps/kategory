@@ -301,6 +301,8 @@ foldReachableWhenStrict = \case
     NotAtFan -> True
     UnknownGap {} -> True
     GapClosed {} -> True
+    GapLinked {} -> True
+    GapPending {} -> True
     SpanNotOpen {} -> True
     EpicRefused {} -> True
     NoActiveInstruction {} -> True
@@ -763,6 +765,11 @@ constructorSamples given =
             (Gap.Moves (Gap.Close (Gap.WontFix (oneLine "it's out of scope"))))
             [EventRef run 4]
         , GapClosed (EventRef run 5) Gap.Code (Gap.WontFix (oneLine "out of scope"))
+        , GapLinked
+            (EventRef run 5)
+            (EventRef run 3)
+            (Gap.Moving (Gap.Close (Gap.Fixed (uri "https://github.com/o/r/pull/7"))))
+        , GapPending (EventRef run 5) (uri "https://github.com/o/r/pull/7")
         , SpanNotOpen (SpanId 6)
         , EpicRefused (Epic.EpicExists epic)
         , EpicRefused (Epic.EpicNotOpen epic)

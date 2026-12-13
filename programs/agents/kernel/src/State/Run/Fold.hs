@@ -144,6 +144,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import State.Artifact (Uri)
 import State.Category.Effect (Eff (..), Handler (..))
 import State.Category.Flow (
     FanEvent (..),
@@ -294,7 +295,7 @@ import State.Run.Event (
     unreported,
  )
 import State.Run.Event qualified as Event
-import State.Run.Gap (Closure, GapMove, GapSource, Tracked (..))
+import State.Run.Gap (Closure, GapSource, Tracked (..))
 import State.Run.Gap qualified as Gap
 import State.Run.Id (EventRef (..))
 import State.Run.Lifecycle (
@@ -651,6 +652,14 @@ data Refusal
       its source, which a gap that came back keeps.
       -}
       GapClosed EventRef GapSource Closure
+    | {- | A status change for the gap of this ref, which is linked to the
+      root named so: the root moves for it, and it links nowhere else.
+      -}
+      GapLinked EventRef EventRef Gap.StatusChange
+    | {- | A link of the gap of this ref, which has a fix proposed in this PR
+      so: only an open gap links.
+      -}
+      GapPending EventRef Uri
     | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
       SpanNotOpen SpanId
     | EpicRefused Epic.Refusal
@@ -802,13 +811,20 @@ append g state envelope
     | Answered qid answer by <- envelope.event
     , Just answer == heldAnswer state qid =
         AlreadyLogged <$ fromAbove state.start.principal qid by
-    -- The PR proposed already, proposed again: a retry, logged once.
+    -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
     | GapMoved n move <- envelope.event
-    , Just Gap.Again <- (`Gap.transition` move) . (.status) <$> lookup n state.gaps =
+    , again n (Gap.Moving move) =
+        Right AlreadyLogged
+    | GapSame n root <- envelope.event
+    , again n (Gap.Linking root) =
         Right AlreadyLogged
     | otherwise = do
         next <- applyEvent g state envelope.seq envelope.event
         Right (Appended next {seen = Set.insert (eventId envelope) state.seen})
+  where
+    again n change =
+        Just Gap.Again
+            == ((`Gap.transition` change) . (.status) <$> lookup n state.gaps)
 
 begin :: OpenGraph -> Envelope -> Either Refusal RunState
 begin g envelope = case runStart envelope.event of
@@ -905,6 +921,7 @@ runStart = \case
     SessionStarted _ -> Nothing
     GapMoved _ _ -> Nothing
     GapSourced _ _ -> Nothing
+    GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
     EpicMoved _ _ -> Nothing
@@ -980,6 +997,7 @@ outcomeOf = \case
     SessionStarted _ -> Nothing
     GapMoved _ _ -> Nothing
     GapSourced _ _ -> Nothing
+    GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
     EpicMoved _ _ -> Nothing
@@ -1207,8 +1225,13 @@ applyArm g state n = \case
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
     -- A gap's fix may land after its run stopped or finished: taken in any state.
-    GapMoved target move -> (\after -> after {refused = Nothing}) <$> gapMoved state target move
+    GapMoved target move ->
+        (\after -> after {refused = Nothing})
+            <$> gapChanged state target (Gap.Moving move)
     GapSourced target source -> (\after -> after {refused = Nothing}) <$> gapSourced state target source
+    GapSame target root ->
+        (\after -> after {refused = Nothing})
+            <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
     SpanStarted start ->
         let worker =
@@ -1419,16 +1442,24 @@ openGaps state =
 openNeeds :: RunState -> [EventRef]
 openNeeds state = map (EventRef state.run) (Map.keys state.needs)
 
-{- | The gap of this seq moved on, as 'Gap.transition' allows. A repeat
-is no line at all ('append'), so it never reaches here; met, it changes nothing.
+{- | The gap of this seq moved on or linked, as 'Gap.transition' allows. A
+repeat is no line at all ('append'), so it never reaches here; met, it
+changes nothing.
 -}
-gapMoved :: RunState -> Natural -> GapMove -> Either Refusal RunState
-gapMoved state target move = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (Gap.Moves move) (openGaps state))
-    Just tracked -> case Gap.transition tracked.status move of
+gapChanged :: RunState -> Natural -> Gap.StatusChange -> Either Refusal RunState
+gapChanged state target change = case lookup target state.gaps of
+    Nothing -> Left (UnknownGap target (gapChange change) (openGaps state))
+    Just tracked -> case Gap.transition tracked.status change of
         Gap.To status -> Right (trackedAs state target (Tracked tracked.gap status))
         Gap.Again -> Right state
-        Gap.Shut closure -> Left (GapClosed (EventRef state.run target) tracked.gap.source closure)
+        Gap.Shut closure -> Left (GapClosed ref tracked.gap.source closure)
+        Gap.Follows root -> Left (GapLinked ref root change)
+        Gap.Pending pr -> Left (GapPending ref pr)
+  where
+    ref = EventRef state.run target
+    gapChange = \case
+        Gap.Moving move -> Gap.Moves move
+        Gap.Linking root -> Gap.SameAs root
 
 -- | Who owns the fix of the gap of this seq, from here on: the newest wins, whatever its status.
 gapSourced :: RunState -> Natural -> GapSource -> Either Refusal RunState
@@ -2741,6 +2772,7 @@ reviewerRefused state = \case
     SessionStarted _ -> Right ()
     GapMoved _ _ -> Right ()
     GapSourced _ _ -> Right ()
+    GapSame _ _ -> Right ()
     SpanStarted _ -> Right ()
     SpanEnded {} -> Right ()
     EpicMoved _ _ -> Right ()

@@ -486,9 +486,9 @@ CREATE TABLE gaps (
   text            TEXT    NOT NULL,
   -- The role that reported it: the lead's, or the worker whose hand-back held a Gap: line.
   reporter_role   TEXT    NOT NULL,
-  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason.
+  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason. linked: a duplicate, its root's fix its fix.
   status          TEXT    NOT NULL
-                  CONSTRAINT gaps_status_enum CHECK (status IN ('open', 'fix_proposed', 'fixed', 'wont_fix')),
+                  CONSTRAINT gaps_status_enum CHECK (status IN ('open', 'fix_proposed', 'fixed', 'wont_fix', 'linked')),
   -- The pull request that fixes the gap. Set only when fix_proposed or fixed.
   fix_pr_url      TEXT,
   -- Why the gap will not be fixed. Set only when wont_fix.

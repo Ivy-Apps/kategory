@@ -99,6 +99,8 @@ not_voidable
 void_breaks
 unknown_gap
 gap_closed
+gap_linked
+gap_pending
 span_not_open
 epic_exists
 epic_not_open

@@ -175,6 +175,7 @@ import State.Run.Id (
     AgentId (..),
     Digest (..),
     EventId (..),
+    EventRef,
     RunId,
     ShardId,
     SliceId,
@@ -376,6 +377,11 @@ data Event
       on: the newest wins. Taken whatever state the run is in, a finished one too.
       -}
       GapSourced Natural GapSource
+    | {- | The gap logged at this seq of the run duplicates the gap named, maybe
+      in another run: that gap's fix is its fix from here on. Taken whatever
+      state the run is in, a finished one too.
+      -}
+      GapSame Natural EventRef
     | {- | The run's lead spawned a subagent: a span, named by this line's
       seq, open until a 'SpanEnded' names it (written by the spawn hook).
       -}
@@ -933,6 +939,7 @@ labelsOf = \case
     SessionStarted {} -> mempty
     GapMoved {} -> mempty
     GapSourced {} -> mempty
+    GapSame {} -> mempty
     SpanStarted {} -> mempty
     SpanEnded {} -> mempty
     EpicMoved {} -> mempty
@@ -1009,6 +1016,7 @@ isObservation = \case
     SessionStarted {} -> False
     GapMoved {} -> False
     GapSourced {} -> False
+    GapSame {} -> False
     SpanStarted {} -> False
     SpanEnded {} -> False
     EpicMoved {} -> False

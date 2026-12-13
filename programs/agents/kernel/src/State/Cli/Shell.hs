@@ -2714,6 +2714,7 @@ changeGap ref change =
         ( case change of
             Gap.Moves move -> GapMoved ref.seq move
             Gap.Sources source -> GapSourced ref.seq source
+            Gap.SameAs root -> GapSame ref.seq root
         )
         (Fold.UnknownGap ref.seq change [])
         ("state resume" `commented` "it names the open gaps, each as run:seq")

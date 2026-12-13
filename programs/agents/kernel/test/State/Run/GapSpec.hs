@@ -17,10 +17,12 @@ import State.Run.EventGen (
     gapText,
     genGap,
     genGapLine,
+    genRunId,
     line,
     logOf,
     oneLine,
     run,
+    runId,
     started,
     uri,
  )
@@ -121,23 +123,46 @@ spec = describe "State.Run.Gap" $ do
                 `shouldBe` Gap Setup Tool Papercut (GapArea (oneLine "fix")) (gapText "slow grep") fixer []
 
     describe "the gap table" $ do
-        it "moves an open gap along every edge" $
-            map (transition Open) [Propose pr1, Close (Fixed pr1), Close wontFix]
-                `shouldBe` [To (FixProposed pr1), To (Closed (Fixed pr1)), To (Closed wontFix)]
+        it "moves an open gap along every edge, a link too" $
+            map
+                (transition Open)
+                [ Moving (Propose pr1)
+                , Moving (Close (Fixed pr1))
+                , Moving (Close wontFix)
+                , Linking root1
+                ]
+                `shouldBe` [ To (FixProposed pr1)
+                           , To (Closed (Fixed pr1))
+                           , To (Closed wontFix)
+                           , To (Linked root1)
+                           ]
 
         it
             "moves a proposed gap to a new PR or closed, and takes the same PR again as a no-op"
             $ map
-                (transition (FixProposed pr1))
+                (transition (FixProposed pr1) . Moving)
                 [Propose pr2, Propose pr1, Close (Fixed pr2), Close wontFix]
                 `shouldBe` [To (FixProposed pr2), Again, To (Closed (Fixed pr2)), To (Closed wontFix)]
 
-        it "refuses every move on a fixed or won't-fix gap" $
-            [ transition (Closed closure) move
+        it "refuses a link on a proposed gap, naming its PR" $
+            transition (FixProposed pr1) (Linking root1) `shouldBe` Pending pr1
+
+        it "refuses every move and link on a fixed or won't-fix gap" $
+            [ transition (Closed closure) change
             | closure <- [Fixed pr1, wontFix]
-            , move <- moves
+            , change <- changes
             ]
-                `shouldBe` [Shut closure | closure <- [Fixed pr1, wontFix], _ <- moves]
+                `shouldBe` [Shut closure | closure <- [Fixed pr1, wontFix], _ <- changes]
+
+        it "refuses every move and a link elsewhere on a linked gap, naming its root" $
+            map (transition (Linked root1)) (Linking root2 : map Moving moves)
+                `shouldBe` replicate (1 + length moves) (Follows root1)
+
+        it "takes the link a linked gap has again as a no-op" $
+            transition (Linked root1) (Linking root1) `shouldBe` Again
+
+        it "holds a linked gap not open: its root counts for it" $
+            isOpen (Linked root1) `shouldBe` False
 
     describe "the fold" $ do
         it "keeps a closed gap closed, refusing any later move gap_closed" . hedgehog $ do
@@ -212,7 +237,61 @@ spec = describe "State.Run.Gap" $ do
                     )
                 )
                 `shouldBe` Right (Just (Closed (Fixed pr1)))
+
+        it "links an open gap to the root it names, in any run" . hedgehog $ do
+            root <- forAll genRoot
+            (statusOf <$> replayed [GapSame 1 root]) === Right (Just (Linked root))
+
+        it "refuses a linked gap's own move gap_linked, naming its root and the move"
+            . hedgehog
+            $ do
+                move <- forAll genMove
+                cover 20 "proposed" (isPropose move)
+                cover 20 "closed" (not (isPropose move))
+                replayed [GapSame 1 root1, GapMoved 1 move]
+                    === Left (GapLinked (EventRef run 1) root1 (Moving move))
+
+        it "refuses a linked gap's link to another root gap_linked, naming its root" $
+            replayed [GapSame 1 root1, GapSame 1 root2]
+                `shouldBe` Left (GapLinked (EventRef run 1) root1 (Linking root2))
+
+        it "logs the link made already no more: a retry appends no line" $
+            ( (\state -> append g state (line 3 (GapSame 1 root1)))
+                <$> replayed [GapSame 1 root1]
+            )
+                `shouldBe` Right (Right AlreadyLogged)
+
+        it "refuses a link on a gap with a fix proposed gap_pending, naming its PR" $
+            replayed [GapMoved 1 (Propose pr1), GapSame 1 root1]
+                `shouldBe` Left (GapPending (EventRef run 1) pr1)
+
+        it "refuses a link on a closed gap gap_closed" . hedgehog $ do
+            closure <- forAll genClosure
+            replayed [GapMoved 1 (Close closure), GapSame 1 root1]
+                === Left (GapClosed (EventRef run 1) Harness closure)
+
+        it "refuses a link on a seq that is no gap unknown_gap" $
+            replayed [GapSame 2 root1]
+                `shouldBe` Left (UnknownGap 2 (SameAs root1) [EventRef run 1])
+
+        it "names a linked gap among the open gaps no more" $
+            replayed [GapSame 1 root1, GapSourced 2 Code]
+                `shouldBe` Left (UnknownGap 2 (Sources Code) [])
+
+        it "takes a linked gap's source, its link kept" $
+            fmap (\tracked -> (tracked.gap.source, tracked.status))
+                . lookup 1
+                . (.gaps)
+                <$> replayed [GapSame 1 root1, GapSourced 1 Code]
+                `shouldBe` Right (Just (Code, Linked root1))
+
+        it "takes a link on a run that stopped" $
+            statusOf
+                <$> replayed [Stopped (Stop Blocked "no access"), GapSame 1 root1]
+                `shouldBe` Right (Just (Linked root1))
   where
+    statusOf = fmap (.status) . lookup 1 . (.gaps)
+    changes = Linking root1 : map Moving moves
     fixer = AgentRole "fixer"
     gap = bareGap "the hook drops a line"
     -- A run with a gap at seq 1, then these events.
@@ -239,6 +318,14 @@ wontFix = WontFix (oneLine "out of scope")
 
 genClosure :: Gen Closure
 genClosure = Gen.choice [Fixed <$> Gen.element [pr1, pr2], pure wontFix]
+
+-- | Roots in another run: a link names a gap anywhere.
+root1, root2 :: EventRef
+root1 = EventRef (runId "c1") 4
+root2 = EventRef (runId "c2") 7
+
+genRoot :: Gen EventRef
+genRoot = EventRef <$> genRunId <*> Gen.integral (Range.linear 1 50)
 
 genMove :: Gen GapMove
 genMove = Gen.choice [Propose <$> Gen.element [pr1, pr2], Close <$> genClosure]

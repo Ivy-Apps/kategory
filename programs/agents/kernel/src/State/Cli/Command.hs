@@ -2534,6 +2534,7 @@ eventHatch = \case
     Event.SessionStarted {} -> Nothing
     Event.GapMoved {} -> Nothing
     Event.GapSourced {} -> Nothing
+    Event.GapSame {} -> Nothing
     Event.SpanStarted {} -> Nothing
     Event.SpanEnded {} -> Nothing
     Event.EpicMoved {} -> Nothing
@@ -3610,6 +3611,16 @@ explain g strict fuel at = \case
                 <> eventRefText ref
                     `commented` "only if it came back"
             )
+    GapLinked ref root change ->
+        refused
+            ("gap " <> eventRefText ref)
+            ("it is linked to gap " <> eventRefText root <> ", whose fix is its fix")
+            (statusChangeLine root change)
+    GapPending ref pr ->
+        refused
+            ("the link of gap " <> eventRefText ref)
+            ("a fix is proposed already in " <> uriText pr <> ": only an open gap links")
+            (gapMoveLine ref (Gap.Close (Gap.Fixed pr)) `commented` "once that PR merged")
     SpanNotOpen (SpanId n) ->
         refused
             ("the end of span " <> tshow n)
@@ -4131,6 +4142,17 @@ gapChangeLine ref = \case
     Gap.Moves move -> gapMoveLine ref move
     Gap.Sources source ->
         Text.unwords ["state gap source", eventRefText ref, Gap.gapSourceText source]
+    Gap.SameAs root -> gapSameLine ref root
+
+-- | The gap command that changes the status of the gap of this @run:seq@ so.
+statusChangeLine :: EventRef -> Gap.StatusChange -> Text
+statusChangeLine ref = \case
+    Gap.Moving move -> gapMoveLine ref move
+    Gap.Linking root -> gapSameLine ref root
+
+-- | The gap command that links the gap of this @run:seq@ to the root it duplicates.
+gapSameLine :: EventRef -> EventRef -> Text
+gapSameLine ref root = Text.unwords ["state gap same", eventRefText ref, eventRefText root]
 
 -- | The gap command that moves the gap of this @run:seq@ so.
 gapMoveLine :: EventRef -> GapMove -> Text
@@ -4235,6 +4257,8 @@ refusalCode =
             VoidBreaks {} -> "void_breaks"
             UnknownGap {} -> "unknown_gap"
             GapClosed {} -> "gap_closed"
+            GapLinked {} -> "gap_linked"
+            GapPending {} -> "gap_pending"
             SpanNotOpen {} -> "span_not_open"
             EpicRefused inner -> case inner of
                 Epic.EpicExists {} -> "epic_exists"

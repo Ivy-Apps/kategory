@@ -325,6 +325,7 @@ genEvent =
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded
+        , GapSame <$> genIJsonNatural <*> (EventRef <$> genRunId <*> genIJsonNatural)
         , do
             role <- AgentRole <$> genText
             -- Its own family, which the line leaves out, or another's.
