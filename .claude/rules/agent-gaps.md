@@ -12,23 +12,31 @@ refactors, DRY and large files do not.
 
 - Record only a gap you are certain of. Record it with
   `state record gap --source <source> --kind <k> --severity <s> "<text>"`,
-  never in a loose file; `state show` lists a run's, `state report gaps`
-  every run's.
+  never in a loose file; `state show` lists a run's.
 - A worker writes a hand-back line per gap instead, on its own line after
   line 1: `Gap: <source> <kind> <severity> <text>`. The source says who
-  owns the fix: `harness`, `code` or `setup`.
+  owns the fix: `harness`, `code` or `setup`. A line without a valid
+  source is not logged: recording the hand-back prints it with a
+  `fix: state record gap --source ...` line.
 - Severity: `blocker` you cannot go on, `slowdown` it cost time,
   `papercut` minor friction.
+- `state record gap` prints up to 3 open gaps like the new one, each as
+  `similar: <run:seq> <score> <text>` with its
+  `fix: state gap same <new> <root>`. Run it for a clear duplicate.
+- `state gap same <dup> <root>` links a duplicate to its root, across runs:
+  the root's fix is its fix. The dup must be exactly open and the root not
+  fixed or won't fix. A member shows its root's status, and its own
+  `proposed`, `fixed` or `wontfix` is refused, naming the root. Void the
+  `gap_same` line to undo a link.
 - `state resume` lists the open gaps by `<run:seq>`. Run
   `state gap proposed <run:seq> --pr <url>` when the fix PR opens and
   `state gap fixed <run:seq> --pr <url>` when it merges, or
   `state gap wontfix <run:seq> "<reason>"`.
-- A fix is a **clear win** only if: the gap is proven on current
-  `origin/main`; the fix is deterministic and low risk; it adds no new
-  special state, flag, rule or judgment call; `state` keeps a necessary and
-  sufficient command set whose output carries the context to act; it saves
-  tokens or round trips or adds reliability; it uses the strongest rung of
-  the logic ladder (`agents-logic-ladder.md`); the kernel stays vendor-free.
+- `state report gaps [--since <t>] [--run <id>] [--repo <owner/name>]
+  [--json]` lists every run's gaps. Each JSON row holds `ref`, `run`,
+  `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`.
+- Only [close-gaps](../../programs/agents/skills/custom/close-gaps/SKILL.md)
+  fixes or closes gaps, and only the clear wins its test names.
 
 ### Idle wake
 

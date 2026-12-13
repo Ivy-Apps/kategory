@@ -312,5 +312,6 @@ run with no parent, notify: the draft is complete and CI runs.
 - A round leaves its PR as is: `state` records `ready.skipped <url>`;
   never `gh pr ready`.
 - Gaps, after ready: log each gap the run hit, your review runs' included,
-  with its source, and fix each wrong source, as `state next` says. Fix or
+  with its source, and fix each wrong source, as `state next` says. Link a
+  clear duplicate a `similar:` line names with `state gap same`. Fix or
   close none: `close-gaps` does that.
