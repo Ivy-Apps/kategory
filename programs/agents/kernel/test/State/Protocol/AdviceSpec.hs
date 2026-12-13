@@ -13,6 +13,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (..))
+import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
 import State.Protocol.Record (Option (..), commandOption, spawnChildOption)
@@ -34,7 +35,6 @@ import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
     corrected,
     fuelSet,
-    genAction,
     genAgentGone,
     genRunFlow,
     genSaid,

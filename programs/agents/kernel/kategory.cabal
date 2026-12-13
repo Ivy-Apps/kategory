@@ -334,6 +334,7 @@ library testlib
     State.Flow.Collect
     State.Flow.Triage
     State.Golden
+    State.Protocol.ActionGen
     State.Protocol.SlotFill
     State.Review.FindingGen
     State.Review.Fixtures
