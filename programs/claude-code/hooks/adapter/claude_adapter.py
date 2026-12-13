@@ -177,7 +177,7 @@ def main() -> None:
 @dataclass(frozen=True, slots=True)
 class ToolFailed:
     """A PostToolUseFailure: a tool call that failed. The vocabulary has no
-    event for it, so no hook runs and Claude gets nothing; its timing line is
+    event for it, so no hook runs and Claude gets `{}`; its timing line is
     all it makes."""
 
 

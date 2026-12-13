@@ -1481,8 +1481,8 @@ def tool_call_line(call: ToolCallEnded) -> bytes:
         "cwd": str(call.cwd),
         "cmd": cmd,
         "error": emit_outcome(call.outcome),
-        # Not in the intent's field list: a background call's duration may
-        # be its launch only, so a reader must be able to leave it out.
+        # No OpenTelemetry name: a background call's duration may be its
+        # launch only, so a reader must be able to leave it out.
         "background": background,
     }
     # ASCII, so a lone surrogate in a path or command is escaped, never an
