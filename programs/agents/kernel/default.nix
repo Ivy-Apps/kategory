@@ -33,6 +33,9 @@
   contextLimits,
   # programs/agents/ctx: the branch diff a review gathers.
   ctx,
+  # skills/custom/upgrader: the suite holds each detector stack to its
+  # reference table there, and each table to its stack.
+  upgraderSkill,
 }:
 let
   inherit (pkgs) lib;
@@ -44,6 +47,7 @@ let
       STATE_ROLES = roles;
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
+      UPGRADER_SKILL = upgraderSkill;
     };
     bins = {
       STATE_BIN = "state";

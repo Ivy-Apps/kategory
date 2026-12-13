@@ -385,6 +385,7 @@ test-suite upgrader-test
     Upgrader.E2ESpec
     Upgrader.Fixtures
     Upgrader.Golden
+    Upgrader.StackFilesSpec
 
   build-depends:
     , bytestring
