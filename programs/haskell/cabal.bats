@@ -1,13 +1,18 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016 # a stub's body expands when the stub runs
+# shellcheck disable=SC2016,SC2218 # a stub's body expands when the stub runs, and bats runs a test once the whole file, its helpers too, is loaded
 # The cabal runners, with cabal and the linters stubbed to log their arguments,
 # and format's fourmolu-fixpoint the real wrapper around that fourmolu stub.
 
 load ../shell-check/test_helper.bash
 
 setup() {
+  # shellcheck source=programs/haskell/report.sh
+  source "$BATS_TEST_DIRNAME/report.sh"
   # shellcheck source=programs/haskell/cabal.sh
   source "$BATS_TEST_DIRNAME/cabal.sh"
+  # Outside any checkout, so no build seeds from this repository's worktrees.
+  cd "$BATS_TEST_TMPDIR" || exit
+  export GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR TMPDIR=$BATS_TEST_TMPDIR
   cabal_file=state.cabal
   source_dirs=(src test)
   test_flags=(--seed=351)
@@ -73,9 +78,8 @@ write_sources() {
 }
 
 @test "outside a git checkout lint checks every file" {
-  cd "$BATS_TEST_TMPDIR"
   write_sources
-  GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR run_lint
+  run_lint
   grep -qx -- 'hlint -j src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx 'cabal-fmt --check state.cabal' "$log"
 }
@@ -136,6 +140,119 @@ write_sources() {
 @test "the repl runs GHC through the heap-capped wrapper" {
   run run_repl "$BATS_TEST_TMPDIR/stamp"
   grep -q -- '^cabal repl .*--with-repl=ghc-capped' "$log"
+}
+
+@test "a fresh worktree's build seeds dist-newstyle from the newest warm sibling" {
+  package_repo
+  warm_dist . old '-2 minutes'
+  worktree newer
+  warm_dist "$BATS_TEST_TMPDIR/newer/pkg" new '-1 minute'
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  grep -qx new dist-newstyle/build/which
+  [[ "$output" == *"dist-newstyle: seeded from $BATS_TEST_TMPDIR/newer/pkg/dist-newstyle;"* ]]
+  ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "the repl seeds too, from a warm sibling over a newer one with no object file" {
+  package_repo
+  warm_dist . warm '-2 minutes'
+  worktree repl-only
+  mkdir -p "$BATS_TEST_TMPDIR/repl-only/pkg/dist-newstyle/cache"
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_repl "$BATS_TEST_TMPDIR/stamp"
+  grep -qx warm dist-newstyle/build/which
+}
+
+@test "with no warm sibling the build runs cold" {
+  package_repo
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  [ ! -e dist-newstyle ]
+  [[ "$output" != *seed* ]]
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "an existing dist-newstyle is never seeded" {
+  package_repo
+  worktree warm
+  warm_dist "$BATS_TEST_TMPDIR/warm/pkg" warm now
+  mkdir -p dist-newstyle/build
+  echo mine >dist-newstyle/build/which
+  run_build
+  grep -qx mine dist-newstyle/build/which
+}
+
+@test "a failed seed prints its cause, leaves nothing and builds cold" {
+  package_repo
+  worktree warm
+  warm_dist "$BATS_TEST_TMPDIR/warm/pkg" warm now
+  stub cp 'echo "cp: No space left on device" >&2; exit 1'
+  run run_build
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dist-newstyle: no seed from $BATS_TEST_TMPDIR/warm/pkg/dist-newstyle, building cold: cp: No space left on device"* ]]
+  [ ! -e dist-newstyle ]
+  ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "a failed run prints its log's path first, then the failing lines without progress" {
+  stub failing 'printf "[ 1 of 12] Compiling A\n[10 of 12] Compiling B\n"; printf "src/B.hs:1:1: error\n  bad\n" >&2; exit 3'
+  run run_logged failing
+  [ "$status" -eq 3 ]
+  [[ "${lines[0]}" == "log: $BATS_TEST_TMPDIR/"* ]]
+  [ "${lines[*]:1}" = 'src/B.hs:1:1: error   bad' ]
+  grep -qx '\[10 of 12\] Compiling B' "${lines[0]#log: }"
+}
+
+@test "a failed run cut at the cap names its full log" {
+  max_report_lines=1
+  stub failing 'printf "error one\nerror two\n"; exit 1'
+  run run_logged failing
+  [ "${lines[2]}" = "[... 1 more lines, see ${lines[0]#log: }]" ]
+}
+
+@test "a passing run prints its log's last lines, the summary among them" {
+  stub passing 'seq 12; echo "3 examples, 0 failures"'
+  run run_logged passing
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 11 ]
+  [ "${lines[1]}" = 4 ]
+  [ "${lines[10]}" = '3 examples, 0 failures' ]
+}
+
+@test "a failed build prints cabal's error from its log" {
+  stub cabal 'echo "src/A.hs:1:1: error"; exit 1'
+  run run_build
+  [ "$status" -eq 1 ]
+  [[ "${lines[0]}" == "log: "* ]]
+  [ "${lines[1]}" = 'src/A.hs:1:1: error' ]
+}
+
+@test "a failed build stops the test run before the suite" {
+  stub cabal 'echo "cabal $*" >>"$log"; [ "$1" != build ]'
+  run run_test
+  [ "$status" -eq 1 ]
+  ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
+}
+
+# A worktree of package_repo's checkout at $BATS_TEST_TMPDIR/$1.
+worktree() {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/$1"
+}
+
+# A built dist-newstyle in the package dir $1, marked $2, last written at $3.
+warm_dist() {
+  mkdir -p "$1/dist-newstyle/build"
+  echo "$2" >"$1/dist-newstyle/build/which"
+  touch "$1/dist-newstyle/build/Main.o"
+  touch -d "$3" "$1/dist-newstyle"
 }
 
 # A checkout whose package sits in pkg/, as the runner enters it, with

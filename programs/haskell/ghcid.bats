@@ -7,6 +7,8 @@
 load ../shell-check/test_helper.bash
 
 setup() {
+  # shellcheck source=programs/haskell/report.sh
+  source "$BATS_TEST_DIRNAME/report.sh"
   # shellcheck source=programs/haskell/ghcid.sh
   source "$BATS_TEST_DIRNAME/ghcid.sh"
   name=kernel

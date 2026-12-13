@@ -26,7 +26,6 @@ spawn_seconds=10  # until a spawned daemon must show in the process table
 settle_seconds=30
 test_seconds=600
 poll_seconds=0.2
-max_report_lines=200 # keeps a wide breakage from flooding an agent's context
 death_log_lines=40
 
 # Exits 0 when the package typechecks, 1 with GHC's errors when not, and 2
@@ -293,6 +292,7 @@ stale_inputs() {
 report() {
   local first=""
   read -r first <"$outf" || true
+  # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$first" in
     "All good"*", at "*)
       printf '%s)\n' "${first%, at *}"
@@ -303,21 +303,10 @@ report() {
       return 0
       ;;
     *)
-      print_capped "$outf"
+      print_capped "$outf" <"$outf"
       return 1
       ;;
   esac
-}
-
-# Prints a file, cut at a length an agent's context can afford.
-print_capped() {
-  local total
-  total=$(wc -l <"$1")
-  total=$((total))
-  head -n "$max_report_lines" "$1"
-  if [ "$total" -gt "$max_report_lines" ]; then
-    printf '[... %s more lines, see %s]\n' "$((total - max_report_lines))" "$1"
-  fi
 }
 
 # ghcid takes no commands once running, so a run is requested through files:
@@ -366,6 +355,7 @@ report_run() {
   local result
   result=$(<"$test_result")
   result=${result#"$request_id "}
+  # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$result" in
     aborted:*)
       printf '%s: the run %s; see %s\n' "$name" "$result" "$logf" >&2
@@ -375,9 +365,9 @@ report_run() {
       printf '%s: no test matches "%s"\n' "$name" "$1" >&2
       exit 1
       ;;
-    *" 0") print_capped "$test_report" ;;
+    *" 0") print_capped "$test_report" <"$test_report" ;;
     *)
-      print_capped "$test_report"
+      print_capped "$test_report" <"$test_report"
       exit 1
       ;;
   esac

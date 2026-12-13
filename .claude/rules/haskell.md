@@ -21,6 +21,16 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 `kernel-build` is `cabal build all`. `just kernel <runner> <args>` is the same
 as `nix run .#kernel-<runner> -- <args>`.
 
+`kernel-build` and `kernel-test` write their full output to a temp file and
+print `log: <path>` first. On failure they print the log without GHC's
+`[ 1 of 9] Compiling` lines, capped at 200; on success its last 10 lines. Read
+the log instead of rerunning the check.
+
+In a worktree with no `dist-newstyle`, `kernel-build`, `kernel-test` and the
+quick runners first copy the newest one a sibling git worktree has built, and
+say so on stderr. GHC rebuilds only what changed. `rm -rf dist-newstyle`
+rebuilds cold.
+
 Caveats:
 
 - Both test runners take the pattern bare, with no `--match` in front:
@@ -33,7 +43,8 @@ Caveats:
   `nix run .#kernel-*` runners carry their own toolchain.
 - An E2E spec in `quick-test` runs the executable from the last cabal build.
   After an `app/` edit, or in a fresh worktree, run `kernel-build` (or
-  `kernel-test`) first.
+  `kernel-test`) first. In a worktree a runner seeded, that executable
+  is the sibling's until then.
 - An idle ghcid session dies after 2h; the next quick call respawns it
   (a cold start is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
