@@ -8,7 +8,6 @@ module State.Cli.Shell (
     main,
     hook,
     runArgvIO,
-    useUtf8,
     storeDurability,
     recordedEvent,
     AtGather (..),
@@ -54,7 +53,7 @@ import Effectful.Error.Static (Error, catchError, runErrorNoCallStack)
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Effects.Clock (Clock, runClockIO)
 import Effects.Clock qualified as Clock
-import Effects.Console (Console, runConsoleIO)
+import Effects.Console (Console, runConsoleIO, useUtf8)
 import Effects.Console qualified as Console
 import Effects.Ctx (Ctx, runCtxIO)
 import Effects.Ctx qualified as Ctx
@@ -74,7 +73,6 @@ import Effects.Store.Connection (
     OpenRefusal (..),
  )
 import Effects.Store.Migration (applicationId)
-import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
@@ -481,8 +479,7 @@ import State.Step.ReviewRun qualified as ReviewRun
 import State.Table (Steps, familyOf, parseRoles, parseSteps)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (equalFilePath, takeDirectory, (</>))
-import System.IO (hSetEncoding, mkTextEncoding, stderr, stdout)
-import System.IO qualified as IO
+import System.IO (stderr)
 import System.IO.Error (isDoesNotExistError)
 import System.Posix.Env.ByteString qualified as Posix
 
@@ -517,17 +514,6 @@ runArgvIO program = do
         Right decoded ->
             let (durability, rest) = storeDurability decoded
              in runShellIO durability (program rest)
-
-{- | This process speaks UTF-8 whatever its locale, which may be none or the
-ASCII C one: the locale encoding, the file system's and the standard handles'.
--}
-useUtf8 :: IO ()
-useUtf8 = do
-    setLocaleEncoding IO.utf8
-    -- ROUNDTRIP keeps a path's bytes that are not UTF-8, as GHC's default one does (PEP 383).
-    setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP"
-    -- The standard handles took the locale's encoding when they opened.
-    traverse_ (`hSetEncoding` IO.utf8) [stdout, stderr]
 
 -- | A shell program against the real world: the process, its files, git, ctx and GitHub.
 runShellIO ::

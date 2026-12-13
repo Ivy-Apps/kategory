@@ -4,7 +4,7 @@ the whole process, then a time limit on each item.
 module TestHook (hook) where
 
 import Control.Monad ((>=>))
-import State.Cli.Shell (useUtf8)
+import Effects.Console (useUtf8)
 import System.Timeout (timeout)
 import Test.Hspec (Spec, around_, expectationFailure, runIO)
 
