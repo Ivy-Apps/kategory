@@ -8,7 +8,7 @@ import Data.List (isPrefixOf, isSuffixOf, stripPrefix)
 import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
-import System.Directory (doesDirectoryExist, listDirectory)
+import State.Files (packageFiles)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -110,17 +110,6 @@ spec = describe "kernel architecture" $ do
                 (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> imports name)
                 others
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
-
--- | Every file under a directory of the package.
-packageFiles :: FilePath -> IO [FilePath]
-packageFiles dir = do
-    entries <- map ((dir <> "/") <>) <$> listDirectory dir
-    concat <$> traverse below entries
-  where
-    below entry =
-        doesDirectoryExist entry >>= \case
-            True -> packageFiles entry
-            False -> pure [entry]
 
 -- | The modules a flow is built from; none may know who runs it.
 flowModules :: [String]

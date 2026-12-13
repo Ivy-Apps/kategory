@@ -39,6 +39,8 @@ trace         --rows, same transaction--> projections            rebuilt, never 
   optional key is no bump. A removed, renamed or re-typed key bumps the
   type's version and adds one total upcaster. A renamed type adds an
   alias. Upcasting runs at read time only: a stored event never changes.
+  A new type or a bump adds its fixture under the kernel's
+  `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
 - **Decode is total.** Every row decodes to one of three cases:
 
   | Case | Meaning | The run |

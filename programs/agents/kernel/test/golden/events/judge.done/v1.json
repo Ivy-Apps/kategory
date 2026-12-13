@@ -1,0 +1,1 @@
+{"rows":["blockers: a bug"],"verdicts":[{"kind":"keyed","requirement":"R1","version":1,"outcome":"met"},{"kind":"keyed","requirement":"R2","version":1,"outcome":"not_met"}]}
