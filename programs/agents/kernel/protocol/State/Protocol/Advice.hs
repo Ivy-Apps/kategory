@@ -627,8 +627,8 @@ data Assignment = ForTask TaskId | ForSlice SliceId | ForReviewer Slot.Slot
 
 -- | What a run names at its end, by its flow: 'endRefs' renders it.
 data End
-    = {- | An architect's notes file, its ticket's url if it wrote one, then
-      the PR each child engineer finished with.
+    = {- | An architect's or an upgrader's notes file, its ticket's url if
+      it wrote one, then the PR each child engineer finished with.
       -}
       ArchitectEnd FilePath (Maybe Url) [Url]
     | -- | The url of what the run's flow ends in, when the run keeps one.
@@ -1636,21 +1636,25 @@ capSpentText = \case
     SuccessorsOut cap -> "out of successors, all " <> tshow cap <> " used at this Fuel"
     AttemptsOut cap -> "out of attempts, all " <> tshow cap <> " used"
 
-{- | What a run names at its end. An architect's is its notes file, the
-fixed name its skill writes, its ticket's url if it wrote one, then its
-child engineers' PRs: by the run's flow, not its output. Any other run names its flow's output url.
+{- | What a run names at its end. An architect's or an upgrader's is its
+notes file, the fixed name its skill writes, its ticket's url if it wrote
+one, then its child engineers' PRs: by the run's flow, not its output. An
+upgrader that stops at its mode pick names the notes alone: they hold its
+detect report. Any other run names its flow's output url.
 -}
 endOf :: Facts -> RunState -> End
 endOf facts state = case state.start.flow of
-    Leads Architect ->
-        ArchitectEnd
-            (state.start.notes </> "notes.md")
-            state.ticket
-            (foldMap Task.finishedPrs state.fans)
+    Leads Architect -> notesEnd
+    Leads Upgrader -> notesEnd
     Leads Engineer -> output
     Leads TenX -> output
     Reviews _ -> ReviewEnd state.judgement
   where
+    notesEnd =
+        ArchitectEnd
+            (state.start.notes </> "notes.md")
+            state.ticket
+            (foldMap Task.finishedPrs state.fans)
     output =
         OutputEnd
             ( outputUrl

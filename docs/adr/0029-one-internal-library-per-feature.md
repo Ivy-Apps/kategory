@@ -114,4 +114,6 @@ checks do.
   fixtures: GHC 9.10 needs one unit per feature for one warm quick-test
   session. `cabal build all` still compiles every spec, as measured above,
   but a targeted `cabal build <feature>-test` skips the specs of every
-  feature its testlib does not import.
+  feature its testlib does not import. The upgrader (#16) follows the same
+  layout: `upgrader-testlib`, run by `upgrader-test` and `unit-test`, and
+  its E2E spec in `state-e2e`, so it has no check of its own.

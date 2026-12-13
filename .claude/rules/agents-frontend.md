@@ -76,6 +76,7 @@ dir. The paths below drop the feature dir.
 | `effects/` | `Effects.{Clock,Console,Environment,FileSystem,Random}` | the base effects |
 | `log/` | `Data.*`, `Effects.Store.*`, `Effects.Log`, `State.Cli.Query` | the run store, its rows and queries |
 | `cli/` | `State.Cli.*` but `Query`, `Effects.{Ctx,Gh,Git}` | commands, views, the effect shell |
+| `upgrader/` | `Upgrader.*` | `upgrader-detect` and `upgrader-scrub`: read a repo, not a run |
 
 A feature imports its own modules and the features below it in this DAG,
 never one above:
@@ -85,6 +86,8 @@ category <- flows <- review <- run <- protocol <- log <- cli
             flows <- effects <- log
                      effects <- cli
 ```
+
+`upgrader` stands apart: it depends on no feature and none on it.
 
 Cabal and `ArchitectureSpec` enforce the DAG together. Each library's
 `build-depends` lists the `kategory:<feature>` libraries it imports, and
@@ -101,7 +104,8 @@ shared `testlib` depends on `effects` alone. Each feature has its own
 new feature needs a `Feature` case and both library stanzas and its suite
 in `kategory.cabal`: `kernel/default.nix` reads its libraries from there.
 The spec also
-refuses IO or effects outside the `Effects.*` modules and `State.Cli.Shell`.
+refuses IO or effects outside the `Effects.*` modules and `State.Cli.Shell`,
+but in `upgrader`, whose plain IO lives in `Upgrader.Shell`.
 It keeps the module-name layers apart too, lowest first: `State.Category.`
 and `State.Step.`, then `State.Flow.`, `State.Role` and `State.Table`, then
 `State.Run.`, `Data.`, `State.Protocol.` and `State.Cli.`.

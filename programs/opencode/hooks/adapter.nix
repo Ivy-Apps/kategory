@@ -7,6 +7,9 @@
   pkgs,
   # agent_hook.py as a Python library, from programs/agents.
   agentHook,
+  # rule_match.py as a Python library, from programs/agents/ctx: the project's
+  # .claude/rules an after answer carries.
+  ruleMatch,
   # codegen/tools.nix: OpenCode's tools by their vendor-free name.
   tools,
 }:
@@ -17,6 +20,9 @@
   # flake8 off: `python-lint` and `python-types` are the Python gate.
   bin = pkgs.writers.writePython3Bin "agent-hook-opencode" {
     doCheck = false;
-    libraries = [ agentHook ];
+    libraries = [
+      agentHook
+      ruleMatch
+    ];
   } (builtins.readFile ./opencode_adapter.py);
 }

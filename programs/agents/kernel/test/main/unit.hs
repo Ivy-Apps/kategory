@@ -14,6 +14,7 @@ import ReviewSpecs qualified
 import RunSpecs qualified
 import Test.Hspec (Spec, hspec)
 import TestHook (unitHook)
+import UpgraderSpecs qualified
 
 main :: IO ()
 main = hspec spec
@@ -29,3 +30,4 @@ spec =
         EffectsSpecs.spec
         LogSpecs.spec
         CliSpecs.spec
+        UpgraderSpecs.spec

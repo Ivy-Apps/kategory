@@ -51,7 +51,19 @@ It prints, for the plugin:
     before:    {deny: str}             the tool fails with that message
              | {args?, context?}       args: the rewritten args, to set in place;
                                        context: for the tool's output
+    after:     {context?, rules?}      rules: [{path, text}], the project's
+                                       .claude/rules the call loads, each text
+                                       wrapped as OpenCode attaches instructions
+                                       to a tool result; the plugin appends each
+                                       path once per session. A rule that fails
+                                       to read is a line of context instead.
     others:    {context?}
+
+An after envelope's rules sit under its `directory`: those with no `paths:`
+on any call, and those a read, edit or write's `file_path` matches
+(rule_match.py, as Claude Code's "Path-specific rules"). None, and nothing
+read, when OPENCODE_DISABLE_PROJECT_CONFIG is on in the environment OpenCode
+hands the plugin's spawns: the launch does not trust the checkout.
 
 OpenCode has no hand-back tool: a subagent's last reply is its hand-back. A
 task's `<task state="completed">` result, which the parent sees as the tool's
@@ -73,6 +85,7 @@ go on. A hook's own failure is the dispatcher's, and becomes context.
 """
 
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator, Mapping
@@ -126,6 +139,7 @@ from agent_hook import (
     run_note_hook,
     run_verdict_hook,
 )
+from rule_match import Loaded, ReadFailure, Rule, load_rules
 
 # OpenCode's tool id -> its vendor-free name.
 type ToolNames = Mapping[str, Tool]
@@ -182,13 +196,20 @@ def main() -> None:
         tools_path, manifest_path = sys.argv[1:]
         tools = parse_tools(Path(tools_path).read_text())
         manifest = parse_manifest(Path(manifest_path).read_text())
-        asked = parse_opencode(parse_json(sys.stdin.read()), tools)
+        payload = parse_json(sys.stdin.read())
+        asked = parse_opencode(payload, tools)
     except ValueError as error:
         sys.exit(f"agent-hook-opencode: {error}")
-    print(json.dumps(answer(manifest, asked)))
+    disabled = project_config_disabled(
+        os.environ.get("OPENCODE_DISABLE_PROJECT_CONFIG")
+    )
+    rules = project_rules(payload, asked, disabled=disabled)
+    print(json.dumps(answer(manifest, asked, rules)))
 
 
-def answer(manifest: Manifest, asked: Asked) -> JsonObject:
+def answer(manifest: Manifest, asked: Asked, rules: Loaded) -> JsonObject:
+    """`rules` ride on the answer to the events an envelope observes; a before
+    envelope loads none (project_rules)."""
     match asked:
         case BeforeTool() as event:
             verdict = dispatch_verdict(
@@ -196,13 +217,53 @@ def answer(manifest: Manifest, asked: Asked) -> JsonObject:
             )
             return verdict_to_opencode(verdict, event.tool)
         case tuple() as events:
-            return note_to_opencode(
-                reduce(
-                    combine_notes,
-                    (observe(manifest, event) for event in events),
-                    Note(),
-                )
+            observed = reduce(
+                combine_notes,
+                (observe(manifest, event) for event in events),
+                Note(),
             )
+            return note_to_opencode(
+                combine_notes(observed, failures_note(rules.failures))
+            ) | rules_to_opencode(rules.rules)
+
+
+def project_config_disabled(value: str | None) -> bool:
+    """Whether OPENCODE_DISABLE_PROJECT_CONFIG is on, read as OpenCode 1.19.6
+    reads it (core/src/flag/flag.ts truthy): "1" or "true", any case."""
+    return value is not None and value.lower() in {"1", "true"}
+
+
+def project_rules(payload: Json, asked: Asked, *, disabled: bool) -> Loaded:
+    """The .claude/rules under an after envelope's directory that its call
+    loads. The tool's result, which the plugin appends them to, comes last.
+    None, unread, when the launch skips the project's config: the checkout is
+    not trusted, so not even a failure to read one is told."""
+    match disabled, payload, asked:
+        case (
+            False,
+            {"hook": "after", "directory": str(directory)},
+            (*_, AfterTool() as ran),
+        ):
+            return load_rules(Path(directory), touched_file(ran))
+        case _:
+            return Loaded([], [])
+
+
+def touched_file(ran: AfterTool) -> str | None:
+    match ran.tool:
+        case Tool.READ | Tool.EDIT | Tool.WRITE:
+            file_path = ran.input.get("file_path")
+            return file_path if isinstance(file_path, str) else None
+        case (
+            Tool.SHELL
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
+            return None
 
 
 def observe(manifest: Manifest, event: Event) -> Note:
@@ -711,6 +772,41 @@ def note_to_opencode(note: Note) -> JsonObject:
             return {}
         case context:
             return {"context": context}
+
+
+def failures_note(failures: list[ReadFailure]) -> Note:
+    match failures:
+        case []:
+            return Note()
+        case _:
+            return Note(
+                "\n".join(
+                    f"Rule {failure.path} could not be read: {failure.error}"
+                    for failure in failures
+                )
+            )
+
+
+def rules_to_opencode(rules: list[Rule]) -> JsonObject:
+    match rules:
+        case []:
+            return {}
+        case _:
+            return {
+                "rules": [
+                    {"path": str(rule.path), "text": instructions(rule)}
+                    for rule in rules
+                ]
+            }
+
+
+def instructions(rule: Rule) -> str:
+    """As OpenCode 1.19.6 attaches an AGENTS.md to a read's result
+    (tool/read.ts, session/instruction.ts)."""
+    return (
+        f"<system-reminder>\nInstructions from: {rule.path}\n{rule.text}\n"
+        "</system-reminder>"
+    )
 
 
 if __name__ == "__main__":

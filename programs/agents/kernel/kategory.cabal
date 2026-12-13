@@ -60,6 +60,7 @@ library flows
     State.Flow.Role.Architect
     State.Flow.Role.Engineer
     State.Flow.Role.TenX
+    State.Flow.Role.Upgrader
     State.LineCounts
     State.Requirement
     State.Requirement.Id
@@ -301,6 +302,32 @@ library cli
     , time
     , unix
 
+-- The upgrader (upgrader-detect): it reads a repository's git tree and says
+-- which items of the engineering standard it has. Its own feature, on no other:
+-- it shares nothing with the state kernel's features.
+library upgrader
+  import:          shared-properties
+  hs-source-dirs:  upgrader
+  exposed-modules:
+    Upgrader.Detect
+    Upgrader.Detect.Item
+    Upgrader.Detect.Marker
+    Upgrader.Detect.Stack
+    Upgrader.Scrub
+    Upgrader.Scrub.Gitleaks
+    Upgrader.Shell
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , network-uri
+    , process
+    , temporary
+    , text
+    , unix
+
 executable state
   import:         shared-properties
   hs-source-dirs: app/state
@@ -312,6 +339,18 @@ executable state-hook
   hs-source-dirs: app/state-hook
   main-is:        Main.hs
   build-depends:  kategory:cli
+
+executable upgrader-detect
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  kategory:upgrader
+
+executable upgrader-scrub
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-scrub
+  main-is:        Main.hs
+  build-depends:  kategory:upgrader
 
 library testlib
   import:          shared-properties
@@ -654,6 +693,38 @@ library cli-testlib
     , text
     , time
 
+library upgrader-testlib
+  import:             shared-properties
+  hs-source-dirs:     test/upgrader
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:
+    Upgrader.Fixtures
+    Upgrader.ScrubGen
+    UpgraderSpecs
+
+  other-modules:
+    Upgrader.Detect.MarkerSpec
+    Upgrader.Detect.StackSpec
+    Upgrader.DetectGen
+    Upgrader.DetectSpec
+    Upgrader.GitleaksSpec
+    Upgrader.Golden
+    Upgrader.ScrubSpec
+    Upgrader.StackFilesSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-golden
+    , hspec-hedgehog
+    , kategory:upgrader
+    , text
+
 -- What every suite shares. Threaded: the run store's spec runs two writers at
 -- once, and one waiting on SQLite's lock must not stop the other.
 -- -N: the test binary uses every core, in CI too.
@@ -721,6 +792,13 @@ test-suite cli-test
   main-is:        cli.hs
   build-depends:  kategory:cli-testlib
 
+test-suite upgrader-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/main
+  main-is:        upgrader.hs
+  build-depends:  kategory:upgrader-testlib
+
 -- Every feature's unit specs in one binary: CI's suite, and the quick
 -- runners' first GHCi unit.
 test-suite unit-test
@@ -737,6 +815,7 @@ test-suite unit-test
     , kategory:protocol-testlib
     , kategory:review-testlib
     , kategory:run-testlib
+    , kategory:upgrader-testlib
 
 -- The specs that run the built binaries, git or ctx: process-bound, slower.
 test-suite state-e2e
@@ -761,6 +840,7 @@ test-suite state-e2e
     State.E2E.ResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
+    Upgrader.E2ESpec
 
   build-depends:
     , aeson
@@ -782,6 +862,8 @@ test-suite state-e2e
     , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
+    , kategory:upgrader
+    , kategory:upgrader-testlib
     , process
     , sqlite-simple
     , temporary

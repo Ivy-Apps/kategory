@@ -816,6 +816,7 @@ fromWorker steps g state worktreeHead next agent handback = case handback.token 
             Gather.DeriskInterview -> inline s
             Gather.Discuss -> inline s
             Gather.Notes -> inline s
+            Gather.Detect -> inline s
         PlanLayer -> case s of
             Plan.SimplifyP -> reported (took SimplifyPlanDone)
             Plan.GeneralizeP -> reported (took GeneralizePlanDone)

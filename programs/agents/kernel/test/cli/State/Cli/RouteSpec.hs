@@ -357,6 +357,16 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
                     )
                 )
 
+    it "points a typed /upgrader at the upgrader's init" $
+        denied (SkillLead UpgraderSkill) writes
+            `shouldSatisfy` all
+                ( maybe
+                    False
+                    ( "fix: state init --notes \"/tmp/upgrader-<owner>-<repo>-<slug>/\" --flow upgrader\n"
+                        `Text.isSuffixOf`
+                    )
+                )
+
     it "points a spawned lead at the init line in its prompt" $
         denied RoleLead writes
             `shouldSatisfy` all

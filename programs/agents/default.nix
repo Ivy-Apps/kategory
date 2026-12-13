@@ -68,6 +68,7 @@ let
     engineer = ./skills/custom/engineer/SKILL.md;
     "10x" = ./skills/custom/10x-engineer/SKILL.md;
     architect = ./skills/custom/architect/SKILL.md;
+    upgrader = ./skills/custom/upgrader/SKILL.md;
     review-lead = ./roles/review-lead/role.md;
     researcher = ./roles/researcher/role.md;
     refactorer = ./roles/refactorer/role.md;
@@ -308,6 +309,7 @@ let
     roles = pkgs.writeText "roles.json" (builtins.toJSON families);
     vocabulary = ./hooks/vocabulary.json;
     contextLimits = ./hooks/context.json;
+    upgraderSkill = ./skills/custom/upgrader;
   };
   # The kernel's non-test Haskell: its feature libraries' dirs and app/.
   kernelCode = map (dir: ./kernel + "/${dir}") (state.libraryDirs ++ [ "app" ]);
@@ -559,6 +561,7 @@ in
       name = "rendered";
       path = import ./kernel/rendered.nix {
         inherit pkgs state fuelSkills;
+        inherit (flows) leads;
         engineer = ./skills/custom/engineer;
         tenX = ./skills/custom/10x-engineer;
         architect = ./skills/custom/architect;

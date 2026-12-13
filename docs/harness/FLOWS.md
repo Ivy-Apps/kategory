@@ -2,7 +2,7 @@
 
 Which skill to run: [README, Where to start](README.md#where-to-start).
 This page draws each flow: [Engineer](#engineer), [10x](#10x),
-[Architect](#architect) and [Review](#review).
+[Architect](#architect), [Upgrader](#upgrader) and [Review](#review).
 
 A flow is the path one run walks: a state machine. Its states are steps
 (plan, implement, review, ...); its arrows are the outcomes a step can end
@@ -316,6 +316,65 @@ stateDiagram-v2
 
 ```
 
+## Upgrader
+
+Brings a repo to the agent setup standard. The lead runs the detector,
+then picks a mode: `stop` ends at the report, `bootstrap` goes on. It
+gathers and interviews, then derisks, plans, refines, presents and
+confirms, as the engineer does. `adopt` takes the plan, `ticket` files
+one scrubbed epic issue, and `10x/brief` writes a /10x-engineer prompt.
+Source: [`Upgrader.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Upgrader.hs).
+
+```mermaid
+
+stateDiagram-v2
+  direction TB
+  state "gather/researchers" as gather__researchers
+  state "gather/notes" as gather__notes
+  state "gather/research" as gather__research
+  state "derisk/researchers" as derisk__researchers
+  state "derisk/notes" as derisk__notes
+  state "derisk/derisk_research" as derisk__derisk_research
+  state "10x/brief" as 10x__brief
+  [*] --> fuel
+  fuel --> detect: set
+  detect --> mode: done
+  mode --> gather: bootstrap
+  mode --> [*]: stop
+  gather --> gather__researchers: enough
+  gather --> interview: interview
+  gather --> gather__research: research
+  gather__researchers --> gather__notes: done
+  gather__researchers --> gather__researchers: handed_back
+  gather__notes --> derisk: done
+  gather__research --> gather: spawned
+  interview --> gather: asked
+  derisk --> derisk__researchers: enough
+  derisk --> derisk_interview: interview
+  derisk --> derisk__derisk_research: research
+  derisk__researchers --> derisk__notes: done
+  derisk__researchers --> derisk__researchers: handed_back
+  derisk__notes --> plan: done
+  derisk__derisk_research --> derisk: spawned
+  derisk_interview --> derisk: asked
+  plan --> skip_refine: done
+  skip_refine --> simplify_plan: run
+  skip_refine --> present: skip
+  simplify_plan --> generalize_plan: done
+  generalize_plan --> standards_plan: done
+  standards_plan --> align_plan: done
+  align_plan --> present: done
+  present --> confirm: done
+  confirm --> adjust: adjusted
+  confirm --> adopt: confirmed
+  confirm --> present: questions
+  adjust --> derisk: done
+  adopt --> ticket: done
+  ticket --> 10x__brief: written
+  10x__brief --> [*]: written
+
+```
+
 ## Review
 
 One review of a PR, or of the diff from a base, led by the review-lead:
@@ -433,7 +492,7 @@ stateDiagram-v2
 | fan-out | `spawn_engineers`, `spawn_delegates`, `spawn_review` | starts one child run per task, or one child review run |
 
 The lead is the agent that ran the flow's skill (`/engineer`,
-`/10x-engineer`, `/architect`), or the review-lead that leads a
+`/10x-engineer`, `/architect`, `/upgrader`), or the review-lead that leads a
 review run (the `review-lead` role); every other runner is a subagent
 with a narrow role. Each step's runner is one row of
 [`flows/steps.nix`](../../programs/agents/flows/steps.nix),
@@ -472,7 +531,7 @@ what happens at each cap are in
 
 ## Keeping this page true
 
-The four state diagrams above are checked, not trusted. The Nix check
+The five state diagrams above are checked, not trusted. The Nix check
 `rendered` ([`kernel/rendered.nix`](../../programs/agents/kernel/rendered.nix), part of
 `checks.<system>.agents`) runs `state render mermaid --flow <flow>` for each
 flow and fails when this page does not hold the output exactly, as a whole

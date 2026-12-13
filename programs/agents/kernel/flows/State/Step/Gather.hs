@@ -5,7 +5,9 @@
 interview the user; or, at a design discussion, ask the user design
 questions. Derisk repeats the gather's two actions as a pre-mortem, with
 steps of its own so its prose and meters are its own. The researchers'
-notes merge into the context once every one handed back.
+notes merge into the context once every one handed back. An upgrader run
+first detects how far a repository is from the standard: the lead runs the
+detector and keeps its report in the notes.
 -}
 module State.Step.Gather (
     GatherStep (..),
@@ -25,6 +27,7 @@ type data GatherStep
     | DeriskInterview
     | Discuss
     | Notes
+    | Detect
 
 instance StepSet GatherStep where
     type Raises Research = '[]
@@ -33,6 +36,7 @@ instance StepSet GatherStep where
     type Raises DeriskInterview = '[]
     type Raises Discuss = '[ 'Discusses]
     type Raises Notes = '[]
+    type Raises Detect = '[]
 
     type Sig Research = '( 'Ctx, 'Nothing, 'Ctx)
     type Sig Interview = '( 'Ctx, 'Nothing, 'Ctx)
@@ -40,6 +44,7 @@ instance StepSet GatherStep where
     type Sig DeriskInterview = '( 'Ctx, 'Nothing, 'Ctx)
     type Sig Discuss = '( 'Ctx, 'Nothing, 'Ctx)
     type Sig Notes = '( 'List 'Ctx, 'Nothing, 'Ctx)
+    type Sig Detect = '( 'Ctx, 'Nothing, 'Ctx)
 
     data Sing s where
         Research :: Sing Research
@@ -48,6 +53,7 @@ instance StepSet GatherStep where
         DeriskInterview :: Sing DeriskInterview
         Discuss :: Sing Discuss
         Notes :: Sing Notes
+        Detect :: Sing Detect
 
     data Outcome s l where
         -- \| A researcher is spawned.
@@ -64,6 +70,8 @@ instance StepSet GatherStep where
         DiscussAsked :: Outcome Discuss 'Continued
         -- \| The researchers' hand-backs are merged into the notes.
         NotesDone :: Outcome Notes 'Continued
+        -- \| The detector's report is in the notes.
+        DetectDone :: Outcome Detect 'Continued
 
     layerSteps =
         [ SomeStep Research
@@ -72,6 +80,7 @@ instance StepSet GatherStep where
         , SomeStep DeriskInterview
         , SomeStep Discuss
         , SomeStep Notes
+        , SomeStep Detect
         ]
       where
         _listsEvery :: Sing (s :: GatherStep) -> ()
@@ -82,6 +91,7 @@ instance StepSet GatherStep where
             DeriskInterview -> ()
             Discuss -> ()
             Notes -> ()
+            Detect -> ()
 
     stepName =
         StateName . \case
@@ -91,6 +101,7 @@ instance StepSet GatherStep where
             DeriskInterview -> "derisk_interview"
             Discuss -> "discuss"
             Notes -> "notes"
+            Detect -> "detect"
 
     outcomes = \case
         Research -> OpensChildren
@@ -99,6 +110,7 @@ instance StepSet GatherStep where
         DeriskInterview -> Continues (OutcomeName "asked")
         Discuss -> Continues (OutcomeName "asked")
         Notes -> Continues (OutcomeName "done")
+        Detect -> Continues (OutcomeName "done")
 
     pack = \case
         o@ResearchSpawned -> packed Research o
@@ -109,6 +121,7 @@ instance StepSet GatherStep where
         o@DeriskInterviewAsked -> packed DeriskInterview o
         o@DiscussAsked -> packed Discuss o
         o@NotesDone -> packed Notes o
+        o@DetectDone -> packed Detect o
 
     encodeOutcome = \case
         ResearchSpawned -> mempty
@@ -119,6 +132,7 @@ instance StepSet GatherStep where
         DeriskInterviewAsked -> mempty
         DiscussAsked -> mempty
         NotesDone -> mempty
+        DetectDone -> mempty
 
     decoders =
         [ Decoder Research (const (pure ResearchSpawned))
@@ -129,6 +143,7 @@ instance StepSet GatherStep where
         , Decoder DeriskInterview (const (pure DeriskInterviewAsked))
         , Decoder Discuss (const (pure DiscussAsked))
         , Decoder Notes (const (pure NotesDone))
+        , Decoder Detect (const (pure DetectDone))
         ]
 
 deriving stock instance Show (Sing (s :: GatherStep))

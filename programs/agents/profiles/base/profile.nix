@@ -26,6 +26,7 @@
     "pr-description"
     "qa"
     "ui-coding"
+    "upgrader"
   ];
   instructions = mkInstructions {
     forAll = [

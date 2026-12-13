@@ -8,6 +8,7 @@
 analyze = "programs/agents/analyze/analyze.py"
 bash_commands = "programs/agents/hooks/guards/shared/bash_commands.py"
 post = "programs/pr-review/post.py"
+rule_match = "programs/agents/ctx/rule_match.py"
 
 # Scratch directory = what those tests import or read.
 [python.test-support]
