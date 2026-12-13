@@ -36,14 +36,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_hook import (
-    Agent,
     BeforeTool,
-    Caller,
     Deny,
-    Root,
-    Spawned,
     Tool,
+    caller_role,
     emit_result,
+    may_edit,
     parse_event,
 )
 from bash_commands import Parsed, Simple, Sink, Unparsable, is_tail_follow, parse
@@ -211,18 +209,11 @@ def deny_reason(event: str) -> str | None:
         case BeforeTool(
             tool=Tool.SHELL, cwd=cwd, caller=caller, input={"command": str(command)}
         ):
-            verdict = shell_verdict(command, str(cwd), edits=may_edit(caller))
+            edits = may_edit(caller_role(caller), EDIT_ROLES)
+            verdict = shell_verdict(command, str(cwd), edits=edits)
             return explain(verdict, BASH_HINT)
         case _:
             return None
-
-
-def may_edit(caller: Caller) -> bool:
-    """Whether the caller may edit, so the print rule applies. With no role it
-    may: the rule stays on where the hook cannot tell."""
-    match caller:
-        case Root(role=role) | Spawned(agent=Agent(role=role)):
-            return role is None or role in EDIT_ROLES
 
 
 def explain(verdict: Verdict | None, size_hint: str) -> str | None:

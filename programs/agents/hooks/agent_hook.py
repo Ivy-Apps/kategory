@@ -1471,6 +1471,13 @@ def caller_role(caller: Caller) -> Role | None:
             return role
 
 
+def may_edit(role: Role | None, edit_roles: frozenset[str]) -> bool:
+    """Whether a caller of `role` may edit, `edit_roles` the roles whose
+    capabilities hold `edit`. With no role it may: an edit rule stays on where
+    the hook cannot tell."""
+    return role is None or role in edit_roles
+
+
 def emit_outcome(outcome: ToolOutcome) -> str | None:
     match outcome:
         case Succeeded():

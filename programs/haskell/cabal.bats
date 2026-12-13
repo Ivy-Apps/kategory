@@ -16,6 +16,7 @@ setup() {
   cabal_file=state.cabal
   source_dirs=(src test)
   test_flags=(--seed=351)
+  failure_report=dist-newstyle/hspec-failures
   declare -gA bins=([STATE_BIN]=state)
   log=$BATS_TEST_TMPDIR/log
   export log
@@ -161,6 +162,18 @@ write_sources() {
   [[ "$output" == *"dist-newstyle: seeded from $BATS_TEST_TMPDIR/repo/pkg/dist-newstyle;"* ]]
   ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
   grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "a seeded dist-newstyle leaves the sibling's failure report behind" {
+  package_repo
+  warm_dist . warm '-1 minute'
+  echo report >dist-newstyle/hspec-failures
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  grep -qx warm dist-newstyle/build/which
+  [ ! -e dist-newstyle/hspec-failures ]
 }
 
 @test "the repl seeds too, from a warm sibling over a newer one with no object file" {
