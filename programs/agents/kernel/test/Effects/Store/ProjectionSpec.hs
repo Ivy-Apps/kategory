@@ -914,6 +914,7 @@ spec = describe "Effects.Store.Projection" $ do
             cover 5 "a ruling" ("rulings" `elem` tables)
             cover 5 "an answer" ("answers" `elem` tables)
             cover 5 "a gap with evidence" ("gap_evidence" `elem` tables)
+            cover 2 "a linked gap" (anyColumn "root_run_id" logged)
             cover 5 "a note" ("notes" `elem` tables)
             cover 5 "a feedback" ("feedback" `elem` tables)
             cover 5 "a label" ("labels" `elem` tables)

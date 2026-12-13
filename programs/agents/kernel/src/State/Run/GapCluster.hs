@@ -11,8 +11,10 @@ need every run: the root exists, its cluster is not closed, no cycle.
 module State.Run.GapCluster (
     Links,
     links,
+    linksAmong,
     rootOf,
     ClusterStatus (..),
+    rootStatus,
     clusterStatus,
     LinkDecision (..),
     LinkRefusal (..),
@@ -39,6 +41,15 @@ logged) is dropped, so a voided root's members are roots again.
 links :: (EventRef -> Bool) -> Map EventRef EventRef -> Links
 links known = Links . Map.filterWithKey (\dup named -> known dup && known named)
 
+{- | The links among these gaps, each by its status: a linked gap to the
+gap it names ('links').
+-}
+linksAmong :: Map EventRef GapStatus -> Links
+linksAmong statuses =
+    links
+        (`Map.member` statuses)
+        (Map.fromList [(gap, named) | (gap, Linked named) <- Map.toList statuses])
+
 {- | The root of a gap's cluster: the end of its chain of links, the gap
 itself when it names none. The kernel refuses a link that closes a cycle,
 so a chain ends; should a log still hold one, each gap on or into the
@@ -58,6 +69,13 @@ its own status, so this type has no linked case.
 -}
 data ClusterStatus = RootOpen | RootFixProposed Uri | RootClosed Closure
     deriving stock (Eq, Show)
+
+-- | The cluster status as the gap status a root holding it shows.
+rootStatus :: ClusterStatus -> GapStatus
+rootStatus = \case
+    RootOpen -> Open
+    RootFixProposed pr -> FixProposed pr
+    RootClosed closure -> Closed closure
 
 {- | A gap's cluster status, by the status of its root; 'Nothing' when the
 root is not a known gap.

@@ -5,8 +5,9 @@ time, and of one run's tree. Stored times are the store's fixed-width UTC text, 
 text order is time order and @col >= ?@ compares times. Rows come in run
 order, then by time or id.
 
-Only the waits report's rest time and a run's tree are computed outside
-SQL, by "Data.Report", from rows read back here.
+Only the waits report's rest time and a run's tree, by "Data.Report", and
+each gap's cluster status, by "Data.Report.Gaps", are computed outside SQL,
+from rows read back here.
 -}
 module Effects.Store.Report (
     Filter (..),
@@ -22,6 +23,7 @@ import Control.Exception (throwIO)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Json (jsonText)
 import Data.Report (SpanTime (..), Visit (..), rests, restsJson, runTree)
+import Data.Report.Gaps qualified as Gaps
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -93,28 +95,41 @@ signals ro window =
             , "ORDER BY run_id, seq"
             ]
 
--- | One row per gap, named @<run_id>:<id>@, by the time of its @gap@ line.
+{- | One row per gap, named @<run_id>:<id>@, by the time of its @gap@ line,
+its status its cluster's ("Data.Report.Gaps"). Every gap is read back, the
+filter only marking those it keeps: a kept duplicate's root may lie outside it.
+-}
 gaps :: ReadOnly -> Filter -> IO Result
-gaps ro window =
-    bound ro window
-        >>= fixed
+gaps ro window = do
+    params <- bound ro window
+    stored <-
+        readBack
             ro
-            [ "SELECT"
-            , "  gaps.run_id || ':' || gaps.id AS gap,"
-            , "  gaps.source,"
-            , "  gaps.kind,"
-            , "  gaps.severity,"
-            , "  gaps.area,"
-            , "  gaps.status,"
-            , "  gaps.fix_pr_url,"
-            , "  gaps.wont_fix_reason,"
-            , "  gaps.reporter_role,"
-            , "  gaps.text"
+            [ "SELECT json_group_array(json_object("
+            , "  'runId', gaps.run_id,"
+            , "  'id', gaps.id,"
+            , "  'kept', json(iif((?1 IS NULL OR events.time >= ?1) AND "
+                <> inRun "gaps.run_id"
+                <> ", 'true', 'false')),"
+            , "  'source', gaps.source,"
+            , "  'kind', gaps.kind,"
+            , "  'severity', gaps.severity,"
+            , "  'area', gaps.area,"
+            , "  'status', gaps.status,"
+            , "  'fixPrUrl', gaps.fix_pr_url,"
+            , "  'wontFixReason', gaps.wont_fix_reason,"
+            , "  'rootRunId', gaps.root_run_id,"
+            , "  'rootSeq', gaps.root_seq,"
+            , "  'reporterRole', gaps.reporter_role,"
+            , "  'text', gaps.text))"
             , "FROM gaps"
             , "JOIN events ON events.run_id = gaps.run_id AND events.seq = gaps.id"
-            , "WHERE (?1 IS NULL OR events.time >= ?1) AND " <> inRun "gaps.run_id"
-            , "ORDER BY gaps.run_id, gaps.id"
             ]
+            params
+    either
+        (throwIO . userError . ("a report's gaps: " <>) . Text.unpack)
+        (pure . Gaps.table)
+        (Gaps.reported stored)
 
 {- | One row per feedback line, named @<run_id>:<id>@, by its time: where
 the run stood then, its task its spawn's when a fan-out spawned it.

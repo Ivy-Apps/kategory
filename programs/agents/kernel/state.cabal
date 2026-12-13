@@ -53,6 +53,7 @@ library
     Data.Projection.Tasks
     Data.Projection.Views
     Data.Report
+    Data.Report.Gaps
     Data.Table
     Data.Tsv
     Effects.Clock
@@ -265,6 +266,8 @@ test-suite state-test
     Data.Payload.EventSpec
     Data.Payload.Fixtures
     Data.Payload.SnapshotSpec
+    Data.Projection.GapsSpec
+    Data.Report.GapsSpec
     Data.ReportSpec
     Data.TsvSpec
     Effects.FileSystemSpec

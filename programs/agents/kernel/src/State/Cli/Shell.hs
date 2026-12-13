@@ -2766,10 +2766,7 @@ linkPlan dup root others run =
         , other /= run.state.run
         , Right (_, state) <- [replayedLeniently other (first :| rest)]
         ]
-    named =
-        GapCluster.links
-            (`Map.member` statuses)
-            (Map.fromList [(gap, linked) | (gap, Gap.Linked linked) <- Map.toList statuses])
+    named = GapCluster.linksAmong statuses
 
 {- | @state record user_needed <run:seq> --done@: the need's close,
 appended to the need's own run as a gap move is ('inRunOf'), when that run
