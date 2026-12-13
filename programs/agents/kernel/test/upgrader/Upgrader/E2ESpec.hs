@@ -92,7 +92,7 @@ scrubSpec = describe "upgrader-scrub" $ do
             let encoded = base64 (encodeUtf8 ("ghp_" <> token 36 7))
                 canary =
                     Text.unlines
-                        ["Résumé der Änderungen ✓", "naïve café: " <> encoded <> " im Text", "Ende"]
+                        ["Résumé der Änderungen ✓", "naïve café: " <> encoded <> " im Text", "Schluss"]
             (code, out, err) <- run root repoArgs (encodeUtf8 canary)
             (code, err) `shouldBe` (ExitFailure 1, [hitAt "secret" canary encoded])
             out `shouldBe` Text.replace encoded "[redacted:secret]" canary
@@ -104,7 +104,7 @@ scrubSpec = describe "upgrader-scrub" $ do
                 =<< scrubIn ClosedStdout bin env root repoArgs (encodeUtf8 dirty)
     it "exits 2 with one line of its own when stdin is not UTF-8" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            failsWithOneLine =<< run root repoArgs "caf\xe9\n"
+            failsWithOneLine =<< run root repoArgs "bad \xff byte\n"
     it "exits 2 with one line of its own when the deny file is missing" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
             failsWithOneLine
