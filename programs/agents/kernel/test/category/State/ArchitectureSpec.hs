@@ -279,7 +279,8 @@ mayDepend (feature, part) library = case (part, Map.lookup library featureNamed)
     (Code, Just (other, Code)) -> Set.member other (allowed feature)
     (Code, Just (_, Specs)) -> False
     (Code, Nothing) -> False
-    (Specs, Just (other, _)) -> other == feature || Set.member other (allowed feature)
+    (Specs, Just (other, Code)) -> other == feature || Set.member other (allowed feature)
+    (Specs, Just (other, Specs)) -> other == feature || Set.member other (allowed feature)
     (Specs, Nothing) -> library == testlib
 
 -- | The helpers every feature's specs share, in no feature.

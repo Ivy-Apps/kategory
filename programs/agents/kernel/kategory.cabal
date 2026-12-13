@@ -333,10 +333,7 @@ library category-testlib
   import:             shared-properties
   hs-source-dirs:     test/category
   build-tool-depends: hspec-discover:hspec-discover
-  exposed-modules:
-    CategorySpecs
-    State.Cli.SimilarGaps
-
+  exposed-modules:    CategorySpecs
   other-modules:
     State.ArchitectureSpec
     State.Category.FuelSpec
@@ -596,6 +593,7 @@ library cli-testlib
     Doubles.Ctx
     Doubles.Git
     State.Cli.Shell.World
+    State.Cli.SimilarGaps
 
   other-modules:
     Doubles.Gh
@@ -639,7 +637,6 @@ library cli-testlib
     , hspec
     , hspec-hedgehog
     , kategory:category
-    , kategory:category-testlib
     , kategory:cli
     , kategory:effects-testlib
     , kategory:flows
@@ -773,7 +770,6 @@ test-suite state-e2e
     , effectful
     , filepath
     , kategory:category
-    , kategory:category-testlib
     , kategory:cli
     , kategory:cli-testlib
     , kategory:effects
