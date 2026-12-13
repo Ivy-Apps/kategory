@@ -51,6 +51,7 @@ go on.
 | `SessionStart` | `sessionStart` | `additionalContext` |
 | `PreToolUse` | `beforeTool` | `permissionDecision: deny` and its reason, or `additionalContext` |
 | `PostToolUse` | `afterTool` | `additionalContext` |
+| `PostToolUseFailure` (the `afterTool` matcher) | none: no hook runs on a failed call | `{}` |
 | `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role | `additionalContext` |
 | `UserPromptExpansion` (no matcher) | `promptExpansion`, `command_name` as the skill | `additionalContext` |
 | `SubagentStop` and `Stop` (no matcher) | `agentStop`, the lead's with no agent; `running`: the `background_tasks` of type `subagent` with status `running` | nothing: any context or decision there keeps the agent going |
@@ -62,7 +63,14 @@ Every event names the session's `transcript_path`, and its `launch_dir`:
 event of the lead names its `lead_role`: under `--agent <role>` (or settings'
 `agent`) Claude sends that role as `agent_type` with no `agent_id` on each of
 the lead's hooks; with none, `lead_role` is null. The lead stays no `agent`. A `PreToolUse` or
-`PostToolUse` names its `tool_use_id` as `call`. A `SubagentHandback` call
+`PostToolUse` names its `tool_use_id` as `call`. After its answer, flushed,
+each `PostToolUse` and `PostToolUseFailure` appends the call's timing line
+(`ToolCallEnded`) to `$XDG_STATE_HOME/agents/tool-calls/<UTC date>.jsonl`:
+the raw `tool_name`, `duration_ms`, a Bash `command` cut to 200 characters,
+`run_in_background`, and the failure's class: `Exit code N` from the first
+line of `error`, `interrupted` from `is_interrupt`, else `_OTHER`. A line it
+cannot write is lost silently: the answer and exit stay the same. A
+`SubagentHandback` call
 and a `SubagentStop` carry the subagent's `usage`: the sum over its whole
 transcript (`subagents/agent-<id>.jsonl`), each request once by message id,
 `input_tokens` with what the cache read and wrote. Not the `Agent` result's

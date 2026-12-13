@@ -52,6 +52,7 @@ from agent_hook import (
     emit_event,
     parse_event,
     parse_transcript,
+    tool_call_line,
     watchdog_wait,
 )
 from claude_adapter import (
@@ -68,11 +69,13 @@ from claude_adapter import (
     parse_model_line,
     parse_tools,
     session_export,
+    tool_call_ended,
     turn_waits,
     verdict_to_claude,
 )
 from hypothesis import given
 from hypothesis import strategies as st
+from json_strategies import json_values
 from recorded_events import recorded, recorded_all, recorded_transcripts
 from transcript_fixtures import (
     THINKING,
@@ -1296,10 +1299,23 @@ def adapter(
         capture_output=True,
         text=True,
         check=False,
-        # Claude's own CLAUDE_PROJECT_DIR, when the tests run under it, stays out.
+        # Claude's own CLAUDE_PROJECT_DIR, when the tests run under it, stays
+        # out, and the tool-call log goes to the test's own state home.
         env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        | {"XDG_STATE_HOME": str(tmp_path / "state")}
         | (env or {}),
     )
+
+
+def tool_call_lines(tmp_path: Path) -> list[JsonObject]:
+    """The lines of the one day file the adapter logged under `adapter`'s
+    state home, read by glob so no test names a date."""
+    days = list((tmp_path / "state" / "agents" / "tool-calls").glob("*.jsonl"))
+    assert len(days) == 1, days
+    return [
+        cast("JsonObject", json.loads(line))
+        for line in days[0].read_text().splitlines()
+    ]
 
 
 def declared(name: str, tools: list[Json] | None, code: str) -> JsonObject:
@@ -1777,6 +1793,188 @@ def test_the_built_adapter_runs_an_end_events_hook_and_prints_nothing_for_claude
         }
         | wire
     )
+
+
+# ---- The tool-call timing log: one line per call a PostToolUse(Failure) ends ------
+
+# A failed Bash call, as the hooks docs show a PostToolUseFailure: no
+# tool_response, the error text first line `Exit code N`.
+FAILED: JsonObject = {
+    **COMMON,
+    **WORKER,
+    "hook_event_name": "PostToolUseFailure",
+    "tool_name": "Bash",
+    "tool_input": {"command": "false", "description": "Fail"},
+    "tool_use_id": "toolu_04",
+    "error": "Exit code 1\n",
+    "is_interrupt": False,
+    "duration_ms": 12,
+}
+END = datetime(2026, 12, 13, 1, 2, 3, tzinfo=UTC)
+
+
+def logged(payload: JsonObject) -> JsonObject:
+    """The line the adapter logs for `payload`, built as main builds it."""
+    ended = tool_call_ended(payload, TOOLS, END)
+    assert ended is not None
+    return cast("JsonObject", json.loads(tool_call_line(ended)))
+
+
+def test_a_shell_call_that_ran_logs_its_command_duration_and_no_error() -> None:
+    assert logged(RAN | {"duration_ms": 1496}) == {
+        "end": "2026-12-13T01:02:03.000Z",
+        "duration_ms": 1496,
+        "call": "toolu_03",
+        "tool": "Bash",
+        "session": "abc123",
+        "role": "implementer",
+        "cwd": "/work/repo",
+        "cmd": "gh pr create --draft",
+        "error": None,
+        "background": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        pytest.param({}, "Exit code 1", id="exit code"),
+        pytest.param({"is_interrupt": True}, "interrupted", id="interrupted"),
+        pytest.param({"error": "Permission denied"}, "_OTHER", id="other text"),
+        pytest.param({"error": None}, "_OTHER", id="no error text"),
+    ],
+)
+def test_a_failed_call_logs_its_error_class_never_its_text(
+    failure: JsonObject, error: str
+) -> None:
+    assert logged(FAILED | failure)["error"] == error
+
+
+def test_a_background_shell_call_is_logged_as_background() -> None:
+    background = RAN | {"tool_input": {"command": "sleep 9", "run_in_background": True}}
+
+    assert logged(background)["background"] is True
+
+
+def test_a_tool_other_than_the_shell_logs_its_claude_name_and_no_command() -> None:
+    line = logged(RAN | {"tool_name": "WebSearch", "tool_input": {"query": "x"}})
+
+    assert (line["tool"], line["cmd"], line["background"]) == ("WebSearch", None, False)
+
+
+def test_the_lead_logs_its_lead_role() -> None:
+    assert logged(LEAD_RAN | {"agent_type": "review-lead"})["role"] == "review-lead"
+
+
+@pytest.mark.parametrize("duration", [None, True, "12", 1.5])
+def test_a_duration_claude_sends_as_no_integer_is_logged_as_none(
+    duration: Json,
+) -> None:
+    assert logged(RAN | {"duration_ms": duration})["duration_ms"] is None
+
+
+@given(
+    st.dictionaries(
+        st.sampled_from(["duration_ms", "error", "is_interrupt"]), json_values
+    ),
+    json_values,
+)
+def test_a_call_logs_one_line_whatever_shape_its_timing_fields_take(
+    fields: JsonObject, background: Json
+) -> None:
+    shell = {"command": "false", "run_in_background": background}
+
+    ended = tool_call_ended(FAILED | fields | {"tool_input": shell}, TOOLS, END)
+
+    assert ended is not None
+    assert tool_call_line(ended).count(b"\n") == 1
+
+
+def test_an_event_that_ends_no_tool_call_logs_nothing() -> None:
+    assert tool_call_ended(SPAWN, TOOLS, END) is None
+
+
+def test_the_built_adapter_logs_a_call_that_ran_after_its_hooks(
+    tmp_path: Path,
+) -> None:
+    done = adapter(tmp_path, {"afterTool": [echo("tool")]}, RAN)
+
+    assert echoed(done) == "shell"
+    assert [line["call"] for line in tool_call_lines(tmp_path)] == ["toolu_03"]
+
+
+def test_the_built_adapter_answers_a_failed_call_with_nothing_and_logs_it(
+    tmp_path: Path,
+) -> None:
+    seen = tmp_path / "seen.json"
+
+    done = adapter(tmp_path, {"afterTool": [recording(seen)]}, FAILED)
+
+    assert (done.returncode, done.stderr, json.loads(done.stdout)) == (0, "", {})
+    assert not seen.exists()
+    assert [(line["call"], line["error"]) for line in tool_call_lines(tmp_path)] == [
+        ("toolu_04", "Exit code 1")
+    ]
+
+
+def test_the_built_adapter_appends_each_call_to_the_days_file(tmp_path: Path) -> None:
+    for payload in (RAN, FAILED):
+        _ = adapter(tmp_path, {}, payload)
+
+    assert [line["call"] for line in tool_call_lines(tmp_path)] == [
+        "toolu_03",
+        "toolu_04",
+    ]
+
+
+def test_the_built_adapter_keeps_the_log_private(tmp_path: Path) -> None:
+    _ = adapter(tmp_path, {}, FAILED)
+
+    folder = tmp_path / "state" / "agents" / "tool-calls"
+    (day,) = folder.glob("*.jsonl")
+    assert (folder.stat().st_mode & 0o777, day.stat().st_mode & 0o777) == (
+        0o700,
+        0o600,
+    )
+
+
+@pytest.mark.parametrize("payload", [RAN, FAILED], ids=["ran", "failed"])
+def test_the_built_adapter_answers_the_same_when_the_log_cannot_be_written(
+    tmp_path: Path, payload: JsonObject
+) -> None:
+    blocked = tmp_path / "not-a-dir"
+    _ = blocked.write_text("")
+    manifest: JsonObject = {"afterTool": [echo("call")]}
+    logged_dir = tmp_path / "logged"
+    logged_dir.mkdir()
+
+    writable = adapter(logged_dir, manifest, payload)
+    broken = adapter(tmp_path, manifest, payload, {"XDG_STATE_HOME": str(blocked)})
+
+    assert (broken.returncode, broken.stderr, broken.stdout) == (
+        0,
+        "",
+        writable.stdout,
+    )
+
+
+def test_the_built_adapter_logs_nothing_at_an_event_that_ends_no_call(
+    tmp_path: Path,
+) -> None:
+    done = adapter(tmp_path, {}, SPAWN)
+
+    assert done.returncode == 0, done.stderr
+    assert not (tmp_path / "state").exists()
+
+
+def test_the_built_adapter_refuses_a_failed_call_it_cannot_read(tmp_path: Path) -> None:
+    unreadable = {k: v for k, v in FAILED.items() if k != "tool_name"}
+
+    done = adapter(tmp_path, {}, unreadable)
+
+    assert done.returncode == 1
+    assert done.stderr.startswith("agent-hook-claude: a PostToolUseFailure lacks")
+    assert not (tmp_path / "state").exists()
 
 
 # ---- Watchdog waits: the lead's stop reads them from its last turn --------------

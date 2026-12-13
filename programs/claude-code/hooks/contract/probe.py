@@ -4,8 +4,10 @@ snapshotted from the real `claude` client and compared to snapshot.json.
 `claude -p` runs in a throwaway repo against model.py, a scripted stand-in
 for the Messages API on 127.0.0.1, with a dummy key and its own config dir:
 no login, no network, no cost, and the same turns every run. A recording
-hook sees every SessionStart, PreToolUse and PostToolUse, rewrites three
-inputs, and the mock sees whether the rewrites reached the next turn.
+hook sees every SessionStart, PreToolUse, PostToolUse and
+PostToolUseFailure, rewrites three inputs, and the mock sees whether the
+rewrites reached the next turn. A scripted shell call fails, for the
+PostToolUseFailure and its error's first line.
 Managed settings that allow only Anthropic's API refuse the mock; there the
 run says REFUSED and `--live` (live.py) is the probe.
 
@@ -231,6 +233,7 @@ def recording_settings(log: Path) -> Json:
             "SessionStart": [{"matcher": "startup|resume|compact", "hooks": hooks}],
             "PreToolUse": [{"matcher": "*", "hooks": hooks}],
             "PostToolUse": [{"matcher": "*", "hooks": hooks}],
+            "PostToolUseFailure": [{"matcher": "*", "hooks": hooks}],
         }
     }
 
@@ -315,6 +318,13 @@ def event(payload: Payload, repo: Path) -> Json:
             )
         case {"tool_response": dict() as response}:
             shown["response_keys"] = names(response)
+        case _:
+            pass
+    match payload:
+        # The timing log reads a shell exit code from this line; the rest is
+        # the shell's own words.
+        case {"hook_event_name": "PostToolUseFailure", "error": str(error)}:
+            shown["error_first_line"] = error.partition("\n")[0]
         case _:
             pass
     return shown

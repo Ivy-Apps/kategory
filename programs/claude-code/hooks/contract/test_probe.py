@@ -7,7 +7,15 @@ from pathlib import Path
 
 from hypothesis import given
 from hypothesis import strategies as st
-from model import HANDBACK_TAG, ORIGINAL_COMMAND, REWRITE_TAG, SPAWN_TAG, Json, Payload
+from model import (
+    FAILING_COMMAND,
+    HANDBACK_TAG,
+    ORIGINAL_COMMAND,
+    REWRITE_TAG,
+    SPAWN_TAG,
+    Json,
+    Payload,
+)
 from probe import Logs, diff, record, refused, rewrite
 
 LEAD_TOOLS: list[Json] = ["Agent", "Bash", "Read", "Write"]
@@ -20,6 +28,7 @@ class Breakage(Enum):
     RENAMED_HANDBACK = auto()
     UNTAGGED_SUBAGENT = auto()
     IGNORED_UPDATED_INPUT = auto()
+    REWORDED_EXIT_CODE = auto()
 
 
 def healthy_run(
@@ -37,6 +46,11 @@ def healthy_run(
         "ReportBack" if breaks is Breakage.RENAMED_HANDBACK else "SubagentHandback"
     )
     ran = f"echo {REWRITE_TAG}" if honours_updated_input else ORIGINAL_COMMAND
+    exit_line = (
+        "Command failed with exit code 1"
+        if breaks is Breakage.REWORDED_EXIT_CODE
+        else "Exit code 1"
+    )
     subagent: Payload = (
         {}
         if breaks is Breakage.UNTAGGED_SUBAGENT
@@ -102,6 +116,15 @@ def healthy_run(
             sub,
             {"stdout": sub, "stderr": ""},
             **subagent,
+        ),
+        call(
+            "PostToolUseFailure",
+            "Bash",
+            {"command": FAILING_COMMAND},
+            sub,
+            error=f"{exit_line}\n/bin/bash: line 1: cd: missing: No such file or directory",
+            is_interrupt=False,
+            duration_ms=duration,
         ),
         call(
             "PreToolUse", handback_tool, {"message": "PROBE-HANDBACK"}, sub, **subagent
@@ -170,6 +193,13 @@ def test_an_ignored_updated_input_fails_the_compare() -> None:
 
     assert f'"command": "echo {REWRITE_TAG}"' in removed
     assert f'"{REWRITE_TAG}"' in removed
+
+
+def test_a_reworded_exit_code_line_fails_the_compare() -> None:
+    removed, added = changed(healthy_run(breaks=Breakage.REWORDED_EXIT_CODE))
+
+    assert '"error_first_line": "Exit code 1"' in removed
+    assert '"error_first_line": "Command failed with exit code 1"' in added
 
 
 def test_a_subagent_cwd_is_relative_to_the_repo() -> None:

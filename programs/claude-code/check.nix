@@ -231,6 +231,27 @@ let
       };
     }
     {
+      name = "a hook after a tool adds one entry to a call that ran and one to a call that failed, on the same matcher";
+      actual =
+        (hookSettings.withHooks adapter {
+          afterTool = [ (declared "ended" [ "shell" ]) ];
+        } { }).hooks;
+      expected = {
+        PostToolUse = [
+          {
+            matcher = "Bash";
+            hooks = [ adapter ];
+          }
+        ];
+        PostToolUseFailure = [
+          {
+            matcher = "Bash";
+            hooks = [ adapter ];
+          }
+        ];
+      };
+    }
+    {
       name = "a hook on stopping an agent matches Claude's TaskStop";
       actual =
         (hookSettings.withHooks adapter {
