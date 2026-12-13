@@ -24,14 +24,29 @@ usage: harness-dry-run <flow> <fuel>            run a flow on the current checko
        harness-dry-run wait <run-dir>           wait up to 580 s on a detached run: exits its status,
                                                 124 while it still runs (rerun to wait on)
        harness-dry-run login                    log in once, for every later run
+       harness-dry-run [--detach] probe <flow> <fuel> [<ref>]
+                                                run the committed HEAD and diff its checks with the
+                                                runs stored for <ref> (default origin/main); runs
+                                                <ref> once first only when it has none stored
+       harness-dry-run [--detach] probe-base <flow> <fuel> [<ref>]
+                                                run <ref> once more and store it
+       harness-dry-run probe-export <flow> <fuel> [<ref>]
+                                                print the runs stored for <ref> as JSON
+       harness-dry-run probe-import <file>      store the runs of an export
 flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | first | review | review-large
+       (probe: every flow but smoke)
 fuel:  Low | Balanced | Max (a 10x's tasks': the 10x itself runs at Max)
+probe exit codes: 0 no new failure, 1 a new failure, 2 usage or bad input,
+       3 a run gave no usable check, 4 the store failed
 EOF
   exit 2
 }
 
-# The login and the harness links, shared by every run (XDG Base Directory).
-config="${XDG_STATE_HOME:-$HOME/.local/state}/harness-dry-run/config"
+# Every run's lasting state: the login, the harness links and the probe's
+# store (XDG Base Directory). Read here, before a run points it at its own dir.
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+# The login and the harness links, shared by every run.
+config="$state_home/harness-dry-run/config"
 
 # One run at a time: runs share $config. Fails rather than waits, so a second
 # run never looks hung.
@@ -44,7 +59,8 @@ lock_config() {
   }
 }
 
-# Starts the run of flow $1 at Fuel $2 detached from the caller, so a tool
+# Starts the cli with the arguments given, such as flow $1 at Fuel $2, or a
+# probe's command and its arguments, detached from the caller, so a tool
 # call that starts it returns at once and a run longer than the call lives on:
 # its own session (setsid), no stdin, its output in <run>/log (daemon(7)).
 # The run dir is made here and handed down in HARNESS_DRY_RUN_DIR. The run
@@ -62,7 +78,7 @@ detach() {
   HARNESS_DRY_RUN_DIR=$run setsid nohup "$BASH" -c '"$@" 8>&-
     echo "$?" >"$HARNESS_DRY_RUN_DIR/status.tmp"
     mv "$HARNESS_DRY_RUN_DIR/status.tmp" "$HARNESS_DRY_RUN_DIR/status"' \
-    harness-dry-run-detached "$0" "$1" "$2" </dev/null >"$run/log" 2>&1 9>&- &
+    harness-dry-run-detached "$0" "$@" </dev/null >"$run/log" 2>&1 9>&- &
   echo "harness-dry-run: run dir $run"
   echo "harness-dry-run: log $run/log"
   echo "harness-dry-run: wait with \`harness-dry-run wait $run\`"
@@ -498,6 +514,33 @@ tenx_goal() {
     'After I confirm, do not ask: decide on my behalf, log each decision in the PR that makes it, flag dangerous ones IMPORTANT. I approve the final PR on GitHub.'
 }
 
+# Sets the limits drive.sh runs flow $1 under and its review fixture; fails on
+# a flow there is none of.
+# shellcheck disable=SC2034 # drive.sh reads max_wakes
+flow_settings() {
+  case $1 in
+    smoke) max_turns=3 ;;
+    # A Skill load, a deferred tool's ToolSearch load, then an arm's binding
+    # init may come first.
+    first) max_turns=4 ;;
+    happy | unhappy | architect) max_wakes=20 max_turns=80 ;;
+    10x | 10x-unhappy) max_wakes=60 max_turns=200 ;;
+    # review: a small CI change; review-large: yml, Python and docs, enough for
+    # the lead to plan shards.
+    review) max_wakes=20 max_turns=80 review_pr=797 ;;
+    review-large) max_wakes=20 max_turns=80 review_pr=791 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Whether $1 is a Fuel level.
+known_fuel() {
+  case $1 in
+    Low | Balanced | Max) ;;
+    *) return 1 ;;
+  esac
+}
+
 # The context limits, in tokens, of the lead's main session. Tuned on Haiku at
 # Low: a lead holds about 43k at `state init` or `state init --resume` and
 # about 54k by its slice, and the run peaks near 71k. warn sits above the
@@ -526,7 +569,11 @@ case ${1-} in
   *) ;;
 esac
 
-# shellcheck disable=SC2034 # drive.sh reads max_wakes
+case ${1-} in
+  probe | probe-base | probe-export | probe-import) probe_cli "$@" ;;
+  *) ;;
+esac
+
 case "$#:${1-}" in
   1:login)
     if $detached; then usage; fi
@@ -537,25 +584,17 @@ case "$#:${1-}" in
     in_world "CLAUDE_CONFIG_DIR=$config" "$claude_bin" 9>&-
     exit
     ;;
-  2:smoke) max_turns=3 ;;
-  # A Skill load, a deferred tool's ToolSearch load, then an arm's binding
-  # init may come first.
-  2:first) max_turns=4 ;;
-  2:happy | 2:unhappy | 2:architect) max_wakes=20 max_turns=80 ;;
-  2:10x | 2:10x-unhappy) max_wakes=60 max_turns=200 ;;
-  # review: a small CI change; review-large: yml, Python and docs, enough for
-  # the lead to plan shards.
-  2:review) max_wakes=20 max_turns=80 review_pr=797 ;;
-  2:review-large) max_wakes=20 max_turns=80 review_pr=791 ;;
+  2:*)
+    # shellcheck disable=SC2310 # a predicate
+    flow_settings "$1" || usage
+    ;;
   *) usage ;;
 esac
 flow=$1
 
 fuel=$2
-case "$fuel" in
-  Low | Balanced | Max) ;;
-  *) usage ;;
-esac
+# shellcheck disable=SC2310 # a predicate
+known_fuel "$fuel" || usage
 
 if [[ ! -f "$config/.credentials.json" ]]; then
   echo "harness-dry-run: no login in $config. Run \`harness-dry-run login\` once." >&2

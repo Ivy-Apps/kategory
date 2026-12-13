@@ -4,7 +4,8 @@
 # over the stored runs, never stored. A run is immutable: the first write of a
 # run id wins. Every value enters SQL as JSON that readfile() reads from a temp
 # file; the only text spliced into SQL is that file's path, checked first.
-# Returns follow the probe's exit codes: 2 bad input, 3 no usable checks.
+# Returns follow the probe's exit codes: 2 bad input, 3 no usable checks, 4
+# the store failed.
 
 # The application_id tag: the bytes PRBE.
 probe_application_id=1347568197
@@ -165,7 +166,8 @@ probe_query() {
     return 2
   fi
   printf '%s' "$2" >"$tmp"
-  sqlite3 -bail "$1" <<SQL || status=$?
+  # sqlite3 says why on stderr; its own code, 1, would read as a new failure.
+  sqlite3 -bail "$1" <<SQL || status=4
 .timeout 5000
 PRAGMA foreign_keys = ON;
 CREATE TEMP TABLE input AS SELECT CAST(readfile('$tmp') AS TEXT) AS j;

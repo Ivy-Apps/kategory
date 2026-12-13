@@ -34,10 +34,10 @@ esac"
   export claude_bin="$BATS_TEST_TMPDIR/bin/claude"
   stub claude "env >'$BATS_TEST_TMPDIR/env'; pwd -P >'$BATS_TEST_TMPDIR/cwd'"
 
-  # The driver's and the store's functions, then the cli, under writeShellApplication's options.
+  # The driver's, the store's and the probe's functions, then the cli, under writeShellApplication's options.
   {
     printf '#!%s\nset -euo pipefail\n' "$BASH"
-    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
+    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
   } >"$BATS_TEST_TMPDIR/harness-dry-run"
   chmod +x "$BATS_TEST_TMPDIR/harness-dry-run"
 }
@@ -250,6 +250,32 @@ detached() { harness_dry_run --detach "$@" 3>&-; }
 
   [ "$status" -eq 2 ]
   [[ $stderr == *"flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | first | review | review-large"* ]]
+}
+
+@test "usage names the probe commands and their exit codes" {
+  run --separate-stderr harness_dry_run
+
+  local command
+  for command in probe probe-base probe-export probe-import; do
+    [[ $stderr == *"harness-dry-run "*"$command "* ]] || fail "usage lacks $command"
+  done
+  [[ $stderr == *"probe exit codes: 0 no new failure, 1 a new failure, 2 usage or bad input,"*"3 a run gave no usable check, 4 the store failed"* ]]
+}
+
+@test "a detached probe gets every argument" {
+  git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
+  local head
+  head=$(git rev-parse HEAD)
+
+  run --separate-stderr detached probe happy Max HEAD
+  [ "$status" -eq 0 ]
+  local run=${output#*run dir }
+  run=${run%%$'\n'*}
+  run --separate-stderr harness_dry_run wait "$run"
+
+  # The stub's eval answers no store path, so the probe stops at its key: 2.
+  [ "$output" = "ended: 2" ]
+  grep -qx "eval --raw git+file://$BATS_TEST_TMPDIR/checkout?rev=$head#harness-dry-run-harness.outPath" "$BATS_TEST_TMPDIR/nix.log"
 }
 
 @test "the toy repo's CLAUDE.md names its one check" {

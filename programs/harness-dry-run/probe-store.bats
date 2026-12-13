@@ -185,14 +185,15 @@ EOF
   [ "${lines[0]}" = "known failure"$'\t'"$id"$'\t'"base 0/1" ]
 }
 
-@test "an import that fails part way stores nothing" {
+@test "an import that fails part way stores nothing and exits 4" {
   probe_db_open "$db"
   sqlite3 "$db" "CREATE TRIGGER boom BEFORE INSERT ON results BEGIN SELECT RAISE(ABORT, 'boom'); END;"
   doc "$key" run1 pass a >"$BATS_TEST_TMPDIR/run1.json"
 
   run --separate-stderr probe_import "$db" "$BATS_TEST_TMPDIR/run1.json"
 
-  [ "$status" -ne 0 ]
+  # A store failure is 4, never the 1 of a new failure.
+  [ "$status" -eq 4 ]
   [ "$(rows)" = "0 0" ]
 }
 

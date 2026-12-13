@@ -1,7 +1,9 @@
 # `harness-dry-run <flow> <fuel>`: the checkout's harness on Haiku in a
 # throwaway world, with a fake gh and a bare local remote. `harness-dry-run
 # login` logs it in once; `--detach` and `wait` run one past a tool call's
-# time limit. Linux only, like the factory that installs it.
+# time limit. `harness-dry-run probe <flow> <fuel>` diffs the committed HEAD's
+# checks with main's stored runs, running main only when none are stored.
+# Linux only, like the factory that installs it.
 {
   pkgs,
   # The raw Claude Code: `login` runs it with no harness around it.
@@ -81,7 +83,7 @@ rec {
       pkgs.git
       pkgs.flock
       pkgs.jq
-      # The probe's store: see probe-store.sh.
+      # The probe's store: see probe-store.sh and probe.sh.
       pkgs.sqlite
       # setsid, for a detached run.
       pkgs.util-linux
@@ -93,6 +95,7 @@ rec {
       ${pkgs.lib.toShellVars { claude_bin = "${claude-code}/bin/claude"; }}
       ${shellCheck.fragment ./drive.sh}
       ${shellCheck.fragment ./probe-store.sh}
+      ${shellCheck.fragment ./probe.sh}
       ${shellCheck.fragment ./harness-dry-run.sh}
     '';
   };
