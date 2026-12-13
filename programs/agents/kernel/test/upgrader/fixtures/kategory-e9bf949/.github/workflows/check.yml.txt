@@ -1,0 +1,131 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # pnpm-hash.yml runs CI on the commit it pushes, which no push event can do.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    # Only main gets environment cachix and its write token; other refs read
+    # with CACHIX_READ and push nothing. The same environment and Cachix step
+    # sit in checks-x86_64 and tech.
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
+
+      # Forks and Dependabot get no secrets, and an empty token fails on a
+      # private cache: they build cold.
+      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: kategory
+          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Run checks
+        run: nix develop .#default --command just check
+
+  # The checks of the system the factory runs on: `check` covers aarch64-linux
+  # alone, and `nvim-kotlin` exists only here. In the deploy gate.
+  # See docs/adr/0009-tech-checks.md.
+  checks-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
+
+      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: kategory
+          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build this system's checks
+        run: nix develop .#default --command just quick-check
+
+  # One parallel job per technology, each a group of flake checks, so no host is
+  # evaluated and `nix flake check` in `check` still covers them.
+  tech:
+    name: ${{ matrix.tech }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tech: [shell, ts, python, haskell]
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
+
+      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: kategory
+          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          skipPush: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Lint, typecheck and test
+        env:
+          TECH: ${{ matrix.tech }}
+        run: nix develop .#default --command just tech "$TECH"
+
+  # The one status check branch protection requires: a job added above
+  # joins `needs` and nothing else changes. always(), not !cancelled(): a
+  # cancelled need must fail this, not skip it.
+  ci-ok:
+    if: always()
+    needs: [check, checks-x86_64, tech]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "ERROR: a required job ended $result: $RESULTS" >&2; exit 1; }
+          done
