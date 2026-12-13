@@ -58,10 +58,11 @@ Caveats:
   (a cold start is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
 
-In the kernel, each module is found by hspec-discover but also listed in its
-`state.cabal` stanza:
+The kernel is one cabal package, `kategory`, with one internal library per
+feature. Each module is found by hspec-discover but also listed in its
+`kategory.cabal` stanza:
 
-- A library module is `<feature>/<Module>.hs`, in `library state`. Its
+- A library module is `<feature>/<Module>.hs`, in `library <feature>`. Its
   feature dir and the DAG it obeys: `agents-frontend.md`, Kernel.
 - A unit spec is `test/<Module>Spec.hs`, in `state-test`.
 - An E2E spec, one that runs the built binaries, git or ctx, is
@@ -69,7 +70,18 @@ In the kernel, each module is found by hspec-discover but also listed in its
 - A helper both suites share (doubles, generators, fixtures) goes in
   `testlib/`, the private `library testlib`.
 
-A new dependency goes in both `state.cabal` and `default.nix`. A golden file
+The executables `state` and `state-hook` hold only `Main` and depend on
+`kategory:cli`.
+
+A stanza's `build-depends` lists only what its modules import: another
+kernel library as `kategory:<feature>`, never bare. `-Wunused-packages`
+under `-Werror` fails a stanza that lists a package it does not use. Only
+`cabal build` (`kernel-build`, the test runners) and the Nix checks enforce
+it: GHCi turns the warning off after `:load` (GHC #21110), so the quick
+runners never report it.
+
+A new dependency goes in `default.nix` and in each `kategory.cabal` stanza
+that imports it. A golden file
 under `test/golden` is never created by the check: a missing one fails. Each
 run writes the output beside its golden as a gitignored `.actual`. To accept
 a changed output, run the suite, then `just kernel accept`, then read

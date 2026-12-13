@@ -53,7 +53,9 @@ kernel prints none: step text and kernel output never pass through
 is an effect, an `Effects.*` module with its IO interpreter in the same file,
 and tests run the shell on the doubles in `testlib/Doubles/`.**
 
-The library has one source dir per feature. A module keeps its name below its
+The kernel is one cabal package, `kategory`, with one internal library per
+feature, `library <feature>` in `kategory.cabal`. Each library builds from
+its own feature dir. A module keeps its name below its
 dir, so `State.Run.Id` is `flows/State/Run/Id.hs`: the name does not give the
 dir. The paths below drop the feature dir.
 
@@ -77,10 +79,15 @@ category <- flows <- review <- run <- protocol <- log <- cli
                      effects <- cli
 ```
 
-`ArchitectureSpec` enforces the DAG. Its `allowed` is the one table of each
-feature's allowed deps, `featureDir` names each dir, and a law refuses any
-other import. A new feature dir goes in `Feature`, in `state.cabal`'s
-`hs-source-dirs` and in `libraryDirs` of `kernel/default.nix`. The spec also
+Cabal and `ArchitectureSpec` enforce the DAG together. Each library's
+`build-depends` lists the `kategory:<feature>` libraries it imports, and
+cabal refuses an import from any other. `ArchitectureSpec`'s `allowed` is
+the one table of each feature's allowed deps, and `featureDir` names each
+library and its dir. Its laws: the feature libraries are exactly `Feature`,
+each builds from its own dir, and each depends only on features in
+`allowed`. A new feature needs a `Feature` case, a `library <feature>`
+stanza in `kategory.cabal` and an entry in `libraryDirs` of
+`kernel/default.nix`. The spec also
 refuses IO or effects outside the `Effects.*` modules and `State.Cli.Shell`.
 It keeps the module-name layers apart too, lowest first: `State.Category.`
 and `State.Step.`, then `State.Flow.`, `State.Role` and `State.Table`, then
