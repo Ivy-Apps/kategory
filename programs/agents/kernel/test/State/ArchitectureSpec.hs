@@ -214,6 +214,7 @@ kernelData =
     , "Data.Projection.Tasks"
     , "Data.Projection.Views"
     , "Data.Report"
+    , "Data.Report.Gaps"
     , "Data.Table"
     , "Data.Tsv"
     ]
