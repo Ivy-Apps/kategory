@@ -17,10 +17,13 @@
 # - quick-test runs in the same session through ghcid's `--test` hook, so a
 #   worktree holds one GHCi. It runs the unit suite (`testSuites.test`) only.
 #   Unfiltered it runs that suite compiled, faster for all of it.
-# - A typecheck touches the reload trigger twice and takes only a verdict
-#   written after the second touch: ghcid never interrupts a running load, so a
-#   load that began before the first touch still writes after it, with the old
-#   sources. Its rounds only move forward: 1, 2, then accept.
+# - A typecheck first waits for a verdict newer than every source, then
+#   touches the reload trigger twice and takes only a verdict written after the
+#   second touch: ghcid never interrupts a running load, so a load that began
+#   before the first touch still writes after it, with the old sources. Its
+#   rounds only move forward: 0, 1, 2, then accept. Only round 0 compares
+#   sources with the verdict: a forced reload rewrites it, which hides a new
+#   module ghcid does not watch.
 
 idle_seconds=7200 # a session can hold tens of GB: reclaim it after 2h unused
 wait_seconds=180  # for a verdict, before giving up loudly
@@ -246,33 +249,38 @@ ghci_slice_defined() {
 
 # Returns 0 once the verdict describes what is on disk, 2 once the daemon is
 # gone, 3 once it is alive but no longer reacting (an input outside its module
-# graph), 1 when wait_seconds run out. Round 1 waits for a load that ends after
-# the first request, round 2 for one that ends after the second.
+# graph), 1 when wait_seconds run out. Round 0 waits for a verdict newer than
+# every source, round 1 for a load that ends after the first request, round 2
+# for one that ends after the second. Only round 0 checks the sources: a
+# forced reload rewrites the verdict, so a module outside the graph is never
+# newer than it afterwards.
 await_verdict() {
-  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 stale first round=1
+  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 stale round=0
   spawned_by=$((EPOCHSECONDS + spawn_seconds))
   settled_by=$((EPOCHSECONDS + settle_seconds))
-  request_reload
   while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
-    # shellcheck disable=SC2310 # a predicate
-    if fresh; then
-      # shellcheck disable=SC2249 # round is 1 or 2, and each has its arm
-      case "$round" in
-        1)
+    # shellcheck disable=SC2249 # round is 0, 1 or 2, and each has its arm
+    # shellcheck disable=SC2310 # predicates
+    case "$round" in
+      0)
+        stale=$(stale_inputs)
+        if verdict_holds "$stale"; then
+          request_reload
+          round=1
+        fi
+        ;;
+      1)
+        if fresh; then
           request_reload
           round=2
-          ;;
-        2)
-          first=""
-          [ ! -s "$outf" ] || read -r first <"$outf" || true
-          stale=$(stale_inputs)
-          # ghcid writes this when `cabal repl` exits, then exits itself.
-          if [ -n "$first" ] && [ -z "$stale" ] && [ "$first" != "Ghcid has stopped." ]; then
-            return 0
-          fi
-          ;;
-      esac
-    fi
+        fi
+        ;;
+      2)
+        if fresh && stale=$(stale_session) && verdict_holds "$stale"; then
+          return 0
+        fi
+        ;;
+    esac
     # shellcheck disable=SC2310 # a predicate
     daemon_alive || return 2
     # Every reload rewrites the verdict, so its mtime is the heartbeat.
@@ -304,18 +312,39 @@ daemon_alive() {
   [ "$EPOCHSECONDS" -lt "$spawned_by" ] || pgrep -f "$daemon_match" >/dev/null
 }
 
+# Whether the verdict is a finished load's and $1, the stale inputs, is empty.
+verdict_holds() {
+  local first=""
+  [ ! -s "$outf" ] || read -r first <"$outf" || true
+  # ghcid writes this when `cabal repl` exits, then exits itself.
+  [ -n "$first" ] && [ -z "$1" ] && [ "$first" != "Ghcid has stopped." ]
+}
+
 # Prints what is newer than the verdict, so it does not describe the disk:
 # sources against the verdict, cabal files against the session start.
 stale_inputs() {
-  if [ ! -f "$session" ] || [ ! "$outf" -nt "$session" ]; then
+  stale_session
+  # shellcheck disable=SC2310 # a predicate
+  ! verdict_in_session ||
+    find "${source_dirs[@]}" -type f -name '*.hs' -newer "$outf" -print -quit 2>/dev/null
+}
+
+# Prints the session stamp when the verdict predates the session, else the
+# cabal files edited after the session started.
+stale_session() {
+  # shellcheck disable=SC2310 # a predicate
+  if ! verdict_in_session; then
     echo "$session"
     return 0
   fi
-  find "${source_dirs[@]}" -type f -name '*.hs' -newer "$outf" -print -quit 2>/dev/null
   local file
   for file in "${cabal_files[@]}"; do
     [ ! "$file" -nt "$session" ] || printf '%s\n' "$file"
   done
+}
+
+verdict_in_session() {
+  [ -f "$session" ] && [ "$outf" -nt "$session" ]
 }
 
 # Green is one line; red is GHC's output verbatim.

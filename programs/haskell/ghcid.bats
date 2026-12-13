@@ -51,9 +51,16 @@ setup() {
 }
 
 # A live daemon whose verdict settled, a stand-in for one GHCi stopped at a
-# failing module: a later source edit is outside what it loaded.
+# failing module: a later source edit is outside what it loaded. A trigger
+# change rewrites the verdict until it is newer, as ghcid's forced reload does.
 settled_daemon() {
-  bash -c 'sleep 1000; :' "ghcid --outputfile $outf" >/dev/null 2>&1 3>&- &
+  bash -c '
+outf=$1 trigger=$2 seen=""
+while :; do
+  until [ "$(stat -c %y "$trigger" 2>/dev/null)" != "$seen" ]; do sleep 0.05; done
+  seen=$(stat -c %y "$trigger")
+  until [ "$outf" -nt "$trigger" ]; do touch "$outf"; sleep 0.01; done
+done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
   daemon=$!
   version=1
   echo "$version" >"$stamp"
@@ -74,7 +81,7 @@ settled_daemon() {
   [ "${lines[-1]}" = src/B.hs ]
 }
 
-@test "a green verdict that stopped watching names what is unchecked" {
+@test "a module added after a green verdict needs registering" {
   echo 'All good' >"$outf"
   touch -d '-10 seconds' "$outf"
   touch src/B.hs
@@ -82,20 +89,21 @@ settled_daemon() {
   run typecheck
   kill "$daemon"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"module needs registering in state.cabal"* ]]
   [ "${lines[-1]}" = src/B.hs ]
 }
 
 # A stand-in for ghcid with one load running: it snapshots src/A.hs as the
-# load starts and writes that snapshot only once the trigger changes, as ghcid
-# lets a load finish before it reloads. Each load takes a moment, and every
-# trigger change after a load starts makes one more. Each write is re-touched
-# until it is newer than the trigger, whatever the clock's granularity.
+# load starts and writes that snapshot a moment later, after the test's edit.
+# Then every trigger change after a load starts makes one more load, which
+# snapshots and writes the same way. Each write is re-touched until it is
+# newer than the trigger, whatever the clock's granularity.
 slow_daemon() {
   in_background bash -c '
 outf=$1 trigger=$2 seen=""
 snap=$(<src/A.hs)
 touch "$3"
-until [ -e "$trigger" ]; do sleep 0.05; done
+sleep 0.5
 while :; do
   printf "%s\n" "$snap" >"$outf"
   until [ "$outf" -nt "$trigger" ]; do sleep 0.01; touch "$outf"; done
