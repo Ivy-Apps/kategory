@@ -126,9 +126,10 @@ let
       };
       isLibrary = true;
       isExecutable = true;
-      # hedgehog, hspec and hspec-golden for the private testlibs: cabal
-      # configures every library, so even `built`, which compiles none of
-      # them, needs their dependencies.
+      # The private testlibs' too (hedgehog, hspec, hspec-golden,
+      # hspec-hedgehog, temporary), as cabal2nix lists a sub-library's: cabal
+      # configures every component, so even `built`, which compiles none of
+      # them and drops the test deps, needs theirs.
       libraryHaskellDepends = [
         aeson
         base
@@ -142,11 +143,13 @@ let
         hedgehog
         hspec
         hspec-golden
+        hspec-hedgehog
         network-uri
         optparse-applicative
         process
         scientific
         sqlite-simple
+        temporary
         text
         time
         unix
@@ -161,16 +164,12 @@ let
         containers
         directory
         effectful
-        hedgehog
-        hspec
-        hspec-hedgehog
         filepath
-        optparse-applicative
+        hspec
         process
         sqlite-simple
         temporary
         text
-        time
       ];
       # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
       # review's diff on them (Effects.CtxSpec).
