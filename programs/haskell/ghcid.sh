@@ -15,8 +15,8 @@
 #   it re-trigger on its own writes.
 # - Kills go by process tree: the GHCi ghcid owns carries nothing to match on.
 # - quick-test runs in the same session through ghcid's `--test` hook, so a
-#   worktree holds one GHCi. Unfiltered it runs the compiled suite, faster for
-#   all of it.
+#   worktree holds one GHCi. It runs the unit suite (`testSuites.test`) only.
+#   Unfiltered it runs that suite compiled, faster for all of it.
 
 idle_seconds=7200 # a session can hold tens of GB: reclaim it after 2h unused
 wait_seconds=180  # for a verdict, before giving up loudly
@@ -37,8 +37,9 @@ run_quick_typecheck() {
 
 # With a filter, the examples `--match` selects run in the session: exit 0 when
 # they pass, 1 when they fail, none match or the code does not typecheck, 2 when
-# no answer could be had. Without one, the `<name>-test` runner. The filter
-# may follow hspec's own `-m`/`--match`, as a rerun hint prints it.
+# no answer could be had. Without one, the `<name>-test` runner of the same
+# suite. The filter may follow hspec's own `-m`/`--match`, as a rerun hint
+# prints it.
 run_quick_test() {
   enter_session
   if [ "$#" -eq 0 ]; then
@@ -375,7 +376,8 @@ report_run() {
 
 # The `--test` expression: one line, every name qualified, since multi-unit
 # GHCi refuses `:script` and `:module` and the hook sees no Prelude. Empty
-# request: nothing. Else it runs the suite with stdout on the report
+# request: nothing. Else it runs the first unit's suite, the unit suite, with
+# stdout on the report
 # (`bracket` hands stdout back however the run ends). An async exception, such
 # as the interrupt of the reload `request_run` triggers, writes no result and
 # keeps the request, so the run that reload starts reruns it. Any other end

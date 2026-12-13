@@ -33,14 +33,19 @@ write_sources() {
   touch src/A.hs src/Deep/.B.hs src/notes.txt test/ASpec.hs
 }
 
-@test "a filtered test matches one pattern however many words, and fails on none" {
-  run_test State Table
-  grep -qx -- 'cabal test -v1 --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table --test-option=--fail-on=empty' "$log"
+@test "a filtered test matches one pattern however many words, in its suite, and fails on none" {
+  run_test state-e2e State Table
+  grep -qx -- 'cabal test -v1 state-e2e --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table --test-option=--fail-on=empty' "$log"
+}
+
+@test "an unfiltered test runs only the suite it names, with no empty check" {
+  run_test state-test
+  grep -qx -- 'cabal test -v1 state-test --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351' "$log"
 }
 
 @test "a test sees each bin variable as the executable's built path" {
   stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
-  run_test
+  run_test state-test
   grep -qx /built/state "$log"
 }
 
@@ -238,7 +243,7 @@ write_sources() {
 
 @test "a failed build stops the test run before the suite" {
   stub cabal 'echo "cabal $*" >>"$log"; [ "$1" != build ]'
-  run run_test
+  run run_test state-test
   [ "$status" -eq 1 ]
   ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
 }
