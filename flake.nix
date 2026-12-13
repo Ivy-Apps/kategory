@@ -406,8 +406,8 @@
             }).kategoryHeadless;
           # The headless harness for a PR review in CI: no browser QA, and the
           # reviewed repo's own OpenCode config ignored. Its kernel, like
-          # every installed one, skips the test suites: `haskell-tests` and
-          # `haskell-e2e` run them.
+          # every installed one, skips the test suites: `haskell-tests`,
+          # `haskell-e2e` and `haskell-upgrader` run them.
           review =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;

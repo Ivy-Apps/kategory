@@ -117,9 +117,10 @@ spec = describe "kernel architecture" $ do
             `shouldBe` []
 
     -- Read, decide in pure code, write: only the effects and "State.Cli.Shell" do
-    -- IO or name an effect; the two mains, under @app@, only interpret.
+    -- IO or name an effect; the two mains, under @app@, only interpret. The
+    -- upgrader runs no effectful shell: its IO is plain, in "Upgrader.Shell".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
-        kernel <- kernelModules
+        kernel <- Map.filter (/= Upgrader) <$> kernelModules
         let decisions = filter (\name -> not (name == shell || isEffects name)) (Map.keys kernel)
         reached <-
             traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
@@ -183,8 +184,19 @@ spec = describe "kernel architecture" $ do
 
 {- | The kernel's features, one library and source dir each. A feature imports
 its own modules and those of the features 'allowed' names, never another.
+'Upgrader' stands apart: it reads a repository, not a run, and shares nothing
+with the state kernel's features.
 -}
-data Feature = Category | Flows | Review | Run | Protocol | Log | Effects | Cli
+data Feature
+    = Category
+    | Flows
+    | Review
+    | Run
+    | Protocol
+    | Log
+    | Effects
+    | Cli
+    | Upgrader
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 features :: [Feature]
@@ -201,6 +213,7 @@ featureDir = \case
     Log -> "log"
     Effects -> "effects"
     Cli -> "cli"
+    Upgrader -> "upgrader"
 
 {- | The features a feature's modules may import, besides its own: every
 feature below it, so the table is transitively closed and the features
@@ -217,6 +230,7 @@ allowed =
         Protocol -> [Category, Flows, Review, Run]
         Log -> [Category, Flows, Review, Run, Protocol, Effects]
         Cli -> [Category, Flows, Review, Run, Protocol, Log, Effects]
+        Upgrader -> []
 
 -- | The feature a library name names: the inverse of 'featureDir'.
 featureNamed :: Map String Feature

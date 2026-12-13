@@ -32,6 +32,7 @@ let
   adapter = import ./hooks/adapter.nix {
     inherit pkgs tools;
     agentHook = agents.hooks.module;
+    ruleMatch = agents.ctx.ruleMatch;
   };
 
   profile = agents.fold profiles;
@@ -211,8 +212,11 @@ assert lib.assertMsg (lib.intersectAttrs shared permission == { })
       OPENCODE_CONFIG_DIR = configDir;
       OPENCODE_CONFIG = leadConfig;
       # Neither ~/.claude nor ~/.agents: the harness brings its own skills and
-      # instructions, and a project's CLAUDE.md comes back through
-      # opencode.json's `instructions`.
+      # instructions. A project's CLAUDE.md comes back through opencode.json's
+      # `instructions`, its .agents/skills through launch.sh's `skills.paths`
+      # and its .claude/rules through the plugin's adapter. Those two check
+      # OPENCODE_DISABLE_PROJECT_CONFIG at run time, as OpenCode checks it for
+      # the project's own config, so setting it at launch skips them too.
       OPENCODE_DISABLE_CLAUDE_CODE = "1";
       OPENCODE_DISABLE_EXTERNAL_SKILLS = "1";
       # The flows spawn subagents in the background.

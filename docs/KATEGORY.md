@@ -159,7 +159,8 @@ pull request review in CI:
   820 MiB instead of 2.9 GiB, so a cold CI runner fetches less.
 - It sets `OPENCODE_DISABLE_PROJECT_CONFIG=1`. The reviewed repo's
   `opencode.json`, `.opencode/`, root `AGENTS.md` and root `CLAUDE.md` do
-  not load. The flavor's `instructions` entry for `CLAUDE.md` then looks
+  not load, nor its `.agents/skills` and `.claude/rules`. The flavor's
+  `instructions` entry for `CLAUDE.md` then looks
   only in the config dir, not the repo. An `AGENTS.md`
   in a subdirectory still loads once an agent reads a file there: OpenCode
   checks no flag for it.
@@ -298,8 +299,9 @@ jobs:
 >   request.
 > - A pull request can change `.opencode/`, `opencode.json` or `AGENTS.md`.
 >   OpenCode loads them, and plugins are code. `review` sets
->   `OPENCODE_DISABLE_PROJECT_CONFIG=1`, which skips them and the root
->   `AGENTS.md`. Set it yourself with any other flavor.
+>   `OPENCODE_DISABLE_PROJECT_CONFIG=1`, which skips them, the root
+>   `AGENTS.md`, `.agents/skills` and `.claude/rules`. Set it yourself at
+>   launch with any other flavor.
 > - An `AGENTS.md` in a subdirectory still loads, so a pull request can
 >   steer its own reviewer by adding one.
 > - The review reads the repo's rules from the pull request's head, so a
@@ -342,6 +344,15 @@ the lead's model. The roles keep theirs.
 - Its config is read-only dirs in the Nix store: the harness config and an
   empty global config dir. So OpenCode installs no npm package on launch.
 - Your project's `CLAUDE.md` still loads. It stacks with an `AGENTS.md`.
+- Your project's skills in `.agents/skills` are listed beside the harness's.
+- Your project's `.claude/rules` load as Claude Code's
+  [path-specific rules](https://code.claude.com/docs/en/memory) do. A rule
+  with `paths:` joins the result of the tool call that reads or edits a file
+  it names. A rule without `paths:` joins the session's first tool result.
+  Each loads once per session, and again after a compaction.
+- Neither loads when `OPENCODE_DISABLE_PROJECT_CONFIG` is `1` or `true` at
+  launch, as OpenCode reads it. `review` sets it. Set it yourself with any
+  flavor on a checkout you do not trust.
 - Shells it runs get your own config, data and cache dirs back. So `gh` and
   `git` use your login and config.
 - `state` keeps its own `kernel-v2.db`, in
@@ -357,7 +368,8 @@ the lead's model. The roles keep theirs.
 - Outside the project, every agent may use `/tmp/**`, `~/.10x/**` and
   `/nix/store/**` without asking.
 - A skill marked `disable-model-invocation` (such as `grilling`) runs only as
-  its command. The model cannot invoke it.
+  its command. The model cannot invoke it. This holds for the harness's
+  skills only: the model can invoke a project's own skill so marked.
 - The lead's instructions reach the lead's session only. A subagent gets its
   role's own, and every session the OpenCode tool glossary.
 - A role that may spawn also has `spawn_agents`, the plugin's spawner. In a
@@ -369,7 +381,8 @@ the lead's model. The roles keep theirs.
 A project's own OpenCode config (`.opencode/`, `opencode.json`) loads and
 runs, plugins too. So a pull request that changes it runs that change. A later
 review pipeline must treat it as code under review. OpenCode can skip it with
-`OPENCODE_DISABLE_PROJECT_CONFIG`. Only `review` sets it.
+`OPENCODE_DISABLE_PROJECT_CONFIG`. Only `review` sets it. Set at launch, it
+also skips the project's `.agents/skills` and `.claude/rules`.
 
 ### Known gaps
 
@@ -395,6 +408,23 @@ review pipeline must treat it as code under review. OpenCode can skip it with
   - A stop sends no retry waits: its `waits` is always empty.
   - The lead keeps the agent its first message ran as. Switching agents
     later in the TUI does not change its `lead_role`.
+- **A project's skills and rules load from where OpenCode starts.**
+  - A session started in a subdirectory misses them.
+  - A session started in `~` lists `~/.agents/skills`. It loads no rules
+    there.
+  - A project skill with a harness skill's name replaces it.
+  - The harness's `skills.paths` replaces a project's own
+    `skills.paths` in its `opencode.json`, and one set in
+    `OPENCODE_CONFIG_CONTENT`.
+  - A pathed rule loads only for a file inside that directory. Claude Code
+    has the same limit.
+  - A rule loads on a tool call that names one file: read, edit or write. A
+    patch of several files, or a read through a shell (`cat`), loads none.
+  - A nested `.claude/rules` in a subdirectory does not load. Claude Code
+    loads it.
+  - A rule linked to a file outside the project does not load. Nor does any
+    rule when `.claude/rules` itself links outside the project.
+  - A session resumed by a new OpenCode process gets its rules again.
 - **`~/.opencode` is always read.** OpenCode has no switch to turn it off.
 - **A writable `.opencode/` costs an npm install.** OpenCode runs
   `npm install @opencode-ai/plugin` in every config dir it can write: a

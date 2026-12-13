@@ -11,6 +11,9 @@ setup() {
   mkdir -p "$HOME"
   unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
   unset KATEGORY_LEAD_MODEL KATEGORY_WORKER_MODEL OPENCODE_CONFIG_CONTENT
+  # An untrusted checkout, so the model tests see the models alone; the
+  # project skill tests unset it.
+  export OPENCODE_DISABLE_PROJECT_CONFIG=1
 
   # What OpenCode is started with: its arguments, then its environment.
   stub opencode 'printf "arg: %s\n" "$@"
@@ -200,6 +203,66 @@ fix the bug' ]
 
 @test "applying the overlay twice equals applying it once" {
   export KATEGORY_LEAD_MODEL=lead/big KATEGORY_WORKER_MODEL=worker/small
+  run launch
+  once=$(config "$output")
+
+  export OPENCODE_CONFIG_CONTENT
+  OPENCODE_CONFIG_CONTENT=$(content "$output")
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(config "$output")" = "$once" ]
+}
+
+@test "a trusted checkout's skills reach OpenCode as skills.paths" {
+  for unset_or_off in unset 0 false yes; do
+    if [ "$unset_or_off" = unset ]; then unset OPENCODE_DISABLE_PROJECT_CONFIG; else export OPENCODE_DISABLE_PROJECT_CONFIG=$unset_or_off; fi
+
+    run launch
+
+    [ "$status" -eq 0 ]
+    [ "$(config "$output")" = '{"skills":{"paths":[".agents/skills"]}}' ] || fail "with $unset_or_off: $(content "$output")"
+  done
+}
+
+@test "an untrusted checkout's skills stay out, whatever case the flag is in" {
+  export KATEGORY_WORKER_MODEL=worker/small
+  for on in 1 true TRUE True; do
+    export OPENCODE_DISABLE_PROJECT_CONFIG=$on
+
+    run launch
+
+    [ "$status" -eq 0 ]
+    [ "$(config "$output" | jq -c .skills)" = null ] || fail "with $on: $(content "$output")"
+  done
+}
+
+@test "the skills merge with the models into the caller's content, replacing its skill paths" {
+  unset OPENCODE_DISABLE_PROJECT_CONFIG
+  export OPENCODE_CONFIG_CONTENT='{"skills":{"paths":["mine"],"urls":["u"]},"provider":{"scripted":{"npm":"x"}}}'
+  export KATEGORY_LEAD_MODEL=lead/big
+
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(config "$output" | jq -c '{model, provider, skills}')" = '{"model":"lead/big","provider":{"scripted":{"npm":"x"}},"skills":{"paths":[".agents/skills"],"urls":["u"]}}' ]
+}
+
+@test "a trusted launch with no model passes the caller's JSONC content as given" {
+  unset OPENCODE_DISABLE_PROJECT_CONFIG
+  export OPENCODE_CONFIG_CONTENT='{
+  // a JSONC comment
+  "model": "a/b",
+}'
+
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(sed -n '/^content: /,$p' <<<"$output")" = "content: $OPENCODE_CONFIG_CONTENT" ]
+}
+
+@test "applying the skills twice equals applying them once" {
+  unset OPENCODE_DISABLE_PROJECT_CONFIG
   run launch
   once=$(config "$output")
 

@@ -3,15 +3,17 @@
 # sees no second GHC. Why Haskell: docs/adr/0018-category-model-haskell-state.md.
 #
 # The result is the installed command: both binaries wrapped with the step
-# table, on PATH beside `ctx`. `passthru.hooks` is the hook module the base
-# profile lists (hooks.nix); `passthru.tooling` its dev shell, runners and
-# checks (programs/haskell).
+# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect` and
+# `upgrader-scrub`.
+# `passthru.hooks` is the hook module the base profile lists (hooks.nix);
+# `passthru.tooling` its dev shell, runners and checks (programs/haskell).
 #
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in
 # kategory.cabal is named here too: one missing fails the build at once. The test
-# suites, unit and e2e, compile in one build of `tooling` and run in its
-# `tests`, the `haskell-tests` and `haskell-e2e` checks: the binaries the
+# suites, unit, e2e and upgrader, compile in one build of `tooling` and run in
+# its `tests`, the `haskell-tests`, `haskell-e2e` and `haskell-upgrader`
+# checks: the binaries the
 # wrapper installs skip them, so a profile never waits on them.
 # `steps` is the flows' step table as JSON (programs/agents/flows), which the
 # suite holds equal to the kernel's steps. `roles` is each role's family as
@@ -34,21 +36,28 @@
   contextLimits,
   # programs/agents/ctx: the branch diff a review gathers.
   ctx,
+  # skills/custom/upgrader: the suite holds each detector stack to its
+  # reference table there, and each table to its stack.
+  upgraderSkill,
 }:
 let
   inherit (pkgs) lib;
   # What the suites read from the environment, under the nix checks, the cabal
-  # runners and the ghcid session alike: the e2e suite runs both executables.
+  # runners and the ghcid session alike: the e2e and upgrader suites run the
+  # executables.
   testEnv = {
     env = {
       STATE_STEPS = steps;
       STATE_ROLES = roles;
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
+      UPGRADER_SKILL = upgraderSkill;
     };
     bins = {
       STATE_BIN = "state";
       STATE_HOOK_BIN = "state-hook";
+      UPGRADER_DETECT_BIN = "upgrader-detect";
+      UPGRADER_SCRUB_BIN = "upgrader-scrub";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -140,6 +149,7 @@ let
         process
         scientific
         sqlite-simple
+        temporary
         text
         time
         unix
@@ -166,11 +176,13 @@ let
         time
       ];
       # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
-      # review's diff on them (Effects.CtxSpec).
+      # review's diff on them (Effects.CtxSpec), gitleaks for upgrader-scrub's
+      # (Upgrader.E2ESpec).
       testToolDepends = [
         hspec-discover
         pkgs.git
         ctx
+        pkgs.gitleaks
       ];
       # doCheck stays on for the dev shell and `tooling`'s test build; `built`
       # drops it.
@@ -188,6 +200,19 @@ let
     pkgs.gh
     pkgs.git
     ctx
+  ];
+  # The kernel's own commands, which read the step table and the roles.
+  stateBins = [
+    "state"
+    "state-hook"
+  ];
+  # The upgrader's (library `upgrader`): they read a repo, not a run, so
+  # they get none of the kernel's STATE_* environment. The pinned gitleaks
+  # comes first on their PATH: Upgrader.Scrub.Gitleaks reads its report's
+  # columns, which another version may count differently.
+  upgraderBins = [
+    "upgrader-detect"
+    "upgrader-scrub"
   ];
 in
 pkgs.runCommand "state"
@@ -212,11 +237,9 @@ pkgs.runCommand "state"
           testSuites = {
             test = "state-test";
             e2e = "state-e2e";
+            upgrader = "upgrader-test";
           };
-          executables = [
-            "state"
-            "state-hook"
-          ];
+          executables = stateBins ++ upgraderBins;
         };
         inherit testEnv testFlags;
       };
@@ -224,11 +247,16 @@ pkgs.runCommand "state"
   }
   ''
     mkdir -p "$out/bin"
-    for bin in state state-hook; do
+    for bin in ${lib.escapeShellArgs stateBins}; do
       makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
         --set STATE_STEPS ${steps} \
         --set STATE_ROLES ${roles} \
         --set-default AGENT_CONTEXT_LIMITS ${contextLimits} \
+        --suffix PATH : ${fallbackPath}
+    done
+    for bin in ${lib.escapeShellArgs upgraderBins}; do
+      makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.gitleaks ]} \
         --suffix PATH : ${fallbackPath}
     done
   ''

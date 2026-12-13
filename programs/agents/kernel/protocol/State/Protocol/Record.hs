@@ -396,11 +396,13 @@ spawnChildOption lead child =
         TenXFlow -> "a 10x"
         ReviewFlow -> "a review-lead"
         ArchitectFlow -> "an architect"
+        UpgraderFlow -> "an upgrader"
     -- Only the 10x hands a task to a 10x child: the architect's delegates are engineers.
     orTenX = case lead of
         TenXFlow -> " (a 10x for state brief 10x)"
         EngineerFlow -> ""
         ArchitectFlow -> ""
+        UpgraderFlow -> ""
         ReviewFlow -> ""
 
 {- | A value a fix line names that only the agent knows: the kernel fills
@@ -884,6 +886,7 @@ recordables =
     , nothing DeriskInterviewAsked
     , nothing DiscussAsked
     , nothing NotesDone
+    , nothing DetectDone
     ]
         <> [ outcome
                 (builtEvent Fuel LevelSet)

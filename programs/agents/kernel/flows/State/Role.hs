@@ -39,7 +39,7 @@ import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
 import Data.Function (on)
 import Data.List (find, nubBy)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
 import State.Category.Flow (
     AgentRole (..),
@@ -66,7 +66,8 @@ import State.Flow.Block (reviewRun)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
 import State.Flow.Role.TenX (tenX)
-import State.FlowName (FlowName (..), defaultFlow, flowText)
+import State.Flow.Role.Upgrader (upgrader)
+import State.FlowName (FlowName (..), defaultFlow, flowText, ledOf)
 import State.Step.Catalog (
     AnyOutcome,
     AnyStep (..),
@@ -131,6 +132,11 @@ role flowName = case flowName of
             (AgentRole (flowText flowName))
             (SomeFlow (Handle AskHandler (Handle AwaitHandler architect)))
             Lead
+    UpgraderFlow ->
+        RoleDef
+            (AgentRole (flowText flowName))
+            (SomeFlow (Handle AskHandler (Handle AwaitHandler upgrader)))
+            Lead
     ReviewFlow ->
         RoleDef
             Fan.reviewLead
@@ -146,13 +152,7 @@ review run only by its own @state init --flow review@, or at a fork whose
 group it runs, which its fork names, not its role.
 -}
 leads :: AgentRole -> Maybe FlowName
-leads agent = mfilter spawnedLeading (ledBy agent)
-  where
-    spawnedLeading = \case
-        EngineerFlow -> True
-        TenXFlow -> True
-        ArchitectFlow -> True
-        ReviewFlow -> False
+leads agent = mfilter (isJust . ledOf) (ledBy agent)
 
 -- | The flow whose runs this role leads, spawned or not; a worker's role leads none.
 ledBy :: AgentRole -> Maybe FlowName

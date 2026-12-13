@@ -1189,6 +1189,7 @@ templates =
     , outcome DeriskInterviewAsked
     , outcome DiscussAsked
     , outcome NotesDone
+    , outcome DetectDone
     , outcome (PlanDone "")
     , outcome SimplifyPlanDone
     , outcome GeneralizePlanDone
@@ -1282,6 +1283,7 @@ likeIn = \case
         DeriskInterviewAsked -> pure DeriskInterviewAsked
         DiscussAsked -> pure DiscussAsked
         NotesDone -> pure NotesDone
+        DetectDone -> pure DetectDone
     PlanLayer -> \case
         PlanDone _ -> PlanDone <$> Gen.string (Range.linear 1 30) Gen.unicode
         SimplifyPlanDone -> pure SimplifyPlanDone

@@ -225,6 +225,7 @@ spawnRows = \case
             <> [fullReviewRow]
     TenXFlow -> []
     ArchitectFlow -> []
+    UpgraderFlow -> []
     ReviewFlow ->
         capRows (Work.spanCaps Reviewer.kind)
             <> [ FuelRow

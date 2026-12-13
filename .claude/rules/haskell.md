@@ -112,8 +112,9 @@ Then wire it in `flake.nix` like `kernelDev`: `tooling.apps` into `apps`,
 `tooling.shell` as `devShells.foo` (the quick runners enter it), and
 `tooling.tests.<key>` as one check per suite, `tooling.lint` and
 `linkFarmFromDrvs` of `tooling.scripts` into `programs/tech-checks/haskell.nix`.
-The kernel's are `haskell-tests` (`tooling.tests.test`) and `haskell-e2e`
-(`tooling.tests.e2e`). Each runs one suite's binary from the same build, so
+The kernel's are `haskell-tests` (`tooling.tests.test`), `haskell-e2e`
+(`tooling.tests.e2e`) and `haskell-upgrader` (`tooling.tests.upgrader`, the
+`upgrader-test` suite, run with `nix run .#kernel-upgrader`). Each runs one suite's binary from the same build, so
 both suites compile once. Install `dontCheck package`, so a profile never
 waits on it. Never name the passthru attribute `dev`: stdenv reads a
 dependency's `dev` as its dev output.

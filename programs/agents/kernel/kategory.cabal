@@ -60,6 +60,7 @@ library flows
     State.Flow.Role.Architect
     State.Flow.Role.Engineer
     State.Flow.Role.TenX
+    State.Flow.Role.Upgrader
     State.LineCounts
     State.Requirement
     State.Requirement.Id
@@ -528,3 +529,76 @@ test-suite state-e2e
     State.E2E.TenXSpec
 
   build-depends:  process
+
+-- The upgrader (upgrader-detect): it reads a repository's git tree and says
+-- which items of the engineering standard it has. Its own feature, on no other:
+-- it shares nothing with the state kernel's features.
+library upgrader
+  import:          shared-properties
+  hs-source-dirs:  upgrader
+  exposed-modules:
+    Upgrader.Detect
+    Upgrader.Detect.Item
+    Upgrader.Detect.Marker
+    Upgrader.Detect.Stack
+    Upgrader.Scrub
+    Upgrader.Scrub.Gitleaks
+    Upgrader.Shell
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , network-uri
+    , process
+    , temporary
+    , text
+    , unix
+
+executable upgrader-detect
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  kategory:upgrader
+
+executable upgrader-scrub
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-scrub
+  main-is:        Main.hs
+  build-depends:  kategory:upgrader
+
+test-suite upgrader-test
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  hs-source-dirs:     test/upgrader
+  main-is:            Main.hs
+  build-tool-depends: hspec-discover:hspec-discover
+  other-modules:
+    SpecHook
+    Upgrader.Detect.MarkerSpec
+    Upgrader.Detect.StackSpec
+    Upgrader.DetectGen
+    Upgrader.DetectSpec
+    Upgrader.E2ESpec
+    Upgrader.Fixtures
+    Upgrader.GitleaksSpec
+    Upgrader.Golden
+    Upgrader.ScrubGen
+    Upgrader.ScrubSpec
+    Upgrader.StackFilesSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-golden
+    , hspec-hedgehog
+    , kategory:upgrader
+    , process
+    , temporary
+    , text

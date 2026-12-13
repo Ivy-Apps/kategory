@@ -1,0 +1,103 @@
+# kategory
+
+The agent harness: the vendor-free agent config, its Claude Code and OpenCode
+builds, and the `state` kernel that drives each task as a state machine.
+Entry point: `flake.nix`.
+
+## Directory Structure
+
+```
+flake.nix       - outputs: packages, apps, devShells, checks
+lib/            - flake helpers (systems, binary caches)
+adapters/       - bind flake inputs to host-agnostic programs (agents.nix, claude-code.nix)
+programs/       - reusable, host-agnostic program configs
+programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
+programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
+programs/shell-check/ - `writeShellApplication` and its rules
+shells/         - dev shells (default for repo recipes)
+deslop/         - the architecture rules `deslop check .` enforces, and their baseline
+docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
+.claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
+```
+A rule loads only on a Read of a matching path: read code with Read, or Read its rule yourself.
+
+## Reproducibility
+
+**Config plus any prior state gives the same result on what Nix owns.
+Everything else is untouched. Applying twice equals applying once.**
+
+- Owned: Nix replaces it fully.
+- Keyed: Nix sets only its keys in a file the tool also writes.
+- Untouched: never written.
+
+Effect scripts never branch on prior state or on run order. Details:
+`.claude/rules/reproducibility.md`, loaded under `programs/`.
+
+## Architecture
+
+Imports flow one way: `flake.nix` -> `lib/`, `shells/` and `adapters/` ->
+`programs/`. `just check` enforces it with
+[Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`;
+see `docs/adr/0008-deslop-enforces-the-architecture.md`.
+
+- `programs/`: plain Nix functions returning an attrset of derivations. They
+  know nothing of hosts, users or activation, so any flake can reuse them.
+- `adapters/`: a program never sees `inputs`. An adapter takes `inputs`,
+  picks the packages and `flake = false` sources a program needs, and calls
+  that program's `default.nix`. No logic, no other imports.
+- `shells/`: dev shells, composed from `programs/`.
+- `lib/`: only `flake.nix` imports it; everything else is handed what it needs.
+
+## Checks
+
+**Run the narrowest rung that covers the edit; `just check` runs once, at the end.**
+
+1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
+   `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
+   and `.#checks.x86_64-linux.typos`.
+2. A `programs/<x>` edit: build that program's check - `claude-code`, `claude-config`,
+   `python-tests` and `shell-embedded` for `programs/claude-code`,
+   `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
+   and `just tech ts` for `programs/playwright`,
+   `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
+   An added, moved or re-pointed import: `nix develop -c just architecture`.
+3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and
+   `just tech shell`.
+4. A `.md` edit or a moved file: `just links`.
+5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
+6. `nix develop -c just quick-check` before handing back mid-work: lint,
+   architecture, format and every `checks` derivation for this system.
+7. `nix develop -c just check` once on the final state, run as the Checks
+   rules in `programs/agents/instructions/lead.md` say. Never after a
+   docs-only edit or behind a chained build, lint or test.
+
+## Dependency Updates
+
+**`nixpkgs` tracks `nixpkgs-26.05-darwin`, not `nixos-26.05`. That is deliberate - do not "fix" it.**
+
+Details: `.claude/rules/dependency-updates.md`, loaded when touching the flake.
+
+## Secrets
+
+**Paths only, never values.** A program takes `name -> decrypted-file path`
+and reads the file at runtime. `builtins.readFile` on a decrypted path bakes
+plaintext into the world-readable store.
+
+Details: `.claude/rules/secrets.md`.
+
+## Agent Configuration
+
+**`programs/agents/` is the vendor-free frontend; each agent's own program is a
+thin backend.**
+
+**The logic ladder: pure Haskell >> impure Haskell >> hooks >> prose**
+(`.claude/rules/agents-logic-ladder.md`).
+
+Before any agent design read `programs/agents/VISION.md`.
+Details: `.claude/rules/agents-*.md` and `claude-code-*.md`, each loaded only
+under its folder; why: `docs/adr/0011-agent-compiler.md`.
+
+## Public repository
+
+This repository is public: no IP addresses, tailnet names or private
+repository names, ever.
