@@ -125,9 +125,9 @@ in its last turn) from what the agent did, so a hook keeps no
 state and reads no vendor file. A backend sends no git state: the kernel
 reads a subagent's worktree and commits itself, at its spawn and its end
 (`state slice worktree`, else a `Worktree:` prompt line). `call` is the harness's
-tool call id (OpenTelemetry's `gen_ai.tool.call.id`). Beside the wire, a
-backend logs each tool call that ended, a failed one too, as one
-`ToolCallEnded` line: the harness's own tool name, its duration and an error
+tool call id (OpenTelemetry's `gen_ai.tool.call.id`). Beside the wire, the
+Claude Code backend logs each tool call that ended, a failed one too, as one
+`ToolCallEnded` line (OpenCode writes none yet): the harness's own tool name, its duration and an error
 class, never error text, appended to the day's file under
 `$XDG_STATE_HOME/agents/tool-calls`. No hook sees it, and a log it cannot
 write changes no answer. Besides the tool events, `agentStart` (a subagent

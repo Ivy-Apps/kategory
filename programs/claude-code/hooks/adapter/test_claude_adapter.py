@@ -4,6 +4,7 @@ sends them (https://code.claude.com/docs/en/hooks)."""
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -28,19 +29,24 @@ from agent_hook import (
     Deny,
     EndReason,
     ErrorKind,
+    ExitCode,
     Harness,
+    Interrupted,
     Json,
     JsonObject,
     Model,
     ModelId,
     Note,
     Observed,
+    Other,
+    OtherTool,
     PromptExpansion,
     Role,
     Root,
     SessionEnded,
     SessionId,
     SessionStart,
+    Shell,
     SkillName,
     Source,
     Spawned,
@@ -62,6 +68,7 @@ from claude_adapter import (
     ReadLines,
     Reads,
     answering_model,
+    classify_error,
     launched_in,
     lines_backwards,
     note_to_claude,
@@ -1811,6 +1818,8 @@ FAILED: JsonObject = {
     "duration_ms": 12,
 }
 END = datetime(2026, 12, 13, 1, 2, 3, tzinfo=UTC)
+# The four forms a line's `error` takes.
+ERROR_FORM = re.compile(r"Exit code [0-9]+|interrupted|_OTHER")
 
 
 def logged(payload: JsonObject) -> JsonObject:
@@ -1848,6 +1857,74 @@ def test_a_failed_call_logs_its_error_class_never_its_text(
     failure: JsonObject, error: str
 ) -> None:
     assert logged(FAILED | failure)["error"] == error
+
+
+@pytest.mark.parametrize(
+    ("error", "is_interrupt", "expected"),
+    [
+        pytest.param("Exit code 1", None, ExitCode(1), id="exit code"),
+        pytest.param("Exit code 2\nno such file", False, ExitCode(2), id="first line"),
+        pytest.param("Exit code 007", None, ExitCode(7), id="leading zeros"),
+        pytest.param("Exit code 1", True, Interrupted(), id="interrupt wins"),
+        pytest.param(None, True, Interrupted(), id="interrupt with no error"),
+        pytest.param("Exit code 1", 1, ExitCode(1), id="interrupt only when true"),
+        pytest.param("Exit code " + chr(0x661), None, Other(), id="non-ASCII digit"),
+        pytest.param("Exit code -1", None, Other(), id="negative"),
+        pytest.param("Exit code 1 (killed)", None, Other(), id="trailing text"),
+        pytest.param("note\nExit code 1", None, Other(), id="not the first line"),
+        pytest.param("exit code 1", None, Other(), id="lower case"),
+        pytest.param("Exit code 12345678901", None, Other(), id="over 32 bits"),
+        pytest.param("Exit code " + "9" * 5000, None, Other(), id="too long for int"),
+        pytest.param("File does not exist.", None, Other(), id="free text"),
+        pytest.param("", None, Other(), id="empty"),
+        pytest.param(None, None, Other(), id="no error"),
+        pytest.param(["Exit code 1"], None, Other(), id="not a string"),
+    ],
+)
+def test_a_failed_shell_calls_error_is_classified_never_kept_as_text(
+    error: Json, is_interrupt: Json, expected: ExitCode | Interrupted | Other
+) -> None:
+    assert classify_error(Shell("false", background=False), error, is_interrupt) == (
+        expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("is_interrupt", "expected"),
+    [
+        pytest.param(None, Other(), id="exit code words"),
+        pytest.param(True, Interrupted(), id="interrupted"),
+    ],
+)
+def test_only_a_shell_call_has_an_exit_code(
+    is_interrupt: Json, expected: Interrupted | Other
+) -> None:
+    assert classify_error(OtherTool(), "Exit code 1", is_interrupt) == expected
+
+
+def test_another_tools_failure_that_reads_like_an_exit_code_logs_other() -> None:
+    read: JsonObject = {"tool_name": "Read", "tool_input": {"file_path": "/x"}}
+
+    assert logged(FAILED | read | {"error": "Exit code 1"})["error"] == "_OTHER"
+
+
+@given(st.integers(min_value=0, max_value=2**32 - 1), st.text())
+def test_an_exit_code_reads_back_and_is_logged_as_its_number(
+    code: int, rest: str
+) -> None:
+    assert logged(FAILED | {"error": f"Exit code {code}\n{rest}"})["error"] == (
+        f"Exit code {code}"
+    )
+
+
+@given(json_values, json_values)
+def test_any_error_payload_logs_one_of_the_four_forms(
+    error: Json, is_interrupt: Json
+) -> None:
+    line = logged(FAILED | {"error": error, "is_interrupt": is_interrupt})
+
+    assert isinstance(line["error"], str)
+    assert ERROR_FORM.fullmatch(line["error"])
 
 
 def test_a_background_shell_call_is_logged_as_background() -> None:
@@ -1894,8 +1971,15 @@ def test_a_call_logs_one_line_whatever_shape_its_timing_fields_take(
     assert tool_call_line(ended).count(b"\n") == 1
 
 
-def test_an_event_that_ends_no_tool_call_logs_nothing() -> None:
-    assert tool_call_ended(SPAWN, TOOLS, END) is None
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(SPAWN, id="subagent spawn"),
+        pytest.param(SHELL_CALL, id="shell call about to run"),
+    ],
+)
+def test_an_event_that_ends_no_tool_call_logs_nothing(payload: JsonObject) -> None:
+    assert tool_call_ended(payload, TOOLS, END) is None
 
 
 def test_the_built_adapter_logs_a_call_that_ran_after_its_hooks(

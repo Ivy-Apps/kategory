@@ -61,7 +61,6 @@ from agent_hook import (
     Verdict,
     WatchdogWait,
     append_tool_call,
-    classify_error,
     combine_notes,
     combine_verdicts,
     dispatch_note,
@@ -1276,55 +1275,11 @@ def strict_json(line: bytes) -> dict[str, Json]:
     return cast("dict[str, Json]", json.loads(line, parse_constant=refuse))
 
 
-@pytest.mark.parametrize(
-    ("error", "is_interrupt", "expected"),
-    [
-        pytest.param("Exit code 1", None, ExitCode(1), id="exit code"),
-        pytest.param("Exit code 2\nno such file", False, ExitCode(2), id="first line"),
-        pytest.param("Exit code 007", None, ExitCode(7), id="leading zeros"),
-        pytest.param("Exit code 1", True, Interrupted(), id="interrupt wins"),
-        pytest.param(None, True, Interrupted(), id="interrupt with no error"),
-        pytest.param("Exit code 1", 1, ExitCode(1), id="interrupt only when true"),
-        pytest.param("Exit code " + chr(0x661), None, Other(), id="non-ASCII digit"),
-        pytest.param("Exit code -1", None, Other(), id="negative"),
-        pytest.param("Exit code 1 (killed)", None, Other(), id="trailing text"),
-        pytest.param("note\nExit code 1", None, Other(), id="not the first line"),
-        pytest.param("exit code 1", None, Other(), id="lower case"),
-        pytest.param("Exit code 12345678901", None, Other(), id="over 32 bits"),
-        pytest.param("Exit code " + "9" * 5000, None, Other(), id="too long for int"),
-        pytest.param("File does not exist.", None, Other(), id="free text"),
-        pytest.param("", None, Other(), id="empty"),
-        pytest.param(None, None, Other(), id="no error"),
-        pytest.param(["Exit code 1"], None, Other(), id="not a string"),
-    ],
-)
-def test_a_failed_calls_error_is_classified_never_kept_as_text(
-    error: Json, is_interrupt: Json, expected: ExitCode | Interrupted | Other
-) -> None:
-    assert classify_error(error, is_interrupt) == expected
+@given(st.integers(min_value=0, max_value=2**32 - 1))
+def test_an_exit_code_is_written_as_its_number(code: int) -> None:
+    line = strict_json(tool_call_line(replace(ENDED, outcome=Failed(ExitCode(code)))))
 
-
-@given(st.integers(min_value=0, max_value=2**32 - 1), st.text())
-def test_an_exit_code_reads_back_and_is_written_as_its_number(
-    code: int, rest: str
-) -> None:
-    error = classify_error(f"Exit code {code}\n{rest}", None)
-
-    assert error == ExitCode(code)
-    line = strict_json(tool_call_line(replace(ENDED, outcome=Failed(error))))
     assert line["error"] == f"Exit code {code}"
-
-
-@given(json_values, json_values)
-def test_any_error_payload_writes_one_of_the_four_forms(
-    error: Json, is_interrupt: Json
-) -> None:
-    outcome = Failed(classify_error(error, is_interrupt))
-
-    line = strict_json(tool_call_line(replace(ENDED, outcome=outcome)))
-
-    assert isinstance(line["error"], str)
-    assert ERROR_FORM.fullmatch(line["error"])
 
 
 def test_a_shell_calls_line_names_every_field() -> None:

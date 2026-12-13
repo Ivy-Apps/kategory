@@ -3018,8 +3018,9 @@ class TestToolCallLog:
         since = (BASE + timedelta(seconds=5)).isoformat()
         # When
         report = self.report(home, "--since", since, "--project", "demo")
-        # Then
-        assert row(report, "tool-call-log", "make")[1:2] == ["1"]
+        # Then: the count and p50 are the one call in the window and project
+        cells = row(report, "tool-call-log", "make")
+        assert (cells[1], cells[3]) == ("1", "1.0s")
 
     def test_the_most_total_time_leads(self, home: Home) -> None:
         # Given

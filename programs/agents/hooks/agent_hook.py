@@ -108,7 +108,6 @@ Nix declarations read too; a test holds the enums below to it.
 
 import json
 import os
-import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -1433,35 +1432,7 @@ class ToolCallEnded:
 
 
 CMD_LIMIT = 200
-# A failed shell call's error text starts with this line. An exit status fits
-# 32 bits, so ten digits bound it; `int` refuses a string of 4300 digits or
-# more, and the classification must never raise. `[0-9]`, not `\d`, which
-# takes any Unicode digit.
-EXIT_CODE = re.compile(r"Exit code ([0-9]{1,10})")
 OTHER_ERROR = "_OTHER"  # OpenTelemetry's `error.type` fallback
-
-
-def classify_error(error: Json, is_interrupt: Json) -> ErrorClass:
-    """A failed call's error, from the harness's raw `error` and
-    `is_interrupt`, whatever their shape: an interrupt wins, then an exit
-    code on the error's first line, else Other."""
-    match is_interrupt, exit_code(error):
-        case True, _:
-            return Interrupted()
-        case _, int(code):
-            return ExitCode(code)
-        case _:
-            return Other()
-
-
-def exit_code(error: Json) -> int | None:
-    match error:
-        case str():
-            first = error.splitlines()[:1]
-            found = EXIT_CODE.fullmatch(first[0]) if first else None
-            return None if found is None else int(found[1])
-        case _:
-            return None
 
 
 def tool_call_line(call: ToolCallEnded) -> bytes:

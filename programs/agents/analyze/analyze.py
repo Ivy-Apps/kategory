@@ -1065,9 +1065,13 @@ def token_count(value: Json) -> int:
 
 
 def parse_time(value: object) -> float | None:
+    """An RFC 3339 time as a timestamp, None when it is not one."""
     if not isinstance(value, str):
         return None
-    return datetime.fromisoformat(value).timestamp()
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        return None
 
 
 def to_usage(raw: dict[str, Json]) -> Usage:
@@ -3467,7 +3471,7 @@ def logged_call(event: dict[str, Json]) -> LoggedCall | None:
             "cmd": str() | None as cmd,
             "error": str() | None as error,
         }:
-            ended = instant(end)
+            ended = parse_time(end)
             shape = tool if cmd is None else label(cmd)
             return (
                 None
@@ -3476,14 +3480,6 @@ def logged_call(event: dict[str, Json]) -> LoggedCall | None:
             )
         case _:
             return None
-
-
-def instant(text: str) -> float | None:
-    """An RFC 3339 time as a timestamp, None when it is not one."""
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except ValueError:
-        return None
 
 
 def select_tool_calls(

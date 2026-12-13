@@ -43,6 +43,7 @@ the call go on. A hook's own failure is the dispatcher's, and becomes context.
 
 import json
 import os
+import re
 import shlex
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -65,10 +66,13 @@ from agent_hook import (
     ContextSize,
     Deny,
     EndReason,
+    ErrorClass,
     ErrorKind,
     Event,
+    ExitCode,
     Failed,
     Harness,
+    Interrupted,
     Json,
     JsonObject,
     Manifest,
@@ -76,6 +80,7 @@ from agent_hook import (
     ModelId,
     Note,
     Observed,
+    Other,
     OtherTool,
     PromptExpansion,
     Role,
@@ -98,7 +103,6 @@ from agent_hook import (
     append_tool_call,
     as_list,
     as_str,
-    classify_error,
     dispatch_note,
     dispatch_verdict,
     hooks_for,
@@ -207,6 +211,7 @@ def tool_call_ended(
             "tool_name": str(tool),
             "tool_input": dict() as tool_input,
         }:
+            shape = tool_shape(vendor_free(tools, tool), tool_input)
             return ToolCallEnded(
                 end,
                 duration(payload.get("duration_ms")),
@@ -215,11 +220,13 @@ def tool_call_ended(
                 SessionId(session),
                 parse_caller(payload),
                 Path(cwd),
-                tool_shape(vendor_free(tools, tool), tool_input),
+                shape,
                 Succeeded()
                 if name == "PostToolUse"
                 else Failed(
-                    classify_error(payload.get("error"), payload.get("is_interrupt"))
+                    classify_error(
+                        shape, payload.get("error"), payload.get("is_interrupt")
+                    )
                 ),
             )
         case {"hook_event_name": "PostToolUseFailure"}:
@@ -248,6 +255,41 @@ def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
             return Shell(cmd, tool_input.get("run_in_background") is True)
         case _:
             return OtherTool()
+
+
+# A failed shell call's error text starts with this line. An exit status fits
+# 32 bits, so ten digits bound it; `int` refuses a string of 4300 digits or
+# more, and the classification must never raise. `[0-9]`, not `\d`, which
+# takes any Unicode digit.
+EXIT_CODE = re.compile(r"Exit code ([0-9]{1,10})")
+
+
+def classify_error(shape: ToolShape, error: Json, is_interrupt: Json) -> ErrorClass:
+    """A failed call's error, from Claude's raw `error` and `is_interrupt`,
+    whatever their shape: an interrupt wins, then a shell call's exit code on
+    the error's first line, else Other. Only a shell call has an exit code:
+    another tool's error text may start with the same words."""
+    match is_interrupt, shape:
+        case True, _:
+            return Interrupted()
+        case _, Shell():
+            match exit_code(error):
+                case int(code):
+                    return ExitCode(code)
+                case None:
+                    return Other()
+        case _, OtherTool():
+            return Other()
+
+
+def exit_code(error: Json) -> int | None:
+    match error:
+        case str():
+            first = error.splitlines()[:1]
+            found = EXIT_CODE.fullmatch(first[0]) if first else None
+            return None if found is None else int(found[1])
+        case _:
+            return None
 
 
 def launched_in(event: Event, project_dir: str | None) -> Event:
