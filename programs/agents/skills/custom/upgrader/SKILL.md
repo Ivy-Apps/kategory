@@ -7,7 +7,10 @@ disable-model-invocation: true
 
 # Upgrader
 
-Begin with `state`: your first command is
+With a repo path, `cd` to it first. Take `<owner>/<repo>` from
+`gh repo view --json nameWithOwner --jq .nameWithOwner`.
+
+Then begin with `state`: your first `state` command is
 `state init --notes "/tmp/upgrader-<owner>-<repo>-<slug>/" --flow upgrader`,
 the slug a short name for the run, each character but `[A-Za-z0-9._-]` a
 `-`. That dir is `<notes>/`. Then loop `state next` until `DONE`.
@@ -72,8 +75,11 @@ Step `detect`. Run the detector at the repo root and keep its report:
 upgrader-detect . > <notes>/detect.json
 ```
 
-- Exit 1 means git failed. Show its one stderr line and record nothing.
-- Otherwise record `detect.done`.
+- On any non-zero exit, show its stderr line, record nothing and end your
+  turn.
+- Otherwise write the verdict and each missing P0 item to
+  `<notes>/notes.md`. A stop run ends with that report. Then record
+  `detect.done`.
 - The report is the standard. Never add items from memory.
 - `items[]` holds each item, its priority, its `task` and whether it is
   present. Only P0 items carry a `task`.
@@ -158,8 +164,9 @@ Then ask the questions the interview skipped.
 **Propose** is the `plan` step: this Plan section is the Propose block its
 task names. Work as the same Finalize says in its Propose step. Read only
 its Derisk and Propose steps: its Deliver files an issue unscrubbed, so
-filing goes through Ticket below. Write the plan in the sections of
-`~/.claude/skills/architect/references/deliver.md`. Its design holds:
+filing goes through Ticket below. Write the plan to `<notes>/plan.md`, in
+the sections of `~/.claude/skills/architect/references/deliver.md`. Then run
+`state record plan.done <notes>/plan.md`. Its design holds:
 
 - The missing items in priority order, P0 first.
 - For each item, its stack rows: tool, Justfile recipe, CI difference and
