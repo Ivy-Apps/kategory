@@ -93,6 +93,7 @@ import Effects.Store.Report qualified as Report
 import Effects.Store.Sql qualified as Sql
 import Numeric.Natural (Natural)
 import State.Artifact (Blob, Sha256, digestText)
+import State.Category.Fuel (parseByName)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
 import State.Run.Event (
@@ -311,7 +312,7 @@ openRootRead row =
         Right
         ( OpenRoot
             <$> (EventRef <$> parseRunId row.runId <*> pure row.id)
-            <*> lookup row.source [(gapSourceText s, s) | s <- [minBound .. maxBound]]
+            <*> parseByName gapSourceText row.source
             <*> traverse parseRepo row.repo
             <*> parseGapText row.text
         )

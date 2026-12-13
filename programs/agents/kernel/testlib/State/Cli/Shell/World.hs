@@ -57,6 +57,7 @@ module State.Cli.Shell.World (
     inOtherRun,
     otherNotes,
     filedGap,
+    harnessGap,
     removeWorktree,
     deleteWorktreeDir,
     childWorktree,
@@ -929,9 +930,13 @@ filedGap world dir source text = do
                 , text
                 ]
     rows <- logRowsIn world dir
-    pure $ case reverse rows of
-        row : _ -> (row.runId <> ":" <> Text.pack (show row.seq), out)
-        [] -> ("", out)
+    case reverse rows of
+        row : _ -> pure (row.runId <> ":" <> Text.pack (show row.seq), out)
+        [] -> fail ("no line logged in " <> dir)
+
+-- | A harness gap with this text recorded in the run of these notes, as run:seq ('filedGap').
+harnessGap :: IORef World -> FilePath -> Text -> IO Text
+harnessGap world dir text = fst <$> filedGap world dir "harness" text
 
 -- | The worktree at this top removed, as @git worktree remove@ does once its PR merged: its directory gone.
 removeWorktree :: IORef World -> FilePath -> IO ()

@@ -33,6 +33,7 @@ module State.Run.Gap (
     GapMove (..),
     GapChange (..),
     StatusChange (..),
+    statusGapChange,
     Transition (..),
     transition,
     Tracked (..),
@@ -271,6 +272,12 @@ data GapChange = Moves GapMove | Sources GapSource | SameAs EventRef
 -- | A change to where a gap's fix stands: a move, or a link to the gap it duplicates.
 data StatusChange = Moving GapMove | Linking EventRef
     deriving stock (Eq, Show)
+
+-- | A status change as the change a gap command names.
+statusGapChange :: StatusChange -> GapChange
+statusGapChange = \case
+    Moving move -> Moves move
+    Linking root -> SameAs root
 
 -- | What a status change does to a gap.
 data Transition

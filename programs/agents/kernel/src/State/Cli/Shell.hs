@@ -134,6 +134,7 @@ import State.Cli.Command (
     explain,
     explainRefusal,
     failureText,
+    gapSameLine,
     hatchOf,
     help,
     initFix,
@@ -3946,10 +3947,8 @@ similarLines new scored =
         <> scoreText scored.score
         <> " "
         <> Gap.gapTextText scored.root.text
-        <> "\nfix: state gap same "
-        <> eventRefText new
-        <> " "
-        <> eventRefText scored.root.ref
+        <> "\nfix: "
+        <> gapSameLine new scored.root.ref
         <> "\n"
 
 -- | A score in [0, 1] with two decimals, rounded half to even, as @0.25@.

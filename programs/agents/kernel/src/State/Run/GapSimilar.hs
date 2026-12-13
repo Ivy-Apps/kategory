@@ -21,7 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Run.Gap (GapSource (..), GapText, gapTextText)
 import State.Run.Id (EventRef (..))
-import State.Step.Artifact (Repo (..))
+import State.Step.Artifact (Repo, sameRepo)
 
 {- | An open gap a new one may repeat. Every open gap is a root: a linked gap
 is not open.
@@ -59,14 +59,12 @@ sameOwner :: GapSource -> Maybe Repo -> OpenRoot -> Bool
 sameOwner source repo root =
     root.source == source && case source of
         Harness -> True
-        Code -> sameRepo
-        Setup -> sameRepo
+        Code -> ofRepo
+        Setup -> ofRepo
   where
-    sameRepo = case (repo, root.repo) of
-        (Just ours, Just theirs) -> folded ours == folded theirs
+    ofRepo = case (repo, root.repo) of
+        (Just ours, Just theirs) -> sameRepo ours theirs
         _ -> False
-    -- GitHub names are case-insensitive.
-    folded given = (Text.toCaseFold given.owner, Text.toCaseFold given.name)
 
 -- | |A ∩ B| / |A ∪ B|; two empty sets score 0, so a text of stopwords alone matches nothing.
 jaccard :: Set Text -> Set Text -> Rational

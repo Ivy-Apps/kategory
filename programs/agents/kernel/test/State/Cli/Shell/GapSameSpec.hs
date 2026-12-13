@@ -4,15 +4,17 @@ holds already writes nothing; each refusal logs no link.
 -}
 module State.Cli.Shell.GapSameSpec (spec) where
 
-import Data.Aeson (Value (..), decodeStrictText)
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Entity.Event (EventRow (..))
 import Data.Foldable (asum, for_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
-import State.Run.Event (Envelope (..), Event (GapSame))
+import State.Run.Event (
+    Envelope (..),
+    Event (GapSame, Refused),
+    Note (..),
+    RefusalCode (..),
+ )
 import State.Run.Id (EventRef (..), eventRefText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -56,7 +58,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
             before' <- allLinks world
             (_, fixes) <- refusal world "" argv
             after' <- allLinks world
-            logged' <- traverse (fmap refusedCode . logRowsIn world) [notes, otherNotes]
+            logged' <- traverse (fmap refusedCode . loggedIn world) [notes, otherNotes]
             (asum logged', null fixes, after') `shouldBe` (Just code, False, before')
 
     it "refuses a link to a closed root with the fix closing the dup alike" $ \world -> do
@@ -128,15 +130,11 @@ refusals =
 
 -- | The gaps with these texts, each as run:seq, in a run started here.
 gapsHere :: IORef World -> [Text] -> IO [Text]
-gapsHere world texts = startedRun world >> traverse (filed world notes) texts
+gapsHere world texts = startedRun world >> traverse (harnessGap world notes) texts
 
 -- | The gaps with these texts, each as run:seq, in 'inOtherRun'.
 gapsOther :: IORef World -> [Text] -> IO [Text]
-gapsOther world texts = inOtherRun world (traverse (filed world otherNotes) texts)
-
--- | A harness gap with this text recorded in the run of these notes, as run:seq.
-filed :: IORef World -> FilePath -> Text -> IO Text
-filed world dir text = fst <$> filedGap world dir "harness" text
+gapsOther world texts = inOtherRun world (traverse (harnessGap world otherNotes) texts)
 
 -- | Each link of the gaps of both runs.
 allLinks :: IORef World -> IO [(Text, Text)]
@@ -149,12 +147,8 @@ linksOf events =
     | envelope@Envelope {event = GapSame n root} <- events
     ]
 
--- | The code of the refusal these rows end in, if they end in one.
-refusedCode :: [EventRow] -> Maybe Text
-refusedCode rows = case reverse rows of
-    row : _
-        | row.eventType == "refused"
-        , Just (Object note) <- decodeStrictText row.payload
-        , Just (String code) <- KeyMap.lookup "code" note ->
-            Just code
+-- | The code of the refusal this log ends in, if it ends in one.
+refusedCode :: [Envelope] -> Maybe Text
+refusedCode events = case reverse events of
+    Envelope {event = Refused note} : _ -> Just note.code.codeText
     _ -> Nothing

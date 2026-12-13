@@ -46,6 +46,7 @@ module State.Cli.Command (
     explainRefusal,
     outsideRunTree,
     sqlRefused,
+    gapSameLine,
     refusalCode,
     explain,
     unknownEvent,
@@ -3687,7 +3688,7 @@ explain g strict fuel at = \case
         refused
             ("gap " <> eventRefText ref)
             ("it is linked to gap " <> eventRefText root <> ", whose fix is its fix")
-            (statusChangeLine root change)
+            (gapChangeLine root (Gap.statusGapChange change))
     GapPending ref pr ->
         refused
             ("the link of gap " <> eventRefText ref)
@@ -4215,12 +4216,6 @@ gapChangeLine ref = \case
     Gap.Sources source ->
         Text.unwords ["state gap source", eventRefText ref, Gap.gapSourceText source]
     Gap.SameAs root -> gapSameLine ref root
-
--- | The gap command that changes the status of the gap of this @run:seq@ so.
-statusChangeLine :: EventRef -> Gap.StatusChange -> Text
-statusChangeLine ref = \case
-    Gap.Moving move -> gapMoveLine ref move
-    Gap.Linking root -> gapSameLine ref root
 
 -- | The gap command that links the gap of this @run:seq@ to the root it duplicates.
 gapSameLine :: EventRef -> EventRef -> Text

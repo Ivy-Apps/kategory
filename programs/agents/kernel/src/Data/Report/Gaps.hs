@@ -13,7 +13,6 @@ module Data.Report.Gaps (
     Format (..),
     printed,
     schemaName,
-    table,
 ) where
 
 import Data.Aeson (FromJSON, Value, object, (.=))
@@ -21,7 +20,6 @@ import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Projection.Gaps (StatusCells (..), statusCells, storedStatus)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Tsv (Cell (..), Result (..), tsv)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
@@ -35,7 +33,7 @@ import State.Run.GapCluster (
  )
 import State.Run.Id (EventRef (..), eventRefText, parseRunId, runIdText)
 import State.Show (jsonText, tshow)
-import State.Step.Artifact (Repo, parseRepo, repoText)
+import State.Step.Artifact (Repo, parseRepo, repoText, sameRepo)
 
 {- | A gap's row as the store holds it, its cells as @gaps@ spells them, and
 its run's repo as @run_states@ spells it; @kept@ when the report's filter keeps
@@ -129,13 +127,9 @@ reportedAs root status gap =
         , text = gap.row.text
         }
 
-{- | The gaps of this repo's runs, its owner and name compared case-folded:
-GitHub's are case-insensitive. A run with no repo is of none.
--}
+-- | The gaps of this repo's runs ('sameRepo'). A run with no repo is of none.
 ofRepo :: Repo -> [ReportedGap] -> [ReportedGap]
-ofRepo repo = filter (\gap -> fmap folded gap.repo == Just (folded repo))
-  where
-    folded = Text.toCaseFold . repoText
+ofRepo repo = filter (\gap -> any (sameRepo repo) gap.repo)
 
 -- | How the report prints: TSV for people and @state sql@ habits, or the versioned JSON.
 data Format = Tsv | Json

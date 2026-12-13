@@ -1448,7 +1448,7 @@ changes nothing.
 -}
 gapChanged :: RunState -> Natural -> Gap.StatusChange -> Either Refusal RunState
 gapChanged state target change = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (gapChange change) (openGaps state))
+    Nothing -> Left (UnknownGap target (Gap.statusGapChange change) (openGaps state))
     Just tracked -> case Gap.transition tracked.status change of
         Gap.To status -> Right (trackedAs state target (Tracked tracked.gap status))
         Gap.Again -> Right state
@@ -1457,9 +1457,6 @@ gapChanged state target change = case lookup target state.gaps of
         Gap.Pending pr -> Left (GapPending ref pr)
   where
     ref = EventRef state.run target
-    gapChange = \case
-        Gap.Moving move -> Gap.Moves move
-        Gap.Linking root -> Gap.SameAs root
 
 -- | Who owns the fix of the gap of this seq, from here on: the newest wins, whatever its status.
 gapSourced :: RunState -> Natural -> GapSource -> Either Refusal RunState

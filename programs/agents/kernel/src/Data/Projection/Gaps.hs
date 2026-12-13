@@ -36,6 +36,7 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Artifact (parseUri, uriText)
 import State.Category.Flow (roleText)
+import State.Category.Fuel (parseByName)
 import State.Run.Ask (oneLineText, parseOneLine)
 import State.Run.Event (Envelope, RunId)
 import State.Run.Fold (RunState (..))
@@ -150,7 +151,7 @@ never spells.
 -}
 storedStatus :: StatusCells -> Maybe GapStatus
 storedStatus cells =
-    lookup cells.status [(gapStatusName c, c) | c <- [minBound .. maxBound]] >>= \case
+    parseByName gapStatusName cells.status >>= \case
         OpenCase -> Just Open
         FixProposedCase -> FixProposed <$> (parseUri =<< cells.fixPrUrl)
         FixedCase -> Closed . Fixed <$> (parseUri =<< cells.fixPrUrl)
