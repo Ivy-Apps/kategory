@@ -139,17 +139,18 @@ in
           "testToolDepends"
         ]
       );
+      report = shellCheck.fragment ./report.sh;
       cabal = shellCheck.fragment ./cabal.sh;
       ghcid = shellCheck.fragment ./ghcid.sh;
       # A session spawned by other scripts or for other values is respawned.
       # The values include the suite's environment, so a session never runs
       # specs against a step table it no longer matches.
       version = builtins.hashString "sha256" (
-        ghcidConfig + cabal + ghcid + builtins.toJSON (testEnv.env or { })
+        ghcidConfig + report + cabal + ghcid + builtins.toJSON (testEnv.env or { })
       );
       # The repl inherits these from the dev shell; the runners set them.
-      cabalScript = cabalConfig + exports (_: "") { env = cabalEnv; } + cabal;
-      ghcidScript = ghcidConfig + config { inherit version; } + ghcid;
+      cabalScript = cabalConfig + exports (_: "") { env = cabalEnv; } + report + cabal;
+      ghcidScript = ghcidConfig + config { inherit version; } + report + ghcid;
 
       # `<name>-<call>`, running the script's `run_<call>` in the
       # package directory, or where it is started when `enter` is false.
