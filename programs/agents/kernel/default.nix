@@ -64,14 +64,13 @@ let
   # ArchitectureSpec holds.
   libraryDirs = lib.remove "testlib" libraries;
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  # The non-library ones are kept in step by hand with kategory.cabal and
-  # ArchitectureSpec.hs.
+  # Each library builds from the dir it is named after. The others are kept in
+  # step by hand with kategory.cabal.
   sourceDirs = [
     "app"
   ]
-  ++ libraryDirs
+  ++ libraries
   ++ [
-    "testlib"
     "test"
     "e2e"
   ];

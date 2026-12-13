@@ -256,7 +256,9 @@ featureLibraries =
 cabalStanzas :: IO [Stanza]
 cabalStanzas = readFile cabalFile >>= either fail pure . stanzas
 
--- | One stanza of a cabal file, with the two fields the laws read.
+{- | One stanza of a cabal file: its header and the two fields the laws read,
+@hs-source-dirs@ and @build-depends@.
+-}
 data Stanza = Stanza
     { kind :: String
     -- ^ @library@, @executable@, @test-suite@ or @common@

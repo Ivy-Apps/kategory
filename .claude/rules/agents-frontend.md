@@ -85,9 +85,9 @@ cabal refuses an import from any other. `ArchitectureSpec`'s `allowed` is
 the one table of each feature's allowed deps, and `featureDir` names each
 library and its dir. Its laws: the feature libraries are exactly `Feature`,
 each builds from its own dir, and each depends only on features in
-`allowed`. A new feature needs a `Feature` case, a `library <feature>`
-stanza in `kategory.cabal` and an entry in `libraryDirs` of
-`kernel/default.nix`. The spec also
+`allowed`. A new feature needs a `Feature` case and a `library <feature>`
+stanza in `kategory.cabal`: `kernel/default.nix` reads its libraries from
+there. The spec also
 refuses IO or effects outside the `Effects.*` modules and `State.Cli.Shell`.
 It keeps the module-name layers apart too, lowest first: `State.Category.`
 and `State.Step.`, then `State.Flow.`, `State.Role` and `State.Table`, then
