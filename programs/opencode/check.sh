@@ -7,7 +7,8 @@
 #   mode `all`, on its tier's model or its spawner's, and a project's
 #   opencode.json sets the lead's;
 # - every skill ($skills) is there and is a command, and none of the user's
-#   ~/.claude, ~/.agents or ~/.config/opencode is read;
+#   ~/.claude, ~/.agents or ~/.config/opencode is read, but the project's
+#   .agents/skills is;
 # - subagent_depth is set, and every instructions path in the store exists;
 # - a role that may only read ($read_only_role) cannot run a shell or edit,
 #   and a skill that bars the model from it runs only as its command;
@@ -15,7 +16,9 @@
 #   keeps the moved state dir, and finds state, ctx and qa-node;
 # - its hooks reach the kernel and the guards: a lead may not edit or patch
 #   before its run exists, and a session's bash history and model calls reach
-#   the wait and context guards;
+#   the wait and context guards, and a project's .claude/rules reach the tool
+#   result that touches a file they name, once per session and again after a
+#   compaction;
 # - it remembers the background children running, a rewrite replaces the
 #   very args object OpenCode runs the call with, and queued context reaches
 #   the next system prompt once;
@@ -42,6 +45,12 @@ for dir in .claude/skills/leak-claude .agents/skills/leak-agents; do
 done
 mkdir -p "$HOME/.config/opencode/agents"
 printf -- '---\ndescription: must not load\nmode: subagent\n---\n' >"$HOME/.config/opencode/agents/leak.md"
+
+# What the project brings and opencode-kategory loads: its skill, listed, and
+# its rule for Python files, attached once a tool touches one.
+mkdir -p "$project/.agents/skills/repo-skill" "$project/.claude/rules"
+printf -- '---\nname: repo-skill\ndescription: the project skill\n---\n' >"$project/.agents/skills/repo-skill/SKILL.md"
+printf -- '---\npaths:\n  - "**/*.py"\n---\nRULE-PY\n' >"$project/.claude/rules/py.md"
 
 # The read-only role in the project's config dir, which is then made
 # read-only: OpenCode installs its plugin SDK into a writable config dir, and
@@ -72,6 +81,8 @@ missing=$(jq -c --argjson want "$skills" '$want - map(.name)' skills.json)
 [ "$missing" = "[]" ] || fail "skills missing: $missing"
 jq -e 'map(.name) | index("leak-claude") == null and index("leak-agents") == null' skills.json >/dev/null ||
   fail "a skill from ~/.claude or ~/.agents loaded"
+jq -e 'map(.name) | index("repo-skill") != null' skills.json >/dev/null ||
+  fail "the project's .agents/skills skill is not listed"
 
 # Each role as OpenCode resolved it.
 model_of_tier() {
@@ -186,6 +197,16 @@ await modelCall("msg_1", 305000);
 said.crossed = await after(lead, "glob", { pattern: "*" });
 await modelCall("msg_2", 306000);
 said.past = await after(lead, "glob", { pattern: "*" });
+// The project's rule for Python files: none for another file, then once per
+// session, and again once a compaction dropped the tool result holding it.
+const rules = "ses_rules";
+const read = (sessionID, file) => after(sessionID, "read", { filePath: `${directory}/${file}` });
+said.ruleOther = await read(rules, "a.txt");
+said.ruleMatch = await read(rules, "x.py");
+said.ruleAgain = await read(rules, "x.py");
+said.ruleNewSession = await read("ses_other", "x.py");
+await hooks.event({ event: { type: "session.compacted", properties: { sessionID: rules } } });
+said.ruleCompacted = await read(rules, "x.py");
 console.log(JSON.stringify(said));
 EOF
 BUN_BE_BUN=1 "$kategory" hooks.mjs "$plugin" "$project" >hooks.out 2>&1 || fail "the plugin did not run: $(cat hooks.out)"
@@ -204,6 +225,14 @@ said() {
 # crosses 300k, not again while it stays past.
 [[ "$(said crossed)" == *"Context 305k"* ]] || fail "crossing 300k told the lead nothing: $(cat hooks.out)"
 [ "$(said past)" = ran ] || fail "the lead was told again past 300k: $(cat hooks.out)"
+# The project's .claude/rules reach the tool result that touches a file they
+# name, labelled as OpenCode labels instructions, once per session.
+rule_py="Instructions from: $project/.claude/rules/py.md"
+[ "$(said ruleOther)" = ran ] || fail "a rule loaded before a file it names was touched: $(cat hooks.out)"
+[[ "$(said ruleMatch)" == *"$rule_py"*RULE-PY* ]] || fail "reading x.py loaded no rule: $(cat hooks.out)"
+[ "$(said ruleAgain)" = ran ] || fail "a rule loaded twice in one session: $(cat hooks.out)"
+[[ "$(said ruleNewSession)" == *RULE-PY* ]] || fail "a new session got no rule: $(cat hooks.out)"
+[[ "$(said ruleCompacted)" == *RULE-PY* ]] || fail "a compacted session got no rule back: $(cat hooks.out)"
 
 # The rest of the plugin's memory, read through a stub adapter: it answers each
 # envelope with the envelope itself, and rewrites every read to read b.

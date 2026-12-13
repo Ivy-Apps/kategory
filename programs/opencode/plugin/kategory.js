@@ -20,12 +20,15 @@
 // (hooks/opencode_adapter.py) with one envelope on stdin, and does what it
 // answers: a deny fails the tool call with its reason, a rewrite sets the
 // call's args, context reaches the model in the tool's output or, for the
-// session's events, in the next request's system prompt. The adapter owns
-// every mapping to the neutral contract. This file keeps only what an
-// envelope needs from earlier calls: each session's parent and agent, whether
-// it was created and has had a message, its bash commands, its model calls'
-// tokens and newest model, each agent's configured model, the background
-// children running, and the context waiting for its place.
+// session's events, in the next request's system prompt. An after answer
+// also carries the project's .claude/rules the call loads: each reaches the
+// tool's output once per session, and again after a compaction, unless the
+// flavor skips the project's config. The adapter owns every mapping to the
+// neutral contract. This file keeps only what an envelope needs from earlier
+// calls: each session's parent and agent, whether it was created and has had
+// a message, its bash commands, its model calls' tokens and newest model,
+// each agent's configured model, the background children running, the
+// context waiting for its place and the rules each session's context holds.
 //
 // The spawner tool: in a run whose spawns the spawner starts, it starts what
 // the kernel's ready list (`state next --json`) holds, all at once, and asks
@@ -59,6 +62,7 @@
 //   set before the request, never the one the provider says answered.
 // - The lead keeps the agent its first message ran as: a TUI switch to
 //   another agent later is not seen.
+// - A session resumed by a new OpenCode process gets its rules again.
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -89,6 +93,11 @@ const taskTool = "@taskTool@";
 
 // The tool ids whose `command` is a shell command, from codegen/tools.nix.
 const shellTools = new Set("@shellTools@".split(" "));
+
+// Whether the flavor attaches the project's .claude/rules, from flavor.nix.
+// Anything but "true" is off, so a flavor that skips the project's config
+// never attaches them.
+const projectRules = "@projectRules@" === "true";
 
 // The bash commands an envelope carries: enough for the wait guard, which
 // looks back at the last few.
@@ -123,6 +132,8 @@ export const Kategory = async ({ directory, client }) => {
   const held = new Map();
   // id -> context for the session's next system prompt.
   const queued = new Map();
+  // id -> the paths of the project's .claude/rules its context holds.
+  const loadedRules = new Map();
 
   const envelope = (sessionID, hook, fields) => ({
     hook,
@@ -132,6 +143,21 @@ export const Kategory = async ({ directory, client }) => {
     directory,
     ...fields,
   });
+  // The texts of the rules an after answer carries that the session's context
+  // does not hold yet, now marked as held; none when the flavor attaches no
+  // project rules.
+  const freshRules = (sessionID, rules) => {
+    if (!projectRules) {
+      return [];
+    }
+    const loaded = loadedRules.get(sessionID) ?? new Set();
+    loadedRules.set(sessionID, loaded);
+    const fresh = rules.filter((rule) => !loaded.has(rule.path));
+    for (const rule of fresh) {
+      loaded.add(rule.path);
+    }
+    return fresh.map((rule) => rule.text);
+  };
   const ask = (sessionID, hook, fields) =>
     answer(envelope(sessionID, hook, fields));
   const askNow = (sessionID, hook, fields) =>
@@ -463,9 +489,11 @@ export const Kategory = async ({ directory, client }) => {
         running: runningUnder(sessionID),
         spent: spentUnder(sessionID),
       });
-      const notes = [held.get(callID), said.context].filter(
-        (note) => note !== undefined,
-      );
+      const notes = [
+        held.get(callID),
+        said.context,
+        ...freshRules(sessionID, said.rules ?? []),
+      ].filter((note) => note !== undefined);
       held.delete(callID);
       if (notes.length > 0) {
         output.output = [output.output, ...notes].join("\n\n");
@@ -543,6 +571,12 @@ export const Kategory = async ({ directory, client }) => {
               modelID: info.modelID,
             });
           }
+          break;
+        }
+        case "session.compacted": {
+          // The compaction dropped the tool results holding its rules: the
+          // next file a rule names loads it again, as Claude Code does.
+          loadedRules.delete(event.properties.sessionID);
           break;
         }
         case "session.idle": {
