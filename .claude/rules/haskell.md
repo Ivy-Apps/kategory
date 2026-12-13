@@ -12,47 +12,53 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | Rung | What it does |
 |---|---|
 | `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
-| `nix run .#kernel-quick-test -- <pattern>` | Runs the hspec examples the pattern selects in that session. Fails when none match. No pattern given: `kernel-test` |
-| `nix run .#kernel-test [-- <pattern>]` | `cabal test` of the suite, fixed seed |
+| `nix run .#kernel-quick-test -- <pattern>` | Runs the unit-suite examples the pattern selects in that session. Fails when none match. No pattern given: `kernel-test` |
+| `nix run .#kernel-test [-- <pattern>]` | `cabal test state-test`, the unit suite, fixed seed |
+| `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
-| `nix develop -c just tech haskell` | The Nix build that runs the suite, the lint check, cabal's offline build plan and the runners' shellcheck |
+| `nix develop -c just tech haskell` | One Nix build of both suites and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
 `kernel-build` is `cabal build all`. `just kernel <runner> <args>` is the same
 as `nix run .#kernel-<runner> -- <args>`.
 
-`kernel-build` and `kernel-test` write their full output to a temp file and
-print `log: <path>` first. On failure they print the log without GHC's
-`[ 1 of 9] Compiling` lines, capped at 200; on success its last 10 lines. Read
-the log instead of rerunning the check.
+`kernel-build`, `kernel-test` and `kernel-e2e` write their full output to a
+temp file and print `log: <path>` first. On failure they print the log without
+GHC's `[ 1 of 9] Compiling` lines, capped at 200; on success its last 10
+lines. Read the log instead of rerunning the check.
 
-In a worktree with no `dist-newstyle`, `kernel-build`, `kernel-test` and the
+In a worktree with no `dist-newstyle`, `kernel-build`, the test runners and the
 quick runners first copy the newest one a sibling git worktree has built, and
 say so on stderr. GHC rebuilds only what changed. `rm -rf dist-newstyle`
 rebuilds cold.
 
 Caveats:
 
-- Both test runners take the pattern bare, with no `--match` in front:
+- All three test runners take the pattern bare, with no `--match` in front:
   `nix run .#kernel-test -- State.Run.Event`. All words join into one hspec
   pattern, a substring of the spec path. `kernel-test` reads `--match X` as
-  the text "--match X".
+  the text "--match X". A pattern must match in that runner's own suite.
 - For a shell with ghc, cabal and ghcid, run `nix develop .#kernel`. The
   default shell has none, and `nix develop` in the kernel dir opens the
   default shell, since the kernel has no flake of its own. The
   `nix run .#kernel-*` runners carry their own toolchain.
-- An E2E spec in `quick-test` runs the executable from the last cabal build.
-  After an `app/` edit, or in a fresh worktree, run `kernel-build` (or
-  `kernel-test`) first. In a worktree a runner seeded, that executable
-  is the sibling's until then.
+- `quick-test` and `kernel-test` run the unit suite only. An E2E spec runs
+  with `kernel-e2e`, which builds the executables first.
 - An idle ghcid session dies after 2h; the next quick call respawns it
   (a cold start is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
 
-In the kernel, a spec is `test/<Module>Spec.hs`, found by hspec-discover but
-also listed in `state.cabal`; a new dependency goes in both `state.cabal` and
-`default.nix`. A golden file under `test/golden` is never created by the
-check: a missing one fails.
+In the kernel, each module is found by hspec-discover but also listed in its
+`state.cabal` stanza:
+
+- A unit spec is `test/<Module>Spec.hs`, in `state-test`.
+- An E2E spec, one that runs the built binaries, git or ctx, is
+  `e2e/<Module>Spec.hs`, in `state-e2e`.
+- A helper both suites share (doubles, generators, fixtures) goes in
+  `testlib/`, the private `library testlib`.
+
+A new dependency goes in both `state.cabal` and `default.nix`. A golden file
+under `test/golden` is never created by the check: a missing one fails.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `programs/agents/kernel/default.nix` does:
@@ -62,16 +68,25 @@ tooling = haskell.mkPackage {
   name = "foo";            # runners are foo-quick-typecheck, foo-test, ...
   package = unwrapped;     # the haskellPackages derivation
   dir = "programs/foo";    # from the repo root
-  testSuite = "foo-test";
-  executables = [ "foo" ]; # optional
+  sourceDirs = [ "app" "src" "test" ]; # lint and ghcid staleness
+  components = {
+    libraries = [ "foo" ];   # optional
+    # key -> cabal suite; each key gets a runner foo-<key> and a check
+    # tests.<key>. `test` is the unit suite: the quick runners and the
+    # repl's first unit use it.
+    testSuites = { test = "foo-test"; };
+    executables = [ "foo" ]; # optional
+  };
   testEnv = { env = { }; bins = { }; }; # optional
 };
 ```
 
 Then wire it in `flake.nix` like `kernelDev`: `tooling.apps` into `apps`,
 `tooling.shell` as `devShells.foo` (the quick runners enter it), and
-`tooling.test` as its `<tech>-tests` check, `tooling.lint` and
+`tooling.tests.<runner>` as one check per suite, `tooling.lint` and
 `linkFarmFromDrvs` of `tooling.scripts` into `programs/tech-checks/haskell.nix`.
-`tooling.test` is the one build that runs the suite: install
-`dontCheck package`, so a profile never waits on it. Never name the passthru
+The kernel's are `haskell-tests` (`tooling.tests.test`) and `haskell-e2e`
+(`tooling.tests.e2e`). Each runs one suite's binary from the same build, so
+both suites compile once. Install `dontCheck package`, so a profile never
+waits on it. Never name the passthru
 attribute `dev`: stdenv reads a dependency's `dev` as its dev output.

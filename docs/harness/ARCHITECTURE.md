@@ -69,7 +69,7 @@ interpreter, built on the [`effectful`](https://hackage.haskell.org/package/effe
 library: `Clock`, `Console`, `Environment`, `FileSystem`, `Gh`, `Git`,
 `Log`, `Random` and `Store` (`Effects.Store.*`, the only modules that
 speak SQL). Tests run the shell on in-memory doubles in
-[`test/Doubles/`][doubles]. The rest is pure, and a test holds that too
+[`testlib/Doubles/`][doubles]. The rest is pure, and a test holds that too
 ([IO test][archio]). The run store is one SQLite file, `kernel-v2.db`
 ([ADR 0014](../adr/0014-pure-core-event-sourced-flow.md),
 [ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)).
@@ -196,7 +196,7 @@ last commit that had it. Numbers are never reused: the next new ADR is
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L455
 [shell]: ../../programs/agents/kernel/src/State/Cli/Shell.hs
 [effects]: ../../programs/agents/kernel/src/Effects
-[doubles]: ../../programs/agents/kernel/test/Doubles
+[doubles]: ../../programs/agents/kernel/testlib/Doubles
 [kernelhooks]: ../../programs/agents/kernel/hooks.nix
 [guardshooks]: ../../programs/agents/hooks/guards/hooks.nix
 [archlayers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L28

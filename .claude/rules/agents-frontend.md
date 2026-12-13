@@ -51,7 +51,7 @@ kernel prints none: step text and kernel output never pass through
 
 **`kernel/` is a pure core in `src/State/` behind a thin `effectful` shell:
 every IO action is an effect in `src/Effects/`, one per file with its IO
-interpreter, and tests run the shell on the doubles in `test/Doubles/`.**
+interpreter, and tests run the shell on the doubles in `testlib/Doubles/`.**
 `ArchitectureSpec` refuses IO or effects in any other module, and an import
 from a higher layer, lowest first:
 
