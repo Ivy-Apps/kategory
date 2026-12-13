@@ -241,7 +241,7 @@ Design > Architecture > Code. Each round the agent picks one:
 One run yields many designs and prompts. `enough` waits for every researcher
 and merges their notes, then waits for every review-lead and child engineer.
 The end names the notes, each design, issue and prompt, and each child's PR.
-Source: [`Architect.hs`](../../programs/agents/kernel/src/State/Flow/Role/Architect.hs).
+Source: [`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
 
 ```mermaid
 
@@ -365,9 +365,9 @@ One review of a PR, or of the diff from a base, led by the review-lead:
    The kernel renders the report and derives the verdict from the kept
    findings and the requirement verdicts.
 
-Source: `reviewRun` in [`Block.hs`](../../programs/agents/kernel/src/State/Flow/Block.hs),
-the seed rule in [`Seed.hs`](../../programs/agents/kernel/src/State/Review/Seed.hs),
-the slots and caps in [`Reviewer.hs`](../../programs/agents/kernel/src/State/Run/Work/Reviewer.hs).
+Source: `reviewRun` in [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
+the seed rule in [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs),
+the slots and caps in [`Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs).
 It runs three ways:
 
 - standalone: `state init --flow review --pr <url>` or `--base <ref>`;

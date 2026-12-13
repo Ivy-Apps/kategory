@@ -54,12 +54,21 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
+  # The `state` library's source dirs, one per feature, lower features first.
+  # Kept in step by hand with state.cabal's hs-source-dirs and ArchitectureSpec's
+  # `Feature`.
+  libraryDirs = [
+    "category"
+    "flows"
+    "review"
+    "run"
+    "protocol"
+    "log"
+    "effects"
+    "cli"
+  ];
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
-  # Kept in step by hand with state.cabal's hs-source-dirs, ArchitectureSpec.hs
-  # and hie.yaml.
-  sourceDirs = [
-    "app"
-    "src"
+  sourceDirs = [ "app" ] ++ libraryDirs ++ [
     "testlib"
     "test"
     "e2e"
@@ -187,6 +196,7 @@ pkgs.runCommand "state"
     passthru = {
       hooks = ./hooks.nix;
       stall = ./stall.json;
+      inherit libraryDirs;
       # The dev shell, runners and checks (programs/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {

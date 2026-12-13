@@ -527,31 +527,31 @@ work graph a fork schedules).
 - Event sourcing: Martin Fowler, "Event Sourcing",
   <https://martinfowler.com/eaaDev/EventSourcing.html>.
 
-[ty]: ../../programs/agents/kernel/src/State/Category/Ty.hs
-[step]: ../../programs/agents/kernel/src/State/Category/Step.hs
+[ty]: ../../programs/agents/kernel/category/State/Category/Ty.hs
+[step]: ../../programs/agents/kernel/category/State/Category/Step.hs
 [flowgen]: ../../programs/agents/kernel/testlib/State/Category/FlowGen.hs
 [pathspec]: ../../programs/agents/kernel/test/State/Category/PathSpec.hs
-[flow]: ../../programs/agents/kernel/src/State/Category/Flow.hs
+[flow]: ../../programs/agents/kernel/category/State/Category/Flow.hs
 [join]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L72
 [laws]: ../../programs/agents/kernel/test/State/Category/LawsSpec.hs
-[combinator]: ../../programs/agents/kernel/src/State/Flow/Combinator.hs
-[meter]: ../../programs/agents/kernel/src/State/Category/Meter.hs
-[effect]: ../../programs/agents/kernel/src/State/Category/Effect.hs
+[combinator]: ../../programs/agents/kernel/flows/State/Flow/Combinator.hs
+[meter]: ../../programs/agents/kernel/category/State/Category/Meter.hs
+[effect]: ../../programs/agents/kernel/category/State/Category/Effect.hs
 [flowspec]: ../../programs/agents/kernel/test/State/Category/FlowSpec.hs
 [golden-engineer]: ../../programs/agents/kernel/test/golden/engineer.mmd
-[graph]: ../../programs/agents/kernel/src/State/Category/Graph.hs
-[path]: ../../programs/agents/kernel/src/State/Category/Path.hs
-[ask]: ../../programs/agents/kernel/src/State/Run/Ask.hs
+[graph]: ../../programs/agents/kernel/category/State/Category/Graph.hs
+[path]: ../../programs/agents/kernel/category/State/Category/Path.hs
+[ask]: ../../programs/agents/kernel/run/State/Run/Ask.hs
 [handler]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L319
-[fuel]: ../../programs/agents/kernel/src/State/Category/Fuel.hs
-[event]: ../../programs/agents/kernel/src/State/Run/Event.hs
-[fold-file]: ../../programs/agents/kernel/src/State/Run/Fold.hs
-[lifecycle]: ../../programs/agents/kernel/src/State/Run/Lifecycle.hs
+[fuel]: ../../programs/agents/kernel/category/State/Category/Fuel.hs
+[event]: ../../programs/agents/kernel/run/State/Run/Event.hs
+[fold-file]: ../../programs/agents/kernel/run/State/Run/Fold.hs
+[lifecycle]: ../../programs/agents/kernel/run/State/Run/Lifecycle.hs
 [fold]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L486
 [derive]: ../../programs/agents/lib/derive.nix
 [part]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L311
 [glue]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L337
 [whole]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L193
 [graphspec]: ../../programs/agents/kernel/test/State/Category/GraphSpec.hs
-[store]: ../../programs/agents/kernel/src/Effects/Store/Events.hs
+[store]: ../../programs/agents/kernel/log/Effects/Store/Events.hs
 [configcheck]: ../../programs/claude-code/config-check.nix

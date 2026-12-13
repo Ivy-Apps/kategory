@@ -30,7 +30,7 @@ common shared-properties
 
 library
   import:          shared-properties
-  hs-source-dirs:  src
+  hs-source-dirs:  category flows review run protocol log effects cli
   exposed-modules:
     Data.Entity.Blob
     Data.Entity.Event

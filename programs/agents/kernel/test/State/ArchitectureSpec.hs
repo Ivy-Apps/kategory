@@ -5,6 +5,8 @@ import Control.Applicative ((<|>))
 import Data.ByteString.Char8 qualified as ByteString
 import Data.Char (toLower)
 import Data.List (isPrefixOf, isSuffixOf, stripPrefix)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -13,10 +15,56 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "kernel architecture" $ do
+    describe "features" $ do
+        -- GHC builds the first copy it finds on hs-source-dirs and ignores the
+        -- other, so a module in two feature dirs would build silently.
+        it "puts every module in one feature dir only" $ do
+            found <- scan
+            Map.keys
+                (Map.filter (> 1) (Map.fromListWith (+) [(name, 1 :: Int) | (name, _) <- found]))
+                `shouldBe` []
+
+        -- Catches a feature dir the scan never finds a module in.
+        it "gives every feature a module" $ do
+            kernel <- kernelModules
+            [feature | feature <- features, feature `notElem` Map.elems kernel]
+                `shouldBe` []
+
+        it "keeps every import at its own feature or one it may depend on" $ do
+            kernel <- kernelModules
+            found <-
+                traverse
+                    (\(name, feature) -> (name,) . crossings kernel feature <$> imports feature name)
+                    (Map.toList kernel)
+            [bad | bad@(_, _ : _) <- found] `shouldBe` []
+
+    describe "the allowed feature dependencies" $ do
+        it "let no feature depend on itself" $
+            [feature | feature <- features, Set.member feature (allowed feature)]
+                `shouldBe` []
+
+        it "hold no cycle" $
+            [ (a, b)
+            | a <- features
+            , b <- Set.toList (allowed a)
+            , Set.member a (allowed b)
+            ]
+                `shouldBe` []
+
+        it "are transitively closed" $
+            [ (a, b, c)
+            | a <- features
+            , b <- Set.toList (allowed a)
+            , c <- Set.toList (allowed b)
+            , not (Set.member c (allowed a))
+            ]
+                `shouldBe` []
+
     it
         "keeps Principal and Op out of every flow module's imports (law Principal-blind)"
         $ do
-            reached <- traverse (\name -> (name,) <$> closure name) flowModules
+            kernel <- kernelModules
+            reached <- traverse (\name -> (name,) <$> closure kernel name) flowModules
             [ (name, Set.toList (Set.intersection modules environment))
               | (name, modules) <- reached
               , not (Set.disjoint modules environment)
@@ -27,8 +75,11 @@ spec = describe "kernel architecture" $ do
     -- command line, nor the run its protocol: a module imports its own layer
     -- or one below.
     it "keeps every layer's imports at its own layer or below" $ do
-        names <- mapMaybe moduleOf <$> packageFiles "src"
-        reached <- traverse (\name -> (name,) . Set.toList <$> closure name) names
+        kernel <- kernelModules
+        reached <-
+            traverse
+                (\name -> (name,) . Set.toList <$> closure kernel name)
+                (Map.keys kernel)
         [ (name, upward)
           | (name, modules) <- reached
           , let upward = [m | m <- modules, any (`isPrefixOf` m) (higher name)]
@@ -42,7 +93,9 @@ spec = describe "kernel architecture" $ do
     it "names no principal mode in any of its files" $ do
         files <-
             (["state.cabal"] <>) . concat
-                <$> traverse packageFiles ["src", "app", "testlib", "test", "e2e"]
+                <$> traverse
+                    packageFiles
+                    (map featureDir features <> ["app", "testlib", "test", "e2e"])
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
           | (file, source) <- sources
@@ -53,13 +106,14 @@ spec = describe "kernel architecture" $ do
     -- Read, decide in pure code, write: only the effects and "State.Cli.Shell" do
     -- IO or name an effect; the two mains, under @app@, only interpret.
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
-        decisions <-
-            filter (\name -> not (name == shell || isEffects name)) . mapMaybe moduleOf
-                <$> packageFiles "src"
-        reached <- traverse (\name -> (name,) . Set.toList <$> closure name) decisions
+        kernel <- kernelModules
+        let decisions = filter (\name -> not (name == shell || isEffects name)) (Map.keys kernel)
+        reached <-
+            traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
         effects <-
             traverse
-                ( \(name, modules) -> (name,) . concatMap (filter isEffect) <$> traverse imports modules
+                ( \(name, modules) ->
+                    (name,) . concatMap (filter isEffect) <$> traverse (importsOf kernel) modules
                 )
                 reached
         [found | found@(_, _ : _) <- effects] `shouldBe` []
@@ -68,21 +122,22 @@ spec = describe "kernel architecture" $ do
     -- their mapping) < @Effects.Store.*@ (IO, SQL only). The store speaks rows:
     -- it reaches no domain module and no Domain<->row mapping, declares no
     -- row type, and only it names SQLite.
-    it "lists every Data module the kernel has, so the rules below see each" $ do
-        found <-
-            filter ("Data." `isPrefixOf`) . mapMaybe moduleOf <$> packageFiles "src"
-        Set.fromList found `shouldBe` Set.fromList kernelData
-
     it "keeps every Data module out of the domain's imports" $ do
-        domain <-
-            filter ("State." `isPrefixOf`) . mapMaybe moduleOf <$> packageFiles "src"
+        kernel <- kernelModules
+        let data_ = kernelData kernel
         found <-
-            traverse (\name -> (name,) . filter (`elem` kernelData) <$> imports name) domain
+            traverse
+                ( \(name, feature) -> (name,) . filter (`Set.member` data_) <$> imports feature name
+                )
+                (Map.toList (Map.filterWithKey (\name _ -> "State." `isPrefixOf` name) kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
     it "keeps the domain and the payload mapping out of the store's reach" $ do
-        store <- filter isStore . mapMaybe moduleOf <$> packageFiles "src"
-        reached <- traverse (\name -> (name,) . Set.toList <$> closure name) store
+        kernel <- kernelModules
+        reached <-
+            traverse
+                (\name -> (name,) . Set.toList <$> closure kernel name)
+                (filter isStore (Map.keys kernel))
         [ (name, bad)
           | (name, modules) <- reached
           , let bad =
@@ -92,9 +147,11 @@ spec = describe "kernel architecture" $ do
             `shouldBe` []
 
     it "declares no row type in the store" $ do
-        store <- filter isStore . mapMaybe moduleOf <$> packageFiles "src"
+        kernel <- kernelModules
         sources <-
-            traverse (\name -> (name,) . lines <$> readFile (sourceOf name)) store
+            traverse
+                (\(name, feature) -> (name,) . lines <$> readFile (sourceOf feature name))
+                (Map.toList (Map.filterWithKey (\name _ -> isStore name) kernel))
         [ (name, declared)
           | (name, source) <- sources
           , declared <- source
@@ -105,12 +162,79 @@ spec = describe "kernel architecture" $ do
             `shouldBe` []
 
     it "names SQLite in the store's modules only" $ do
-        others <- filter (not . isStore) . mapMaybe moduleOf <$> packageFiles "src"
+        kernel <- kernelModules
         found <-
             traverse
-                (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> imports name)
-                others
+                ( \(name, feature) -> (name,) . filter ("Database." `isPrefixOf`) <$> imports feature name
+                )
+                (Map.toList (Map.filterWithKey (\name _ -> not (isStore name)) kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
+
+{- | The kernel library's features, one source dir each. A feature imports
+its own modules and those of the features 'allowed' names, never another.
+-}
+data Feature = Category | Flows | Review | Run | Protocol | Log | Effects | Cli
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+features :: [Feature]
+features = [minBound .. maxBound]
+
+-- | A feature's source dir, from the package root.
+featureDir :: Feature -> FilePath
+featureDir = \case
+    Category -> "category"
+    Flows -> "flows"
+    Review -> "review"
+    Run -> "run"
+    Protocol -> "protocol"
+    Log -> "log"
+    Effects -> "effects"
+    Cli -> "cli"
+
+{- | The features a feature's modules may import, besides its own: every
+feature below it, so the table is transitively closed and the features
+form a DAG.
+-}
+allowed :: Feature -> Set Feature
+allowed =
+    Set.fromList . \case
+        Category -> []
+        Flows -> [Category]
+        Effects -> [Category, Flows]
+        Review -> [Category, Flows]
+        Run -> [Category, Flows, Review]
+        Protocol -> [Category, Flows, Review, Run]
+        Log -> [Category, Flows, Review, Run, Protocol, Effects]
+        Cli -> [Category, Flows, Review, Run, Protocol, Log, Effects]
+
+{- | A kernel module's imports that break the feature rule: a kernel module
+of a feature it may not import, or a kernel-looking name no feature dir
+holds. The prefix test catches a module the scan missed.
+-}
+crossings :: Map String Feature -> Feature -> [String] -> [String]
+crossings kernel feature = filter crosses
+  where
+    crosses name = case Map.lookup name kernel of
+        Just target -> target /= feature && not (Set.member target (allowed feature))
+        Nothing -> "State." `isPrefixOf` name || "Effects." `isPrefixOf` name
+
+-- | Every kernel library module with the feature whose dir holds it, duplicates kept.
+scan :: IO [(String, Feature)]
+scan = concat <$> traverse inFeature features
+  where
+    inFeature feature =
+        map (,feature) . mapMaybe (moduleOf feature)
+            <$> packageFiles (featureDir feature)
+
+-- | The one definition of a kernel module: each library module and its feature.
+kernelModules :: IO (Map String Feature)
+kernelModules = Map.fromList <$> scan
+
+{- | The kernel's own @Data.*@ modules: the prefix alone would take a
+library's, such as @Data.Text@, for the kernel's.
+-}
+kernelData :: Map String Feature -> Set String
+kernelData = Set.filter ("Data." `isPrefixOf`) . Map.keysSet
 
 -- | The modules a flow is built from; none may know who runs it.
 flowModules :: [String]
@@ -129,15 +253,16 @@ flowModules =
 
 {- | The kernel's layers, lowest first, each a set of module prefixes: the
 category and its steps; the flows built from them, the roles that lead them
-and the step table; the run's log and fold; the protocol a run speaks to its
-agents; and the command line.
+and the step table; the run's log and fold; the store's rows; the protocol a
+run speaks to its agents; and the command line. Only kernel modules meet
+these prefixes, so @Data.@ names the kernel's own.
 -}
 layers :: [[String]]
 layers =
     [ ["State.Category.", "State.Step."]
     , ["State.Flow.", "State.Role", "State.Table"]
     , ["State.Run."]
-    , kernelData
+    , ["Data."]
     , ["State.Protocol."]
     , ["State.Cli."]
     ]
@@ -152,25 +277,27 @@ higher name = case dropWhile (not . any (`isPrefixOf` name)) layers of
 environment :: Set String
 environment = Set.fromList ["State.Run.Ask", "State.Run.Event"]
 
--- | A module and every kernel module it imports, directly or not.
-closure :: String -> IO (Set String)
-closure = go Set.empty . pure
+-- | A kernel module and every kernel module it imports, directly or not.
+closure :: Map String Feature -> String -> IO (Set String)
+closure kernel = go Set.empty . pure
   where
     go seen = \case
         [] -> pure seen
         name : rest
             | Set.member name seen -> go seen rest
             | otherwise -> do
-                imported <- kernelImports name
+                imported <- filter (`Map.member` kernel) <$> importsOf kernel name
                 go (Set.insert name seen) (imported <> rest)
 
--- | The kernel modules a module's source imports.
-kernelImports :: String -> IO [String]
-kernelImports name = filter isKernel <$> imports name
+-- | Every module a kernel module's source imports, found by its name alone.
+importsOf :: Map String Feature -> String -> IO [String]
+importsOf kernel name = case Map.lookup name kernel of
+    Just feature -> imports feature name
+    Nothing -> fail ("no feature dir holds " <> name)
 
--- | Every module a kernel module's source imports; the suite runs from the package root.
-imports :: String -> IO [String]
-imports name = mapMaybe imported . lines <$> readFile (sourceOf name)
+-- | Every module a kernel module's source imports.
+imports :: Feature -> String -> IO [String]
+imports feature name = mapMaybe imported . lines <$> readFile (sourceOf feature name)
   where
     imported line = case words <$> stripPrefix "import " line of
         Just ("qualified" : target : _) -> Just target
@@ -178,45 +305,12 @@ imports name = mapMaybe imported . lines <$> readFile (sourceOf name)
         _ -> Nothing
 
 -- | A module's source file; the suite runs from the package root.
-sourceOf :: String -> FilePath
-sourceOf name = "src/" <> map slash name <> ".hs"
+sourceOf :: Feature -> String -> FilePath
+sourceOf feature name = featureDir feature <> "/" <> map slash name <> ".hs"
   where
     slash = \case
         '.' -> '/'
         c -> c
-
-isKernel :: String -> Bool
-isKernel name = "State." `isPrefixOf` name || isEffects name || name `elem` kernelData
-
-{- | The kernel's own @Data.*@ modules, by name: the prefix alone would take
-a library's, such as @Data.Text@, for the kernel's.
--}
-kernelData :: [String]
-kernelData =
-    [ "Data.Entity.Blob"
-    , "Data.Entity.Event"
-    , "Data.Entity.Run"
-    , "Data.Field"
-    , "Data.Json"
-    , "Data.Payload.Blob"
-    , "Data.Payload.Event"
-    , "Data.Payload.Upcast"
-    , "Data.Projection"
-    , "Data.Projection.Column"
-    , "Data.Projection.Context"
-    , "Data.Projection.Feedback"
-    , "Data.Projection.Gaps"
-    , "Data.Projection.Questions"
-    , "Data.Projection.Registry"
-    , "Data.Projection.Review"
-    , "Data.Projection.Runs"
-    , "Data.Projection.Spans"
-    , "Data.Projection.Tasks"
-    , "Data.Projection.Views"
-    , "Data.Report"
-    , "Data.Table"
-    , "Data.Tsv"
-    ]
 
 -- | The store: the only modules that speak SQL.
 isStore :: String -> Bool
@@ -248,9 +342,11 @@ isEffect name =
         , "Database."
         ]
 
--- | The module a source file under @src@ defines.
-moduleOf :: FilePath -> Maybe String
-moduleOf file = map dot . reverse . drop 3 . reverse <$> stripPrefix "src/" file
+-- | The module a source file under a feature's dir defines; none for a file not @.hs@.
+moduleOf :: Feature -> FilePath -> Maybe String
+moduleOf feature file =
+    map dot . reverse
+        <$> (stripPrefix "sh." . reverse =<< stripPrefix (featureDir feature <> "/") file)
   where
     dot = \case
         '/' -> '.'
