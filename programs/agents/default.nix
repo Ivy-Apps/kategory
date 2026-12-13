@@ -67,6 +67,7 @@ let
     engineer = ./skills/custom/engineer/SKILL.md;
     "10x" = ./skills/custom/10x-engineer/SKILL.md;
     architect = ./skills/custom/architect/SKILL.md;
+    upgrader = ./skills/custom/upgrader/SKILL.md;
     review-lead = ./roles/review-lead/role.md;
     researcher = ./roles/researcher/role.md;
     refactorer = ./roles/refactorer/role.md;
@@ -553,6 +554,7 @@ in
       name = "rendered";
       path = import ./kernel/rendered.nix {
         inherit pkgs state fuelSkills;
+        inherit (flows) leads;
         engineer = ./skills/custom/engineer;
         tenX = ./skills/custom/10x-engineer;
         architect = ./skills/custom/architect;
@@ -560,6 +562,33 @@ in
         bar = ./roles/shared/bar.md;
         flows = ../../docs/harness/FLOWS.md;
       };
+    }
+    {
+      # Each upgrader stack has its reference table, and each table its stack.
+      # The ids repeat the detector's `Stack` cases until a Haskell test over
+      # that type replaces this list.
+      name = "upgrader-stacks";
+      path =
+        let
+          stacks = [
+            "android"
+            "github-actions"
+            "haskell"
+            "markdown"
+            "nix"
+            "python"
+            "rust"
+            "shell"
+            "typescript"
+          ];
+          want = map (id: "${id}.md") stacks;
+          have = lib.attrNames (builtins.readDir ./skills/custom/upgrader/references/stacks);
+          noFile = lib.subtractLists have want;
+          noStack = lib.subtractLists want have;
+        in
+        lib.throwIf (noFile ++ noStack != [ ])
+          "upgrader-stacks: no file for ${toString noFile}; no stack for ${toString noStack}"
+          (pkgs.writeText "upgrader-stacks" "");
     }
     {
       # The families reach `state` with no environment of the caller's, as a
