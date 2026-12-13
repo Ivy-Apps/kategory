@@ -1438,6 +1438,44 @@ spec = describe "the state binary" $ do
                 moves <- traverse fixes [filer, mover]
                 (filer /= mover, moves) `shouldBe` (True, [1, 0])
 
+        it
+            "links a gap to a gap of another run, logging gap_same in the dup's run only, and takes the link again writing nothing"
+            $ \repo -> do
+                (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
+                let link = ["gap", "same", Text.unpack dupRun <> ":2", Text.unpack rootRun <> ":2"]
+                _ <- succeeded =<< state bin repo link
+                again <- succeeded =<< state bin w1 link
+                links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+                (any ("already: nothing written" `Text.isInfixOf`) again, links)
+                    `shouldBe` (True, [1, 0])
+
+        it
+            "refuses a self link and a cycle link_cycle, an unknown root unknown_root and a closed root root_closed, appending no gap_same"
+            $ \repo -> do
+                (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
+                _ <-
+                    succeeded
+                        =<< state bin w1 ["record", "gap", "--source", "harness", "a closed gap"]
+                let a = Text.unpack dupRun <> ":2"
+                    b = Text.unpack rootRun <> ":2"
+                    closed = Text.unpack rootRun <> ":3"
+                _ <- succeeded =<< state bin w1 ["gap", "wontfix", closed, "out", "of", "scope"]
+                _ <- succeeded =<< state bin repo ["gap", "same", a, b]
+                refused <-
+                    traverse
+                        (fmap (.code) . state bin repo . (\(dup, root) -> ["gap", "same", dup, root]))
+                        [(a, a), (b, a), (a, "nope:1"), (b, closed)]
+                links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+                rows <- concat <$> traverse (dumpOf bin repo) [dupRun, rootRun]
+                ( refused
+                    , links
+                    , [ code
+                      | code <- ["link_cycle", "unknown_root", "root_closed"]
+                      , any (("\"code\":\"" <> code <> "\"") `Text.isInfixOf`) rows
+                      ]
+                    )
+                    `shouldBe` ([2, 2, 2, 2], [1, 0], ["link_cycle", "unknown_root", "root_closed"])
+
         it "tells a gap move naming a run the store lacks unknown_gap, logging nothing" $ \repo -> do
             _ <- drive bin repo []
             before <- logLines bin repo
@@ -5420,6 +5458,28 @@ dumped bin repo = runOf bin repo >>= dumpOf bin repo
 -- | A run's rows as @state dump@ prints them.
 dumpOf :: FilePath -> Repo -> Text -> IO [Text]
 dumpOf bin repo run = succeeded =<< state bin repo ["dump", Text.unpack run]
+
+{- | A run in the repo and one in its worktree @w1@, each with one gap at
+seq 2: the two runs' ids and that worktree.
+-}
+gapsInTwoRuns :: FilePath -> Repo -> IO (Text, Text, Repo)
+gapsInTwoRuns bin repo = do
+    _ <- drive bin repo []
+    _ <-
+        succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
+    dup <- runOf bin repo
+    w1 <- worktree repo "w1"
+    root <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+    _ <-
+        succeeded
+            =<< state bin w1 ["record", "gap", "--source", "harness", "the same gap"]
+    pure (dup, root, w1)
+
+-- | How many @gap_same@ rows a run's log holds.
+gapLinksIn :: FilePath -> Repo -> Text -> IO Int
+gapLinksIn bin repo run =
+    length . filter ("\"type\":\"gap_same\"" `Text.isInfixOf`)
+        <$> dumpOf bin repo run
 
 -- | The worktree's run's id, as @state show@ names it.
 runOf :: FilePath -> Repo -> IO Text

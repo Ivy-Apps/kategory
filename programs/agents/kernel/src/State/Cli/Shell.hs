@@ -2750,7 +2750,8 @@ linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
         GapCluster.Link -> Right (Plan [GapSame dup.seq root] (const recorded))
         GapCluster.AlreadyHolds ->
-            Right (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
+            Right
+                (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
         GapCluster.Refused why -> Left (Refusing (LinkRefused dup root why))
   where
     statuses =

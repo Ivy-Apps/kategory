@@ -71,9 +71,9 @@ import State.Run.Event (
     runIdText,
  )
 import State.Run.EventGen (absolutePath, genEnvelope, genStart, genTime, runId)
-import State.Run.Id (EventRef (EventRef))
 import State.Run.Fold (Append (..), append, replay)
 import State.Run.Fold qualified as Fold
+import State.Run.Id (EventRef (EventRef))
 import State.Run.RunGen (g)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)

@@ -2926,7 +2926,9 @@ linkRefused dup root = \case
                 <> eventRefText dup
                 <> " or links to it: the link would close a cycle"
             )
-            ("state report gaps" `commented` "link it to a gap of another cluster, named run:seq")
+            ( "state report gaps"
+                `commented` "link it to a gap of another cluster, named run:seq"
+            )
   where
     refused why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
 
