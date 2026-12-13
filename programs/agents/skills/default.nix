@@ -39,7 +39,7 @@ let
     "pr-description" # PR body from the repo template or a default format, model-invoked before gh pr create
     "qa" # /qa - plan, run and record QA proof on a PR, report-only on bugs, only when the user asks
     "ui-coding" # UI-specific rules on top of the engineering instructions, read by path on UI work
-    "upgrader" # bring a repo to the agent setup standard; a user command (/upgrader) with no reader, in no profile until the upgrader epic's install task (T9)
+    "upgrader" # bring a repo to the agent setup standard; a user command (/upgrader) with no reader, installed by the base profile
   ];
 
   # Custom skills go through the same resolution as external sources so they get
