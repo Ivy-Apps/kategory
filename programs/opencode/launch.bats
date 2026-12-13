@@ -248,6 +248,19 @@ fix the bug' ]
   [ "$(config "$output" | jq -c '{model, provider, skills}')" = '{"model":"lead/big","provider":{"scripted":{"npm":"x"}},"skills":{"paths":[".agents/skills"],"urls":["u"]}}' ]
 }
 
+@test "a trusted launch with no model passes the caller's JSONC content as given" {
+  unset OPENCODE_DISABLE_PROJECT_CONFIG
+  export OPENCODE_CONFIG_CONTENT='{
+  // a JSONC comment
+  "model": "a/b",
+}'
+
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(sed -n '/^content: /,$p' <<<"$output")" = "content: $OPENCODE_CONFIG_CONTENT" ]
+}
+
 @test "applying the skills twice equals applying them once" {
   unset OPENCODE_DISABLE_PROJECT_CONFIG
   run launch

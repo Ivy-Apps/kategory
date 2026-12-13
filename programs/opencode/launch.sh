@@ -42,7 +42,10 @@ case ${disable_project_config,,} in
   *) project_trusted=true ;;
 esac
 
-if [[ -n ${KATEGORY_LEAD_MODEL:-}${KATEGORY_WORKER_MODEL:-} || $project_trusted == true ]]; then
+# OpenCode also reads JSONC content, which jq cannot merge into. With no model
+# to set, such content passes as given, and the project's skills stay out.
+if [[ -n ${KATEGORY_LEAD_MODEL:-}${KATEGORY_WORKER_MODEL:-} ]] ||
+  { [[ $project_trusted == true ]] && jq empty <<<"${OPENCODE_CONFIG_CONTENT:-}" 2>/dev/null; }; then
   OPENCODE_CONFIG_CONTENT=$(jq -cn --argjson rungs "$role_rungs" --argjson trusted "$project_trusted" \
     --arg lead "${KATEGORY_LEAD_MODEL:-}" --arg worker "${KATEGORY_WORKER_MODEL:-}" '
       ({lead: $lead, worker: $worker} | with_entries(select(.value != ""))) as $models
