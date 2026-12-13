@@ -15,11 +15,12 @@ The backend contract: `.claude/rules/agents-backend.md`. Installing:
 `claude-code-install.md`; the hook adapter: `claude-code-hooks.md`.
 
 - `default.nix` - the flavors, each its list of profiles plus Claude settings:
-  `claude` and `claude-ts` get `base qa local`, `claude-web-ui`
-  `base qa web-ui local`, `claude-all` `base qa web-ui pm local`,
-  `claude-factory` `base qa factory`. The attr key
+  `claude` and `claude-ts` get `base qa tenx local`, `claude-web-ui`
+  `base qa web-ui tenx local`, `claude-all` `base qa web-ui pm tenx local`,
+  `claude-factory` `base qa tenx factory`. `local` and `factory` are the
+  caller's slots, empty unless given (`agents-profiles.md`). The attr key
   is the binary name, so a flavor's name is written once.
-- `kategory/` - `claude-kategory`, the flake package: the factory profile in
+- `kategory/` - `claude-kategory`, the flake package: the factory flavor in
   `~/.claude-kategory` for anyone with Nix. It reuses `mkTarget` and
   `load.sh`, copies the files with every `~/.claude` path rewritten
   (`relocate.sh`, which fails the build on a form it misses), and passes the
