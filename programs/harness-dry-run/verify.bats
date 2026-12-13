@@ -91,7 +91,7 @@ a_passing_run() {
   [[ $output == *"FAIL a context handover"* ]]
   [[ $output == *"FAIL successor_launched logged"* ]]
   [[ $output == *"FAIL predecessor_ended logged"* ]]
-  [[ $output == *"PASS root run $root finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
 }
 
 @test "a run still active fails the finished check" {
@@ -102,7 +102,8 @@ a_passing_run() {
   run --separate-stderr verify "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL root run $root finished"* ]]
+  [[ $output == *"FAIL the root run finished"* ]]
+  [[ $output == *"INFO root run: $root"* ]]
 }
 
 @test "a PR never created nor readied, and a hello.txt with other text, fail their checks" {
@@ -130,7 +131,7 @@ a_passing_run() {
 
   [ "$status" -eq 1 ]
   [[ $output == *"FAIL a child review run finished"* ]]
-  [[ $output == *"PASS root run $root finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
 }
 
 ci_answered() { printf '%s\n' "$@" >>"$dir/gh/checks.log"; }
@@ -438,7 +439,8 @@ architect_finished() {
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ $output != *FAIL* ]]
-  [[ $output == *"PASS the doc doc.written names is not empty: $dir/repo/docs/design.md"* ]]
+  [[ $output == *"PASS the doc doc.written names is not empty"* ]]
+  [[ $output == *"INFO the doc doc.written names: $dir/repo/docs/design.md"* ]]
   [ "$(grep -c '^PASS' <<<"$output")" -eq 3 ]
 }
 
@@ -459,9 +461,10 @@ architect_finished() {
   run --separate-stderr verify --architect "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"PASS root run"*"finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
   [[ $output == *"FAIL doc.written logged"* ]]
-  [[ $output == *"FAIL the doc doc.written names is not empty: none"* ]]
+  [[ $output == *"FAIL the doc doc.written names is not empty"* ]]
+  [[ $output == *"INFO the doc doc.written names: none"* ]]
 }
 
 @test "an architect run whose recorded doc is empty fails the doc check" {
@@ -603,8 +606,9 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL root run $root finished"* ]]
-  [[ $output == *"FAIL state report review --pr $url exits 0"* ]]
+  [[ $output == *"FAIL the root run finished"* ]]
+  [[ $output == *"FAIL state report review exits 0"* ]]
+  [[ $output == *"INFO the PR: $url"* ]]
 }
 
 @test "a review of another head than the PR's pull ref fails the headSha check" {
@@ -617,7 +621,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL the report's headSha is the PR's head $(git rev-parse HEAD)"* ]]
+  [[ $output == *"FAIL the report's headSha is the PR's head"* ]]
+  [[ $output == *"INFO the PR's head: $(git rev-parse HEAD)"* ]]
 }
 
 @test "a review whose planned shard's file no reviewer read passes as incomplete with its shortfalls, and counts the shard" {
@@ -645,7 +650,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL gh wrote nothing to GitHub and served every call: api repos/o/r/issues/7/comments -f body=hi; api graphql -f query=mutation { minimizeComment(input: {}) { clientMutationId } }"* ]]
+  [[ $output == *"FAIL gh wrote nothing to GitHub and served every call"* ]]
+  [[ $output == *"INFO gh writes and unserved calls: api repos/o/r/issues/7/comments -f body=hi; api graphql -f query=mutation { minimizeComment(input: {}) { clientMutationId } }"* ]]
 }
 
 @test "a review run that took 4 sessions fails the session check" {
@@ -656,7 +662,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL the run took at most 3 sessions: 4"* ]]
+  [[ $output == *"FAIL the run took at most 3 sessions"* ]]
+  [[ $output == *"INFO sessions: 4"* ]]
 }
 
 @test "a store with no run fails, naming the root run it lacks" {
@@ -666,7 +673,101 @@ sessions_ran() {
   run --separate-stderr verify "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL one root run: found none"* ]]
+  [[ $output == *"FAIL one root run"* ]]
+  [[ $output == *"INFO root runs found: none"* ]]
+}
+
+# The check names in verify's output $1, in order: a check's id across runs.
+check_names() { sed -nE 's/^(PASS|FAIL) //p' <<<"$1"; }
+
+# Fails, with the diff, unless verify's output $2 names the checks $1 lists.
+same_names() {
+  [ "$(check_names "$2")" = "$1" ] || fail "$(diff <(echo "$1") <(check_names "$2"))"
+}
+
+# Fails naming each check name verify's output $1 holds more than once.
+names_unique() {
+  local repeated
+  repeated=$(check_names "$1" | sort | uniq -d)
+  [ -z "$repeated" ] || fail "check names repeated: $repeated"
+}
+
+@test "two engineer runs with different root ids print the same check names" {
+  a_passing_run
+  run --separate-stderr verify "$dir"
+  first=$(check_names "$output")
+  rm -rf "$dir/state"
+  state init --notes "$dir/notes-2" >/dev/null
+
+  run --separate-stderr verify "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "two architect runs, one with its doc and one with none, print the same check names" {
+  architect_started
+  doc_written "$dir/repo/docs/design.md" "# Hello CLI"
+  architect_finished
+  run --separate-stderr verify --architect "$dir"
+  first=$(check_names "$output")
+  architect_started
+  architect_finished
+
+  run --separate-stderr verify --architect "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "two review runs with different heads, gh writes and session counts print the same check names" {
+  pr_review_started
+  pr_review_ended
+  sessions_ran 1
+  run --separate-stderr verify --review "$dir"
+  first=$(check_names "$output")
+  sessions_ran 4
+  gh api repos/o/r/issues/7/comments -f body=hi || true
+  git commit -q --allow-empty -m later
+  git push -q -f origin HEAD:refs/pull/7/head
+
+  run --separate-stderr verify --review "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "a store with no root run and one with two print the same check names" {
+  rm -rf "$dir/state"
+  mkdir "$dir/state"
+  run --separate-stderr verify "$dir"
+  first=$(check_names "$output")
+  state init --notes "$dir/notes-1" >/dev/null
+  git worktree add -q "$dir/other"
+  (cd "$dir/other" && state init --notes "$dir/notes-2" >/dev/null)
+
+  run --separate-stderr verify "$dir"
+
+  [ "$(state sql "SELECT count(*) FROM runs WHERE parent_run_id IS NULL" | tail -n 1)" -eq 2 ]
+  same_names "$first" "$output"
+}
+
+@test "check names are unique within each engineer, 10x and architect flow" {
+  for flags in "" --unhappy --10x "--10x --unhappy" --architect "--architect --unhappy"; do
+    # shellcheck disable=SC2086 # each flag its own word
+    run --separate-stderr verify $flags "$dir"
+    [ -n "$(check_names "$output")" ] || fail "no checks for '$flags': $output $stderr"
+    names_unique "$output"
+  done
+}
+
+@test "check names are unique within each review flow" {
+  pr_review_started
+  pr_review_ended
+  sessions_ran 1
+  for flags in --review "--review --unhappy"; do
+    # shellcheck disable=SC2086 # each flag its own word
+    run --separate-stderr verify $flags "$dir"
+    [ -n "$(check_names "$output")" ] || fail "no checks for '$flags': $output $stderr"
+    names_unique "$output"
+  done
 }
 
 @test "a bad flag or no run dir is a usage error" {

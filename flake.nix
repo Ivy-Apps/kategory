@@ -266,7 +266,7 @@
 
       # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
       # `kernel-quick-test`, `kernel-build`, `kernel-test` (the unit suite),
-      # `kernel-e2e`, `kernel-lint` and `kernel-format`. See
+      # `kernel-e2e`, `kernel-lint`, `kernel-format` and `kernel-accept`. See
       # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
@@ -318,7 +318,8 @@
               root = self;
             }).harness;
           # The checkout's own dry-run cli, for a flow the installed one
-          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`.
+          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`. Its `probe
+          # <flow> <fuel>` diffs the branch with main's stored baseline.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
               inherit inputs pkgs;

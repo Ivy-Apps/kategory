@@ -16,6 +16,7 @@ setup() {
   cabal_file=state.cabal
   source_dirs=(src test)
   test_flags=(--seed=351)
+  failure_report=dist-newstyle/hspec-failures
   declare -gA bins=([STATE_BIN]=state)
   log=$BATS_TEST_TMPDIR/log
   export log
@@ -163,6 +164,18 @@ write_sources() {
   grep -qx 'cabal build -v1 all' "$log"
 }
 
+@test "a seeded dist-newstyle leaves the sibling's failure report behind" {
+  package_repo
+  warm_dist . warm '-1 minute'
+  echo report >dist-newstyle/hspec-failures
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  grep -qx warm dist-newstyle/build/which
+  [ ! -e dist-newstyle/hspec-failures ]
+}
+
 @test "the repl seeds too, from a warm sibling over a newer one with no object file" {
   package_repo
   warm_dist . warm '-2 minutes'
@@ -246,6 +259,49 @@ write_sources() {
   run run_test state-test
   [ "$status" -eq 1 ]
   ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
+}
+
+@test "accept moves an output newer than its golden over it" {
+  golden_pair test/golden/usage/state.txt '-1 minute' now
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx actual test/golden/usage/state.txt
+  [ ! -e test/golden/usage/state.txt.actual ]
+  [ -z "$output" ]
+}
+
+@test "accept deletes an output older than its golden and keeps the golden" {
+  golden_pair test/golden/a.txt now '-1 minute'
+  run_accept
+  grep -qx golden test/golden/a.txt
+  [ ! -e test/golden/a.txt.actual ]
+}
+
+@test "accept brings back a deleted golden and says to check and git add it" {
+  mkdir -p test/golden
+  echo actual >test/golden/a.txt.actual
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx actual test/golden/a.txt
+  [ "$output" = 'check this golden should exist, then git add it: test/golden/a.txt' ]
+}
+
+@test "accept with no output to accept changes nothing and passes" {
+  mkdir -p test/golden
+  echo golden >test/golden/a.txt
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx golden test/golden/a.txt
+}
+
+# The golden $1 holding `golden`, last written at $2, and its `.actual`
+# holding `actual`, last written at $3.
+golden_pair() {
+  mkdir -p "${1%/*}"
+  echo golden >"$1"
+  echo actual >"$1.actual"
+  touch -d "$2" "$1"
+  touch -d "$3" "$1.actual"
 }
 
 # A worktree of package_repo's checkout at $BATS_TEST_TMPDIR/$1.

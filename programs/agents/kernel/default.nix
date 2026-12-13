@@ -169,7 +169,7 @@ let
         text
         time
       ];
-      # git for the e2e spec's temp repos (State.E2ESpec), ctx for the
+      # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
       # review's diff on them (Effects.CtxSpec).
       testToolDepends = [
         hspec-discover

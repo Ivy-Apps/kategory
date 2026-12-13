@@ -68,6 +68,7 @@ from agent_hook import (
     emit_result,
     event_name,
     hooks_for,
+    may_edit,
     parse_event,
     parse_manifest,
     parse_note,
@@ -1400,6 +1401,21 @@ def test_the_state_home_is_an_absolute_xdg_state_home_else_homes(
     env: dict[str, str], home: Path | None
 ) -> None:
     assert state_home(env) == home
+
+
+@pytest.mark.parametrize(
+    ("role", "edits"),
+    [
+        pytest.param(Role("implementer"), True, id="edit role"),
+        pytest.param(Role("researcher"), False, id="other role"),
+        pytest.param(None, True, id="no role"),
+    ],
+)
+def test_a_caller_may_edit_in_an_edit_role_or_with_no_role(
+    role: Role | None,
+    edits: bool,  # noqa: FBT001 - a parameter of the test
+) -> None:
+    assert may_edit(role, frozenset({"implementer", "engineer"})) == edits
 
 
 def test_a_call_appends_to_its_utc_days_private_file(tmp_path: Path) -> None:

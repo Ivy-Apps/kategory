@@ -12,10 +12,11 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | Rung | What it does |
 |---|---|
 | `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
-| `nix run .#kernel-quick-test -- <pattern>` | Runs the unit-suite examples the pattern selects in that session. Fails when none match. No pattern given: `kernel-test` |
-| `nix run .#kernel-test [-- <pattern>]` | `cabal test state-test`, the unit suite, fixed seed |
+| `nix run .#kernel-quick-test -- <FooSpec \| -m pattern>...` | Runs the unit-suite examples the filter selects in that session. Fails when none match. `--rerun`: the last run's failures only. No filter: `kernel-test` |
+| `nix run .#kernel-test [-- <pattern>]` | `cabal test state-test`, the unit suite, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
+| `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
 | `nix develop -c just tech haskell` | One Nix build of both suites and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
@@ -34,16 +35,25 @@ rebuilds cold.
 
 Caveats:
 
-- All three test runners take the pattern bare, with no `--match` in front:
-  `nix run .#kernel-test -- State.Run.Event`. All words join into one hspec
-  pattern, a substring of the spec path. `kernel-test` reads `--match X` as
-  the text "--match X". A pattern must match in that runner's own suite.
+- `kernel-test` and `kernel-e2e` take the pattern bare, with no `--match` in
+  front: `nix run .#kernel-test -- State.Run.Event`. All words join into one
+  hspec pattern, a substring of the spec path. They read `--match X` as the
+  text "--match X". A pattern must match in that runner's own suite.
+- `kernel-quick-test` takes several filters, ORed. `FooSpec` or a path
+  `test/State/FooSpec.hs` runs exactly that module (`/State.Foo/`); a
+  basename in two dirs runs both and names them; one naming no spec file
+  exits 2. Each `-m` starts a pattern, and the words after it join it, as
+  `just` drops quoting. Other words join one pattern.
+- `kernel-quick-test -- --rerun` reruns the failures of the last filtered
+  run, recorded in `dist-newstyle/hspec-failures`. With none recorded it
+  says so and runs nothing.
 - For a shell with ghc, cabal and ghcid, run `nix develop .#kernel`. The
   default shell has none, and `nix develop` in the kernel dir opens the
   default shell, since the kernel has no flake of its own. The
   `nix run .#kernel-*` runners carry their own toolchain.
-- `quick-test` and `kernel-test` run the unit suite only. An E2E spec runs
-  with `kernel-e2e`, which builds the executables first.
+- `quick-test` and `kernel-test` run the unit suite only. `quick-test` says
+  how many E2E spec modules it skipped. An E2E spec runs with `kernel-e2e`,
+  which builds the executables first.
 - An idle ghcid session dies after 2h; the next quick call respawns it
   (a cold start is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
@@ -60,7 +70,10 @@ In the kernel, each module is found by hspec-discover but also listed in its
   `testlib/`, the private `library testlib`.
 
 A new dependency goes in both `state.cabal` and `default.nix`. A golden file
-under `test/golden` is never created by the check: a missing one fails.
+under `test/golden` is never created by the check: a missing one fails. Each
+run writes the output beside its golden as a gitignored `.actual`. To accept
+a changed output, run the suite, then `just kernel accept`, then read
+`git diff`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `programs/agents/kernel/default.nix` does:
