@@ -232,8 +232,8 @@ in
         quick-test = ghcidRunner "quick-test";
         build = cabalRunner "build" toolchain;
         test = cabalRunner "test" toolchain;
-        lint = cabalRunner "lint" toolchain;
-        # The formatters alone: no GHC toolchain to fetch or evaluate.
+        # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
+        lint = cabalRunner "lint" (lib.attrValues tools);
         format = cabalRunner "format" (lib.attrValues tools);
       };
     in

@@ -9,7 +9,8 @@
   # the installed kernel skips it.
   haskell-tests = kernelDev.test;
 
-  # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint` runs them. The
+  # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint -- --full` runs
+  # them: the sandbox has no git, so the runner lints every file. The
   # format half repeats `just format --ci`, so a miss shows in this job too.
   haskell-lint = kernelDev.lint;
 

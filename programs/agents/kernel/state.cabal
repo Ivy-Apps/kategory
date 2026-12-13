@@ -28,6 +28,12 @@ common shared-properties
 
   build-depends:      base >=4.18 && <5
 
+-- Every test suite imports this. Threaded: the run store's spec runs two
+-- writers at once, and one waiting on SQLite's lock must not stop the other.
+-- -N: the test binary uses every core, in CI too.
+common test-properties
+  ghc-options: -threaded -with-rtsopts=-N
+
 library
   import:          shared-properties
   hs-source-dirs:  src
@@ -193,15 +199,11 @@ executable state-hook
   build-depends:  state
 
 test-suite state-test
-  import:             shared-properties
+  import:             shared-properties, test-properties
   type:               exitcode-stdio-1.0
   hs-source-dirs:     test
   main-is:            Main.hs
   build-tool-depends: hspec-discover:hspec-discover
-
-  -- Threaded: the run store's spec runs two writers at once, and one waiting
-  -- on SQLite's lock must not stop the other.
-  ghc-options:        -threaded
   other-modules:
     Concurrently
     Data.FieldSpec

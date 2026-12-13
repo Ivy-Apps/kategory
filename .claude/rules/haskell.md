@@ -14,7 +14,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
 | `nix run .#kernel-quick-test -- <pattern>` | Runs the hspec examples the pattern selects in that session. Fails when none match. No pattern given: `kernel-test` |
 | `nix run .#kernel-test [-- <pattern>]` | `cabal test` of the suite, fixed seed |
-| `nix run .#kernel-lint` | hlint, `fourmolu --mode check`, `cabal-fmt --check` (`kernel-format` fixes the last two) |
+| `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
 | `nix develop -c just tech haskell` | The Nix build that runs the suite, the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
