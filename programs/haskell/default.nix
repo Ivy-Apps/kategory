@@ -69,7 +69,9 @@ in
       # suite's spec dir too: quick-test counts the specs it skips there.
       # `unitSuites`, optional, a feature to its slice of the unit suite: each
       # gets only a runner, `<name>-test-<feature>`, since the unit suite
-      # already runs and checks its specs.
+      # already runs and checks its specs. A unit suite's runner builds only
+      # that suite; any other suite's builds every component first, since
+      # its specs may run the executables `testEnv.bins` names.
       components,
       # What the suites read from the environment: `env` the values, `bins`
       # the variables naming a built executable (see `exports`).
@@ -245,17 +247,20 @@ in
       );
       toolchain = shell.nativeBuildInputs;
 
+      # `run` is cabal.sh's run_test (a unit suite) or run_test_bins.
       testRunner =
-        call: suite:
+        run: call: suite:
         cabalRunner toolchain {
           inherit call;
-          command = "run_test ${lib.escapeShellArg suite}";
+          command = "${run} ${lib.escapeShellArg suite}";
         };
       runners =
-        lib.mapAttrs testRunner testSuites
+        lib.mapAttrs (
+          key: testRunner (if key == "test" then "run_test" else "run_test_bins") key
+        ) testSuites
         // lib.mapAttrs' (feature: suite: {
           name = "test-${feature}";
-          value = testRunner "test-${feature}" suite;
+          value = testRunner "run_test" "test-${feature}" suite;
         }) unitSuites
         // {
           quick-typecheck = ghcidRunner "quick-typecheck";

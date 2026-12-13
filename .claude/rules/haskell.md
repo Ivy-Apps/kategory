@@ -13,7 +13,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 |---|---|
 | `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
 | `nix run .#kernel-quick-test -- <FooSpec \| -m pattern>...` | Runs the unit-suite examples the filter selects in that session. Fails when none match. `--rerun`: the last run's failures only. No filter: `kernel-test` |
-| `nix run .#kernel-test-<feature> [-- <pattern>]` | `cabal test <feature>-test`, one feature's unit specs, fixed seed: a slice runs its own feature's |
+| `nix run .#kernel-test-<feature> [-- <pattern>]` | `cabal test <feature>-test`, one feature's unit specs, fixed seed: a slice runs its own feature's. Builds only that suite and its deps |
 | `nix run .#kernel-test [-- <pattern>]` | `cabal test unit-test`, every feature's unit specs, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
@@ -55,7 +55,8 @@ Caveats:
 - `quick-test` and `kernel-test` run `unit-test`, every feature's unit
   specs and no E2E one. `quick-test` says
   how many E2E spec modules it skipped. An E2E spec runs with `kernel-e2e`,
-  which builds the executables first.
+  which builds every component first: the executables. The unit runners
+  build only their own suite.
 - An idle ghcid session dies after 2h; the next quick call respawns it
   (a cold start is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
@@ -111,7 +112,8 @@ tooling = haskell.mkPackage {
     libraries = [ "foo" ];   # optional
     # key -> cabal suite; each key gets a runner foo-<key> and a check
     # tests.<key>. `test` is the unit suite: the quick runners and the
-    # repl's first unit use it.
+    # repl's first unit use it. Another key's runner builds every
+    # component first, for the executables its specs run.
     testSuites = { test = "foo-test"; };
     # optional: feature -> a suite of part of the unit specs; each gets
     # only a runner foo-test-<feature>, no check.
