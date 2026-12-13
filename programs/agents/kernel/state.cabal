@@ -354,6 +354,7 @@ library upgrader
     Upgrader.Detect.Item
     Upgrader.Detect.Marker
     Upgrader.Detect.Stack
+    Upgrader.Scrub
     Upgrader.Shell
 
   build-depends:
@@ -361,6 +362,7 @@ library upgrader
     , bytestring
     , containers
     , filepath
+    , network-uri
     , process
     , text
 
@@ -385,6 +387,8 @@ test-suite upgrader-test
     Upgrader.E2ESpec
     Upgrader.Fixtures
     Upgrader.Golden
+    Upgrader.ScrubGen
+    Upgrader.ScrubSpec
     Upgrader.StackFilesSpec
 
   build-depends:
