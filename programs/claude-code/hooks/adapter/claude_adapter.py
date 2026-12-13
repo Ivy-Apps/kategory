@@ -163,10 +163,9 @@ def main() -> None:
                 _ = file.write(session_export(session))
         case _:
             pass
-    print(json.dumps(answer(manifest, event)))
     # Claude has its answer before the log is touched, and a log that cannot
     # be written changes nothing it sees: the line is lost, silently.
-    sys.stdout.flush()
+    print(json.dumps(answer(manifest, event)), flush=True)
     match ended, state_home(os.environ):
         case ToolCallEnded(), Path() as home:
             with suppress(OSError):

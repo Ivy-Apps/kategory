@@ -1851,13 +1851,15 @@ def test_a_failed_call_logs_its_error_class_never_its_text(
 
 
 def test_a_background_shell_call_is_logged_as_background() -> None:
-    background = RAN | {"tool_input": {"command": "sleep 9", "run_in_background": True}}
+    shell: JsonObject = {"command": "sleep 9", "run_in_background": True}
+    background: JsonObject = {"tool_input": shell}
 
-    assert logged(background)["background"] is True
+    assert logged(RAN | background)["background"] is True
 
 
 def test_a_tool_other_than_the_shell_logs_its_claude_name_and_no_command() -> None:
-    line = logged(RAN | {"tool_name": "WebSearch", "tool_input": {"query": "x"}})
+    search: JsonObject = {"tool_name": "WebSearch", "tool_input": {"query": "x"}}
+    line = logged(RAN | search)
 
     assert (line["tool"], line["cmd"], line["background"]) == ("WebSearch", None, False)
 
@@ -1882,9 +1884,11 @@ def test_a_duration_claude_sends_as_no_integer_is_logged_as_none(
 def test_a_call_logs_one_line_whatever_shape_its_timing_fields_take(
     fields: JsonObject, background: Json
 ) -> None:
-    shell = {"command": "false", "run_in_background": background}
+    shell: JsonObject = {
+        "tool_input": {"command": "false", "run_in_background": background}
+    }
 
-    ended = tool_call_ended(FAILED | fields | {"tool_input": shell}, TOOLS, END)
+    ended = tool_call_ended(FAILED | fields | shell, TOOLS, END)
 
     assert ended is not None
     assert tool_call_line(ended).count(b"\n") == 1
