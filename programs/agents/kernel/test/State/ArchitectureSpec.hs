@@ -242,10 +242,13 @@ cabalFile = packageName <> ".cabal"
 the laws hold.
 -}
 featureStanzas :: IO [Stanza]
-featureStanzas =
-    filter
-        (\component -> component.kind == "library" && component.name /= "testlib")
-        <$> cabalStanzas
+featureStanzas = filter feature <$> cabalStanzas
+  where
+    feature component = case component.kind of
+        Library -> component.name /= "testlib"
+        Executable -> False
+        TestSuite -> False
+        Common -> False
 
 -- | The feature libraries whose name a feature has, each with that feature.
 featureLibraries :: IO [(Stanza, Feature)]
@@ -256,39 +259,80 @@ featureLibraries =
 cabalStanzas :: IO [Stanza]
 cabalStanzas = readFile cabalFile >>= either fail pure . stanzas
 
-{- | One stanza of a cabal file: its header and the two fields the laws read,
-@hs-source-dirs@ and @build-depends@.
+{- | One stanza of a cabal file: its header and the fields the laws read,
+@hs-source-dirs@, @build-depends@ and @import@.
 -}
 data Stanza = Stanza
-    { kind :: String
-    -- ^ @library@, @executable@, @test-suite@ or @common@
+    { kind :: StanzaKind
     , name :: String
     , sourceDirs :: [FilePath]
     , deps :: [String]
     -- ^ the package names of @build-depends@, without their bounds
+    , imports :: [String]
+    -- ^ the @common@ stanzas it imports, by name
     }
 
+-- | The stanzas kategory.cabal holds; the parser fails on any other.
+data StanzaKind = Library | Executable | TestSuite | Common
+    deriving stock (Eq)
+
 {- | A cabal file's stanzas, in order. A stanza opens at an unindented line
-with no colon; an unindented field, such as @name:@, holds none. Fails on
-the brace form @pkg:{a,b}@, which it does not read, so no dependency escapes
-the laws unread.
+with no colon; an unindented field, such as @name:@, holds none. The laws read
+a library's own @build-depends@ only, so the parser fails where a dependency
+would escape them unread: the brace form @pkg:{a,b}@, an @if@ block in a
+library or common stanza, and a library importing a common stanza that lists
+one of the package's own libraries.
 -}
 stanzas :: String -> Either String [Stanza]
-stanzas cabal =
-    sequence
-        [ stanza kind (unwords rest) body
-        | (header, body) <- blocks (filter content (lines cabal))
-        , ':' `notElem` header
-        , kind : rest <- [words header]
-        ]
+stanzas cabal = do
+    parsed <-
+        sequence
+            [ stanza kind (unwords rest) body
+            | (header, body) <- blocks (filter content (lines cabal))
+            , ':' `notElem` header
+            , kind : rest <- [words header]
+            ]
+    case [ (library.name, common.name)
+         | library <- parsed
+         , library.kind == Library
+         , common <- parsed
+         , common.kind == Common
+         , common.name `elem` library.imports
+         , not (null (internalDeps common))
+         ] of
+        [] -> Right parsed
+        hidden ->
+            Left
+                ( "a library imports the package's libraries through a common stanza, unread: "
+                    <> show hidden
+                )
   where
     content line = not (all isSpace line || "--" `isPrefixOf` dropWhile isSpace line)
 
 stanza :: String -> String -> [String] -> Either String Stanza
-stanza kind name body = do
+stanza header name body = do
+    kind <- stanzaKind header
+    unconditional kind
     deps <- packageNames (field "build-depends")
-    pure Stanza {kind, name, sourceDirs = words (field "hs-source-dirs"), deps}
+    pure
+        Stanza
+            { kind
+            , name
+            , sourceDirs = words (field "hs-source-dirs")
+            , deps
+            , imports = words (map (\c -> if c == ',' then ' ' else c) (field "import"))
+            }
   where
+    unconditional = \case
+        Library -> noConditional
+        Common -> noConditional
+        Executable -> Right ()
+        TestSuite -> Right ()
+    noConditional
+        | any (\line -> take 1 (words line) `elem` [["if"], ["elif"], ["else"]]) body =
+            Left
+                ("an if block in stanza " <> name <> ", whose build-depends the laws do not read")
+        | otherwise = Right ()
     -- Each field starts at the body's least indent; its value runs on over
     -- the lines indented deeper.
     fields = blocks (map (drop (minimum (map (length . takeWhile isSpace) body))) body)
@@ -299,6 +343,14 @@ stanza kind name body = do
             , (found, ':' : value) <- [break (== ':') line]
             , found == key
             ]
+
+stanzaKind :: String -> Either String StanzaKind
+stanzaKind = \case
+    "library" -> Right Library
+    "executable" -> Right Executable
+    "test-suite" -> Right TestSuite
+    "common" -> Right Common
+    other -> Left ("a cabal stanza the laws do not read: " <> other)
 
 -- | The package names of a @build-depends@ value.
 packageNames :: String -> Either String [String]
