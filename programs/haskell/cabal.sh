@@ -9,16 +9,27 @@ run_build() {
   cabal build -v1 all
 }
 
-# The suite, or with arguments the examples `--match` selects, which must be
-# at least one. Builds first: a spec may run an executable.
+# Every suite, or with arguments the examples `--match` selects, which must be
+# at least one across the suites. Builds first: a spec may run an executable.
 run_test() {
   local -a options=(--no-color --format=failed-examples "${test_flags[@]}")
-  if [ "$#" -gt 0 ]; then
-    options+=(--match "$*" --fail-on=empty)
-  fi
   run_build
   export_bins
-  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}"
+  if [ "$#" -eq 0 ]; then
+    cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}"
+    return
+  fi
+  # Not hspec's --fail-on=empty: a suite the pattern misses would fail. Each
+  # suite's footer, `<n> examples, <m> failures`, says how many ran.
+  local log
+  log=$(mktemp)
+  trap 'rm -f "$log"' RETURN
+  options+=(--match "$*")
+  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" | tee "$log"
+  if ! grep -Eq '^[1-9][0-9]* examples?, ' "$log"; then
+    echo "no example matches: $*" >&2
+    return 1
+  fi
 }
 
 # Every linter, each reporting, so one run shows every miss.

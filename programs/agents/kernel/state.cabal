@@ -342,3 +342,56 @@ test-suite state-test
     , temporary
     , text
     , time
+
+-- The upgrader (upgrader-detect): it reads a repository's git tree and says
+-- which items of the engineering standard it has. Its own library, outside
+-- src/, so it shares nothing with lib `state`.
+library upgrader
+  import:          shared-properties
+  hs-source-dirs:  upgrader
+  exposed-modules:
+    Upgrader.Detect
+    Upgrader.Detect.Item
+    Upgrader.Detect.Marker
+    Upgrader.Detect.Stack
+    Upgrader.Shell
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , process
+    , text
+
+executable upgrader-detect
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  state:upgrader
+
+test-suite upgrader-test
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  hs-source-dirs:     test/upgrader
+  main-is:            Main.hs
+  build-tool-depends: hspec-discover:hspec-discover
+  other-modules:
+    SpecHook
+    Upgrader.Detect.MarkerSpec
+    Upgrader.DetectSpec
+    Upgrader.E2ESpec
+    Upgrader.Fixtures
+    Upgrader.Golden
+
+  build-depends:
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hspec
+    , hspec-golden
+    , process
+    , state:upgrader
+    , temporary
+    , text

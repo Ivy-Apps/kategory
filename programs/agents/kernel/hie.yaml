@@ -12,3 +12,12 @@ cradle:
 
     - path: "./test"
       component: "state:test:state-test"
+
+    - path: "./upgrader"
+      component: "state:lib:upgrader"
+
+    - path: "./app/upgrader-detect"
+      component: "state:exe:upgrader-detect"
+
+    - path: "./test/upgrader"
+      component: "state:test:upgrader-test"

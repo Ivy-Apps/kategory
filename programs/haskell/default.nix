@@ -64,6 +64,7 @@ in
         "app"
         "src"
         "test"
+        "upgrader"
       ];
 
       # In a block, so one directive covers it: each script reads some.

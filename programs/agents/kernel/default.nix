@@ -3,7 +3,7 @@
 # sees no second GHC. Why Haskell: docs/adr/0018-category-model-haskell-state.md.
 #
 # The result is the installed command: both binaries wrapped with the step
-# table, on PATH beside `ctx`. `passthru.hooks` is the hook module the base
+# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect`. `passthru.hooks` is the hook module the base
 # profile lists (hooks.nix); `passthru.tooling` its dev shell, runners and
 # checks (programs/haskell).
 #
@@ -37,7 +37,7 @@
 let
   inherit (pkgs) lib;
   # What the suite reads from the environment, under the nix build, the cabal
-  # runners and the ghcid session alike: the e2e spec runs both executables.
+  # runners and the ghcid session alike: the e2e specs run the executables.
   testEnv = {
     env = {
       STATE_STEPS = steps;
@@ -48,6 +48,7 @@ let
     bins = {
       STATE_BIN = "state";
       STATE_HOOK_BIN = "state-hook";
+      UPGRADER_DETECT_BIN = "upgrader-detect";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -95,6 +96,7 @@ let
           ./app
           ./src
           ./test
+          ./upgrader
         ];
       };
       isLibrary = true;
@@ -169,6 +171,14 @@ let
     pkgs.git
     ctx
   ];
+  # The kernel's own commands, which read the step table and the roles.
+  stateBins = [
+    "state"
+    "state-hook"
+  ];
+  # The upgrader's (library `upgrader`): they read a repo, not a run, so
+  # they get none of the kernel's STATE_* environment.
+  upgraderBins = [ "upgrader-detect" ];
 in
 pkgs.runCommand "state"
   {
@@ -184,21 +194,22 @@ pkgs.runCommand "state"
         package = unwrapped;
         dir = "programs/agents/kernel";
         testSuite = "state-test";
-        executables = [
-          "state"
-          "state-hook"
-        ];
+        executables = stateBins ++ upgraderBins;
         inherit testEnv testFlags;
       };
     };
   }
   ''
     mkdir -p "$out/bin"
-    for bin in state state-hook; do
+    for bin in ${lib.escapeShellArgs stateBins}; do
       makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
         --set STATE_STEPS ${steps} \
         --set STATE_ROLES ${roles} \
         --set-default AGENT_CONTEXT_LIMITS ${contextLimits} \
+        --suffix PATH : ${fallbackPath}
+    done
+    for bin in ${lib.escapeShellArgs upgraderBins}; do
+      makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
         --suffix PATH : ${fallbackPath}
     done
   ''
