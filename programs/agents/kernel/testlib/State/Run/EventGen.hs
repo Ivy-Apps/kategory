@@ -208,6 +208,7 @@ import State.Run.Gap (
     gapTextText,
     parseGapText,
  )
+import State.Run.Gap qualified as Gap
 import State.Run.HandbackRefusal qualified as HandbackRefusal
 import State.Run.IJson (IJson, ijsonOf, parseIJson)
 import State.Run.Id (
@@ -605,8 +606,8 @@ genGap =
         <*> Gen.list (Range.linear 0 3) genEvidence
 
 {- | A @Gap:@ line of either form: a malformed one's first word is no gap
-source or kind; a well-formed one's text holds no blank word, as a line
-reads it back.
+source; a well-formed one's text holds no blank word, as a line reads it
+back.
 -}
 genGapLine :: Gen GapLine
 genGapLine =
@@ -628,9 +629,12 @@ genEvidence =
     Gen.choice
         [OfEvent <$> (EventRef <$> genRunId <*> genIJsonNatural), OfUrl <$> genUri]
 
--- | A gap with this text and the defaults, met at plan by the engineer.
+-- | A harness gap with this text and the defaults, met at plan by the engineer.
 bareGap :: Text -> Gap
-bareGap = filed (GapArea (oneLine "plan")) (AgentRole "engineer") . draft . gapText
+bareGap =
+    filed (GapArea (oneLine "plan")) (AgentRole "engineer")
+        . draft Gap.Harness
+        . gapText
 
 -- | Any status event's move: a fix proposed, fixed or not to be fixed.
 genGapMove :: Gen GapMove

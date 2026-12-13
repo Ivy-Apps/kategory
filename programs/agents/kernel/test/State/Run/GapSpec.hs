@@ -40,9 +40,9 @@ spec = describe "State.Run.Gap" $ do
             parseGapLine "Gap: code kernel blocker the fold drops a line"
                 `shouldBe` Just (WellFormed Code Kernel Blocker (gapText "the fold drops a line"))
 
-        it "reads a line with no source as the harness's" $
+        it "keeps a line with no source whole, as no source is assumed" $
             parseGapLine "Gap: kernel blocker the fold drops a line"
-                `shouldBe` Just (WellFormed Harness Kernel Blocker (gapText "the fold drops a line"))
+                `shouldBe` Just (Malformed (gapText "kernel blocker the fold drops a line"))
 
         it "keeps a line whose words after a source are no kind and severity whole" $
             parseGapLine "Gap: code is broken"
@@ -58,7 +58,7 @@ spec = describe "State.Run.Gap" $ do
             cover 10 "malformed" (not (isWellFormed gapLine))
             parseGapLine ("Gap: " <> gapLineText gapLine) === Just gapLine
 
-        it "reads any line in the old form, no source, as the harness's" . hedgehog $ do
+        it "keeps any line in the old form, no source, whole" . hedgehog $ do
             kind <- forAll Gen.enumBounded
             severity <- forAll Gen.enumBounded
             text <-
@@ -66,9 +66,8 @@ spec = describe "State.Run.Gap" $ do
                     ( gapText . Text.unwords
                         <$> Gen.list (Range.linear 1 4) (Gen.element ["slow", "grep", "code", "x"])
                     )
-            parseGapLine
-                (Text.unwords ["Gap:", gapKindText kind, severityText severity, gapTextText text])
-                === Just (WellFormed Harness kind severity text)
+            let value = Text.unwords [gapKindText kind, severityText severity, gapTextText text]
+            parseGapLine ("Gap: " <> value) === Just (Malformed (gapText value))
 
         it "keeps a line whose words are no kind and severity whole" $
             parseGapLine "Gap: core blocker a slip"
@@ -84,35 +83,27 @@ spec = describe "State.Run.Gap" $ do
         it "reads a Gap: line indented, or as a - or * list item" $
             map
                 parseGapLine
-                [ "  Gap: tool papercut slow grep"
-                , "- Gap: tool papercut slow grep"
-                , "  *  Gap: tool papercut slow grep"
+                [ "  Gap: harness tool papercut slow grep"
+                , "- Gap: harness tool papercut slow grep"
+                , "  *  Gap: harness tool papercut slow grep"
                 ]
                 `shouldBe` replicate 3 (Just (WellFormed Harness Tool Papercut (gapText "slow grep")))
 
         it "reads no gap from a line that only mentions Gap: or has another marker" $
             map
                 parseGapLine
-                [ "see Gap: tool papercut slow grep"
-                , "+ Gap: tool papercut slow grep"
+                [ "see Gap: harness tool papercut slow grep"
+                , "+ Gap: harness tool papercut slow grep"
                 , "-Gap: x"
                 ]
                 `shouldBe` [Nothing, Nothing, Nothing]
 
-        it
-            "logs a malformed line as the harness's, other and slowdown, its whole text kept"
-            $ lineGap
+        it "logs no gap for a malformed line" $
+            lineGap
                 (GapArea (oneLine "fix"))
                 fixer
                 (Malformed (gapText "core blocker a slip"))
-                `shouldBe` Gap
-                    Harness
-                    Other
-                    Slowdown
-                    (GapArea (oneLine "fix"))
-                    (gapText "core blocker a slip")
-                    fixer
-                    []
+                `shouldBe` Nothing
 
         it
             "logs a well-formed line with its source, kind and severity, met where the hand-back closes"
@@ -120,7 +111,8 @@ spec = describe "State.Run.Gap" $ do
                 (GapArea (oneLine "fix"))
                 fixer
                 (WellFormed Setup Tool Papercut (gapText "slow grep"))
-                `shouldBe` Gap Setup Tool Papercut (GapArea (oneLine "fix")) (gapText "slow grep") fixer []
+                `shouldBe` Just
+                    (Gap Setup Tool Papercut (GapArea (oneLine "fix")) (gapText "slow grep") fixer [])
 
     describe "the gap table" $ do
         it "moves an open gap along every edge, a link too" $

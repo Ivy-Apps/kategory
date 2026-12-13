@@ -1194,7 +1194,7 @@ spec = describe "the state binary" $ do
             (types, stored, kept) `shouldBe` (["started", "gap", "voided"], True, bytes)
 
         it
-            "logs a gap per Gap: line of a hand-back, telling a malformed one the allowed words, then shows them and resumes the open blocker, counting the rest"
+            "logs a gap per well-formed Gap: line of a hand-back, telling each malformed one the allowed words and its fix, then shows them and resumes the open blocker, counting the rest"
             $ \repo -> do
                 _ <-
                     drive
@@ -1214,19 +1214,26 @@ spec = describe "the state binary" $ do
                                 repo
                                 "researcher"
                                 ( researched
-                                    <> "Gap: setup tool papercut slow grep\nGap: kernel blocker the fold drops a line\nGap: odd words\n"
+                                    <> "Gap: setup tool papercut slow grep\nGap: harness kernel blocker the fold drops a line\nGap: ci blocker the runner flakes\nGap: odd words\n"
                                 )
                             )
                 shown <- Text.unlines <$> (succeeded =<< state bin repo ["show"])
                 resumed <- succeeded =<< state bin repo ["resume"]
+                let unlogged text =
+                        [ "gap not logged: "
+                            <> text
+                            <> ", its words not Gap: <source> <kind> <severity> <text>, "
+                            <> "source harness|code|setup, kind kernel|prose|tool|permission|ci|process|other, severity blocker|slowdown|papercut"
+                        , "fix: state record gap --source <harness|code|setup> --kind <kind> --severity <severity> "
+                        ]
                 ( any ("gap -> " `Text.isInfixOf`) back
-                    , any
-                        ( Text.isInfixOf
-                            ( "gap logged as harness other slowdown, its words not Gap: <source> <kind> <severity> <text>, "
-                                <> "source harness|code|setup, kind kernel|prose|tool|permission|ci|process|other, severity blocker|slowdown|papercut"
-                            )
+                    , all
+                        (\expected -> any (expected `Text.isInfixOf`) back)
+                        ( unlogged "ci blocker the runner flakes"
+                            <> ["'ci blocker the runner flakes'"]
+                            <> unlogged "odd words"
+                            <> ["'odd words'"]
                         )
-                        back
                     , all
                         (`Text.isInfixOf` shown)
                         [ "setup tool papercut \"slow grep\""
@@ -1235,15 +1242,15 @@ spec = describe "the state binary" $ do
                         ]
                     , drop
                         1
-                        (dropWhile (not . ("open gaps (3, 1 blocker):" `Text.isPrefixOf`)) resumed)
+                        (dropWhile (not . ("open gaps (2, 1 blocker):" `Text.isPrefixOf`)) resumed)
                     )
                     `shouldSatisfy` \case
                         (True, True, True, blocker : rest : _) ->
                             " kernel blocker \"the fold drops a line\"" `Text.isSuffixOf` blocker
-                                && rest == "  ... 2 more, none a blocker: state show"
+                                && rest == "  ... 1 more, none a blocker: state show"
                         _ -> False
                 types <- loggedTypes bin repo
-                length (filter (== "gap") types) `shouldBe` 3
+                length (filter (== "gap") types) `shouldBe` 2
 
         it
             "records an instruction, a need and a stopgap, each printing its row and the next command, then resumes them"
@@ -1514,7 +1521,11 @@ spec = describe "the state binary" $ do
                             hookBin
                             (cLocale repo)
                             "handback"
-                            (reportedBack repo "researcher" (researched <> "Gap: tool papercut café ✓ 日本\n"))
+                            ( reportedBack
+                                repo
+                                "researcher"
+                                (researched <> "Gap: harness tool papercut café ✓ 日本\n")
+                            )
                 shown <- succeeded =<< state bin (cLocale repo) ["show"]
                 shown `shouldSatisfy` any ("tool papercut \"café ✓ 日本\"" `Text.isInfixOf`)
 

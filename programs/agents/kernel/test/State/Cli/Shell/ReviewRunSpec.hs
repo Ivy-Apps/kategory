@@ -1318,6 +1318,35 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldBe` replicate 2 (Just (Aeson.String "the diff tool truncates"))
 
         it
+            "logs no gap for a reviewer's sourceless Gap line, by the hook or by hand, and prints its fix"
+            $ \world -> do
+                groupedLenient world
+                spawnReviewer world "a1" "blockers"
+                spawnReviewer world "a2" "G1"
+                let gapLine = "Gap: tool papercut the diff tool truncates\n"
+                    fix =
+                        "fix: state record gap --source <harness|code|setup> --kind <kind> --severity <severity> 'tool papercut the diff tool truncates'"
+                hooked <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers" <> gapLine))
+                piped <-
+                    succeeded
+                        =<< stateIn
+                            world
+                            (encodeUtf8 ("READY\nOk.\n" <> gapLine))
+                            ["handback", "requirement-reviewer", "--reviewer", "G1"]
+                rows <- logRows world
+
+                ( ofType "gap" rows
+                    , any (fix `Text.isInfixOf`) hooked
+                    , any (fix `Text.isInfixOf`) piped
+                    )
+                    `shouldBe` ([], True, True)
+
+        it
             "takes a reviewer's hand-back whose trailers do not parse, the trailer its concern"
             $ \world -> do
                 grouped world

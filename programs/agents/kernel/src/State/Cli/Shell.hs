@@ -319,6 +319,7 @@ import State.Protocol.Record (
     concernRaiseCommand,
     failedHandback,
     failedPipe,
+    recordGapCommand,
     recordGone,
     reviewPlanDone,
  )
@@ -1158,7 +1159,9 @@ reviewerHandback stamp run role reviewer message
     | otherwise =
         Plan
             (added <> [ReviewerMoved reviewer move])
-            (\_ new -> printed (recordedLines new))
+            ( \_ new ->
+                printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
+            )
   where
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing message
@@ -2031,8 +2034,15 @@ runAnswer steps call found want = case want of
                     (False, Just (child : _), _, _) -> handedBackOf (Just child)
                     (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
                     (False, Nothing, True, _) -> handedBackOf Nothing
-                    -- A worker beside the advice returns, its report its spawner's alone: silent.
-                    (False, Nothing, False, back) -> Says . said <$> told (Plan (maybeToList back) (\_ _ -> mempty))
+                    {- A worker beside the advice returns, a reviewer among them, its report its
+                    spawner's alone: silent but for each Gap: line that logs no gap. -}
+                    (False, Nothing, False, back) ->
+                        Says . said
+                            <$> told
+                                ( Plan
+                                    (maybeToList back)
+                                    (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
+                                )
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -4676,19 +4686,6 @@ handbackPlan steps worktreeHead g state next role agent child slice message = do
                 <> "\nfix: state ask --kind <kind> --from "
                 <> from
                 <> " <question>\n"
-        -- A malformed Gap: line is logged with the defaults, never refused: say how it reads.
-        untyped =
-            [ "gap logged as "
-                <> Gap.gapSourceText defaults.source
-                <> " "
-                <> Gap.gapKindText defaults.kind
-                <> " "
-                <> Gap.severityText defaults.severity
-                <> ", its words not "
-                <> Gap.gapLineRule
-                <> "\n"
-            | defaults <- take 1 [Gap.draft text | Gap.Malformed text <- parsed.gaps]
-            ]
     -- The hook and the lead both record one hand-back: the second finds its slice's end held.
     Right $ case [ (slice', move)
                  | SliceMoved slice' move <- typed.events
@@ -4706,8 +4703,24 @@ handbackPlan steps worktreeHead g state next role agent child slice message = do
                 typed.events
                 ( \_ new ->
                     printed
-                        (recordedLines new <> foldMap triage typed.untriaged <> Text.concat untyped)
+                        (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps parsed.gaps)
                 )
+
+{- | Each malformed @Gap:@ line, which logs no gap and never refuses its
+hand-back: its text, the words it lacks and the fix that logs it.
+-}
+unloggedGaps :: [Gap.GapLine] -> Text
+unloggedGaps gapLines =
+    Text.concat
+        [ "gap not logged: "
+            <> Gap.gapTextText text
+            <> ", its words not "
+            <> Gap.gapLineRule
+            <> "\nfix: "
+            <> recordGapCommand text
+            <> "\n"
+        | Gap.Malformed text <- gapLines
+        ]
 
 -- | Why this role's hand-back records nothing, with its fix: the hook and @state handback@ both tell it.
 handbackFailure ::
