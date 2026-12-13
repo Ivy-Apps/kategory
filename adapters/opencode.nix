@@ -3,6 +3,9 @@
   pkgs,
   inputs,
   lib ? pkgs.lib,
+  # `{ local, factory }` profile lists: see programs/agents. No OpenCode
+  # flavor reads `factory`.
+  profiles ? { },
 }:
 
 import "${root}/programs/opencode" {
@@ -14,6 +17,7 @@ import "${root}/programs/opencode" {
       pkgs
       inputs
       lib
+      profiles
       ;
   };
   dryRunGh = (import "${root}/adapters/harness-dry-run.nix" { inherit root pkgs inputs; }).gh;

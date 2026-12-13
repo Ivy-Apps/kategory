@@ -87,6 +87,7 @@ import State.Run.EventGen (
 import State.Run.Fold (Barred (..), Break (..), Refusal (..), RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
 import State.Run.Id (
     Digest (..),
     EventId (..),
@@ -264,6 +265,7 @@ reachableWhenStrict = \case
     UnreadyResearch {} -> True
     ResearchSpent {} -> True
     TriageRefused {} -> True
+    LinkRefused {} -> True
 
 -- | 'reachableWhenStrict' of the fold's refusal.
 foldReachableWhenStrict :: Refusal -> Bool
@@ -301,6 +303,8 @@ foldReachableWhenStrict = \case
     NotAtFan -> True
     UnknownGap {} -> True
     GapClosed {} -> True
+    GapLinked {} -> True
+    GapPending {} -> True
     SpanNotOpen {} -> True
     EpicRefused {} -> True
     NoActiveInstruction {} -> True
@@ -624,6 +628,15 @@ constructorSamples given =
            , FixSliceRefused (Fold.FixSlicesLive (slice :| [other]))
            , SliceJobFixed
                 (Event.Slice slice [] (titled "Fix it") (Event.Fixes (row "F1" :| [unmet 2])))
+           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.UnknownRoot
+           , LinkRefused
+                (EventRef run 5)
+                (EventRef (runId "a1b2") 3)
+                ( GapCluster.ClosedRoot
+                    (EventRef (runId "a1b2") 2)
+                    (Gap.Fixed (uri "https://github.com/o/r/pull/7"))
+                )
+           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.Cycle
            ]
   where
     task = given.task
@@ -763,6 +776,11 @@ constructorSamples given =
             (Gap.Moves (Gap.Close (Gap.WontFix (oneLine "it's out of scope"))))
             [EventRef run 4]
         , GapClosed (EventRef run 5) Gap.Code (Gap.WontFix (oneLine "out of scope"))
+        , GapLinked
+            (EventRef run 5)
+            (EventRef run 3)
+            (Gap.Moving (Gap.Close (Gap.Fixed (uri "https://github.com/o/r/pull/7"))))
+        , GapPending (EventRef run 5) (uri "https://github.com/o/r/pull/7")
         , SpanNotOpen (SpanId 6)
         , EpicRefused (Epic.EpicExists epic)
         , EpicRefused (Epic.EpicNotOpen epic)

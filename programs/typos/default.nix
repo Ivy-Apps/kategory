@@ -11,7 +11,7 @@
 #     layer CI ever sees.
 #   * `~/.config/typos/typos.toml` - mutable, untracked, for words that must not
 #     be disclosed (client names, internal codenames encountered while working in
-#     private repos). This nixos repo is public, so a Nix-built config is not an
+#     private repos). This repo is public, so a Nix-built config is not an
 #     option: it would have to be generated from something committed here, which
 #     is the exact thing the layer exists to avoid. It is also the only shape the
 #     `<leader>ad` keymap can append to.
@@ -60,7 +60,7 @@ in
     # Mutable, untracked global typos allowlist.
     #
     # Seeded once by Home Manager and never overwritten, so hand edits are safe -
-    # but improvements to the seed in the nixos repo will not reach this file.
+    # but improvements to the seed in kategory will not reach this file.
     # Add words from Neovim with <leader>ad, or edit it directly.
     #
     # Only put words here that must NOT be committed to a public repo - client

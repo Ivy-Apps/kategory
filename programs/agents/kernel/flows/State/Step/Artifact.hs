@@ -60,6 +60,7 @@ module State.Step.Artifact (
     urlText,
     branchText,
     repoText,
+    sameRepo,
     shellPath,
     shellPathText,
     shellPathRule,
@@ -418,6 +419,12 @@ parseRepo raw = case Text.splitOn "/" raw of
 
 repoText :: Repo -> Text
 repoText repo = repo.owner <> "/" <> repo.name
+
+-- | Whether two repos are one: GitHub's owner and repo names are case-insensitive.
+sameRepo :: Repo -> Repo -> Bool
+sameRepo left right = folded left == folded right
+  where
+    folded repo = (Text.toCaseFold repo.owner, Text.toCaseFold repo.name)
 
 {- | A pull request's URL as GitHub prints it,
 @https://github.com/OWNER/REPO/pull/N@: a 'parseRepo' repo and a number

@@ -1690,6 +1690,7 @@ eventGoldens =
     , GapMoved 3 (Close (Fixed (uri "https://github.com/o/r/pull/8"))) :| []
     , GapMoved 3 (Close (WontFix (oneLine "out of scope"))) :| []
     , GapSourced 3 Gap.Code :| [GapSourced 3 Gap.Setup, GapSourced 3 Gap.Harness]
+    , GapSame 3 (EventRef (runId "a1b2") 4) :| []
     , Stopped (Stop Blocked "no access to the repo") :| []
     , Overridden (StateName "review") "the user said so" :| []
     , Refused (Note (RefusalCode "no_edge") "no such step" "run state next") :| []

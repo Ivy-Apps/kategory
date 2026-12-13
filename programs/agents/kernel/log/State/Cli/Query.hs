@@ -18,12 +18,13 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import State.Run.Event (RunId)
 
--- | A fixed report: its columns are the body's table (#552 slice 6).
+{- | A fixed report: its columns are the body's table (#552 slice 6). The
+gaps report has its own command, as it also prints JSON and filters by repo.
+-}
 data Report
     = RunsReport
     | StepsReport
     | SignalsReport
-    | GapsReport
     | FeedbackReport
     | WaitsReport
     deriving stock (Eq, Show, Enum, Bounded)
@@ -34,7 +35,6 @@ reportName = \case
     RunsReport -> "runs"
     StepsReport -> "steps"
     SignalsReport -> "signals"
-    GapsReport -> "gaps"
     FeedbackReport -> "feedback"
     WaitsReport -> "waits"
 

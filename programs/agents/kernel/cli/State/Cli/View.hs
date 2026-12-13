@@ -151,7 +151,7 @@ import State.Run.Gap (
     Closure (..),
     Evidence (..),
     Gap (..),
-    GapStatus (..),
+    GapStatus (Closed, FixProposed, Open),
     Tracked (..),
     gapAreaText,
     gapKindText,
@@ -159,6 +159,7 @@ import State.Run.Gap (
     gapTextText,
     severityText,
  )
+import State.Run.Gap qualified as Gap
 import State.Run.Id (SliceId, SpanId, eventRefText, numberedText, sliceIdText)
 import State.Run.Job (BriefPart (..), Found (..), Job (..))
 import State.Run.Job qualified as Job
@@ -289,6 +290,8 @@ gapShown n tracked =
             FixProposed pr -> "fix proposed " <> uriText pr
             Closed (Fixed pr) -> "fixed " <> uriText pr
             Closed (WontFix why) -> "won't fix: " <> oneLineText why
+            -- View's own 'Linked' takes the bare name.
+            Gap.Linked root -> "same as " <> eventRefText root
   where
     gap = tracked.gap
     nonEmptyWords = \case

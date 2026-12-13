@@ -54,6 +54,10 @@ module State.Cli.Shell.World (
     later,
     cdInto,
     addWorktree,
+    inOtherRun,
+    otherNotes,
+    filedGap,
+    harnessGap,
     removeWorktree,
     deleteWorktreeDir,
     childWorktree,
@@ -890,6 +894,49 @@ addWorktree world top = modifyIORef' world $ \w ->
             { others = top : w.others
             , disk = disk {dirs = disk.dirs <> Set.fromList [top, top </> ".git"]}
             }
+
+{- | These calls in a run started in a worktree of its own, at @/other@ with
+'otherNotes'; later calls run at @/work@ again.
+-}
+inOtherRun :: IORef World -> IO a -> IO a
+inOtherRun world calls = do
+    addWorktree world "/other"
+    atWorktree world "/other"
+    _ <- startedIn world ["--notes", Text.pack otherNotes]
+    done <- calls
+    done <$ atWorktree world "/work"
+
+-- | The notes of the run 'inOtherRun' starts.
+otherNotes :: FilePath
+otherNotes = "/other-notes"
+
+{- | A gap of this source and text recorded in the run of these notes: its
+@run:seq@ and what @state@ printed.
+-}
+filedGap :: IORef World -> FilePath -> Text -> Text -> IO (Text, [Text])
+filedGap world dir source text = do
+    out <-
+        succeeded
+            =<< state
+                world
+                [ "record"
+                , "gap"
+                , "--source"
+                , source
+                , "--kind"
+                , "kernel"
+                , "--severity"
+                , "papercut"
+                , text
+                ]
+    rows <- logRowsIn world dir
+    case reverse rows of
+        row : _ -> pure (row.runId <> ":" <> Text.pack (show row.seq), out)
+        [] -> fail ("no line logged in " <> dir)
+
+-- | A harness gap with this text recorded in the run of these notes, as run:seq ('filedGap').
+harnessGap :: IORef World -> FilePath -> Text -> IO Text
+harnessGap world dir text = fst <$> filedGap world dir "harness" text
 
 -- | The worktree at this top removed, as @git worktree remove@ does once its PR merged: its directory gone.
 removeWorktree :: IORef World -> FilePath -> IO ()

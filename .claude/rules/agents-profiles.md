@@ -20,14 +20,18 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
   The `qa` skill stays in `base`, as every flavor's prose names it.
 - `web-ui` - figma.
 - `pm` - amplitude, linear.
-- `local` - `10x-engineer` and its `lead.md` for the lead only: every
-  non-factory flavor.
-- `factory` - `10x-engineer`, `android`, its `agent.md` in
-  `forAll` and its `lead.md` for the lead only.
+- `tenx` - the `10x-engineer` skill: every flavor that folds `local` or
+  `factory`.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
   lead answers every question itself and never ends its turn while work
   remains. A CI flavor adds it on top of `local`; no Claude flavor lists it.
-  The OpenCode review flavor is `base local headless`, without `qa`.
+  The OpenCode review flavor is `base headless`, without `qa`, `tenx` or
+  `local`.
+
+`local` and `factory` are slots, not folders: kategory ships no personal
+profile, so each is empty unless the caller passes it in `profiles = { local,
+factory }` (`agents-frontend.md`). `local` goes to every non-factory flavor,
+`factory` to `claude-factory` and `claude-kategory`.
 
 Every flavor gets every shared skill. An optional skill (`agents-skills.md`)
 stays installed in every profile whose prose names its path; one with no

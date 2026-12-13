@@ -133,7 +133,7 @@ spec = describe "State.Protocol.Handback" $ do
     it "reads every Gap: line below line 1, list items and indented ones too" $
         (.gaps)
             <$> parseHandback
-                "READY done\nGap: code tool papercut slow grep\n- Gap: process blocker no runner\n  * Gap: odd words\n"
+                "READY done\nGap: code tool papercut slow grep\n- Gap: harness process blocker no runner\n  * Gap: odd words\n"
             `shouldBe` Right
                 [ WellFormed Code Tool Papercut (gapText "slow grep")
                 , WellFormed Gap.Harness Process Blocker (gapText "no runner")
@@ -478,19 +478,36 @@ typing = describe "typeHandback" $ do
                 )
 
     it
-        "keeps a question's qid when its hand-back names gaps, each met at the step it closes"
+        "keeps a question's qid when its hand-back names gaps, each well-formed one met at the step it closes"
         $ fmap
             ( \typed' ->
                 ( [asking.question.qid | Asked asking _ <- typed'.events]
-                , [gap.area | Gapped gap <- typed'.events]
+                , [(gap.text, gap.area) | Gapped gap <- typed'.events]
                 )
             )
             ( typed
                 atImplement
                 "implementer"
-                "NEEDS_DECISION stuck: two stores\nGap: tool papercut slow grep\nGap: odd words"
+                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: setup ci slowdown flaky runner"
             )
-            `shouldBe` Right ([QId run 7], replicate 2 (GapArea (oneLine "implement_slice")))
+            `shouldBe` Right
+                ( [QId run 7]
+                ,
+                    [ (gapText "slow grep", GapArea (oneLine "implement_slice"))
+                    , (gapText "flaky runner", GapArea (oneLine "implement_slice"))
+                    ]
+                )
+
+    it
+        "accepts a hand-back with a malformed or sourceless Gap: line, logging no gap for it"
+        $ fmap
+            (\typed' -> [gap.text | Gapped gap <- typed'.events])
+            ( typed
+                atImplement
+                "implementer"
+                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: tool papercut no source\nGap: odd words"
+            )
+            `shouldBe` Right [gapText "slow grep"]
 
     describe "a child's hand-back at the fan-out" $ do
         let fromChild = typed atFanOut "engineer"
