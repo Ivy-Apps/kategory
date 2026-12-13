@@ -21,12 +21,12 @@ run_test() {
   fi
   # Not hspec's --fail-on=empty: a suite the pattern misses would fail. Each
   # suite's footer, `<n> examples, <m> failures`, says how many ran.
-  local log
-  log=$(mktemp)
-  trap 'rm -f "$log"' RETURN
+  local output
+  output=$(mktemp)
+  trap 'rm -f "$output"' RETURN
   options+=(--match "$*")
-  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" | tee "$log"
-  if ! grep -Eq '^[1-9][0-9]* examples?, ' "$log"; then
+  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" | tee "$output"
+  if ! grep -Eq '^[1-9][0-9]* examples?, ' "$output"; then
     echo "no example matches: $*" >&2
     return 1
   fi

@@ -18,9 +18,33 @@ setup() {
   done
 }
 
-@test "a filtered test matches one pattern however many words, and fails on none" {
+# cabal as in setup, but `cabal test` also prints one hspec footer per suite:
+# each argument is a suite's example count.
+stub_suites() {
+  local n footers=""
+  for n in "$@"; do
+    footers+="echo '$n examples, 0 failures'; "
+  done
+  stub cabal "echo \"cabal \$*\" >>\"\$log\"; last=\${!#}; [ \"\$1\" = list-bin ] && echo /built/\${last#exe:}; [ \"\$1\" != test ] || { $footers}; exit 0"
+}
+
+@test "a filtered test matches one pattern however many words" {
+  stub_suites 1
   run_test State Table
-  grep -qx -- 'cabal test -v1 --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table --test-option=--fail-on=empty' "$log"
+  grep -qx -- 'cabal test -v1 --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table' "$log"
+}
+
+@test "a filtered test passes when one suite of two has a match" {
+  stub_suites 0 2
+  run run_test State
+  [ "$status" -eq 0 ]
+}
+
+@test "a filtered test fails when no suite has a match" {
+  stub_suites 0 0
+  run run_test Nothing
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no example matches: Nothing"* ]]
 }
 
 @test "a test sees each bin variable as the executable's built path" {
