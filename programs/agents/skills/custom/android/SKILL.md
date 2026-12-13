@@ -1,6 +1,6 @@
 ---
 name: android
-description: How to build, test and lint Android, Kotlin and Kotlin Multiplatform projects with Gradle on this machine - the global toolchain, running Gradle in the background one build at a time, stopping the daemon, and what to do when the SDK lacks a component. Use before running any Gradle task (`./gradlew`) or touching an Android or KMP project's build.
+description: How to build, test and lint Android, Kotlin and Kotlin Multiplatform projects with Gradle on this machine - the global toolchain, running Gradle in the background or foreground one build at a time, stopping the daemon, and what to do when the SDK lacks a component. Use before running any Gradle task (`./gradlew`) or touching an Android or KMP project's build.
 disable-model-invocation: true
 ---
 
@@ -23,18 +23,29 @@ repository for it, and do not install an SDK, JDK or Gradle yourself.
 
 ## Running Gradle
 
-The box has 7.7 GB of memory. `~/.gradle/gradle.properties`
-runs Gradle as one 4 GB JVM with the Kotlin compiler inside it; two Gradle
-daemons running lint at once have run it out of memory.
+Your systemd slice's memory cap bounds a build, not the host's RAM. Read it
+with `systemctl show user-$(id -u).slice -p MemoryHigh -p MemoryMax`. Values
+print in bytes, and `infinity` means no cap: `MemoryMax=55834574848` is
+52 GiB. Past MemoryHigh the kernel throttles the build, and past MemoryMax it
+OOM-kills it. Before you run a build, check that its peak memory stays under
+MemoryHigh.
 
-- Run every Gradle command with `run_in_background`. Only a fresh `checker`
-  agent runs one in the foreground, with `timeout: 600000` as
+`~/.gradle/gradle.properties` runs Gradle as one 4 GB JVM with the Kotlin
+compiler inside it. Two Gradle daemons running lint at once have run out of
+memory.
+
+- A lead runs Gradle with `run_in_background`. A subagent runs it in the
+  foreground, since a background task dies at its hand-back. With over 60k
+  tokens of context, a subagent hands a Gradle run back to its caller for a
+  fresh `checker`. A foreground run uses `timeout: 600000` as
   `timeout 590 ./gradlew ...`. A cold build downloads dependencies and can take
   well over 10 minutes. Downloads and finished tasks survive, so on exit 124
   run `./gradlew --stop`, then the same command again, until it exits with
   anything else.
 - One Gradle build at a time, across all your subagents. Never start a second
-  `./gradlew` while one runs.
+  `./gradlew` while one runs. Wrap every `./gradlew` in
+  `flock /tmp/factory-gradle.lock`, unless the recipe or script you run
+  already does.
 - Do not raise `-Xmx`, enable `org.gradle.parallel` or start a Kotlin daemon
   from the command line or a project's own properties.
 - Run `./gradlew --stop` when you are done with Gradle, so the daemon gives
