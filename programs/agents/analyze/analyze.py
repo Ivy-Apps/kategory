@@ -2,10 +2,11 @@
 """Measure where Claude Code sessions spend tokens and wall time, what the
 quality loop bought for them, and how agents talk to each other.
 
-Reads the transcripts under ~/.claude/projects and the `state` kernel's run
-store of engineer and 10x runs, and prints a compact markdown report for an agent to
-read. Read-only, and offline unless `--gh` asks `gh pr view` for each linked
-PR's changed lines. Standard library only.
+Reads the transcripts under ~/.claude/projects, the `state` kernel's run
+store of engineer and 10x runs and the hooks' tool-call log, and prints a
+compact markdown report for an agent to read. Read-only, and offline unless
+`--gh` asks `gh pr view` for each linked PR's changed lines. Standard
+library only.
 
 Usage: analyze.py [--since ISO] [--project SUBSTR] [--compare ISO] [--gh] [--root DIR]
 
@@ -35,7 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, NewType, assert_never, cast, override
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 TOP = 8  # rows per table, which keeps the report near 15 KB
 INPUT_WEIGHT = 1
@@ -74,10 +75,14 @@ def main(argv: Sequence[str] | None = None, fetch: Fetch | None = None) -> None:
     window = select_window(sessions, args.since, args.project)
     logs = load_logs(default_store() if args.store is None else args.store)
     runs = select_logs(logs, window.since, args.project)
+    logged = load_tool_calls(
+        default_tool_calls() if args.tool_calls is None else args.tool_calls
+    )
+    tool_calls = select_tool_calls(logged, window.since, args.project)
     sizes = (fetch or gh_pr_size) if args.gh else None
     scope = describe_window(window.since, args.project)
     installed = installed_skills(args.root.parent / "skills")
-    print(render(window, runs, scope, args.compare, sizes, installed))
+    print(render(window, runs, tool_calls, scope, args.compare, sizes, installed))
 
 
 class Args(argparse.Namespace):
@@ -87,6 +92,7 @@ class Args(argparse.Namespace):
     gh: bool = False
     root: Path = Path.home() / ".claude" / "projects"
     store: Path | None = None  # None: the kernel's, `default_store`
+    tool_calls: Path | None = None  # None: the hooks' log, `default_tool_calls`
 
 
 def parse_args(argv: Sequence[str] | None) -> Args:
@@ -116,6 +122,7 @@ def parse_args(argv: Sequence[str] | None) -> Args:
         help=argparse.SUPPRESS,
     )
     _ = parser.add_argument("--store", type=Path, help=argparse.SUPPRESS)
+    _ = parser.add_argument("--tool-calls", type=Path, help=argparse.SUPPRESS)
     return parser.parse_args(argv, namespace=Args())
 
 
@@ -2124,6 +2131,7 @@ class Section:
 def render(  # noqa: PLR0913 - one parameter per independent input of the report
     window: Window,
     runs: list[RunLog],
+    tool_calls: list[LoggedCall],
     scope: str,
     split: datetime | None,
     fetch: Fetch | None,
@@ -2149,6 +2157,7 @@ def render(  # noqa: PLR0913 - one parameter per independent input of the report
         largest_results(calls),
         tool_times(calls),
         bash_commands(calls),
+        tool_call_times(tool_calls),
         state_ctx(calls),
         state_log(runs),
         *checks_sections(sessions),
@@ -3057,19 +3066,23 @@ STUCK = "stuck"  # the question kind the stuck guard asks
 
 
 def default_store() -> Path | None:
-    """The kernel's run store, as `runStore` in State/Protocol/Binding.hs resolves it:
-    an absolute XDG_STATE_HOME, else HOME/.local/state. None: neither is absolute."""
-    match (
-        absolute(os.environ.get("XDG_STATE_HOME")),
-        absolute(os.environ.get("HOME")),
-    ):
-        case (Path() as state, _):
-            base = state
-        case (None, Path() as home):
-            base = home / ".local" / "state"
-        case (None, None):
+    """The kernel's run store, as `runStore` in State/Protocol/Binding.hs resolves it.
+    None: there is no state home."""
+    home = state_home(os.environ)
+    return None if home is None else home / "state" / "kernel-v2.db"
+
+
+def state_home(env: Mapping[str, str]) -> Path | None:
+    """XDG's state home: an absolute XDG_STATE_HOME, else HOME/.local/state.
+    None: neither is absolute. agent_hook.py holds a copy, as neither may
+    import the other; a test pins them."""
+    match absolute(env.get("XDG_STATE_HOME")), absolute(env.get("HOME")):
+        case Path() as state, _:
+            return state
+        case None, Path() as home:
+            return home / ".local" / "state"
+        case None, None:
             return None
-    return base / "state" / "kernel-v2.db"
 
 
 def absolute(value: str | None) -> Path | None:
@@ -3408,6 +3421,107 @@ def median_cells(values: list[float]) -> list[str]:
     ]
 
 
+# --- Tool-call log -----------------------------------------------------------
+#
+# A backend's hook adapter appends one JSON line per ended tool call to the day
+# file `<state home>/agents/tool-calls/<YYYY-MM-DD>.jsonl`; `tool_call_line` in
+# programs/agents/hooks/agent_hook.py writes it. This script stays stdlib-only
+# and unpackaged, so it reads the line's keys, never imports the record.
+
+
+@dataclass(frozen=True)
+class LoggedCall:
+    """A logged tool call with a duration that ran in the foreground."""
+
+    end: float
+    cwd: str
+    shape: str  # a shell call's `label`, else the harness's tool name
+    ms: int
+    failed: bool
+
+
+def default_tool_calls() -> Path | None:
+    """The hooks' tool-call log. None: there is no state home."""
+    home = state_home(os.environ)
+    return None if home is None else home / "agents" / "tool-calls"
+
+
+def load_tool_calls(folder: Path | None) -> list[LoggedCall]:
+    """The calls of every day file in `folder`; none when there is no log yet."""
+    if folder is None:
+        return []
+    events = (e for path in sorted(folder.glob("*.jsonl")) for e in read_jsonl(path))
+    return [c for c in map(logged_call, events) if c is not None]
+
+
+def logged_call(event: dict[str, Json]) -> LoggedCall | None:
+    """The line's call. None for a line it cannot read, a call the harness gave
+    no duration, and a background call, whose duration may be its launch only."""
+    match event:
+        case {
+            "end": str(end),
+            "duration_ms": int(ms),
+            "background": False,
+            "tool": str(tool),
+            "cwd": str(cwd),
+            "cmd": str() | None as cmd,
+            "error": str() | None as error,
+        }:
+            ended = instant(end)
+            shape = tool if cmd is None else label(cmd)
+            return (
+                None
+                if ended is None
+                else LoggedCall(ended, cwd, shape, ms, error is not None)
+            )
+        case _:
+            return None
+
+
+def instant(text: str) -> float | None:
+    """An RFC 3339 time as a timestamp, None when it is not one."""
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def select_tool_calls(
+    calls: list[LoggedCall], since: float | None, project: str | None
+) -> list[LoggedCall]:
+    """Calls ended in the window, whose working directory names the project when given."""
+    return [
+        c
+        for c in calls
+        if (since is None or c.end >= since) and (project is None or project in c.cwd)
+    ]
+
+
+def tool_call_times(calls: list[LoggedCall]) -> Section:
+    """Logged calls by shape, most total time first; failed calls count in n
+    and in the percentiles."""
+    groups: dict[str, list[LoggedCall]] = defaultdict(list)
+    for c in calls:
+        groups[c.shape].append(c)
+    ranked = sorted(groups.items(), key=lambda kv: -sum(c.ms for c in kv[1]))
+    rows = [
+        [
+            clip(shape, 60),
+            str(len(cs)),
+            str(sum(c.failed for c in cs)),
+            *(
+                ms_as_seconds(percentile([c.ms for c in cs], share))
+                for share in (0.5, 0.9)
+            ),
+        ]
+        for shape, cs in ranked[:12]
+    ]
+    header = ["shape", "n", "failed", "p50", "p90"]
+    return Section(
+        "tool-call-log", lead(rows, 0, 3, 4), ranked_table(header, rows, len(ranked))
+    )
+
+
 # --- Formatting --------------------------------------------------------------
 
 
@@ -3459,6 +3573,10 @@ def kilo(n: float) -> str:
 
 def minutes(seconds: float) -> str:
     return f"{seconds / 60:.0f}m"
+
+
+def ms_as_seconds(ms: int) -> str:
+    return f"{ms / 1000:.1f}s"
 
 
 def hours(seconds: float) -> str:
