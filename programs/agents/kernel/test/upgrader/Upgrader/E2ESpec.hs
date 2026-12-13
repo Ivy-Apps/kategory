@@ -22,7 +22,7 @@ import System.Directory (
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
-import System.IO (IOMode (..), withBinaryFile)
+import System.IO (IOMode (..), hClose, withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (
     CreateProcess (..),
@@ -56,7 +56,7 @@ scrubSpec = describe "upgrader-scrub" $ do
     bin <- runIO (getEnv "UPGRADER_SCRUB_BIN")
     let run root args input = do
             env <- scrubEnv root
-            scrubIn bin env root args input
+            scrubIn ReadStdout bin env root args input
     it "redacts each hit, prints a line per hit, and exits 1" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
             let denyFile = root </> "deny.txt"
@@ -86,15 +86,22 @@ scrubSpec = describe "upgrader-scrub" $ do
             result `shouldBe` (ExitSuccess, clean, [])
     it "redacts a secret the real gitleaks finds, at its code-point column" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            -- A GitHub token's shape, built here: the repo is public.
-            let secret = "ghp_" <> token 36 7
+            -- A GitHub token's shape, built here: the repo is public. Encoded,
+            -- so gitleaks reports it decoded and only its columns place it:
+            -- bytes, one too high past line 1.
+            let encoded = base64 (encodeUtf8 ("ghp_" <> token 36 7))
                 canary =
                     Text.unlines
-                        ["Résumé der Änderungen ✓", "naïve café: " <> secret <> " im Text", "Ende"]
+                        ["Résumé der Änderungen ✓", "naïve café: " <> encoded <> " im Text", "Ende"]
             (code, out, err) <- run root repoArgs (encodeUtf8 canary)
-            (code, err) `shouldBe` (ExitFailure 1, [hitAt "secret" canary secret])
-            out `shouldBe` Text.replace secret "[redacted:secret]" canary
-            out `shouldSatisfy` (not . Text.isInfixOf secret)
+            (code, err) `shouldBe` (ExitFailure 1, [hitAt "secret" canary encoded])
+            out `shouldBe` Text.replace encoded "[redacted:secret]" canary
+            out `shouldSatisfy` (not . Text.isInfixOf encoded)
+    it "exits 2 with one line of its own when stdout cannot be written" $
+        withSystemTempDirectory "upgrader-e2e" $ \root -> do
+            env <- scrubEnv root
+            failsWithOneLine
+                =<< scrubIn ClosedStdout bin env root repoArgs (encodeUtf8 dirty)
     it "exits 2 with one line of its own when stdin is not UTF-8" $
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
             failsWithOneLine =<< run root repoArgs "caf\xe9\n"
@@ -182,21 +189,30 @@ hitAt cls body needle = case [ (n, Text.length before + 1)
     (line, column) : _ -> cls <> "\t" <> Text.pack (show line) <> ":" <> Text.pack (show column)
     [] -> error ("no " <> Text.unpack needle <> " in the body")
 
+{- | What the test does with the exe's stdout: reads it, or closes its read
+end before the exe starts, so every write to it fails.
+-}
+data Stdout = ReadStdout | ClosedStdout
+
 {- | The exe on INPUT as its stdin, a file so stdin is no terminal: its exit
-code, stdout and stderr lines.
+code, stdout (empty when closed) and stderr lines.
 -}
 scrubIn ::
+    Stdout ->
     FilePath ->
     [(String, String)] ->
     FilePath ->
     [String] ->
     ByteString ->
     IO (ExitCode, Text, [Text])
-scrubIn bin env root args input = do
+scrubIn stdoutMode bin env root args input = do
     let file = root </> "stdin"
     ByteString.writeFile file input
     withBinaryFile file ReadMode $ \inHandle -> do
         (outRead, outWrite) <- createPipe
+        readOut <- case stdoutMode of
+            ReadStdout -> pure (ByteString.hGetContents outRead)
+            ClosedStdout -> hClose outRead >> pure (pure "")
         (errRead, errWrite) <- createPipe
         (_, _, _, process) <-
             createProcess
@@ -208,10 +224,24 @@ scrubIn bin env root args input = do
                     , close_fds = True
                     }
         -- One pipe after the other: stderr holds a few short lines.
-        out <- ByteString.hGetContents outRead
+        out <- readOut
         err <- ByteString.hGetContents errRead
         code <- waitForProcess process
         pure (code, decodeUtf8 out, Text.lines (decodeUtf8 err))
+
+-- | Standard base64 with padding (RFC 4648 section 4).
+base64 :: ByteString -> Text
+base64 bytes = case ByteString.unpack (ByteString.take 3 bytes) of
+    [] -> ""
+    group ->
+        let n =
+                foldl (\acc b -> acc * 256 + fromIntegral b) 0 (take 3 (group <> [0, 0])) :: Int
+            sextets = [(n `div` (64 ^ k)) `mod` 64 | k <- [3, 2, 1, 0 :: Int]]
+            chars = take (length group + 1) (map (alphabet !!) sextets)
+         in Text.pack (chars <> replicate (3 - length group) '=')
+                <> base64 (ByteString.drop 3 bytes)
+  where
+    alphabet = ['A' .. 'Z'] <> ['a' .. 'z'] <> ['0' .. '9'] <> "+/"
 
 detectSpec :: Spec
 detectSpec = describe "upgrader-detect" $ do
