@@ -124,13 +124,11 @@ marker = \case
                         , ".treefmt.toml"
                         , "fourmolu.yaml"
                         , ".ormolu"
-                        , "ruff.toml"
-                        , ".ruff.toml"
-                        , "biome.json"
-                        , "biome.jsonc"
                         , "rustfmt.toml"
                         , ".rustfmt.toml"
                         ]
+                    , ruffConfig
+                    , biomeConfig
                     , nameWith ".prettierrc" ""
                     , nameWith "prettier.config." ""
                     ]
@@ -150,10 +148,6 @@ marker = \case
                     [ named
                         [ ".hlint.yaml"
                         , "statix.toml"
-                        , "ruff.toml"
-                        , ".ruff.toml"
-                        , "biome.json"
-                        , "biome.jsonc"
                         , "clippy.toml"
                         , ".clippy.toml"
                         , "lint-baseline.xml"
@@ -167,6 +161,8 @@ marker = \case
                         , "_typos.toml"
                         , "lychee.toml"
                         ]
+                    , ruffConfig
+                    , biomeConfig
                     , nameWith "eslint.config." ""
                     , nameWith ".eslintrc" ""
                     , nameWith ".markdownlint" ""
@@ -287,6 +283,14 @@ justfile = namedIn [""] ["justfile", ".justfile"]
 -- | The flake the repository exposes: its outputs are the root's.
 flake :: Glob
 flake = file "flake.nix"
+
+-- | Ruff's own config files: one tool that both formats and lints.
+ruffConfig :: Glob
+ruffConfig = named ["ruff.toml", ".ruff.toml"]
+
+-- | Biome's config files: one tool that both formats and lints.
+biomeConfig :: Glob
+biomeConfig = named ["biome.json", "biome.jsonc"]
 
 -- | Where GitHub looks for a pull request template (docs.github.com).
 templateDirs :: [FilePath]

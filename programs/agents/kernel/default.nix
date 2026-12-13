@@ -3,9 +3,9 @@
 # sees no second GHC. Why Haskell: docs/adr/0018-category-model-haskell-state.md.
 #
 # The result is the installed command: both binaries wrapped with the step
-# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect`. `passthru.hooks` is the hook module the base
-# profile lists (hooks.nix); `passthru.tooling` its dev shell, runners and
-# checks (programs/haskell).
+# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect`.
+# `passthru.hooks` is the hook module the base profile lists (hooks.nix);
+# `passthru.tooling` its dev shell, runners and checks (programs/haskell).
 #
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in

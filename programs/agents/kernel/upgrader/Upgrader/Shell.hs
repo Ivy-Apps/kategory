@@ -60,9 +60,8 @@ exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure c
 
 readTree :: FilePath -> IO (Either Text Tree)
 readTree dir =
-    trackedFiles dir >>= \case
-        Left failure -> pure (Left failure)
-        Right paths -> Right . treeFrom paths <$> readWanted dir paths
+    trackedFiles dir
+        >>= traverse (\paths -> treeFrom paths <$> readWanted dir paths)
 
 {- | @git -C DIR ls-files -z@: NUL-separated, so git quotes no path, each
 decoded as the file system's encoding decodes a path.
