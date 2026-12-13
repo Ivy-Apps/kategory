@@ -193,6 +193,7 @@ import State.Run.RunGen (
     ticketWritten,
     toPlan,
     toSlice,
+    upgraderGraph,
  )
 import State.Run.Tier (Tier (..))
 import State.Run.Trigger (Trigger (ByInit))
@@ -264,7 +265,7 @@ spec = describe "State.Run.Fold" $ do
                 (areas `Set.isSubsetOf` touchedSince 10 (logged <> [handbackAt at areas]))
 
     it
-        "names every edge of the engineer, 10x, architect and review flows by exactly one kind of outcome"
+        "names every edge of the engineer, 10x, architect, upgrader and review flows by exactly one kind of outcome"
         $
         -- A fan-out's stays are its children's events, as is a fork of child runs' spawn: the
         -- child's init. A scope's are named bare. An await and a pure join go on by no event, a
@@ -286,7 +287,7 @@ spec = describe "State.Run.Fold" $ do
             )
             `shouldBe` Set.fromList
                 [ event
-                | flow <- [g, tenXGraph, architectGraph, reviewGraph]
+                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, reviewGraph]
                 , ((place, name), edge) <- Map.toList flow.edges
                 , edge.arrow /= Stay
                 , isNothing (unrecorded flow place)

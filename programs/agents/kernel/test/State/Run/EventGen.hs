@@ -1183,6 +1183,7 @@ templates =
     , outcome DeriskInterviewAsked
     , outcome DiscussAsked
     , outcome NotesDone
+    , outcome DetectDone
     , outcome (PlanDone "")
     , outcome SimplifyPlanDone
     , outcome GeneralizePlanDone
