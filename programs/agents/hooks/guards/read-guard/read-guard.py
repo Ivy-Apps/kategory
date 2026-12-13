@@ -18,7 +18,9 @@ refuses a file the agent did not Read, and a shell print does not count. An
 untracked file, such as a log or a note, stays allowed. So does a `sed` that
 edits in place or prints every line, which Read cannot do, and a `tail -f`,
 which wait-guard owns. GNU sed and coreutils option syntax decides which words
-are files.
+are files. This rule holds only for a caller whose role may edit (EDIT_ROLES)
+or names no role: a role that never edits has no Edit to feed. The size rule
+holds for every caller.
 
 Everything else prints nothing, including any input this script does not
 understand: the guard fails open.
@@ -33,10 +35,22 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_hook import BeforeTool, Deny, Tool, emit_result, parse_event
+from agent_hook import (
+    Agent,
+    BeforeTool,
+    Caller,
+    Deny,
+    Root,
+    Spawned,
+    Tool,
+    emit_result,
+    parse_event,
+)
 from bash_commands import Parsed, Simple, Sink, Unparsable, is_tail_follow, parse
 
 MAX_BYTES = int("@readBytes@")
+# The roles whose capabilities hold `edit`, space-separated, from Nix.
+EDIT_ROLES: frozenset[str] = frozenset("@editRoles@".split())  # noqa: SIM905 - Nix fills it
 SHOWN = {Sink.SCREEN, Sink.BARE_SUBSTITUTION}
 BASH_HINT = (
     "Blocked: this reads {size} bytes in one command. "
@@ -194,10 +208,21 @@ def deny_reason(event: str) -> str | None:
             bounded = read.get("limit") is not None
             size = read_tool_size(path, bounded=bounded, cwd=str(cwd))
             return explain(too_big(size), READ_HINT)
-        case BeforeTool(tool=Tool.SHELL, cwd=cwd, input={"command": str(command)}):
-            return explain(shell_verdict(command, str(cwd)), BASH_HINT)
+        case BeforeTool(
+            tool=Tool.SHELL, cwd=cwd, caller=caller, input={"command": str(command)}
+        ):
+            verdict = shell_verdict(command, str(cwd), edits=may_edit(caller))
+            return explain(verdict, BASH_HINT)
         case _:
             return None
+
+
+def may_edit(caller: Caller) -> bool:
+    """Whether the caller may edit, so the print rule applies. With no role it
+    may: the rule stays on where the hook cannot tell."""
+    match caller:
+        case Root(role=role) | Spawned(agent=Agent(role=role)):
+            return role is None or role in EDIT_ROLES
 
 
 def explain(verdict: Verdict | None, size_hint: str) -> str | None:
@@ -288,18 +313,19 @@ def is_exempt(path: str) -> bool:
     )
 
 
-def shell_verdict(command: str, cwd: str) -> Verdict | None:
-    """None for a command that does not parse: the guard fails open."""
+def shell_verdict(command: str, cwd: str, *, edits: bool) -> Verdict | None:
+    """None for a command that does not parse: the guard fails open. A tracked
+    print counts only for a caller that `edits`."""
     match parse(command):
         case Parsed(commands):
-            return verdict(list(reads(commands, cwd)))
+            return verdict(list(reads(commands, cwd)), edits=edits)
         case Unparsable():
             return None
 
 
-def verdict(seen: list[Shown]) -> Verdict | None:
+def verdict(seen: list[Shown], *, edits: bool) -> Verdict | None:
     """A tracked print wins over a size: its Read fix also keeps the size down."""
-    match [read for read in seen if isinstance(read, TrackedPrint)]:
+    match [read for read in seen if edits and isinstance(read, TrackedPrint)]:
         case []:
             return too_big(sum(read for read in seen if isinstance(read, int)))
         case prints:

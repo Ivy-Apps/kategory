@@ -1,54 +1,226 @@
 # shellcheck shell=bash disable=SC2154 # Nix sets the package values first
 # The cabal runners of a Haskell package (programs/haskell), run in its
 # directory with its toolchain on PATH. Nix sets before it: cabal_file,
-# source_dirs, components, test_flags and bins, the suite's variables naming a
-# built executable.
+# source_dirs, components, test_flags and bins, the variables the test suites
+# read naming a built executable.
 
-# Every component, the test suite too: cabal.project enables tests.
 run_build() {
+  seed_dist
+  run_logged build_all
+}
+
+# Every component, the test suites too: cabal.project enables tests.
+build_all() {
   cabal build -v1 all
 }
 
-# The suite, or with arguments the examples `--match` selects, which must be
-# at least one. Builds first: a spec may run an executable.
+# The test suite $1, or with more arguments the examples of it `--match`
+# selects, which must be at least one.
 run_test() {
+  local suite=$1
+  shift
   local -a options=(--no-color --format=failed-examples "${test_flags[@]}")
   if [ "$#" -gt 0 ]; then
     options+=(--match "$*" --fail-on=empty)
   fi
-  run_build
-  export_bins
-  cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}"
+  seed_dist
+  run_logged test_suite "$suite" "${options[@]}"
 }
 
-# Every linter, each reporting, so one run shows every miss.
-run_lint() {
-  local status=0
-  hlint "${source_dirs[@]}" || status=1
-  fourmolu -q --mode check "${source_dirs[@]}" || status=1
-  cabal-fmt --check "$cabal_file" || status=1
+# The test suite $1 with the hspec options after it. Builds first, in the same
+# log: a spec may run an executable. Chained, since run_logged's `||` turns off
+# `set -e` in here.
+test_suite() {
+  local suite=$1
+  shift
+  # shellcheck disable=SC2310 # each returns its own failure
+  build_all && export_bins &&
+    cabal test -v1 "$suite" --test-show-details=direct "${@/#/--test-option=}"
+}
+
+# Runs a command with all its output in a log under $TMPDIR, never the cwd:
+# the lint check's is the read-only store. Prints the log's path first, so a
+# killed run still names it. Then on failure the log without GHC's per-module
+# progress, capped; on success its last lines, hspec's summary among them.
+# Keeps the command's status. Never a variable named `log`: bats exports one.
+run_logged() {
+  local logfile status=0
+  # No suffix: BSD mktemp replaces only trailing Xs.
+  logfile=$(mktemp "${TMPDIR:-/tmp}/${0##*/}.XXXXXX")
+  echo "log: $logfile"
+  "$@" >"$logfile" 2>&1 || status=$?
+  # shellcheck disable=SC2312 # pipefail fails on a grep failure too
+  if [ "$status" -eq 0 ]; then
+    without_progress "$logfile" | tail -n 10
+  else
+    without_progress "$logfile" | print_capped "$logfile"
+  fi
   return "$status"
 }
 
+# GHC's padded `[ 78 of 125] Compiling ...` lines: only they fill the cap.
+without_progress() {
+  grep -Ev '^\[ *[0-9]+ of [0-9]+\]' "$1" || [ "$?" -eq 1 ]
+}
+
+# Every linter, each reporting, so one run shows every miss. A linter with no
+# file to check is skipped: fourmolu fails on none.
+run_lint() {
+  local -a hs=() cabal=()
+  # shellcheck disable=SC2310 # lint_targets returns each failure itself
+  lint_targets "$@" || return
+  local status=0
+  if [ "${#hs[@]}" -gt 0 ]; then
+    hlint -j "${hs[@]}" || status=1
+    fourmolu -q --mode check -- "${hs[@]}" || status=1
+  fi
+  if [ "${#cabal[@]}" -gt 0 ]; then
+    cabal-fmt --check "${cabal[@]}" || status=1
+  fi
+  return "$status"
+}
+
+# Fills the caller's hs and cabal with the files to lint. With `--full`, every .hs
+# under the source dirs and the cabal file. Else the source and cabal files changed since
+# the merge-base with origin/main, untracked ones too; with no merge-base,
+# every file. CI lints every file that way: its sandbox has no git.
+lint_targets() {
+  case "$#:${1-}" in
+    0:) ;;
+    1:--full)
+      full_targets
+      return
+      ;;
+    *)
+      echo "usage: lint [--full]" >&2
+      return 2
+      ;;
+  esac
+  local base
+  if ! base=$(git merge-base origin/main HEAD 2>/dev/null); then
+    full_targets
+    return
+  fi
+  local -a specs=() files=()
+  local dir file list status=0
+  # `glob` magic, so `**` reads the same under GIT_GLOB_PATHSPECS or not.
+  for dir in "${source_dirs[@]}"; do
+    specs+=(":(glob)$dir/**/*.hs")
+  done
+  specs+=("$cabal_file")
+  # A file, not a process substitution, so a git failure fails the lint.
+  list=$(mktemp)
+  {
+    git diff --relative --name-only --diff-filter=d -z "$base" -- "${specs[@]}" &&
+      git ls-files -z --others --exclude-standard -- "${specs[@]}"
+  } >"$list" || status=$?
+  mapfile -d '' files <"$list"
+  rm -f "$list"
+  [ "$status" -eq 0 ] || return "$status"
+  for file in "${files[@]}"; do
+    case "$file" in
+      *.hs) hs+=("$file") ;;
+      *) cabal+=("$file") ;;
+    esac
+  done
+}
+
+full_targets() {
+  hs_files hs
+  cabal=("$cabal_file")
+}
+
+# Each formatter, each running, so a fourmolu failure still formats the cabal
+# file.
 run_format() {
-  fourmolu -q --mode inplace "${source_dirs[@]}"
-  cabal-fmt --inplace "$cabal_file"
+  local status=0
+  local -a files
+  hs_files files
+  fourmolu-fixpoint "${files[@]}" || status=1
+  cabal-fmt --inplace "$cabal_file" || status=1
+  return "$status"
+}
+
+# Sets the array named $1 to every `.hs` under source_dirs, hidden ones too, as
+# fourmolu's own walk of a directory finds them.
+hs_files() {
+  local -n into=$1
+  local dir
+  into=()
+  shopt -s globstar nullglob dotglob
+  for dir in "${source_dirs[@]}"; do
+    into+=("$dir"/**/*.hs)
+  done
+  shopt -u globstar nullglob dotglob
 }
 
 # The quick runners' GHCi session, every component in one multi-unit repl.
 # $1 is touched first, before cabal reads the cabal files: ghcid.sh's stamp.
 # GHC runs through ghc-capped (ghc-capped.sh), its heap capped.
 run_repl() {
+  seed_dist
   touch "$1"
   export_bins
   exec cabal repl -v1 --enable-multi-repl --with-repl=ghc-capped "${components[@]}"
 }
 
-# Paths only: a session's executables are the last build's.
+# Paths only: a session's executables are the last build's. Returns a failure
+# itself: test_suite calls it where `set -e` is off.
 export_bins() {
   local var path
   for var in "${!bins[@]}"; do
-    path=$(cabal list-bin -v0 "exe:${bins[$var]}")
+    path=$(cabal list-bin -v0 "exe:${bins[$var]}") || return
     export "$var=$path"
   done
+}
+
+# A missing dist-newstyle is copied from the newest sibling worktree's warm
+# one, so a fresh worktree's first build is not cold. The reproducibility
+# rule does not reach it: dist-newstyle is cabal's cache, not Nix's, and GHC
+# recompiles by source hash, so a seeded build's outputs match a cold one's.
+# One trap: until the next build, export_bins names the sibling's executables
+# (.claude/rules/haskell.md). A failed copy builds cold: a seed is only a cache.
+seed_dist() {
+  [ ! -e dist-newstyle ] || return 0
+  local prefix sibling
+  # Outside a checkout there is no sibling.
+  prefix=$(git rev-parse --show-prefix 2>/dev/null) || return 0
+  sibling=$(warm_sibling "$prefix")
+  [ -n "$sibling" ] || return 0
+  copy_dist "$sibling"
+}
+
+# The newest `<worktree>/$1dist-newstyle` holding an object file: a repl's
+# holds none. This worktree's own is missing, so it never qualifies.
+warm_sibling() {
+  local list line dir objects newest=""
+  # A variable, not a process substitution, so a git failure fails the run.
+  list=$(git worktree list --porcelain)
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*)
+        dir="${line#worktree }/$1dist-newstyle"
+        if [ -d "$dir" ] && objects=$(find "$dir" -name '*.o' -print -quit) &&
+          [ -n "$objects" ] && { [ -z "$newest" ] || [ "$dir" -nt "$newest" ]; }; then
+          newest=$dir
+        fi
+        ;;
+      *) ;;
+    esac
+  done <<<"$list"
+  printf '%s' "$newest"
+}
+
+# Copies $1 beside the target, then renames it into place: the rename fails
+# on a racer's dist-newstyle, so a crash or a lost race leaves no torn one.
+copy_dist() {
+  local tmp err
+  tmp=$(mktemp -d .dist-seed.XXXXXX)
+  if err=$(cp -a "$1" "$tmp/dist-newstyle" 2>&1 && mv "$tmp/dist-newstyle" . 2>&1); then
+    rmdir "$tmp"
+    printf 'dist-newstyle: seeded from %s; rm -rf dist-newstyle to build cold\n' "$1" >&2
+  else
+    rm -rf "$tmp"
+    printf 'dist-newstyle: no seed from %s, building cold: %s\n' "$1" "${err%%$'\n'*}" >&2
+  fi
 }

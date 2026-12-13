@@ -23,6 +23,12 @@ A StopFailure is the neutral `agentError`, Claude's `error` mapped to a
 neutral kind, and a SessionEnd `sessionEnded`: Claude ignores what either
 prints.
 
+A PostToolUse and a PostToolUseFailure each end a tool call: after its answer
+the adapter appends the call's timing line to the day's file under
+$XDG_STATE_HOME/agents/tool-calls (agent_hook's `ToolCallEnded`). A
+PostToolUseFailure has no neutral event: no hook runs and Claude gets `{}`. A
+line it cannot write is lost silently, never a changed answer.
+
 Every event names the session's launch dir, Claude's CLAUDE_PROJECT_DIR. Each
 of the lead's names the role it was started as, its `agent_type` under
 `--agent`, as its `Root` caller's role.
@@ -37,11 +43,13 @@ the call go on. A hook's own failure is the dispatcher's, and becomes context.
 
 import json
 import os
+import re
 import shlex
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from agent_hook import (
@@ -58,9 +66,13 @@ from agent_hook import (
     ContextSize,
     Deny,
     EndReason,
+    ErrorClass,
     ErrorKind,
     Event,
+    ExitCode,
+    Failed,
     Harness,
+    Interrupted,
     Json,
     JsonObject,
     Manifest,
@@ -68,19 +80,27 @@ from agent_hook import (
     ModelId,
     Note,
     Observed,
+    Other,
+    OtherTool,
     PromptExpansion,
     Role,
     Root,
     SessionEnded,
     SessionId,
     SessionStart,
+    Shell,
     SkillName,
     Source,
     Spawned,
+    Succeeded,
     Tool,
+    ToolCallEnded,
+    ToolName,
+    ToolShape,
     Usage,
     Verdict,
     WatchdogWait,
+    append_tool_call,
     as_list,
     as_str,
     dispatch_note,
@@ -92,6 +112,8 @@ from agent_hook import (
     parse_transcript,
     run_note_hook,
     run_verdict_hook,
+    state_home,
+    tool_call_line,
     watchdog_wait,
 )
 
@@ -123,18 +145,20 @@ HARNESS = Harness("claude-code")
 
 
 def main() -> None:
+    # The call's end as near as the adapter can tell: Claude sends no time.
+    end = datetime.now(UTC)
     try:
         tools_path, manifest_path = sys.argv[1:]
         tools = parse_tools(Path(tools_path).read_text())
         manifest = parse_manifest(Path(manifest_path).read_text())
-        event = launched_in(
-            parse_claude(
-                parse_json(sys.stdin.read()),
-                tools,
-                Reads(tail_lines, whole_lines, lines_backwards),
-            ),
+        payload = parse_json(sys.stdin.read())
+        event = parse_hook(
+            payload,
+            tools,
+            Reads(tail_lines, whole_lines, lines_backwards),
             os.environ.get("CLAUDE_PROJECT_DIR"),
         )
+        ended = tool_call_ended(payload, tools, end)
     except ValueError as error:
         sys.exit(f"agent-hook-claude: {error}")
     match event, os.environ.get("CLAUDE_ENV_FILE"):
@@ -143,7 +167,129 @@ def main() -> None:
                 _ = file.write(session_export(session))
         case _:
             pass
-    print(json.dumps(answer(manifest, event)))
+    # Claude has its answer before the log is touched, and a log that cannot
+    # be written changes nothing it sees: the line is lost, silently.
+    print(json.dumps(answer(manifest, event)), flush=True)
+    match ended, state_home(os.environ):
+        case ToolCallEnded(), Path() as home:
+            with suppress(OSError):
+                append_tool_call(tool_call_line(ended), ended.end, home)
+        case _:
+            pass
+
+
+@dataclass(frozen=True, slots=True)
+class ToolFailed:
+    """A PostToolUseFailure: a tool call that failed. The vocabulary has no
+    event for it, so no hook runs and Claude gets `{}`; its timing line is
+    all it makes."""
+
+
+def parse_hook(
+    payload: Json, tools: ToolNames, read: Reads, project_dir: str | None
+) -> Event | ToolFailed:
+    match payload:
+        case {"hook_event_name": "PostToolUseFailure"}:
+            return ToolFailed()
+        case _:
+            return launched_in(parse_claude(payload, tools, read), project_dir)
+
+
+def tool_call_ended(
+    payload: Json, tools: ToolNames, end: datetime
+) -> ToolCallEnded | None:
+    """The timing record of the call a PostToolUse or PostToolUseFailure
+    ends, None at any other event. Its keys every event needs are read as
+    strictly as `parse_claude` reads them; a timing field Claude leaves out or
+    shapes otherwise is none (`duration_ms`, `run_in_background`) or an Other
+    error, never a failed hook."""
+    match payload:
+        case {
+            "hook_event_name": "PostToolUse" | "PostToolUseFailure" as name,
+            "session_id": str(session),
+            "cwd": str(cwd),
+            "tool_name": str(tool),
+            "tool_input": dict() as tool_input,
+        }:
+            shape = tool_shape(vendor_free(tools, tool), tool_input)
+            return ToolCallEnded(
+                end,
+                duration(payload.get("duration_ms")),
+                parse_call(payload.get("tool_use_id")),
+                ToolName(tool),
+                SessionId(session),
+                parse_caller(payload),
+                Path(cwd),
+                shape,
+                Succeeded()
+                if name == "PostToolUse"
+                else Failed(
+                    classify_error(
+                        shape, payload.get("error"), payload.get("is_interrupt")
+                    )
+                ),
+            )
+        case {"hook_event_name": "PostToolUseFailure"}:
+            raise ValueError(
+                "a PostToolUseFailure lacks a session_id, cwd, tool_name or tool_input"
+            )
+        case _:
+            return None
+
+
+def duration(duration_ms: Json) -> int | None:
+    match duration_ms:
+        case bool():  # JSON's true is no number, though Python's bool is an int
+            return None
+        case int(ms):
+            return ms
+        case _:
+            return None
+
+
+def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
+    """A shell call's command and background flag; a command that is no
+    string makes it a tool like any other."""
+    match tool, tool_input:
+        case Tool.SHELL, {"command": str(cmd)}:
+            return Shell(cmd, tool_input.get("run_in_background") is True)
+        case _:
+            return OtherTool()
+
+
+# A failed shell call's error text starts with this line. An exit status fits
+# 32 bits, so ten digits bound it; `int` refuses a string of 4300 digits or
+# more, and the classification must never raise. `[0-9]`, not `\d`, which
+# takes any Unicode digit.
+EXIT_CODE = re.compile(r"Exit code ([0-9]{1,10})")
+
+
+def classify_error(shape: ToolShape, error: Json, is_interrupt: Json) -> ErrorClass:
+    """A failed call's error, from Claude's raw `error` and `is_interrupt`,
+    whatever their shape: an interrupt wins, then a shell call's exit code on
+    the error's first line, else Other. Only a shell call has an exit code:
+    another tool's error text may start with the same words."""
+    match is_interrupt, shape:
+        case True, _:
+            return Interrupted()
+        case _, Shell():
+            match exit_code(error):
+                case int(code):
+                    return ExitCode(code)
+                case None:
+                    return Other()
+        case _, OtherTool():
+            return Other()
+
+
+def exit_code(error: Json) -> int | None:
+    match error:
+        case str():
+            first = error.splitlines()[:1]
+            found = EXIT_CODE.fullmatch(first[0]) if first else None
+            return None if found is None else int(found[1])
+        case _:
+            return None
 
 
 def launched_in(event: Event, project_dir: str | None) -> Event:
@@ -165,11 +311,14 @@ def session_export(session: SessionId) -> str:
     return f"export STATE_SESSION={shlex.quote(session)}\n"
 
 
-def answer(manifest: Manifest, event: Event) -> JsonObject:
-    hooks = hooks_for(manifest, event)
+def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
     match event:
+        case ToolFailed():
+            return {}
         case BeforeTool():
-            return verdict_to_claude(dispatch_verdict(hooks, event, run_verdict_hook))
+            return verdict_to_claude(
+                dispatch_verdict(hooks_for(manifest, event), event, run_verdict_hook)
+            )
         case (
             SessionStart()
             | AfterTool()
@@ -179,7 +328,9 @@ def answer(manifest: Manifest, event: Event) -> JsonObject:
             | AgentError()
             | SessionEnded()
         ):
-            return note_to_claude(event, dispatch_note(hooks, event, run_note_hook))
+            return note_to_claude(
+                event, dispatch_note(hooks_for(manifest, event), event, run_note_hook)
+            )
 
 
 def parse_tools(text: str) -> ToolNames:
@@ -361,7 +512,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             )
         case _:
             raise ValueError(
-                "not a SessionStart, PreToolUse, PostToolUse, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
+                "not a SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
             )
 
 

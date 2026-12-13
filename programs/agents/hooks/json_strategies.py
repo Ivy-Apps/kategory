@@ -1,8 +1,13 @@
 """Hypothesis strategies for JSON, as hooks and backends exchange it: every
 test of the hook contract and of a backend's adapter draws from these."""
 
+import re
+
 from agent_hook import Json, JsonObject
 from hypothesis import strategies as st
+
+# The forms a tool-call log line's `error` text takes (or it is null).
+ERROR_FORM = re.compile(r"Exit code [0-9]+|interrupted|_OTHER")
 
 json_values: st.SearchStrategy[Json] = st.recursive(
     st.none() | st.booleans() | st.integers() | st.text(),

@@ -72,10 +72,9 @@ costs rework, tech debt and bugs.
 
 - A large change gets one full check on its final state: one that touches
   build or evaluation logic, many modules, or code with tests beyond the
-  targeted ones. You own it: hand the duty to the last agent to push, or run
-  it in a fresh `checker` agent when the last pass changed nothing or that
-  agent hands it back. Rerun it only after a code edit, never after a
-  docs-only edit. CI has the final say.
+  targeted ones. You own it: run it in a fresh `checker` agent, or let CI
+  run it. Never hand it to the pr-describer. Rerun it only after a code
+  edit, never after a docs-only edit. CI has the final say.
 - Run anything expected to take over a minute with `run_in_background`. It
   wakes you when it exits: never `sleep`, loop on `until`, or poll its output.
 

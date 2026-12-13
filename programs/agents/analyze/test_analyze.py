@@ -4,7 +4,9 @@ Each test writes synthetic transcripts in Claude Code's on-disk layout, runs
 the analyzer's CLI entry point `main(argv)` on them in-process and asserts on the
 report it prints. One smoke test runs the script as a bare-python subprocess, so an
 import outside the stdlib or a broken entry point still fails here. Synthetic on
-purpose: this repository is public and real transcripts are private.
+purpose: this repository is public and real transcripts are private. The
+hooks' tool-call log is written with agent_hook's own line builder and writer,
+so the keys the reader expects have one source.
 
 The last section is the exception, differential rather than black-box: real shfmt
 through `bash_commands.parse` supplies the words of each simple command and the
@@ -20,6 +22,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+from collections import Counter
 from contextlib import closing, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -27,6 +30,7 @@ from functools import partial
 from pathlib import Path
 from typing import ClassVar
 
+import agent_hook
 import analyze
 import pytest
 from bash_commands import Parsed, Unparsable, parse
@@ -296,9 +300,38 @@ class Home:
             (self.skills / name).mkdir(parents=True)
             _ = (self.skills / name / "SKILL.md").write_text(f"# {name}\n")
 
+    @property
+    def state_home(self) -> Path:
+        """The XDG state home the hooks' tool-call log is written under."""
+        return self.root.parent / "state-home"
+
+    @property
+    def tool_calls(self) -> Path:
+        return self.state_home / "agents" / "tool-calls"
+
+    def log(self, *calls: agent_hook.ToolCallEnded) -> None:
+        """Appends each call's line as the hooks' writer does."""
+        for c in calls:
+            agent_hook.append_tool_call(
+                agent_hook.tool_call_line(c), c.end, self.state_home
+            )
+
+    def log_text(self, text: str) -> None:
+        """Appends raw text to the day file of BASE: a line the writer never makes."""
+        self.tool_calls.mkdir(parents=True, exist_ok=True)
+        with (self.tool_calls / "2026-01-01.jsonl").open("a") as day:
+            _ = day.write(text)
+
     def sources(self) -> list[str]:
-        """The transcripts and only this home's run store, never the machine's."""
-        return ["--root", str(self.root), "--store", str(self.store)]
+        """The transcripts and only this home's run store and tool-call log, never the machine's."""
+        return [
+            "--root",
+            str(self.root),
+            "--store",
+            str(self.store),
+            "--tool-calls",
+            str(self.tool_calls),
+        ]
 
     def report(self, *args: str, fetch: analyze.Fetch | None = None) -> str:
         """The report the CLI prints for `args`, run in-process so mutation testing sees it.
@@ -2846,6 +2879,217 @@ class TestDefaultStore:
         found = analyze.default_store()
         # Then
         assert found == (None if store is None else Path(store))
+
+
+unset_or_path = st.one_of(
+    st.none(),
+    st.sampled_from(["", "/s", "/h/x", "rel", "./a", "~/x"]),
+    st.text(max_size=8),
+)
+
+
+@given(unset_or_path, unset_or_path)
+def test_both_state_home_copies_agree(xdg: str | None, home: str | None) -> None:
+    # Given: any env; analyze.py and agent_hook.py each keep a copy
+    named = {"XDG_STATE_HOME": xdg, "HOME": home}
+    env = {key: value for key, value in named.items() if value is not None}
+    # When / Then
+    assert analyze.state_home(env) == agent_hook.state_home(env)
+
+
+SUCCEEDED = agent_hook.Succeeded()
+EXIT_1 = agent_hook.Failed(agent_hook.ExitCode(1))
+DEMO = "/home/dev/repos/demo"
+
+
+def ended(  # noqa: PLR0913 - one parameter per field a test varies
+    tool: str,
+    shape: agent_hook.ToolShape,
+    ms: int | None = 1000,
+    outcome: agent_hook.ToolOutcome = SUCCEEDED,
+    t: float = 0,
+    cwd: str = DEMO,
+) -> agent_hook.ToolCallEnded:
+    """A tool call that ended `t` seconds after BASE, taking `ms`."""
+    return agent_hook.ToolCallEnded(
+        end=BASE + timedelta(seconds=t),
+        duration_ms=ms,
+        call=None,
+        tool=agent_hook.ToolName(tool),
+        session=agent_hook.SessionId("s1"),
+        caller=agent_hook.Root(None),
+        cwd=Path(cwd),
+        shape=shape,
+        outcome=outcome,
+    )
+
+
+def bash(
+    cmd: str,
+    ms: int | None = 1000,
+    outcome: agent_hook.ToolOutcome = SUCCEEDED,
+    t: float = 0,
+    cwd: str = DEMO,
+) -> agent_hook.ToolCallEnded:
+    """A foreground shell call."""
+    return ended("Bash", agent_hook.Shell(cmd, background=False), ms, outcome, t, cwd)
+
+
+class TestToolCallLog:
+    def report(self, home: Home, *args: str) -> str:
+        home.session("s1", Transcript().human(0, "go"))
+        return home.report(*args)
+
+    def test_a_shell_call_groups_by_command_without_arguments_or_assignments(
+        self, home: Home
+    ) -> None:
+        # Given
+        home.log(bash("git status --short", 1000), bash("LC_ALL=C git status", 3000))
+        # When / Then
+        assert row(self.report(home), "tool-call-log", "git status") == [
+            "git status",
+            "2",
+            "0",
+            "1.0s",
+            "3.0s",
+        ]
+
+    def test_another_tool_groups_by_its_name(self, home: Home) -> None:
+        # Given
+        home.log(ended("Read", agent_hook.OtherTool(), 200))
+        # When / Then
+        assert row(self.report(home), "tool-call-log", "Read")[1:] == [
+            "1",
+            "0",
+            "0.2s",
+            "0.2s",
+        ]
+
+    def test_p50_and_p90_are_nearest_ranks(self, home: Home) -> None:
+        # Given: 100 ms to 1000 ms, in steps of 100
+        home.log(*(bash("just check", ms) for ms in range(1000, 0, -100)))
+        # When / Then
+        assert row(self.report(home), "tool-call-log", "just check")[3:] == [
+            "0.5s",
+            "0.9s",
+        ]
+
+    def test_a_failed_call_counts_in_n_and_in_the_percentiles(self, home: Home) -> None:
+        # Given
+        home.log(
+            bash("cargo test", 1000),
+            bash("cargo test", 9000, outcome=EXIT_1),
+        )
+        # When / Then
+        assert row(self.report(home), "tool-call-log", "cargo test")[1:] == [
+            "2",
+            "1",
+            "1.0s",
+            "9.0s",
+        ]
+
+    def test_no_duration_background_and_unreadable_lines_are_left_out(
+        self, home: Home
+    ) -> None:
+        # Given
+        home.log(
+            bash("make", 1000),
+            bash("make", None),
+            ended("Bash", agent_hook.Shell("make", background=True), 60_000),
+        )
+        home.log_text('not json\n{"tool": "Bash"}\n[1]\n')
+        home.log_text('{"end": "yesterday", "duration_ms": 5, "background": false,')
+        home.log_text(' "tool": "Bash", "cwd": "/", "cmd": "make", "error": null}\n')
+        # When / Then
+        assert row(self.report(home), "tool-call-log", "make")[1:] == [
+            "1",
+            "0",
+            "1.0s",
+            "1.0s",
+        ]
+
+    def test_the_window_and_project_select_calls(self, home: Home) -> None:
+        # Given: one call before the window, one in another project
+        home.log(
+            bash("make", 1000, t=10),
+            bash("make", 5000, t=0),
+            bash("make", 7000, t=10, cwd="/home/dev/repos/other"),
+        )
+        since = (BASE + timedelta(seconds=5)).isoformat()
+        # When
+        report = self.report(home, "--since", since, "--project", "demo")
+        # Then: the count and p50 are the one call in the window and project
+        cells = row(report, "tool-call-log", "make")
+        assert (cells[1], cells[3]) == ("1", "1.0s")
+
+    def test_the_most_total_time_leads(self, home: Home) -> None:
+        # Given
+        home.log(
+            *(ended("Read", agent_hook.OtherTool(), 100) for _ in range(5)),
+            bash("just check", 60_000),
+        )
+        # When / Then
+        assert (
+            headline(self.report(home), "tool-call-log") == "top just check 60.0s 60.0s"
+        )
+
+    def test_no_log_is_none(self, home: Home) -> None:
+        # Given: no tool-call log
+        # When / Then
+        assert section(self.report(home), "tool-call-log").strip() == "none"
+
+    def test_the_default_log_is_under_the_state_home(
+        self, home: Home, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Given
+        monkeypatch.setenv("XDG_STATE_HOME", str(home.state_home))
+        home.log(bash("make", 1000))
+        home.session("s1", Transcript().human(0, "go"))
+        out = io.StringIO()
+        # When
+        with redirect_stdout(out):
+            analyze.main(["--root", str(home.root), "--store", str(home.store)])
+        # Then
+        assert row(out.getvalue(), "tool-call-log", "make")[1:2] == ["1"]
+
+
+log_shapes = st.sampled_from(
+    [
+        ("git status", "Bash", agent_hook.Shell("git status -s", background=False)),
+        ("just check", "Bash", agent_hook.Shell("A=1 just check", background=False)),
+        ("Read", "Read", agent_hook.OtherTool()),
+        ("Grep", "Grep", agent_hook.OtherTool()),
+    ]
+)
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(st.tuples(log_shapes, st.booleans(), st.integers(0, 10**7)), max_size=30)
+)
+def test_each_shape_counts_its_calls_and_failures(
+    logged: list[tuple[tuple[str, str, agent_hook.ToolShape], bool, int]],
+) -> None:
+    # Given
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Home(Path(tmp) / "projects")
+        home.session("s1", Transcript().human(0, "go"))
+        home.log(
+            *(
+                ended(tool, shape, ms, EXIT_1 if failed else SUCCEEDED)
+                for (_, tool, shape), failed, ms in logged
+            )
+        )
+        # When
+        report = home.report()
+    # Then
+    counts = Counter(name for (name, _, _), _, _ in logged)
+    failures = Counter(name for (name, _, _), failed, _ in logged if failed)
+    table = section(report, "tool-call-log").splitlines()
+    shown = {
+        cells[0]: cells[1:3] for cells in (r.split("|") for r in table[1:]) if cells[1:]
+    }
+    assert shown == {name: [str(n), str(failures[name])] for name, n in counts.items()}
 
 
 class TestStartUp:

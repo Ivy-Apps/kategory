@@ -1,5 +1,5 @@
-{- | A branch's diff as the @ctx@ on PATH writes it, run in the current
-directory: the merge base of two commits to the second, read back from the
+{- | A branch's diff as the @ctx@ on PATH writes it, run in the directory
+'Effects.FileSystem.inDirectory' scopes: the merge base of two commits to the second, read back from the
 folder @ctx diff@ prints. A @ctx@ that fails, as on a commit the repo lacks,
 throws 'CtxFailed': a review never reads a diff it could not get.
 -}
@@ -28,6 +28,7 @@ import Effectful (
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Exception (throwIO)
+import Effects.FileSystem (RoFileSystem, procHere)
 import State.Review.Gather (DiffFolder (..))
 import State.Review.Skip (filterName)
 import State.Run.Event (Branch (..))
@@ -35,7 +36,7 @@ import State.Step.Artifact (Sha, shaText)
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.Process (readProcessWithExitCode)
+import System.Process (readCreateProcessWithExitCode)
 
 data Ctx :: Effect where
     BranchDiff :: Branch -> Sha -> Ctx m CtxDiff
@@ -64,15 +65,11 @@ files only. The base is any ref git reads: a branch or a sha.
 branchDiff :: (Ctx :> es) => Branch -> Sha -> Eff es CtxDiff
 branchDiff base = send . BranchDiff base
 
-runCtxIO :: (IOE :> es) => Eff (Ctx : es) a -> Eff es a
+runCtxIO :: (IOE :> es, RoFileSystem :> es) => Eff (Ctx : es) a -> Eff es a
 runCtxIO = interpret $ \_ -> \case
     BranchDiff (Branch base) head' ->
-        liftIO
-            ( readProcessWithExitCode
-                "ctx"
-                ["diff", Text.unpack base, Text.unpack (shaText head')]
-                ""
-            )
+        procHere "ctx" ["diff", Text.unpack base, Text.unpack (shaText head')]
+            >>= liftIO . (`readCreateProcessWithExitCode` "")
             >>= \case
                 (ExitSuccess, out, _) -> liftIO (readFolder (takeWhile (/= '\n') out))
                 (ExitFailure _, _, err) -> throwIO (CtxFailed (Text.pack err))

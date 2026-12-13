@@ -8,9 +8,12 @@ The pattern, for a new observation:
 * a case here, its data in nominal types and closed SUMs, never a bare
   string for a kind;
 * its own wire type in 'observationType', version 1, and its payload in
-  "Data.Payload.Event" ('Data.Payload.Event.eventData', 'Data.Payload.Event.eventOf');
-* a generator in @test/State/Run/EventGen.hs@ and a payload golden
-  @test/golden/payload/<type>.json@ with one line per case of its unions.
+  "Data.Payload.Event" ('Data.Payload.Event.eventData', and its decoder in
+  'Data.Payload.Event.eventDecoders');
+* a generator in @testlib/State/Run/EventGen.hs@ and a payload golden
+  @test/golden/payload/<type>.json@ with one line per case of its unions;
+* its frozen fixture @test/golden/events/<type>/v1.json@, one payload, which
+  "Data.Payload.SnapshotSpec" asks for.
 
 Old logs hold none, so replay is unchanged; an old binary reads one as
 @Unknown@. @state sql@ queries them in @events@; @state show@ lists them.

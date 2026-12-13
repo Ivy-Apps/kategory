@@ -192,23 +192,11 @@ executable state-hook
   main-is:        Main.hs
   build-depends:  state
 
-test-suite state-test
-  import:             shared-properties
-  type:               exitcode-stdio-1.0
-  hs-source-dirs:     test
-  main-is:            Main.hs
-  build-tool-depends: hspec-discover:hspec-discover
-
-  -- Threaded: the run store's spec runs two writers at once, and one waiting
-  -- on SQLite's lock must not stop the other.
-  ghc-options:        -threaded
-  other-modules:
+library testlib
+  import:          shared-properties
+  hs-source-dirs:  testlib
+  exposed-modules:
     Concurrently
-    Data.FieldSpec
-    Data.Payload.EventSpec
-    Data.Payload.Fixtures
-    Data.ReportSpec
-    Data.TsvSpec
     Doubles.Clock
     Doubles.Console
     Doubles.Ctx
@@ -218,22 +206,75 @@ test-suite state-test
     Doubles.Git
     Doubles.Log
     Doubles.Random
-    Effects.CtxSpec
+    Effects.Store.Projected
+    State.Category.FlowGen
+    State.Cli.Shell.World
+    State.Flow.Collect
+    State.Flow.Triage
+    State.Golden
+    State.Protocol.SlotFill
+    State.Review.FindingGen
+    State.Review.Fixtures
+    State.Run.EventGen
+    State.Run.RunGen
+    TestHook
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-golden
+    , sqlite-simple
+    , state
+    , text
+    , time
+
+-- What both suites share. Threaded: the run store's spec runs two writers at
+-- once, and one waiting on SQLite's lock must not stop the other.
+-- -N: the test binary uses every core, in CI too.
+common test-properties
+  build-tool-depends: hspec-discover:hspec-discover
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , hspec
+    , sqlite-simple
+    , state
+    , state:testlib
+    , temporary
+    , text
+
+test-suite state-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:
+    Data.FieldSpec
+    Data.Payload.EventSpec
+    Data.Payload.Fixtures
+    Data.Payload.SnapshotSpec
+    Data.ReportSpec
+    Data.TsvSpec
     Effects.FileSystemSpec
-    Effects.GhSpec
-    Effects.GitSpec
     Effects.LogSpec
     Effects.RandomSpec
     Effects.Store.Fixtures
     Effects.Store.MigrationSpec
-    Effects.Store.Projected
     Effects.Store.ProjectionSpec
     Effects.Store.ReadSpec
-    Effects.TempRepo
     SpecHook
     State.ArchitectureSpec
     State.ArtifactSpec
-    State.Category.FlowGen
     State.Category.FlowSpec
     State.Category.FuelSpec
     State.Category.GraphSpec
@@ -260,18 +301,14 @@ test-suite state-test
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.WakeSpec
-    State.Cli.Shell.World
     State.Cli.ShellSpec
     State.Cli.ViewSpec
-    State.E2ESpec
+    State.Files
     State.Flow.BlockSpec
-    State.Flow.Collect
     State.Flow.CombinatorSpec
     State.Flow.InlineSpec
     State.Flow.Role.EngineerSpec
     State.Flow.Role.TenXSpec
-    State.Flow.Triage
-    State.Golden
     State.LineCountsSpec
     State.Protocol.AdviceGoldenSpec
     State.Protocol.AdviceLint
@@ -284,13 +321,10 @@ test-suite state-test
     State.Protocol.Printed
     State.Protocol.ReadySpec
     State.Protocol.RelaySpec
-    State.Protocol.SlotFill
     State.RequirementSpec
     State.Review.BodyKindSpec
     State.Review.CauseSpec
-    State.Review.FindingGen
     State.Review.FindingSpec
-    State.Review.Fixtures
     State.Review.GatherSpec
     State.Review.HandbackSpec
     State.Review.LogSpec
@@ -303,7 +337,6 @@ test-suite state-test
     State.Run.AskSpec
     State.Run.CodecSpec
     State.Run.EpicSpec
-    State.Run.EventGen
     State.Run.EventSpec
     State.Run.FoldSpec
     State.Run.GapSpec
@@ -312,7 +345,6 @@ test-suite state-test
     State.Run.LifecycleSpec
     State.Run.PlaceSpec
     State.Run.ReplaySpec
-    State.Run.RunGen
     State.Run.StallSpec
     State.Run.StopgapSpec
     State.Run.StrictnessSpec
@@ -324,20 +356,23 @@ test-suite state-test
     State.TableSpec
 
   build-depends:
-    , aeson
-    , bytestring
-    , containers
-    , directory
-    , effectful
-    , filepath
     , hedgehog
-    , hspec
-    , hspec-golden
     , hspec-hedgehog
     , optparse-applicative
-    , process
-    , sqlite-simple
-    , state
-    , temporary
-    , text
     , time
+
+-- The specs that run the built binaries, git or ctx: process-bound, slower.
+test-suite state-e2e
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: e2e
+  main-is:        Main.hs
+  other-modules:
+    Effects.CtxSpec
+    Effects.GhSpec
+    Effects.GitSpec
+    Effects.TempRepo
+    SpecHook
+    State.E2ESpec
+
+  build-depends:  process

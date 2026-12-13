@@ -15,8 +15,8 @@
 #   it re-trigger on its own writes.
 # - Kills go by process tree: the GHCi ghcid owns carries nothing to match on.
 # - quick-test runs in the same session through ghcid's `--test` hook, so a
-#   worktree holds one GHCi. Unfiltered it runs the compiled suite, faster for
-#   all of it.
+#   worktree holds one GHCi. It runs the unit suite (`testSuites.test`) only.
+#   Unfiltered it runs that suite compiled, faster for all of it.
 
 idle_seconds=7200 # a session can hold tens of GB: reclaim it after 2h unused
 wait_seconds=180  # for a verdict, before giving up loudly
@@ -26,7 +26,6 @@ spawn_seconds=10  # until a spawned daemon must show in the process table
 settle_seconds=30
 test_seconds=600
 poll_seconds=0.2
-max_report_lines=200 # keeps a wide breakage from flooding an agent's context
 death_log_lines=40
 
 # Exits 0 when the package typechecks, 1 with GHC's errors when not, and 2
@@ -38,8 +37,9 @@ run_quick_typecheck() {
 
 # With a filter, the examples `--match` selects run in the session: exit 0 when
 # they pass, 1 when they fail, none match or the code does not typecheck, 2 when
-# no answer could be had. Without one, the `<name>-test` runner. The filter
-# may follow hspec's own `-m`/`--match`, as a rerun hint prints it.
+# no answer could be had. Without one, the `<name>-test` runner of the same
+# suite. The filter may follow hspec's own `-m`/`--match`, as a rerun hint
+# prints it.
 run_quick_test() {
   enter_session
   if [ "$#" -eq 0 ]; then
@@ -293,6 +293,7 @@ stale_inputs() {
 report() {
   local first=""
   read -r first <"$outf" || true
+  # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$first" in
     "All good"*", at "*)
       printf '%s)\n' "${first%, at *}"
@@ -303,21 +304,10 @@ report() {
       return 0
       ;;
     *)
-      print_capped "$outf"
+      print_capped "$outf" <"$outf"
       return 1
       ;;
   esac
-}
-
-# Prints a file, cut at a length an agent's context can afford.
-print_capped() {
-  local total
-  total=$(wc -l <"$1")
-  total=$((total))
-  head -n "$max_report_lines" "$1"
-  if [ "$total" -gt "$max_report_lines" ]; then
-    printf '[... %s more lines, see %s]\n' "$((total - max_report_lines))" "$1"
-  fi
 }
 
 # ghcid takes no commands once running, so a run is requested through files:
@@ -366,6 +356,7 @@ report_run() {
   local result
   result=$(<"$test_result")
   result=${result#"$request_id "}
+  # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$result" in
     aborted:*)
       printf '%s: the run %s; see %s\n' "$name" "$result" "$logf" >&2
@@ -375,9 +366,9 @@ report_run() {
       printf '%s: no test matches "%s"\n' "$name" "$1" >&2
       exit 1
       ;;
-    *" 0") print_capped "$test_report" ;;
+    *" 0") print_capped "$test_report" <"$test_report" ;;
     *)
-      print_capped "$test_report"
+      print_capped "$test_report" <"$test_report"
       exit 1
       ;;
   esac
@@ -385,7 +376,8 @@ report_run() {
 
 # The `--test` expression: one line, every name qualified, since multi-unit
 # GHCi refuses `:script` and `:module` and the hook sees no Prelude. Empty
-# request: nothing. Else it runs the suite with stdout on the report
+# request: nothing. Else it runs the first unit's suite, the unit suite, with
+# stdout on the report
 # (`bracket` hands stdout back however the run ends). An async exception, such
 # as the interrupt of the reload `request_run` triggers, writes no result and
 # keeps the request, so the run that reload starts reruns it. Any other end

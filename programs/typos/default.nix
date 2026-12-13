@@ -1,4 +1,4 @@
-# Source-code spell checking — https://github.com/crate-ci/typos
+# Source-code spell checking - https://github.com/crate-ci/typos
 #
 # typos only flags *known* misspellings rather than unknown words, which is what
 # makes it tolerable as an always-on editor diagnostic. The false positives it
@@ -7,9 +7,9 @@
 #
 # There are two allowlist layers, and the split is about disclosure, not scope:
 #
-#   * a committed `.typos.toml` per project — shared, reviewable, and the only
+#   * a committed `.typos.toml` per project - shared, reviewable, and the only
 #     layer CI ever sees.
-#   * `~/.config/typos/typos.toml` — mutable, untracked, for words that must not
+#   * `~/.config/typos/typos.toml` - mutable, untracked, for words that must not
 #     be disclosed (client names, internal codenames encountered while working in
 #     private repos). This nixos repo is public, so a Nix-built config is not an
 #     option: it would have to be generated from something committed here, which
@@ -59,11 +59,11 @@ in
   seed = pkgs.writeText "typos-global-allowlist.toml" ''
     # Mutable, untracked global typos allowlist.
     #
-    # Seeded once by Home Manager and never overwritten, so hand edits are safe —
+    # Seeded once by Home Manager and never overwritten, so hand edits are safe -
     # but improvements to the seed in the nixos repo will not reach this file.
     # Add words from Neovim with <leader>ad, or edit it directly.
     #
-    # Only put words here that must NOT be committed to a public repo — client
+    # Only put words here that must NOT be committed to a public repo - client
     # names, internal codenames. Anything shareable belongs in the project's own
     # .typos.toml, where CI and teammates can see it.
     #
@@ -73,7 +73,7 @@ in
 
     [files]
     # Machine-generated or encoded content is never meaningfully spell-checkable,
-    # and regenerating it reshuffles the letters — word entries would not survive
+    # and regenerating it reshuffles the letters - word entries would not survive
     # the next rotation, so these have to be excluded by path.
     extend-exclude = [
       "*.lock",
@@ -106,7 +106,7 @@ in
   # Pinned to the locked nixpkgs on purpose. typos' dictionary *is* the product
   # and grows with every release, so a floating version could turn CI red with no
   # change to the repo at all. Runs unwrapped, so it sees only the committed
-  # `.typos.toml` — never the private global layer.
+  # `.typos.toml` - never the private global layer.
   mkCheck =
     src:
     pkgs.runCommand "typos-check" { nativeBuildInputs = [ pkgs.typos ]; } ''

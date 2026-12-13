@@ -14,6 +14,9 @@
   pkgs,
   # agent_hook.py as a Python library: the contract every guard reads and prints.
   agentHook,
+  # The role names whose capabilities hold `edit`: read-guard's print rule
+  # holds only for them.
+  editRoles,
 }:
 
 let
@@ -64,6 +67,7 @@ let
     read = substitute ./read-guard/read-guard.py {
       git = lib.getExe pkgs.git;
       inherit (limits) readBytes;
+      inherit editRoles;
     };
     wait = substitute ./wait-guard/wait-guard.py {
       inherit (limits) checkHandbackTokens longCheckMinutes;

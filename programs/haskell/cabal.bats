@@ -1,12 +1,18 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016 # a stub's body expands when the stub runs
-# The cabal runners, with cabal and the linters stubbed to log their arguments.
+# shellcheck disable=SC2016,SC2218 # a stub's body expands when the stub runs, and bats runs a test once the whole file, its helpers too, is loaded
+# The cabal runners, with cabal and the linters stubbed to log their arguments,
+# and format's fourmolu-fixpoint the real wrapper around that fourmolu stub.
 
 load ../shell-check/test_helper.bash
 
 setup() {
+  # shellcheck source=programs/haskell/report.sh
+  source "$BATS_TEST_DIRNAME/report.sh"
   # shellcheck source=programs/haskell/cabal.sh
   source "$BATS_TEST_DIRNAME/cabal.sh"
+  # Outside any checkout, so no build seeds from this repository's worktrees.
+  cd "$BATS_TEST_TMPDIR" || exit
+  export GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR TMPDIR=$BATS_TEST_TMPDIR
   cabal_file=state.cabal
   source_dirs=(src test)
   test_flags=(--seed=351)
@@ -16,28 +22,260 @@ setup() {
   for tool in cabal hlint fourmolu cabal-fmt; do
     stub "$tool" "echo \"$tool \$*\" >>\"\$log\"; [ \"\$1\" = list-bin ] && last=\${!#} && echo /built/\${last#exe:}; exit 0"
   done
+  script_on_path fourmolu-fixpoint "$BATS_TEST_DIRNAME/fourmolu-fixpoint.sh"
+  cd "$BATS_TEST_TMPDIR" || return
 }
 
-@test "a filtered test matches one pattern however many words, and fails on none" {
-  run_test State Table
-  grep -qx -- 'cabal test -v1 --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table --test-option=--fail-on=empty' "$log"
+# Sources the format and lint runners find, one hidden and nested, and a file
+# that is not Haskell.
+write_sources() {
+  mkdir -p src/Deep test
+  touch src/A.hs src/Deep/.B.hs src/notes.txt test/ASpec.hs
+}
+
+@test "a filtered test matches one pattern however many words, in its suite, and fails on none" {
+  run_test state-e2e State Table
+  grep -qx -- 'cabal test -v1 state-e2e --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351 --test-option=--match --test-option=State Table --test-option=--fail-on=empty' "$log"
+}
+
+@test "an unfiltered test runs only the suite it names, with no empty check" {
+  run_test state-test
+  grep -qx -- 'cabal test -v1 state-test --test-show-details=direct --test-option=--no-color --test-option=--format=failed-examples --test-option=--seed=351' "$log"
 }
 
 @test "a test sees each bin variable as the executable's built path" {
   stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
-  run_test
+  run_test state-test
   grep -qx /built/state "$log"
 }
 
 @test "lint runs every linter and fails when one fails" {
+  write_sources
   stub hlint 'echo "hlint $*" >>"$log"; exit 1'
-  run run_lint
+  run run_lint --full
   [ "$status" -eq 1 ]
-  grep -q '^fourmolu -q --mode check src test$' "$log"
-  grep -q '^cabal-fmt --check state.cabal$' "$log"
+  grep -qx -- 'fourmolu -q --mode check -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'cabal-fmt --check state.cabal' "$log"
+}
+
+@test "format runs the fixpoint wrapper on every .hs under the source dirs" {
+  write_sources
+  run run_format
+  [ "$status" -eq 0 ]
+  grep -qx -- 'fourmolu -q --mode inplace -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'cabal-fmt --inplace state.cabal' "$log"
+}
+
+@test "format still formats the cabal file when fourmolu fails, and fails" {
+  write_sources
+  stub fourmolu 'echo "fourmolu $*" >>"$log"; exit 102'
+  run run_format
+  [ "$status" -ne 0 ]
+  grep -qx -- 'cabal-fmt --inplace state.cabal' "$log"
+}
+
+@test "full lint checks every .hs under the source dirs and the cabal file, hlint on every core" {
+  write_sources
+  run_lint --full
+  grep -qx -- 'hlint -j src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'fourmolu -q --mode check -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx 'cabal-fmt --check state.cabal' "$log"
+}
+
+@test "outside a git checkout lint checks every file" {
+  write_sources
+  run_lint
+  grep -qx -- 'hlint -j src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx 'cabal-fmt --check state.cabal' "$log"
+}
+
+@test "lint checks only the source files changed since origin/main, untracked ones too" {
+  package_repo
+  echo changed >>src/Kept.hs
+  echo new >src/Deep/New.hs
+  echo new >notes.hs
+  git rm -q src/Gone.hs
+  run_lint
+  grep -qx 'hlint -j src/Kept.hs src/Deep/New.hs' "$log"
+  grep -qx -- 'fourmolu -q --mode check -- src/Kept.hs src/Deep/New.hs' "$log"
+  ! grep -q cabal-fmt "$log" || fail "cabal-fmt ran on an unchanged cabal file"
+}
+
+@test "lint checks the source files committed since origin/main" {
+  package_repo
+  echo changed >>src/Kept.hs
+  git commit -q -am "change Kept"
+  run_lint
+  grep -qx 'hlint -j src/Kept.hs' "$log"
+  grep -qx -- 'fourmolu -q --mode check -- src/Kept.hs' "$log"
+}
+
+@test "lint checks the cabal file only when it changed" {
+  package_repo
+  echo changed >>state.cabal
+  run_lint
+  grep -qx 'cabal-fmt --check state.cabal' "$log"
+  ! grep -q -e hlint -e fourmolu "$log" || fail "a Haskell linter ran on no file"
+}
+
+@test "lint with no file changed runs no linter and passes" {
+  package_repo
+  echo changed >>README.md
+  run_lint
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
+}
+
+@test "lint fails when git cannot list the changed files" {
+  package_repo
+  local git
+  git=$(command -v git)
+  stub git 'case "$1" in diff) exit 128 ;; *) exec '"$git"' "$@" ;; esac'
+  run run_lint
+  [ "$status" -eq 128 ]
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
+}
+
+@test "lint rejects an unknown argument before running a linter" {
+  run run_lint --fast
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage: lint [--full]"* ]]
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
 }
 
 @test "the repl runs GHC through the heap-capped wrapper" {
   run run_repl "$BATS_TEST_TMPDIR/stamp"
   grep -q -- '^cabal repl .*--with-repl=ghc-capped' "$log"
+}
+
+@test "a fresh worktree's build seeds dist-newstyle from the newest warm sibling" {
+  package_repo
+  # git lists the main checkout first: newest there catches a last-wins pick.
+  warm_dist . new '-1 minute'
+  worktree older
+  warm_dist "$BATS_TEST_TMPDIR/older/pkg" old '-2 minutes'
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  grep -qx new dist-newstyle/build/which
+  [[ "$output" == *"dist-newstyle: seeded from $BATS_TEST_TMPDIR/repo/pkg/dist-newstyle;"* ]]
+  ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "the repl seeds too, from a warm sibling over a newer one with no object file" {
+  package_repo
+  warm_dist . warm '-2 minutes'
+  worktree repl-only
+  mkdir -p "$BATS_TEST_TMPDIR/repl-only/pkg/dist-newstyle/cache"
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_repl "$BATS_TEST_TMPDIR/stamp"
+  grep -qx warm dist-newstyle/build/which
+}
+
+@test "with no warm sibling the build runs cold" {
+  package_repo
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  run run_build
+  [ "$status" -eq 0 ]
+  [ ! -e dist-newstyle ]
+  [[ "$output" != *seed* ]]
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "an existing dist-newstyle is never seeded" {
+  package_repo
+  worktree warm
+  warm_dist "$BATS_TEST_TMPDIR/warm/pkg" warm now
+  mkdir -p dist-newstyle/build
+  echo mine >dist-newstyle/build/which
+  run_build
+  grep -qx mine dist-newstyle/build/which
+}
+
+@test "a failed seed prints its cause, leaves nothing and builds cold" {
+  package_repo
+  worktree warm
+  warm_dist "$BATS_TEST_TMPDIR/warm/pkg" warm now
+  stub cp 'echo "cp: No space left on device" >&2; exit 1'
+  run run_build
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dist-newstyle: no seed from $BATS_TEST_TMPDIR/warm/pkg/dist-newstyle, building cold: cp: No space left on device"* ]]
+  [ ! -e dist-newstyle ]
+  ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
+  grep -qx 'cabal build -v1 all' "$log"
+}
+
+@test "a failed run prints its log's path first, then the failing lines without progress" {
+  stub failing 'printf "[ 1 of 12] Compiling A\n[10 of 12] Compiling B\n"; printf "src/B.hs:1:1: error\n  bad\n" >&2; exit 3'
+  run run_logged failing
+  [ "$status" -eq 3 ]
+  [[ "${lines[0]}" == "log: $BATS_TEST_TMPDIR/"* ]]
+  [ "${lines[*]:1}" = 'src/B.hs:1:1: error   bad' ]
+  grep -qx '\[10 of 12\] Compiling B' "${lines[0]#log: }"
+}
+
+@test "a failed run cut at the cap names its full log" {
+  max_report_lines=1
+  stub failing 'printf "error one\nerror two\n"; exit 1'
+  run run_logged failing
+  [ "${lines[2]}" = "[... 1 more lines, see ${lines[0]#log: }]" ]
+}
+
+@test "a passing run prints its log's last lines, the summary among them" {
+  stub passing 'seq 12; echo "3 examples, 0 failures"'
+  run run_logged passing
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 11 ]
+  [ "${lines[1]}" = 4 ]
+  [ "${lines[10]}" = '3 examples, 0 failures' ]
+}
+
+@test "a failed build prints cabal's error from its log" {
+  stub cabal 'echo "src/A.hs:1:1: error"; exit 1'
+  run run_build
+  [ "$status" -eq 1 ]
+  [[ "${lines[0]}" == "log: "* ]]
+  [ "${lines[1]}" = 'src/A.hs:1:1: error' ]
+}
+
+@test "a failed build stops the test run before the suite" {
+  stub cabal 'echo "cabal $*" >>"$log"; [ "$1" != build ]'
+  run run_test state-test
+  [ "$status" -eq 1 ]
+  ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
+}
+
+# A worktree of package_repo's checkout at $BATS_TEST_TMPDIR/$1.
+worktree() {
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/$1"
+}
+
+# A built dist-newstyle in the package dir $1, marked $2, last written at $3.
+warm_dist() {
+  mkdir -p "$1/dist-newstyle/build"
+  echo "$2" >"$1/dist-newstyle/build/which"
+  touch "$1/dist-newstyle/build/Main.o"
+  touch -d "$3" "$1/dist-newstyle"
+}
+
+# A checkout whose package sits in pkg/, as the runner enters it, with
+# origin/main at its one commit. The test runs in pkg/.
+package_repo() {
+  local repo=$BATS_TEST_TMPDIR/repo
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR
+  git init -q --initial-branch=main "$repo"
+  mkdir -p "$repo/pkg/src/Deep" "$repo/pkg/test"
+  cd "$repo/pkg" || return
+  echo kept >src/Kept.hs
+  echo gone >src/Gone.hs
+  echo spec >test/Spec.hs
+  echo cabal >state.cabal
+  echo readme >README.md
+  git add -A
+  git commit -q -m base
+  git update-ref refs/remotes/origin/main HEAD
 }

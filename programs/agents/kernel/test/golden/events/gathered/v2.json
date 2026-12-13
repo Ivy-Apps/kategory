@@ -1,0 +1,1 @@
+{"source":"diff_index","origin":"gathered","base":"origin/main","head_sha":"0123456789abcdef0123456789abcdef01234567","posted":2,"files":[{"path":"src/new.hs","status":"added","hunks":[{"start":1,"count":12}]}],"lines_added":12,"lines_removed":0}

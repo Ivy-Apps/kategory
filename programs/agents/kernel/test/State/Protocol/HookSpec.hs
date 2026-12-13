@@ -38,6 +38,7 @@ import State.Protocol.Binding (
     SpanLink (..),
     slotOf,
  )
+import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Run.Event (
     AgentRole (..),
@@ -45,7 +46,16 @@ import State.Run.Event (
     Checkout (..),
     DraftPr (..),
     Envelope (..),
-    Event (Restarted, SpanEnded, SpanStarted, Spawned, Stopped, Took, Voided),
+    Event (
+        Observed,
+        Restarted,
+        SpanEnded,
+        SpanStarted,
+        Spawned,
+        Stopped,
+        Took,
+        Voided
+    ),
     Harness (..),
     Model (..),
     ModelId (..),
@@ -66,9 +76,11 @@ import State.Run.Event (
  )
 import State.Run.EventGen (aWait, fuelSet, line, logOf, run, runId, started)
 import State.Run.Fold (RunState (..))
+import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
 import State.Run.Id (SpanId (..))
 import State.Run.Observation (
     ErrorKind (..),
+    Observation (HandbackRefused),
     SessionEndReason (..),
     WatchdogWait,
  )
@@ -1038,6 +1050,25 @@ spec = describe "the hooks" $ do
 
         it "is not one whose records the log lacks, or holds only past the first" $
             map (`logWith` sources) [[], [hooked 1]] `shouldBe` [False, False]
+
+    describe "a refused hand-back's verdict" $ do
+        let refusedBy key =
+                Observed (HandbackRefused key (AgentRole "implementer") Nothing NoToken "done")
+            keys = [Main, AgentKey (AgentId "a1"), AgentKey (AgentId "a2")]
+        it "denies iff line 1 has no token and the log holds no refusal of this agent" $
+            hedgehog $ do
+                key <- forAll (Gen.element keys)
+                earlier <- forAll (Gen.list (Range.linear 0 4) (Gen.element keys))
+                refusal <- forAll Gen.enumBounded
+                (handbackVerdict key (map refusedBy earlier) refusal /= LetThrough)
+                    === (refusal == NoTokenCase && key `notElem` earlier)
+
+        it "tells the worker to hand back again with a token" $
+            case handbackVerdict Main [] NoTokenCase of
+                DenyOnce why ->
+                    filter (not . (`Text.isInfixOf` why)) ("Hand back again" : tokenWords)
+                        `shouldBe` []
+                LetThrough -> expectationFailure "a first hand-back with no token is let through"
 
     describe "a session start" $ do
         let childAtWork = tenXAt (plainTask "t1" [] :| []) [Spawned (childOf "c1" "t1")]

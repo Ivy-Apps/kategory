@@ -1,6 +1,6 @@
 {- | What the shell reads of the worktree from git, and the worktrees it
 adds and removes for child runs, and the commits it fetches for a review:
-the git on PATH, run in the current directory. A failed git command is the first line of why.
+the git on PATH, run in the directory 'Effects.FileSystem.inDirectory' scopes. A failed git command is the first line of why.
 -}
 module Effects.Git (
     Git (..),
@@ -40,6 +40,7 @@ import Effectful (
     (:>),
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
+import Effects.FileSystem (RoFileSystem, procHere)
 import Numeric.Natural (Natural)
 import State.LineCounts (LineCounts, lineCountsOf)
 import State.Review.Finding (FileAt (..), LineCount (..), Path, pathText)
@@ -51,8 +52,7 @@ import System.IO (hSetBinaryMode)
 import System.Process (
     CreateProcess (std_out),
     StdStream (CreatePipe),
-    proc,
-    readProcessWithExitCode,
+    readCreateProcessWithExitCode,
     waitForProcess,
     withCreateProcess,
  )
@@ -163,7 +163,7 @@ lineCount bytes =
   where
     newline = 10
 
-runGitIO :: (IOE :> es) => Eff (Git : es) a -> Eff es a
+runGitIO :: (IOE :> es, RoFileSystem :> es) => Eff (Git : es) a -> Eff es a
 runGitIO = interpret $ \_ -> \case
     Toplevel -> fmap (Text.unpack . Text.strip) <$> git ["rev-parse", "--show-toplevel"]
     HeadSha ->
@@ -199,7 +199,7 @@ runGitIO = interpret $ \_ -> \case
                 [entry, name]
                     | name == pathText path
                     , [_, "blob", object] <- Text.words entry ->
-                        Present . lineCount <$> liftIO (blob (BlobId object))
+                        Present . lineCount <$> blob (BlobId object)
                 _ -> pure Absent
       where
         listing =
@@ -216,11 +216,10 @@ runGitIO = interpret $ \_ -> \case
 newtype BlobId = BlobId Text
 
 -- | A blob's bytes, as they are: git's own output is text, a file's need not be.
-blob :: BlobId -> IO ByteString
+blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
 blob (BlobId object) =
-    withCreateProcess
-        (proc "git" ["cat-file", "blob", Text.unpack object]) {std_out = CreatePipe}
-        $ \_ out _ process -> case out of
+    procHere "git" ["cat-file", "blob", Text.unpack object] >>= \catFile ->
+        liftIO . withCreateProcess catFile {std_out = CreatePipe} $ \_ out _ process -> case out of
             Nothing -> throwIO (userError "git cat-file blob: no stdout")
             Just handle -> do
                 hSetBinaryMode handle True
@@ -237,15 +236,17 @@ fetchRef sha = \case
     ShaOnOrigin -> shaText sha
     PullHead n -> "pull/" <> tshow n <> "/head"
 
-hasCommit :: (IOE :> es) => Sha -> Eff es Bool
+hasCommit :: (IOE :> es, RoFileSystem :> es) => Sha -> Eff es Bool
 hasCommit sha = isRight <$> git ["cat-file", "-e", shaText sha <> "^{commit}"]
 
 -- | Stdout, or the first line of why git failed.
-git :: (IOE :> es) => [Text] -> Eff es (Either Text Text)
+git :: (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either Text Text)
 git args =
-    liftIO (readProcessWithExitCode "git" (map Text.unpack args) "") >>= \case
-        (ExitSuccess, out, _) -> pure (Right (Text.pack out))
-        (ExitFailure code, _, err) ->
-            pure (Left ("git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
+    procHere "git" (map Text.unpack args)
+        >>= liftIO . (`readCreateProcessWithExitCode` "")
+        >>= \case
+            (ExitSuccess, out, _) -> pure (Right (Text.pack out))
+            (ExitFailure code, _, err) ->
+                pure (Left ("git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
   where
     orExit code line = if Text.null line then "exit " <> Text.pack (show code) else line

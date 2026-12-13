@@ -265,8 +265,9 @@
       );
 
       # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
-      # `kernel-quick-test`, `kernel-build`, `kernel-test`, `kernel-lint` and
-      # `kernel-format`. See .claude/rules/haskell.md.
+      # `kernel-quick-test`, `kernel-build`, `kernel-test` (the unit suite),
+      # `kernel-e2e`, `kernel-lint` and `kernel-format`. See
+      # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
@@ -339,7 +340,8 @@
             }).kategoryHeadless;
           # The headless harness for a PR review in CI: no browser QA, and the
           # reviewed repo's own OpenCode config ignored. Its kernel, like
-          # every installed one, skips the test suite: `haskell-tests` runs it.
+          # every installed one, skips the test suites: `haskell-tests` and
+          # `haskell-e2e` run them.
           review =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;
