@@ -22,7 +22,7 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift)
 import Effectful.Exception (finally, throwIO)
 import Effectful.State.Static.Local (State, gets, modify)
-import Effects.FileSystem (RoFileSystem (..), WrFileSystem (..))
+import Effects.FileSystem (RoFileSystem (..), WorkDir (..), WrFileSystem (..))
 import State.Artifact (Contents (..), absPath, absPathText)
 import System.FilePath (
     dropTrailingPathSeparator,
@@ -87,12 +87,13 @@ runRoFileSystemInMemory = interpret $ \env -> \case
     InDirectory path act -> do
         dir <- absolute path
         gets @Disk (Set.member dir . (.dirs)) >>= \case
-            False -> failure doesNotExistErrorType "withCurrentDirectory" dir
+            False -> failure doesNotExistErrorType "inDirectory" dir
             True -> do
                 before <- gets @Disk (.cwd)
                 modify @Disk (\d -> d {cwd = dir})
                 localSeqUnlift env (\unlift -> unlift act)
                     `finally` modify @Disk (\d -> d {cwd = before})
+    WorkingDir -> gets @Disk (Scoped . (.cwd))
   where
     absolutePath call path =
         absolute path >>= maybe (failure userErrorType call path) pure . absPath

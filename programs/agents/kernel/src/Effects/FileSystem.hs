@@ -2,10 +2,13 @@
 step table, the notes dir, the hooks' bindings and the
 directory a hook runs in.
 Split read from write, so that code which only reads cannot change the disk.
+The directory 'inDirectory' names is scoped to the effect, never the process:
+relative paths resolve against it, and 'procHere' starts a child in it.
 -}
 module Effects.FileSystem (
     RoFileSystem (..),
     WrFileSystem (..),
+    WorkDir (..),
     readBytes,
     readText,
     absolute,
@@ -14,6 +17,7 @@ module Effects.FileSystem (
     exists,
     listDirectory,
     inDirectory,
+    procHere,
     writeText,
     writeTextAtomic,
     writeNew,
@@ -23,7 +27,7 @@ module Effects.FileSystem (
 ) where
 
 import Control.Exception (bracket, bracketOnError, catchJust)
-import Control.Monad (guard)
+import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
@@ -37,23 +41,27 @@ import Effectful (
     liftIO,
     (:>),
  )
-import Effectful.Dispatch.Dynamic (interpret, localSeqUnliftIO, send)
+import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift, reinterpret, send)
+import Effectful.Reader.Static (ask, local, runReader)
 import State.Artifact (AbsPath, Contents (..), absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
+    doesDirectoryExist,
     doesFileExist,
     renameFile,
-    withCurrentDirectory,
  )
 import System.Directory qualified as Directory
-import System.FilePath (takeDirectory, takeFileName)
+import System.FilePath (takeDirectory, takeFileName, (</>))
 import System.IO (hClose, openBinaryTempFile, openTempFile)
 import System.IO.Error (
+    doesNotExistErrorType,
     isAlreadyExistsError,
     isDoesNotExistError,
     isPermissionError,
+    mkIOError,
  )
 import System.Posix.Files (createLink)
+import System.Process (CreateProcess (cwd), proc)
 
 data RoFileSystem :: Effect where
     ReadBytes :: FilePath -> RoFileSystem m ByteString
@@ -64,6 +72,14 @@ data RoFileSystem :: Effect where
     Exists :: FilePath -> RoFileSystem m Bool
     ListDirectory :: FilePath -> RoFileSystem m [FilePath]
     InDirectory :: FilePath -> m a -> RoFileSystem m a
+    WorkingDir :: RoFileSystem m WorkDir
+
+-- | The directory relative paths resolve against and children start in.
+data WorkDir
+    = -- | No 'inDirectory' around: the process's own directory.
+      ProcessDir
+    | -- | The innermost 'inDirectory''s, as it named it, resolved against the one outside.
+      Scoped FilePath
 
 data WrFileSystem :: Effect where
     WriteText :: FilePath -> Text -> WrFileSystem m ()
@@ -83,7 +99,7 @@ readBytes = send . ReadBytes
 readText :: (RoFileSystem :> es) => FilePath -> Eff es (Maybe Text)
 readText = send . ReadText
 
-{- | The path against the current directory, normalised: symlinks kept, as
+{- | The path against the scoped directory, normalised: symlinks kept, as
 the path the user named is the one registered.
 -}
 absolute :: (RoFileSystem :> es) => FilePath -> Eff es AbsPath
@@ -109,9 +125,19 @@ exists = send . Exists
 listDirectory :: (RoFileSystem :> es) => FilePath -> Eff es [FilePath]
 listDirectory = send . ListDirectory
 
--- | Run the action with this as the current directory, which git and gh read.
+{- | Run the action with this as its directory, which relative paths and
+'procHere' read; a missing directory throws a does-not-exist 'IOError'. The
+process's own directory never changes, so threads each keep their own.
+-}
 inDirectory :: (RoFileSystem :> es) => FilePath -> Eff es a -> Eff es a
 inDirectory dir = send . InDirectory dir
+
+-- | A child process of this program and arguments, started in the scoped directory.
+procHere :: (RoFileSystem :> es) => FilePath -> [String] -> Eff es CreateProcess
+procHere program args =
+    send WorkingDir >>= \case
+        ProcessDir -> pure (proc program args)
+        Scoped dir -> pure (proc program args) {cwd = Just dir}
 
 -- | Replace a file's text, in the locale's encoding.
 writeText :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()
@@ -144,13 +170,14 @@ runFileSystemIO ::
 runFileSystemIO = runRoFileSystemIO . runWrFileSystemIO
 
 runRoFileSystemIO :: (IOE :> es) => Eff (RoFileSystem : es) a -> Eff es a
-runRoFileSystemIO = interpret $ \env -> \case
-    ReadBytes path -> liftIO (BS.readFile path)
+runRoFileSystemIO = reinterpret (runReader ProcessDir) $ \env -> \case
+    ReadBytes path -> here path >>= liftIO . BS.readFile
     ReadText path ->
-        liftIO $
-            doesFileExist path >>= \case
-                False -> pure Nothing
-                True -> Just <$> Text.readFile path
+        here path >>= \file ->
+            liftIO $
+                doesFileExist file >>= \case
+                    False -> pure Nothing
+                    True -> Just <$> Text.readFile file
     -- Both normalise: a path they give is one absPath takes.
     Absolute path -> absolutePath Directory.makeAbsolute path
     Resolved path -> absolutePath Directory.canonicalizePath path
@@ -160,41 +187,67 @@ runRoFileSystemIO = interpret $ \env -> \case
                 (\e -> guard (isDoesNotExistError e || isPermissionError e))
                 (Readable <$> BS.readFile (absPathText path))
                 (const (pure Unreadable))
-    Exists path -> liftIO (Directory.doesPathExist path)
-    ListDirectory dir -> liftIO (orIfAbsent [] (Directory.listDirectory dir))
-    InDirectory dir act -> localSeqUnliftIO env $ \unlift -> withCurrentDirectory dir (unlift act)
+    Exists path -> here path >>= liftIO . Directory.doesPathExist
+    ListDirectory path ->
+        here path >>= liftIO . orIfAbsent [] . Directory.listDirectory
+    -- Checked here, as chdir would: a child started in a missing directory fails less plainly.
+    InDirectory path act -> do
+        dir <- here path
+        found <- liftIO (doesDirectoryExist dir)
+        unless found $
+            liftIO
+                (ioError (mkIOError doesNotExistErrorType "inDirectory" Nothing (Just dir)))
+        localSeqUnlift env $ \unlift -> local (const (Scoped dir)) (unlift act)
+    WorkingDir -> ask
   where
+    here path = (`resolve` path) <$> ask
     absolutePath made path =
-        liftIO $
-            made path
-                >>= maybe (ioError (userError ("not absolute: " <> path))) pure . absPath
+        here path >>= \file ->
+            liftIO $
+                made file
+                    >>= maybe (ioError (userError ("not absolute: " <> file))) pure . absPath
 
-runWrFileSystemIO :: (IOE :> es) => Eff (WrFileSystem : es) a -> Eff es a
-runWrFileSystemIO = interpret $ \_ -> \case
-    WriteText path text -> liftIO (Text.writeFile path text)
+{- | The path against the scoped directory. @..@ is kept, never collapsed: the
+system resolves it through symlinks, as it would after a chdir.
+-}
+resolve :: WorkDir -> FilePath -> FilePath
+resolve = \case
+    ProcessDir -> id
+    Scoped dir -> (dir </>)
+
+runWrFileSystemIO ::
+    (IOE :> es, RoFileSystem :> es) => Eff (WrFileSystem : es) a -> Eff es a
+runWrFileSystemIO = interpret $ \_ op -> do
+    workDir <- send WorkingDir
+    liftIO (written (resolve workDir) op)
+
+-- | The write, with each path it names resolved by the first argument.
+written :: (FilePath -> FilePath) -> WrFileSystem m a -> IO a
+written here = \case
+    WriteText path text -> Text.writeFile (here path) text
     -- A temp file in the same directory, so the rename stays on one file system.
     WriteTextAtomic path text ->
-        liftIO $
-            bracketOnError
-                (openTempFile (takeDirectory path) (takeFileName path <> ".tmp"))
+        let file = here path
+         in bracketOnError
+                (openTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
                 (\(temp, handle) -> hClose handle >> Directory.removeFile temp)
-                ( \(temp, handle) -> Text.hPutStr handle text >> hClose handle >> renameFile temp path
+                ( \(temp, handle) -> Text.hPutStr handle text >> hClose handle >> renameFile temp file
                 )
     WriteNew path bytes ->
-        liftIO $
-            bracket
-                (openBinaryTempFile (takeDirectory path) (takeFileName path <> ".tmp"))
+        let file = here path
+         in bracket
+                (openBinaryTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
                 (\(temp, handle) -> hClose handle >> orIfAbsent () (Directory.removeFile temp))
                 ( \(temp, handle) -> do
                     BS.hPut handle bytes
                     hClose handle
                     catchJust
                         (guard . isAlreadyExistsError)
-                        (True <$ createLink temp path)
+                        (True <$ createLink temp file)
                         (const (pure False))
                 )
-    RemoveFile path -> liftIO (orIfAbsent () (Directory.removeFile path))
-    CreateDirectory path -> liftIO (createDirectoryIfMissing True path)
+    RemoveFile path -> orIfAbsent () (Directory.removeFile (here path))
+    CreateDirectory path -> createDirectoryIfMissing True (here path)
 
 -- | The action's result, or this when the path it names does not exist.
 orIfAbsent :: a -> IO a -> IO a

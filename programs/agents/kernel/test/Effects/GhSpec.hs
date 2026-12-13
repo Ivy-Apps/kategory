@@ -1,34 +1,45 @@
-{- | GraphQL queries through the real interpreter, with a stub @gh@ first on
-PATH: it records the arguments it got and answers as the test scripts it.
+{- | GitHub through the real interpreter, run on a stub @gh@ in a temp dir:
+it records the arguments it got and answers as the test scripts it.
 -}
 module Effects.GhSpec (spec) where
 
-import Control.Exception (bracket)
 import Data.Aeson (Value (Null), encode, object, (.=))
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Effectful (runEff)
+import Effectful (Eff, IOE, runEff)
 import Effectful.Exception (try)
-import Effects.Gh (GhOutage (..), graphql, runGhIO)
+import Effects.FileSystem (
+    RoFileSystem,
+    WrFileSystem,
+    createDirectory,
+    inDirectory,
+    runFileSystemIO,
+ )
+import Effects.Gh (Gh, GhOutage (..), graphql, prView, runGhWith)
+import State.Protocol.Advice (PrRef (..), PrView (..))
 import State.Review.Gather (GraphQl (..), gatherQuery, similarPrsQuery)
 import State.Step.Artifact (PrAddress (..), Repo (..), Sha (..))
-import System.Directory (getPermissions, setOwnerExecutable, setPermissions)
-import System.Environment (getEnv, setEnv)
+import System.Directory (
+    canonicalizePath,
+    getPermissions,
+    setOwnerExecutable,
+    setPermissions,
+ )
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, around, describe, it, shouldBe)
 
 spec :: Spec
-spec = describe "Effects.Gh" $ around withStubDir $ do
+spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
     it
         "sends a Gather query as gh api graphql, the number as an integer, and reads the reply"
         $ \dir -> do
             let query = gatherQuery (PrAddress (Repo "acme" "api") 42)
             stubGh dir (answering reply)
 
-            got <- runEff (runGhIO (graphql query))
+            got <- onStub dir (graphql query)
 
             argv <- argvOf dir
             (got, argv)
@@ -51,7 +62,7 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
         let query = similarPrsQuery (Repo "acme" "api") (Sha hexA :| [Sha hexB])
         stubGh dir (answering reply)
 
-        _ <- runEff (runGhIO (graphql query))
+        _ <- onStub dir (graphql query)
 
         argv <- argvOf dir
         drop 4 argv
@@ -69,10 +80,9 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
         stubGh dir "echo 'HTTP 502: Bad Gateway' >&2\nexit 1\n"
 
         got <-
-            runEff
-                ( runGhIO
-                    (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
-                )
+            onStub
+                dir
+                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
 
         either (\(GhOutage why) -> Just why) (const Nothing) got
             `shouldBe` Just "gh api graphql: HTTP 502: Bad Gateway\n"
@@ -81,10 +91,9 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
         stubGh dir "echo 'not json'\n"
 
         got <-
-            runEff
-                ( runGhIO
-                    (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
-                )
+            onStub
+                dir
+                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
 
         either
             (\(GhOutage why) -> Just (Text.takeWhile (/= ':') (Text.drop 16 why)))
@@ -96,7 +105,7 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
         stubGh dir (answering partial <> "echo 'gh: Could not resolve' >&2\nexit 1\n")
 
         got <-
-            runEff (runGhIO (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
+            onStub dir (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42)))
 
         got `shouldBe` partial
 
@@ -108,7 +117,7 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
                 <> "echo 'gh: undefinedField' >&2\nexit 1\n"
             )
 
-        got <- outageOf
+        got <- outageOf dir
 
         got `shouldBe` Just "gh api graphql: gh: undefinedField\n"
 
@@ -120,16 +129,26 @@ spec = describe "Effects.Gh" $ around withStubDir $ do
                 <> "echo 'gh: down' >&2\nexit 1\n"
             )
 
-        got <- outageOf
+        got <- outageOf dir
 
         got `shouldBe` Just "gh api graphql: gh: down\n"
+
+    it "runs gh in the directory inDirectory scopes" $ \dir -> do
+        let work = dir </> "work"
+        stubGh dir "pwd\n"
+        runEff . runFileSystemIO $ createDirectory work
+
+        got <- onStub dir (inDirectory work (prView BranchPr))
+
+        -- pwd prints the path with symlinks resolved, as a temp dir may hold one.
+        expected <- canonicalizePath work
+        got `shouldBe` PrViewPrinted (Text.pack (expected <> "\n"))
   where
-    outageOf =
+    outageOf dir =
         either (\(GhOutage why) -> Just why) (const Nothing)
-            <$> runEff
-                ( runGhIO
-                    (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
-                )
+            <$> onStub
+                dir
+                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
 
 -- | A reply as GitHub shapes one.
 reply :: Value
@@ -166,14 +185,10 @@ hexB = Text.replicate 40 "b"
 answering :: Value -> String
 answering value = "cat <<'EOF'\n" <> LBS.unpack (encode value) <> "\nEOF\n"
 
-{- | A temp dir first on PATH for the test, PATH restored after. The suite
-runs its items one at a time, so no other item sees the stub.
--}
-withStubDir :: (FilePath -> IO ()) -> IO ()
-withStubDir test = withSystemTempDirectory "state-gh" $ \dir ->
-    bracket (getEnv "PATH") (setEnv "PATH") $ \path -> do
-        setEnv "PATH" (dir <> ":" <> path)
-        test dir
+-- | The action, run on the dir's stub @gh@ and the real file system.
+onStub ::
+    FilePath -> Eff '[Gh, WrFileSystem, RoFileSystem, IOE] a -> IO a
+onStub dir = runEff . runFileSystemIO . runGhWith (dir </> "gh")
 
 {- | A @gh@ in the dir that writes its arguments to @argv@, each ended by a
 NUL, then runs this body.
