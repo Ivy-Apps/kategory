@@ -144,15 +144,16 @@ write_sources() {
 
 @test "a fresh worktree's build seeds dist-newstyle from the newest warm sibling" {
   package_repo
-  warm_dist . old '-2 minutes'
-  worktree newer
-  warm_dist "$BATS_TEST_TMPDIR/newer/pkg" new '-1 minute'
+  # git lists the main checkout first: newest there catches a last-wins pick.
+  warm_dist . new '-1 minute'
+  worktree older
+  warm_dist "$BATS_TEST_TMPDIR/older/pkg" old '-2 minutes'
   worktree fresh
   cd "$BATS_TEST_TMPDIR/fresh/pkg"
   run run_build
   [ "$status" -eq 0 ]
   grep -qx new dist-newstyle/build/which
-  [[ "$output" == *"dist-newstyle: seeded from $BATS_TEST_TMPDIR/newer/pkg/dist-newstyle;"* ]]
+  [[ "$output" == *"dist-newstyle: seeded from $BATS_TEST_TMPDIR/repo/pkg/dist-newstyle;"* ]]
   ! compgen -G '.dist-seed.*' || fail "the seed left its temp dir"
   grep -qx 'cabal build -v1 all' "$log"
 }
