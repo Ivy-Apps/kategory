@@ -318,7 +318,8 @@
               root = self;
             }).harness;
           # The checkout's own dry-run cli, for a flow the installed one
-          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`.
+          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`. Its `probe
+          # <flow> <fuel>` diffs the branch with main's stored baseline.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
               inherit inputs pkgs;
