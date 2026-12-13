@@ -2,7 +2,6 @@
 wire, results fold as a monoid, and a hook that fails never blocks a call."""
 
 import json
-import re
 import sys
 import tempfile
 from dataclasses import replace
@@ -81,7 +80,7 @@ from agent_hook import (
 )
 from hypothesis import given
 from hypothesis import strategies as st
-from json_strategies import json_objects, json_values
+from json_strategies import ERROR_FORM, json_objects, json_values
 
 VOCABULARY = Path(__file__).with_name("vocabulary.json")
 
@@ -1230,8 +1229,6 @@ LINE_KEYS = [
     "error",
     "background",
 ]
-# The four forms a line's `error` takes.
-ERROR_FORM = re.compile(r"Exit code [0-9]+|interrupted|_OTHER")
 
 # Any text, lone surrogates too, which no UTF-8 encoder takes.
 any_texts = st.text(st.characters(exclude_categories=()))

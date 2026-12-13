@@ -4,7 +4,6 @@ sends them (https://code.claude.com/docs/en/hooks)."""
 
 import json
 import os
-import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -82,7 +81,7 @@ from claude_adapter import (
 )
 from hypothesis import given
 from hypothesis import strategies as st
-from json_strategies import json_values
+from json_strategies import ERROR_FORM, json_values
 from recorded_events import recorded, recorded_all, recorded_transcripts
 from transcript_fixtures import (
     THINKING,
@@ -1818,8 +1817,6 @@ FAILED: JsonObject = {
     "duration_ms": 12,
 }
 END = datetime(2026, 12, 13, 1, 2, 3, tzinfo=UTC)
-# The four forms a line's `error` takes.
-ERROR_FORM = re.compile(r"Exit code [0-9]+|interrupted|_OTHER")
 
 
 def logged(payload: JsonObject) -> JsonObject:
