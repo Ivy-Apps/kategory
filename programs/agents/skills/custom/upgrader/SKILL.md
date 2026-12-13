@@ -119,9 +119,9 @@ Then:
 
 ## Interview
 
-The `gather` loop's `interview` step. Interview the owner as `~/.claude/skills/grilling/SKILL.md` says: one
-question at a time, facts found by researchers, decisions left to the owner.
-Cover these branches.
+The `gather` loop's `interview` step. Interview the owner as
+`~/.claude/skills/grilling/SKILL.md` says: one question at a time, facts
+found by researchers, decisions left to the owner. Cover these branches.
 
 **VISION.md**, when `vision-md` is missing. Read
 `~/.claude/skills/vision/SKILL.md`, then
@@ -150,15 +150,15 @@ section says why.
 
 ## Plan
 
-**Derisk** is the `derisk` step, as architect's Finalize says in its Derisk step, in
-`~/.claude/skills/architect/SKILL.md`. A skeptic and researchers work on the
-plan's unknowns: tool versions, the stack traps, the CI runner. Then ask the
-questions the interview skipped.
+**Derisk** is the `derisk` step, as architect's Finalize says in its Derisk
+step, in `~/.claude/skills/architect/SKILL.md`. A skeptic and researchers
+work on the plan's unknowns: tool versions, the stack traps, the CI runner.
+Then ask the questions the interview skipped.
 
-**Propose** is the `plan` step: this Plan section is the Propose block
-its task names. Work as the same Finalize says in its Propose step. Read only its
-Derisk and Propose steps: its Deliver files an issue unscrubbed, so filing
-goes through Ticket below. Write the plan in the sections of
+**Propose** is the `plan` step: this Plan section is the Propose block its
+task names. Work as the same Finalize says in its Propose step. Read only
+its Derisk and Propose steps: its Deliver files an issue unscrubbed, so
+filing goes through Ticket below. Write the plan in the sections of
 `~/.claude/skills/architect/references/deliver.md`. Its design holds:
 
 - The missing items in priority order, P0 first.
@@ -292,8 +292,8 @@ It also holds:
   merge of the one before it. The rest land as <shape>." While the plan
   keeps task 2, add: "Task 3 waits for task 2's merge."
 
-Print the prompt in one code block, then its path. Run its `written`
-option with that path. The owner starts the 10x.
+Print the prompt in one code block, then its path. Then run
+`state record 10x/brief.written <path>`. The owner starts the 10x.
 You never start it yourself. A later `/upgrader` run lists what is still
 missing.
 

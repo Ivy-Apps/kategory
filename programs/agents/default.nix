@@ -586,7 +586,7 @@ in
           noFile = lib.subtractLists have want;
           noStack = lib.subtractLists want have;
         in
-        lib.throwIfNot (want == have)
+        lib.throwIf (noFile ++ noStack != [ ])
           "upgrader-stacks: no file for ${toString noFile}; no stack for ${toString noStack}"
           (pkgs.writeText "upgrader-stacks" "");
     }
