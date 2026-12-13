@@ -1472,7 +1472,7 @@ spec = describe "the state binary" $ do
                 let filed = [seq' | ["recorded", seq', "gap", "->", _] <- map Text.words out]
                     root n = other <> ":" <> Text.pack (show (n :: Int))
                     alike n text =
-                        [ "similar: " <> root n <> " 0.80 " <> idle text
+                        [ "similar: " <> root n <> " 0.80 " <> Text.pack (idle text)
                         , "fix: state gap same " <> new <> ":" <> Text.concat filed <> " " <> root n
                         ]
                 ( length filed
