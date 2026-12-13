@@ -646,13 +646,15 @@ A web URL's path after its host is none.
 -}
 userSegment :: UserName -> Matcher
 userSegment (UserName name) cursor
-    | null user || inUrlPath cursor = Nothing
+    | null user = Nothing
     | otherwise = case (cursor.behind, cursor.rest) of
-        (_, '~' : home) | isUser home -> Just (1 + length user)
+        (_, '~' : home) | isUser home -> outsideUrl (1 + length user)
         (separator : _, segment)
-            | separator `elem` ("/\\" :: String), isUser segment -> Just (length user)
+            | separator `elem` ("/\\" :: String), isUser segment -> outsideUrl (length user)
         _ -> Nothing
   where
+    -- Checked last: it walks the whole token behind the cursor.
+    outsideUrl n = if inUrlPath cursor then Nothing else Just n
     user = Text.unpack name
     isUser s =
         sameFold
@@ -667,11 +669,15 @@ The character at the cursor joins the path, so the path starts with @/@.
 Any other scheme (@file:@, @vscode:@, @smb:@), a scheme-relative or UNC
 @//@, and a path behind a @:@, @,@, @;@ or @=@ is no exemption: in
 @url=https:\/\/a\/x,cwd=\/home\/u@ the second path is a local one.
+Only a suffix that opens with the scheme is parsed: this runs at every
+cursor, so parsing every suffix made a long token cubic.
 -}
 inUrlPath :: Cursor -> Bool
 inUrlPath cursor =
     or
-        [ not (maybe False isAlphaNum before) && isWebUrlPath url
+        [ not (maybe False isAlphaNum before)
+            && any (`isPrefixFold` url) ["http://", "https://"]
+            && isWebUrlPath url
         | (before, url) <- zip (Nothing : map Just token) (tails token)
         ]
   where

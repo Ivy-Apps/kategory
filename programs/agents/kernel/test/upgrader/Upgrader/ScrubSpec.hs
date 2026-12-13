@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (cover, eval, forAll, (===))
 import System.Exit (ExitCode (..))
+import System.Timeout (timeout)
 import Test.Hspec (
     Expectation,
     Spec,
@@ -248,6 +249,13 @@ spec = do
         it "redacts the user's segment in a path of no web URL" $ do
             redactsAfter User ("smb://" <> server <> "/data/") userName
             redactsAfter User "url=https://zqa/x,cwd=data/" userName
+        it "scans a long token with no space in seconds" $ do
+            -- Sized for the cubic scan (a minute and more), not the
+            -- quadratic one that stays (a second).
+            let bodies = [Text.replicate 2000 "a-", Text.replicate 800 "http-"]
+                leftAlone body = scrub (asked context body) body == Scrubbed body []
+            done <- timeout (10 * 1000000) (evaluate (all leftAlone bodies))
+            done `shouldBe` Just True
 
     describe "host" $ do
         it "redacts the host's first label and its full name, in any case" $
