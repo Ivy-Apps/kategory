@@ -15,9 +15,9 @@ import State.Run.Event (Event (..), Stop (..), StopReason (..))
 import State.Run.EventGen (
     bareGap,
     gapText,
+    genEventRef,
     genGap,
     genGapLine,
-    genRunId,
     line,
     logOf,
     oneLine,
@@ -231,7 +231,7 @@ spec = describe "State.Run.Gap" $ do
                 `shouldBe` Right (Just (Closed (Fixed pr1)))
 
         it "links an open gap to the root it names, in any run" . hedgehog $ do
-            root <- forAll genRoot
+            root <- forAll genEventRef
             (statusOf <$> replayed [GapSame 1 root]) === Right (Just (Linked root))
 
         it "refuses a linked gap's own move gap_linked, naming its root and the move"
@@ -315,9 +315,6 @@ genClosure = Gen.choice [Fixed <$> Gen.element [pr1, pr2], pure wontFix]
 root1, root2 :: EventRef
 root1 = EventRef (runId "c1") 4
 root2 = EventRef (runId "c2") 7
-
-genRoot :: Gen EventRef
-genRoot = EventRef <$> genRunId <*> Gen.integral (Range.linear 1 50)
 
 genMove :: Gen GapMove
 genMove = Gen.choice [Propose <$> Gen.element [pr1, pr2], Close <$> genClosure]

@@ -96,6 +96,7 @@ import State.Artifact (Blob, Sha256, digestText)
 import State.Category.Fuel (parseByName)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
+import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
     Event (GapSame),
@@ -385,7 +386,7 @@ onStore upcasts path op store = case op of
     besideOf = \case
         PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
         GapLinked root -> \conn -> do
-            holding <- logsOf =<< Store.holdingRows Store.linkingType conn
+            holding <- logsOf =<< Store.holdingRows linkingType conn
             (holding <>)
                 <$> (logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding)))
     logsOf = traverse (\(raw, logged) -> (,loggedOf upcasts logged) <$> runIdIn raw)

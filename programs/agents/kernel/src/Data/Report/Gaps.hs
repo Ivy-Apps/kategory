@@ -23,7 +23,16 @@ import Data.Text (Text)
 import Data.Tsv (Cell (..), Result (..), tsv)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
-import State.Run.Gap (GapStatus)
+import State.Category.Fuel (parseByName)
+import State.Run.Gap (
+    GapKind,
+    GapSource,
+    GapStatus,
+    Severity,
+    gapKindText,
+    gapSourceText,
+    severityText,
+ )
 import State.Run.GapCluster (
     ClusterStatus,
     clusterStatus,
@@ -67,18 +76,25 @@ data ReportedGap = ReportedGap
     , root :: EventRef
     , status :: ClusterStatus
     , repo :: Maybe Repo
-    , source :: Text
-    , kind :: Text
-    , severity :: Text
+    , source :: GapSource
+    , kind :: GapKind
+    , severity :: Severity
     , area :: Text
     , reporterRole :: Text
     , text :: Text
     }
     deriving stock (Eq, Show)
 
--- | A stored gap read: its ref, its own status and its run's repo.
+-- | A stored gap read: its ref, its own status, its run's repo and its typed cells.
 data Parsed = Parsed
-    {ref :: EventRef, status :: GapStatus, repo :: Maybe Repo, row :: StoredGap}
+    { ref :: EventRef
+    , status :: GapStatus
+    , repo :: Maybe Repo
+    , source :: GapSource
+    , kind :: GapKind
+    , severity :: Severity
+    , row :: StoredGap
+    }
 
 {- | The kept gaps, in run then seq order, each with its cluster's root and
 status over every gap stored. 'Left' names a row whose cells the
@@ -109,6 +125,9 @@ reported stored = do
                         , root = EventRef <$> (parseRunId =<< row.rootRunId) <*> row.rootSeq
                         }
                 <*> traverse parseRepo row.repo
+                <*> parseByName gapSourceText row.source
+                <*> parseByName gapKindText row.kind
+                <*> parseByName severityText row.severity
                 <*> pure row
             )
 
@@ -119,9 +138,9 @@ reportedAs root status gap =
         , root
         , status
         , repo = gap.repo
-        , source = gap.row.source
-        , kind = gap.row.kind
-        , severity = gap.row.severity
+        , source = gap.source
+        , kind = gap.kind
+        , severity = gap.severity
         , area = gap.row.area
         , reporterRole = gap.row.reporterRole
         , text = gap.row.text
@@ -159,9 +178,9 @@ json gaps = object ["version" .= reportVersion, "gaps" .= map gapJson gaps]
             [ "ref" .= eventRefText gap.ref
             , "run" .= runIdText gap.ref.run
             , "repo" .= fmap repoText gap.repo
-            , "kind" .= gap.kind
-            , "source" .= gap.source
-            , "severity" .= gap.severity
+            , "kind" .= gapKindText gap.kind
+            , "source" .= gapSourceText gap.source
+            , "severity" .= severityText gap.severity
             , "status" .= (statusCells (rootStatus gap.status)).status
             , "root" .= eventRefText gap.root
             , "text" .= gap.text
@@ -189,9 +208,9 @@ table =
     row gap =
         let cells = statusCells (rootStatus gap.status)
          in [ Text (eventRefText gap.ref)
-            , Text gap.source
-            , Text gap.kind
-            , Text gap.severity
+            , Text (gapSourceText gap.source)
+            , Text (gapKindText gap.kind)
+            , Text (severityText gap.severity)
             , Text gap.area
             , Text cells.status
             , maybe Null Text cells.fixPrUrl

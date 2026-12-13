@@ -22,6 +22,7 @@ module State.Run.EventGen (
     genPicks,
     genVerdicts,
     genRunId,
+    genEventRef,
     genQId,
     genQuestion,
     genReading,
@@ -326,7 +327,7 @@ genEvent =
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded
-        , GapSame <$> genIJsonNatural <*> (EventRef <$> genRunId <*> genIJsonNatural)
+        , GapSame <$> genIJsonNatural <*> genEventRef
         , do
             role <- AgentRole <$> genText
             -- Its own family, which the line leaves out, or another's.
@@ -627,7 +628,7 @@ genGapLine =
 genEvidence :: Gen Evidence
 genEvidence =
     Gen.choice
-        [OfEvent <$> (EventRef <$> genRunId <*> genIJsonNatural), OfUrl <$> genUri]
+        [OfEvent <$> genEventRef, OfUrl <$> genUri]
 
 -- | A harness gap with this text and the defaults, met at plan by the engineer.
 bareGap :: Text -> Gap
@@ -1470,6 +1471,10 @@ genTime =
 -- | Any run id the kernel accepts.
 genRunId :: Gen RunId
 genRunId = Gen.mapMaybe parseRunId genIdText
+
+-- | Any line of any run: a gap's evidence, or the root a link names.
+genEventRef :: Gen EventRef
+genEventRef = EventRef <$> genRunId <*> genIJsonNatural
 
 {- | Raw id text, often with a line break, so a property sees whether the id
 parsers refuse one: 'Gen.unicode' alone almost never draws one.

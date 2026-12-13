@@ -13,7 +13,6 @@ module Effects.Store.Events (
     placedRows,
     holdingRows,
     runRows,
-    linkingType,
     placedAt,
     placeOf,
     lastAt,
@@ -100,13 +99,6 @@ holdingRows eventType conn =
 -- | Each of these runs with its rows, read on this connection.
 runRows :: Connection -> [Text] -> IO [(Text, [EventRow])]
 runRows conn = traverse (\run -> (run,) <$> selectRows conn run)
-
-{- | The event type of a gap's link to the gap it duplicates: the codec's
-name of @GapSame@ ("State.Run.Codec"), which a test pins. A link reads
-every run holding one ('holdingRows').
--}
-linkingType :: Text
-linkingType = "gap_same"
 
 {- | A decision under the write lock, over what @beside@ reads on the same
 connection, in the same transaction, and the run's rows.
