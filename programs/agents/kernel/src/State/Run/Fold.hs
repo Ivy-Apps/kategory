@@ -2334,6 +2334,7 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
                    ]
     Just Start {flow = Leads TenX} -> ownResearch
     Just Start {flow = Leads Architect} -> ownResearch
+    Just Start {flow = Leads Upgrader} -> ownResearch
     Just Start {flow = Reviews _} -> ownResearch
     Nothing -> ownResearch
   where
@@ -2558,6 +2559,7 @@ spawnOf = \case
     DeriskInterviewAsked -> Nothing
     DiscussAsked -> Nothing
     NotesDone -> Nothing
+    DetectDone -> Nothing
 
 -- | The merge of a research loop's notes.
 notesDone :: Outcome (s :: GatherStep) l -> Maybe ()
@@ -2570,6 +2572,7 @@ notesDone = \case
     DeriskResearchHandedBack -> Nothing
     DeriskInterviewAsked -> Nothing
     DiscussAsked -> Nothing
+    DetectDone -> Nothing
 
 {- | A @review_plan.done@'s plants, and the most shards a fresh plan of its
 lanes and groups may have within the cap ('Reviewer.shardsFit'), which a

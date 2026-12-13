@@ -138,7 +138,7 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
-import State.FlowName (ledOf)
+import State.FlowName (flowText, ledOf, namedFlowText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -593,7 +593,14 @@ failureText sub failure =
 
 -- | The fix where a run is missing: start one, its notes dir as the skills name it.
 initFix :: Text
-initFix = notesInit "engineer"
+initFix = notesFlowInit EngineerFlow
+
+{- | The @state init@ line of a lead whose notes dir is named after its flow:
+@--flow@ named unless it is the default.
+-}
+notesFlowInit :: FlowName -> Text
+notesFlowInit flow =
+    notesInit (flowText flow) <> foldMap (" --flow " <>) (namedFlowText flow)
 
 {- | A lead's @state init@ of a new run, in the notes dir its skill names
 after its role: quoted, so a shell reads no @<owner@ as a redirection.
@@ -631,10 +638,6 @@ quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 tenXInitFix :: Text
 tenXInitFix = "state init --notes \"$PWD\" --flow 10x"
 
--- | The architect's @state init@ line: its notes hold the research, its ticket the design.
-architectInitFix :: Text
-architectInitFix = notesInit "architect" <> " --flow architect"
-
 {- | The review-lead's @state init@ line: a review of a PR, or of the diff
 from a base with @--base <ref>@.
 -}
@@ -646,7 +649,8 @@ initLineOf :: FlowName -> Text
 initLineOf = \case
     EngineerFlow -> initFix
     TenXFlow -> tenXInitFix
-    ArchitectFlow -> architectInitFix
+    ArchitectFlow -> notesFlowInit ArchitectFlow
+    UpgraderFlow -> notesFlowInit UpgraderFlow
     ReviewFlow -> reviewInitFix
 
 -- | A review run's @state init@ that names nothing to review.

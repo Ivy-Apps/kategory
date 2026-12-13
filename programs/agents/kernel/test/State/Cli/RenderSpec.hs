@@ -96,6 +96,18 @@ spec = describe "State.Cli.Render" $ do
                                    ]
                                )
                            ,
+                               ( "upgrader"
+                               ,
+                                   [ "Researchers"
+                                   , "Interview questions"
+                                   , "Derisk researchers"
+                                   , "Derisk questions"
+                                   , "Questions"
+                                   , "Plan rounds"
+                                   , "Skippable when trivial"
+                                   ]
+                               )
+                           ,
                                ( "review-lead"
                                ,
                                    [ "Derisk researchers"

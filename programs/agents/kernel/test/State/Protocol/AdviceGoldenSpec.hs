@@ -100,7 +100,6 @@ import State.Run.Fold (
     replay,
  )
 import State.Run.RunGen (
-    architectGraph,
     childLead,
     g,
     loadSteps,
@@ -137,8 +136,10 @@ spec = describe "the advice at every state" $ do
                 (tenXAt (plainTask "t1" [] :| [plainTask "t2" ["t1"]]) [])
         slices = map (slicesAt steps) sliceScenes
         review = everyState steps reviewGraph reviewAt
-        architect =
-            [ everyState steps architectGraph (architectAt fuel)
+        architect = ledStates Architect
+        upgrader = ledStates Upgrader
+        ledStates led =
+            [ everyState steps (RunGen.flowGraph (ledFlow led)) (ledAt led fuel)
             | fuel <- [Low, Balanced, Max]
             ]
     it "of the engineer, at each Fuel, is as main printed it" $
@@ -152,10 +153,17 @@ spec = describe "the advice at every state" $ do
         $ golden "advice/review.txt" (blocks review)
     it "of the architect, at each Fuel, is as main printed it" $
         golden "advice/architect.txt" (Text.unlines (map blocks architect))
+    it "of the upgrader, at each Fuel, is as pinned" $
+        golden "advice/upgrader.txt" (Text.unlines (map blocks upgrader))
     it "of every flow the goldens pin breaks no advice lint rule" $
         [ (title, violation)
         | Printout title run advice <-
-            concat engineer <> tenX <> slices <> review <> concat architect
+            concat engineer
+                <> tenX
+                <> slices
+                <> review
+                <> concat architect
+                <> concat upgrader
         , violation <- lint run advice (printed run advice)
         ]
             `shouldBe` []
@@ -243,16 +251,17 @@ spec = describe "the advice at every state" $ do
                     )
                 )
             )
-    architectAt fuel =
+    -- A fresh run of a flow its role leads, past its Fuel step.
+    ledAt led fuel =
         either
             (error . show)
             id
             ( replay
-                architectGraph
+                (RunGen.flowGraph (ledFlow led))
                 ( logOf
                     ( Started
                         ( Start
-                            (Leads Architect)
+                            (Leads led)
                             "notes"
                             (ByUser OwnPr)
                             Set.empty

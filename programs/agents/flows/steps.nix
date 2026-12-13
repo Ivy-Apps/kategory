@@ -13,12 +13,28 @@
 # comes from a `spawn:` op); `skills` its runner preloads; `prose` the
 # instruction fragments it reads, by name (programs/agents/default.nix);
 # `ops` what it may call: `ask`, `await`, `notify`, `spawn:<role>`. `flows`
-# names the flows the step is in, `engineer`, `10x`, `architect` or `review`. A role leads
+# names the flows the step is in, `engineer`, `10x`, `architect`, `upgrader` or `review`. A role leads
 # the flow named after it, the review-lead the `review` flow (the kernel's `State.Role`, and
 # flows/default.nix's `leads`), so the `engineer` flow's inline rows are the engineer role's.
 # `offFlow` is a `role`'s work outside the flows: the
 # kernel never sees it, and only the derivation reads it.
 let
+  # The flows that gather, derisk and plan before they deliver: the planning
+  # rows list them all.
+  planningFlows = [
+    "engineer"
+    "10x"
+    "architect"
+    "upgrader"
+  ];
+
+  # The flows that settle a design and hand it on: adopted, as an issue, and
+  # as a 10x's prompt.
+  handoffFlows = [
+    "architect"
+    "upgrader"
+  ];
+
   # The engineering instructions, the Fuel rules, the run rules the lead
   # reads at every step it decides to run or skip, and the lead's run-log rules.
   leadProse = engProse ++ [
@@ -186,6 +202,7 @@ let
       ticket = architectStep {
         task = "Issue: write the design so far into the issue the request named, or a new one, as the skill says. Then run `state record ticket.written <url>`.";
         tools = [ "shell" ];
+        flows = handoffFlows;
       };
       doc = architectStep {
         task = "Doc: write or edit a markdown file where the user asks, in the repo or the notes directory, as the skill says. Commit only when the user asks. Then run `state record doc.written <path>`.";
@@ -201,6 +218,7 @@ let
           "read"
           "edit"
         ];
+        flows = handoffFlows;
       };
       review_code = {
         runner = "review-lead";
@@ -274,12 +292,7 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-        "review"
-      ];
+      flows = planningFlows ++ [ "review" ];
     };
     interview = {
       runner = "inline";
@@ -297,6 +310,7 @@ in
       flows = [
         "engineer"
         "10x"
+        "upgrader"
       ];
     };
     derisk_research = {
@@ -311,12 +325,7 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-        "review"
-      ];
+      flows = planningFlows ++ [ "review" ];
     };
     derisk_interview = {
       runner = "inline";
@@ -329,11 +338,7 @@ in
       skills = [ "engineer" ];
       prose = leadProse;
       ops = [ "ask" ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     notes = {
       runner = "inline";
@@ -347,11 +352,22 @@ in
       # Listed, its leadProse would differ from the review rows' prose, and
       # derive refuses a split role whose steps' prose differs. The
       # review-lead already holds the `read` this row needs.
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
+      flows = planningFlows;
+    };
+    # The upgrader's first step: the lead runs the detector itself, so its
+    # report is in the notes before the mode pick.
+    detect = {
+      runner = "inline";
+      task = "Detect: run `upgrader-detect` in the target repo and write its stdout to `<notes>/detect.json`. Summarize its verdict and each missing item into `<notes>/notes.md`: a run that stops at the mode pick ends with that report. Then run its `done` option. On a non-zero exit, show the user its stderr line and record nothing. At the mode pick, recommend `bootstrap` when its `verdict.kind` is `below`, and `stop` when it is `at_standard`.";
+      tools = [
+        "read"
+        "edit"
+        "shell"
       ];
+      skills = [ ];
+      prose = leadProse;
+      ops = [ ];
+      flows = [ "upgrader" ];
     };
     plan = {
       runner = "inline";
@@ -363,11 +379,7 @@ in
       skills = [ "engineer" ];
       prose = leadProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     simplify_plan = {
       runner = "simplify-plan";
@@ -381,11 +393,7 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     generalize_plan = {
       runner = "generalizer";
@@ -399,11 +407,7 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     standards_plan = {
       runner = "standards-plan";
@@ -417,11 +421,7 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     align_plan = {
       runner = "align-plan";
@@ -434,11 +434,7 @@ in
       skills = [ ];
       prose = engProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     present = {
       runner = "inline";
@@ -447,24 +443,16 @@ in
       skills = [ "engineer" ];
       prose = leadProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     confirm = {
       runner = "inline";
-      task = "Propose: one message, `<notes>/present.md` (back from questions: `<notes>/answers.md`), then one Confirm question as its final text with exactly three options: \"Yes, build it (Recommended)\" (10x: \"Yes, start (Recommended)\"; architect: \"Yes, adopt it (Recommended)\"), \"No, adjust\", \"Ask questions first\". Record the answer: yes `state record confirm.confirmed`; adjust `state record confirm.adjusted`; questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, \"Ask questions first\" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.";
+      task = "Propose: one message, `<notes>/present.md` (back from questions: `<notes>/answers.md`), then one Confirm question as its final text with exactly three options: \"Yes, build it (Recommended)\" (10x: \"Yes, start (Recommended)\"; architect: \"Yes, adopt it (Recommended)\"; upgrader: \"Yes, file it (Recommended)\"), \"No, adjust\", \"Ask questions first\". Record the answer: yes `state record confirm.confirmed`; adjust `state record confirm.adjusted`; questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, \"Ask questions first\" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.";
       tools = [ ];
       skills = [ "engineer" ];
       prose = leadProse;
       ops = [ "ask" ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     adjust = {
       runner = "inline";
@@ -473,11 +461,7 @@ in
       skills = [ "engineer" ];
       prose = leadProse;
       ops = [ "ask" ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
     };
     adopt = {
       runner = "inline";
@@ -486,7 +470,7 @@ in
       skills = [ ];
       prose = leadProse;
       ops = [ ];
-      flows = [ "architect" ];
+      flows = handoffFlows;
     };
     draft = {
       runner = "inline";
@@ -702,11 +686,7 @@ in
       skills = [ ];
       prose = leadProse;
       ops = [ ];
-      flows = [
-        "engineer"
-        "10x"
-        "architect"
-      ];
+      flows = planningFlows;
       task = "Fuel: record the Fuel given: your brief's, parent's or request's `Fuel:` line, or the level the request asks for.";
     };
   }

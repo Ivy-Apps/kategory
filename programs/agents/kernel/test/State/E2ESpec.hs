@@ -315,6 +315,80 @@ spec = describe "the state binary" $ do
                                )
 
         it
+            "ends an upgrader run at mode stop: detect names the detector and its report, and the end names the notes"
+            $ \repo -> do
+                _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+                atDetect <- driveOn bin repo [Record ["fuel.set", "low"]]
+                detectText <- succeeded =<< state bin repo ["next"]
+                atMode <- driveOn bin repo [Record ["detect.done"]]
+                modeText <- succeeded =<< state bin repo ["next"]
+                stopped <- driveOn bin repo [Record ["mode.stop"]]
+                done <- succeeded =<< state bin repo ["next"]
+                ( atDetect <> atMode <> stopped
+                    , [ named
+                      | named <- ["upgrader-detect", "detect.json", "notes.md"]
+                      , not (any (named `Text.isInfixOf`) detectText)
+                      ]
+                    , filter ("state record mode." `Text.isInfixOf`) modeText
+                    , take 1 done
+                    )
+                    `shouldBe` ( ["fuel.set -> detect", "detect.done -> mode", "mode.stop -> out"]
+                               , []
+                               ,
+                                   [ "    state record mode.bootstrap - on to gather"
+                                   , "    state record mode.stop - the flow ends"
+                                   ]
+                               , ["DONE " <> Text.pack (repo.notes </> "notes.md")]
+                               )
+
+        it
+            "bootstraps an upgrader run: gathers, plans, files the issue, writes the 10x's prompt, and the end names the notes and the issue"
+            $ \repo -> do
+                _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+                walked <-
+                    driveOn
+                        bin
+                        repo
+                        ( [ Record ["fuel.set", "low"]
+                          , Record ["detect.done"]
+                          , Record ["mode.bootstrap"]
+                          ]
+                            <> throughDerisk
+                            <> [ Planned
+                               , Record ["skip_refine.skip"]
+                               , Record ["present.done"]
+                               , Record ["confirm.confirmed"]
+                               , Record ["ticket.written", "https://github.com/o/r/issues/9"]
+                               , Record ["10x/brief.written", repo.notes </> "prompt-10x.md"]
+                               ]
+                        )
+                done <- succeeded =<< state bin repo ["next"]
+                (walked, take 1 done)
+                    `shouldBe` (
+                                   [ "fuel.set -> detect"
+                                   , "detect.done -> mode"
+                                   , "mode.bootstrap -> gather"
+                                   , "gather.enough -> gather/notes"
+                                   , "gather/notes.done -> derisk"
+                                   , "derisk.enough -> derisk/notes"
+                                   , "derisk/notes.done -> plan"
+                                   , "artifact -> plan"
+                                   , "plan.done -> skip_refine"
+                                   , "skip_refine.skip -> present"
+                                   , "present.done -> confirm"
+                                   , "confirm.confirmed -> adopt"
+                                   , "adopt.done -> ticket"
+                                   , "ticket.written -> 10x/brief"
+                                   , "10x/brief.written -> out"
+                                   ]
+                               ,
+                                   [ "DONE "
+                                        <> Text.pack (repo.notes </> "notes.md")
+                                        <> " https://github.com/o/r/issues/9"
+                                   ]
+                               )
+
+        it
             "rules on its child's Design question once it spawned the child on its prompt, and still asks the user its own"
             $ \repo -> do
                 architect <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
@@ -5908,6 +5982,7 @@ initLineRunsIn child repo = case child of
     EngineerFlow -> repo
     TenXFlow -> repo
     ArchitectFlow -> repo
+    UpgraderFlow -> repo
 
 lastMaybe :: [a] -> Maybe a
 lastMaybe = foldl (\_ line -> Just line) Nothing
