@@ -59,9 +59,9 @@ The twelve meters, and one cap of the whole run:
 | Regroups | `triage.regroup` | review | 1 | 2 | 3 | Stop: at the cap a stale plan's `triage.done` is refused too, so refusing the regroup would leave no way out |
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
-The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/src/State/Flow/Block.hs),
-[`TenX.hs`](../../programs/agents/kernel/src/State/Flow/Role/TenX.hs) and
-[`Architect.hs`](../../programs/agents/kernel/src/State/Flow/Role/Architect.hs).
+The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
+[`TenX.hs`](../../programs/agents/kernel/flows/State/Flow/Role/TenX.hs) and
+[`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
 per step. `state render fuel --role <role>` prints a role's Fuel rows,
@@ -82,8 +82,8 @@ The caps by Fuel:
 | Gather respawns per review | 3 | 3 | 3 | a researcher or skeptic spawned after another of its loop handed back no READY with facts after line 1 is a respawn, one count over the risk loop; a loop's first researchers are none. Past 3 a respawn's `research` pick is refused, and once a loop's researchers all ended with no facts `state next` offers only `state stop rounds <why>`. A loop with a researcher that has facts never stops. Counted from the log |
 
 They sit in each kind of work, under
-[`Run/Work/`](../../programs/agents/kernel/src/State/Run/Work), and the
-groups cap in [`Requirement.hs`](../../programs/agents/kernel/src/State/Requirement.hs).
+[`Run/Work/`](../../programs/agents/kernel/run/State/Run/Work), and the
+groups cap in [`Requirement.hs`](../../programs/agents/kernel/flows/State/Requirement.hs).
 
 Every cap but the in-flight one refuses the spend past it, whatever its mode
 ([`spend`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L1285)).
@@ -109,7 +109,7 @@ A higher Fuel never allows less than a lower one
 
 - The kernel is the one source: each cap and skip is a `PerFuel` value in
   the flow term
-  ([`Fuel.hs`](../../programs/agents/kernel/src/State/Category/Fuel.hs)).
+  ([`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
 - `state render fuel --role <role>` prints one role's rows that vary by
   Fuel. A cap equal at every Fuel, such as CI fixes, is not in it.
 - Each role reads only its own rows, pasted into the skill it preloads. A Nix
@@ -195,7 +195,7 @@ sequenceDiagram
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
-kernel checks the structure ([`Ask.hs`](../../programs/agents/kernel/src/State/Run/Ask.hs)):
+kernel checks the structure ([`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)):
 
 - A ruling where the row says forward, or never asked, is refused.
 - A forward is refused only for a `Fact` below the user, or for any
@@ -215,7 +215,7 @@ run, or the agent that spawned this one
 
 Seven state hooks, each `state-hook <name>`
 ([`kernel/hooks.nix`](../../programs/agents/kernel/hooks.nix),
-[`Hook.hs`](../../programs/agents/kernel/src/State/Protocol/Hook.hs)):
+[`Hook.hs`](../../programs/agents/kernel/protocol/State/Protocol/Hook.hs)):
 
 | Hook | Event | Does | Kernel function | Kind |
 |---|---|---|---|---|
@@ -229,7 +229,7 @@ Seven state hooks, each `state-hook <name>`
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 
 `state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../programs/agents/kernel/src/State/Cli/Route.hs));
+([`Route.hs`](../../programs/agents/kernel/cli/State/Cli/Route.hs));
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;

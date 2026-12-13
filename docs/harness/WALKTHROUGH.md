@@ -283,7 +283,7 @@ SPAWN implementer background: yes
 `state-route` hook denies a `state` call aimed at another worktree. The lead
 once ran `state record` from outside the worktree, and the hook denied it.
 A denied call never reaches the kernel, so the log holds no line for it.
-The denial reads in this form ([`Route.hs`](../../programs/agents/kernel/src/State/Cli/Route.hs)):
+The denial reads in this form ([`Route.hs`](../../programs/agents/kernel/cli/State/Cli/Route.hs)):
 
 ```text
 state record: <dir> is in no git worktree - this agent is bound to run 9387cd01 at <worktree>

@@ -17,16 +17,16 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
 
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
-  ([`Review/Slot.hs`](../../programs/agents/kernel/src/State/Review/Slot.hs)).
+  ([`Review/Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
   A review that plans no shard reviews the whole diff. A slot with no
   shard parses as `WholeDiff`, so an old reviewer event decodes with no
   wire change (ADR 0023).
 - **Shards ride the reviewer `Kind`, no third kind.** The reviewer kind of
   ADR 0024 keys its nodes by slot
-  ([`Run/Work/Reviewer.hs`](../../programs/agents/kernel/src/State/Run/Work/Reviewer.hs)).
+  ([`Run/Work/Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs)).
   A shard's waits become each of its slots' `after`: its `--after`, or
   none for `seams`
-  ([`waitsOn`](../../programs/agents/kernel/src/State/Review/Log.hs)). An edge A -> B
+  ([`waitsOn`](../../programs/agents/kernel/review/State/Review/Log.hs)). An edge A -> B
   means "B reads A's findings". Slots with no edge run in parallel, as the
   work graph's antichain.
 - **The lead plans shards by context.** At `review_plan` it runs
@@ -35,27 +35,27 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
   refuses a shard covering more than 12 files of the diff
   (`maxShardFiles`), any `--after` on `seams` and `seams` in another
   shard's `--after`
-  ([`plannable`](../../programs/agents/kernel/src/State/Review/Log.hs)).
+  ([`plannable`](../../programs/agents/kernel/review/State/Review/Log.hs)).
   The kernel checks the plan as `review_plan.done` is recorded. Neither
   check runs in the fold, so every log replays
-  ([`planHolds`](../../programs/agents/kernel/src/State/Review/Log.hs)):
+  ([`planHolds`](../../programs/agents/kernel/review/State/Review/Log.hs)):
   - every file of the diff sits in some shard, and every assigned path
     covers a file (Partition);
   - with two or more shards, shard `seams` is planned, else
     `SeamsMissing` names the shards. Its waits are derived, never stored:
     it waits on none, so it starts with the first reviewers.
 - **`seams` is a plain shard with a reserved id**
-  ([`Run/Id.hs`](../../programs/agents/kernel/src/State/Run/Id.hs)).
+  ([`Run/Id.hs`](../../programs/agents/kernel/flows/State/Run/Id.hs)).
   Every locked lane reviews every shard. A bug lane's slot reads one; a
   house-rules or tests slot reads two named ones adjacent in the plan's
   order, `seams` between them aside, sitting on the first, so slot ids and
   the store stay
-  ([`Review/Seed.hs`](../../programs/agents/kernel/src/State/Review/Seed.hs)
+  ([`Review/Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)
   `shardsPerReviewer`). `seams` stays single, and so does a named shard
   left without a partner. Requirement groups go on `seams`,
   or on the only shard. A slot's packet holds its shards, the shard
   map and the findings of the slots it waits on, none for seams
-  ([`Review/Packet.hs`](../../programs/agents/kernel/src/State/Review/Packet.hs)).
+  ([`Review/Packet.hs`](../../programs/agents/kernel/review/State/Review/Packet.hs)).
 - **Caps by Fuel bound the cost.** The reviewer kind caps the slots
   (reviewer x shard) one plan may plant, refused at `review_plan.done`,
   and the workers in flight at once, whatever the Fuel. The values are in
@@ -64,7 +64,7 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
 - **The kernel reads the hand-back.** A reviewer hands back `READY`, then
   its Coverage, Findings and Requirements blocks. The kernel parses them
   into the files it read, its findings and its requirement verdicts
-  ([`Review/Handback.hs`](../../programs/agents/kernel/src/State/Review/Handback.hs)).
+  ([`Review/Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
   A finding's place reads leniently: `path:N`, a range `path:N-M`, a
   GitHub anchor or backticks, and a path whose lines do not read is the
   whole file. A bullet missing its severity, title, why or fix is kept
@@ -75,7 +75,7 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
   lines are logged however it settles. A slot that left files unread gets
   a successor told which ones.
 - **One risk block.** The engineer's `derisk` and the review's gather share
-  [`risk`](../../programs/agents/kernel/src/State/Flow/Block.hs): a
+  [`risk`](../../programs/agents/kernel/flows/State/Flow/Block.hs): a
   skeptic's pre-mortem first, then researchers, at half the gathering's
   cap. The engineer adds an interview; the review runs it alone.
 - **The review flow** is `fuel > gather > review_plan > review_group
@@ -83,12 +83,12 @@ review_group:  lane@api     lane@ui     lane@seams    <- in parallel
   functions of the log, not steps.
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
-  ([`Role.hs`](../../programs/agents/kernel/src/State/Role.hs),
-  [`Ask.hs`](../../programs/agents/kernel/src/State/Run/Ask.hs)). A review
+  ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
+  [`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)). A review
   runs headless in CI, where no one could answer.
 - **House-rules is always locked.** Every review seeds the house-rules
   lane, at any Fuel, tier or facts
-  ([`Review/Seed.hs`](../../programs/agents/kernel/src/State/Review/Seed.hs)).
+  ([`Review/Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
 
 ## Laws
 

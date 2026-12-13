@@ -234,7 +234,7 @@ jobs:
 - `fuel` defaults to `balanced`. `max` runs more review lanes and allows more
   reviewer slots; `low` allows the fewest. No Fuel skips a stage. The lanes
   each Fuel locks are
-  [`lockedReviewers`](../programs/agents/kernel/src/State/Review/Seed.hs);
+  [`lockedReviewers`](../programs/agents/kernel/flows/State/Review/Seed.hs);
   the caps are in
   [GUARDRAILS: Fuel and caps](harness/GUARDRAILS.md#fuel-and-caps).
 - The models are `provider/model`. One key serves both, so their providers

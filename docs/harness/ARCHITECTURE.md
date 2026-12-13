@@ -53,7 +53,11 @@ flowchart BT
 The kernel is `state` and its hook entry point `state-hook`
 (`programs/agents/kernel`). A module imports only its own layer or a lower
 one; a test holds it ([layers test][archlayers], [`layers`][layers]).
-Paths below are under `programs/agents/kernel/src/`.
+Paths below are under one of the kernel's feature dirs, such as
+`programs/agents/kernel/run/` for `State/Run/Fold.hs`. Each feature is one
+source dir, and the features import one way, a DAG `ArchitectureSpec`
+holds: [`.claude/rules/agents-frontend.md`](../../.claude/rules/agents-frontend.md#kernel)
+lists them.
 
 | Layer | Holds | Start reading |
 |---|---|---|
@@ -64,8 +68,8 @@ Paths below are under `programs/agents/kernel/src/`.
 | `State/Cli/` | the command line, the effect shell, the Mermaid render | [`Command.hs`][command] |
 
 IO lives only in the effect shell, [`State/Cli/Shell.hs`][shell], and in
-[`Effects/`][effects]. There are nine effects, each one file with its IO
-interpreter, built on the [`effectful`](https://hackage.haskell.org/package/effectful)
+the `Effects.*` modules (the base ones in [`effects/Effects/`][effects]).
+There are nine effects, each one file with its IO interpreter, built on the [`effectful`](https://hackage.haskell.org/package/effectful)
 library: `Clock`, `Console`, `Environment`, `FileSystem`, `Gh`, `Git`,
 `Log`, `Random` and `Store` (`Effects.Store.*`, the only modules that
 speak SQL). Tests run the shell on in-memory doubles in
@@ -194,22 +198,22 @@ last commit that had it. Numbers are never reused: the next new ADR is
 [adr0019]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0019-composable-flows.md
 [adr0022]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0022-sqlite-run-store.md
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L455
-[shell]: ../../programs/agents/kernel/src/State/Cli/Shell.hs
-[effects]: ../../programs/agents/kernel/src/Effects
+[shell]: ../../programs/agents/kernel/cli/State/Cli/Shell.hs
+[effects]: ../../programs/agents/kernel/effects/Effects
 [doubles]: ../../programs/agents/kernel/testlib/Doubles
 [kernelhooks]: ../../programs/agents/kernel/hooks.nix
 [guardshooks]: ../../programs/agents/hooks/guards/hooks.nix
 [archlayers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L28
 [layers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L96
 [archio]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L53
-[flowhs]: ../../programs/agents/kernel/src/State/Category/Flow.hs
-[catalog]: ../../programs/agents/kernel/src/State/Step/Catalog.hs
-[block]: ../../programs/agents/kernel/src/State/Flow/Block.hs
-[combinator]: ../../programs/agents/kernel/src/State/Flow/Combinator.hs
-[roles]: ../../programs/agents/kernel/src/State/Flow/Role
-[fold]: ../../programs/agents/kernel/src/State/Run/Fold.hs
-[advice]: ../../programs/agents/kernel/src/State/Protocol/Advice.hs
-[command]: ../../programs/agents/kernel/src/State/Cli/Command.hs
+[flowhs]: ../../programs/agents/kernel/category/State/Category/Flow.hs
+[catalog]: ../../programs/agents/kernel/flows/State/Step/Catalog.hs
+[block]: ../../programs/agents/kernel/flows/State/Flow/Block.hs
+[combinator]: ../../programs/agents/kernel/flows/State/Flow/Combinator.hs
+[roles]: ../../programs/agents/kernel/flows/State/Flow/Role
+[fold]: ../../programs/agents/kernel/run/State/Run/Fold.hs
+[advice]: ../../programs/agents/kernel/protocol/State/Protocol/Advice.hs
+[command]: ../../programs/agents/kernel/cli/State/Cli/Command.hs
 [novendor]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/deslop/rules/architecture.yaml#L30
 [katdefault]: ../../programs/claude-code/kategory/default.nix
 [linksh]: ../../programs/claude-code/kategory/link.sh

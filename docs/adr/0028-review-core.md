@@ -17,7 +17,7 @@ It amends ADR 0025 and ADR 0026:
 | 0026 | "**Strict gather.** Planning needs one research and one derisk hand-back that is READY with a body." | planning needs one skeptic hand-back with facts after line 1: READY, NEEDS_DECISION or BLOCKED |
 | 0026 | Law Gather: "a 4th gather respawn is refused and the run stops" | unchanged, over the `risk` loop alone |
 | 0025 | "`state shard add` refuses ... any `--after` on `seams`" | `--after` is gone from `state shard add` in every review: every shard starts with the first reviewers |
-| 0025 | "`state shard add <id> --title --why --assign <path>... [--context <path>]... [--after <id>,...]`" | it takes no `--after`. It also takes `--tests` for a shard of tests alone. The single lanes (blockers, regressions, data-model) plant no slot on it ([`planting`](../../programs/agents/kernel/src/State/Run/Work/Reviewer.hs)). `seams` is never tests-only |
+| 0025 | "`state shard add <id> --title --why --assign <path>... [--context <path>]... [--after <id>,...]`" | it takes no `--after`. It also takes `--tests` for a shard of tests alone. The single lanes (blockers, regressions, data-model) plant no slot on it ([`planting`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs)). `seams` is never tests-only |
 
 ```text
 before  fuel > gather > context loop > risk loop > review_plan > ...
@@ -28,7 +28,7 @@ now     fuel > gather > risk loop > reviewCore
 ## Decisions
 
 - **One review core.** `reviewCore` in
-  [`Block.hs`](../../programs/agents/kernel/src/State/Flow/Block.hs) is
+  [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs) is
   the regroup loop over `review_plan`, the reviewers and triage, then the
   hand-back. `reviewRun` is `fuel > gather > risk > reviewCore`. The
   `context` loop and its states are gone.

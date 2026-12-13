@@ -105,7 +105,7 @@ pkgs.treefmt.withConfig {
         excludes = [
           "LICENSE"
           "programs/agents/instructions/agent.md"
-          "programs/agents/kernel/src/State/Review/Handback.hs"
+          "programs/agents/kernel/review/State/Review/Handback.hs"
           "programs/agents/kernel/test/State/Review/HandbackSpec.hs"
           "programs/agents/vale/samples/**"
           "programs/agents/kernel/test/golden/**"

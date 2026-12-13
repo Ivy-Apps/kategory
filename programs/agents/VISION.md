@@ -21,7 +21,7 @@ It owns exactly one thing: running agent work as deterministic, resumable, obser
 
 Read before any agent design.
 A fresh agent should predict the author's answer to a harness question from this page alone.
-Paths are under `programs/agents/`, a `State/...` path under `kernel/src/`, ADRs under `docs/adr/`.
+Paths are under `programs/agents/`, a `State/...` path under a feature dir of `kernel/` (`kernel/run/` for `State/Run/Fold.hs`), ADRs under `docs/adr/`.
 How it all works today: [`docs/harness/`](../../docs/harness/README.md).
 
 This page walks the ladder the `/architect` skill uses, top-down: Idea, Principles, Design, Architecture, then Direction (`skills/custom/architect/references/levels.md`).
