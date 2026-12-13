@@ -1450,6 +1450,39 @@ spec = describe "the state binary" $ do
                     `shouldBe` (True, [1, 0])
 
         it
+            "lists the at most 3 open gaps of another run alike a recorded gap, of its source only, each with its link"
+            $ \repo -> do
+                _ <- drive bin repo []
+                new <- runOf bin repo
+                w1 <- worktree repo "w1"
+                other <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+                let idle = ("ghcid session dies idle" <>)
+                for_
+                    [ ("harness", idle " alpha")
+                    , ("harness", idle " beta")
+                    , ("harness", idle " gamma")
+                    , ("harness", idle " delta")
+                    , ("code", idle "")
+                    ]
+                    $ \(source, text) ->
+                        succeeded =<< state bin w1 ["record", "gap", "--source", source, text]
+                out <-
+                    succeeded
+                        =<< state bin repo ["record", "gap", "--source", "harness", idle ""]
+                let filed = [seq' | ["recorded", seq', "gap", "->", _] <- map Text.words out]
+                    root n = other <> ":" <> Text.pack (show (n :: Int))
+                    alike n text =
+                        [ "similar: " <> root n <> " 0.80 " <> idle text
+                        , "fix: state gap same " <> new <> ":" <> Text.concat filed <> " " <> root n
+                        ]
+                ( length filed
+                    , filter
+                        (\line -> any (`Text.isPrefixOf` line) ["similar: ", "fix: state gap same "])
+                        out
+                    )
+                    `shouldBe` (1, alike 2 " alpha" <> alike 3 " beta" <> alike 4 " gamma")
+
+        it
             "refuses a self link and a cycle link_cycle, an unknown root unknown_root and a closed root root_closed, appending no gap_same"
             $ \repo -> do
                 (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
