@@ -286,24 +286,24 @@ data Transition
       Again
     | -- | The gap closed already, so: every change is refused.
       Shut Closure
-    | -- | The gap is linked to this one, so: its own moves and a link elsewhere are refused.
-      Follows EventRef
     | -- | A fix is proposed in this PR, so: a link is refused, as only an open gap links.
       Pending Uri
     deriving stock (Eq, Show)
 
-{- | Appendix B's gap table: an open gap or one with a fix proposed takes
-every move, a new PR replacing the last; a closed one takes none. Only an
-exactly open gap links; a linked one takes no move, as its root moves for
-it, and no link but the one it has.
+{- | Appendix B's gap table, as one run sees it: an open gap or one with a
+fix proposed takes every move, a new PR replacing the last; a closed one
+takes none. Only an exactly open gap links. A linked gap takes a move or a
+link elsewhere here: whether its root still holds it, so that its root moves
+for it, needs the root's run, which 'State.Run.GapCluster.linkedTo' judges
+before the event is logged. A member of a voided root is open again.
 -}
 transition :: GapStatus -> StatusChange -> Transition
 transition status change = case (status, change) of
     (Closed closure, Moving _) -> Shut closure
     (Closed closure, Linking _) -> Shut closure
-    (Linked root, Moving _) -> Follows root
+    (Linked _, Moving move) -> To (after move)
     (Linked root, Linking again) | again == root -> Again
-    (Linked root, Linking _) -> Follows root
+    (Linked _, Linking root) -> To (Linked root)
     (Open, Moving move) -> To (after move)
     (Open, Linking root) -> To (Linked root)
     (FixProposed current, Moving (Propose pr)) | pr == current -> Again

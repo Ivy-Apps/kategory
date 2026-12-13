@@ -4,14 +4,16 @@ so a chain of links resolves to a root at any depth. Roots are resolved
 here, in Haskell, not in SQL: the read-only authorizer refuses the
 recursive CTE a chain needs.
 
-The per-run rules (the dup is exactly open, a member links once) belong to
-the fold's 'State.Run.Gap.transition'. This module holds the rules that
-need every run: the root exists, its cluster is not closed, no cycle.
+The per-run rules (the dup is exactly open, a closed gap takes nothing)
+belong to the fold's 'State.Run.Gap.transition'. This module holds the
+rules that need every run: the root exists, its cluster is not closed, no
+cycle, and a member whose root still holds it takes no change of its own.
 -}
 module State.Run.GapCluster (
     Links,
     links,
     linksAmong,
+    linkedTo,
     rootOf,
     ClusterStatus (..),
     rootStatus,
@@ -49,6 +51,13 @@ linksAmong statuses =
     links
         (`Map.member` statuses)
         (Map.fromList [(gap, named) | (gap, Linked named) <- Map.toList statuses])
+
+{- | The gap this one is linked to, while that link counts ('links'). A
+gap so linked takes no move of its own and no link elsewhere: its root
+moves for it. A member of a voided root is linked to none: open again.
+-}
+linkedTo :: Links -> EventRef -> Maybe EventRef
+linkedTo (Links named) gap = Map.lookup gap named
 
 {- | The root of a gap's cluster: the end of its chain of links, the gap
 itself when it names none. The kernel refuses a link that closes a cycle,

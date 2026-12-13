@@ -146,9 +146,12 @@ spec = describe "State.Run.Gap" $ do
             ]
                 `shouldBe` [Shut closure | closure <- [Fixed pr1, wontFix], _ <- changes]
 
-        it "refuses every move and a link elsewhere on a linked gap, naming its root" $
-            map (transition (Linked root1)) (Linking root2 : map Moving moves)
-                `shouldBe` replicate (1 + length moves) (Follows root1)
+        it
+            "takes every move and a link elsewhere on a linked gap: its root's run judges them"
+            $ map
+                (transition (Linked root1))
+                [Linking root2, Moving (Propose pr1), Moving (Close wontFix)]
+                `shouldBe` [To (Linked root2), To (FixProposed pr1), To (Closed wontFix)]
 
         it "takes the link a linked gap has again as a no-op" $
             transition (Linked root1) (Linking root1) `shouldBe` Again
@@ -234,18 +237,19 @@ spec = describe "State.Run.Gap" $ do
             root <- forAll genRoot
             (statusOf <$> replayed [GapSame 1 root]) === Right (Just (Linked root))
 
-        it "refuses a linked gap's own move gap_linked, naming its root and the move"
+        it "replays a linked gap's own move, which its root's run allowed when logged"
             . hedgehog
             $ do
                 move <- forAll genMove
                 cover 20 "proposed" (isPropose move)
                 cover 20 "closed" (not (isPropose move))
-                replayed [GapSame 1 root1, GapMoved 1 move]
-                    === Left (GapLinked (EventRef run 1) root1 (Moving move))
+                (statusOf <$> replayed [GapSame 1 root1, GapMoved 1 move])
+                    === (statusOf <$> replayed [GapMoved 1 move])
 
-        it "refuses a linked gap's link to another root gap_linked, naming its root" $
-            replayed [GapSame 1 root1, GapSame 1 root2]
-                `shouldBe` Left (GapLinked (EventRef run 1) root1 (Linking root2))
+        it
+            "replays a linked gap's link to another root, which its root's run allowed when logged"
+            $ (statusOf <$> replayed [GapSame 1 root1, GapSame 1 root2])
+                `shouldBe` Right (Just (Linked root2))
 
         it "logs the link made already no more: a retry appends no line" $
             ( (\state -> append g state (line 3 (GapSame 1 root1)))

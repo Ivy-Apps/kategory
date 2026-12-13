@@ -653,7 +653,9 @@ data Refusal
       -}
       GapClosed EventRef GapSource Closure
     | {- | A status change for the gap of this ref, which is linked to the
-      root named so: the root moves for it, and it links nowhere else.
+      root named so: the root moves for it, and it links nowhere else. The
+      fold cannot see the root's run: @state gap@ refuses it across runs
+      ('State.Run.GapCluster.linkedTo').
       -}
       GapLinked EventRef EventRef Gap.StatusChange
     | {- | A link of the gap of this ref, which has a fix proposed in this PR
@@ -1453,7 +1455,6 @@ gapChanged state target change = case lookup target state.gaps of
         Gap.To status -> Right (trackedAs state target (Tracked tracked.gap status))
         Gap.Again -> Right state
         Gap.Shut closure -> Left (GapClosed ref tracked.gap.source closure)
-        Gap.Follows root -> Left (GapLinked ref root change)
         Gap.Pending pr -> Left (GapPending ref pr)
   where
     ref = EventRef state.run target

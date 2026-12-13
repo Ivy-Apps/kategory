@@ -2725,31 +2725,49 @@ status, source or link event, appended to the gap's own run under its lock,
 in any state the run is in, and in a run the flow's graph has changed under
 since too, replayed leniently ('replayedLeniently'). A seq that is no gap,
 or a gap closed already, is refused there and logged; a run the store lacks
-is only told. A link is decided across runs first ('linkPlan').
+is only told. A move or a link is decided across runs first ('movePlan',
+'linkPlan'), as only the root's run says whether a link still holds.
 -}
 changeGap ::
     (Shell es) => EventRef -> Gap.GapChange -> Eff es (Either Failure Text)
 changeGap ref change = case change of
-    Gap.Moves move -> inRun (GapMoved ref.seq move)
-    Gap.Sources source -> inRun (GapSourced ref.seq source)
-    Gap.SameAs root ->
+    Gap.Moves move -> acrossRuns ref.run (movePlan ref move)
+    Gap.Sources source ->
+        inRunOf replayedLeniently ref (GapSourced ref.seq source) unknown fix
+    Gap.SameAs root -> acrossRuns root.run (linkPlan ref root)
+  where
+    acrossRuns named plan =
         inRunWith
-            (Log.appendingBeside (Log.GapLinked root.run) ref.run)
+            (Log.appendingBeside (Log.GapLinked named) ref.run)
             replayedLeniently
             ref
-            (linkPlan ref root)
+            plan
             unknown
             fix
-  where
-    inRun event = inRunOf replayedLeniently ref event unknown fix
     unknown = Fold.UnknownGap ref.seq change []
     fix = "state resume" `commented` "it names the open gaps, each as run:seq"
 
+{- | The move of gap @gap@, refused while it is linked to a root that still
+holds it ('GapCluster.linkedTo'), as its root moves for it. A member of a
+voided root is open again and moves. The rest is the fold's to judge.
+-}
+movePlan ::
+    EventRef ->
+    Gap.GapMove ->
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    Loaded ->
+    Either Unplanned Plan
+movePlan gap move others run =
+    case GapCluster.linkedTo (GapCluster.linksAmong (gapsAround others run)) gap of
+        Just root -> Left (Refusing (FoldRefused (Fold.GapLinked gap root (Gap.Moving move))))
+        Nothing -> Right (Plan [GapMoved gap.seq move] (const recorded))
+
 {- | The link of gap @dup@ to the gap @root@ names, decided across runs
-('GapCluster.decideLink') over the dup's run and the runs beside it, each
-replayed leniently: its @gap_same@, nothing when the link holds already, or
-the refusal. A run beside that does not read or replay holds no gap. The
-dup's own state, open and linked nowhere else, is the fold's to judge.
+('GapCluster.decideLink') over the dup's run and the runs beside it: its
+@gap_same@, nothing when the link holds already, or the refusal. A dup
+linked to a root that still holds it links nowhere else; a member of a
+voided root is open again. The dup's own state, open, is the fold's to
+judge.
 -}
 linkPlan ::
     EventRef ->
@@ -2759,25 +2777,35 @@ linkPlan ::
     Either Unplanned Plan
 linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
-        GapCluster.Link -> Right (Plan [GapSame dup.seq root] (const recorded))
+        GapCluster.Link -> case GapCluster.linkedTo named dup of
+            Just held -> Left (Refusing (FoldRefused (Fold.GapLinked dup held (Gap.Linking root))))
+            Nothing -> Right (Plan [GapSame dup.seq root] (const recorded))
         GapCluster.AlreadyHolds ->
             Right
                 (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
         GapCluster.Refused why -> Left (Refusing (LinkRefused dup root why))
   where
-    statuses =
-        Map.fromList
-            [ (EventRef state.run n, tracked.status)
-            | state <- run.state : beside
-            , (n, tracked) <- state.gaps
-            ]
+    statuses = gapsAround others run
+    named = GapCluster.linksAmong statuses
+
+{- | Every gap of this run and the runs beside it, each replayed leniently,
+by its status. A run beside that does not read or replay holds no gap.
+-}
+gapsAround ::
+    [(RunId, Either Log.Unread Log.Logged)] -> Loaded -> Map EventRef Gap.GapStatus
+gapsAround others run =
+    Map.fromList
+        [ (EventRef state.run n, tracked.status)
+        | state <- run.state : beside
+        , (n, tracked) <- state.gaps
+        ]
+  where
     beside =
         [ state
         | (other, Right Log.Logged {events = first : rest}) <- others
         , other /= run.state.run
         , Right (_, state) <- [replayedLeniently other (first :| rest)]
         ]
-    named = GapCluster.linksAmong statuses
 
 {- | @state record user_needed <run:seq> --done@: the need's close,
 appended to the need's own run as a gap move is ('inRunOf'), when that run

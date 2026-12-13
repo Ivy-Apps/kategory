@@ -32,6 +32,14 @@ spec = describe "State.Run.GapCluster" $ do
             let cyclic = linksOf (world [(a, Open), (b, Open)] [(a, b), (b, a)])
             (rootOf cyclic a, rootOf cyclic b) `shouldBe` (a, b)
 
+    describe "the gap a gap is linked to" $ do
+        it "is the gap its link names, while that gap is logged" $
+            linkedTo (linksOf (world [(a, Linked b), (b, Open)] [(a, b)])) a
+                `shouldBe` Just b
+
+        it "is none for the member of a voided root: it is open again" $
+            linkedTo (linksOf (world [(a, Linked b)] [(a, b)])) a `shouldBe` Nothing
+
     describe "a gap's cluster status" $ do
         it "is the root's status for a member" $
             clusterStatus' (world [(a, Open), (b, fixed)] [(a, b)]) a
