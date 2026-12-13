@@ -148,6 +148,22 @@ def test_a_link_out_of_the_root_is_skipped(tmp_path: Path) -> None:
     assert load_rules(root, None) == NONE
 
 
+def test_a_rules_folder_linked_out_of_the_root_is_not_walked(tmp_path: Path) -> None:
+    # Its rule links back into the root, so only the folder's own place keeps
+    # it out: a PR linking `.claude/rules` to `/` must not walk the disk.
+    root = tmp_path / "repo"
+    target = root / "docs/vision.md"
+    target.parent.mkdir(parents=True)
+    _ = target.write_text("Vision\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "vision.md").symlink_to(target)
+    (root / ".claude").mkdir()
+    (root / ".claude/rules").symlink_to(outside)
+
+    assert load_rules(root, None) == NONE
+
+
 def test_no_rule_loads_when_the_root_is_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

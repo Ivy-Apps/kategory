@@ -60,14 +60,19 @@ def load_rules(root: Path, file_path: str | None) -> Loaded:
     every call: the caller loads each once per session. Claude Code loads
     those at launch; an agent that calls this on a tool call loads them on
     the first one. Nothing loads when `root` is the home folder: its
-    `.claude/rules` are the user's, not a project's."""
+    `.claude/rules` are the user's, not a project's. Nor when the rules
+    folder resolves out of `root`: a checkout linking it to `/` would walk
+    the whole disk on every call."""
     real_root = root.resolve()
-    if real_root == Path.home().resolve():
+    folder = root / CLAUDE_RULES.folder
+    if real_root == Path.home().resolve() or not folder.resolve().is_relative_to(
+        real_root
+    ):
         return Loaded([], [])
     touched = [] if file_path is None else touched_path(root, file_path)
     rules: list[Rule] = []
     failures: list[ReadFailure] = []
-    for path in sorted((root / CLAUDE_RULES.folder).rglob(f"*{CLAUDE_RULES.suffix}")):
+    for path in sorted(folder.rglob(f"*{CLAUDE_RULES.suffix}")):
         match read_rule(real_root, path):
             case None:
                 pass

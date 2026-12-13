@@ -82,11 +82,6 @@ let
   userXdgVar = "OPENCODE_KATEGORY_USER_XDG";
   # The lead's instructions, by their path in the config dir.
   leadFile = "lead.md";
-  # Whether the project's own skills (.agents/skills) and rules
-  # (.claude/rules) load. A flavor that skips the project's OpenCode config,
-  # as `review` does for the PR it reads, skips them too: that flag covers
-  # neither, so this gate does.
-  projectTrusted = !(env ? OPENCODE_DISABLE_PROJECT_CONFIG);
 
   # The rules every agent, the lead too, ends with.
   shared = {
@@ -138,25 +133,19 @@ let
   # opencode.json without the glossary, which lives beside it: the build
   # below puts its store path first.
   config = pkgs.writeText "${name}-opencode.json" (
-    builtins.toJSON (
-      {
-        "$schema" = "https://opencode.ai/config.json";
-        # The deepest chain the flows spawn: lead -> engineer -> review-lead ->
-        # reviewer. OpenCode's default, 1, keeps a subagent from spawning.
-        subagent_depth = 3;
-        # Nix pins the version, so the update check would only nag.
-        autoupdate = false;
-        # A project's own CLAUDE.md, which OPENCODE_DISABLE_CLAUDE_CODE would
-        # skip. Found searching up to the worktree root, beside its AGENTS.md.
-        instructions = [ "CLAUDE.md" ];
-        permission = shared // permission;
-        inherit snapshots;
-      }
-      # The project's skills, by the agentskills.io path, relative to where
-      # OpenCode starts. The key is OpenCode 1.19.6's; it replaces a project's
-      # own `skills.paths`. OPENCODE_DISABLE_EXTERNAL_SKILLS does not cover it.
-      // lib.optionalAttrs projectTrusted { skills.paths = [ ".agents/skills" ]; }
-    )
+    builtins.toJSON {
+      "$schema" = "https://opencode.ai/config.json";
+      # The deepest chain the flows spawn: lead -> engineer -> review-lead ->
+      # reviewer. OpenCode's default, 1, keeps a subagent from spawning.
+      subagent_depth = 3;
+      # Nix pins the version, so the update check would only nag.
+      autoupdate = false;
+      # A project's own CLAUDE.md, which OPENCODE_DISABLE_CLAUDE_CODE would
+      # skip. Found searching up to the worktree root, beside its AGENTS.md.
+      instructions = [ "CLAUDE.md" ];
+      permission = shared // permission;
+      inherit snapshots;
+    }
   );
 
   # The config dir's files, folded so one path with two sources is an eval
@@ -180,8 +169,6 @@ let
             hookTools = adapter.toolsFile;
             hookManifest = hookAdapter.manifest;
             shellTools = toString tools.shell.tools;
-            # Whether the plugin attaches the project's .claude/rules.
-            projectRules = lib.boolToString projectTrusted;
           };
           ".gitignore" = gitignore;
         }
@@ -226,9 +213,10 @@ assert lib.assertMsg (lib.intersectAttrs shared permission == { })
       OPENCODE_CONFIG = leadConfig;
       # Neither ~/.claude nor ~/.agents: the harness brings its own skills and
       # instructions. A project's CLAUDE.md comes back through opencode.json's
-      # `instructions`, its .agents/skills through `skills.paths` and its
-      # .claude/rules through the plugin, the last two unless the flavor
-      # skips the project's config.
+      # `instructions`, its .agents/skills through launch.sh's `skills.paths`
+      # and its .claude/rules through the plugin's adapter. Those two check
+      # OPENCODE_DISABLE_PROJECT_CONFIG at run time, as OpenCode checks it for
+      # the project's own config, so setting it at launch skips them too.
       OPENCODE_DISABLE_CLAUDE_CODE = "1";
       OPENCODE_DISABLE_EXTERNAL_SKILLS = "1";
       # The flows spawn subagents in the background.

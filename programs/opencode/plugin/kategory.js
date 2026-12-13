@@ -22,10 +22,10 @@
 // call's args, context reaches the model in the tool's output or, for the
 // session's events, in the next request's system prompt. An after answer
 // also carries the project's .claude/rules the call loads: each reaches the
-// tool's output once per session, and again after a compaction, unless the
-// flavor skips the project's config. The adapter owns every mapping to the
-// neutral contract. This file keeps only what an envelope needs from earlier
-// calls: each session's parent and agent, whether it was created and has had
+// tool's output once per session, and again after a compaction. The adapter
+// sends none when OPENCODE_DISABLE_PROJECT_CONFIG is on. It owns every
+// mapping to the neutral contract. This file keeps only what an envelope
+// needs from earlier calls: each session's parent and agent, whether it was created and has had
 // a message, its bash commands, its model calls' tokens and newest model,
 // each agent's configured model, the background children running, the
 // context waiting for its place and the rules each session's context holds.
@@ -94,11 +94,6 @@ const taskTool = "@taskTool@";
 // The tool ids whose `command` is a shell command, from codegen/tools.nix.
 const shellTools = new Set("@shellTools@".split(" "));
 
-// Whether the flavor attaches the project's .claude/rules, from flavor.nix.
-// Anything but "true" is off, so a flavor that skips the project's config
-// never attaches them.
-const projectRules = "@projectRules@" === "true";
-
 // The bash commands an envelope carries: enough for the wait guard, which
 // looks back at the last few.
 const historyLength = 50;
@@ -144,12 +139,8 @@ export const Kategory = async ({ directory, client }) => {
     ...fields,
   });
   // The texts of the rules an after answer carries that the session's context
-  // does not hold yet, now marked as held; none when the flavor attaches no
-  // project rules.
+  // does not hold yet, now marked as held.
   const freshRules = (sessionID, rules) => {
-    if (!projectRules) {
-      return [];
-    }
     const loaded = loadedRules.get(sessionID) ?? new Set();
     loadedRules.set(sessionID, loaded);
     const fresh = rules.filter((rule) => !loaded.has(rule.path));

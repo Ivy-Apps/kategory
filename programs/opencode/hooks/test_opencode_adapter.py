@@ -1018,8 +1018,13 @@ def test_a_rewrite_reaches_opencode_as_the_input_the_hooks_wrote(
 # ---- The built adapter ---------------------------------------------------------------------
 
 
-def run(
-    adapter: str, tools: str, tmp_path: Path, manifest: JsonObject, payload: JsonObject
+def run(  # noqa: PLR0913 - the adapter's arguments, stdin and environment
+    adapter: str,
+    tools: str,
+    tmp_path: Path,
+    manifest: JsonObject,
+    payload: JsonObject,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     manifest_file = tmp_path / "manifest.json"
     _ = manifest_file.write_text(json.dumps(manifest))
@@ -1029,11 +1034,17 @@ def run(
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
 
 
-def opencode(tmp_path: Path, manifest: JsonObject, payload: JsonObject) -> JsonObject:
-    done = run(ADAPTER, TOOLS_FILE, tmp_path, manifest, payload)
+def opencode(
+    tmp_path: Path,
+    manifest: JsonObject,
+    payload: JsonObject,
+    env: dict[str, str] | None = None,
+) -> JsonObject:
+    done = run(ADAPTER, TOOLS_FILE, tmp_path, manifest, payload, env)
     assert (done.returncode, done.stderr) == (0, ""), done.stderr
     return cast("JsonObject", json.loads(done.stdout))
 
@@ -1146,17 +1157,22 @@ def reminder(rule: Path, body: str) -> JsonObject:
 PY_RULE = "---\npaths:\n  - '**/*.py'\n---\nType every def.\n"
 
 
-def test_a_read_of_a_matching_file_carries_its_rule_after_the_unpathed_ones(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("read", {}),
+        ("edit", {"oldString": "x", "newString": "y"}),
+        ("write", {"content": "x"}),
+    ],
+)
+def test_a_call_on_a_matching_file_carries_its_rule_after_the_unpathed_ones(
+    tmp_path: Path, tool: str, args: JsonObject
 ) -> None:
     always = project_rule(tmp_path, "always.md", "Be brief.\n")
     python = project_rule(tmp_path, "python.md", PY_RULE)
+    file: JsonObject = {"filePath": str(tmp_path / "a.py")}
 
-    told = opencode(
-        tmp_path,
-        {},
-        after("read", {"filePath": str(tmp_path / "a.py")}, "x", directory=tmp_path),
-    )
+    told = opencode(tmp_path, {}, after(tool, file | args, "x", directory=tmp_path))
 
     assert told == {
         "rules": [
@@ -1211,6 +1227,26 @@ def test_a_rule_that_fails_to_read_is_named_in_the_context_beside_the_hooks(
         "context": f"read\n\nRule {locked} could not be read: Permission denied",
         "rules": [reminder(always, "Be brief.\n")],
     }
+
+
+@pytest.mark.parametrize("disabled", ["1", "true", "TRUE"])
+def test_a_launch_that_skips_the_project_config_reads_no_rule_and_names_no_failure(
+    tmp_path: Path, disabled: str
+) -> None:
+    _ = project_rule(tmp_path, "always.md", "Be brief.\n")
+    _ = project_rule(tmp_path, "python.md", PY_RULE)
+    project_rule(tmp_path, "locked.md", "Secret.\n").chmod(0)
+    manifest: JsonObject = {"afterTool": [declared("seen", None, TELL_TOOL)]}
+    untrusted = os.environ | {"OPENCODE_DISABLE_PROJECT_CONFIG": disabled}
+
+    told = opencode(
+        tmp_path,
+        manifest,
+        after("read", {"filePath": "a.py"}, "x", directory=tmp_path),
+        untrusted,
+    )
+
+    assert told == {"context": "read"}
 
 
 def test_a_before_envelope_carries_no_rules(tmp_path: Path) -> None:

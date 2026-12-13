@@ -8,7 +8,7 @@
 #   opencode.json sets the lead's;
 # - every skill ($skills) is there and is a command, and none of the user's
 #   ~/.claude, ~/.agents or ~/.config/opencode is read, but the project's
-#   .agents/skills is;
+#   .agents/skills is, unless OPENCODE_DISABLE_PROJECT_CONFIG is set at launch;
 # - subagent_depth is set, and every instructions path in the store exists;
 # - a role that may only read ($read_only_role) cannot run a shell or edit,
 #   and a skill that bars the model from it runs only as its command;
@@ -18,7 +18,7 @@
 #   before its run exists, and a session's bash history and model calls reach
 #   the wait and context guards, and a project's .claude/rules reach the tool
 #   result that touches a file they name, once per session and again after a
-#   compaction;
+#   compaction, and none with OPENCODE_DISABLE_PROJECT_CONFIG set at launch;
 # - it remembers the background children running, a rewrite replaces the
 #   very args object OpenCode runs the call with, and queued context reaches
 #   the next system prompt once;
@@ -83,6 +83,10 @@ jq -e 'map(.name) | index("leak-claude") == null and index("leak-agents") == nul
   fail "a skill from ~/.claude or ~/.agents loaded"
 jq -e 'map(.name) | index("repo-skill") != null' skills.json >/dev/null ||
   fail "the project's .agents/skills skill is not listed"
+# A launch that does not trust the checkout lists it no more.
+OPENCODE_DISABLE_PROJECT_CONFIG=1 "$kategory" debug skill >untrusted-skills.json
+jq -e 'map(.name) | index("repo-skill") == null' untrusted-skills.json >/dev/null ||
+  fail "the project's .agents/skills skill is listed with OPENCODE_DISABLE_PROJECT_CONFIG=1"
 
 # Each role as OpenCode resolved it.
 model_of_tier() {
@@ -233,6 +237,20 @@ rule_py="Instructions from: $project/.claude/rules/py.md"
 [ "$(said ruleAgain)" = ran ] || fail "a rule loaded twice in one session: $(cat hooks.out)"
 [[ "$(said ruleNewSession)" == *RULE-PY* ]] || fail "a new session got no rule: $(cat hooks.out)"
 [[ "$(said ruleCompacted)" == *RULE-PY* ]] || fail "a compacted session got no rule back: $(cat hooks.out)"
+# A launch that does not trust the checkout attaches none.
+cat >untrusted.mjs <<'EOF'
+const [plugin, directory] = process.argv.slice(2);
+const { Kategory } = await import(plugin);
+const hooks = await Kategory({ directory });
+const output = { title: "", output: "ran", metadata: {} };
+const read = { tool: "read", sessionID: "ses_untrusted", callID: "call_1", args: { filePath: `${directory}/x.py` } };
+await hooks["tool.execute.after"](read, output);
+console.log(`after: ${JSON.stringify(output.output)}`);
+EOF
+OPENCODE_DISABLE_PROJECT_CONFIG=1 BUN_BE_BUN=1 "$kategory" untrusted.mjs "$plugin" "$project" >untrusted.out 2>&1 ||
+  fail "the plugin did not run: $(cat untrusted.out)"
+grep -qxF 'after: "ran"' untrusted.out ||
+  fail "a rule loaded with OPENCODE_DISABLE_PROJECT_CONFIG=1: $(cat untrusted.out)"
 
 # The rest of the plugin's memory, read through a stub adapter: it answers each
 # envelope with the envelope itself, and rewrites every read to read b.

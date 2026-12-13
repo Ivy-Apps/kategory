@@ -61,7 +61,9 @@ It prints, for the plugin:
 
 An after envelope's rules sit under its `directory`: those with no `paths:`
 on any call, and those a read, edit or write's `file_path` matches
-(rule_match.py, as Claude Code's "Path-specific rules").
+(rule_match.py, as Claude Code's "Path-specific rules"). None, and nothing
+read, when OPENCODE_DISABLE_PROJECT_CONFIG is on in the environment OpenCode
+hands the plugin's spawns: the launch does not trust the checkout.
 
 OpenCode has no hand-back tool: a subagent's last reply is its hand-back. A
 task's `<task state="completed">` result, which the parent sees as the tool's
@@ -83,6 +85,7 @@ go on. A hook's own failure is the dispatcher's, and becomes context.
 """
 
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator, Mapping
@@ -197,7 +200,11 @@ def main() -> None:
         asked = parse_opencode(payload, tools)
     except ValueError as error:
         sys.exit(f"agent-hook-opencode: {error}")
-    print(json.dumps(answer(manifest, asked, project_rules(payload, asked))))
+    disabled = project_config_disabled(
+        os.environ.get("OPENCODE_DISABLE_PROJECT_CONFIG")
+    )
+    rules = project_rules(payload, asked, disabled=disabled)
+    print(json.dumps(answer(manifest, asked, rules)))
 
 
 def answer(manifest: Manifest, asked: Asked, rules: Loaded) -> JsonObject:
@@ -220,21 +227,42 @@ def answer(manifest: Manifest, asked: Asked, rules: Loaded) -> JsonObject:
             ) | rules_to_opencode(rules.rules)
 
 
-def project_rules(payload: Json, asked: Asked) -> Loaded:
+def project_config_disabled(value: str | None) -> bool:
+    """Whether OPENCODE_DISABLE_PROJECT_CONFIG is on, read as OpenCode 1.19.6
+    reads it (core/src/flag/flag.ts truthy): "1" or "true", any case."""
+    return value is not None and value.lower() in {"1", "true"}
+
+
+def project_rules(payload: Json, asked: Asked, *, disabled: bool) -> Loaded:
     """The .claude/rules under an after envelope's directory that its call
-    loads. The tool's result, which the plugin appends them to, comes last."""
-    match payload, asked:
-        case {"hook": "after", "directory": str(directory)}, (*_, AfterTool() as ran):
+    loads. The tool's result, which the plugin appends them to, comes last.
+    None, unread, when the launch skips the project's config: the checkout is
+    not trusted, so not even a failure to read one is told."""
+    match disabled, payload, asked:
+        case (
+            False,
+            {"hook": "after", "directory": str(directory)},
+            (*_, AfterTool() as ran),
+        ):
             return load_rules(Path(directory), touched_file(ran))
         case _:
             return Loaded([], [])
 
 
 def touched_file(ran: AfterTool) -> str | None:
-    match ran.tool, ran.input.get("file_path"):
-        case Tool.READ | Tool.EDIT | Tool.WRITE, str(file_path):
-            return file_path
-        case _:
+    match ran.tool:
+        case Tool.READ | Tool.EDIT | Tool.WRITE:
+            file_path = ran.input.get("file_path")
+            return file_path if isinstance(file_path, str) else None
+        case (
+            Tool.SHELL
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return None
 
 
