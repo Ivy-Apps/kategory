@@ -248,6 +248,49 @@ write_sources() {
   ! grep -q '^cabal test' "$log" || fail "the suite ran after a failed build"
 }
 
+@test "accept moves an output newer than its golden over it" {
+  golden_pair test/golden/usage/state.txt '-1 minute' now
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx actual test/golden/usage/state.txt
+  [ ! -e test/golden/usage/state.txt.actual ]
+  [ -z "$output" ]
+}
+
+@test "accept deletes an output older than its golden and keeps the golden" {
+  golden_pair test/golden/a.txt now '-1 minute'
+  run_accept
+  grep -qx golden test/golden/a.txt
+  [ ! -e test/golden/a.txt.actual ]
+}
+
+@test "accept brings back a deleted golden and says to check and git add it" {
+  mkdir -p test/golden
+  echo actual >test/golden/a.txt.actual
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx actual test/golden/a.txt
+  [ "$output" = 'check this golden should exist, then git add it: test/golden/a.txt' ]
+}
+
+@test "accept with no output to accept changes nothing and passes" {
+  mkdir -p test/golden
+  echo golden >test/golden/a.txt
+  run run_accept
+  [ "$status" -eq 0 ]
+  grep -qx golden test/golden/a.txt
+}
+
+# The golden $1 holding `golden`, last written at $2, and its `.actual`
+# holding `actual`, last written at $3.
+golden_pair() {
+  mkdir -p "${1%/*}"
+  echo golden >"$1"
+  echo actual >"$1.actual"
+  touch -d "$2" "$1"
+  touch -d "$3" "$1.actual"
+}
+
 # A worktree of package_repo's checkout at $BATS_TEST_TMPDIR/$1.
 worktree() {
   git worktree add -q --detach "$BATS_TEST_TMPDIR/$1"

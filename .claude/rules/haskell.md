@@ -58,7 +58,10 @@ In the kernel, each module is found by hspec-discover but also listed in its
   `testlib/`, the private `library testlib`.
 
 A new dependency goes in both `state.cabal` and `default.nix`. A golden file
-under `test/golden` is never created by the check: a missing one fails.
+under `test/golden` is never created by the check: a missing one fails. Each
+run writes the output beside its golden as a gitignored `.actual`. To accept
+a changed output, run the suite, then `just kernel accept`, then read
+`git diff`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `programs/agents/kernel/default.nix` does:
