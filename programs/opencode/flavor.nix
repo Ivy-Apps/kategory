@@ -32,6 +32,7 @@ let
   adapter = import ./hooks/adapter.nix {
     inherit pkgs tools;
     agentHook = agents.hooks.module;
+    ruleMatch = agents.ctx.ruleMatch;
   };
 
   profile = agents.fold profiles;

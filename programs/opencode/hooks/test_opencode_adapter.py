@@ -1128,6 +1128,101 @@ def test_the_built_adapter_refuses_what_it_cannot_read_and_lets_opencode_go_on(
     assert done.stdout == ""
 
 
+# ---- Project rules: .claude/rules on the after answer ---------------------------------
+
+
+def project_rule(project: Path, name: str, text: str) -> Path:
+    rule = project / ".claude" / "rules" / name
+    rule.parent.mkdir(parents=True, exist_ok=True)
+    _ = rule.write_text(text)
+    return rule
+
+
+def reminder(rule: Path, body: str) -> JsonObject:
+    text = f"<system-reminder>\nInstructions from: {rule}\n{body}\n</system-reminder>"
+    return {"path": str(rule), "text": text}
+
+
+PY_RULE = "---\npaths:\n  - '**/*.py'\n---\nType every def.\n"
+
+
+def test_a_read_of_a_matching_file_carries_its_rule_after_the_unpathed_ones(
+    tmp_path: Path,
+) -> None:
+    always = project_rule(tmp_path, "always.md", "Be brief.\n")
+    python = project_rule(tmp_path, "python.md", PY_RULE)
+
+    told = opencode(
+        tmp_path,
+        {},
+        after("read", {"filePath": str(tmp_path / "a.py")}, "x", directory=tmp_path),
+    )
+
+    assert told == {
+        "rules": [
+            reminder(always, "Be brief.\n"),
+            reminder(python, "Type every def.\n"),
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("read", {"filePath": "a.md"}),
+        ("glob", {"pattern": "**/*.py"}),
+        ("bash", {"command": "cat a.py"}),
+    ],
+)
+def test_a_call_that_touches_no_matching_file_carries_only_the_unpathed_rules(
+    tmp_path: Path, tool: str, args: JsonObject
+) -> None:
+    always = project_rule(tmp_path, "always.md", "Be brief.\n")
+    _ = project_rule(tmp_path, "python.md", PY_RULE)
+
+    told = opencode(tmp_path, {}, after(tool, args, "x", directory=tmp_path))
+
+    assert told == {"rules": [reminder(always, "Be brief.\n")]}
+
+
+def test_a_call_no_rule_applies_to_answers_no_rules_key(tmp_path: Path) -> None:
+    _ = project_rule(tmp_path, "python.md", PY_RULE)
+
+    told = opencode(
+        tmp_path, {}, after("read", {"filePath": "a.md"}, "x", directory=tmp_path)
+    )
+
+    assert told == {}
+
+
+def test_a_rule_that_fails_to_read_is_named_in_the_context_beside_the_hooks(
+    tmp_path: Path,
+) -> None:
+    always = project_rule(tmp_path, "always.md", "Be brief.\n")
+    locked = project_rule(tmp_path, "locked.md", "Secret.\n")
+    locked.chmod(0)
+    manifest: JsonObject = {"afterTool": [declared("seen", None, TELL_TOOL)]}
+
+    told = opencode(
+        tmp_path, manifest, after("read", {"filePath": "a.md"}, "x", directory=tmp_path)
+    )
+
+    assert told == {
+        "context": f"read\n\nRule {locked} could not be read: Permission denied",
+        "rules": [reminder(always, "Be brief.\n")],
+    }
+
+
+def test_a_before_envelope_carries_no_rules(tmp_path: Path) -> None:
+    _ = project_rule(tmp_path, "always.md", "Be brief.\n")
+
+    told = opencode(
+        tmp_path, {}, before("read", {"filePath": "a.md"}, directory=tmp_path)
+    )
+
+    assert told == {}
+
+
 # ---- Differential: the same call through Claude Code's adapter -------------------------
 
 
