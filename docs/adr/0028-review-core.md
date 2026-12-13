@@ -63,12 +63,12 @@ hook.
 
 | Law | Rule | Test |
 |---|---|---|
-| Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is; the filter distributes over append | `test/State/Run/FoldSpec.hs` |
+| Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is; the filter distributes over append | `test/log/State/Run/FoldSpec.hs` |
 | Qualifies | a FAILED or AWAIT hand-back never counts as a skeptic's facts | `FoldSpec.hs` |
-| No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/State/Cli/Shell/ChildReviewSpec.hs` |
-| Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `test/State/Cli/Shell/ReviewRunSpec.hs` |
-| Old logs | a log that took the `context` loop still decodes | `test/State/Run/ReplaySpec.hs` |
-| Readers | the plan lead reads the similar PRs, a reviewer never | `test/State/Review/BodyKindSpec.hs`, `PacketSpec.hs` |
+| No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
+| Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
+| Old logs | a log that took the `context` loop still decodes | `test/cli/State/Run/ReplaySpec.hs` |
+| Readers | the plan lead reads the similar PRs, a reviewer never | `test/flows/State/Review/BodyKindSpec.hs`, `test/run/State/Review/PacketSpec.hs` |
 
 Test paths are under `programs/agents/kernel/`.
 

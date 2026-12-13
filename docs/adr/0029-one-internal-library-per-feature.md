@@ -44,7 +44,7 @@ programs/agents/kernel/
 
 | Law | Rule | Test |
 |---|---|---|
-| Features | the feature libraries are exactly the `Feature` cases | `test/State/ArchitectureSpec.hs` |
+| Features | the feature libraries are exactly the `Feature` cases | `test/category/State/ArchitectureSpec.hs` |
 | Own dir | each feature library builds from its own dir only | `ArchitectureSpec.hs` |
 | Allowed deps | each feature library's `kategory:*` deps are within `allowed` | `ArchitectureSpec.hs` |
 | Listed imports | a module imports only from the libraries its stanza lists | cabal, at build time |
@@ -107,3 +107,11 @@ checks do.
 
 - #38: the kernel splits into package `kategory` with one internal library
   per feature; `ArchitectureSpec` checks the libraries and their deps.
+- #41: a test-suite per feature replaces `state-test`. Each feature's
+  specs live in its private `library <feature>-testlib`, run by
+  `test-suite <feature>-test`; `unit-test` runs them all, in CI and
+  `kernel-test`. Every feature has a testlib, not only one with shared
+  fixtures: GHC 9.10 needs one unit per feature for one warm quick-test
+  session. `cabal build all` still compiles every spec, as measured above,
+  but a targeted `cabal build <feature>-test` skips the specs of every
+  feature its testlib does not import.

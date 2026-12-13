@@ -10,7 +10,7 @@ The pattern, for a new observation:
 * its own wire type in 'observationType', version 1, and its payload in
   "Data.Payload.Event" ('Data.Payload.Event.eventData', and its decoder in
   'Data.Payload.Event.eventDecoders');
-* a generator in @testlib/State/Run/EventGen.hs@ and a payload golden
+* a generator in @test/run/State/Run/EventGen.hs@ and a payload golden
   @test/golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @test/golden/events/<type>/v1.json@, one payload, which
   "Data.Payload.SnapshotSpec" asks for.

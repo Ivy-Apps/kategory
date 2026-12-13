@@ -58,7 +58,7 @@ kernel prints none: step text and kernel output never pass through
 
 **`kernel/` is a pure core behind a thin `effectful` shell: every IO action
 is an effect, an `Effects.*` module with its IO interpreter in the same file,
-and tests run the shell on the doubles in `testlib/Doubles/`.**
+and tests run the shell on the doubles in `test/<feature>/Doubles/`.**
 
 The kernel is one cabal package, `kategory`, with one internal library per
 feature, `library <feature>` in `kategory.cabal`. Each library builds from
@@ -90,11 +90,17 @@ Cabal and `ArchitectureSpec` enforce the DAG together. Each library's
 `build-depends` lists the `kategory:<feature>` libraries it imports, and
 cabal refuses an import from any other. `ArchitectureSpec`'s `allowed` is
 the one table of each feature's allowed deps, and `featureDir` names each
-library and its dir. Its laws: the feature libraries are exactly `Feature`,
-each builds from its own dir, and each depends only on features in
-`allowed`. A new feature needs a `Feature` case and a `library <feature>`
-stanza in `kategory.cabal`: `kernel/default.nix` reads its libraries from
-there. The spec also
+library and its dir. A feature has two parts: its code, `library <feature>`
+from `<feature>/`, and its specs, `library <feature>-testlib` from
+`test/<feature>/`. Its laws: the libraries are exactly these two per
+`Feature` plus the shared `testlib`, each builds from its own dir, code
+depends only on the code of features in `allowed`, and specs only on
+`testlib` and either part of their own feature or one in `allowed`. The
+shared `testlib` depends on `effects` alone. Each feature has its own
+`test-suite <feature>-test`, and `unit-test` depends on every testlib. A
+new feature needs a `Feature` case and both library stanzas and its suite
+in `kategory.cabal`: `kernel/default.nix` reads its libraries from there.
+The spec also
 refuses IO or effects outside the `Effects.*` modules and `State.Cli.Shell`.
 It keeps the module-name layers apart too, lowest first: `State.Category.`
 and `State.Step.`, then `State.Flow.`, `State.Role` and `State.Table`, then

@@ -42,12 +42,12 @@ child review of a lead      principal ByRole  -->  Lenient  (every fallback)
 
 | Law | Rule | Test |
 |---|---|---|
-| No dead ends | every refusal a strict run can hit has a fix line with no hatch | `test/State/Cli/CodeSpec.hs` |
-| Hatches | each hatch is refused in a strict run with a legal fix line | `test/State/Cli/Shell/ReviewRunSpec.hs` |
-| Lenient children | a child review keeps every hatch | `test/State/Cli/Shell/ChildReviewSpec.hs` |
-| Replay | strict rules are command refusals; the fold replays old logs | `test/State/Run/ReplaySpec.hs` |
-| Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `test/State/Run/Work/ReviewerSpec.hs` |
-| Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `test/State/Cli/Shell/ReviewRunSpec.hs` |
+| No dead ends | every refusal a strict run can hit has a fix line with no hatch | `test/cli/State/Cli/CodeSpec.hs` |
+| Hatches | each hatch is refused in a strict run with a legal fix line | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
+| Lenient children | a child review keeps every hatch | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
+| Replay | strict rules are command refusals; the fold replays old logs | `test/cli/State/Run/ReplaySpec.hs` |
+| Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `test/run/State/Run/Work/ReviewerSpec.hs` |
+| Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
 
 Test paths are under `programs/agents/kernel/`.
 
