@@ -63,6 +63,15 @@ setup() {
   ! grep -q cabal-fmt "$log" || fail "cabal-fmt ran on an unchanged cabal file"
 }
 
+@test "lint checks the source files committed since origin/main" {
+  package_repo
+  echo changed >>src/Kept.hs
+  git commit -q -am "change Kept"
+  run_lint
+  grep -qx 'hlint -j src/Kept.hs' "$log"
+  grep -qx 'fourmolu -q --mode check src/Kept.hs' "$log"
+}
+
 @test "lint checks the cabal file only when it changed" {
   package_repo
   echo changed >>state.cabal
