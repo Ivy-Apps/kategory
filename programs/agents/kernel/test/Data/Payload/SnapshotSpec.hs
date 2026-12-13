@@ -6,6 +6,7 @@ fixture fails here. Fixtures are never regenerated: a missing one fails.
 -}
 module Data.Payload.SnapshotSpec (spec) where
 
+import Control.Monad (unless)
 import Data.Aeson (Value, decodeStrictText)
 import Data.Entity.Event (EventRow (..))
 import Data.Int (Int64)
@@ -25,6 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import State.Files (packageFiles)
+import State.Run.Event (Envelope)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 
 spec :: Spec
@@ -83,25 +85,23 @@ expectation :: Entry -> IO ()
 expectation entry = do
     payload <- Text.strip <$> Text.readFile (fixtureOf entry)
     case entry of
-        Live name version
-            | version < versionOf shipped name ->
-                case decodeRow shipped (row name version payload) of
-                    Known _ -> pure ()
-                    other -> expectationFailure (show other)
-            | otherwise ->
-                case decodeRow shipped (row name version payload) of
-                    Known e ->
-                        let written = eventRow e
-                         in (written.eventType, json written.payload)
-                                `shouldBe` (name, json payload)
-                    other -> expectationFailure (show other)
-        Alias old new -> case decodeRow shipped (row old 1 payload) of
-            Known e -> (eventRow e).eventType `shouldBe` new
-            other -> expectationFailure (show other)
+        Live name version -> known (decodeRow shipped (row name version payload)) $
+            \e ->
+                unless (version < versionOf shipped name) $
+                    let written = eventRow e
+                     in (written.eventType, json written.payload)
+                            `shouldBe` (name, json payload)
+        Alias old new -> known (decodeRow shipped (row old 1 payload)) $
+            \e -> (eventRow e).eventType `shouldBe` new
         Retired name -> case decodeRow shipped (row name 1 payload) of
             Payload.Retired _ -> pure ()
             other -> expectationFailure (show other)
   where
+    known :: Decoded -> (Envelope -> IO ()) -> IO ()
+    known decoded check = case decoded of
+        Known e -> check e
+        other -> expectationFailure (show other)
+
     json :: Text -> Maybe Value
     json = decodeStrictText
 

@@ -668,6 +668,9 @@ eventOf kind obj = case Map.lookup kind eventDecoderMap of
 eventDecoderMap :: Map Text (Object -> Parser Event)
 eventDecoderMap = Map.fromList eventDecoders
 
+{- | Each kernel event type's wire name and payload decoder, a name once:
+'eventDecoderMap' keeps the last of a repeat. Outcomes are 'outcomeParsers'.
+-}
 eventDecoders :: [(Text, Object -> Parser Event)]
 eventDecoders =
     [ ("started", fmap Started . startOf)
