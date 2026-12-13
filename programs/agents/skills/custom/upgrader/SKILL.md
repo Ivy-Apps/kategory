@@ -268,21 +268,43 @@ Step `ticket`. File one epic issue on the repo. Its body is the confirmed plan.
    - The approved VISION.md text, verbatim, inside a `~~~~markdown` fence.
      Task 6 commits the fence contents byte for byte.
    - The interview answers: toolchain, commands and gotchas.
-2. Scrub it into a second file, never in place:
+
+   Write the title to `<notes>/title.md`.
+2. Build the deny list from the owner's typos file. Its self-mapped words
+   (`acme = "acme"`) are names the owner keeps out of public text.
+   A correction, whose value differs from its key, stays out. With no typos
+   file the list is empty:
 
    ```bash
-   upgrader-scrub --repo <owner>/<repo> \
-     < <notes>/epic.md > <notes>/scrubbed.md
+   (umask 077; f=~/.config/typos/typos.toml
+    if [ -f "$f" ]; then
+      awk -F= '/^\[/{s=$0} s=="[default.extend-words]" && NF==2 {k=$1; v=$2; gsub(/[ \t"]/,"",k); gsub(/[ \t"]/,"",v); if (k!="" && tolower(k)==tolower(v)) print k}' "$f"
+    fi > <notes>/deny.txt)
    ```
 
-3. Act on the exit code:
-   - **0:** tell the owner who can read the issue: anyone, for a public
+3. Scrub the body and the title, each into a second file, never in place:
+
+   ```bash
+   upgrader-scrub --repo <owner>/<repo> --deny-file <notes>/deny.txt \
+     < <notes>/epic.md > <notes>/scrubbed.md
+   upgrader-scrub --repo <owner>/<repo> --deny-file <notes>/deny.txt \
+     < <notes>/title.md > <notes>/title-scrubbed.md
+   ```
+
+4. Act on the two exit codes. The worst one wins: 2, then 1, then 0.
+   - **Both 0:** tell the owner who can read the issue: anyone, for a public
      repo. Interview answers can hold secrets a pattern misses. Then file:
-     `gh issue create --repo <owner>/<repo> --title "<title>" --body-file
-     <notes>/scrubbed.md`. Then run
+     `gh issue create --repo <owner>/<repo> --title "$(cat
+     <notes>/title.md)" --body-file <notes>/scrubbed.md`. Then run
      `state record ticket.written <url>`.
-   - **1:** show the owner each hit from stderr. Fix `<notes>/epic.md` and
-     scrub again.
+   - **1:** show the owner each hit from stderr and the redacted text. The
+     owner picks one way out:
+     - Fix `<notes>/epic.md` or `<notes>/title.md` by hand.
+     - Accept the redactions: copy `scrubbed.md` over `epic.md`, or
+       `title-scrubbed.md` over `title.md`. Use this way for a false
+       positive.
+
+     Then go back to step 3. File only when both scrubs exit 0.
    - **2:** stop and report the error.
 
 ## Hand-off
