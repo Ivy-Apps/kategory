@@ -43,9 +43,11 @@ let
             "review-report.v2.schema.json"
             "review-report.json"
             "sarif-enums.json"
-            # test_gaps_report_schema.py validates the kernel's golden gaps report.
+            # test_gaps_report_schema.py validates the kernel's golden gaps report
+            # and checks the schema's enums against the kernel's names.
             "gaps-report.v1.schema.json"
             "gaps-report.json"
+            "gap-enums.json"
             # test_post.py holds post.py to the kernel's summary format.
             "review-summary.md"
           ]

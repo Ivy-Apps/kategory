@@ -85,9 +85,6 @@ spec = describe "Effects.Log" $ do
     describe "runLogIO" $ contract inStore
     describe "Doubles.Log" $ contract inMemory
     describe "the run store" $ do
-        it "names a gap's link as the codec does, so a link reads the runs holding one" $
-            Store.linkingType `shouldBe` eventType (GapSame 1 (EventRef top 1))
-
         it "numbers every event of writers at once densely, losing none" $
             withSystemTempDirectory "state-store" $ \dir -> do
                 let perWriter = 25 :: Int

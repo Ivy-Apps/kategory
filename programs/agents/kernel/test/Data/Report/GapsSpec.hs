@@ -1,5 +1,6 @@
 module Data.Report.GapsSpec (spec) where
 
+import Data.Aeson (object, (.=))
 import Data.ByteString qualified as BS
 import Data.Either (isLeft)
 import Data.Report.Gaps (
@@ -10,13 +11,23 @@ import Data.Report.Gaps (
     printed,
     reported,
  )
+import Data.Report.Gaps qualified as Stored (StoredGap (..))
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
+import State.Golden (golden)
 import State.Run.EventGen (oneLine, runId, uri)
-import State.Run.Gap (Closure (..))
+import State.Run.Gap (
+    Closure (..),
+    GapKind (..),
+    GapSource (..),
+    Severity (..),
+    gapKindText,
+    gapSourceText,
+    severityText,
+ )
 import State.Run.GapCluster (ClusterStatus (..))
 import State.Run.Id (EventRef (..))
-import State.Show (tshow)
+import State.Show (jsonText, tshow)
 import State.Step.Artifact (Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
@@ -41,6 +52,9 @@ spec = do
         it "refuses a row whose cells the projection never writes" $
             roots [stored "a1" 3 True Broken] `shouldSatisfy` isLeft
 
+        it "refuses a kind the projection never writes" $
+            roots [(stored "a1" 3 True Open') {Stored.kind = "nope"}] `shouldSatisfy` isLeft
+
         it "reads each gap's run's repo" $
             map (.repo) <$> reported [storedIn (Just "o/n") "a1" 3 True Open']
                 `shouldBe` Right [Just (Repo "o" "n")]
@@ -64,6 +78,20 @@ spec = do
         $ do
             expected <- BS.readFile "test/golden/report/gaps-report.json"
             encodeUtf8 (printed Json goldenRows) `shouldBe` expected
+
+    describe "the schema's enums" $
+        it "are the kernel's wire names of each gap source, kind and severity" $
+            golden
+                "report/gap-enums.json"
+                ( jsonText
+                    ( object
+                        [ "source" .= map gapSourceText [minBound .. maxBound]
+                        , "kind" .= map gapKindText [minBound .. maxBound]
+                        , "severity" .= map severityText [minBound .. maxBound]
+                        ]
+                    )
+                    <> "\n"
+                )
   where
     pr = "https://github.com/o/n/pull/1"
     roots = fmap (map (\gap -> (gap.ref, gap.root, gap.status))) . reported
@@ -81,21 +109,21 @@ goldenRows =
         2
         (RootFixProposed (uri (pull 7)))
         Nothing
-        ("code", "tool", "blocker")
+        (Code, Tool, Blocker)
         (ref "a1" 2)
         "slow"
     , gapOf
         3
         (RootClosed (Fixed (uri (pull 8))))
         Nothing
-        ("harness", "other", "slowdown")
+        (Harness, Other, Slowdown)
         (EventRef (runId "rt1") 12)
         "a \"quoted\" word, and a tab\tin it"
     , gapOf
         4
         (RootClosed (WontFix (oneLine "not worth it")))
         Nothing
-        ("setup", "other", "papercut")
+        (Setup, Other, Papercut)
         (ref "a1" 4)
         "slow"
     ]
@@ -104,14 +132,14 @@ goldenRows =
     pull n = "https://github.com/Ivy-Apps/kategory/pull/" <> tshow n
 
 reportedGap :: Integer -> ClusterStatus -> Maybe Repo -> ReportedGap
-reportedGap n status repo = gapOf n status repo ("harness", "other", "slowdown") (ref "a1" n) "slow"
+reportedGap n status repo = gapOf n status repo (Harness, Other, Slowdown) (ref "a1" n) "slow"
 
 -- | A gap of run @a1@ at this seq: its status, repo, source, kind and severity, root and text.
 gapOf ::
     Integer ->
     ClusterStatus ->
     Maybe Repo ->
-    (Text, Text, Text) ->
+    (GapSource, GapKind, Severity) ->
     EventRef ->
     Text ->
     ReportedGap

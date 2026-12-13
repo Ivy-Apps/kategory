@@ -1,16 +1,15 @@
 module State.Run.GapSimilarSpec (spec) where
 
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Run.EventGen (gapText)
+import State.Run.EventGen (gapText, runId)
 import State.Run.Gap (GapSource (..), GapText, gapTextText)
 import State.Run.GapSimilar
-import State.Run.Id (EventRef (..), RunId, parseRunId)
+import State.Run.Id (EventRef (..))
 import State.Step.Artifact (Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -90,16 +89,28 @@ spec = describe "State.Run.GapSimilar" $ do
             cover 10 "several found" (length keys > 1)
             and (zipWith (<) keys (drop 1 keys)) === True
 
-        it
-            "lists only gaps of the same source, and for code and setup the same repository"
-            . hedgehog
-            $ do
-                (text, source, repo, roots) <- forAll genAsk
-                let found = similar text source repo roots
-                cover 10 "code or setup found" (source /= Harness && not (null found))
-                assert (all (\scored -> scored.root.source == source) found)
-                assert
-                    (all (\scored -> source == Harness || sameRepo repo scored.root.repo) found)
+        it "lists no setup gap of another repository" $
+            similar
+                (gapText "slow grep")
+                Setup
+                (Just kategory)
+                [ OpenRoot (at "r" 1) Setup (Just (Repo "Ivy-Apps" "other")) (gapText "slow grep")
+                ]
+                `shouldBe` []
+
+        it "lists no code gap of a run that named no repository" $
+            similar
+                (gapText "slow grep")
+                Code
+                (Just kategory)
+                [OpenRoot (at "r" 1) Code Nothing (gapText "slow grep")]
+                `shouldBe` []
+
+        it "lists only gaps of the same source" . hedgehog $ do
+            (text, source, repo, roots) <- forAll genAsk
+            let found = similar text source repo roots
+            cover 10 "code or setup found" (source /= Harness && not (null found))
+            assert (all (\scored -> scored.root.source == source) found)
 
         it "does not depend on the order the open gaps come in" . hedgehog $ do
             (text, source, repo, roots) <- forAll genAsk
@@ -121,6 +132,9 @@ spec = describe "State.Run.GapSimilar" $ do
                     (gapText . Text.unwords <$> Gen.list (Range.linear 1 5) (Gen.element stops))
             similar text source repo roots === []
 
+kategory :: Repo
+kategory = Repo "Ivy-Apps" "kategory"
+
 scores :: Text -> [OpenRoot] -> [Rational]
 scores text = map (\scored -> scored.score) . similar (gapText text) Harness Nothing
 
@@ -129,15 +143,6 @@ harness ref text = OpenRoot ref Harness Nothing (gapText text)
 
 at :: Text -> Natural -> EventRef
 at run = EventRef (runId run)
-
-runId :: Text -> RunId
-runId raw = fromMaybe (error ("not a run id: " <> show raw)) (parseRunId raw)
-
-sameRepo :: Maybe Repo -> Maybe Repo -> Bool
-sameRepo (Just ours) (Just theirs) = Text.toLower (repoKey ours) == Text.toLower (repoKey theirs)
-  where
-    repoKey repo = repo.owner <> "/" <> repo.name
-sameRepo _ _ = False
 
 -- | A new gap and open gaps whose words overlap often, each open gap at its own line.
 genAsk :: Gen (GapText, GapSource, Maybe Repo, [OpenRoot])

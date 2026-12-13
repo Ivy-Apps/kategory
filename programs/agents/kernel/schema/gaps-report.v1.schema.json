@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/ILIYANGERMANOV/nixos/main/programs/agents/kernel/schema/gaps-report.v1.schema.json",
   "title": "Gaps report, version 1",
   "description": "What `state report gaps --json` prints: each gap the run store holds in the window and repo asked for, in run then seq order. A gap that duplicates another is linked into that gap's cluster: its `status` is its cluster root's, and `root` names that root. Version policy: a new optional field keeps `version` 1; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`.",
-  "$comment": "Written by Data.Report.Gaps in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_gaps_report_schema.py validates the kernel's golden report against it.",
+  "$comment": "Written by Data.Report.Gaps in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_gaps_report_schema.py validates the kernel's golden report against it, and checks the kind, source and severity enums against the kernel's names in test/golden/report/gap-enums.json.",
   "type": "object",
   "required": ["version", "gaps"],
   "properties": {

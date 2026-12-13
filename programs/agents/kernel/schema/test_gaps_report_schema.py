@@ -1,6 +1,6 @@
 """The gaps report's JSON Schema: it is a valid draft 2020-12 schema, the
-kernel's golden report validates against it, and a row that breaks it does
-not."""
+kernel's golden report validates against it, a row that breaks it does
+not, and its enums are the kernel's names."""
 
 import json
 from pathlib import Path
@@ -14,6 +14,7 @@ SCHEMA = Path(__file__).with_name("gaps-report.v1.schema.json")
 GOLDEN = (
     Path(__file__).parent.parent / "test" / "golden" / "report" / "gaps-report.json"
 )
+ENUMS = GOLDEN.with_name("gap-enums.json")
 
 
 def valid(report: dict[str, Json]) -> bool:
@@ -62,6 +63,16 @@ def test_a_gap_without_its_repo_is_invalid() -> None:
     del cast("list[dict[str, Json]]", report["gaps"])[0]["repo"]
 
     assert not valid(report)
+
+
+def test_the_enums_are_the_kernels() -> None:
+    """The kernel's own names, which Data.Report.GapsSpec pins in the golden."""
+    schema = cast("dict[str, dict[str, Json]]", json.loads(SCHEMA.read_text()))
+    gap = cast("dict[str, Json]", schema["$defs"]["gap"])
+    fields = cast("dict[str, dict[str, Json]]", gap["properties"])
+    enums = cast("dict[str, Json]", json.loads(ENUMS.read_text()))
+
+    assert {field: fields[field]["enum"] for field in enums} == enums
 
 
 def test_another_version_is_invalid() -> None:

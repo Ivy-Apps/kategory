@@ -62,11 +62,11 @@ import Effects.Log qualified as Log
 import Effects.Store.Events (
     Batch (..),
     Write (..),
-    linkingType,
     misnumbered,
     placingTypes,
  )
 import Effects.Store.Report (StoredOpen (..))
+import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
     Event (Started),
