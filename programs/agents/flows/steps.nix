@@ -28,7 +28,8 @@ let
     "upgrader"
   ];
 
-  # The flows that hand a settled design on: as an issue, and as a 10x's prompt.
+  # The flows that settle a design and hand it on: adopted, as an issue, and
+  # as a 10x's prompt.
   handoffFlows = [
     "architect"
     "upgrader"
@@ -469,7 +470,7 @@ in
       skills = [ ];
       prose = leadProse;
       ops = [ ];
-      flows = [ "architect" ];
+      flows = handoffFlows;
     };
     draft = {
       runner = "inline";

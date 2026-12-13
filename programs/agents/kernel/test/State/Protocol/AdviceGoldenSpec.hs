@@ -100,7 +100,6 @@ import State.Run.Fold (
     replay,
  )
 import State.Run.RunGen (
-    architectGraph,
     childLead,
     g,
     loadSteps,
@@ -111,7 +110,6 @@ import State.Run.RunGen (
     tenXAt,
     tenXGraph,
     toSlice,
-    upgraderGraph,
  )
 import State.Run.RunGen qualified as RunGen
 import State.Step.Artifact (
@@ -138,12 +136,10 @@ spec = describe "the advice at every state" $ do
                 (tenXAt (plainTask "t1" [] :| [plainTask "t2" ["t1"]]) [])
         slices = map (slicesAt steps) sliceScenes
         review = everyState steps reviewGraph reviewAt
-        architect =
-            [ everyState steps architectGraph (ledAt architectGraph Architect fuel)
-            | fuel <- [Low, Balanced, Max]
-            ]
-        upgrader =
-            [ everyState steps upgraderGraph (ledAt upgraderGraph Upgrader fuel)
+        architect = ledStates Architect
+        upgrader = ledStates Upgrader
+        ledStates led =
+            [ everyState steps (RunGen.flowGraph (ledFlow led)) (ledAt led fuel)
             | fuel <- [Low, Balanced, Max]
             ]
     it "of the engineer, at each Fuel, is as main printed it" $
@@ -256,12 +252,12 @@ spec = describe "the advice at every state" $ do
                 )
             )
     -- A fresh run of a flow its role leads, past its Fuel step.
-    ledAt graph led fuel =
+    ledAt led fuel =
         either
             (error . show)
             id
             ( replay
-                graph
+                (RunGen.flowGraph (ledFlow led))
                 ( logOf
                     ( Started
                         ( Start
