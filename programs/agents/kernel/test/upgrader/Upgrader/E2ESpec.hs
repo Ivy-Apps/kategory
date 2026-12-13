@@ -146,8 +146,12 @@ scrubSpec = describe "upgrader-scrub" $ do
                 [ "#!/bin/sh"
                 , "[ -z \"${GH_DEBUG+x}\" ] || { echo 'GH_DEBUG reached gh' >&2; exit 9; }"
                 , "case \"$3\" in"
-                , "  github.com/" <> Text.unpack privateRepo <> ") echo '{\"visibility\":\"PRIVATE\"}' ;;"
-                , "  github.com/" <> Text.unpack unanswered <> ") echo 'gh auth login' >&2; exit 4 ;;"
+                , "  github.com/"
+                    <> Text.unpack privateRepo
+                    <> ") echo '{\"visibility\":\"PRIVATE\"}' ;;"
+                , "  github.com/"
+                    <> Text.unpack unanswered
+                    <> ") echo 'gh auth login' >&2; exit 4 ;;"
                 , "  *) echo 'GraphQL: Could not resolve to a Repository with the name x' >&2; exit 1 ;;"
                 , "esac"
                 ]
@@ -162,14 +166,24 @@ scrubSpec = describe "upgrader-scrub" $ do
 
 -- | @<class>\\t<line>:<col>@ of the first NEEDLE in BODY, 1-based code points.
 hitAt :: Text -> Text -> Text -> Text
-hitAt cls body needle = case [ (n, Text.length before + 1) | (n, line) <- zip [1 :: Int ..] (Text.lines body), let (before, after) = Text.breakOn needle line, not (Text.null after)] of
+hitAt cls body needle = case [ (n, Text.length before + 1)
+                             | (n, line) <- zip [1 :: Int ..] (Text.lines body)
+                             , let (before, after) = Text.breakOn needle line
+                             , not (Text.null after)
+                             ] of
     (line, column) : _ -> cls <> "\t" <> Text.pack (show line) <> ":" <> Text.pack (show column)
     [] -> error ("no " <> Text.unpack needle <> " in the body")
 
 {- | The exe on INPUT as its stdin, a file so stdin is no terminal: its exit
 code, stdout and stderr lines.
 -}
-scrubIn :: FilePath -> [(String, String)] -> FilePath -> [String] -> ByteString -> IO (ExitCode, Text, [Text])
+scrubIn ::
+    FilePath ->
+    [(String, String)] ->
+    FilePath ->
+    [String] ->
+    ByteString ->
+    IO (ExitCode, Text, [Text])
 scrubIn bin env root args input = do
     let file = root </> "stdin"
     ByteString.writeFile file input

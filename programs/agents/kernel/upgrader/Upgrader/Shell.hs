@@ -43,7 +43,15 @@ import GHC.IO.Encoding (
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
-import System.IO (hClose, hIsTerminalDevice, hSetEncoding, stderr, stdin, stdout, utf8)
+import System.IO (
+    hClose,
+    hIsTerminalDevice,
+    hSetEncoding,
+    stderr,
+    stdin,
+    stdout,
+    utf8,
+ )
 import System.IO qualified as IO
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Unistd (getSystemID, nodeName)
@@ -136,7 +144,8 @@ tryScrub opts =
         Left e
             | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
             | otherwise ->
-                pure (Left (fromMaybe "" (listToMaybe (Text.lines (Text.pack (displayException e))))))
+                pure
+                    (Left (fromMaybe "" (listToMaybe (Text.lines (Text.pack (displayException e))))))
   where
     -- Strict Text: evaluating the whole stderr text forces every hit.
     forced result = do
@@ -184,7 +193,8 @@ scrubBody opts = do
 readDenyFile :: FilePath -> IO (Either Text [DenyWord])
 readDenyFile path =
     try @IOException (ByteString.readFile path) >>= \case
-        Left e -> pure (Left ("cannot read the deny file: " <> Text.pack (displayException e)))
+        Left e ->
+            pure (Left ("cannot read the deny file: " <> Text.pack (displayException e)))
         Right bytes -> pure $ case decodeUtf8' bytes of
             Left _ -> Left ("the deny file " <> Text.pack path <> " is not UTF-8")
             Right text -> Right (parseDenyFile text)
@@ -215,7 +225,8 @@ askGh (RepoName name) = do
                 "gh"
                 ["repo", "view", "github.com/" <> Text.unpack name, "--json", "visibility"]
             )
-                {env = Just env}
+                { env = Just env
+                }
             ""
     pure (ghAnswer exit out err)
 
@@ -228,7 +239,8 @@ stdout and stderr. Writer and stderr reader run beside the stdout reader, so
 no full pipe stalls the process; both are awaited and their failures
 rethrown.
 -}
-readProcessBytes :: CreateProcess -> ByteString -> IO (ExitCode, ByteString, ByteString)
+readProcessBytes ::
+    CreateProcess -> ByteString -> IO (ExitCode, ByteString, ByteString)
 readProcessBytes process input = do
     (inRead, inWrite) <- createPipe
     (outRead, outWrite) <- createPipe
