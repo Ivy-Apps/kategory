@@ -169,7 +169,7 @@ parseSeq digits = case decimal digits of
 a CLI record's id takes, as a gap and its evidence name a line.
 -}
 data EventRef = EventRef {run :: RunId, seq :: Natural}
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 eventRefText :: EventRef -> Text
 eventRefText ref = numberedText ref.run ref.seq
