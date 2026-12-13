@@ -277,7 +277,8 @@ own feature or of one 'allowed' names, so no spec lifts a feature above it.
 mayDepend :: (Feature, Part) -> String -> Bool
 mayDepend (feature, part) library = case (part, Map.lookup library featureNamed) of
     (Code, Just (other, Code)) -> Set.member other (allowed feature)
-    (Code, _) -> False
+    (Code, Just (_, Specs)) -> False
+    (Code, Nothing) -> False
     (Specs, Just (other, _)) -> other == feature || Set.member other (allowed feature)
     (Specs, Nothing) -> library == testlib
 

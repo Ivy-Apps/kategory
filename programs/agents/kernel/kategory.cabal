@@ -666,7 +666,8 @@ common test-properties
     , hspec
     , kategory:testlib
 
--- The category feature's unit specs alone.
+-- One feature's unit specs alone, from its testlib: `<feature>-test`, its
+-- Main `test/main/<feature>.hs`.
 test-suite category-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -674,7 +675,6 @@ test-suite category-test
   main-is:        category.hs
   build-depends:  kategory:category-testlib
 
--- The flows feature's unit specs alone.
 test-suite flows-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -682,7 +682,6 @@ test-suite flows-test
   main-is:        flows.hs
   build-depends:  kategory:flows-testlib
 
--- The review feature's unit specs alone.
 test-suite review-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -690,7 +689,6 @@ test-suite review-test
   main-is:        review.hs
   build-depends:  kategory:review-testlib
 
--- The run feature's unit specs alone.
 test-suite run-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -698,7 +696,6 @@ test-suite run-test
   main-is:        run.hs
   build-depends:  kategory:run-testlib
 
--- The protocol feature's unit specs alone.
 test-suite protocol-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -706,7 +703,6 @@ test-suite protocol-test
   main-is:        protocol.hs
   build-depends:  kategory:protocol-testlib
 
--- The effects feature's unit specs alone.
 test-suite effects-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -714,7 +710,6 @@ test-suite effects-test
   main-is:        effects.hs
   build-depends:  kategory:effects-testlib
 
--- The log feature's unit specs alone.
 test-suite log-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -722,7 +717,6 @@ test-suite log-test
   main-is:        log.hs
   build-depends:  kategory:log-testlib
 
--- The cli feature's unit specs alone.
 test-suite cli-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
