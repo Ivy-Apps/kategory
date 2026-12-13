@@ -22,7 +22,7 @@ format *ARGS:
 
 # `--inputs-from .` resolves nixpkgs through flake.lock, so this is the same
 # build the `typos` flake check runs in CI. Runs unwrapped, so it sees only the
-# committed .typos.toml — never the private global allowlist, exactly like CI.
+# committed .typos.toml - never the private global allowlist, exactly like CI.
 #
 # Spell check all files (pinned to flake.lock; identical to CI)
 typos *ARGS:

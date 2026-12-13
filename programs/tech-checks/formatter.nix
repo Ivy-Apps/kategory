@@ -16,6 +16,15 @@ let
       done
     '';
   };
+
+  emDashFix = shellCheck.writeShellApplication {
+    name = "em-dash-fix";
+    runtimeInputs = [
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    text = shellCheck.fragment ./em-dash-fix.sh;
+  };
 in
 pkgs.treefmt.withConfig {
   runtimeInputs = [
@@ -26,6 +35,7 @@ pkgs.treefmt.withConfig {
     tools.ruff
     tools.fourmolu-fixpoint
     tools.cabal-fmt
+    emDashFix
   ];
   settings = {
     # treefmt warns by default, too loud for a repo where most files have no formatter.
@@ -84,6 +94,23 @@ pkgs.treefmt.withConfig {
         command = "cabal-fmt";
         options = [ "--inplace" ];
         includes = [ "*.cabal" ];
+      };
+      # The repo writes `-`, never an em-dash. Excluded: files whose em-dash is
+      # the subject (the rule, its samples, the kernel's em-dash handling and
+      # its tests), the license and test fixtures. Whole files, as treefmt
+      # cannot exclude a line.
+      em-dash = {
+        command = "em-dash-fix";
+        includes = [ "*" ];
+        excludes = [
+          "LICENSE"
+          "programs/agents/instructions/agent.md"
+          "programs/agents/kernel/src/State/Review/Handback.hs"
+          "programs/agents/kernel/test/State/Review/HandbackSpec.hs"
+          "programs/agents/vale/samples/**"
+          "programs/agents/kernel/test/golden/**"
+          "**/fixtures/**"
+        ];
       };
     };
   };
