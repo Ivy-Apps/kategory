@@ -4,6 +4,8 @@
 # kernel store under state/, the fake gh's calls.log, writes.log, checks.log
 # and prs/<n>.json under gh/, the bare origin.git, the lead's repo/ and the
 # driver's sessions/. Prints PASS or FAIL per check and exits 1 on any FAIL.
+# A check's name is static, its id across runs: a run's values (ids, paths,
+# counts) go on INFO lines, never in a name.
 # The run checked is the root run, the one with no parent: the store also
 # holds its child runs. `--10x` checks a 10x run's root: its tasks, its drain
 # and its PRs, in place of an engineer's. `--architect` checks an architect
@@ -195,7 +197,8 @@ roots=$(sql "SELECT id FROM runs WHERE parent_run_id IS NULL")
 case $roots in
   "" | *$'\n'*)
     found=${roots//$'\n'/ }
-    echo "FAIL one root run: found ${found:-none}"
+    echo "FAIL one root run"
+    echo "INFO root runs found: ${found:-none}"
     exit 1
     ;;
   *) root=$roots ;;
@@ -215,7 +218,8 @@ check() {
   fi
 }
 
-check "root run $root finished" "$status" = finished
+check "the root run finished" "$status" = finished
+echo "INFO root run: $root"
 case $kind in
   10x)
     self_resumed
@@ -244,7 +248,8 @@ case $kind in
     docs=$(root_count events "type = 'doc.written'")
     doc=$(doc_path)
     check "doc.written logged" "$docs" -ge 1
-    check "the doc doc.written names is not empty: ${doc:-none}" -s "$doc"
+    check "the doc doc.written names is not empty" -s "$doc"
+    echo "INFO the doc doc.written names: ${doc:-none}"
     ;;
   review)
     # The one PR the world seeded, at the head its pull ref holds.
@@ -270,15 +275,19 @@ case $kind in
     writes=$(gh_writes)
     sessions=$(session_count)
     shards=$(shards_planned)
-    check "state report review --pr $url exits 0" "$reported" -eq 0
+    check "state report review exits 0" "$reported" -eq 0
     check "the report's pr is the PR's URL" "$right_pr" = true
-    check "the report's headSha is the PR's head $head" "$right_head" = true
+    check "the report's headSha is the PR's head" "$right_head" = true
     check "the report's verdict is mergeable, changes_needed or dont_merge, or incomplete with its shortfalls" "$known_verdict" = true
     check "a judged report leaves no file uncovered" "$covered" = true
     check "the report's findings are a list" "$listed" = true
     check "the markdown report starts with a ## heading" "${markdown:0:3}" = "## "
-    check "gh wrote nothing to GitHub and served every call${writes:+: $writes}" -z "$writes"
-    check "the run took at most 3 sessions: $sessions" "$sessions" -le 3
+    check "gh wrote nothing to GitHub and served every call" -z "$writes"
+    check "the run took at most 3 sessions" "$sessions" -le 3
+    echo "INFO the PR: $url"
+    echo "INFO the PR's head: $head"
+    echo "INFO gh writes and unserved calls: ${writes:-none}"
+    echo "INFO sessions: $sessions"
     echo "INFO shards planned, seams included: $shards"
     echo "INFO the report's shortfalls: ${shortfalls:-none}"
     ;;
