@@ -24,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import System.Exit (ExitCode (..))
-import Upgrader.Scrub (Span (..))
+import Upgrader.Scrub (Span (..), tshow)
 
 {- | @gitleaks ARGS@ with the body on stdin prints its JSON report on stdout
 and nothing on stderr unless it fails. @--ignore-gitleaks-allow@: a body
@@ -147,6 +147,3 @@ columnSpan body finding =
             <> tshow finding.endLine
             <> " column "
             <> tshow finding.endColumn
-
-tshow :: (Show a) => a -> Text
-tshow = Text.pack . show

@@ -12,7 +12,7 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (cover, forAll, (===))
+import Hedgehog (cover, eval, forAll, (===))
 import System.Exit (ExitCode (..))
 import Test.Hspec (
     Expectation,
@@ -25,6 +25,7 @@ import Test.Hspec (
     shouldThrow,
  )
 import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.QuickCheck (modifyMaxSuccess)
 import Upgrader.Scrub (
     Class (..),
     Column (..),
@@ -51,6 +52,7 @@ import Upgrader.ScrubGen (
     dotted,
     genCleanBody,
     genDirtyBody,
+    genGluedBody,
     genNames,
     repoNamed,
     token,
@@ -121,6 +123,13 @@ spec = do
             leaves
                 context
                 "/api/v1/orders /10x-engineer https://github.com/usr/bin docs/adr/0001.md /home"
+        it "redacts a path whatever character precedes it" $
+            scrub context "x;/tmp/a/b a&/etc/x ../../var/x"
+                `shouldBe` Scrubbed
+                    "x;[redacted:abs-path] a&[redacted:abs-path] ../..[redacted:abs-path]"
+                    [hit AbsPath 1 3, hit AbsPath 1 14, hit AbsPath 1 26]
+        it "leaves the path of a URL after its host, and a drive inside a word" $
+            leaves context "https://example.com/usr/bin/x see:/api/v1"
 
     describe "user-host" $ do
         it "redacts the local user at any host" $
@@ -166,8 +175,23 @@ spec = do
         it "redacts an IPv4 address right after a label's colon" $
             scrub context ("host:" <> dotted [10, 20, 30, 40] <> ":22")
                 `shouldBe` Scrubbed "host:[redacted:ip]" [hit Ip 1 6]
-        it "redacts a bare four-part version: the false positive we accept" $
-            redacts Ip (dotted [1, 2, 3, 4])
+        it "redacts an IPv6 address right after a label's colon" $
+            scrub context ("host:" <> colons ["2400", "cafe", "", "1"] <> " label:" <> v6)
+                `shouldBe` Scrubbed "host:[redacted:ip] label:[redacted:ip]" [hit Ip 1 6, hit Ip 1 25]
+        it "redacts an address whatever character precedes it" $
+            scrub context ("x" <> dotted [10, 20, 30, 40] <> " .x" <> v6)
+                `shouldBe` Scrubbed "x[redacted:ip] .x[redacted:ip]" [hit Ip 1 2, hit Ip 1 16]
+        it "redacts the leading address of a host name and before an ellipsis" $
+            scrub
+                context
+                (dotted [10, 20, 30, 40] <> ".nip.io " <> dotted [10, 20, 30, 41] <> "...done")
+                `shouldBe` Scrubbed
+                    "[redacted:ip].nip.io [redacted:ip]...done"
+                    [hit Ip 1 1, hit Ip 1 20]
+        it
+            "redacts a bare four-part version, glued to a v too: the false positive we accept"
+            $ scrub context (dotted [1, 2, 3, 4] <> " v" <> dotted [1, 2, 3, 4])
+                `shouldBe` Scrubbed "[redacted:ip] v[redacted:ip]" [hit Ip 1 1, hit Ip 1 10]
         it "leaves the documentation ranges and loopback" $
             leaves context . Text.unwords $
                 [ dotted [192, 0, 2, 1]
@@ -179,14 +203,34 @@ spec = do
                 , colons ["3fff", "", "1"]
                 , colons ["", "1"]
                 ]
-        it "leaves a type signature, a time, a version and a hash" $
-            leaves context "x :: Int 12:30:45 v1.2.3.4 1.2.3 46df6d2 1.2.3.4.5"
+        it "leaves a type signature, a time, a version, a hash and a path in code" $
+            leaves context "x :: Int 12:30:45 1.2.3 46df6d2 1.2.3.4.5 std::io Self::default"
 
     describe "user" $ do
-        it "redacts a home by tilde and a path through the user's directory" $
-            mapM_ (redacts User) ["~" <> userName, "/data/" <> userName <> "/notes"]
-        it "leaves the name as a word and in a relative path" $
-            leaves context (userName <> " ran profiles/" <> userName <> "/x")
+        it "redacts a home by tilde" $
+            redacts User ("~" <> userName)
+        it "redacts the user's segment of any path, whatever precedes it" $
+            let body =
+                    Text.unwords
+                        [ "/data/" <> userName <> "/notes"
+                        , "../../home/" <> userName <> "/x"
+                        , "home/" <> userName
+                        , "x;Users\\" <> userName <> "\\y"
+                        ]
+             in scrub (asked context body) body
+                    `shouldBe` Scrubbed
+                        ( Text.unwords
+                            [ "/data/[redacted:user]/notes"
+                            , "../..[redacted:abs-path]"
+                            , "home/[redacted:user]"
+                            , "x;Users\\[redacted:user]\\y"
+                            ]
+                        )
+                        [hit User 1 7, hit AbsPath 1 24, hit User 1 43, hit User 1 57]
+        it "leaves the name as a word, a longer segment and in a URL's path" $
+            leaves
+                context
+                (userName <> " ran /data/" <> userName <> "x https://example.com/" <> userName)
 
     describe "host" $ do
         it "redacts the host's first label and its full name, in any case" $
@@ -255,6 +299,29 @@ spec = do
                 `shouldBe` Scrubbed
                     (placeholderOf Secret <> placeholderOf PrivateRepo)
                     [hit Secret 1 1, hit PrivateRepo 1 6]
+        it "asks about a name right behind an address, as the scan sees it" $ do
+            let body = dotted [10, 20, 30, 40] <> repo
+            scrubRepos [(repo, Private)] body
+                `shouldBe` Scrubbed
+                    (placeholderOf Ip <> placeholderOf PrivateRepo)
+                    [hit Ip 1 1, hit PrivateRepo 1 12]
+        it "asks about a GitHub URL right behind a redaction" $
+            let body = "zqword//github.com/" <> repo
+             in scrub (reposOf [] body) {deny = parseDenyFile "zqword"} body
+                    `shouldBe` Scrubbed
+                        ("[redacted:deny-list]//github.com/" <> repo)
+                        [hit DenyList 1 1]
+        it "redacts a GitHub reference whatever character precedes it" $
+            scrubRepos
+                [(repo, NotFound)]
+                ("x;github.com/" <> repo <> " url=github:" <> repo)
+                `shouldBe` Scrubbed
+                    "x;[redacted:private-repo] url=[redacted:private-repo]"
+                    [hit PrivateRepo 1 3, hit PrivateRepo 1 30]
+        it "leaves a longer host than GitHub's and a longer scheme" $
+            leavesRepos
+                [(repo, NotFound)]
+                ("docs.github.com/" <> repo <> " xgithub:" <> repo)
         it "asks nothing about a name an earlier redaction cut short" $
             let body = "zqorg/zqapp-zqword"
              in scrub (reposOf [] body) {deny = parseDenyFile "zqword"} body
@@ -342,6 +409,17 @@ spec = do
             body <- forAll genCleanBody
             cover 5 "clean body" (not (Text.null body))
             scrub (contextOf names body) body === Scrubbed body []
+        -- A miss needs two fragments glued just so: more cases than the rest.
+        modifyMaxSuccess (const 1000) $
+            it "the scan asks gh only about names repoCandidates lists" $
+                hedgehog $ do
+                    names <- forAll genNames
+                    body <- forAll (genGluedBody names)
+                    -- A name gh was not asked about throws: evaluating the result is the check.
+                    let out = scrub (contextOf names body) body
+                    cover 5 "a redaction" (not (null out.hits))
+                    _ <- eval (Text.length out.body + length out.hits)
+                    pure ()
   where
     coverClasses out = do
         cover 5 "clean body" (null out.hits)
@@ -440,6 +518,12 @@ references =
     , ("ssh://git@github.com:22/" <> repo, placeholderOf PrivateRepo)
     , ("git://github.com/" <> repo, placeholderOf PrivateRepo)
     , ("//github.com/" <> repo, placeholderOf PrivateRepo)
+    , ("github:" <> repo, placeholderOf PrivateRepo)
+    ,
+        ( "https://codeload.github.com/" <> repo <> "/tar.gz/main"
+        , placeholderOf PrivateRepo <> "/tar.gz/main"
+        )
+    , ("https://gist.github.com/" <> repo, placeholderOf PrivateRepo)
     , ("https://zq:" <> secret <> "@github.com/" <> repo, placeholderOf PrivateRepo)
     ]
 
@@ -463,3 +547,7 @@ context =
 
 colons :: [Text] -> Text
 colons = Text.intercalate ":"
+
+-- | A full IPv6 address outside every documentation range.
+v6 :: Text
+v6 = colons ["2a00", "1", "2", "3", "4", "5", "6", "7"]
