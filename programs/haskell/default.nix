@@ -67,6 +67,9 @@ in
       # `executables` lists, `testSuites` a runner call to its suite. `test`
       # is the unit suite, the one the quick runners run. A call names its
       # suite's spec dir too: quick-test counts the specs it skips there.
+      # `unitSuites`, optional, a feature to its slice of the unit suite: each
+      # gets only a runner, `<name>-test-<feature>`, since the unit suite
+      # already runs and checks its specs.
       components,
       # What the suites read from the environment: `env` the values, `bins`
       # the variables naming a built executable (see `exports`).
@@ -75,6 +78,7 @@ in
     }:
     let
       inherit (components) testSuites;
+      unitSuites = components.unitSuites or { };
       libraries = components.libraries or [ ];
       executables = components.executables or [ ];
       target = kind: component: "${package.pname}:${kind}:${component}";
@@ -241,14 +245,18 @@ in
       );
       toolchain = shell.nativeBuildInputs;
 
+      testRunner =
+        call: suite:
+        cabalRunner toolchain {
+          inherit call;
+          command = "run_test ${lib.escapeShellArg suite}";
+        };
       runners =
-        lib.mapAttrs (
-          call: suite:
-          cabalRunner toolchain {
-            inherit call;
-            command = "run_test ${lib.escapeShellArg suite}";
-          }
-        ) testSuites
+        lib.mapAttrs testRunner testSuites
+        // lib.mapAttrs' (feature: suite: {
+          name = "test-${feature}";
+          value = testRunner "test-${feature}" suite;
+        }) unitSuites
         // {
           quick-typecheck = ghcidRunner "quick-typecheck";
           quick-test = ghcidRunner "quick-test";

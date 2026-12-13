@@ -13,17 +13,18 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 |---|---|
 | `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
 | `nix run .#kernel-quick-test -- <FooSpec \| -m pattern>...` | Runs the unit-suite examples the filter selects in that session. Fails when none match. `--rerun`: the last run's failures only. No filter: `kernel-test` |
-| `nix run .#kernel-test [-- <pattern>]` | `cabal test state-test`, the unit suite, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
+| `nix run .#kernel-test-<feature> [-- <pattern>]` | `cabal test <feature>-test`, one feature's unit specs, fixed seed: a slice runs its own feature's |
+| `nix run .#kernel-test [-- <pattern>]` | `cabal test unit-test`, every feature's unit specs, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
 | `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
-| `nix develop -c just tech haskell` | One Nix build of both suites and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
+| `nix develop -c just tech haskell` | One Nix build of every suite and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
 `kernel-build` is `cabal build all`. `just kernel <runner> <args>` is the same
 as `nix run .#kernel-<runner> -- <args>`.
 
-`kernel-build`, `kernel-test` and `kernel-e2e` write their full output to a
+`kernel-build` and the test runners write their full output to a
 temp file and print `log: <path>` first. On failure they print the log without
 GHC's `[ 1 of 9] Compiling` lines, capped at 200; on success its last 10
 lines. Read the log instead of rerunning the check.
@@ -35,12 +36,12 @@ rebuilds cold.
 
 Caveats:
 
-- `kernel-test` and `kernel-e2e` take the pattern bare, with no `--match` in
+- The test runners take the pattern bare, with no `--match` in
   front: `nix run .#kernel-test -- State.Run.Event`. All words join into one
   hspec pattern, a substring of the spec path. They read `--match X` as the
   text "--match X". A pattern must match in that runner's own suite.
 - `kernel-quick-test` takes several filters, ORed. `FooSpec` or a path
-  `test/State/FooSpec.hs` runs exactly that module (`/State.Foo/`); a
+  `test/run/State/FooSpec.hs` runs exactly that module (`/State.Foo/`); a
   basename in two dirs runs both and names them; one naming no spec file
   exits 2. Each `-m` starts a pattern, and the words after it join it, as
   `just` drops quoting. Other words join one pattern.
@@ -51,7 +52,8 @@ Caveats:
   default shell has none, and `nix develop` in the kernel dir opens the
   default shell, since the kernel has no flake of its own. The
   `nix run .#kernel-*` runners carry their own toolchain.
-- `quick-test` and `kernel-test` run the unit suite only. `quick-test` says
+- `quick-test` and `kernel-test` run `unit-test`, every feature's unit
+  specs and no E2E one. `quick-test` says
   how many E2E spec modules it skipped. An E2E spec runs with `kernel-e2e`,
   which builds the executables first.
 - An idle ghcid session dies after 2h; the next quick call respawns it
@@ -64,11 +66,20 @@ feature. Each module is found by hspec-discover but also listed in its
 
 - A library module is `<feature>/<Module>.hs`, in `library <feature>`. Its
   feature dir and the DAG it obeys: `agents-frontend.md`, Kernel.
-- A unit spec is `test/<Module>Spec.hs`, in `state-test`.
+- A unit spec is `test/<feature>/<Module>Spec.hs`, in `<feature>-testlib`,
+  the lowest feature whose testlib covers its imports. Its fixtures
+  (doubles, generators) live there too. A testlib depends on `testlib`, its
+  own feature and the features below it, and their testlibs:
+  `ArchitectureSpec` refuses one above. Its `<Feature>Specs` module runs them
+  all (hspec-discover `--module-name`).
+- `test-suite <feature>-test` runs one feature's specs; `unit-test` runs
+  every feature's, and is the quick runners' first unit. Their Mains are
+  `test/main/<feature>.hs` and `test/main/unit.hs`.
 - An E2E spec, one that runs the built binaries, git or ctx, is
   `e2e/<Module>Spec.hs`, in `state-e2e`.
-- A helper both suites share (doubles, generators, fixtures) goes in
-  `testlib/`, the private `library testlib`.
+- `testlib/`, the private `library testlib`, holds only feature-agnostic
+  helpers (`TestHook`, `State.Golden`, `Concurrently`, `State.Files`) and
+  depends only on `kategory:effects`.
 
 The executables `state` and `state-hook` hold only `Main` and depend on
 `kategory:cli`.
@@ -102,6 +113,9 @@ tooling = haskell.mkPackage {
     # tests.<key>. `test` is the unit suite: the quick runners and the
     # repl's first unit use it.
     testSuites = { test = "foo-test"; };
+    # optional: feature -> a suite of part of the unit specs; each gets
+    # only a runner foo-test-<feature>, no check.
+    unitSuites = { bar = "bar-test"; };
     executables = [ "foo" ]; # optional
   };
   testEnv = { env = { }; bins = { }; }; # optional
@@ -112,8 +126,10 @@ Then wire it in `flake.nix` like `kernelDev`: `tooling.apps` into `apps`,
 `tooling.shell` as `devShells.foo` (the quick runners enter it), and
 `tooling.tests.<key>` as one check per suite, `tooling.lint` and
 `linkFarmFromDrvs` of `tooling.scripts` into `programs/tech-checks/haskell.nix`.
-The kernel's are `haskell-tests` (`tooling.tests.test`) and `haskell-e2e`
-(`tooling.tests.e2e`). Each runs one suite's binary from the same build, so
-both suites compile once. Install `dontCheck package`, so a profile never
-waits on it. Never name the passthru attribute `dev`: stdenv reads a
+The kernel's are `haskell-tests` (`tooling.tests.test`, `unit-test`) and
+`haskell-e2e` (`tooling.tests.e2e`). Each runs one suite's binary from the
+same build, which compiles every suite once, the feature suites too. Install
+the package with `dontCheck` and `setBuildTargets` on its executables, so a
+profile never waits on a suite or a testlib. A sub-library's dependencies go
+in `libraryHaskellDepends`: cabal configures every component even then. Never name the passthru attribute `dev`: stdenv reads a
 dependency's `dev` as its dev output.

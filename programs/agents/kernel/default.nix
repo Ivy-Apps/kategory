@@ -225,6 +225,9 @@ pkgs.runCommand "state"
             test = "unit-test";
             e2e = "state-e2e";
           };
+          # Each feature's `<feature>-test`, ArchitectureSpec holds one per
+          # feature: its runner kernel-test-<feature>.
+          unitSuites = lib.genAttrs features (feature: "${feature}-test");
           executables = [
             "state"
             "state-hook"
