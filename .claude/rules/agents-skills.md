@@ -17,7 +17,7 @@ External sets are flake inputs, not `fetchFromGitHub`: `allow-import-from-deriva
 is false, so only a plain store path can be `readDir`'d, which is what lets the
 allowlist use bare skill names searched for recursively.
 
-`10x-engineer` is in `factory` and `local` and spawns the `engineer` role, which preloads `engineer`.
+`10x-engineer` is in `tenx` and spawns the `engineer` role, which preloads `engineer`.
 
 ### Optional skills
 

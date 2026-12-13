@@ -28,8 +28,8 @@ let
   # Custom skills committed under ./custom. Only names listed here are installed;
   # any other directory stays committed as a draft. See ./custom/README.md.
   custom = [
-    "10x-engineer" # /10x-engineer - run engineers across issues and repos, merge what the user approved, factory only
-    "android" # Android and Kotlin Multiplatform builds on the factory's global toolchain, read by path, factory only
+    "10x-engineer" # /10x-engineer - run engineers across issues and repos, merge what the user approved, in the tenx profile
+    "android" # Android and Kotlin Multiplatform builds on a host's global toolchain, read by path; for a host profile that lists it
     "architect" # /architect - design talk on abstraction levels on the state kernel: an issue, a doc or one child engineer
     "category-theory-doc" # Category Theory model of a design; a user command (/category-theory-doc) with no reader until the standards-plan lens reads it by path (#612 task p3)
     "close-gaps" # /close-gaps - close the recorded agent gaps in one PR; a user command in no profile until the main-sync PR after #848 T5 adds its profile line and drops the .claude/skills symlink

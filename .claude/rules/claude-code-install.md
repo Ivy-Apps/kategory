@@ -38,14 +38,14 @@ link. Never replace the directory: deleting one empties it under a session that
 has it open, and Claude Code keeps its own `synced/` there.
 
 The factory's Remote Control units run the unwrapped binary, so
-`modules/home/factory/claude-factory.nix` installs the factory profile's
+`modules/home/factory/claude-factory.nix` installs the factory flavor's
 `runtime` too (listed in `programs/agents/profiles/base/profile.nix`).
 
 ### Subagent files
 
 - `home.file` installs `agentFiles` in the shared home profile and
-  `factory.agentFiles`, with the factory profile's `agent.md`, in the
-  factory's. Install shells copy the renders too.
+  `factory.agentFiles`, with the prose of the caller's `factory` profiles,
+  in the factory's. Install shells copy the renders too.
 - `~/.claude/agents` is a normal directory. The catalog's role names are
   Nix-owned: a file under one is replaced with no backup; any other name is
   left alone. A project's own `.claude/agents/<name>.md` beats it in that repo.

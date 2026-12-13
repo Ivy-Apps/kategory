@@ -84,3 +84,6 @@ Follow-ups, not done:
 
 - #300: the agent compiler.
 - #345: the `claude-all` flavor.
+- #27: kategory ships no `local` or `factory` profile; callers pass
+  `profiles = { local, factory }` (nixos#869), each empty by default; new
+  `tenx` profile.
