@@ -76,7 +76,7 @@ def test_rules_load_from_any_depth_in_path_order(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "body"),
     [
-        ("---\ndescription: x\n---\nBody\n", "Body\n"),
+        ("---\ndescription: x\n---\nBody\nMore\n", "Body\nMore\n"),
         ("---\r\npaths:\r\n---\r\nBody\r\n", "Body\n"),
         ("---\nnever closed\n", "---\nnever closed\n"),
         ("Body\n---\n", "Body\n---\n"),
@@ -110,9 +110,9 @@ def test_a_rule_past_the_cap_keeps_its_start_and_names_its_file(
 
 def test_undecodable_bytes_are_replaced(tmp_path: Path) -> None:
     path = rule(tmp_path, "r.md", "")
-    _ = path.write_bytes(b"caf\xe9\n")
+    _ = path.write_bytes(b"bad \xff byte\n")
 
-    assert load_rules(tmp_path, None) == Loaded([Rule(path, "caf�\n")], [])
+    assert load_rules(tmp_path, None) == Loaded([Rule(path, "bad � byte\n")], [])
 
 
 def test_a_fifo_a_folder_and_a_dangling_link_named_md_are_skipped(
