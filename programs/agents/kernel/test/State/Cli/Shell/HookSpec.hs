@@ -572,7 +572,7 @@ spec = describe "state-hook over the doubles" $ do
                             succeeded
                                 =<< stateIn
                                     world
-                                    "READY\nReviewed.\nGap: tool papercut the review tool is slow\n"
+                                    "READY\nReviewed.\nGap: harness tool papercut the review tool is slow\n"
                                     ["handback", "review-lead", "--child", child]
 
                         after <- logged world

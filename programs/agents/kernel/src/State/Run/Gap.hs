@@ -161,10 +161,10 @@ data GapDraft = GapDraft
     deriving stock (Eq, Show)
 
 {- | A bare gap's defaults (#552's Appendix B): kind other, severity slowdown,
-no evidence; and source harness, as an unsourced @Gap:@ line reads.
+no evidence. Its source has none: the reporter names who owns the fix.
 -}
-draft :: GapText -> GapDraft
-draft text = GapDraft Harness Other Slowdown Nothing text []
+draft :: GapSource -> GapText -> GapDraft
+draft source text = GapDraft source Other Slowdown Nothing text []
 
 -- | The gap a draft logs, met here by this role.
 filed :: GapArea -> AgentRole -> GapDraft -> Gap
@@ -179,9 +179,9 @@ filed here reporter d =
         , evidence = d.evidence
         }
 
-{- | A hand-back's @Gap: [<source>] <kind> <severity> <text>@ line, the
-source 'Harness' when left out, or one whose words do not read so: never
-refused, it logs the whole value with the defaults.
+{- | A hand-back's @Gap: <source> <kind> <severity> <text>@ line, or one
+whose words do not read so, its source left out among them: never refused,
+it logs no gap, and recording it prints the fix that logs it.
 -}
 data GapLine = WellFormed GapSource GapKind Severity GapText | Malformed GapText
     deriving stock (Eq, Show)
@@ -198,25 +198,21 @@ parseGapLine line = Text.stripPrefix "Gap:" (unlisted (Text.stripStart line)) >>
             Text.stripStart
             (asum [Text.stripPrefix marker text | marker <- ["- ", "* "]])
 
-{- | The value after @Gap:@: source, kind and severity, else kind and
-severity with source 'Harness', else malformed. No source word is a kind
-word, so the two forms never read the same line two ways.
+{- | The value after @Gap:@: source, kind, severity and text, else
+malformed. A line with no source word is malformed: no default names who
+owns the fix.
 -}
 parseGapValue :: Text -> Maybe GapLine
-parseGapValue raw =
-    asum [sourced, unsourced] <|> (Malformed <$> parseGapText value)
+parseGapValue raw = sourced <|> (Malformed <$> parseGapText value)
   where
     value = Text.strip raw
     sourced = do
-        let (sourceWord, rest) = word value
-        source <- parseByName gapSourceText sourceWord
-        rated source rest
-    unsourced = rated Harness value
-    rated source words' = do
-        let (kindWord, afterKind) = word words'
+        let (sourceWord, afterSource) = word value
+            (kindWord, afterKind) = word afterSource
             (severityWord, rest) = word afterKind
-        WellFormed source
-            <$> parseByName gapKindText kindWord
+        WellFormed
+            <$> parseByName gapSourceText sourceWord
+            <*> parseByName gapKindText kindWord
             <*> parseByName severityText severityWord
             <*> parseGapText (Text.strip rest)
     word = Text.break isSpace . Text.stripStart
@@ -243,12 +239,14 @@ gapLineRule =
         <> ", severity "
         <> choices severityText
 
--- | The gap a hand-back's line logs, met at the step it closes by the worker that sent it.
-lineGap :: GapArea -> AgentRole -> GapLine -> Gap
+{- | The gap a hand-back's line logs, met at the step it closes by the worker
+that sent it: none for a malformed line.
+-}
+lineGap :: GapArea -> AgentRole -> GapLine -> Maybe Gap
 lineGap here reporter = \case
     WellFormed source kind severity text ->
-        filed here reporter (GapDraft source kind severity Nothing text [])
-    Malformed text -> filed here reporter (draft text)
+        Just (filed here reporter (GapDraft source kind severity Nothing text []))
+    Malformed _ -> Nothing
 
 {- | Where a gap's fix stands. A linked gap duplicates the gap it names,
 maybe in another run: that gap's fix is its fix.
