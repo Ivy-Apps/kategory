@@ -278,8 +278,8 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` []
 
         it "records a gap with its source and text, words joined back" $
-            drafted ["gap", "--source", "harness", "no", "hook", "fact"]
-                `shouldBe` Right (Gap.draft (gapText "no hook fact"))
+            drafted ["gap", "--source", "code", "no", "hook", "fact"]
+                `shouldBe` Right (Gap.draft Gap.Code (gapText "no hook fact"))
 
         it "refuses a gap with no source, its fix line naming the sources" $
             case parseCommand steps ["record", "gap", "no", "hook", "fact"] of

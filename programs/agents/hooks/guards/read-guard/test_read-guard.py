@@ -12,12 +12,13 @@ from pathlib import Path
 
 import bash_commands
 import pytest
-from agent_hook import Tool, Verdict
+from agent_hook import Agent, AgentId, Caller, Role, Root, Spawned, Tool, Verdict
 from guard_harness import (
     ALLOWED,
     BLOCKED,
     BROKEN_SHFMT,
     FAIL_OPEN_CASES,
+    LEAD,
     BrokenShfmt,
     Case,
     Decision,
@@ -380,8 +381,11 @@ class Project:
         env = os.environ | {"HOME": str(self.home)}
         return judge([GUARD] if guard is None else guard, event, env)
 
-    def shell(self, command: str, guard: list[str] | None = None) -> Verdict:
-        return self.decide(shell_event(self.expand(command), cwd=str(self.root)), guard)
+    def shell(
+        self, command: str, guard: list[str] | None = None, caller: Caller = LEAD
+    ) -> Verdict:
+        event = shell_event(self.expand(command), cwd=str(self.root), caller=caller)
+        return self.decide(event, guard)
 
     def read(self, file_path: str, tool_input: ToolInput) -> Verdict:
         return self.decide(
@@ -498,6 +502,64 @@ def test_a_print_check_runs_no_command_from_the_repository_config(
     told = decision(project.shell(f"head {repo}/tracked"))
 
     assert (told, marker.exists()) == (BLOCKED, False)
+
+
+def subagent(role: str | None) -> Spawned:
+    return Spawned(Agent(AgentId("a1"), None if role is None else Role(role)))
+
+
+# A role that never edits has no Edit to feed, so the print rule skips it.
+ROLE_PRINT_CASES: list[Case[Caller]] = [
+    (
+        ALLOWED,
+        "a researcher's print of a tracked file is allowed",
+        subagent("researcher"),
+    ),
+    (
+        BLOCKED,
+        "an implementer's print of a tracked file is blocked",
+        subagent("implementer"),
+    ),
+    (BLOCKED, "a print by a subagent with no role is blocked", subagent(None)),
+    (BLOCKED, "a print by a lead started as no role is blocked", Root(None)),
+    (
+        BLOCKED,
+        "a print by a lead started as engineer is blocked",
+        Root(Role("engineer")),
+    ),
+    (
+        ALLOWED,
+        "a print by a lead started as review-lead is allowed",
+        Root(Role("review-lead")),
+    ),
+]
+
+
+@guard_cases(ROLE_PRINT_CASES)
+def test_a_print_by_role(project: Project, want: Decision, given: Caller) -> None:
+    assert decision(project.shell("head small-a", caller=given)) == want
+
+
+callers = st.one_of(
+    st.builds(
+        Root,
+        st.none() | st.builds(Role, st.from_regex(r"[a-z-]{1,12}", fullmatch=True)),
+    ),
+    st.builds(
+        subagent, st.none() | st.sampled_from(["researcher", "implementer", "reviewer"])
+    ),
+)
+
+
+@settings(deadline=None, max_examples=30)  # Each example runs the guard.
+@given(callers)
+def test_the_byte_cap_holds_in_every_role(project: Project, caller: Caller) -> None:
+    told = (
+        decision(project.shell("cat huge", caller=caller)),
+        decision(project.shell("cat small-a", caller=caller)),
+    )
+
+    assert told == (BLOCKED, ALLOWED)
 
 
 @guard_cases(READ_CASES)

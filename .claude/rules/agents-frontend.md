@@ -58,7 +58,7 @@ kernel prints none: step text and kernel output never pass through
 
 **`kernel/` is a pure core in `src/State/` behind a thin `effectful` shell:
 every IO action is an effect in `src/Effects/`, one per file with its IO
-interpreter, and tests run the shell on the doubles in `test/Doubles/`.**
+interpreter, and tests run the shell on the doubles in `testlib/Doubles/`.**
 `ArchitectureSpec` refuses IO or effects in any other module, and an import
 from a higher layer, lowest first:
 
@@ -132,7 +132,12 @@ in its last turn) from what the agent did, so a hook keeps no
 state and reads no vendor file. A backend sends no git state: the kernel
 reads a subagent's worktree and commits itself, at its spawn and its end
 (`state slice worktree`, else a `Worktree:` prompt line). `call` is the harness's
-tool call id (OpenTelemetry's `gen_ai.tool.call.id`). Besides the tool events, `agentStart` (a subagent
+tool call id (OpenTelemetry's `gen_ai.tool.call.id`). Beside the wire, the
+Claude Code backend logs each tool call that ended, a failed one too, as one
+`ToolCallEnded` line (OpenCode writes none yet): the harness's own tool name, its duration and an error
+class, never error text, appended to the day's file under
+`$XDG_STATE_HOME/agents/tool-calls`. No hook sees it, and a log it cannot
+write changes no answer. Besides the tool events, `agentStart` (a subagent
 starts) and `promptExpansion` (a typed `/skill`) only add context, and name no
 tools; `agentStop` (any agent stops, the lead too) names none either, and its
 hooks run for their effect alone: what they print is dropped. So do
@@ -141,9 +146,10 @@ hooks run for their effect alone: what they print is dropped. So do
 `vocabulary.json`'s `errors` and `endReasons`. The tool
 `stopAgent` is one agent stopping another. The state hooks are `kernel/hooks.nix`, run by the Haskell
 `state-hook`: each finds its run through the agent's binding, at any depth,
-and `route`, their one denying hook, refuses a `state` call aimed at another
-run, a subagent's `state init` with no parent and a lead's write before its
-`state init`.
+and two deny. `route` refuses a `state` call aimed at another run, a
+subagent's `state init` with no parent and a lead's write before its
+`state init`. `handback` refuses a worker's hand-back whose line 1 opens with
+no token, once per agent: the worker calls again, and its retry goes through.
 Why: `docs/adr/0016-hooks-drive-the-state-record.md`.
 
 `hooks/guards/` holds the guards, Python programs on the contract that stop an

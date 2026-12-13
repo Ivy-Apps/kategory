@@ -8,7 +8,7 @@ import Data.List (isPrefixOf, isSuffixOf, stripPrefix)
 import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
-import System.Directory (doesDirectoryExist, listDirectory)
+import State.Files (packageFiles)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -41,7 +41,8 @@ spec = describe "kernel architecture" $ do
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
         files <-
-            (["state.cabal"] <>) . concat <$> traverse packageFiles ["src", "app", "test"]
+            (["state.cabal"] <>) . concat
+                <$> traverse packageFiles ["src", "app", "testlib", "test", "e2e", "upgrader"]
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
           | (file, source) <- sources
@@ -110,17 +111,6 @@ spec = describe "kernel architecture" $ do
                 (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> imports name)
                 others
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
-
--- | Every file under a directory of the package.
-packageFiles :: FilePath -> IO [FilePath]
-packageFiles dir = do
-    entries <- map ((dir <> "/") <>) <$> listDirectory dir
-    concat <$> traverse below entries
-  where
-    below entry =
-        doesDirectoryExist entry >>= \case
-            True -> packageFiles entry
-            False -> pure [entry]
 
 -- | The modules a flow is built from; none may know who runs it.
 flowModules :: [String]
@@ -224,6 +214,7 @@ kernelData =
     , "Data.Projection.Tasks"
     , "Data.Projection.Views"
     , "Data.Report"
+    , "Data.Report.Gaps"
     , "Data.Table"
     , "Data.Tsv"
     ]

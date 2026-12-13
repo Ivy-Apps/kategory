@@ -107,6 +107,7 @@ Nix declarations read too; a test holds the enums below to it.
 """
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -1340,3 +1341,192 @@ def as_str(value: Json) -> str:
 
 def parse_json(text: str) -> Json:
     return cast("Json", json.loads(text))
+
+
+# The tool-call timing log: one JSON line per ended tool call, beside the hook
+# wire rather than on it. A backend builds the record and appends its line; no
+# hook sees it.
+
+ToolName = NewType("ToolName", str)
+
+
+@dataclass(frozen=True, slots=True)
+class ExitCode:
+    """The shell command exited with status `code`."""
+
+    code: int
+
+
+@dataclass(frozen=True, slots=True)
+class Interrupted:
+    """The person interrupted the call."""
+
+
+@dataclass(frozen=True, slots=True)
+class Other:
+    """Any other failure. Its text is never logged: it may hold anything."""
+
+
+type ErrorClass = ExitCode | Interrupted | Other
+
+
+@dataclass(frozen=True, slots=True)
+class Succeeded:
+    """The tool ran and reported no failure."""
+
+
+@dataclass(frozen=True, slots=True)
+class Failed:
+    error: ErrorClass
+
+
+type ToolOutcome = Succeeded | Failed
+
+
+@dataclass(frozen=True, slots=True)
+class Shell:
+    """A shell call: its whole command, and whether it ran in the background."""
+
+    cmd: str
+    background: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OtherTool:
+    """Any tool but the shell."""
+
+
+type ToolShape = Shell | OtherTool
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCallEnded:
+    """A tool call ended at `end`, `duration_ms` after it started, None when
+    the harness does not tell. `tool` is the harness's own name of the tool,
+    not the vocabulary's, so two tools the vocabulary folds stay apart.
+
+    Its line names each field as OpenTelemetry's semantic conventions do
+    (https://github.com/open-telemetry/semantic-conventions, GenAI spans):
+
+        end          the span's end time, RFC 3339 UTC
+        duration_ms  the span's duration, in milliseconds
+        call         gen_ai.tool.call.id
+        tool         gen_ai.tool.name
+        session      gen_ai.conversation.id
+        role         gen_ai.agent.name
+        cwd          process.working_directory
+        cmd          process.command_line, cut to CMD_LIMIT characters
+        error        error.type; `Exit code N` carries process.exit.code
+        background   none: see `tool_call_line`
+    """
+
+    end: datetime
+    duration_ms: int | None
+    call: CallId | None
+    tool: ToolName
+    session: SessionId
+    caller: Caller
+    cwd: Path
+    shape: ToolShape
+    outcome: ToolOutcome
+
+
+CMD_LIMIT = 200
+OTHER_ERROR = "_OTHER"  # OpenTelemetry's `error.type` fallback
+
+
+def tool_call_line(call: ToolCallEnded) -> bytes:
+    """The call's log line: one JSON object, ASCII, `\\n`-terminated."""
+    match call.shape:
+        case Shell(cmd=full, background=background):
+            cmd: str | None = full[:CMD_LIMIT]
+        case OtherTool():
+            cmd, background = None, False
+    fields: JsonObject = {
+        "end": emit_time(call.end),
+        "duration_ms": call.duration_ms,
+        "call": call.call,
+        "tool": call.tool,
+        "session": call.session,
+        "role": caller_role(call.caller),
+        "cwd": str(call.cwd),
+        "cmd": cmd,
+        "error": emit_outcome(call.outcome),
+        # No OpenTelemetry name: a background call's duration may be its
+        # launch only, so a reader must be able to leave it out.
+        "background": background,
+    }
+    # ASCII, so a lone surrogate in a path or command is escaped, never an
+    # encode error; no NaN, which RFC 8259 JSON has no word for.
+    text = json.dumps(fields, ensure_ascii=True, allow_nan=False)
+    return (text + "\n").encode("ascii")
+
+
+def caller_role(caller: Caller) -> Role | None:
+    """A subagent's type, else the lead's role, as `emit_caller` names them."""
+    match caller:
+        case Root(role=role):
+            return role
+        case Spawned(agent=Agent(role=role)):
+            return role
+
+
+def may_edit(role: Role | None, edit_roles: frozenset[str]) -> bool:
+    """Whether a caller of `role` may edit, `edit_roles` the roles whose
+    capabilities hold `edit`. With no role it may: an edit rule stays on where
+    the hook cannot tell."""
+    return role is None or role in edit_roles
+
+
+def emit_outcome(outcome: ToolOutcome) -> str | None:
+    match outcome:
+        case Succeeded():
+            return None
+        case Failed(error=error):
+            return emit_error(error)
+
+
+def emit_error(error: ErrorClass) -> str:
+    match error:
+        case ExitCode(code=code):
+            return f"Exit code {code}"
+        case Interrupted():
+            return "interrupted"
+        case Other():
+            return OTHER_ERROR
+
+
+def state_home(env: Mapping[str, str]) -> Path | None:
+    """XDG's state home: an absolute XDG_STATE_HOME, else HOME/.local/state.
+    None: neither is absolute. analyze.py holds a copy; a test pins them."""
+    match absolute(env.get("XDG_STATE_HOME")), absolute(env.get("HOME")):
+        case Path() as state, _:
+            return state
+        case None, Path() as home:
+            return home / ".local" / "state"
+        case None, None:
+            return None
+
+
+def absolute(value: str | None) -> Path | None:
+    """`value` as a path, None when unset, empty or relative, as XDG reads it."""
+    return Path(value) if value and Path(value).is_absolute() else None
+
+
+def append_tool_call(line: bytes, end: datetime, home: Path) -> None:
+    """Appends `line` to the day file of `end` (its UTC date) under the state
+    home `home`. Raises OSError on any failure, a short write too: a line
+    glued to the next would lose both."""
+    folder = home / "agents" / "tool-calls"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # XDG leaves an existing directory's mode alone, and mkdir's mode yields
+    # to the umask; this leaf is ours, so it is made private every time.
+    folder.chmod(0o700)
+    day = folder / f"{end.astimezone(UTC):%Y-%m-%d}.jsonl"
+    fd = os.open(day, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        written = os.write(fd, line)
+    finally:
+        os.close(fd)
+    if written != len(line):
+        raise OSError(f"wrote {written} of {len(line)} bytes to {day}")

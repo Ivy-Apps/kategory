@@ -18,6 +18,7 @@ module State.Protocol.Handback (
     proseLines,
     lineOneWord,
     messageGaps,
+    messageGapLines,
     parseTouches,
     touchesText,
     renderHandback,
@@ -322,7 +323,11 @@ lineOneWord = tokenWordOf . fst . lineOne
 
 -- | The gaps a hand-back's @Gap:@ lines log, as 'typeHandback' logs them, also when the rest of it does not parse.
 messageGaps :: GapArea -> AgentRole -> Text -> [Event]
-messageGaps here agent = gapEvents here agent . gapLines . snd . lineOne
+messageGaps here agent = gapEvents here agent . messageGapLines
+
+-- | A hand-back's @Gap:@ lines below line 1, also when the rest of it does not parse.
+messageGapLines :: Text -> [GapLine]
+messageGapLines = gapLines . snd . lineOne
 
 -- | A @Brief:@ line's version: @v@ and a number from 1, as the brief names it.
 parseBrief :: Text -> Either Refusal Natural
@@ -533,9 +538,9 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
 stepArea :: StateName -> GapArea
 stepArea = GapArea . flattened . stateNameText
 
--- | The gaps a hand-back's @Gap:@ lines log, in order, met here by the worker that sent it.
+-- | The gaps a hand-back's well-formed @Gap:@ lines log, in order, met here by the worker that sent it.
 gapEvents :: GapArea -> AgentRole -> [GapLine] -> [Event]
-gapEvents here agent = map (Gapped . lineGap here agent)
+gapEvents here agent = mapMaybe (fmap Gapped . lineGap here agent)
 
 {- | The slice's worker ended by its hand-back, at the version its @Brief:@
 line names, else the one its latest running worker was briefed at: @READY@

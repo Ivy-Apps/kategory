@@ -418,7 +418,8 @@ yours and the children's, IMPORTANT ones first, each in bold.
 **Gaps.** `merge.done` leads to `gaps`, over the whole run: every child
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
 its own `gaps` step. Log a gap only the children together show, such as one
-friction three of them hit, and fix each wrong source. Fix or close none.
+friction three of them hit, and fix each wrong source. Link a clear
+duplicate a `similar:` line names with `state gap same`. Fix or close none.
 
 ## Epics
 

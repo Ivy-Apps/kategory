@@ -1,10 +1,13 @@
 module Effects.FileSystemSpec (spec) where
 
+import Concurrently (bothAtOnce)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (try)
 import Data.List (sort)
-import Effectful (runEff)
+import Effectful (liftIO, runEff)
 import Effects.FileSystem (
     createDirectory,
+    exists,
     inDirectory,
     listDirectory,
     readBytes,
@@ -82,3 +85,26 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
                 writeText "f" "x" >> readText (dir </> "work" </> "f")
 
         text `shouldBe` Just "x"
+
+    it "scopes the directory to its own thread, not the process" $ \dir -> do
+        let (dirA, dirB) = (dir </> "a", dir </> "b")
+        runEff . runFileSystemIO $
+            createDirectory dirA
+                >> createDirectory dirB
+                >> writeText (dirA </> "marker-a") "x"
+        (aIn, bIn, aChecked) <- (,,) <$> newEmptyMVar <*> newEmptyMVar <*> newEmptyMVar
+
+        -- The handshakes hold B inside its directory while A looks, so a
+        -- process-wide change of directory fails every run, not by timing.
+        bothAtOnce
+            ( do
+                found <- runEff . runFileSystemIO . inDirectory dirA $ do
+                    liftIO (putMVar aIn () >> takeMVar bIn)
+                    exists "marker-a" <* liftIO (putMVar aChecked ())
+                found `shouldBe` True
+            )
+            ( do
+                takeMVar aIn
+                runEff . runFileSystemIO . inDirectory dirB $
+                    liftIO (putMVar bIn () >> takeMVar aChecked)
+            )

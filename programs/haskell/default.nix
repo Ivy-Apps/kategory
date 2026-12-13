@@ -9,10 +9,21 @@ let
   shellCheck = import ../shell-check { inherit pkgs; };
   hpkgs = pkgs.haskellPackages;
 
-  # The formatters and linter: the runners, the lint check and treefmt share them.
-  tools = {
+  # The formatters and linter: the runners, the lint check and treefmt share
+  # them. Every fourmolu write goes through fourmolu-fixpoint.
+  tools = rec {
     inherit (pkgs) hlint fourmolu;
     cabal-fmt = pkgs.haskell.lib.compose.justStaticExecutables hpkgs.cabal-fmt;
+    # fourmolu in place until the files stop changing: one pass of fourmolu
+    # alone can leave a file its own check rejects.
+    fourmolu-fixpoint = shellCheck.writeShellApplication {
+      name = "fourmolu-fixpoint";
+      runtimeInputs = [
+        fourmolu
+        pkgs.coreutils
+      ];
+      text = shellCheck.fragment ./fourmolu-fixpoint.sh;
+    };
   };
 
   # The repl's GHC, heap capped: the dev shell's own ghc, found on PATH.
@@ -39,9 +50,6 @@ in
 {
   inherit tools;
 
-  # For the package's own preCheck: Setup builds each executable under dist/.
-  checkEnv = exports (exe: "$PWD/dist/build/${exe}/${exe}");
-
   # Every name it makes starts with `name`: the flake wires `shell` as
   # `devShells.<name>` and merges `apps`, `<name>-quick-typecheck` and the rest,
   # into its apps, since the quick runners spawn `nix develop .#<name>`.
@@ -52,20 +60,26 @@ in
       package,
       # Its directory from the repository root.
       dir,
-      testSuite,
-      executables ? [ ],
-      # What the suite reads from the environment: `env` the values, `bins` the
-      # variables naming a built executable (see `exports`).
+      # Its Haskell source dirs from `dir`: the linters and ghcid's staleness
+      # check read them.
+      sourceDirs,
+      # Its cabal components by name: `libraries` (the main one too) and
+      # `executables` lists, `testSuites` a runner call to its suite. `test`
+      # is the unit suite, the one the quick runners run. A call names its
+      # suite's spec dir too: quick-test counts the specs it skips there.
+      components,
+      # What the suites read from the environment: `env` the values, `bins`
+      # the variables naming a built executable (see `exports`).
       testEnv ? { },
       testFlags ? [ ],
     }:
     let
-      sourceDirs = [
-        "app"
-        "src"
-        "test"
-        "upgrader"
-      ];
+      inherit (components) testSuites;
+      libraries = components.libraries or [ ];
+      executables = components.executables or [ ];
+      target = kind: component: "${package.pname}:${kind}:${component}";
+      # quick-test's hspec failure report, for `--rerun`, from the package dir.
+      failureReport = "dist-newstyle/hspec-failures";
 
       # In a block, so one directive covers it: each script reads some.
       config = settings: ''
@@ -80,7 +94,10 @@ in
         inherit name;
         package_dir = dir;
         source_dirs = sourceDirs;
+        # The suites quick-test skips, each key naming its spec dir too.
+        skipped_dirs = lib.attrNames (removeAttrs testSuites [ "test" ]);
         test_flags = testFlags;
+        failure_report = failureReport;
         # An edit here changes the dev shell a session runs in: respawn it.
         respawn_on = [
           "flake.nix"
@@ -92,14 +109,16 @@ in
         cabal_file = "${package.pname}.cabal";
         source_dirs = sourceDirs;
         test_flags = testFlags;
+        failure_report = failureReport;
         bins = testEnv.bins or { };
-        # The test suite first: multi-unit GHCi evaluates an expression in the
+        # The unit suite first: multi-unit GHCi evaluates an expression in the
         # first unit only, and quick-test's hook needs its `Main.spec`.
         components = [
-          "${package.pname}:test:${testSuite}"
-          "lib:${package.pname}"
+          (target "test" testSuites.test)
         ]
-        ++ map (exe: "${package.pname}:exe:${exe}") executables;
+        ++ map (target "test") (lib.attrValues (removeAttrs testSuites [ "test" ]))
+        ++ map (target "lib") libraries
+        ++ map (target "exe") executables;
       };
       # cabal's solver takes no executable from an installed package, so with
       # no Hackage index it cannot meet a `build-tool-depends` (hspec-discover)
@@ -129,25 +148,27 @@ in
           "testToolDepends"
         ]
       );
+      report = shellCheck.fragment ./report.sh;
       cabal = shellCheck.fragment ./cabal.sh;
       ghcid = shellCheck.fragment ./ghcid.sh;
       # A session spawned by other scripts or for other values is respawned.
-      # The values include the suite's environment, so a session never runs
+      # The values include the suites' environment, so a session never runs
       # specs against a step table it no longer matches.
       version = builtins.hashString "sha256" (
-        ghcidConfig + cabal + ghcid + builtins.toJSON (testEnv.env or { })
+        ghcidConfig + report + cabal + ghcid + builtins.toJSON (testEnv.env or { })
       );
       # The repl inherits these from the dev shell; the runners set them.
-      cabalScript = cabalConfig + exports (_: "") { env = cabalEnv; } + cabal;
-      ghcidScript = ghcidConfig + config { inherit version; } + ghcid;
+      cabalScript = cabalConfig + exports (_: "") { env = cabalEnv; } + report + cabal;
+      ghcidScript = ghcidConfig + config { inherit version; } + report + ghcid;
 
-      # `<name>-<call>`, running the script's `run_<call>` in the
+      # `<name>-<call>`, running `command` (the script's `run_<call>`) in the
       # package directory, or where it is started when `enter` is false.
       script =
         {
           call,
           text,
           runtimeInputs,
+          command ? "run_${lib.replaceStrings [ "-" ] [ "_" ] call}",
           enter ? true,
           write ? shellCheck.writeShellApplication,
         }:
@@ -160,16 +181,20 @@ in
               "root=$(git rev-parse --show-toplevel)"
               ''cd "$root"/${lib.escapeShellArg dir}''
             ]
-            ++ [ ''run_${lib.replaceStrings [ "-" ] [ "_" ] call} "$@"'' ]
+            ++ [ ''${command} "$@"'' ]
           );
         };
+      # `programs` beside git, which finds the package directory, and
+      # `script`'s `call` and optional `command`.
       cabalRunner =
-        call:
-        script {
-          inherit call;
-          text = cabalScript;
-          runtimeInputs = [ pkgs.git ] ++ toolchain;
-        };
+        programs: args:
+        script (
+          {
+            text = cabalScript;
+            runtimeInputs = [ pkgs.git ] ++ programs;
+          }
+          // args
+        );
       # Cheap to evaluate, since an agent waits on it: the toolchain comes
       # with the dev shell a session spawns in, and nix, git and pgrep (procps
       # pulls in systemd) are the caller's. GNU stat on Darwin too: the
@@ -216,14 +241,38 @@ in
       );
       toolchain = shell.nativeBuildInputs;
 
-      runners = {
-        quick-typecheck = ghcidRunner "quick-typecheck";
-        quick-test = ghcidRunner "quick-test";
-        build = cabalRunner "build";
-        test = cabalRunner "test";
-        lint = cabalRunner "lint";
-        format = cabalRunner "format";
-      };
+      runners =
+        lib.mapAttrs (
+          call: suite:
+          cabalRunner toolchain {
+            inherit call;
+            command = "run_test ${lib.escapeShellArg suite}";
+          }
+        ) testSuites
+        // {
+          quick-typecheck = ghcidRunner "quick-typecheck";
+          quick-test = ghcidRunner "quick-test";
+          build = cabalRunner toolchain { call = "build"; };
+          # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
+          lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
+          format = cabalRunner (lib.attrValues tools) { call = "format"; };
+          accept = cabalRunner ghcidRuntime { call = "accept"; };
+        };
+
+      # The package with every suite compiled and their binaries installed,
+      # run by `tests`, never in its checkPhase: one build for every suite.
+      # Not justStaticExecutables: nothing installs it, and its GHC-reference
+      # guard is for installed binaries. No haddock: nobody reads it here.
+      # `package` must keep doCheck on: Setup builds the suites only then.
+      testBuild = pkgs.haskell.lib.compose.overrideCabal (drv: {
+        checkPhase = ":";
+        doHaddock = false;
+        postInstall = (drv.postInstall or "") + ''
+          install -Dm755 -t "$out/bin" ${
+            lib.concatMapStringsSep " " (suite: "dist/build/${suite}/${suite}") (lib.attrValues testSuites)
+          }
+        '';
+      }) package;
     in
     {
       inherit shell;
@@ -241,11 +290,29 @@ in
           watchdog
           repl
           ghcCapped
+          tools.fourmolu-fixpoint
         ]
       );
-      # The package built with its suite in checkPhase: building it is the
-      # test check. Only the executables, as an installed package would be.
-      test = pkgs.haskell.lib.compose.justStaticExecutables package;
+      # A check per suite, keyed as `testSuites`, over the one `testBuild`. In a
+      # writable copy of the source: goldens are paths relative to it. The
+      # executables the suites run are the test build's own. ctx's store goes
+      # in the build's dir: a darwin build shares the host's /tmp. A UTF-8
+      # locale, as the Haskell builder's checkPhase has: a spec encodes a
+      # non-ASCII FilePath by it. glibc has C.UTF-8 built in.
+      tests = lib.mapAttrs (
+        call: suite:
+        pkgs.runCommand "${name}-${call}"
+          {
+            nativeBuildInputs = package.getCabalDeps.testToolDepends;
+            LANG = "C.UTF-8";
+          }
+          ''
+            cp -r ${package.src} src && chmod -R u+w src && cd src
+            ${exports (exe: "${testBuild}/bin/${exe}") testEnv}export CTX_STORE=$TMPDIR/ctx
+            ${testBuild}/bin/${lib.escapeShellArg suite} ${lib.escapeShellArgs testFlags}
+            touch "$out"
+          ''
+      ) testSuites;
       # The lint runner's checks over the package's source.
       lint = pkgs.runCommand "${name}-lint" { } ''
         cd ${package.src}

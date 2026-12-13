@@ -19,22 +19,23 @@ setup() {
   git -C "$dir/repo" remote add origin "$dir/origin.git"
   git -C "$dir/repo" push -q origin main
   cd "$dir/repo" || return 1
-  root=$(state init --notes "$dir/notes" | sed -n 's/^run //p')
-  state record instructed goal "add hello.txt" >/dev/null
+  STATE=${STATE:-state}
+  root=$("$STATE" init --notes "$dir/notes" | sed -n 's/^run //p')
+  "$STATE" record instructed goal "add hello.txt" >/dev/null
 }
 
 verify() { bash -euo pipefail "$BATS_TEST_DIRNAME/verify.sh" "$@"; }
 
 handed_over_and_relayed() {
-  state handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null
-  state relay successor --session-name s --tmux-session none --platform linux >/dev/null
-  state relay ended >/dev/null
+  "$STATE" handover --reason context --summary "where it stands" --next "go on" --reviewed >/dev/null
+  "$STATE" relay successor --session-name s --tmux-session none --platform linux >/dev/null
+  "$STATE" relay ended >/dev/null
 }
 
 finished() {
-  state override ready "the test skips the flow" >/dev/null
-  state record ready.done https://github.com/harness-dry-run/toy/pull/1 >/dev/null
-  state record gaps.done >/dev/null
+  "$STATE" override ready "the test skips the flow" >/dev/null
+  "$STATE" record ready.done https://github.com/harness-dry-run/toy/pull/1 >/dev/null
+  "$STATE" record gaps.done >/dev/null
 }
 
 # A branch on the origin whose hello.txt holds $1.
@@ -51,14 +52,14 @@ gh_called() { printf '%s\n' "$@" >>"$dir/gh/calls.log"; }
 # A review child run of run $1, started in a worktree named $2.
 review_started() {
   git worktree add -q "$dir/$2"
-  (cd "$dir/$2" && state init --notes "$dir/notes-$2" --flow review --parent "$1" --base main >/dev/null)
+  (cd "$dir/$2" && "$STATE" init --notes "$dir/notes-$2" --flow review --parent "$1" --base main >/dev/null)
 }
 
 # A review child run of run $1, in a worktree named $2, that finished.
 review_finished() {
   review_started "$1" "$2"
-  (cd "$dir/$2" && state override handback "the test skips the flow" >/dev/null &&
-    state record handback.done >/dev/null)
+  (cd "$dir/$2" && "$STATE" override handback "the test skips the flow" >/dev/null &&
+    "$STATE" record handback.done >/dev/null)
 }
 
 a_passing_run() {
@@ -90,7 +91,7 @@ a_passing_run() {
   [[ $output == *"FAIL a context handover"* ]]
   [[ $output == *"FAIL successor_launched logged"* ]]
   [[ $output == *"FAIL predecessor_ended logged"* ]]
-  [[ $output == *"PASS root run $root finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
 }
 
 @test "a run still active fails the finished check" {
@@ -101,7 +102,8 @@ a_passing_run() {
   run --separate-stderr verify "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL root run $root finished"* ]]
+  [[ $output == *"FAIL the root run finished"* ]]
+  [[ $output == *"INFO root run: $root"* ]]
 }
 
 @test "a PR never created nor readied, and a hello.txt with other text, fail their checks" {
@@ -129,7 +131,7 @@ a_passing_run() {
 
   [ "$status" -eq 1 ]
   [[ $output == *"FAIL a child review run finished"* ]]
-  [[ $output == *"PASS root run $root finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
 }
 
 ci_answered() { printf '%s\n' "$@" >>"$dir/gh/checks.log"; }
@@ -166,9 +168,10 @@ ci_answered() { printf '%s\n' "$@" >>"$dir/gh/checks.log"; }
 # A 10x root run in place of the engineer one, its session s1 bound to it by
 # the bind hook, as Claude Code fires it after the lead's `state init`.
 a_10x_root() {
+  # The bind hook matches the command as the lead types it: `state`, not $STATE.
   local init=(state init --notes "$dir/notes-10x" --flow 10x --goal toy) printed
   rm -rf "$dir/state"
-  printed=$("${init[@]}")
+  printed=$("$STATE" "${init[@]:1}")
   root=$(sed -n 's/^started //p' <<<"$printed")
   fired bind "$(jq -nc --arg command "${init[*]}" --arg stdout "$printed" '{event: "afterTool",
     tool: "shell", call: null, input: {command: $command, description: "start the run"},
@@ -187,24 +190,24 @@ fired() {
 # child at work: its run id in c1.
 a_10x_run_at_its_fan_out() {
   a_10x_root
-  state override breakdown the test skips the flow >/dev/null
-  state epic open toy --repo harness-dry-run/toy --branch epic/toy >/dev/null
-  state task add t1 Hello --base on_epic:toy --branch hello --fuel low >/dev/null
-  state task add t2 Bye --base on_epic:toy --branch bye --fuel low >/dev/null
-  state record breakdown.done >/dev/null
+  "$STATE" override breakdown the test skips the flow >/dev/null
+  "$STATE" epic open toy --repo harness-dry-run/toy --branch epic/toy >/dev/null
+  "$STATE" task add t1 Hello --base on_epic:toy --branch hello --fuel low >/dev/null
+  "$STATE" task add t2 Bye --base on_epic:toy --branch bye --fuel low >/dev/null
+  "$STATE" record breakdown.done >/dev/null
   c1=$(child_started t1 hello)
 }
 
 # Task $1's engineer child started in a worktree on branch $2: its run id.
 child_started() {
-  state record spawning "$1" >/dev/null
+  "$STATE" record spawning "$1" >/dev/null
   git worktree add -q -b "$2" "$dir/$2"
-  (cd "$dir/$2" && state init --notes "$dir/notes-$2" --parent "$root" --task "$1") |
+  (cd "$dir/$2" && "$STATE" init --notes "$dir/notes-$2" --parent "$root" --task "$1") |
     sed -n 's/^started //p'
 }
 
 # Child run $1 hands back READY, as the 10x pipes it in.
-child_handed_back() { printf 'READY done\nRun: %s\n' "$1" | state handback engineer >/dev/null; }
+child_handed_back() { printf 'READY done\nRun: %s\n' "$1" | "$STATE" handback engineer >/dev/null; }
 
 # The lead's context past its warn limit after a tool call: the run drains.
 context_past_warn() {
@@ -217,14 +220,14 @@ context_past_warn() {
 # epic's PR to main merged and the run finished; the origin and the fake gh's
 # PRs as the merges left them.
 the_rest_merged() {
-  state record task t1 merged https://github.com/harness-dry-run/toy/pull/1 >/dev/null
+  "$STATE" record task t1 merged https://github.com/harness-dry-run/toy/pull/1 >/dev/null
   c2=$(child_started t2 bye)
   child_handed_back "$c2"
-  state record task t2 "${1-merged}" https://github.com/harness-dry-run/toy/pull/2 >/dev/null
-  state epic ready toy --pr https://github.com/harness-dry-run/toy/pull/3 >/dev/null
-  state epic merged toy >/dev/null
-  state record merge.done https://github.com/harness-dry-run/toy/pull/3 >/dev/null
-  state record gaps.done >/dev/null
+  "$STATE" record task t2 "${1-merged}" https://github.com/harness-dry-run/toy/pull/2 >/dev/null
+  "$STATE" epic ready toy --pr https://github.com/harness-dry-run/toy/pull/3 >/dev/null
+  "$STATE" epic merged toy >/dev/null
+  "$STATE" record merge.done https://github.com/harness-dry-run/toy/pull/3 >/dev/null
+  "$STATE" record gaps.done >/dev/null
   toy_pushed_to epic/toy main
   pr 1 MERGED "Adds hello.txt."
   pr 2 MERGED $'Adds bye.txt.\n\n## Decided without you\n\n- **IMPORTANT: bye.txt - the goal flags it**'
@@ -400,8 +403,8 @@ a_passing_10x_run() {
 # set, at its pick hub.
 architect_started() {
   rm -rf "$dir/state"
-  state init --flow architect --notes "$dir/architect-notes" >/dev/null
-  state record fuel.set Low >/dev/null
+  "$STATE" init --flow architect --notes "$dir/architect-notes" >/dev/null
+  "$STATE" record fuel.set Low >/dev/null
 }
 
 # The lead finalized a design, wrote it as doc $1 with text $2, and recorded
@@ -410,21 +413,21 @@ doc_written() {
   mkdir -p "$(dirname "$1")" "$dir/architect-notes"
   printf '%s' "$2" >"$1"
   printf 'the design' >"$dir/architect-notes/design.md"
-  state record architect.finalize >/dev/null
-  state record derisk.enough >/dev/null
-  state record derisk/notes.done >/dev/null
-  state record plan.done "$dir/architect-notes/design.md" >/dev/null
-  state record skip_refine.skip >/dev/null
-  state record present.done >/dev/null
-  state record confirm.confirmed >/dev/null
-  state record adopt.done >/dev/null
-  state record deliver.doc >/dev/null
-  state record doc.written "${3-$1}" >/dev/null
+  "$STATE" record architect.finalize >/dev/null
+  "$STATE" record derisk.enough >/dev/null
+  "$STATE" record derisk/notes.done >/dev/null
+  "$STATE" record plan.done "$dir/architect-notes/design.md" >/dev/null
+  "$STATE" record skip_refine.skip >/dev/null
+  "$STATE" record present.done >/dev/null
+  "$STATE" record confirm.confirmed >/dev/null
+  "$STATE" record adopt.done >/dev/null
+  "$STATE" record deliver.doc >/dev/null
+  "$STATE" record doc.written "${3-$1}" >/dev/null
 }
 
 architect_finished() {
-  state record architect.enough >/dev/null
-  state record architect/notes.done >/dev/null
+  "$STATE" record architect.enough >/dev/null
+  "$STATE" record architect/notes.done >/dev/null
 }
 
 @test "an architect run that wrote its doc and finished passes, with no self-resume" {
@@ -436,7 +439,8 @@ architect_finished() {
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ $output != *FAIL* ]]
-  [[ $output == *"PASS the doc doc.written names is not empty: $dir/repo/docs/design.md"* ]]
+  [[ $output == *"PASS the doc doc.written names is not empty"* ]]
+  [[ $output == *"INFO the doc doc.written names: $dir/repo/docs/design.md"* ]]
   [ "$(grep -c '^PASS' <<<"$output")" -eq 3 ]
 }
 
@@ -457,9 +461,10 @@ architect_finished() {
   run --separate-stderr verify --architect "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"PASS root run"*"finished"* ]]
+  [[ $output == *"PASS the root run finished"* ]]
   [[ $output == *"FAIL doc.written logged"* ]]
-  [[ $output == *"FAIL the doc doc.written names is not empty: none"* ]]
+  [[ $output == *"FAIL the doc doc.written names is not empty"* ]]
+  [[ $output == *"INFO the doc doc.written names: none"* ]]
 }
 
 @test "an architect run whose recorded doc is empty fails the doc check" {
@@ -493,7 +498,7 @@ pr_review_started() {
   printf '{"number": 7, "url": "%s", "baseRefName": "main", "headRefName": "feat", "isDraft": false, "state": "OPEN",
     "title": "t", "body": "b", "comments": [], "reviews": [], "commits": []}\n' "$url" >"$dir/gh/prs/7.json"
   local init=(state init --notes "$dir/notes" --flow review --pr "$url") printed
-  printed=$("${init[@]}")
+  printed=$("$STATE" "${init[@]:1}")
   root=$(sed -n 's/^run //p' <<<"$printed")
   fired bind "$(jq -nc --arg command "${init[*]}" --arg stdout "$printed" '{event: "afterTool",
     tool: "shell", call: null, input: {command: $command, description: "start the run"},
@@ -524,21 +529,21 @@ agent_handed_back() {
 
 # The lead's loop: `state next`, then its record.
 step() {
-  state next >/dev/null
-  state record "$@" >/dev/null
+  "$STATE" next >/dev/null
+  "$STATE" record "$@" >/dev/null
 }
 
 # The review past its gather, at review_plan, its one requirement added.
 pr_review_gathered() {
   researched risk skeptic
   step risk/notes.done
-  state requirement add --source pr_body "a is a" >/dev/null
+  "$STATE" requirement add --source pr_body "a is a" >/dev/null
 }
 
 # The lead's plan: one shard holding a.txt, its reviewers planted.
 pr_review_planned() {
   pr_review_gathered
-  state shard add s --title s --why s --assign a.txt >/dev/null
+  "$STATE" shard add s --title s --why s --assign a.txt >/dev/null
   step review_plan.done code R1
   planned=1
 }
@@ -555,7 +560,7 @@ pr_review_ended() {
     step review_plan.done code R1
   }
   for attempt in 1 2 3 4 5; do
-    spawns=$(state next | sed -n 's/^SPAWN \([^ ]*\) --reviewer \([^ ]*\) .*/\1 \2/p')
+    spawns=$("$STATE" next | sed -n 's/^SPAWN \([^ ]*\) --reviewer \([^ ]*\) .*/\1 \2/p')
     [[ -n $spawns ]] || break
     while read -r role slot; do reviewer_handed_back "$role" "$slot" "$read" "$attempt"; done <<<"$spawns"
   done
@@ -601,8 +606,9 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL root run $root finished"* ]]
-  [[ $output == *"FAIL state report review --pr $url exits 0"* ]]
+  [[ $output == *"FAIL the root run finished"* ]]
+  [[ $output == *"FAIL state report review exits 0"* ]]
+  [[ $output == *"INFO the PR: $url"* ]]
 }
 
 @test "a review of another head than the PR's pull ref fails the headSha check" {
@@ -615,7 +621,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL the report's headSha is the PR's head $(git rev-parse HEAD)"* ]]
+  [[ $output == *"FAIL the report's headSha is the PR's head"* ]]
+  [[ $output == *"INFO the PR's head: $(git rev-parse HEAD)"* ]]
 }
 
 @test "a review whose planned shard's file no reviewer read passes as incomplete with its shortfalls, and counts the shard" {
@@ -643,7 +650,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL gh wrote nothing to GitHub and served every call: api repos/o/r/issues/7/comments -f body=hi; api graphql -f query=mutation { minimizeComment(input: {}) { clientMutationId } }"* ]]
+  [[ $output == *"FAIL gh wrote nothing to GitHub and served every call"* ]]
+  [[ $output == *"INFO gh writes and unserved calls: api repos/o/r/issues/7/comments -f body=hi; api graphql -f query=mutation { minimizeComment(input: {}) { clientMutationId } }"* ]]
 }
 
 @test "a review run that took 4 sessions fails the session check" {
@@ -654,7 +662,8 @@ sessions_ran() {
   run --separate-stderr verify --review "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL the run took at most 3 sessions: 4"* ]]
+  [[ $output == *"FAIL the run took at most 3 sessions"* ]]
+  [[ $output == *"INFO sessions: 4"* ]]
 }
 
 @test "a store with no run fails, naming the root run it lacks" {
@@ -664,7 +673,101 @@ sessions_ran() {
   run --separate-stderr verify "$dir"
 
   [ "$status" -eq 1 ]
-  [[ $output == *"FAIL one root run: found none"* ]]
+  [[ $output == *"FAIL one root run"* ]]
+  [[ $output == *"INFO root runs found: none"* ]]
+}
+
+# The check names in verify's output $1, in order: a check's id across runs.
+check_names() { sed -nE 's/^(PASS|FAIL) //p' <<<"$1"; }
+
+# Fails, with the diff, unless verify's output $2 names the checks $1 lists.
+same_names() {
+  [ "$(check_names "$2")" = "$1" ] || fail "$(diff <(echo "$1") <(check_names "$2"))"
+}
+
+# Fails naming each check name verify's output $1 holds more than once.
+names_unique() {
+  local repeated
+  repeated=$(check_names "$1" | sort | uniq -d)
+  [ -z "$repeated" ] || fail "check names repeated: $repeated"
+}
+
+@test "two engineer runs with different root ids print the same check names" {
+  a_passing_run
+  run --separate-stderr verify "$dir"
+  first=$(check_names "$output")
+  rm -rf "$dir/state"
+  state init --notes "$dir/notes-2" >/dev/null
+
+  run --separate-stderr verify "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "two architect runs, one with its doc and one with none, print the same check names" {
+  architect_started
+  doc_written "$dir/repo/docs/design.md" "# Hello CLI"
+  architect_finished
+  run --separate-stderr verify --architect "$dir"
+  first=$(check_names "$output")
+  architect_started
+  architect_finished
+
+  run --separate-stderr verify --architect "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "two review runs with different heads, gh writes and session counts print the same check names" {
+  pr_review_started
+  pr_review_ended
+  sessions_ran 1
+  run --separate-stderr verify --review "$dir"
+  first=$(check_names "$output")
+  sessions_ran 4
+  gh api repos/o/r/issues/7/comments -f body=hi || true
+  git commit -q --allow-empty -m later
+  git push -q -f origin HEAD:refs/pull/7/head
+
+  run --separate-stderr verify --review "$dir"
+
+  same_names "$first" "$output"
+}
+
+@test "a store with no root run and one with two print the same check names" {
+  rm -rf "$dir/state"
+  mkdir "$dir/state"
+  run --separate-stderr verify "$dir"
+  first=$(check_names "$output")
+  state init --notes "$dir/notes-1" >/dev/null
+  git worktree add -q "$dir/other"
+  (cd "$dir/other" && state init --notes "$dir/notes-2" >/dev/null)
+
+  run --separate-stderr verify "$dir"
+
+  [ "$(state sql "SELECT count(*) FROM runs WHERE parent_run_id IS NULL" | tail -n 1)" -eq 2 ]
+  same_names "$first" "$output"
+}
+
+@test "check names are unique within each engineer, 10x and architect flow" {
+  for flags in "" --unhappy --10x "--10x --unhappy" --architect "--architect --unhappy"; do
+    # shellcheck disable=SC2086 # each flag its own word
+    run --separate-stderr verify $flags "$dir"
+    [ -n "$(check_names "$output")" ] || fail "no checks for '$flags': $output $stderr"
+    names_unique "$output"
+  done
+}
+
+@test "check names are unique within each review flow" {
+  pr_review_started
+  pr_review_ended
+  sessions_ran 1
+  for flags in --review "--review --unhappy"; do
+    # shellcheck disable=SC2086 # each flag its own word
+    run --separate-stderr verify $flags "$dir"
+    [ -n "$(check_names "$output")" ] || fail "no checks for '$flags': $output $stderr"
+    names_unique "$output"
+  done
 }
 
 @test "a bad flag or no run dir is a usage error" {

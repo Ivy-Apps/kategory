@@ -46,6 +46,7 @@ module State.Cli.Command (
     explainRefusal,
     outsideRunTree,
     sqlRefused,
+    gapSameLine,
     refusalCode,
     explain,
     unknownEvent,
@@ -293,6 +294,8 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (GapChange, GapMove)
 import State.Run.Gap qualified as Gap
+import State.Run.GapCluster qualified as GapCluster
+import State.Run.GapReport qualified as Gaps
 import State.Run.Id (
     EventRef (..),
     ShardId,
@@ -411,6 +414,10 @@ data Command
       MergeSlice SliceId Artifact.Sha
     | -- | A fixed report over every run, its rows in this window, as TSV.
       Report Report Window
+    | {- | Each gap whose @gap@ line is in this window, of this repo's runs if
+      one is given, in this format.
+      -}
+      ReportGaps Window (Maybe Repo) Gaps.Format
     | -- | The report of the review run started last on this PR, in this format.
       ReportReview Artifact.Url Review.Format
     | -- | One read-only SELECT over the run store, its rows as TSV.
@@ -1141,10 +1148,17 @@ commandInfo steps scope argv =
                                     <$> textArgument "<run:seq>"
                                     <*> textArgument gapSourceUsage
                                 )
+                            <> sub
+                                "same"
+                                "A gap duplicates another, maybe of another run: that gap's fix is its fix"
+                                ( (\dup root -> ChangeGap <$> gapAt dup <*> (Gap.SameAs <$> gapAt root))
+                                    <$> textArgument "<run:seq>"
+                                    <*> textArgument "<root run:seq>"
+                                )
                         )
                     )
                     ( Optparse.progDesc
-                        "Move a gap on: a fix proposed, fixed, or won't fix; or name who owns its fix"
+                        "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
             , sub "retier" "Move a note or artifact, by its seq, to another tier" $
@@ -1157,6 +1171,25 @@ commandInfo steps scope argv =
                 ( Optparse.info
                     ( Optparse.hsubparser
                         ( foldMap reportOf [minBound .. maxBound]
+                            <> sub
+                                "gaps"
+                                "Each gap: who owns its fix, where it stands, and who reported it"
+                                ( ( \window repo format -> ReportGaps <$> window <*> traverse repoOf repo <*> pure format
+                                  )
+                                    <$> windowOf
+                                    <*> optional
+                                        ( textOption
+                                            "repo"
+                                            "<owner/name>"
+                                            "only the gaps of runs in this GitHub repo, in any case"
+                                        )
+                                    <*> Optparse.flag
+                                        Gaps.Tsv
+                                        Gaps.Json
+                                        ( Optparse.long "json"
+                                            <> Optparse.help ("the versioned JSON: " <> Text.unpack Gaps.schemaName)
+                                        )
+                                )
                             <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
@@ -1191,28 +1224,29 @@ commandInfo steps scope argv =
             , sub "help" "Print this help" (pure (Right Help))
             ]
     reportOf kind =
-        sub (Text.unpack (reportName kind)) (reportAbout kind) $
-            ( \since run ->
-                Report kind <$> (Window <$> traverse sinceOf since <*> traverse runId run)
-            )
-                <$> optional
-                    ( textOption
-                        "since"
-                        "<time>"
-                        "only rows at or after this RFC 3339 time, by each row's own time"
-                    )
-                <*> optional
-                    ( textOption
-                        "run"
-                        "<run>"
-                        "only the rows of this run's tree: it and every run below it"
-                    )
+        sub
+            (Text.unpack (reportName kind))
+            (reportAbout kind)
+            (fmap (Report kind) <$> windowOf)
+    windowOf =
+        (\since run -> Window <$> traverse sinceOf since <*> traverse runId run)
+            <$> optional
+                ( textOption
+                    "since"
+                    "<time>"
+                    "only rows at or after this RFC 3339 time, by each row's own time"
+                )
+            <*> optional
+                ( textOption
+                    "run"
+                    "<run>"
+                    "only the rows of this run's tree: it and every run below it"
+                )
     reportAbout = \case
         RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
-        GapsReport -> "Each gap: who owns its fix, where it stands, and who reported it"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     sinceOf raw =
@@ -2406,6 +2440,11 @@ data CommandRefusal
       replays.
       -}
       TriageRefused Log.TriageRefusal
+    | {- | A link of the gap of the first ref to the gap of the second, which
+      the runs together refuse ('GapCluster.decideLink'): the dup's run
+      logs it.
+      -}
+      LinkRefused EventRef EventRef GapCluster.LinkRefusal
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -2457,6 +2496,7 @@ hatchOf = \case
     Resume {} -> Nothing
     ChangeGap {} -> Nothing
     Report {} -> Nothing
+    ReportGaps {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Reviewers {} -> Nothing
@@ -2538,6 +2578,7 @@ eventHatch = \case
     Event.SessionStarted {} -> Nothing
     Event.GapMoved {} -> Nothing
     Event.GapSourced {} -> Nothing
+    Event.GapSame {} -> Nothing
     Event.SpanStarted {} -> Nothing
     Event.SpanEnded {} -> Nothing
     Event.EpicMoved {} -> Nothing
@@ -2632,6 +2673,7 @@ explainRefusal g strict fuel at = \case
             (pure ("state dump " <> runIdText ref.run `commented` "name a line it prints"))
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
+    LinkRefused dup root refusal -> linkRefused dup root refusal
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -2890,6 +2932,42 @@ outsideRunTree ref caller open =
         )
         ("no run of run " <> runIdText caller <> "'s tree has such a line")
         (needCloses open)
+
+-- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
+linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
+linkRefused dup root = \case
+    GapCluster.UnknownRoot ->
+        refused
+            ("no run in the store has a gap at " <> eventRefText root)
+            ("state report gaps" `commented` "link it to a gap this lists, named run:seq")
+    GapCluster.ClosedRoot resolved closure ->
+        refused
+            ( "its cluster's root, gap "
+                <> eventRefText resolved
+                <> ", closed already, "
+                <> closureText closure
+                <> ": only a gap not closed takes a duplicate"
+            )
+            (gapMoveLine dup (Gap.Close closure) `commented` "if that close holds for it too")
+    GapCluster.Cycle ->
+        refused
+            ( "gap "
+                <> eventRefText root
+                <> " is gap "
+                <> eventRefText dup
+                <> " or links to it: the link would close a cycle"
+            )
+            ( "state report gaps"
+                `commented` "link it to a gap of another cluster, named run:seq"
+            )
+  where
+    refused why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
+
+-- | How a gap closed, as a refusal tells it.
+closureText :: Gap.Closure -> Text
+closureText = \case
+    Gap.Fixed pr -> "fixed by " <> uriText pr
+    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
 
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
@@ -3601,11 +3679,7 @@ explain g strict fuel at = \case
     GapClosed ref source closure ->
         refused
             ("gap " <> eventRefText ref)
-            ( "it closed already, "
-                <> case closure of
-                    Gap.Fixed pr -> "fixed by " <> uriText pr
-                    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
-            )
+            ("it closed already, " <> closureText closure)
             ( "state record gap "
                 <> slot TextSlot
                 <> " --source "
@@ -3614,6 +3688,16 @@ explain g strict fuel at = \case
                 <> eventRefText ref
                     `commented` "only if it came back"
             )
+    GapLinked ref root change ->
+        refused
+            ("gap " <> eventRefText ref)
+            ("it is linked to gap " <> eventRefText root <> ", whose fix is its fix")
+            (gapChangeLine root (Gap.statusGapChange change))
+    GapPending ref pr ->
+        refused
+            ("the link of gap " <> eventRefText ref)
+            ("a fix is proposed already in " <> uriText pr <> ": only an open gap links")
+            (gapMoveLine ref (Gap.Close (Gap.Fixed pr)) `commented` "once that PR merged")
     SpanNotOpen (SpanId n) ->
         refused
             ("the end of span " <> tshow n)
@@ -4135,6 +4219,11 @@ gapChangeLine ref = \case
     Gap.Moves move -> gapMoveLine ref move
     Gap.Sources source ->
         Text.unwords ["state gap source", eventRefText ref, Gap.gapSourceText source]
+    Gap.SameAs root -> gapSameLine ref root
+
+-- | The gap command that links the gap of this @run:seq@ to the root it duplicates.
+gapSameLine :: EventRef -> EventRef -> Text
+gapSameLine ref root = Text.unwords ["state gap same", eventRefText ref, eventRefText root]
 
 -- | The gap command that moves the gap of this @run:seq@ so.
 gapMoveLine :: EventRef -> GapMove -> Text
@@ -4239,6 +4328,8 @@ refusalCode =
             VoidBreaks {} -> "void_breaks"
             UnknownGap {} -> "unknown_gap"
             GapClosed {} -> "gap_closed"
+            GapLinked {} -> "gap_linked"
+            GapPending {} -> "gap_pending"
             SpanNotOpen {} -> "span_not_open"
             EpicRefused inner -> case inner of
                 Epic.EpicExists {} -> "epic_exists"
@@ -4278,6 +4369,10 @@ refusalCode =
             Log.DuplicateNotKept {} -> "duplicate_not_kept"
             Log.NoFileAtHead {} -> "no_file_at_head"
             Log.PastFileEnd {} -> "past_file_end"
+        LinkRefused _ _ inner -> case inner of
+            GapCluster.UnknownRoot -> "unknown_root"
+            GapCluster.ClosedRoot {} -> "root_closed"
+            GapCluster.Cycle -> "link_cycle"
 
 {- | The code of a work graph's refusal: an edit of the plan's names the
 kind (@task_cycle@, @slice_cycle@), a worker's is alike for every kind.

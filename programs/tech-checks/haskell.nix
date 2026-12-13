@@ -5,11 +5,14 @@
   kernelDev,
 }:
 {
-  # The hspec suite, in the checkPhase of the one kernel build that runs it:
-  # the installed kernel skips it.
-  haskell-tests = kernelDev.test;
+  # The hspec unit, e2e and upgrader suites, each run from the one kernel
+  # build that compiles them all: the installed kernel skips them.
+  haskell-tests = kernelDev.tests.test;
+  haskell-e2e = kernelDev.tests.e2e;
+  haskell-upgrader = kernelDev.tests.upgrader;
 
-  # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint` runs them. The
+  # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint -- --full` runs
+  # them: the sandbox has no git, so the runner lints every file. The
   # format half repeats `just format --ci`, so a miss shows in this job too.
   haskell-lint = kernelDev.lint;
 

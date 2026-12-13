@@ -529,7 +529,7 @@ work graph a fork schedules).
 
 [ty]: ../../programs/agents/kernel/src/State/Category/Ty.hs
 [step]: ../../programs/agents/kernel/src/State/Category/Step.hs
-[flowgen]: ../../programs/agents/kernel/test/State/Category/FlowGen.hs
+[flowgen]: ../../programs/agents/kernel/testlib/State/Category/FlowGen.hs
 [pathspec]: ../../programs/agents/kernel/test/State/Category/PathSpec.hs
 [flow]: ../../programs/agents/kernel/src/State/Category/Flow.hs
 [join]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L72

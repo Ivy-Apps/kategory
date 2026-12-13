@@ -22,7 +22,7 @@ format *ARGS:
 
 # `--inputs-from .` resolves nixpkgs through flake.lock, so this is the same
 # build the `typos` flake check runs in CI. Runs unwrapped, so it sees only the
-# committed .typos.toml — never the private global allowlist, exactly like CI.
+# committed .typos.toml - never the private global allowlist, exactly like CI.
 #
 # Spell check all files (pinned to flake.lock; identical to CI)
 typos *ARGS:
@@ -44,7 +44,7 @@ tech NAME: (_build-checks (NAME + "-.*"))
 # Check Markdown links and anchors offline, as CI does
 links: (_build-checks "links")
 
-# CMD is quick-typecheck, quick-test, build, test, lint or format; see
+# CMD is quick-typecheck, quick-test, build, test, e2e, lint, format or accept; see
 # .claude/rules/haskell.md.
 #
 # Run a Haskell kernel runner, such as `just kernel quick-test State.Table`

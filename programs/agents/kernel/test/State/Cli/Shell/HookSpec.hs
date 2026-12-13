@@ -43,7 +43,7 @@ import State.Run.Event (
     tookIn,
     verbatimText,
  )
-import State.Run.HandbackRefusal (Refusal (NoArea))
+import State.Run.HandbackRefusal (Refusal (NoArea, NoToken, Why))
 import State.Run.Id (Key (AgentKey))
 import State.Run.Observation (Observation (HandbackRefused))
 import State.Run.RunGen (plainTask, resumeTail)
@@ -252,6 +252,67 @@ spec = describe "state-hook over the doubles" $ do
                                         <> "): no_area"
                                    | span' <- started
                                    ]
+
+            it
+                "denies a worker's hand-back with no token once, telling it what to fix, then lets its retry through"
+                $ \world -> do
+                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    _ <- hook world "bind" (spawnResult "implementer")
+                    let report = "Done, all green.\n"
+                        refusals envelopes =
+                            [why | Observed (HandbackRefused _ _ _ why _) <- map (.event) envelopes]
+
+                    first <- hook world "handback" (handedBackBy "implementer" "a1" report)
+                    once <- logged world
+                    same <- hook world "handback" (handedBackBy "implementer" "a1" report)
+                    sameLogged <- logged world
+                    other <- hook world "handback" (handedBackBy "implementer" "a1" "Done.\n")
+                    otherLogged <- logged world
+
+                    let reason = denialOf first
+                    ( fmap (Text.isInfixOf "Hand back again") reason
+                        , fmap (Text.isInfixOf "READY") reason
+                        )
+                        `shouldBe` (Just True, Just True)
+                    fmap (Text.isInfixOf "state handback") reason `shouldBe` Just False
+                    refusals once `shouldBe` [NoToken]
+                    (same.code, denialOf same, refusals sameLogged)
+                        `shouldBe` (0, Nothing, [NoToken])
+                    (other.code, denialOf other, refusals otherLogged)
+                        `shouldBe` (0, Nothing, [NoToken, NoToken])
+
+            it
+                "tells the lead how to settle a stashed hand-back with no token, replayed once the worker is gone"
+                $ \world -> do
+                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    _ <-
+                        succeeded
+                            =<< hook world "handback" (handedBackBy "implementer" "a1" "Done, all green.\n")
+
+                    bound <- hook world "bind" (spawnResult "implementer")
+
+                    ( fmap (Text.isInfixOf "state handback") (contextOf bound)
+                        , fmap (Text.isInfixOf "Hand back again") (contextOf bound)
+                        )
+                        `shouldBe` (Just True, Just False)
+
+            it "lets a worker's hand-back refused for another reason through" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                _ <- hook world "spawn" (spawnedSlice "s1")
+                _ <- hook world "bind" (spawnResult "implementer")
+
+                said <-
+                    hook
+                        world
+                        "handback"
+                        (handedBackBy "implementer" "a1" "READY done\nBrief: banana\n")
+                envelopes <- logged world
+
+                (said.code, denialOf said) `shouldBe` (0, Nothing)
+                [why | Observed (HandbackRefused _ _ _ (Why why) _) <- map (.event) envelopes]
+                    `shouldBe` ["Brief: banana is no brief version: v<n>, as its brief names it"]
 
             it
                 "records a simplify-plan's hand-back at the step it runs, the plan simplification"
@@ -511,7 +572,7 @@ spec = describe "state-hook over the doubles" $ do
                             succeeded
                                 =<< stateIn
                                     world
-                                    "READY\nReviewed.\nGap: tool papercut the review tool is slow\n"
+                                    "READY\nReviewed.\nGap: harness tool papercut the review tool is slow\n"
                                     ["handback", "review-lead", "--child", child]
 
                         after <- logged world

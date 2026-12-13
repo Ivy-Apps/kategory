@@ -73,6 +73,7 @@ effectOf = \case
     Gapped _ -> Logs
     GapMoved _ _ -> Logs
     GapSourced _ _ -> Logs
+    GapSame _ _ -> Logs
     UserNeededDone _ _ -> Logs
     Voided _ _ -> Logs
     Answered {} -> Logs

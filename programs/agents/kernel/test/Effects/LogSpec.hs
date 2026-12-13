@@ -73,6 +73,7 @@ import State.Run.Event (
 import State.Run.EventGen (absolutePath, genEnvelope, genStart, genTime, runId)
 import State.Run.Fold (Append (..), append, replay)
 import State.Run.Fold qualified as Fold
+import State.Run.Id (EventRef (EventRef))
 import State.Run.RunGen (g)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -360,6 +361,26 @@ contract on = do
             backend [] (try @IOException (locked top (const ([followed top 1], ()))))
 
         failed `shouldSatisfy` isLeft
+
+    it
+        "gives a gap's link each run holding a link, then each run a link names and the root's, no other"
+        $ do
+            let unrelated = runId "dddd0000"
+            beside <-
+                backend
+                    [ started top
+                    , envelope top 2 (GapSame 1 (EventRef other 1))
+                    , started other
+                    , started child
+                    , started unrelated
+                    ]
+                    ( Log.appendingBeside
+                        (Log.GapLinked child)
+                        unrelated
+                        (\others _ -> (Appending [] [], map fst others))
+                    )
+
+            beside `shouldBe` [top, child, other]
 
     it "throws on a second row of a hook digest the run holds already" $ do
         failed <- backend [started top] $ do

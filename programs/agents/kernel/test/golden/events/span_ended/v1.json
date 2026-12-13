@@ -1,0 +1,1 @@
+{"span":5,"status_code":"ok","handback_token":"ready","handback":"READY built\nTouches: none","input_tokens":1200,"output_tokens":300,"cache_read_input_tokens":800,"cache_write_input_tokens":100,"context_peak_tokens":900,"response_model":"claude-opus-4-5","head_revision":"0123456789abcdef0123456789abcdef01234567"}

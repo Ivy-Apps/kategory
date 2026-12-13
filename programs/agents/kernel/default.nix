@@ -11,8 +11,10 @@
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in
 # state.cabal is named here too: one missing fails the build at once. The test
-# suite runs in checkPhase of `tooling.test` only, the `haskell-tests` check:
-# the binaries the wrapper installs skip it, so a profile never waits on it.
+# suites, unit, e2e and upgrader, compile in one build of `tooling` and run in
+# its `tests`, the `haskell-tests`, `haskell-e2e` and `haskell-upgrader`
+# checks: the binaries the
+# wrapper installs skip them, so a profile never waits on them.
 # `steps` is the flows' step table as JSON (programs/agents/flows), which the
 # suite holds equal to the kernel's steps. `roles` is each role's family as
 # JSON (programs/agents/roles), baked into the wrapper as the table is, so a
@@ -40,8 +42,9 @@
 }:
 let
   inherit (pkgs) lib;
-  # What the suite reads from the environment, under the nix build, the cabal
-  # runners and the ghcid session alike: the e2e specs run the executables.
+  # What the suites read from the environment, under the nix checks, the cabal
+  # runners and the ghcid session alike: the e2e and upgrader suites run the
+  # executables.
   testEnv = {
     env = {
       STATE_STEPS = steps;
@@ -60,6 +63,17 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
+  # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
+  # Kept in step by hand with state.cabal's hs-source-dirs, ArchitectureSpec.hs
+  # and hie.yaml.
+  sourceDirs = [
+    "app"
+    "src"
+    "testlib"
+    "test"
+    "e2e"
+    "upgrader"
+  ];
   # Through callPackage, not haskellPackages.mkDerivation directly:
   # justStaticExecutables overrides the `mkDerivation` argument.
   package =
@@ -95,18 +109,19 @@ let
       # The lint configs too, so `haskell-lint` reads the source through `src`.
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.unions [
-          ./state.cabal
-          ./fourmolu.yaml
-          ./.hlint.yaml
-          ./app
-          ./src
-          ./test
-          ./upgrader
-        ];
+        fileset = lib.fileset.unions (
+          [
+            ./state.cabal
+            ./fourmolu.yaml
+            ./.hlint.yaml
+          ]
+          ++ map (dir: ./. + "/${dir}") sourceDirs
+        );
       };
       isLibrary = true;
       isExecutable = true;
+      # hedgehog, hspec and hspec-golden for the private `testlib`: cabal
+      # configures every library, so the dontCheck build compiles it too.
       libraryHaskellDepends = [
         aeson
         base
@@ -117,6 +132,9 @@ let
         directory
         effectful
         filepath
+        hedgehog
+        hspec
+        hspec-golden
         network-uri
         optparse-applicative
         process
@@ -139,7 +157,6 @@ let
         effectful
         hedgehog
         hspec
-        hspec-golden
         hspec-hedgehog
         filepath
         optparse-applicative
@@ -149,7 +166,7 @@ let
         text
         time
       ];
-      # git for the e2e spec's temp repos (State.E2ESpec), ctx for the
+      # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
       # review's diff on them (Effects.CtxSpec), gitleaks for upgrader-scrub's
       # (Upgrader.E2ESpec).
       testToolDepends = [
@@ -158,13 +175,8 @@ let
         ctx
         pkgs.gitleaks
       ];
-      # The suite stays on for the dev shell and `tooling.test`; `built` drops it.
-      inherit testFlags;
-      # ctx's store in the build's own dir: a darwin build shares the host's
-      # /tmp, where /tmp/ctx would end up a build user's.
-      preCheck = haskell.checkEnv testEnv + ''
-        export CTX_STORE=$TMPDIR/ctx
-      '';
+      # doCheck stays on for the dev shell and `tooling`'s test build; `built`
+      # drops it.
       license = lib.licenses.mit;
       mainProgram = "state";
     };
@@ -207,8 +219,22 @@ pkgs.runCommand "state"
         name = "kernel";
         package = unwrapped;
         dir = "programs/agents/kernel";
-        testSuite = "state-test";
-        executables = stateBins ++ upgraderBins;
+        inherit sourceDirs;
+        components = {
+          libraries = [
+            "state"
+            "testlib"
+            "upgrader"
+          ];
+          # runner call -> cabal suite. `test` is the unit suite: the quick
+          # runners and the repl's first unit (its Main.spec) use it.
+          testSuites = {
+            test = "state-test";
+            e2e = "state-e2e";
+            upgrader = "upgrader-test";
+          };
+          executables = stateBins ++ upgraderBins;
+        };
         inherit testEnv testFlags;
       };
     };

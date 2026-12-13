@@ -486,17 +486,25 @@ CREATE TABLE gaps (
   text            TEXT    NOT NULL,
   -- The role that reported it: the lead's, or the worker whose hand-back held a Gap: line.
   reporter_role   TEXT    NOT NULL,
-  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason.
+  -- open: nothing done. fix_proposed: a pull request is up. fixed: it merged. wont_fix: closed with a reason. linked: a duplicate, its root's fix its fix.
   status          TEXT    NOT NULL
-                  CONSTRAINT gaps_status_enum CHECK (status IN ('open', 'fix_proposed', 'fixed', 'wont_fix')),
+                  CONSTRAINT gaps_status_enum CHECK (status IN ('open', 'fix_proposed', 'fixed', 'wont_fix', 'linked')),
   -- The pull request that fixes the gap. Set only when fix_proposed or fixed.
   fix_pr_url      TEXT,
   -- Why the gap will not be fixed. Set only when wont_fix.
   wont_fix_reason TEXT,
+  -- The run of the gap a linked gap names: a gap of its cluster, the root or nearer it. Set only when linked.
+  -- No foreign key: the gap may lie in another run, or be voided, which makes this gap a root again.
+  -- A report resolves each gap's root and its status across runs.
+  root_run_id     TEXT,
+  -- The seq of that gap. Set only when linked.
+  root_seq        INTEGER,
   PRIMARY KEY (run_id, id),
   FOREIGN KEY (run_id, id) REFERENCES events (run_id, seq),
   CONSTRAINT gaps_fix_pr_url_iff_fix_proposed_or_fixed CHECK ((fix_pr_url IS NOT NULL) = (status IN ('fix_proposed', 'fixed'))),
-  CONSTRAINT gaps_wont_fix_reason_iff_wont_fix CHECK ((wont_fix_reason IS NOT NULL) = (status = 'wont_fix'))
+  CONSTRAINT gaps_wont_fix_reason_iff_wont_fix CHECK ((wont_fix_reason IS NOT NULL) = (status = 'wont_fix')),
+  CONSTRAINT gaps_root_run_id_iff_linked CHECK ((root_run_id IS NOT NULL) = (status = 'linked')),
+  CONSTRAINT gaps_root_seq_iff_linked CHECK ((root_seq IS NOT NULL) = (status = 'linked'))
 ) STRICT;
 CREATE TABLE gap_evidence (
   -- What backs a gap, in the order given: an event of any run, or a URL.

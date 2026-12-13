@@ -3,8 +3,9 @@ wire, results fold as a monoid, and a hook that fails never blocks a call."""
 
 import json
 import sys
+import tempfile
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
 
@@ -26,15 +27,20 @@ from agent_hook import (
     Event,
     EventName,
     EveryTool,
+    ExitCode,
+    Failed,
     Harness,
     Hook,
     HookName,
+    Interrupted,
     Json,
     Model,
     ModelId,
     Note,
     Observed,
     Origin,
+    Other,
+    OtherTool,
     PromptExpansion,
     ProviderName,
     Role,
@@ -42,13 +48,18 @@ from agent_hook import (
     SessionEnded,
     SessionId,
     SessionStart,
+    Shell,
     SkillName,
     Source,
     Spawned,
+    Succeeded,
     Tool,
+    ToolCallEnded,
+    ToolName,
     Usage,
     Verdict,
     WatchdogWait,
+    append_tool_call,
     combine_notes,
     combine_verdicts,
     dispatch_note,
@@ -57,17 +68,20 @@ from agent_hook import (
     emit_result,
     event_name,
     hooks_for,
+    may_edit,
     parse_event,
     parse_manifest,
     parse_note,
     parse_verdict,
     run_note_hook,
     run_verdict_hook,
+    state_home,
+    tool_call_line,
     watchdog_wait,
 )
 from hypothesis import given
 from hypothesis import strategies as st
-from json_strategies import json_objects, json_values
+from json_strategies import ERROR_FORM, json_objects, json_values
 
 VOCABULARY = Path(__file__).with_name("vocabulary.json")
 
@@ -1189,3 +1203,283 @@ def test_a_hook_denying_or_rewriting_after_the_fact_is_told_not_honoured(
 
     assert result.context is not None
     assert result.context.startswith("hook late: bad output: only beforeTool may set")
+
+
+# The tool-call timing log.
+
+ENDED = ToolCallEnded(
+    end=datetime(2026, 12, 12, 23, 59, 59, 123456, tzinfo=UTC),
+    duration_ms=42,
+    call=CallId("toolu_1"),
+    tool=ToolName("Bash"),
+    session=SESSION,
+    caller=Spawned(WORKER),
+    cwd=CWD,
+    shape=Shell("git status --short", background=False),
+    outcome=Succeeded(),
+)
+LINE_KEYS = [
+    "end",
+    "duration_ms",
+    "call",
+    "tool",
+    "session",
+    "role",
+    "cwd",
+    "cmd",
+    "error",
+    "background",
+]
+
+# Any text, lone surrogates too, which no UTF-8 encoder takes.
+any_texts = st.text(st.characters(exclude_categories=()))
+error_classes = st.one_of(
+    st.builds(ExitCode, st.integers(min_value=0, max_value=2**32 - 1)),
+    st.just(Interrupted()),
+    st.just(Other()),
+)
+outcomes = st.just(Succeeded()) | st.builds(Failed, error_classes)
+shapes = st.builds(Shell, any_texts, st.booleans()) | st.just(OtherTool())
+any_callers = st.builds(Root, st.none() | any_texts.map(Role)) | st.builds(
+    Spawned,
+    st.builds(
+        Agent, st.none() | any_texts.map(AgentId), st.none() | any_texts.map(Role)
+    ),
+)
+ended_calls = st.builds(
+    ToolCallEnded,
+    end=st.datetimes(
+        min_value=datetime(2000, 1, 1),  # noqa: DTZ001 - hypothesis takes naive bounds
+        max_value=datetime(2100, 1, 1),  # noqa: DTZ001
+        timezones=st.sampled_from([UTC, timezone(timedelta(hours=-11))]),
+    ),
+    duration_ms=st.none() | st.integers(),
+    call=st.none() | any_texts.map(CallId),
+    tool=any_texts.map(ToolName),
+    session=any_texts.map(SessionId),
+    caller=any_callers,
+    cwd=any_texts.map(lambda p: Path("/" + p)),
+    shape=shapes,
+    outcome=outcomes,
+)
+
+
+def strict_json(line: bytes) -> dict[str, Json]:
+    """The line as RFC 8259 reads it: no NaN or Infinity."""
+
+    def refuse(constant: str) -> Json:
+        raise ValueError(constant)
+
+    return cast("dict[str, Json]", json.loads(line, parse_constant=refuse))
+
+
+@given(st.integers(min_value=0, max_value=2**32 - 1))
+def test_an_exit_code_is_written_as_its_number(code: int) -> None:
+    line = strict_json(tool_call_line(replace(ENDED, outcome=Failed(ExitCode(code)))))
+
+    assert line["error"] == f"Exit code {code}"
+
+
+def test_a_shell_calls_line_names_every_field() -> None:
+    assert strict_json(tool_call_line(ENDED)) == {
+        "end": "2026-12-12T23:59:59.123Z",
+        "duration_ms": 42,
+        "call": "toolu_1",
+        "tool": "Bash",
+        "session": "s1",
+        "role": "implementer",
+        "cwd": "/work/repo",
+        "cmd": "git status --short",
+        "error": None,
+        "background": False,
+    }
+
+
+def test_another_tools_line_has_no_command_and_runs_in_the_foreground() -> None:
+    ended = replace(
+        ENDED,
+        tool=ToolName("Read"),
+        shape=OtherTool(),
+        duration_ms=None,
+        call=None,
+    )
+
+    line = strict_json(tool_call_line(ended))
+
+    assert (line["tool"], line["cmd"], line["background"]) == ("Read", None, False)
+    assert (line["duration_ms"], line["call"]) == (None, None)
+
+
+def test_a_background_shell_call_says_so() -> None:
+    ended = replace(ENDED, shape=Shell("sleep 60", background=True))
+
+    assert strict_json(tool_call_line(ended))["background"] is True
+
+
+def test_a_long_command_is_cut_to_200_characters() -> None:
+    ended = replace(ENDED, shape=Shell("x" * 199 + "yz", background=False))
+
+    assert strict_json(tool_call_line(ended))["cmd"] == "x" * 199 + "y"
+
+
+@pytest.mark.parametrize(
+    ("caller", "role"),
+    [
+        pytest.param(Spawned(WORKER), "implementer", id="subagent"),
+        pytest.param(Spawned(Agent(None, None)), None, id="subagent with no type"),
+        pytest.param(Root(Role("engineer")), "engineer", id="lead started as a role"),
+        pytest.param(Root(None), None, id="lead with no role"),
+    ],
+)
+def test_a_lines_role_is_the_subagents_type_else_the_leads_role(
+    caller: Root | Spawned, role: str | None
+) -> None:
+    assert strict_json(tool_call_line(replace(ENDED, caller=caller)))["role"] == role
+
+
+@pytest.mark.parametrize(
+    ("outcome", "error"),
+    [
+        pytest.param(Succeeded(), None, id="succeeded"),
+        pytest.param(Failed(ExitCode(127)), "Exit code 127", id="exit code"),
+        pytest.param(Failed(Interrupted()), "interrupted", id="interrupted"),
+        pytest.param(Failed(Other()), "_OTHER", id="other"),
+    ],
+)
+def test_a_lines_error_names_the_outcome(
+    outcome: Succeeded | Failed, error: str | None
+) -> None:
+    assert (
+        strict_json(tool_call_line(replace(ENDED, outcome=outcome)))["error"] == error
+    )
+
+
+def test_a_lines_end_is_utc_whatever_the_records_zone() -> None:
+    end = datetime(2026, 12, 13, 1, 0, tzinfo=timezone(timedelta(hours=2)))
+
+    line = strict_json(tool_call_line(replace(ENDED, end=end)))
+
+    assert line["end"] == "2026-12-12T23:00:00.000Z"
+
+
+@given(ended_calls)
+def test_any_call_writes_one_ascii_json_line_with_the_fixed_keys(
+    ended: ToolCallEnded,
+) -> None:
+    line = tool_call_line(ended)
+
+    assert line.isascii()
+    assert line.endswith(b"\n")
+    assert line.count(b"\n") == 1
+    fields = strict_json(line)
+    assert list(fields) == LINE_KEYS
+    assert fields["error"] is None or ERROR_FORM.fullmatch(str(fields["error"]))
+
+
+@pytest.mark.parametrize(
+    ("env", "home"),
+    [
+        pytest.param(
+            {"XDG_STATE_HOME": "/xdg", "HOME": "/home/u"}, Path("/xdg"), id="xdg"
+        ),
+        pytest.param({"HOME": "/home/u"}, Path("/home/u/.local/state"), id="unset"),
+        pytest.param(
+            {"XDG_STATE_HOME": "", "HOME": "/home/u"},
+            Path("/home/u/.local/state"),
+            id="empty",
+        ),
+        pytest.param(
+            {"XDG_STATE_HOME": "rel", "HOME": "/home/u"},
+            Path("/home/u/.local/state"),
+            id="relative",
+        ),
+        pytest.param({"XDG_STATE_HOME": "rel", "HOME": "rel"}, None, id="neither"),
+        pytest.param({}, None, id="no env"),
+    ],
+)
+def test_the_state_home_is_an_absolute_xdg_state_home_else_homes(
+    env: dict[str, str], home: Path | None
+) -> None:
+    assert state_home(env) == home
+
+
+@pytest.mark.parametrize(
+    ("role", "edits"),
+    [
+        pytest.param(Role("implementer"), True, id="edit role"),
+        pytest.param(Role("researcher"), False, id="other role"),
+        pytest.param(None, True, id="no role"),
+    ],
+)
+def test_a_caller_may_edit_in_an_edit_role_or_with_no_role(
+    role: Role | None,
+    edits: bool,  # noqa: FBT001 - a parameter of the test
+) -> None:
+    assert may_edit(role, frozenset({"implementer", "engineer"})) == edits
+
+
+def test_a_call_appends_to_its_utc_days_private_file(tmp_path: Path) -> None:
+    second = replace(ENDED, call=CallId("toolu_2"))
+
+    append_tool_call(tool_call_line(ENDED), ENDED.end, tmp_path)
+    append_tool_call(tool_call_line(second), second.end, tmp_path)
+
+    folder = tmp_path / "agents" / "tool-calls"
+    day = folder / "2026-12-12.jsonl"
+    assert list(folder.iterdir()) == [day]
+    assert day.read_bytes() == tool_call_line(ENDED) + tool_call_line(second)
+    assert (folder.stat().st_mode & 0o777, day.stat().st_mode & 0o777) == (
+        0o700,
+        0o600,
+    )
+
+
+def test_a_days_file_is_named_by_the_utc_date_of_the_end(tmp_path: Path) -> None:
+    end = datetime(2026, 12, 13, 1, 0, tzinfo=timezone(timedelta(hours=2)))
+
+    append_tool_call(b"{}\n", end, tmp_path)
+
+    assert [p.name for p in (tmp_path / "agents" / "tool-calls").iterdir()] == [
+        "2026-12-12.jsonl"
+    ]
+
+
+def test_an_existing_open_log_folder_is_made_private(tmp_path: Path) -> None:
+    folder = tmp_path / "agents" / "tool-calls"
+    folder.mkdir(parents=True, mode=0o755)
+    folder.chmod(0o755)
+
+    append_tool_call(tool_call_line(ENDED), ENDED.end, tmp_path)
+
+    assert folder.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_state_home_that_is_a_file_raises_oserror(tmp_path: Path) -> None:
+    home = tmp_path / "state"
+    home.touch()
+
+    with pytest.raises(OSError):
+        append_tool_call(tool_call_line(ENDED), ENDED.end, home)
+
+
+@given(st.lists(ended_calls, max_size=5))
+def test_every_call_adds_its_line_to_its_days_file_in_order(
+    calls: list[ToolCallEnded],
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+
+        for ended in calls:
+            append_tool_call(tool_call_line(ended), ended.end, home)
+
+        days = {
+            day.stem: day.read_bytes().splitlines(keepends=True)
+            for day in (home / "agents" / "tool-calls").glob("*.jsonl")
+        }
+    lines = [tool_call_line(ended) for ended in calls]
+    for stem, written in days.items():
+        assert written == [line for line in lines if line in written]
+        assert {str(strict_json(line)["end"])[:10] for line in written} == {stem}
+    assert sorted(line for written in days.values() for line in written) == sorted(
+        lines
+    )

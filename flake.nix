@@ -330,8 +330,9 @@
       );
 
       # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
-      # `kernel-quick-test`, `kernel-build`, `kernel-test`, `kernel-lint` and
-      # `kernel-format`. See .claude/rules/haskell.md.
+      # `kernel-quick-test`, `kernel-build`, `kernel-test` (the unit suite),
+      # `kernel-e2e`, `kernel-lint`, `kernel-format` and `kernel-accept`. See
+      # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
@@ -382,7 +383,8 @@
               root = self;
             }).harness;
           # The checkout's own dry-run cli, for a flow the installed one
-          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`.
+          # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`. Its `probe
+          # <flow> <fuel>` diffs the branch with main's stored baseline.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
               inherit inputs pkgs;
@@ -404,7 +406,8 @@
             }).kategoryHeadless;
           # The headless harness for a PR review in CI: no browser QA, and the
           # reviewed repo's own OpenCode config ignored. Its kernel, like
-          # every installed one, skips the test suite: `haskell-tests` runs it.
+          # every installed one, skips the test suites: `haskell-tests`,
+          # `haskell-e2e` and `haskell-upgrader` run them.
           review =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;

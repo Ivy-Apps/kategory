@@ -10,8 +10,14 @@ cradle:
     - path: "./app/state-hook"
       component: "state:exe:state-hook"
 
+    - path: "./testlib"
+      component: "state:lib:testlib"
+
     - path: "./test"
       component: "state:test:state-test"
+
+    - path: "./e2e"
+      component: "state:test:state-e2e"
 
     - path: "./upgrader"
       component: "state:lib:upgrader"

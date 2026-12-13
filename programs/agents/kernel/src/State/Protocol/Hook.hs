@@ -95,6 +95,8 @@ module State.Protocol.Hook (
     selfResumeSource,
     observedSource,
     handbackRefusedSource,
+    HandbackVerdict (..),
+    handbackVerdict,
     sliceStoppedSource,
     spanOfCall,
     spanStartOf,
@@ -159,6 +161,7 @@ import State.Protocol.Binding (
     SpanLink,
     bindingIn,
  )
+import State.Protocol.Handback (refusalText)
 import State.Protocol.Relay (AtWork (..), Drain (..), childLeadTasks)
 import State.Role (drawnOutcomes, leads)
 import State.Run.Codec (
@@ -174,7 +177,7 @@ import State.Run.Event (
     Checkout,
     DraftPr (..),
     Envelope (..),
-    Event (HandedOver, Restarted, SessionStarted, Took),
+    Event (HandedOver, Observed, Restarted, SessionStarted, Took),
     Harness,
     Model (..),
     Provider (..),
@@ -206,10 +209,11 @@ import State.Run.Fold (
     over,
     unvoided,
  )
+import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
 import State.Run.Id (digestOf)
 import State.Run.Observation (
     ErrorKind,
-    Observation,
+    Observation (HandbackRefused),
     SessionEndReason,
     WatchdogWait,
     errorKindText,
@@ -1219,6 +1223,34 @@ handbackRefusedSource run agent (AgentRole role) message =
             , "handback_refused"
             ]
         )
+
+-- | What a worker's refused hand-back meets at its hook: let through, or denied with what the worker fixes.
+data HandbackVerdict
+    = LetThrough
+    | DenyOnce Text
+    deriving stock (Eq, Show)
+
+{- | A worker's hand-back whose line 1 opens with no token is denied once,
+so the worker itself calls again with a token: only while the log, read
+before this refusal is written, holds no refusal of this agent's. Any other
+refusal, or any retry, is let through, and the lead settles it as before.
+-}
+handbackVerdict :: Key -> [Event] -> RefusalCase -> HandbackVerdict
+handbackVerdict key logged = \case
+    NoTokenCase
+        | refusedBefore -> LetThrough
+        | otherwise ->
+            DenyOnce
+                ( "The hand-back is refused: "
+                    <> refusalText NoToken
+                    <> ".\nHand back again, line 1 opening with one of them.\n"
+                )
+    NoAreaCase -> LetThrough
+    NoSimplifiedCase -> LetThrough
+    NotAwaitableCase -> LetThrough
+    WhyCase -> LetThrough
+  where
+    refusedBefore = key `elem` [by | Observed (HandbackRefused by _ _ _ _) <- logged]
 
 {- | The id of a span's start: a hash of the run and the call that spawned
 it, so a spawn hook fired twice logs once and calls spawned in one message

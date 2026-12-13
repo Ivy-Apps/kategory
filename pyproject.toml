@@ -109,7 +109,7 @@ root = "programs/claude-code/statusline"
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/agents/analyze"
-extraPaths = ["programs/agents/hooks/guards/shared"]
+extraPaths = ["programs/agents/hooks/guards/shared", "programs/agents/hooks"]
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/agents/skills/custom/pr-description/scripts"

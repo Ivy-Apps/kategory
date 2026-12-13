@@ -13,7 +13,9 @@ module Effects.Log (
     readUntil,
     locked,
     appending,
-    appendingAt,
+    appendingBeside,
+    Beside (..),
+    linkedRoots,
     Appending (..),
     eventsOnly,
     blob,
@@ -25,7 +27,11 @@ module Effects.Log (
     lastAt,
     placeOf,
     latestReviewOf,
+    openGaps,
+    openRootRead,
     report,
+    reportedGaps,
+    gapsReport,
     sql,
     runLogIO,
     Upcasts,
@@ -38,7 +44,9 @@ module Effects.Log (
 ) where
 
 import Control.Exception (throwIO)
+import Control.Monad ((<=<))
 import Data.Bifunctor (bimap, first)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow)
 import Data.Entity.Event (EventRow (..))
 import Data.Field qualified as Field
@@ -61,6 +69,7 @@ import Data.Projection (Projections (..))
 import Data.Projection.Gaps qualified as Gaps
 import Data.Projection.Registry qualified as Registry
 import Data.Projection.Runs (StatusCase (ActiveCase), statusName)
+import Data.Report.Gaps qualified as GapsReport
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -85,16 +94,24 @@ import Effects.Store.Report qualified as Report
 import Effects.Store.Sql qualified as Sql
 import Numeric.Natural (Natural)
 import State.Artifact (Blob, Sha256, digestText)
+import State.Category.Fuel (parseByName)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
+import State.Run.Codec (linkingType)
 import State.Run.Event (
-    Envelope,
+    Envelope (..),
+    Event (GapSame),
     EventId (..),
     RunId,
     Url (..),
     parseRunId,
     runIdText,
  )
+import State.Run.Gap (gapSourceText, parseGapText)
+import State.Run.GapReport (Format, ReportedGap, ofRepo)
+import State.Run.GapSimilar (OpenRoot (..))
+import State.Run.Id (EventRef (..))
+import State.Step.Artifact (Repo, parseRepo)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -106,7 +123,7 @@ data Log :: Effect where
     ReadUntil :: RunId -> Maybe Natural -> Log m (Either Unread Logged)
     Locked :: RunId -> (Either Unread Logged -> (Appending, a)) -> Log m a
     LockedAt ::
-        FilePath ->
+        Beside ->
         RunId ->
         ([(RunId, Either Unread Logged)] -> Either Unread Logged -> (Appending, a)) ->
         Log m a
@@ -118,10 +135,14 @@ data Log :: Effect where
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    -- | Every open gap of every run, without the write lock.
+    OpenGaps :: Log m [OpenRoot]
     {- | A fixed report over every run, as TSV. Only the real store answers
     it, as SQLite computes it (#552 s9): the in-memory double has no SQL.
     -}
     Report :: Report -> Window -> Log m Text
+    -- | The gaps report's rows in this window. Only the real store answers it, as 'Report'.
+    ReportedGaps :: Window -> Log m [ReportedGap]
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -191,17 +212,47 @@ appending ::
     RunId -> (Either Unread Logged -> (Appending, a)) -> Eff es a
 appending run = send . Locked run
 
-{- | 'appending', @decide@ also given the log of each run 'activeAt' this
-worktree, read under the same lock: two decisions over one worktree never
-both find it free (ADR 0014).
+{- | 'appending', @decide@ also given the log of each run 'Beside' names,
+read under the same lock.
 -}
-appendingAt ::
+appendingBeside ::
     (Log :> es) =>
-    FilePath ->
+    Beside ->
     RunId ->
     ([(RunId, Either Unread Logged)] -> Either Unread Logged -> (Appending, a)) ->
     Eff es a
-appendingAt worktree run = send . LockedAt worktree run
+appendingBeside beside run = send . LockedAt beside run
+
+-- | The other runs a locked decision reads, under its lock.
+data Beside
+    = {- | Each run 'activeAt' this worktree: two decisions over one
+      worktree never both find it free (ADR 0014).
+      -}
+      PlacedAt FilePath
+    | {- | Each run a gap's link reads, whose gap is in the run named: each
+      run holding a @gap_same@, then the runs their roots name and the run
+      named ('linkedRoots'). So two links never both find no cycle.
+      -}
+      GapLinked RunId
+    deriving stock (Eq, Show)
+
+{- | The runs a 'GapLinked' read adds to these, the logs of every run
+holding a @gap_same@: each run their links name, and this one, the
+link's root's, once each and none of those given. A link a void undid
+still names its run: one more read, never a wrong one.
+-}
+linkedRoots :: RunId -> [(RunId, Either Unread Logged)] -> [RunId]
+linkedRoots root holding =
+    filter
+        (`Set.notMember` Set.fromList (map fst holding))
+        ( nubOrd
+            ( root
+                : [ named.run
+                  | (_, Right logged) <- holding
+                  , Envelope {event = GapSame _ named} <- logged.events
+                  ]
+            )
+        )
 
 {- | The blob stored under this key, if any. A stored blob whose content
 does not hash to its key throws: the store was edited, an outage.
@@ -246,9 +297,41 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
 
+{- | Every open gap of every run, as the projections hold it, in no order.
+Each is a root, as a linked gap is not open ('Gaps.openStatuses'). A gap
+logged after this read is not among them, so read it before the lock of a
+command that logs one, and that gap is never its own match.
+-}
+openGaps :: (Log :> es) => Eff es [OpenRoot]
+openGaps = send OpenGaps
+
+{- | The open gap this row holds, or why the projection never writes it: a
+bug, as the store was edited.
+-}
+openRootRead :: Report.StoredOpen -> Either String OpenRoot
+openRootRead row =
+    maybe
+        (Left ("an open gap the projection never writes: " <> show row))
+        Right
+        ( OpenRoot
+            <$> (EventRef <$> parseRunId row.runId <*> pure row.id)
+            <*> parseByName gapSourceText row.source
+            <*> traverse parseRepo row.repo
+            <*> parseGapText row.text
+        )
+
 -- | A fixed report's rows in this window, as TSV with a header.
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
+
+-- | The gaps in this window, each with its cluster's root and status ("State.Run.GapReport").
+reportedGaps :: (Log :> es) => Window -> Eff es [ReportedGap]
+reportedGaps = send . ReportedGaps
+
+-- | The gaps report of this window, of this repo's runs when one is named, in this format.
+gapsReport :: (Log :> es) => Window -> Maybe Repo -> Format -> Eff es Text
+gapsReport window repo format =
+    GapsReport.printed format . maybe id ofRepo repo <$> reportedGaps window
 
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
@@ -282,18 +365,12 @@ onStore upcasts path op store = case op of
     Rows run -> map dumpLine <$> Store.rows store (runIdText run)
     ReadUntil run k -> loggedUntil upcasts k <$> Store.rows store (runIdText run)
     Locked run decide -> Store.locked store (runIdText run) (decision upcasts decide)
-    LockedAt worktree run decide ->
-        Store.lockedAt
+    LockedAt beside run decide ->
+        Store.lockedWith
             store
-            active
-            (Text.pack worktree)
+            (besideOf beside)
             (runIdText run)
-            runIdIn
-            ( \beside ->
-                decision
-                    upcasts
-                    (decide [(other, loggedOf upcasts logged) | (other, logged) <- beside])
-            )
+            (decision upcasts . decide)
     ReadBlob key ->
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
@@ -303,17 +380,30 @@ onStore upcasts path op store = case op of
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    OpenGaps ->
+        Sql.readOnly path (Report.openGaps Gaps.openStatuses)
+            >>= either (throwIO . userError) pure . traverse openRootRead
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
         Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)
+    ReportedGaps window ->
+        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window))
+            >>= either (throwIO . userError . ("a report's gaps: " <>) . Text.unpack) pure
+                . GapsReport.reported
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
+    besideOf = \case
+        PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
+        GapLinked root -> \conn -> do
+            holding <- logsOf =<< Store.holdingRows linkingType conn
+            (holding <>)
+                <$> (logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding)))
+    logsOf = traverse (\(raw, logged) -> (,loggedOf upcasts logged) <$> runIdIn raw)
     reportOf = \case
         RunsReport -> Report.runs Gaps.openStatuses
         StepsReport -> Report.steps
         SignalsReport -> Report.signals
-        GapsReport -> Report.gaps
         FeedbackReport -> Report.feedback
         WaitsReport -> Report.waits
     filterOf window =
