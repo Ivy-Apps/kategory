@@ -21,3 +21,6 @@ cradle:
 
     - path: "./test/upgrader"
       component: "state:test:upgrader-test"
+
+    - path: "./app/upgrader-scrub"
+      component: "state:exe:upgrader-scrub"

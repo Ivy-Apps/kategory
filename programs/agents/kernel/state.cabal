@@ -354,6 +354,8 @@ library upgrader
     Upgrader.Detect.Item
     Upgrader.Detect.Marker
     Upgrader.Detect.Stack
+    Upgrader.Scrub
+    Upgrader.Scrub.Gitleaks
     Upgrader.Shell
 
   build-depends:
@@ -361,12 +363,21 @@ library upgrader
     , bytestring
     , containers
     , filepath
+    , network-uri
     , process
+    , temporary
     , text
+    , unix
 
 executable upgrader-detect
   import:         shared-properties
   hs-source-dirs: app/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  state:upgrader
+
+executable upgrader-scrub
+  import:         shared-properties
+  hs-source-dirs: app/upgrader-scrub
   main-is:        Main.hs
   build-depends:  state:upgrader
 
@@ -384,9 +395,14 @@ test-suite upgrader-test
     Upgrader.DetectSpec
     Upgrader.E2ESpec
     Upgrader.Fixtures
+    Upgrader.GitleaksSpec
     Upgrader.Golden
+    Upgrader.ScrubGen
+    Upgrader.ScrubSpec
+    Upgrader.StackFilesSpec
 
   build-depends:
+    , aeson
     , bytestring
     , containers
     , directory

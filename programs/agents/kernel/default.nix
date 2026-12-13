@@ -3,7 +3,8 @@
 # sees no second GHC. Why Haskell: docs/adr/0018-category-model-haskell-state.md.
 #
 # The result is the installed command: both binaries wrapped with the step
-# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect`.
+# table, on PATH beside `ctx`, and the upgrader's `upgrader-detect` and
+# `upgrader-scrub`.
 # `passthru.hooks` is the hook module the base profile lists (hooks.nix);
 # `passthru.tooling` its dev shell, runners and checks (programs/haskell).
 #
@@ -33,6 +34,9 @@
   contextLimits,
   # programs/agents/ctx: the branch diff a review gathers.
   ctx,
+  # skills/custom/upgrader: the suite holds each detector stack to its
+  # reference table there, and each table to its stack.
+  upgraderSkill,
 }:
 let
   inherit (pkgs) lib;
@@ -44,11 +48,13 @@ let
       STATE_ROLES = roles;
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
+      UPGRADER_SKILL = upgraderSkill;
     };
     bins = {
       STATE_BIN = "state";
       STATE_HOOK_BIN = "state-hook";
       UPGRADER_DETECT_BIN = "upgrader-detect";
+      UPGRADER_SCRUB_BIN = "upgrader-scrub";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -116,6 +122,7 @@ let
         process
         scientific
         sqlite-simple
+        temporary
         text
         time
         unix
@@ -143,11 +150,13 @@ let
         time
       ];
       # git for the e2e spec's temp repos (State.E2ESpec), ctx for the
-      # review's diff on them (Effects.CtxSpec).
+      # review's diff on them (Effects.CtxSpec), gitleaks for upgrader-scrub's
+      # (Upgrader.E2ESpec).
       testToolDepends = [
         hspec-discover
         pkgs.git
         ctx
+        pkgs.gitleaks
       ];
       # The suite stays on for the dev shell and `tooling.test`; `built` drops it.
       inherit testFlags;
@@ -177,8 +186,13 @@ let
     "state-hook"
   ];
   # The upgrader's (library `upgrader`): they read a repo, not a run, so
-  # they get none of the kernel's STATE_* environment.
-  upgraderBins = [ "upgrader-detect" ];
+  # they get none of the kernel's STATE_* environment. The pinned gitleaks
+  # comes first on their PATH: Upgrader.Scrub.Gitleaks reads its report's
+  # columns, which another version may count differently.
+  upgraderBins = [
+    "upgrader-detect"
+    "upgrader-scrub"
+  ];
 in
 pkgs.runCommand "state"
   {
@@ -210,6 +224,7 @@ pkgs.runCommand "state"
     done
     for bin in ${lib.escapeShellArgs upgraderBins}; do
       makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.gitleaks ]} \
         --suffix PATH : ${fallbackPath}
     done
   ''
