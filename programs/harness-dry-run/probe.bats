@@ -2,6 +2,7 @@
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs; a masked failure fails the assertion around it
 
 load ../shell-check/test_helper
+load probe-test-helper
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -43,16 +44,8 @@ case \$1 in
 esac"
   printf 'side says hi\nPASS a\nPASS b\n' >"$BATS_TEST_TMPDIR/out"
 
-  # The fragments, then the cli, under writeShellApplication's options.
-  {
-    printf '#!%s\nset -euo pipefail\n' "$BASH"
-    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" \
-      "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
-  } >"$BATS_TEST_TMPDIR/harness-dry-run"
-  chmod +x "$BATS_TEST_TMPDIR/harness-dry-run"
+  assemble_cli
 }
-
-harness_dry_run() { "$BATS_TEST_TMPDIR/harness-dry-run" "$@"; }
 
 # Commits $2 as the content of the file $1, and prints the new HEAD.
 commit_change() {
@@ -232,6 +225,29 @@ cleaned_up() {
   run -4 --separate-stderr harness_dry_run probe happy Max
 
   [ "$(side_runs)" -eq 0 ]
+  cleaned_up
+}
+
+@test "a newer store or another program's SQLite file is refused with 2 before any side runs" {
+  # A store holding a base run, as a newer probe would leave it.
+  harness_dry_run probe-base happy Max
+  sqlite3 "$store_dir/probe.db" "PRAGMA user_version = 2;"
+  cp "$store_dir/probe.db" "$BATS_TEST_TMPDIR/newer.db"
+  sqlite3 "$BATS_TEST_TMPDIR/foreign.db" "PRAGMA application_id = 42; CREATE TABLE t (x);"
+  rm "$BATS_TEST_TMPDIR/nix.log" "$BATS_TEST_TMPDIR/runs.log"
+  commit_change programs/harness-dry-run/verify.sh v2
+
+  local db command
+  for db in newer foreign; do
+    cp "$BATS_TEST_TMPDIR/$db.db" "$store_dir/probe.db"
+    for command in probe probe-base probe-export; do
+      run --separate-stderr harness_dry_run "$command" happy Max
+
+      [ "$status" -eq 2 ] || fail "$db, $command: status $status"
+      [[ $stderr == *"is not a version 1 probe store"* ]] || fail "$db, $command: $stderr"
+      [ ! -e "$BATS_TEST_TMPDIR/nix.log" ] || fail "$db, $command: called nix"
+    done
+  done
   cleaned_up
 }
 

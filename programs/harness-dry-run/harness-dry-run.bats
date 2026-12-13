@@ -2,6 +2,7 @@
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs; a masked failure fails the assertion around it
 
 load ../shell-check/test_helper
+load probe-test-helper
 
 setup() {
   export HOME="$BATS_TEST_TMPDIR/real-home"
@@ -34,18 +35,8 @@ esac"
   export claude_bin="$BATS_TEST_TMPDIR/bin/claude"
   stub claude "env >'$BATS_TEST_TMPDIR/env'; pwd -P >'$BATS_TEST_TMPDIR/cwd'"
 
-  # The fragments, then the cli, under writeShellApplication's options.
-  {
-    printf '#!%s\nset -euo pipefail\n' "$BASH"
-    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" \
-      "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
-  } >"$BATS_TEST_TMPDIR/harness-dry-run"
-  chmod +x "$BATS_TEST_TMPDIR/harness-dry-run"
+  assemble_cli
 }
-
-# The script as default.nix assembles it, written once in setup: a detached
-# run starts it again by its path while later calls run.
-harness_dry_run() { "$BATS_TEST_TMPDIR/harness-dry-run" "$@"; }
 
 logged_in() {
   mkdir -p "$config"

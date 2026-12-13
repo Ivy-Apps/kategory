@@ -57,6 +57,10 @@ probe_sides() {
   if $detached; then detach "$@"; fi
 
   probe_db=$(probe_store)
+  # Here, not only in the store calls below: errexit is off inside the command
+  # substitution probe_count_runs runs in, so its own open would not stop a
+  # store this probe cannot read before the sides run.
+  probe_db_open "$probe_db"
   git -C "$probe_repo" worktree prune
   probe_tmp=$(mktemp -d)
   # bash runs it on a fatal TERM, HUP or INT too.
