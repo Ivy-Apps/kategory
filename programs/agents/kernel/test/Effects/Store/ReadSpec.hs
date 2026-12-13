@@ -18,7 +18,12 @@ import Effects.Store.Fixtures (asking, atStore, contextRun)
 import Hedgehog (evalIO, forAll, (===))
 import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..), parseSince)
-import State.Run.Event (Envelope (..), Event (FedBack, GapMoved, Gapped), RunId)
+import State.Run.Event (
+    Envelope (..),
+    Event (FedBack, GapMoved, GapSame, Gapped, Started),
+    RunId,
+ )
+import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
     bareGap,
     fuelSet,
@@ -26,14 +31,19 @@ import State.Run.EventGen (
     oneLine,
     run,
     runId,
+    start,
     started,
     titled,
+    uri,
  )
 import State.Run.Feedback (Sentiment (Negative))
 import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Closure (..), GapMove (..), Tracked (..), isOpen)
+import State.Run.GapReport (Format (Tsv), ReportedGap (..))
+import State.Run.Id (EventRef (..))
 import State.Run.RunGen (g, genAccepted)
+import State.Step.Artifact (Repo (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
@@ -160,7 +170,7 @@ spec = describe "the store's read side" $ do
                                )
 
         it "gaps: each gap as <run>:<seq>, where its fix stands" $
-            withFixture (cellsOf <$> Log.report GapsReport everything)
+            withFixture (cellsOf <$> gapsTsv everything)
                 `shouldReturn` [
                                    [ "gap"
                                    , "source"
@@ -198,6 +208,41 @@ spec = describe "the store's read side" $ do
                                    , "done"
                                    ]
                                ]
+
+        it
+            "gaps: a linked gap shows its root's status and fix, the root in a run the filter leaves out"
+            $ withLinked
+                (cellsOf <$> gapsTsv (Window Nothing (Just memberRunId)))
+                `shouldReturn` [
+                                   [ "gap"
+                                   , "source"
+                                   , "kind"
+                                   , "severity"
+                                   , "area"
+                                   , "status"
+                                   , "fix_pr_url"
+                                   , "wont_fix_reason"
+                                   , "reporter_role"
+                                   , "text"
+                                   ]
+                               , linkedRow "m3mb:3" "fixed" fixUrl "dup"
+                               , -- A chain: linked to m3mb:3, which links to the root.
+                                 linkedRow "m3mb:4" "fixed" fixUrl "dup of dup"
+                               , linkedRow "m3mb:5" "open" "\\N" "own"
+                               ]
+
+        it
+            "gaps: each gap carries its run's repo, none for a run started outside a GitHub clone"
+            $ withLinked (map (\gap -> (gap.ref, gap.repo)) <$> Log.reportedGaps everything)
+                `shouldReturn` [ (EventRef memberRunId 3, Nothing)
+                               , (EventRef memberRunId 4, Nothing)
+                               , (EventRef memberRunId 5, Nothing)
+                               , (EventRef rootRunId 3, Just rootRepo)
+                               ]
+
+        it "runs: a linked gap is not one of its run's open gaps" $
+            withLinked (column "open_gap_count" <$> Log.report RunsReport everything)
+                `shouldReturn` ["1", "0"]
 
         it "feedback: each feedback as <run>:<seq>, where the run stood, and the words" $
             withFixture (cellsOf <$> Log.report FeedbackReport everything)
@@ -333,6 +378,68 @@ gapRun =
                , FedBack Negative (titled "too slow")
                ]
         )
+
+{- | The store a linked-gap test reads: a run whose gap is fixed, and a run
+of two gaps linked into its cluster and one gap of its own.
+-}
+withLinked :: (forall es. (Log :> es) => Eff es a) -> IO a
+withLinked program =
+    withSystemTempDirectory "state-read" $ \dir ->
+        atStore
+            dir
+            ( mapM_
+                (\logged -> locked (NonEmpty.head logged).run (const (toList logged, ())))
+                [ gapsOf
+                    rootRunId
+                    (start {Event.repo = Just rootRepo})
+                    [Gapped (bareGap "root"), GapMoved 3 (Close (Fixed (uri fixUrl)))]
+                , gapsOf
+                    memberRunId
+                    start
+                    [ Gapped (bareGap "dup")
+                    , Gapped (bareGap "dup of dup")
+                    , Gapped (bareGap "own")
+                    , GapSame 3 (EventRef rootRunId 3)
+                    , GapSame 4 (EventRef memberRunId 3)
+                    ]
+                ]
+                >> program
+            )
+  where
+    gapsOf runOf how events =
+        NonEmpty.zipWith
+            (lineOf runOf)
+            (1 :| [2 ..])
+            (Started how :| fuelSet Balanced : events)
+
+rootRunId, memberRunId :: RunId
+rootRunId = runId "rt1"
+memberRunId = runId "m3mb"
+
+rootRepo :: Repo
+rootRepo = Repo "Ivy-Apps" "kategory"
+
+-- | The gaps report as @state report gaps@ prints it with no flag.
+gapsTsv :: (Log :> es) => Window -> Eff es Text
+gapsTsv window = Log.gapsReport window Nothing Tsv
+
+fixUrl :: Text
+fixUrl = "https://github.com/o/n/pull/1"
+
+-- | A report row of a gap 'bareGap' logged, at this status and fix.
+linkedRow :: Text -> Text -> Text -> Text -> [Text]
+linkedRow gap status pr text =
+    [ gap
+    , "harness"
+    , "other"
+    , "slowdown"
+    , "plan"
+    , status
+    , pr
+    , "\\N"
+    , "engineer"
+    , text
+    ]
 
 -- | A report's lines, each split into its cells: no cell holds a raw tab.
 cellsOf :: Text -> [[Text]]

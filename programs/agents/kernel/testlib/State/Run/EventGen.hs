@@ -22,6 +22,7 @@ module State.Run.EventGen (
     genPicks,
     genVerdicts,
     genRunId,
+    genEventRef,
     genQId,
     genQuestion,
     genReading,
@@ -208,6 +209,7 @@ import State.Run.Gap (
     gapTextText,
     parseGapText,
  )
+import State.Run.Gap qualified as Gap
 import State.Run.HandbackRefusal qualified as HandbackRefusal
 import State.Run.IJson (IJson, ijsonOf, parseIJson)
 import State.Run.Id (
@@ -325,6 +327,7 @@ genEvent =
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded
+        , GapSame <$> genIJsonNatural <*> genEventRef
         , do
             role <- AgentRole <$> genText
             -- Its own family, which the line leaves out, or another's.
@@ -604,8 +607,8 @@ genGap =
         <*> Gen.list (Range.linear 0 3) genEvidence
 
 {- | A @Gap:@ line of either form: a malformed one's first word is no gap
-source or kind; a well-formed one's text holds no blank word, as a line
-reads it back.
+source; a well-formed one's text holds no blank word, as a line reads it
+back.
 -}
 genGapLine :: Gen GapLine
 genGapLine =
@@ -625,11 +628,14 @@ genGapLine =
 genEvidence :: Gen Evidence
 genEvidence =
     Gen.choice
-        [OfEvent <$> (EventRef <$> genRunId <*> genIJsonNatural), OfUrl <$> genUri]
+        [OfEvent <$> genEventRef, OfUrl <$> genUri]
 
--- | A gap with this text and the defaults, met at plan by the engineer.
+-- | A harness gap with this text and the defaults, met at plan by the engineer.
 bareGap :: Text -> Gap
-bareGap = filed (GapArea (oneLine "plan")) (AgentRole "engineer") . draft . gapText
+bareGap =
+    filed (GapArea (oneLine "plan")) (AgentRole "engineer")
+        . draft Gap.Harness
+        . gapText
 
 -- | Any status event's move: a fix proposed, fixed or not to be fixed.
 genGapMove :: Gen GapMove
@@ -1465,6 +1471,10 @@ genTime =
 -- | Any run id the kernel accepts.
 genRunId :: Gen RunId
 genRunId = Gen.mapMaybe parseRunId genIdText
+
+-- | Any line of any run: a gap's evidence, or the root a link names.
+genEventRef :: Gen EventRef
+genEventRef = EventRef <$> genRunId <*> genIJsonNatural
 
 {- | Raw id text, often with a line break, so a property sees whether the id
 parsers refuse one: 'Gen.unicode' alone almost never draws one.

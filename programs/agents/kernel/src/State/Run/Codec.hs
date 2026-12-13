@@ -5,6 +5,7 @@ and a watchdog wait, which the hooks and the log spell alike. The log's payload 
 -}
 module State.Run.Codec (
     eventType,
+    linkingType,
     areaText,
     stopText,
     reasonText,
@@ -140,6 +141,7 @@ eventType = \case
         Close (Fixed _) -> "gap_fixed"
         Close (WontFix _) -> "gap_wont_fix"
     GapSourced _ _ -> "gap_sourced"
+    GapSame _ _ -> linkingType
     SpanStarted _ -> "span_started"
     SpanEnded {} -> "span_ended"
     EpicMoved _ move -> case move of
@@ -184,6 +186,12 @@ eventType = \case
     RequirementJudged {} -> "requirement_judged"
     Observed observation -> observationType observation
     SelfResumed step -> selfResumeType step
+
+{- | The event type of a gap's link to the gap it duplicates: the store reads
+every run holding one to resolve a link.
+-}
+linkingType :: Text
+linkingType = "gap_same"
 
 -- | An instruction's kind, as @state record instructed@ and the log spell it.
 instructionKindText :: InstructionKind -> Text
