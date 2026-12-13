@@ -11,5 +11,5 @@
 | Vitest 4+ browser mode `toMatchScreenshot`, only where browser mode is in use | web UI snapshots | `snapshot-tests` | `snapshots-accept` runs `vitest --update` | Upload the diffs | Goldens sit in `__screenshots__/`, named per browser and platform. Record them in CI or the same container. |
 | fast-check with `@fast-check/vitest` | property tests | `property-tests` | runs inside `test` | - | Fix the seed with `fc.configureGlobal({ seed })`. |
 | deslop or dependency-cruiser | architecture | `architecture-checks` | `architecture` | - | - |
-| StrykerJS with the Vitest runner | mutation | `mutation-testing` | `mutation-diff` runs `stryker run --incremental --mutate <file:lines>` | Its own workflow, never in `just check` | Keep the incremental file between runs. |
+| StrykerJS with the Vitest runner | mutation | `mutation-testing` | `mutation-diff` runs `stryker run --incremental --mutate <file:lines>` | Its own workflow | Keep the incremental file between runs. |
 | Node setup | CI setup | `ci-just-check` | - | `actions/setup-node` with `node-version-file`, `npm ci`, then `npx playwright install --with-deps` when Playwright is in use | Take the latest action tags, pinned by SHA. |

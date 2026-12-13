@@ -12,4 +12,4 @@
 | Paparazzi on Gradle 9 | UI snapshots | `snapshot-tests` | - | - | Its HTML reporter breaks (paparazzi#2111). Add `tasks.withType<Test>().configureEach { reports.html.required = false }` in each Paparazzi module. |
 | kotest-property as a library | property tests | `property-tests` | runs inside `test` | - | Use it under JUnit4. Print the seed on failure. |
 | Konsist | architecture | `architecture-checks` | `architecture` runs `./gradlew :konsist-test:test` | - | Konsist 1.0 is beta. |
-| PIT via `pl.droidsonroids.pitest` | mutation | `mutation-testing` | `mutation` runs `pitestDebug` | Its own workflow, never in `just check` | Slow, and noisy on Kotlin without a commercial plugin. |
+| PIT via `pl.droidsonroids.pitest` | mutation | `mutation-testing` | `mutation` runs `pitestDebug` | Its own workflow | Slow, and noisy on Kotlin without a commercial plugin. |

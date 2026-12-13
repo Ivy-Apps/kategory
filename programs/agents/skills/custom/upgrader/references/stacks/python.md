@@ -8,5 +8,5 @@
 | pytest | unit tests | `unit-tests` | `test` | - | `--import-mode=importlib -p no:cacheprovider` in `addopts` keeps runs hermetic. |
 | hypothesis | property tests | `property-tests` | runs inside `test` | - | Add `--hypothesis-seed=0` to `addopts` so runs repeat. |
 | import-linter `lint-imports` | architecture | `architecture-checks` | `architecture` | - | Contracts live in `.importlinter` or `[tool.importlinter]`. `ignore_imports` holds the baseline. |
-| mutmut 3 | mutation | `mutation-testing` | `mutation-diff` | Its own workflow, never in `just check` | Pin one version. Cut its results to the changed lines. |
+| mutmut 3 | mutation | `mutation-testing` | `mutation-diff` | Its own workflow | Pin one version. Cut its results to the changed lines. |
 | uv | CI setup | `ci-just-check` | - | `astral-sh/setup-uv` pinned by SHA, `uv sync --locked`, then `uv run just check` | The cache is on by default on GitHub-hosted runners. |

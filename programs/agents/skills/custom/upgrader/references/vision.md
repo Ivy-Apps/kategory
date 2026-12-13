@@ -45,8 +45,7 @@ Step 6 (lines 196-217).
 
 Replaces Step 7's write (line 223).
 
-- The result is the approved VISION.md text. The upgrader puts it verbatim
-  into the epic issue, and the 10x's task 6 commits it.
+- The result is the approved VISION.md text. The 10x's task 6 commits it.
 - The owner approves in words. Silence is not approval.
 
 ## What stays
