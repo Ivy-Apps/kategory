@@ -13,6 +13,16 @@ let
   tools = {
     inherit (pkgs) hlint fourmolu;
     cabal-fmt = pkgs.haskell.lib.compose.justStaticExecutables hpkgs.cabal-fmt;
+    # fourmolu in place until the files stop changing: one pass of fourmolu
+    # alone can leave a file its own check rejects.
+    fourmolu-fixpoint = shellCheck.writeShellApplication {
+      name = "fourmolu-fixpoint";
+      runtimeInputs = [
+        pkgs.fourmolu
+        pkgs.coreutils
+      ];
+      text = shellCheck.fragment ./fourmolu-fixpoint.sh;
+    };
   };
 
   # The repl's GHC, heap capped: the dev shell's own ghc, found on PATH.
@@ -240,6 +250,7 @@ in
           watchdog
           repl
           ghcCapped
+          tools.fourmolu-fixpoint
         ]
       );
       # The package built with its suite in checkPhase: building it is the

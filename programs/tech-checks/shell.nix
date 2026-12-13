@@ -262,6 +262,8 @@ in
           # harness-dry-run.sh detaches a run with its setsid.
           pkgs.util-linux
           state
+          # fourmolu-fixpoint.bats runs the real fourmolu.
+          tools.fourmolu
         ];
         # So a suite outside this repository finds the shared helper with
         # `bats_load_library test_helper.bash`, where a relative `load` cannot.
