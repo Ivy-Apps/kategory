@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2154 # Nix sets the package values first
 # The cabal runners of a Haskell package (programs/haskell), run in its
 # directory with its toolchain on PATH. Nix sets before it: cabal_file,
-# source_dirs, components, test_flags and bins, the variables the test suites
-# read naming a built executable.
+# source_dirs, components, test_flags, failure_report (quick-test's, under
+# dist-newstyle) and bins, the variables the test suites read naming a built
+# executable.
 
 run_build() {
   seed_dist
@@ -130,6 +131,34 @@ full_targets() {
   cabal=("$cabal_file")
 }
 
+# Accepts the outputs a test run wrote: hspec-golden writes each beside its
+# golden as `<golden>.actual`, on every run. One newer than its golden, or
+# with none, replaces it. An older one is stale, from a run before the golden
+# last changed, so it is deleted: a partial run never reverts a golden.
+# hspec-golden writes a missing golden just after its actual, so a first
+# run's actual is deleted too, by design. Runs no git: `git diff` shows what
+# changed.
+run_accept() {
+  local actual golden
+  local -a actuals revived=()
+  shopt -s globstar nullglob
+  actuals=(test/**/*.actual)
+  shopt -u globstar nullglob
+  for actual in "${actuals[@]}"; do
+    golden=${actual%.actual}
+    # True too when the golden is missing.
+    if [ "$actual" -nt "$golden" ]; then
+      [ -e "$golden" ] || revived+=("$golden")
+      mv "$actual" "$golden"
+    else
+      rm "$actual"
+    fi
+  done
+  for golden in "${revived[@]}"; do
+    echo "check this golden should exist, then git add it: $golden"
+  done
+}
+
 # Each formatter, each running, so a fourmolu failure still formats the cabal
 # file.
 run_format() {
@@ -213,10 +242,13 @@ warm_sibling() {
 
 # Copies $1 beside the target, then renames it into place: the rename fails
 # on a racer's dist-newstyle, so a crash or a lost race leaves no torn one.
+# The sibling's hspec failure report stays behind: quick-test's `--rerun`
+# would rerun its failures.
 copy_dist() {
   local tmp err
   tmp=$(mktemp -d .dist-seed.XXXXXX)
-  if err=$(cp -a "$1" "$tmp/dist-newstyle" 2>&1 && mv "$tmp/dist-newstyle" . 2>&1); then
+  if err=$(cp -a "$1" "$tmp/dist-newstyle" 2>&1 && rm -f "$tmp/$failure_report" &&
+    mv "$tmp/dist-newstyle" . 2>&1); then
     rmdir "$tmp"
     printf 'dist-newstyle: seeded from %s; rm -rf dist-newstyle to build cold\n' "$1" >&2
   else

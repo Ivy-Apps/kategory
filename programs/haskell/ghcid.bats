@@ -13,6 +13,8 @@ setup() {
   source "$BATS_TEST_DIRNAME/ghcid.sh"
   name=kernel
   source_dirs=(src)
+  skipped_dirs=(e2e)
+  failure_report=dist-newstyle/hspec-failures
   cabal_files=(state.cabal)
   cd "$BATS_TEST_TMPDIR" || exit
   mkdir -p src state
@@ -51,9 +53,16 @@ setup() {
 }
 
 # A live daemon whose verdict settled, a stand-in for one GHCi stopped at a
-# failing module: a later source edit is outside what it loaded.
+# failing module: a later source edit is outside what it loaded. A trigger
+# change rewrites the verdict until it is newer, as ghcid's forced reload does.
 settled_daemon() {
-  bash -c 'sleep 1000; :' "ghcid --outputfile $outf" >/dev/null 2>&1 3>&- &
+  bash -c '
+outf=$1 trigger=$2 seen=""
+while :; do
+  until [ "$(stat -c %y "$trigger" 2>/dev/null)" != "$seen" ]; do sleep 0.05; done
+  seen=$(stat -c %y "$trigger")
+  until [ "$outf" -nt "$trigger" ]; do touch "$outf"; sleep 0.01; done
+done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
   daemon=$!
   version=1
   echo "$version" >"$stamp"
@@ -74,7 +83,7 @@ settled_daemon() {
   [ "${lines[-1]}" = src/B.hs ]
 }
 
-@test "a green verdict that stopped watching names what is unchecked" {
+@test "a module added after a green verdict needs registering" {
   echo 'All good' >"$outf"
   touch -d '-10 seconds' "$outf"
   touch src/B.hs
@@ -82,7 +91,44 @@ settled_daemon() {
   run typecheck
   kill "$daemon"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"module needs registering in state.cabal"* ]]
   [ "${lines[-1]}" = src/B.hs ]
+}
+
+# A stand-in for ghcid with one load running: it snapshots src/A.hs as the
+# load starts and writes that snapshot a moment later, after the test's edit.
+# Then every trigger change after a load starts makes one more load, which
+# snapshots and writes the same way. Each write is re-touched until it is
+# newer than the trigger, whatever the clock's granularity.
+slow_daemon() {
+  in_background bash -c '
+outf=$1 trigger=$2 seen=""
+snap=$(<src/A.hs)
+touch "$3"
+sleep 0.5
+while :; do
+  printf "%s\n" "$snap" >"$outf"
+  until [ "$outf" -nt "$trigger" ]; do sleep 0.01; touch "$outf"; done
+  until [ "$(stat -c %y "$trigger")" != "$seen" ]; do sleep 0.05; done
+  seen=$(stat -c %y "$trigger")
+  snap=$(<src/A.hs)
+  sleep 0.3
+done' "ghcid --outputfile $outf" "$outf" "$test_trigger" "$BATS_TEST_TMPDIR/loading"
+  wait_for "$BATS_TEST_TMPDIR/loading"
+  version=1
+  echo "$version" >"$stamp"
+  respawn_on=()
+  wait_seconds=10
+}
+
+@test "a verdict from a load already running at the request is not reported" {
+  echo 'All good' >src/A.hs
+  slow_daemon
+  echo 'src/A.hs:1:1: error' >src/A.hs
+  run typecheck
+  stop_background
+  [ "$status" -eq 1 ]
+  [ "$output" = 'src/A.hs:1:1: error' ]
 }
 
 @test "a filter that runs no example fails" {
@@ -91,6 +137,131 @@ settled_daemon() {
   run report_run Nothing
   [ "$status" -eq 1 ]
   [ "$output" = 'kernel: no test matches "Nothing"' ]
+}
+
+@test "a filter of several patterns that runs no example names them all" {
+  request_id=7
+  echo '7 0 0' >"$test_result"
+  run report_run /State.Foo/ bar
+  [ "$status" -eq 1 ]
+  [ "$output" = 'kernel: no test matches "/State.Foo/" "bar"' ]
+}
+
+# Spec files in two test dirs, as the kernel's test/ and e2e/ hold them.
+spec_tree() {
+  source_dirs=(src test e2e)
+  mkdir -p test/State/Run test/Data e2e/State
+  touch test/State/FooSpec.hs test/State/FooBarSpec.hs test/State/Run/EventSpec.hs \
+    test/Data/FooSpec.hs e2e/State/CliSpec.hs e2e/State/GitSpec.hs
+}
+
+@test "a FooSpec token selects exactly its module's describe path" {
+  spec_tree
+  parse_quick_test EventSpec
+  [ "${matches[*]}" = /State.Run.Event/ ]
+}
+
+@test "a spec path, from the repository root or the package, selects its module" {
+  spec_tree
+  parse_quick_test programs/agents/kernel/test/State/FooSpec.hs State/Run/EventSpec.hs
+  [ "${#matches[@]}" -eq 2 ]
+  [ "${matches[0]}" = /State.Foo/ ]
+  [ "${matches[1]}" = /State.Run.Event/ ]
+}
+
+@test "a FooSpec in two dirs selects both modules and names them" {
+  spec_tree
+  run parse_quick_test FooSpec
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"FooSpec runs Data.Foo State.Foo"* || "$output" == *"FooSpec runs State.Foo Data.Foo"* ]]
+  parse_quick_test FooSpec 2>/dev/null
+  [ "${#matches[@]}" -eq 2 ]
+}
+
+@test "each -m starts its own pattern, and the bare words after it join it" {
+  parse_quick_test -m a b --match c d
+  [ "${#matches[@]}" -eq 2 ]
+  [ "${matches[0]}" = 'a b' ]
+  [ "${matches[1]}" = 'c d' ]
+}
+
+@test "bare words with no -m join into one pattern" {
+  parse_quick_test State Table
+  [ "${matches[*]}" = 'State Table' ]
+  [ "${#matches[@]}" -eq 1 ]
+}
+
+@test "a token naming no spec file fails before any run" {
+  spec_tree
+  run parse_quick_test MissingSpec
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'no spec file matches "MissingSpec"'* ]]
+}
+
+@test "an unknown option is a usage error" {
+  run parse_quick_test --bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'usage: kernel-quick-test'* ]]
+}
+
+@test "arguments that select nothing are a usage error, not the whole suite" {
+  run parse_quick_test -m
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'usage: kernel-quick-test'* ]]
+}
+
+@test "a request passes each pattern as its own --match, with an absolute failure report" {
+  test_flags=(--seed=351)
+  matches=(/State.Foo/ 'a b')
+  rerun=true
+  request_run
+  mapfile -t args < <(tail -n +2 "$test_request")
+  has_pair() {
+    local i
+    for i in "${!args[@]}"; do
+      [ "${args[i]}" != "$1" ] || [ "${args[i + 1]-}" != "$2" ] || return 0
+    done
+    return 1
+  }
+  has_pair --match /State.Foo/
+  has_pair --match 'a b'
+  [[ " ${args[*]} " == *" --failure-report=$PWD/dist-newstyle/hspec-failures "* ]]
+  [[ " ${args[*]} " == *' --rerun '* ]]
+}
+
+# A quick-test call in a checkout: a run that reached the daemon fails fast
+# on the stubbed nix rather than waiting for a verdict.
+quick_test_checkout() {
+  git init -q
+  export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
+  stub nix 'exit 0'
+  stub systemctl 'echo'
+  stub kernel-ghcid-watchdog 'exit 0'
+  spawn_seconds=0
+  mkdir -p e2e/State
+  touch e2e/State/CliSpec.hs e2e/State/GitSpec.hs e2e/State/Helpers.hs
+}
+
+@test "every quick-test run counts the spec modules of the suites it skips" {
+  quick_test_checkout
+  run run_quick_test --rerun
+  [[ "$output" == *'kernel: skipped 2 spec modules in e2e (run kernel-e2e)'* ]]
+}
+
+@test "--rerun with no failure report runs nothing" {
+  quick_test_checkout
+  run run_quick_test --rerun
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'kernel: no failure recorded'* ]]
+}
+
+@test "--rerun after a green run runs nothing" {
+  quick_test_checkout
+  mkdir dist-newstyle
+  echo 'FailureReport {failureReportSeed = 351, failureReportMaxSuccess = 100, failureReportMaxSize = 100, failureReportMaxDiscardRatio = 10, failureReportPaths = []}' >dist-newstyle/hspec-failures
+  run run_quick_test --rerun
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'kernel: no failure recorded'* ]]
 }
 
 @test "a lock whose owner died is taken over" {

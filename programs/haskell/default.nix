@@ -65,7 +65,8 @@ in
       sourceDirs,
       # Its cabal components by name: `libraries` (the main one too) and
       # `executables` lists, `testSuites` a runner call to its suite. `test`
-      # is the unit suite, the one the quick runners run.
+      # is the unit suite, the one the quick runners run. A call names its
+      # suite's spec dir too: quick-test counts the specs it skips there.
       components,
       # What the suites read from the environment: `env` the values, `bins`
       # the variables naming a built executable (see `exports`).
@@ -77,6 +78,8 @@ in
       libraries = components.libraries or [ ];
       executables = components.executables or [ ];
       target = kind: component: "${package.pname}:${kind}:${component}";
+      # quick-test's hspec failure report, for `--rerun`, from the package dir.
+      failureReport = "dist-newstyle/hspec-failures";
 
       # In a block, so one directive covers it: each script reads some.
       config = settings: ''
@@ -91,7 +94,10 @@ in
         inherit name;
         package_dir = dir;
         source_dirs = sourceDirs;
+        # The suites quick-test skips, each key naming its spec dir too.
+        skipped_dirs = lib.attrNames (removeAttrs testSuites [ "test" ]);
         test_flags = testFlags;
+        failure_report = failureReport;
         # An edit here changes the dev shell a session runs in: respawn it.
         respawn_on = [
           "flake.nix"
@@ -103,6 +109,7 @@ in
         cabal_file = "${package.pname}.cabal";
         source_dirs = sourceDirs;
         test_flags = testFlags;
+        failure_report = failureReport;
         bins = testEnv.bins or { };
         # The unit suite first: multi-unit GHCi evaluates an expression in the
         # first unit only, and quick-test's hook needs its `Main.spec`.
@@ -249,6 +256,7 @@ in
           # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
           lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
           format = cabalRunner (lib.attrValues tools) { call = "format"; };
+          accept = cabalRunner ghcidRuntime { call = "accept"; };
         };
 
       # The package with every suite compiled and their binaries installed,

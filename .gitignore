@@ -11,3 +11,4 @@ programs/playwright/.stryker-tmp/
 __pycache__/
 .hypothesis/
 dist-newstyle/
+*.actual

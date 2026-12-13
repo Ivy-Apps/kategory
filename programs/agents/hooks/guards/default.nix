@@ -14,8 +14,8 @@
   pkgs,
   # agent_hook.py as a Python library: the contract every guard reads and prints.
   agentHook,
-  # The role names whose capabilities hold `edit`: read-guard's print rule
-  # holds only for them.
+  # The role names whose capabilities hold `edit`: read-guard's print rule and
+  # wait-guard's bare kernel-test rule hold only for them.
   editRoles,
 }:
 
@@ -71,6 +71,7 @@ let
     };
     wait = substitute ./wait-guard/wait-guard.py {
       inherit (limits) checkHandbackTokens longCheckMinutes;
+      inherit editRoles;
     };
   };
 in

@@ -383,6 +383,15 @@ test-suite state-e2e
     Effects.GitSpec
     Effects.TempRepo
     SpecHook
-    State.E2ESpec
+    State.E2E.ChildRunsSpec
+    State.E2E.Drive
+    State.E2E.FlowSpec
+    State.E2E.GapsReviewSpec
+    State.E2E.Harness
+    State.E2E.HooksSpansSpec
+    State.E2E.HooksSpec
+    State.E2E.ResumeSpec
+    State.E2E.StoreSpec
+    State.E2E.TenXSpec
 
   build-depends:  process
