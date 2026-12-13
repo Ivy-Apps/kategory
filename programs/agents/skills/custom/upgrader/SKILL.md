@@ -122,7 +122,7 @@ them in the epic body.
 - independent PRs to main (default when tasks do not depend on each other)
 - a PR stack
 
-Tasks 1 and 2 always land on main first, whatever the shape. The 10x tasks
+Tasks 1 and 2, when kept, always land on main first, whatever the shape. The 10x tasks
 section says why.
 
 ## Plan
