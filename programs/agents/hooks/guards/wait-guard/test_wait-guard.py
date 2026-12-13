@@ -783,7 +783,13 @@ def test_a_role_that_never_edits_may_run_a_bare_kernel_test(
 def test_a_denied_kernel_test_names_quick_test_with_a_pattern() -> None:
     told = reason(judge([GUARD], shell_event("nix run .#kernel-test")))
 
-    assert "kernel-quick-test -- <FooSpec|-m pattern>" in told
+    assert "kernel-quick-test -- <FooSpec> | -m <pattern>" in told
+
+
+def test_a_denied_kernel_test_names_the_per_feature_runner() -> None:
+    told = reason(judge([GUARD], shell_event("nix run .#kernel-test")))
+
+    assert "kernel-test-<feature> [-- <pattern>]" in told
 
 
 def test_a_subagent_spawn_with_no_background_key_is_blocked() -> None:

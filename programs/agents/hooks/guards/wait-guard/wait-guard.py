@@ -37,6 +37,8 @@ A caller whose role may edit (EDIT_ROLES) or names no role is also denied a
 bare full kernel-test, backgrounded or not: `nix run <ref>#kernel-test` or
 `just kernel test` with no pattern word after the target, behind the same
 wrappers. It builds and runs the whole suite where a pattern runs one spec.
+A per-feature `kernel-test-<feature>` is not blocked: it is the route to one
+feature's unit suite, so the hint names it.
 """
 
 import re
@@ -76,8 +78,9 @@ CI_HINT = (
     "on the PR. A one-shot `gh pr checks <n>` read is allowed."
 )
 KERNEL_TEST_HINT = (
-    "Blocked: a bare kernel-test builds and runs the full suite (~230 s). "
-    "Run kernel-quick-test -- <FooSpec|-m pattern>; the full suite runs in CI "
+    "Blocked: a bare kernel-test builds and runs every feature's unit suite. "
+    "Run kernel-test-<feature> [-- <pattern>] for one feature, or "
+    "kernel-quick-test -- <FooSpec> | -m <pattern>; the full suite runs in CI "
     "or the final just check."
 )
 # The roles whose capabilities hold `edit`, space-separated, from Nix.

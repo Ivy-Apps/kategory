@@ -7,7 +7,7 @@ import Test.Hspec.Golden (Golden (..), defaultGolden)
 {- | Compares with @test/upgrader/golden/<file>@. A missing file fails, rather
 than being written and passing, so a check never creates what it should
 compare; delete the file and run the suite twice to accept a new output.
-The twin of test/State/Golden.hs: the suites share no test module.
+The twin of testlib/State/Golden.hs: the suites share no test module.
 -}
 golden :: FilePath -> Text -> Golden String
 golden file output =

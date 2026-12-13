@@ -329,10 +329,9 @@
         }
       );
 
-      # The kernel's runners, fastest first: `nix run .#kernel-quick-typecheck`,
-      # `kernel-quick-test`, `kernel-build`, `kernel-test` (the unit suite),
-      # `kernel-e2e`, `kernel-lint`, `kernel-format` and `kernel-accept`. See
-      # .claude/rules/haskell.md.
+      # The kernel's runners, such as `nix run .#kernel-quick-test`,
+      # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
+      # `kernel-accept`. The full ladder: .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
