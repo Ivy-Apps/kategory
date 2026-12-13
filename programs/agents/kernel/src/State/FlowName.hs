@@ -26,18 +26,24 @@ fixedFuel = \case
     TenXFlow -> Just Max
     EngineerFlow -> Nothing
     ArchitectFlow -> Nothing
+    UpgraderFlow -> Nothing
     ReviewFlow -> Nothing
 
 {- | A flow a run follows. Each but the review flow is named after the role
 that leads it: the review-lead leads @review@ ("State.Role").
 -}
-data FlowName = EngineerFlow | TenXFlow | ArchitectFlow | ReviewFlow
+data FlowName
+    = EngineerFlow
+    | TenXFlow
+    | ArchitectFlow
+    | UpgraderFlow
+    | ReviewFlow
     deriving stock (Eq, Show, Enum, Bounded)
 
 {- | A flow its role leads: every flow but the review flow, whose run
 reviews a target instead ("State.Step.Artifact" 'RunFlow').
 -}
-data LedFlow = Engineer | TenX | Architect
+data LedFlow = Engineer | TenX | Architect | Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
 ledFlow :: LedFlow -> FlowName
@@ -45,6 +51,7 @@ ledFlow = \case
     Engineer -> EngineerFlow
     TenX -> TenXFlow
     Architect -> ArchitectFlow
+    Upgrader -> UpgraderFlow
 
 -- | The led flow a name is, unless it names the review flow: 'ledFlow' inverted.
 ledOf :: FlowName -> Maybe LedFlow
@@ -64,6 +71,7 @@ flowText = \case
     EngineerFlow -> "engineer"
     TenXFlow -> "10x"
     ArchitectFlow -> "architect"
+    UpgraderFlow -> "upgrader"
     ReviewFlow -> "review"
 
 {- | Its wire name, unless it is 'defaultFlow', which a line or an encoding

@@ -1049,7 +1049,7 @@ spec = describe "State.Cli.Command" $ do
             case parseCommand steps ["render", "fuel", "--role", "nope"] of
                 Right (_, Left refused) ->
                     refused.why
-                        `shouldBe` "--role is one of engineer|10x|architect|review-lead|researcher|refactorer"
+                        `shouldBe` "--role is one of engineer|10x|architect|upgrader|review-lead|researcher|refactorer"
                 _ -> expectationFailure "not a refusal"
 
         it "takes a question's words as one line, asked by the run itself" $

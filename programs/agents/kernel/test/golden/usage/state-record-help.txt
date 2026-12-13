@@ -23,6 +23,7 @@ Available commands:
   derisk_interview.asked   no arguments
   discuss.asked            no arguments
   notes.done               no arguments
+  detect.done              no arguments
   fuel.set                 <fuel>
   extend                   <why>
   plan.done                <path>
@@ -103,6 +104,8 @@ Available commands:
   prompt_kind.10x          no arguments
   prompt_how.give          no arguments
   prompt_how.spawn         no arguments
+  mode.bootstrap           no arguments
+  mode.stop                no arguments
   risk.enough              no arguments
   risk.research            no arguments
   stopgap                  <key> <json> | <key> [--unset] [--task <id>] --reason

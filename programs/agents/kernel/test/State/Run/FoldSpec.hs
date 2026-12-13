@@ -727,6 +727,7 @@ spec = describe "State.Run.Fold" $ do
                 Engineer -> length inherited === 2
                 TenX -> inherited === []
                 Architect -> inherited === []
+                Upgrader -> inherited === []
         it "a_loop's_notes_never_replace_a_kind_already_gathered" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             text <- forAll genText

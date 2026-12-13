@@ -12,6 +12,7 @@ import State.Flow.Combinator (parallel)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
 import State.Flow.Role.TenX (tenX)
+import State.Flow.Role.Upgrader (upgrader)
 import State.Flow.Triage (triaged)
 import State.FlowName (FlowName (..))
 import State.Golden (golden)
@@ -31,6 +32,8 @@ spec = describe "State.Cli.Render.Mermaid" $ do
 
     it "draws the architect flow" $
         golden "architect.mmd" (render architect)
+    it "draws the upgrader flow" $
+        golden "upgrader.mmd" (render upgrader)
 
     it "draws the review flow" $
         golden "review.mmd" (render reviewRun)

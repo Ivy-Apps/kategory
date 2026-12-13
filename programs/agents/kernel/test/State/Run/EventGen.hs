@@ -1276,6 +1276,7 @@ likeIn = \case
         DeriskInterviewAsked -> pure DeriskInterviewAsked
         DiscussAsked -> pure DiscussAsked
         NotesDone -> pure NotesDone
+        DetectDone -> pure DetectDone
     PlanLayer -> \case
         PlanDone _ -> PlanDone <$> Gen.string (Range.linear 1 30) Gen.unicode
         SimplifyPlanDone -> pure SimplifyPlanDone
