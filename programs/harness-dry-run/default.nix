@@ -81,6 +81,8 @@ rec {
       pkgs.git
       pkgs.flock
       pkgs.jq
+      # The probe's store: see probe-store.sh.
+      pkgs.sqlite
       # setsid, for a detached run.
       pkgs.util-linux
       # On the world's PATH, which is this one.
@@ -90,13 +92,14 @@ rec {
     text = ''
       ${pkgs.lib.toShellVars { claude_bin = "${claude-code}/bin/claude"; }}
       ${shellCheck.fragment ./drive.sh}
+      ${shellCheck.fragment ./probe-store.sh}
       ${shellCheck.fragment ./harness-dry-run.sh}
     '';
   };
 
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
   # sleeps 15 s where the real harness's sleeps 1860 s, and the cli builds:
-  # its shellcheck runs on drive.sh and harness-dry-run.sh joined.
+  # its shellcheck runs on its fragments joined.
   check = pkgs.runCommand "harness-dry-run-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
     [ "$(PATH=${harness.runtimePath} command -v gh)" = ${pkgs.lib.getExe gh} ]
     [ ${wakeSleepOf harness} = 15 ]
