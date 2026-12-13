@@ -26,22 +26,26 @@ repository for it, and do not install an SDK, JDK or Gradle yourself.
 Your systemd slice's memory cap bounds a build, not the host's RAM. Read it
 with `systemctl show user-$(id -u).slice -p MemoryHigh -p MemoryMax`. Values
 print in bytes, and `infinity` means no cap: `MemoryMax=55834574848` is
-52 GiB. Compare a build's peak memory with MemoryMax before you run it.
+52 GiB. Past MemoryHigh the kernel throttles the build, and past MemoryMax it
+OOM-kills it. Before you run a build, check that its peak memory stays under
+MemoryHigh.
+
 `~/.gradle/gradle.properties` runs Gradle as one 4 GB JVM with the Kotlin
 compiler inside it. Two Gradle daemons running lint at once have run out of
 memory.
 
-- Run every Gradle command with `run_in_background`. A subagent runs one in
-  the foreground, since a background task dies at its hand-back. A large
-  context hands it back to a fresh `checker`, as your subagent Checks rules say.
-  A foreground run uses `timeout: 600000` as
+- A lead runs Gradle with `run_in_background`. A subagent runs it in the
+  foreground, since a background task dies at its hand-back. With over 60k
+  tokens of context, a subagent hands a Gradle run back to its caller for a
+  fresh `checker`. A foreground run uses `timeout: 600000` as
   `timeout 590 ./gradlew ...`. A cold build downloads dependencies and can take
   well over 10 minutes. Downloads and finished tasks survive, so on exit 124
   run `./gradlew --stop`, then the same command again, until it exits with
   anything else.
 - One Gradle build at a time, across all your subagents. Never start a second
-  `./gradlew` while one runs. Gradle recipes wrap `./gradlew` in
-  `flock /tmp/factory-gradle.lock`.
+  `./gradlew` while one runs. Wrap every `./gradlew` in
+  `flock /tmp/factory-gradle.lock`, unless the recipe or script you run
+  already does.
 - Do not raise `-Xmx`, enable `org.gradle.parallel` or start a Kotlin daemon
   from the command line or a project's own properties.
 - Run `./gradlew --stop` when you are done with Gradle, so the daemon gives
