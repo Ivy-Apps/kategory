@@ -10,18 +10,20 @@ answer for each repository), then hands them to the pure 'scrub'.
 -}
 module Upgrader.Shell (runDetect, runScrub) where
 
-import Control.Concurrent (forkIO)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent (forkIOWithUnmask, killThread)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
 import Control.Exception (
     IOException,
     SomeAsyncException,
     SomeException,
+    bracket,
     displayException,
     evaluate,
     fromException,
     throwIO,
     try,
  )
+import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -45,6 +47,7 @@ import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
 import System.IO (
     hClose,
+    hFlush,
     hIsTerminalDevice,
     hSetEncoding,
     stderr,
@@ -107,13 +110,11 @@ runScrub = do
         (False, Just opts) ->
             tryScrub opts >>= \case
                 Left failure -> exitWithLine 2 ("upgrader-scrub: " <> failure)
-                Right result -> do
-                    ByteString.putStr (encodeUtf8 result.body)
-                    case result.hits of
-                        [] -> pure ()
-                        hits -> do
-                            traverse_ (TextIO.hPutStrLn stderr . renderHit) hits
-                            exitWith (ExitFailure 1)
+                Right result -> case result.hits of
+                    [] -> pure ()
+                    hits -> do
+                        traverse_ (TextIO.hPutStrLn stderr . renderHit) hits
+                        exitWith (ExitFailure 1)
         _ -> exitWithLine 2 scrubUsage
 
 scrubUsage :: Text
@@ -134,13 +135,14 @@ parseScrubArgs = go Nothing Nothing
             | Nothing <- denyFile -> go repo (Just path) more
         _ -> Nothing
 
-{- | 'scrubBody', its result forced: 'scrub' throws on a shell bug, and that
-must exit 2 before any of the body reaches stdout. Any exception is one
-line of ours; cancellation still propagates.
+{- | 'scrubBody', its result forced, then its body written to stdout and
+flushed. 'scrub' throws on a shell bug, and that must exit 2 before any of
+the body reaches stdout; a failed write must exit 2 too, never 1. Any
+exception is one line of ours; cancellation still propagates.
 -}
 tryScrub :: ScrubArgs -> IO (Either Text Scrubbed)
 tryScrub opts =
-    try @SomeException (scrubBody opts >>= traverse forced) >>= \case
+    try @SomeException (scrubBody opts >>= traverse (forced >=> written)) >>= \case
         Right result -> pure result
         Left e
             | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
@@ -152,6 +154,10 @@ tryScrub opts =
     forced result = do
         _ <- evaluate result.body
         _ <- evaluate (Text.unlines (map renderHit result.hits))
+        pure result
+    written result = do
+        ByteString.putStr (encodeUtf8 result.body)
+        hFlush stdout
         pure result
 
 {- | Every fact first, in this order: the body and deny file (the input), the
@@ -243,7 +249,7 @@ environmentWithout names =
 {- | Runs the process with INPUT on its stdin, and returns its exit code,
 stdout and stderr. Writer and stderr reader run beside the stdout reader, so
 no full pipe stalls the process; both are awaited and their failures
-rethrown.
+rethrown, and killed when this fails first.
 -}
 readProcessBytes ::
     CreateProcess -> ByteString -> IO (ExitCode, ByteString, ByteString)
@@ -261,18 +267,29 @@ readProcessBytes process input = do
                   -- never reads to its end.
                   close_fds = True
                 }
-    written <- beside (ByteString.hPut inWrite input >> hClose inWrite)
-    err <- beside (ByteString.hGetContents errRead)
-    out <- ByteString.hGetContents outRead
-    either throwIO pure =<< takeMVar written
-    errBytes <- either throwIO pure =<< takeMVar err
-    exit <- waitForProcess handle
-    pure (exit, out, errBytes)
-  where
-    beside action = do
-        result <- newEmptyMVar
-        _ <- forkIO (try @SomeException action >>= putMVar result)
-        pure result
+    beside (ByteString.hPut inWrite input >> hClose inWrite) $ \awaitWritten ->
+        beside (ByteString.hGetContents errRead) $ \awaitErr -> do
+            out <- ByteString.hGetContents outRead
+            awaitWritten
+            errBytes <- awaitErr
+            exit <- waitForProcess handle
+            pure (exit, out, errBytes)
+
+{- | Runs ACTION on a thread of its own while USE runs, which gets the wait
+for ACTION's result, its failure rethrown. The thread never outlives USE.
+-}
+beside :: IO a -> (IO a -> IO b) -> IO b
+beside action use =
+    bracket
+        ( do
+            result <- newEmptyMVar
+            thread <-
+                forkIOWithUnmask
+                    (\unmask -> try @SomeException (unmask action) >>= putMVar result)
+            pure (thread, result)
+        )
+        (killThread . fst)
+        (\(_, result) -> use (either throwIO pure =<< readMVar result))
 
 detectIn :: FilePath -> IO ()
 detectIn dir =
