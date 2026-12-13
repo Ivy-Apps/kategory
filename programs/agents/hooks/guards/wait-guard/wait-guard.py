@@ -5,8 +5,9 @@ Reads a neutral event (agent_hook.py) on stdin. A call not sent with
 run_in_background whose command sleeps MIN_SLEEP seconds or more in one go,
 loops with `until` or `while` around a `sleep`, or follows a file with
 `tail -f`, is denied, the hint its reason. A wait counts behind
-`bash -c`, `sh -c`, `timeout`, `env`, `nohup`, `command`, `nix develop -c` and an
-assignment prefix, unless a `timeout` under MIN_SLEEP bounds it. A `tail -f` sent to the background with
+`bash -c`, `sh -c`, `timeout` (its `-k` and `-s` values too), `env`, `nohup`,
+`command`, `nix develop -c` and an assignment prefix, unless a `timeout` under
+MIN_SLEEP bounds it. A `tail -f` sent to the background with
 `&` follows beside the call instead of holding it. Only commands count, so
 `echo "sleep 30"` and a heredoc body naming one are allowed. Everything else
 prints nothing, including any input this script does not understand: the guard
@@ -31,6 +32,11 @@ A subagent's background child dies at its hand-back, so a subagent's delegate
 call is denied unless its run_in_background is the boolean false: a missing key
 runs in the background in an interactive Claude session. The lead's spawn is
 always allowed.
+
+A caller whose role may edit (EDIT_ROLES) or names no role is also denied a
+bare full kernel-test, backgrounded or not: `nix run <ref>#kernel-test` or
+`just kernel test` with no pattern word after the target, behind the same
+wrappers. It builds and runs the whole suite where a pattern runs one spec.
 """
 
 import re
@@ -40,7 +46,16 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from itertools import dropwhile
 
-from agent_hook import BeforeTool, Deny, Spawned, Tool, emit_result, parse_event
+from agent_hook import (
+    BeforeTool,
+    Deny,
+    Spawned,
+    Tool,
+    caller_role,
+    emit_result,
+    may_edit,
+    parse_event,
+)
 from bash_commands import Loop, Parsed, Simple, Unparsable, is_tail_follow, parse
 
 MIN_SLEEP = 10
@@ -60,6 +75,13 @@ CI_HINT = (
     "Blocked: a subagent never waits on CI. Hand back now and your caller waits "
     "on the PR. A one-shot `gh pr checks <n>` read is allowed."
 )
+KERNEL_TEST_HINT = (
+    "Blocked: a bare kernel-test builds and runs the full suite (~230 s). "
+    "Run kernel-quick-test -- <FooSpec|-m pattern>; the full suite runs in CI "
+    "or the final just check."
+)
+# The roles whose capabilities hold `edit`, space-separated, from Nix.
+EDIT_ROLES: frozenset[str] = frozenset("@editRoles@".split())  # noqa: SIM905 - Nix fills it
 SPAWN_HINT = (
     "A subagent's background child dies at its hand-back: "
     "re-call with run_in_background: false."
@@ -89,6 +111,9 @@ def main() -> None:
                 background = shell.get("run_in_background") is True
                 waits = is_wait(command)
                 polls = isinstance(caller, Spawned) and polls_ci(command, history)
+                full_suite = may_edit(
+                    caller_role(caller), EDIT_ROLES
+                ) and runs_full_kernel_test(command)
             case BeforeTool(
                 tool=Tool.DELEGATE,
                 caller=Spawned(),
@@ -103,10 +128,12 @@ def main() -> None:
     except Exception:  # noqa: BLE001 - any failure must let the call through
         sys.exit(0)
 
-    match (polls, background, waits):
-        case (True, _, _):
+    match (polls, full_suite, background, waits):
+        case (True, _, _, _):
             print(emit_result(Deny(CI_HINT)))
-        case (False, False, True):
+        case (False, True, _, _):
+            print(emit_result(Deny(KERNEL_TEST_HINT)))
+        case (False, False, False, True):
             print(emit_result(Deny(HINT)))
         case _:
             pass
@@ -231,7 +258,7 @@ def unwrap(words: list[str]) -> list[str]:
         case [word, *rest] if ASSIGNMENT.fullmatch(word):
             return unwrap(rest)
         case ["timeout", *rest]:
-            match list(dropwhile(lambda arg: arg.startswith("-"), rest)):
+            match timeout_operands(rest):
                 case [limit, *inner] if duration(limit) >= MIN_SLEEP:
                     return unwrap(inner)
                 case _:
@@ -242,6 +269,42 @@ def unwrap(words: list[str]) -> list[str]:
             return unwrap(list(dropwhile(lambda arg: arg.startswith("-"), rest)))
         case _:
             return words
+
+
+def timeout_operands(args: list[str]) -> list[str]:
+    """GNU timeout's duration and command, its options gone. Only `-k` and `-s`
+    and their long forms take the next word as their value."""
+    match args:
+        case ["-k" | "-s" | "--kill-after" | "--signal", _, *rest]:
+            return timeout_operands(rest)
+        case ["--", *rest]:
+            return rest
+        case [option, *rest] if option.startswith("-"):
+            return timeout_operands(rest)
+        case _:
+            return args
+
+
+def runs_full_kernel_test(command: str) -> bool:
+    return any(is_bare_kernel_test(step.words) for step in parsed(command))
+
+
+def is_bare_kernel_test(words: list[str]) -> bool:
+    """`nix run <ref>#kernel-test` or `just kernel test` with no pattern: a word
+    after the target that is not a flag, such as `State.Foo` or `-m`'s value.
+    `--` or an empty word alone is no pattern."""
+    match words:
+        case ["nix", "run", *args]:
+            target = list(dropwhile(lambda arg: not arg.endswith("#kernel-test"), args))
+            return bool(target) and not any(map(is_pattern_word, target[1:]))
+        case ["just", "kernel", "test", *rest]:
+            return not any(map(is_pattern_word, rest))
+        case _:
+            return False
+
+
+def is_pattern_word(word: str) -> bool:
+    return word != "" and not word.startswith("-")
 
 
 def shell_script(words: list[str]) -> str | None:

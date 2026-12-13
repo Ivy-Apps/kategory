@@ -6,7 +6,7 @@ from typing import Literal
 
 import bash_commands
 import pytest
-from agent_hook import Agent, Caller, JsonObject, Spawned, Tool
+from agent_hook import Agent, AgentId, Caller, JsonObject, Role, Root, Spawned, Tool
 from guard_harness import (
     ALLOWED,
     BLOCKED,
@@ -102,6 +102,26 @@ FOREGROUND_CASES: list[Case[str]] = [
         BLOCKED,
         "a poll under timeout is blocked",
         "timeout 590 bash -c 'until [ -f x ]; do sleep 5; done'; cat log",
+    ),
+    (
+        BLOCKED,
+        "a long sleep under timeout with a kill-after value is blocked",
+        "timeout -k 10 590 bash -c 'sleep 30'",
+    ),
+    (
+        BLOCKED,
+        "a long sleep under timeout with a joined kill-after is blocked",
+        "timeout --kill-after=5 590 bash -c 'sleep 30'",
+    ),
+    (
+        BLOCKED,
+        "a long sleep under timeout with a signal is blocked",
+        "timeout -s KILL 590 bash -c 'sleep 30'",
+    ),
+    (
+        BLOCKED,
+        "a long sleep under timeout after -- is blocked",
+        "timeout -- 590 bash -c 'sleep 30'",
     ),
     (
         BLOCKED,
@@ -572,6 +592,111 @@ SPAWN_CASES: list[Case[tuple[Caller, bool]]] = [
     (ALLOWED, "the lead's background spawn is allowed", (LEAD, True)),
 ]
 
+RESEARCHER = Spawned(Agent(AgentId("r1"), Role("researcher")))
+
+# Each kernel-test form by its words; a pattern one runs part of the suite.
+BARE_KERNEL_TESTS = [
+    "nix run .#kernel-test",
+    "nix run -L .#kernel-test",
+    "nix run .#kernel-test --",
+    'nix run .#kernel-test -- ""',
+    "nix run github:o/r#kernel-test -- -L",
+    "just kernel test",
+    "just kernel test --",
+]
+PATTERN_KERNEL_TESTS = [
+    "nix run .#kernel-test State.Foo",
+    "nix run .#kernel-test -- State.Foo",
+    "nix run .#kernel-test -- -m 'State.Foo/x'",
+    "just kernel test -m X",
+    "just kernel test State.Foo",
+]
+# Wrappers unwrap strips, each stacked in front of a command.
+WRAPPERS = [
+    "timeout 590",
+    "timeout -k 10 590",
+    "timeout --kill-after=5 590",
+    "timeout -s KILL 590",
+    "timeout -- 590",
+    "env",
+    "nohup",
+    "command",
+    "X=1",
+    "nix develop -c",
+    "nix develop .#ci -c",
+]
+
+KERNEL_TEST_CASES: list[Case[tuple[Caller, str, bool]]] = [
+    *[
+        (
+            BLOCKED,
+            f"`{command}` by an implementer is blocked",
+            (SUBAGENT, command, False),
+        )
+        for command in BARE_KERNEL_TESTS
+    ],
+    *[
+        (
+            ALLOWED,
+            f"`{command}` by an implementer is allowed",
+            (SUBAGENT, command, False),
+        )
+        for command in PATTERN_KERNEL_TESTS
+    ],
+    (
+        BLOCKED,
+        "a backgrounded bare kernel-test is blocked",
+        (SUBAGENT, "nix run .#kernel-test", True),
+    ),
+    (
+        BLOCKED,
+        "a bare kernel-test by a lead with no role is blocked",
+        (LEAD, "nix run .#kernel-test", False),
+    ),
+    (
+        BLOCKED,
+        "a bare kernel-test by an engineer lead is blocked",
+        (Root(Role("engineer")), "just kernel test", False),
+    ),
+    (
+        BLOCKED,
+        "a bare kernel-test in bash -c is blocked",
+        (SUBAGENT, "cd x && bash -c 'nix run .#kernel-test'", False),
+    ),
+    (
+        ALLOWED,
+        "a bare kernel-test by a researcher is allowed",
+        (RESEARCHER, "nix run .#kernel-test", False),
+    ),
+    (
+        ALLOWED,
+        "a bare kernel-test by a review-lead is allowed",
+        (Root(Role("review-lead")), "just kernel test", False),
+    ),
+    (
+        ALLOWED,
+        "a bare kernel-test under a short timeout is allowed",
+        (SUBAGENT, "timeout 5 nix run .#kernel-test", False),
+    ),
+    (
+        ALLOWED,
+        "a bare quick-test is allowed",
+        (SUBAGENT, "nix run .#kernel-quick-test", False),
+    ),
+    (
+        ALLOWED,
+        "the haskell-tests check is allowed",
+        (SUBAGENT, "nix build .#checks.x86_64-linux.haskell-tests", False),
+    ),
+    (ALLOWED, "just tech haskell is allowed", (SUBAGENT, "just tech haskell", False)),
+    (ALLOWED, "just check is allowed", (SUBAGENT, "just check", False)),
+    (
+        ALLOWED,
+        "a kernel-test named in a string is allowed",
+        (SUBAGENT, "echo 'nix run .#kernel-test'", False),
+    ),
+]
+
 
 @guard_cases(FOREGROUND_CASES)
 def test_foreground_call(want: Decision, given: str) -> None:
@@ -599,6 +724,66 @@ def test_spawn(want: Decision, given: tuple[Caller, bool]) -> None:
     verdict = judge([GUARD], spawn_event(caller, background=background))
 
     assert decision(verdict) == want
+
+
+@guard_cases(KERNEL_TEST_CASES)
+def test_kernel_test_call(want: Decision, given: tuple[Caller, str, bool]) -> None:
+    caller, command, background = given
+
+    verdict = judge([GUARD], shell_event(command, background=background, caller=caller))
+
+    assert decision(verdict) == want
+
+
+@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@given(
+    st.lists(st.sampled_from(WRAPPERS), max_size=3),
+    st.sampled_from(BARE_KERNEL_TESTS + PATTERN_KERNEL_TESTS),
+)
+def test_wrappers_keep_the_kernel_test_verdict(
+    wrappers: list[str], command: str
+) -> None:
+    wrapped = " ".join([*wrappers, command])
+    alone = decision(judge([GUARD], shell_event(command, caller=SUBAGENT)))
+
+    assert decision(judge([GUARD], shell_event(wrapped, caller=SUBAGENT))) == alone
+
+
+# A role outside EDIT_ROLES: one that never edits, or a name no role has.
+non_edit_roles = st.sampled_from(["researcher", "review-lead"]) | st.from_regex(
+    r"zz-[a-z]{1,8}", fullmatch=True
+)
+
+
+@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@given(
+    non_edit_roles,
+    st.booleans(),
+    st.lists(st.sampled_from(WRAPPERS), max_size=2),
+    st.sampled_from(BARE_KERNEL_TESTS),
+    st.booleans(),
+)
+def test_a_role_that_never_edits_may_run_a_bare_kernel_test(
+    role: str,
+    spawned: bool,  # noqa: FBT001 - a parameter of the test
+    wrappers: list[str],
+    command: str,
+    background: bool,  # noqa: FBT001 - a parameter of the test
+) -> None:
+    caller: Caller = (
+        Spawned(Agent(AgentId("r1"), Role(role))) if spawned else Root(Role(role))
+    )
+    wrapped = " ".join([*wrappers, command])
+
+    verdict = judge([GUARD], shell_event(wrapped, background=background, caller=caller))
+
+    assert decision(verdict) == ALLOWED
+
+
+def test_a_denied_kernel_test_names_quick_test_with_a_pattern() -> None:
+    told = reason(judge([GUARD], shell_event("nix run .#kernel-test")))
+
+    assert "kernel-quick-test -- <FooSpec|-m pattern>" in told
 
 
 def test_a_subagent_spawn_with_no_background_key_is_blocked() -> None:
