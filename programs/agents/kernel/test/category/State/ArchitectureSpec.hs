@@ -33,26 +33,53 @@ spec = describe "kernel architecture" $ do
         -- Cabal lets a library import only the libraries it lists, so these
         -- three hold the imports to 'allowed'. The scan reads only the feature
         -- dirs: a library no feature names would escape every rule here.
-        it "names one library per feature, after its dir, and no other" $ do
+        it "names two libraries per feature, its code and its specs, and no other" $ do
             libraries <- featureStanzas
-            sort (map (.name) libraries) `shouldBe` sort (map featureDir features)
+            sort (map (.name) libraries)
+                `shouldBe` sort (map (uncurry libraryName) featureParts)
 
         it "builds every feature library from its own dir alone" $ do
             libraries <- featureLibraries
             [ (library.name, library.sourceDirs)
-              | (library, feature) <- libraries
-              , library.sourceDirs /= [featureDir feature]
+              | (library, (feature, part)) <- libraries
+              , library.sourceDirs /= [sourceDir feature part]
               ]
                 `shouldBe` []
 
-        it "lets every feature library depend only on the features it may import" $ do
+        it "lets every feature library depend only on the libraries it may import" $ do
             libraries <- featureLibraries
             [ (library.name, outside)
-              | (library, feature) <- libraries
-              , let outside = filter (not . mayDepend feature) (internalDeps library)
+              | (library, featurePart) <- libraries
+              , let outside = filter (not . mayDepend featurePart) (internalDeps library)
               , not (null outside)
               ]
                 `shouldBe` []
+
+        -- Every feature's specs build on the shared helpers: one above
+        -- effects would lift every feature's specs with it.
+        it "lets the shared testlib depend on effects alone" $ do
+            found <- cabalStanzas
+            [ internalDeps library
+              | library <- found
+              , library.kind == Library
+              , library.name == testlib
+              ]
+                `shouldBe` [["effects"]]
+
+        it "runs every feature's specs in a suite of its own and in unit-test" $ do
+            found <- cabalStanzas
+            let suites = Map.fromList [(suite.name, suite) | suite <- found, suite.kind == TestSuite]
+            ( [ feature
+                | feature <- features
+                , Map.notMember (featureDir feature <> "-test") suites
+                ]
+                , [ library
+                  | feature <- features
+                  , let library = libraryName feature Specs
+                  , library `notElem` maybe [] internalDeps (Map.lookup "unit-test" suites)
+                  ]
+                )
+                `shouldBe` ([], [])
 
     describe "the allowed feature dependencies" $ do
         it "let no feature depend on itself" $
@@ -218,14 +245,45 @@ allowed =
         Log -> [Category, Flows, Review, Run, Protocol, Effects]
         Cli -> [Category, Flows, Review, Run, Protocol, Log, Effects]
 
--- | The feature a library name names: the inverse of 'featureDir'.
-featureNamed :: Map String Feature
-featureNamed = Map.fromList [(featureDir feature, feature) | feature <- features]
+-- | A feature's two libraries: its code, and its specs with their fixtures.
+data Part = Code | Specs
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | Whether a library a feature's library lists is a feature 'allowed' names.
-mayDepend :: Feature -> String -> Bool
-mayDepend feature library =
-    maybe False (`Set.member` allowed feature) (Map.lookup library featureNamed)
+featureParts :: [(Feature, Part)]
+featureParts = [(feature, part) | feature <- features, part <- [minBound .. maxBound]]
+
+-- | A feature part's library name.
+libraryName :: Feature -> Part -> String
+libraryName feature = \case
+    Code -> featureDir feature
+    Specs -> featureDir feature <> "-testlib"
+
+-- | A feature part's source dir, from the package root.
+sourceDir :: Feature -> Part -> FilePath
+sourceDir feature = \case
+    Code -> featureDir feature
+    Specs -> "test/" <> featureDir feature
+
+-- | The feature part a library name names: the inverse of 'libraryName'.
+featureNamed :: Map String (Feature, Part)
+featureNamed =
+    Map.fromList
+        [(libraryName feature part, (feature, part)) | (feature, part) <- featureParts]
+
+{- | Whether a feature part's library may list a library: code the code of a
+feature 'allowed' names; specs the shared 'testlib' and either part of their
+own feature or of one 'allowed' names, so no spec lifts a feature above it.
+-}
+mayDepend :: (Feature, Part) -> String -> Bool
+mayDepend (feature, part) library = case (part, Map.lookup library featureNamed) of
+    (Code, Just (other, Code)) -> Set.member other (allowed feature)
+    (Code, _) -> False
+    (Specs, Just (other, _)) -> other == feature || Set.member other (allowed feature)
+    (Specs, Nothing) -> library == testlib
+
+-- | The helpers every feature's specs share, in no feature.
+testlib :: String
+testlib = "testlib"
 
 -- | The package's own libraries a stanza lists, by library name.
 internalDeps :: Stanza -> [String]
@@ -238,20 +296,20 @@ packageName = "kategory"
 cabalFile :: FilePath
 cabalFile = packageName <> ".cabal"
 
-{- | Every library stanza but the shared test helpers': one per feature, as
+{- | Every library stanza but the shared test helpers': two per feature, as
 the laws hold.
 -}
 featureStanzas :: IO [Stanza]
 featureStanzas = filter feature <$> cabalStanzas
   where
     feature component = case component.kind of
-        Library -> component.name /= "testlib"
+        Library -> component.name /= testlib
         Executable -> False
         TestSuite -> False
         Common -> False
 
--- | The feature libraries whose name a feature has, each with that feature.
-featureLibraries :: IO [(Stanza, Feature)]
+-- | The feature libraries whose name a feature part has, each with that part.
+featureLibraries :: IO [(Stanza, (Feature, Part))]
 featureLibraries =
     mapMaybe (\library -> (library,) <$> Map.lookup library.name featureNamed)
         <$> featureStanzas

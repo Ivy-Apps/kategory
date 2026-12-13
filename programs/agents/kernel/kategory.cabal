@@ -314,8 +314,8 @@ executable state-hook
   build-depends:  kategory:cli
 
 library testlib
-  import:             shared-properties
-  hs-source-dirs:     testlib
+  import:          shared-properties
+  hs-source-dirs:  testlib
   exposed-modules:
     Concurrently
     State.Files
@@ -607,8 +607,8 @@ library cli-testlib
     State.Cli.Shell.MainSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RequirementSpec
-    State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.ReviewerSpec
+    State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.WakeSpec
