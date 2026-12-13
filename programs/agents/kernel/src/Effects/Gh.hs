@@ -73,31 +73,37 @@ runGhWith ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff (Gh : es) a -> Eff es a
 runGhWith gh = interpret $ \_ -> \case
     PrView ref ->
-        procHere gh (prViewArgs ref)
-            >>= liftIO . timeout (seconds * 1000000) . (`readCreateProcessWithExitCode` "")
-            >>= \case
-                Nothing -> pure (PrViewTimedOut seconds)
-                Just (ExitSuccess, out, _) -> pure (PrViewPrinted (Text.pack out))
-                Just (ExitFailure _, _, err) -> pure (PrViewFailed (Text.pack err))
+        timed gh (prViewArgs ref) >>= \case
+            Nothing -> pure (PrViewTimedOut seconds)
+            Just (ExitSuccess, out, _) -> pure (PrViewPrinted (Text.pack out))
+            Just (ExitFailure _, _, err) -> pure (PrViewFailed (Text.pack err))
     GraphQlQuery query ->
-        procHere gh (graphqlArgs query)
-            >>= liftIO . timeout (seconds * 1000000) . (`readCreateProcessWithExitCode` "")
-            >>= \case
-                Nothing ->
-                    throwIO
-                        (GhOutage ("gh api graphql: no reply in " <> Text.pack (show seconds) <> " s"))
-                Just (ExitSuccess, out, _) ->
-                    either
-                        ( throwIO
-                            . GhOutage
-                            . ("gh api graphql: a reply that is no JSON: " <>)
-                            . Text.pack
-                        )
-                        pure
-                        (eitherDecodeStrictText (Text.pack out))
-                Just (ExitFailure _, out, err) -> case partialReply out of
-                    Just reply -> pure reply
-                    Nothing -> throwIO (GhOutage ("gh api graphql: " <> Text.pack err))
+        timed gh (graphqlArgs query) >>= \case
+            Nothing ->
+                throwIO
+                    (GhOutage ("gh api graphql: no reply in " <> Text.pack (show seconds) <> " s"))
+            Just (ExitSuccess, out, _) ->
+                either
+                    ( throwIO
+                        . GhOutage
+                        . ("gh api graphql: a reply that is no JSON: " <>)
+                        . Text.pack
+                    )
+                    pure
+                    (eitherDecodeStrictText (Text.pack out))
+            Just (ExitFailure _, out, err) -> case partialReply out of
+                Just reply -> pure reply
+                Nothing -> throwIO (GhOutage ("gh api graphql: " <> Text.pack err))
+
+-- | Exit code, stdout and stderr of @gh@ on these arguments, or Nothing past the timeout.
+timed ::
+    (IOE :> es, RoFileSystem :> es) =>
+    FilePath ->
+    [String] ->
+    Eff es (Maybe (ExitCode, String, String))
+timed gh args =
+    procHere gh args
+        >>= liftIO . timeout (seconds * 1000000) . (`readCreateProcessWithExitCode` "")
 
 {- | A partial result, which gh exits 1 on: a reply whose @data@ is a
 non-null object (GraphQL spec, September 2026, 7.1.3 and 7.1.5). A request

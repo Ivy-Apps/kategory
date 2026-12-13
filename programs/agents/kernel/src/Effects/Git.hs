@@ -199,8 +199,7 @@ runGitIO = interpret $ \_ -> \case
                 [entry, name]
                     | name == pathText path
                     , [_, "blob", object] <- Text.words entry ->
-                        procHere "git" ["cat-file", "blob", Text.unpack object]
-                            >>= fmap (Present . lineCount) . liftIO . blob (BlobId object)
+                        Present . lineCount <$> blob (BlobId object)
                 _ -> pure Absent
       where
         listing =
@@ -216,14 +215,11 @@ runGitIO = interpret $ \_ -> \case
 -- | A blob's object name, as @git ls-tree@ prints it.
 newtype BlobId = BlobId Text
 
-{- | A blob's bytes, as they are: git's own output is text, a file's need not be.
-The process is @git cat-file blob@ of it, which the caller builds in 'Eff'.
--}
-blob :: BlobId -> CreateProcess -> IO ByteString
-blob (BlobId object) catFile =
-    withCreateProcess
-        catFile {std_out = CreatePipe}
-        $ \_ out _ process -> case out of
+-- | A blob's bytes, as they are: git's own output is text, a file's need not be.
+blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
+blob (BlobId object) =
+    procHere "git" ["cat-file", "blob", Text.unpack object] >>= \catFile ->
+        liftIO . withCreateProcess catFile {std_out = CreatePipe} $ \_ out _ process -> case out of
             Nothing -> throwIO (userError "git cat-file blob: no stdout")
             Just handle -> do
                 hSetBinaryMode handle True
