@@ -25,7 +25,12 @@ run_test() {
   output=$(mktemp)
   trap 'rm -f "$output"' RETURN
   options+=(--match "$*")
+  # PIPESTATUS, not the caller's pipefail: a failing example fails the run.
   cabal test -v1 --test-show-details=direct "${options[@]/#/--test-option=}" | tee "$output"
+  local status=${PIPESTATUS[0]}
+  if [ "$status" -ne 0 ]; then
+    return "$status"
+  fi
   if ! grep -Eq '^[1-9][0-9]* examples?, ' "$output"; then
     echo "no example matches: $*" >&2
     return 1

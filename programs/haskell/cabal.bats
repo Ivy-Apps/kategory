@@ -47,6 +47,12 @@ stub_suites() {
   [[ "$output" == *"no example matches: Nothing"* ]]
 }
 
+@test "a filtered test fails when a matched example fails" {
+  stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || { echo "3 examples, 1 failure"; exit 1; }; exit 0'
+  run run_test State
+  [ "$status" -ne 0 ]
+}
+
 @test "a test sees each bin variable as the executable's built path" {
   stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
   run_test
