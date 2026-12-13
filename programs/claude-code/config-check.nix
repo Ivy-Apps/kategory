@@ -5,11 +5,10 @@
 # It also holds the rendered subagents to their contract: an allowlist of tools
 # with no MCP, only fields that are known (fixtures/ proves an unknown one and a
 # bad cacheTtl fail), every preload installed, and every flavor's settings to
-# running the state
-# hooks and the guards through the adapter, and nothing else but the lead's
-# sleeper, to denying the picker, as every question is text, and to turning
-# fork mode off, so a subagent's spawn runs in the foreground. Every flavor's
-# lead instructions carry the engineering topic.
+# running the state hooks and the guards through the adapter, and nothing else
+# but the lead's sleeper, to denying the picker, as every question is text, and
+# to turning fork mode off, so a subagent's spawn runs in the foreground. Every
+# flavor's lead instructions carry the engineering topic.
 #
 # Sizes are programs/agents' budget and budget/'s, each `<ceiling key> <subject>
 # <bytes>` lines, against their ceilings in tokens merged. A size over its ceiling

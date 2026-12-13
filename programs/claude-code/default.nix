@@ -76,13 +76,12 @@ let
 
   # The profiles every flavor starts from, and the factory's: kategory's own
   # plus the host's `local` and `factory` slots, empty unless the host passes
-  # them (programs/agents `profiles`). A profile's
-  # instructions are installed the way Claude Code expects them: the lead's
-  # render as user-scope memory at ~/.claude/CLAUDE.md, each role's in its
-  # agents/<role>.md. Claude Code does not read AGENTS.md at user scope, so the
-  # file is copied under the name it does read. A project's own CLAUDE.md still
-  # stacks on top of this - user and project memory are separate entries, not
-  # competing ones.
+  # them (programs/agents `profiles`). A profile's instructions are installed
+  # the way Claude Code expects them: the lead's render as user-scope memory at
+  # ~/.claude/CLAUDE.md, each role's in its agents/<role>.md. Claude Code does
+  # not read AGENTS.md at user scope, so the file is copied under the name it
+  # does read. A project's own CLAUDE.md still stacks on top of this - user and
+  # project memory are separate entries, not competing ones.
   inherit (agents.profiles)
     base
     web-ui
