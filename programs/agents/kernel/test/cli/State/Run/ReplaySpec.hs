@@ -43,9 +43,10 @@ import State.Protocol.Advice (advise, nothingRead)
 import State.Protocol.AdviceLint (lint)
 import State.Protocol.Printed (printed)
 import State.Review.Finding qualified as Finding
-import State.Review.Fixtures (findingId, prUrl, reviewFacts, text)
+import State.Review.Fixtures (findingId, prUrl, text)
 import State.Review.Log qualified as Log
 import State.Review.Report qualified as Report
+import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (ScreamLane), ReviewerId (..))
 import State.Review.Slot (Placed (..), Slot (..))
 import State.Run.Codec qualified as Codec

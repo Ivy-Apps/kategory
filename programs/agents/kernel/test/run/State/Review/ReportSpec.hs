@@ -44,7 +44,6 @@ import State.Review.Fixtures (
     line,
     path,
     prUrl,
-    reviewFacts,
     rid,
     round',
     text,
@@ -71,6 +70,7 @@ import State.Review.Report (
     reported,
     runFacts,
  )
+import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Run.Event (
     AgentRole (..),

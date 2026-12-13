@@ -389,13 +389,25 @@ library review-testlib
   exposed-modules:
     ReviewSpecs
     State.Review.FindingGen
+    State.Review.Fixtures
+
+  other-modules:
+    State.Review.FindingSpec
+    State.Review.GatherSpec
+    State.Review.RenderSpec
 
   build-depends:
+    , aeson
+    , containers
     , hedgehog
     , hspec
+    , hspec-hedgehog
+    , kategory:category
     , kategory:flows
     , kategory:review
+    , kategory:testlib
     , text
+    , time
 
 library run-testlib
   import:             shared-properties
@@ -403,7 +415,7 @@ library run-testlib
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
     RunSpecs
-    State.Review.Fixtures
+    State.Review.Report.Fixtures
     State.Run.EventGen
     State.Run.RunGen
 
@@ -412,12 +424,9 @@ library run-testlib
     State.LineCountsSpec
     State.RequirementSpec
     State.Review.CauseSpec
-    State.Review.FindingSpec
-    State.Review.GatherSpec
     State.Review.HandbackSpec
     State.Review.LogSpec
     State.Review.PacketSpec
-    State.Review.RenderSpec
     State.Review.ReportSpec
     State.Review.SeedSpec
     State.Run.AskSpec
@@ -491,6 +500,7 @@ library protocol-testlib
     , kategory:flows
     , kategory:protocol
     , kategory:review
+    , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
     , text
@@ -639,6 +649,7 @@ library cli-testlib
     , kategory:protocol
     , kategory:protocol-testlib
     , kategory:review
+    , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:testlib
@@ -778,6 +789,7 @@ test-suite state-e2e
     , kategory:log-testlib
     , kategory:protocol
     , kategory:review
+    , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
     , process

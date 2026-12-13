@@ -12,12 +12,8 @@ module State.Review.Fixtures (
     bareRun,
     findingAt,
     known,
-    reviewFacts,
 ) where
 
-import Data.Aeson (Value)
-import Data.Aeson qualified as Aeson
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -41,7 +37,6 @@ import State.Review.Finding (
     roundFrom,
  )
 import State.Review.Render (RunFacts (..))
-import State.Review.Report (Format (Json), ReviewReport, printed)
 import State.Step.Artifact (NonBlank, Url (..), knownNonBlank)
 
 -- | The PR every review fixture is on.
@@ -91,15 +86,3 @@ findingAt fid location severity =
 
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")
-
--- | The verdict, shortfalls and coverage the report's JSON states.
-reviewFacts :: ReviewReport -> Maybe Value
-reviewFacts report = do
-    Aeson.Object json <- Aeson.decodeStrictText (printed Json report)
-    pure
-        ( Aeson.Object
-            ( KeyMap.filterWithKey
-                (\key _ -> key `elem` ["verdict", "shortfalls", "coverage"])
-                json
-            )
-        )
