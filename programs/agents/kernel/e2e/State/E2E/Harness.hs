@@ -80,7 +80,6 @@ module State.E2E.Harness (
     pullRequest,
     Repo (..),
     exporting,
-    withRepo,
     commitLine,
     git,
     gitOut,
