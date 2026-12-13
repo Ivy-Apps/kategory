@@ -301,7 +301,7 @@ let
     vocabulary = ./hooks/vocabulary.json;
     contextLimits = ./hooks/context.json;
   };
-  # The kernel's non-test Haskell: its library's feature dirs and app/.
+  # The kernel's non-test Haskell: its feature libraries' dirs and app/.
   kernelCode = map (dir: ./kernel + "/${dir}") (state.libraryDirs ++ [ "app" ]);
   # `vale-house`: vale with the house style for agent prose, on PATH beside `ctx`.
   vale-house = import ./vale { inherit pkgs; };
