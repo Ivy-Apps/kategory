@@ -377,7 +377,8 @@
       "inputs": {
         "deslop": "deslop",
         "llm-agents": "llm-agents",
-        "nixpkgs": "nixpkgs_5"
+        "nixpkgs": "nixpkgs_5",
+        "vision-skills": "vision-skills"
       }
     },
     "safe-coloured-text": {
@@ -474,6 +475,22 @@
       "original": {
         "owner": "NorfairKing",
         "repo": "validity",
+        "type": "github"
+      }
+    },
+    "vision-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795397261,
+        "narHash": "sha256-nHweNF9lUhwbeC58XBSlgGfbVGZvJTfRoNAO/vLdkoQ=",
+        "owner": "kunchenguid",
+        "repo": "vision",
+        "rev": "acf4d656188e55ce9633774e4d0c848e9ae49a02",
+        "type": "github"
+      },
+      "original": {
+        "owner": "kunchenguid",
+        "repo": "vision",
         "type": "github"
       }
     }
