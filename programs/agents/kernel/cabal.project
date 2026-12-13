@@ -3,3 +3,9 @@
 -- `cabal test` and the repl share one build plan.
 packages: .
 tests:    True
+
+-- Every core: cabal builds $ncpus packages at once and shares one job
+-- semaphore with each GHC (-jsem), so modules compile in parallel too. CI's
+-- builds do not read this file: nixpkgs passes its own -j.
+jobs:      $ncpus
+semaphore: True
