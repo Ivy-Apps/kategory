@@ -12,6 +12,8 @@ module Data.Payload.Event (
     UnknownEvent (..),
     decodeRow,
     dumpLine,
+    eventDecoders,
+    outcomeParsers,
     questionKindName,
     taskStateKind,
 ) where
@@ -69,6 +71,7 @@ import State.Artifact (
     FileArtifact (..),
     FileRef (..),
     Size (..),
+    Uri,
     absPath,
     absPathText,
     fileKindText,
@@ -654,368 +657,563 @@ eventData = \case
     qidData qid = "qid" .= qidText qid
 
 eventOf :: Text -> Object -> Parser Event
-eventOf kind obj = case kind of
-    "started" -> Started <$> startOf obj
-    "extend" -> Extended <$> obj .: "reason"
-    "gap" -> Gapped <$> gapOf obj
-    "stop" -> Stopped <$> stopOf obj
-    "reopened" -> Reopened <$> obj .: "reason"
-    "overridden" -> Overridden . StateName <$> obj .: "to" <*> obj .: "reason"
-    {- The required @code@ changes v1 in place, against the rule that a new
-    required key bumps the version: no store with the older shape shipped
-    (kernel-v2.db is the epic's only), so no reader meets a row without it.
-    -}
-    "refused" ->
-        Refused
-            <$> (Note . RefusalCode <$> obj .: "code" <*> obj .: "message" <*> obj .: "fix")
-    "asked" -> Asked <$> askingOf obj <*> labelsOf obj
-    "retagged" -> RetaggedSecurity <$> qidOf obj <* (obj .: "question_kind" >>= security)
-    "ruled" ->
-        RuledOn
-            <$> qidOf obj
-            <*> ( Proposal
-                    <$> oneLineAt "answer" obj
-                    <*> oneLineAt "reason" obj
-                    <*> oneLineAt "cost" obj
-                    <*> (obj .: "basis" >>= basisOf)
-                    <*> weightOf obj
-                )
-    "forwarded" -> Forwarded <$> qidOf obj <*> (obj .: "to" >>= partyOf)
-    "answered" -> Answered <$> qidOf obj <*> replyOf obj <*> (obj .: "by" >>= partyOf)
-    "parked" -> QuestionParked <$> qidOf obj <*> oneLineAt "reason" obj
-    {- The required @breakdown@ beside a task, through @task_added@, changes v1
-    in place, as @refused@'s @code@ does: no store with the older shape shipped.
-    -}
-    "spawned" -> Spawned <$> spawnedOf obj
-    "spawning" -> Spawning <$> taskRefOf obj
-    "resumed" -> Resumed <$> childOf obj <*> childTaskRefOf obj
-    "gone" -> Gone <$> childOf obj <*> goneOf obj
-    "handed_back" -> HandedBack <$> childOf obj <*> childTaskRefOf obj <*> saidOf obj
-    "task" -> TaskMoved <$> taskRefOf obj <*> (obj .: "state" >>= taskStateOf)
-    "held" -> Held <$> taskRefOf obj <*> urlOf obj
-    "acted" -> ActedOn <$> taskRefOf obj <*> urlOf obj
-    "task_added" -> TaskAdded <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
-    "task_changed" -> TaskChanged <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
-    "task_dropped" -> TaskDropped <$> taskRefOf obj
-    "restarted" -> pure Restarted
-    "worker_handed_back" -> WorkerHandedBack . AgentRole <$> obj .: "role" <*> oneLineAt "line" obj
-    "agent_ended" -> AgentEnded . AgentId <$> obj .: "agent"
-    "voided" -> Voided <$> (obj .: "seq" >>= ijsonNatural) <*> obj .: "reason"
-    "worktree_moved" -> WorktreeMoved <$> (obj .: "worktree" >>= pathOf) <*> repoOf obj
-    "artifact" ->
-        ArtifactLogged
-            <$> artifactOf obj
-            <*> (obj .:? "derived_from" >>= traverse ijsonNatural)
-            <*> (obj .:? "span" >>= traverse spanIdOf)
-            <*> labelsOf obj
-            <*> tierOf obj
-    "note" -> Noted <$> obj .: "topic" <*> obj .: "text" <*> labelsOf obj <*> tierOf obj
-    "retiered" ->
-        Retiered
-            <$> (obj .: "target" >>= ijsonNatural)
-            <*> (obj .: "tier" >>= tierNamed)
-    "handover" ->
-        HandedOver
-            <$> ( Handover
-                    <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
-                    <*> (obj .: "summary" >>= named "verbatim words" parseVerbatim)
-                    <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
-                )
-    "session_started" ->
-        SessionStarted
-            <$> ( Session
-                    <$> (obj .: "harness" >>= named "harness" parseHarness)
-                    <*> (obj .:? "transcript_path" >>= traverse pathOf)
-                    <*> (obj .:? "launch_dir" >>= traverse pathOf)
-                    <*> (obj .: "source" >>= named "source" parseTrigger)
-                    <*> modelOf obj
-                )
-    "gap_fix_proposed" -> GapMoved <$> gapSeq <*> (Propose <$> prUri)
-    "gap_fixed" -> GapMoved <$> gapSeq <*> (Close . Fixed <$> prUri)
-    "gap_wont_fix" -> GapMoved <$> gapSeq <*> (Close . WontFix <$> oneLineAt "reason" obj)
-    "gap_sourced" -> GapSourced <$> gapSeq <*> (obj .: "source" >>= gapSourceOf)
-    -- A line without a family, as every line before families, is its role's own.
-    "span_started" -> do
-        role <- AgentRole <$> obj .: "agent_role"
-        family <- maybe role AgentRole <$> obj .:? "agent_family"
-        SpanStarted
-            <$> ( SpanStart role family
-                    <$> (obj .: "harness" >>= named "harness" parseHarness)
-                    <*> obj .: "brief"
-                    <*> (obj .:? "parent_span" >>= traverse spanIdOf)
-                    <*> modelOf obj
-                    <*> (fmap StateName <$> obj .:? "step")
-                    <*> checkoutOf obj
-                )
-    "span_ended" ->
-        SpanEnded
-            <$> (obj .: "span" >>= spanIdOf)
-            <*> endingOf obj
-            <*> responseOf obj
-            <*> ( obj .:? "head_revision"
-                    >>= traverse (named "head revision" (Field.decode Field.sha))
-                )
-    "epic_opened" ->
-        EpicMoved
-            <$> epicOf obj
-            <*> ( Opens
-                    <$> (obj .: "repo" >>= named "repo" parseRepo)
-                    <*> (Branch <$> obj .: "branch")
-                )
-    "epic_ready" -> EpicMoved <$> epicOf obj <*> (Readies . Url <$> obj .: "pr_url")
-    "epic_merged" -> EpicMoved <$> epicOf obj <*> pure Merges
-    "task_head" ->
-        TaskHead
-            <$> taskRefOf obj
-            <*> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
-    "task_base_changed" ->
-        TaskBaseChanged
-            <$> taskRefOf obj
-            <*> (obj .: "base" >>= Artifact.baseOf)
-            <*> (obj .: "reason" >>= named "reason" Artifact.parseNonBlank)
-            <*> (maybe DepsKept (DepsSet . Set.fromList . map TaskId) <$> obj .:? "deps")
-    "instructed" ->
-        Instructed
-            <$> ( Instruction
-                    <$> ( obj .: "instruction_kind"
-                            >>= named "instruction kind" (parseByName instructionKindText)
-                        )
-                    <*> (obj .: "text" >>= named "verbatim words" parseVerbatim)
-                )
-            <*> (obj .:? "replaces" >>= traverse ijsonNatural)
-    "user_needed" ->
-        UserNeeded
-            <$> ( Need
-                    <$> nonBlankAt "text"
-                    <*> (Set.fromList <$> (obj .: "blocks" >>= traverse (withObject "block" taskRefOf)))
-                    <*> (obj .:? "url" >>= traverse (named "absolute URI" parseUri))
-                )
-    "user_needed_done" ->
-        UserNeededDone
-            <$> (obj .: "need" >>= ijsonNatural)
-            <*> (obj .:? "note" >>= traverse (named "note" Artifact.parseNonBlank))
-    "stopgap_set" ->
-        StopgapSet
-            <$> stopgapAtOf obj
-            <*> (obj .: "value" >>= either (fail . show) pure . ijsonOf)
-            <*> nonBlankAt "reason"
-    "stopgap_unset" -> StopgapUnset <$> stopgapAtOf obj <*> nonBlankAt "reason"
-    "slice_added" -> SliceAdded <$> sliceOf obj
-    "slice_changed" -> SliceChanged <$> sliceOf obj
-    "slice_dropped" -> SliceDropped <$> sliceIdAt obj
-    "slice_spawned" ->
-        SliceMoved
-            <$> sliceIdAt obj
-            <*> (WorkerSent <$> (obj .: "version" >>= ijsonNatural))
-    "slice_stopped" -> SliceMoved <$> sliceIdAt obj <*> pure WorkerStopped
-    "slice_handed_back" ->
-        SliceMoved
-            <$> sliceIdAt obj
-            <*> ( WorkerEnded
-                    <$> (obj .: "version" >>= ijsonNatural)
-                    <*> (obj .: "ending" >>= named "slice ending" (parseByName sliceEndingText))
-                    <*> touchedOf obj
-                )
-    "slice_merged" ->
-        SliceMoved
-            <$> sliceIdAt obj
-            <*> ( SliceMerged
-                    <$> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
-                    <*> lineCountsIn obj
-                )
-    "slice_worktree" ->
-        SliceMoved
-            <$> sliceIdAt obj
-            <*> (WorktreeCut <$> (obj .: "worktree" >>= pathOf))
-    "requirement_added" ->
-        RequirementAdded
-            <$> requirementIdAt obj
-            <*> ( Requirement.Requirement
-                    <$> ( obj .: "source"
-                            >>= named "requirement source" (parseByName Requirement.sourceText)
-                        )
-                    <*> nonBlankAt "text"
-                )
-    "requirement_changed" -> RequirementChanged <$> requirementIdAt obj <*> nonBlankAt "text"
-    "requirement_dropped" -> RequirementDropped <$> requirementIdAt obj
-    {- The @feedback@ shape changes v1 in place, as @refused@'s @code@ does:
-    no store with the older shape shipped.
-    -}
-    "feedback" ->
-        FedBack
-            <$> (obj .: "sentiment" >>= named "sentiment" (parseByName sentimentText))
-            <*> nonBlankAt "text"
-    {- @after@ is retired (v2, #838) with the shards' second wave. Old rows
-    still hold it, so the key never comes back with another meaning.
-    -}
-    "reviewer_planted" ->
-        ReviewerPlanted
-            <$> (Placed <$> reviewerOf obj <*> shardRefAt obj)
-    "reviewer_dropped" -> ReviewerDropped <$> slotAt obj
-    "reviewer_spawned" -> ReviewerMoved <$> slotAt obj <*> pure ReviewerSent
-    "reviewer_handed_back" ->
-        ReviewerMoved
-            <$> slotAt obj
-            <*> (ReviewerHandedBack <$> toldOf obj <*> obj .:? "handback")
-    "gathered" ->
-        ReviewGathered
-            <$> (obj .: "origin" >>= named "source origin" (parseByName sourceOriginText))
-            <*> ( obj .: "source" >>= named "source" (parseByName sourceKindText) >>= \case
-                    DiffIndexKind ->
-                        Log.DiffIndex
-                            <$> ( Log.Diff . fmap Branch
-                                    <$> obj .:? "base"
-                                    <*> (obj .:? "head_sha" >>= traverse (named "head sha" (Field.decode Field.sha)))
-                                    <*> (obj .:? "posted" >>= traverse roundOf)
-                                    <*> (obj .: "files" >>= traverse diffFileOf)
-                                    <*> linesOf obj
-                                )
-                    BodyOf bodyKind -> Log.Body bodyKind <$> obj .: "body"
-                )
-    "causes_listed" ->
-        CausesListed
-            <$> ( Cause.Listing
-                    <$> (obj .: "causes" >>= traverse (named "cause title" Artifact.parseNonBlank))
-                    <*> obj .: "silent"
-                )
-    "cause_owned" ->
-        CauseOwned
-            <$> (obj .: "cause" >>= named "cause id, C<n>" Cause.parseCauseId)
-            <*> ( obj .:? "settled" >>= \case
-                    Just why -> Cause.Settled <$> named "settled why" Artifact.parseNonBlank why
-                    Nothing ->
-                        slotAt obj
-                            >>= maybe
-                                (fail "a cause's owner is a lane's slot, never a group's")
-                                (pure . Cause.OwnedBy)
-                                . Cause.laneSlot
-                )
-    -- @after@ is retired here too, as on @reviewer_planted@.
-    "shard" ->
-        ShardPlanned
-            <$> ( Shard
-                    <$> (obj .: "shard" >>= shardIdNamed)
-                    <*> nonBlankAt "title"
-                    <*> nonBlankAt "why"
-                    <*> (obj .: "assigned" >>= traverse pathNamed)
-                    <*> (obj .: "context" >>= traverse pathNamed)
-                    <*> (obj .:? "ports" .!= [] >>= traverse pathNamed)
-                    <*> shardScopeOf obj
-                )
-    "shard_dropped" -> ShardDropped <$> (obj .: "shard" >>= shardIdNamed)
-    "file_deferred" -> FileDeferred <$> (obj .: "path" >>= pathNamed) <*> nonBlankAt "reason"
-    "file_reviewed" ->
-        FileReviewed
-            <$> reviewerIdAt obj
-            <*> shardRefAt obj
-            <*> (obj .: "path" >>= pathNamed)
-    "finding" -> do
-        finding <-
-            Review.Finding
-                <$> findingIdAt obj
-                <*> locationAt obj
-                <*> findingSeverityAt obj
-                <*> nonBlankAt "title"
-                <*> nonBlankAt "why"
-                <*> nonBlankAt "fix"
-        FindingRaised <$> raiseAt finding.id obj <*> pure finding
-    "concern_dropped" ->
-        ConcernDropped
-            <$> (obj .: "concern" >>= concernIdNamed)
-            <*> ( dropReasonAt obj >>= \case
-                    Review.Discarded discard -> pure discard
-                    Review.Fixed -> fail "a concern is dropped as a new finding is, never fixed"
-                    Review.Refuted -> fail "a concern is dropped as a new finding is, never refuted"
-                )
-    "triaged" ->
-        FindingTriaged
-            <$> findingIdAt obj
-            <*> ( obj .: "decision" >>= named "decision" (parseByName Review.decisionCaseText) >>= \case
-                    Review.KeptCase -> Review.Kept <$> findingSeverityAt obj <*> categoryAt obj
-                    Review.DroppedCase -> Review.Dropped <$> dropReasonAt obj
-                )
-    "requirement_judged" ->
-        RequirementJudged
-            <$> slotAt obj
-            <*> requirementIdAt obj
-            <*> (obj .: "judgement" >>= named "judgement" (parseByName Artifact.judgementName))
-            <*> nonBlankAt "reason"
-    "agent_error" ->
-        fmap Observed $
-            AgentErrored . maybe Main (AgentKey . AgentId)
-                <$> obj .:? "agent"
-                <*> (obj .: "error_type" >>= named "error type" (parseByName errorKindText))
-                <*> obj .: "detail"
-    "session_ended" ->
-        fmap Observed $
-            SessionEnded
-                <$> ( obj .: "reason"
-                        >>= named "session end reason" (parseByName sessionEndReasonText)
-                    )
-                <*> (obj .:? "context_peak_tokens" >>= traverse ijsonNatural)
-    "watchdog_wait" -> Observed . WatchdogWaited <$> watchdogWaitOf obj
-    "wake_armed" -> Observed . WakeArmed . Quiet <$> (obj .: "after_seconds" >>= ijsonNatural)
-    "wake_checked" ->
-        fmap Observed $
-            WakeChecked
-                <$> ( obj .: "decision" >>= \case
-                        "woke" ->
-                            Woke
-                                <$> (obj .: "reason" >>= named "wake reason" (parseByName wakeReasonText))
-                        "slept" ->
-                            Slept
-                                <$> (obj .: "reason" >>= named "sleep reason" (parseByName sleepReasonText))
-                        other -> unknownCase "wake decision" other
-                    )
-                <*> (Quiet <$> (obj .: "quiet_seconds" >>= ijsonNatural))
-    "handover_context" -> Observed . HandoverContext <$> inputTokensAt
-    "resume_context" -> Observed . ResumeContext <$> inputTokensAt
-    "item_loaded" ->
-        fmap Observed $
-            ItemLoaded
-                <$> (obj .: "seq" >>= ijsonNatural)
-                <*> tokensAt
-    "handback_refused" ->
-        fmap Observed $
-            HandbackRefused . maybe Main (AgentKey . AgentId)
-                <$> obj .:? "agent"
-                <*> (AgentRole <$> obj .: "role")
-                <*> (obj .:? "span" >>= traverse spanIdOf)
-                <*> handbackRefusalOf obj
-                <*> obj .: "handback"
-    "hard_stop_crossed" -> SelfResumed . HardStopCrossed <$> tokensAt
-    "drain_started" -> SelfResumed . DrainStarted <$> tokensAt
-    "spawn_refused" ->
-        fmap SelfResumed $
-            SpawnRefused . fmap AgentRole
-                <$> obj .:? "role"
-                <*> (obj .: "reason" >>= named "spawn refusal" (parseByName spawnRefusalText))
-    "drain_finished" -> pure (SelfResumed DrainFinished)
-    "successor_launched" ->
-        fmap SelfResumed $
-            SuccessorLaunched
-                <$> ( Launch
-                        <$> ( Successor
-                                <$> nonBlankAt "session_name"
-                                <*> nonBlankAt "tmux_session"
-                                <*> nonBlankAt "platform"
-                            )
-                        <*> (obj .: "restart" >>= ijsonNatural)
-                    )
-    "relay_refused" ->
-        SelfResumed . RelayRefused
-            <$> (obj .: "reason" >>= named "relay refusal" (parseByName relayRefusalText))
-    "predecessor_ended" -> pure (SelfResumed PredecessorEnded)
-    _ -> case Map.lookup step outcomeParsers of
+eventOf kind obj = case Map.lookup kind eventDecoderMap of
+    Just decoder -> decoder obj
+    Nothing -> case Map.lookup step outcomeParsers of
         Just parser -> Took scope <$> parser obj
         Nothing -> fail ("unknown event type " <> show kind)
   where
     (scope, step) = unqualify kind
-    gapSeq = obj .: "gap" >>= ijsonNatural
-    nonBlankAt key = obj .: key >>= named "non-blank line" Artifact.parseNonBlank
-    prUri = obj .: "pr_url" >>= named "absolute URI" parseUri
-    tokensAt = Tokens <$> (obj .: "tokens" >>= ijsonNatural)
-    inputTokensAt = Tokens <$> (obj .: "input_tokens" >>= ijsonNatural)
+
+eventDecoderMap :: Map Text (Object -> Parser Event)
+eventDecoderMap = Map.fromList eventDecoders
+
+eventDecoders :: [(Text, Object -> Parser Event)]
+eventDecoders =
+    [ ("started", fmap Started . startOf)
+    , ("extend", \obj -> Extended <$> obj .: "reason")
+    , ("gap", fmap Gapped . gapOf)
+    , ("stop", fmap Stopped . stopOf)
+    , ("reopened", \obj -> Reopened <$> obj .: "reason")
+    ,
+        ( "overridden"
+        , \obj -> Overridden . StateName <$> obj .: "to" <*> obj .: "reason"
+        )
+    , {- The required @code@ changes v1 in place, against the rule that a new
+      required key bumps the version: no store with the older shape shipped
+      (kernel-v2.db is the epic's only), so no reader meets a row without it.
+      -}
+
+        ( "refused"
+        , \obj ->
+            Refused
+                <$> (Note . RefusalCode <$> obj .: "code" <*> obj .: "message" <*> obj .: "fix")
+        )
+    , ("asked", \obj -> Asked <$> askingOf obj <*> labelsOf obj)
+    ,
+        ( "retagged"
+        , \obj -> RetaggedSecurity <$> qidOf obj <* (obj .: "question_kind" >>= security)
+        )
+    ,
+        ( "ruled"
+        , \obj ->
+            RuledOn
+                <$> qidOf obj
+                <*> ( Proposal
+                        <$> oneLineAt "answer" obj
+                        <*> oneLineAt "reason" obj
+                        <*> oneLineAt "cost" obj
+                        <*> (obj .: "basis" >>= basisOf)
+                        <*> weightOf obj
+                    )
+        )
+    , ("forwarded", \obj -> Forwarded <$> qidOf obj <*> (obj .: "to" >>= partyOf))
+    ,
+        ( "answered"
+        , \obj -> Answered <$> qidOf obj <*> replyOf obj <*> (obj .: "by" >>= partyOf)
+        )
+    , ("parked", \obj -> QuestionParked <$> qidOf obj <*> oneLineAt "reason" obj)
+    , {- The required @breakdown@ beside a task, through @task_added@, changes v1
+      in place, as @refused@'s @code@ does: no store with the older shape shipped.
+      -}
+      ("spawned", fmap Spawned . spawnedOf)
+    , ("spawning", fmap Spawning . taskRefOf)
+    , ("resumed", \obj -> Resumed <$> childOf obj <*> childTaskRefOf obj)
+    , ("gone", \obj -> Gone <$> childOf obj <*> goneOf obj)
+    ,
+        ( "handed_back"
+        , \obj -> HandedBack <$> childOf obj <*> childTaskRefOf obj <*> saidOf obj
+        )
+    ,
+        ( "task"
+        , \obj -> TaskMoved <$> taskRefOf obj <*> (obj .: "state" >>= taskStateOf)
+        )
+    , ("held", \obj -> Held <$> taskRefOf obj <*> urlOf obj)
+    , ("acted", \obj -> ActedOn <$> taskRefOf obj <*> urlOf obj)
+    ,
+        ( "task_added"
+        , \obj -> TaskAdded <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
+        )
+    ,
+        ( "task_changed"
+        , \obj -> TaskChanged <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
+        )
+    , ("task_dropped", fmap TaskDropped . taskRefOf)
+    , ("restarted", \_ -> pure Restarted)
+    ,
+        ( "worker_handed_back"
+        , \obj -> WorkerHandedBack . AgentRole <$> obj .: "role" <*> oneLineAt "line" obj
+        )
+    , ("agent_ended", \obj -> AgentEnded . AgentId <$> obj .: "agent")
+    ,
+        ( "voided"
+        , \obj -> Voided <$> (obj .: "seq" >>= ijsonNatural) <*> obj .: "reason"
+        )
+    ,
+        ( "worktree_moved"
+        , \obj -> WorktreeMoved <$> (obj .: "worktree" >>= pathOf) <*> repoOf obj
+        )
+    ,
+        ( "artifact"
+        , \obj ->
+            ArtifactLogged
+                <$> artifactOf obj
+                <*> (obj .:? "derived_from" >>= traverse ijsonNatural)
+                <*> (obj .:? "span" >>= traverse spanIdOf)
+                <*> labelsOf obj
+                <*> tierOf obj
+        )
+    ,
+        ( "note"
+        , \obj -> Noted <$> obj .: "topic" <*> obj .: "text" <*> labelsOf obj <*> tierOf obj
+        )
+    ,
+        ( "retiered"
+        , \obj ->
+            Retiered
+                <$> (obj .: "target" >>= ijsonNatural)
+                <*> (obj .: "tier" >>= tierNamed)
+        )
+    ,
+        ( "handover"
+        , \obj ->
+            HandedOver
+                <$> ( Handover
+                        <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
+                        <*> (obj .: "summary" >>= named "verbatim words" parseVerbatim)
+                        <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
+                    )
+        )
+    ,
+        ( "session_started"
+        , \obj ->
+            SessionStarted
+                <$> ( Session
+                        <$> (obj .: "harness" >>= named "harness" parseHarness)
+                        <*> (obj .:? "transcript_path" >>= traverse pathOf)
+                        <*> (obj .:? "launch_dir" >>= traverse pathOf)
+                        <*> (obj .: "source" >>= named "source" parseTrigger)
+                        <*> modelOf obj
+                    )
+        )
+    ,
+        ( "gap_fix_proposed"
+        , \obj -> GapMoved <$> gapSeq obj <*> (Propose <$> prUri obj)
+        )
+    , ("gap_fixed", \obj -> GapMoved <$> gapSeq obj <*> (Close . Fixed <$> prUri obj))
+    ,
+        ( "gap_wont_fix"
+        , \obj -> GapMoved <$> gapSeq obj <*> (Close . WontFix <$> oneLineAt "reason" obj)
+        )
+    ,
+        ( "gap_sourced"
+        , \obj -> GapSourced <$> gapSeq obj <*> (obj .: "source" >>= gapSourceOf)
+        )
+    , -- A line without a family, as every line before families, is its role's own.
+
+        ( "span_started"
+        , \obj -> do
+            role <- AgentRole <$> obj .: "agent_role"
+            family <- maybe role AgentRole <$> obj .:? "agent_family"
+            SpanStarted
+                <$> ( SpanStart role family
+                        <$> (obj .: "harness" >>= named "harness" parseHarness)
+                        <*> obj .: "brief"
+                        <*> (obj .:? "parent_span" >>= traverse spanIdOf)
+                        <*> modelOf obj
+                        <*> (fmap StateName <$> obj .:? "step")
+                        <*> checkoutOf obj
+                    )
+        )
+    ,
+        ( "span_ended"
+        , \obj ->
+            SpanEnded
+                <$> (obj .: "span" >>= spanIdOf)
+                <*> endingOf obj
+                <*> responseOf obj
+                <*> ( obj .:? "head_revision"
+                        >>= traverse (named "head revision" (Field.decode Field.sha))
+                    )
+        )
+    ,
+        ( "epic_opened"
+        , \obj ->
+            EpicMoved
+                <$> epicOf obj
+                <*> ( Opens
+                        <$> (obj .: "repo" >>= named "repo" parseRepo)
+                        <*> (Branch <$> obj .: "branch")
+                    )
+        )
+    ,
+        ( "epic_ready"
+        , \obj -> EpicMoved <$> epicOf obj <*> (Readies . Url <$> obj .: "pr_url")
+        )
+    , ("epic_merged", \obj -> EpicMoved <$> epicOf obj <*> pure Merges)
+    ,
+        ( "task_head"
+        , \obj ->
+            TaskHead
+                <$> taskRefOf obj
+                <*> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
+        )
+    ,
+        ( "task_base_changed"
+        , \obj ->
+            TaskBaseChanged
+                <$> taskRefOf obj
+                <*> (obj .: "base" >>= Artifact.baseOf)
+                <*> (obj .: "reason" >>= named "reason" Artifact.parseNonBlank)
+                <*> (maybe DepsKept (DepsSet . Set.fromList . map TaskId) <$> obj .:? "deps")
+        )
+    ,
+        ( "instructed"
+        , \obj ->
+            Instructed
+                <$> ( Instruction
+                        <$> ( obj .: "instruction_kind"
+                                >>= named "instruction kind" (parseByName instructionKindText)
+                            )
+                        <*> (obj .: "text" >>= named "verbatim words" parseVerbatim)
+                    )
+                <*> (obj .:? "replaces" >>= traverse ijsonNatural)
+        )
+    ,
+        ( "user_needed"
+        , \obj ->
+            UserNeeded
+                <$> ( Need
+                        <$> nonBlankAt "text" obj
+                        <*> (Set.fromList <$> (obj .: "blocks" >>= traverse (withObject "block" taskRefOf)))
+                        <*> (obj .:? "url" >>= traverse (named "absolute URI" parseUri))
+                    )
+        )
+    ,
+        ( "user_needed_done"
+        , \obj ->
+            UserNeededDone
+                <$> (obj .: "need" >>= ijsonNatural)
+                <*> (obj .:? "note" >>= traverse (named "note" Artifact.parseNonBlank))
+        )
+    ,
+        ( "stopgap_set"
+        , \obj ->
+            StopgapSet
+                <$> stopgapAtOf obj
+                <*> (obj .: "value" >>= either (fail . show) pure . ijsonOf)
+                <*> nonBlankAt "reason" obj
+        )
+    ,
+        ( "stopgap_unset"
+        , \obj -> StopgapUnset <$> stopgapAtOf obj <*> nonBlankAt "reason" obj
+        )
+    , ("slice_added", fmap SliceAdded . sliceOf)
+    , ("slice_changed", fmap SliceChanged . sliceOf)
+    , ("slice_dropped", fmap SliceDropped . sliceIdAt)
+    ,
+        ( "slice_spawned"
+        , \obj ->
+            SliceMoved
+                <$> sliceIdAt obj
+                <*> (WorkerSent <$> (obj .: "version" >>= ijsonNatural))
+        )
+    , ("slice_stopped", \obj -> SliceMoved <$> sliceIdAt obj <*> pure WorkerStopped)
+    ,
+        ( "slice_handed_back"
+        , \obj ->
+            SliceMoved
+                <$> sliceIdAt obj
+                <*> ( WorkerEnded
+                        <$> (obj .: "version" >>= ijsonNatural)
+                        <*> (obj .: "ending" >>= named "slice ending" (parseByName sliceEndingText))
+                        <*> touchedOf obj
+                    )
+        )
+    ,
+        ( "slice_merged"
+        , \obj ->
+            SliceMoved
+                <$> sliceIdAt obj
+                <*> ( SliceMerged
+                        <$> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
+                        <*> lineCountsIn obj
+                    )
+        )
+    ,
+        ( "slice_worktree"
+        , \obj ->
+            SliceMoved
+                <$> sliceIdAt obj
+                <*> (WorktreeCut <$> (obj .: "worktree" >>= pathOf))
+        )
+    ,
+        ( "requirement_added"
+        , \obj ->
+            RequirementAdded
+                <$> requirementIdAt obj
+                <*> ( Requirement.Requirement
+                        <$> ( obj .: "source"
+                                >>= named "requirement source" (parseByName Requirement.sourceText)
+                            )
+                        <*> nonBlankAt "text" obj
+                    )
+        )
+    ,
+        ( "requirement_changed"
+        , \obj -> RequirementChanged <$> requirementIdAt obj <*> nonBlankAt "text" obj
+        )
+    , ("requirement_dropped", fmap RequirementDropped . requirementIdAt)
+    , {- The @feedback@ shape changes v1 in place, as @refused@'s @code@ does:
+      no store with the older shape shipped.
+      -}
+
+        ( "feedback"
+        , \obj ->
+            FedBack
+                <$> (obj .: "sentiment" >>= named "sentiment" (parseByName sentimentText))
+                <*> nonBlankAt "text" obj
+        )
+    , {- @after@ is retired (v2, #838) with the shards' second wave. Old rows
+      still hold it, so the key never comes back with another meaning.
+      -}
+
+        ( "reviewer_planted"
+        , \obj ->
+            ReviewerPlanted
+                <$> (Placed <$> reviewerOf obj <*> shardRefAt obj)
+        )
+    , ("reviewer_dropped", fmap ReviewerDropped . slotAt)
+    , ("reviewer_spawned", \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerSent)
+    ,
+        ( "reviewer_handed_back"
+        , \obj ->
+            ReviewerMoved
+                <$> slotAt obj
+                <*> (ReviewerHandedBack <$> toldOf obj <*> obj .:? "handback")
+        )
+    ,
+        ( "gathered"
+        , \obj ->
+            ReviewGathered
+                <$> (obj .: "origin" >>= named "source origin" (parseByName sourceOriginText))
+                <*> ( obj .: "source" >>= named "source" (parseByName sourceKindText) >>= \case
+                        DiffIndexKind ->
+                            Log.DiffIndex
+                                <$> ( Log.Diff . fmap Branch
+                                        <$> obj .:? "base"
+                                        <*> (obj .:? "head_sha" >>= traverse (named "head sha" (Field.decode Field.sha)))
+                                        <*> (obj .:? "posted" >>= traverse roundOf)
+                                        <*> (obj .: "files" >>= traverse diffFileOf)
+                                        <*> linesOf obj
+                                    )
+                        BodyOf bodyKind -> Log.Body bodyKind <$> obj .: "body"
+                    )
+        )
+    ,
+        ( "causes_listed"
+        , \obj ->
+            CausesListed
+                <$> ( Cause.Listing
+                        <$> (obj .: "causes" >>= traverse (named "cause title" Artifact.parseNonBlank))
+                        <*> obj .: "silent"
+                    )
+        )
+    ,
+        ( "cause_owned"
+        , \obj ->
+            CauseOwned
+                <$> (obj .: "cause" >>= named "cause id, C<n>" Cause.parseCauseId)
+                <*> ( obj .:? "settled" >>= \case
+                        Just why -> Cause.Settled <$> named "settled why" Artifact.parseNonBlank why
+                        Nothing ->
+                            slotAt obj
+                                >>= maybe
+                                    (fail "a cause's owner is a lane's slot, never a group's")
+                                    (pure . Cause.OwnedBy)
+                                    . Cause.laneSlot
+                    )
+        )
+    , -- @after@ is retired here too, as on @reviewer_planted@.
+
+        ( "shard"
+        , \obj ->
+            ShardPlanned
+                <$> ( Shard
+                        <$> (obj .: "shard" >>= shardIdNamed)
+                        <*> nonBlankAt "title" obj
+                        <*> nonBlankAt "why" obj
+                        <*> (obj .: "assigned" >>= traverse pathNamed)
+                        <*> (obj .: "context" >>= traverse pathNamed)
+                        <*> (obj .:? "ports" .!= [] >>= traverse pathNamed)
+                        <*> shardScopeOf obj
+                    )
+        )
+    , ("shard_dropped", \obj -> ShardDropped <$> (obj .: "shard" >>= shardIdNamed))
+    ,
+        ( "file_deferred"
+        , \obj -> FileDeferred <$> (obj .: "path" >>= pathNamed) <*> nonBlankAt "reason" obj
+        )
+    ,
+        ( "file_reviewed"
+        , \obj ->
+            FileReviewed
+                <$> reviewerIdAt obj
+                <*> shardRefAt obj
+                <*> (obj .: "path" >>= pathNamed)
+        )
+    ,
+        ( "finding"
+        , \obj -> do
+            finding <-
+                Review.Finding
+                    <$> findingIdAt obj
+                    <*> locationAt obj
+                    <*> findingSeverityAt obj
+                    <*> nonBlankAt "title" obj
+                    <*> nonBlankAt "why" obj
+                    <*> nonBlankAt "fix" obj
+            FindingRaised <$> raiseAt finding.id obj <*> pure finding
+        )
+    ,
+        ( "concern_dropped"
+        , \obj ->
+            ConcernDropped
+                <$> (obj .: "concern" >>= concernIdNamed)
+                <*> ( dropReasonAt obj >>= \case
+                        Review.Discarded discard -> pure discard
+                        Review.Fixed -> fail "a concern is dropped as a new finding is, never fixed"
+                        Review.Refuted -> fail "a concern is dropped as a new finding is, never refuted"
+                    )
+        )
+    ,
+        ( "triaged"
+        , \obj ->
+            FindingTriaged
+                <$> findingIdAt obj
+                <*> ( obj .: "decision" >>= named "decision" (parseByName Review.decisionCaseText) >>= \case
+                        Review.KeptCase -> Review.Kept <$> findingSeverityAt obj <*> categoryAt obj
+                        Review.DroppedCase -> Review.Dropped <$> dropReasonAt obj
+                    )
+        )
+    ,
+        ( "requirement_judged"
+        , \obj ->
+            RequirementJudged
+                <$> slotAt obj
+                <*> requirementIdAt obj
+                <*> (obj .: "judgement" >>= named "judgement" (parseByName Artifact.judgementName))
+                <*> nonBlankAt "reason" obj
+        )
+    ,
+        ( "agent_error"
+        , \obj ->
+            fmap Observed $
+                AgentErrored . maybe Main (AgentKey . AgentId)
+                    <$> obj .:? "agent"
+                    <*> (obj .: "error_type" >>= named "error type" (parseByName errorKindText))
+                    <*> obj .: "detail"
+        )
+    ,
+        ( "session_ended"
+        , \obj ->
+            fmap Observed $
+                SessionEnded
+                    <$> ( obj .: "reason"
+                            >>= named "session end reason" (parseByName sessionEndReasonText)
+                        )
+                    <*> (obj .:? "context_peak_tokens" >>= traverse ijsonNatural)
+        )
+    , ("watchdog_wait", fmap (Observed . WatchdogWaited) . watchdogWaitOf)
+    ,
+        ( "wake_armed"
+        , \obj -> Observed . WakeArmed . Quiet <$> (obj .: "after_seconds" >>= ijsonNatural)
+        )
+    ,
+        ( "wake_checked"
+        , \obj ->
+            fmap Observed $
+                WakeChecked
+                    <$> ( obj .: "decision" >>= \case
+                            "woke" ->
+                                Woke
+                                    <$> (obj .: "reason" >>= named "wake reason" (parseByName wakeReasonText))
+                            "slept" ->
+                                Slept
+                                    <$> (obj .: "reason" >>= named "sleep reason" (parseByName sleepReasonText))
+                            other -> unknownCase "wake decision" other
+                        )
+                    <*> (Quiet <$> (obj .: "quiet_seconds" >>= ijsonNatural))
+        )
+    , ("handover_context", fmap (Observed . HandoverContext) . inputTokensAt)
+    , ("resume_context", fmap (Observed . ResumeContext) . inputTokensAt)
+    ,
+        ( "item_loaded"
+        , \obj ->
+            fmap Observed $
+                ItemLoaded
+                    <$> (obj .: "seq" >>= ijsonNatural)
+                    <*> tokensAt obj
+        )
+    ,
+        ( "handback_refused"
+        , \obj ->
+            fmap Observed $
+                HandbackRefused . maybe Main (AgentKey . AgentId)
+                    <$> obj .:? "agent"
+                    <*> (AgentRole <$> obj .: "role")
+                    <*> (obj .:? "span" >>= traverse spanIdOf)
+                    <*> handbackRefusalOf obj
+                    <*> obj .: "handback"
+        )
+    , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
+    , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
+    ,
+        ( "spawn_refused"
+        , \obj ->
+            fmap SelfResumed $
+                SpawnRefused . fmap AgentRole
+                    <$> obj .:? "role"
+                    <*> (obj .: "reason" >>= named "spawn refusal" (parseByName spawnRefusalText))
+        )
+    , ("drain_finished", \_ -> pure (SelfResumed DrainFinished))
+    ,
+        ( "successor_launched"
+        , \obj ->
+            fmap SelfResumed $
+                SuccessorLaunched
+                    <$> ( Launch
+                            <$> ( Successor
+                                    <$> nonBlankAt "session_name" obj
+                                    <*> nonBlankAt "tmux_session" obj
+                                    <*> nonBlankAt "platform" obj
+                                )
+                            <*> (obj .: "restart" >>= ijsonNatural)
+                        )
+        )
+    ,
+        ( "relay_refused"
+        , \obj ->
+            SelfResumed . RelayRefused
+                <$> (obj .: "reason" >>= named "relay refusal" (parseByName relayRefusalText))
+        )
+    , ("predecessor_ended", \_ -> pure (SelfResumed PredecessorEnded))
+    ]
+
+gapSeq :: Object -> Parser Natural
+gapSeq obj = obj .: "gap" >>= ijsonNatural
+
+nonBlankAt :: Aeson.Key -> Object -> Parser Artifact.NonBlank
+nonBlankAt key obj = obj .: key >>= named "non-blank line" Artifact.parseNonBlank
+
+prUri :: Object -> Parser Uri
+prUri obj = obj .: "pr_url" >>= named "absolute URI" parseUri
+
+tokensAt :: Object -> Parser Tokens
+tokensAt obj = Tokens <$> (obj .: "tokens" >>= ijsonNatural)
+
+inputTokensAt :: Object -> Parser Tokens
+inputTokensAt obj = Tokens <$> (obj .: "input_tokens" >>= ijsonNatural)
 
 {- | Keyed by the event names the layers give each outcome, so a renamed
 outcome changes the wire with it. A step inside a scope logs its outcome
