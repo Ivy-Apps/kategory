@@ -9,10 +9,21 @@ let
   shellCheck = import ../shell-check { inherit pkgs; };
   hpkgs = pkgs.haskellPackages;
 
-  # The formatters and linter: the runners, the lint check and treefmt share them.
-  tools = {
+  # The formatters and linter: the runners, the lint check and treefmt share
+  # them. Every fourmolu write goes through fourmolu-fixpoint.
+  tools = rec {
     inherit (pkgs) hlint fourmolu;
     cabal-fmt = pkgs.haskell.lib.compose.justStaticExecutables hpkgs.cabal-fmt;
+    # fourmolu in place until the files stop changing: one pass of fourmolu
+    # alone can leave a file its own check rejects.
+    fourmolu-fixpoint = shellCheck.writeShellApplication {
+      name = "fourmolu-fixpoint";
+      runtimeInputs = [
+        fourmolu
+        pkgs.coreutils
+      ];
+      text = shellCheck.fragment ./fourmolu-fixpoint.sh;
+    };
   };
 
   # The repl's GHC, heap capped: the dev shell's own ghc, found on PATH.
@@ -162,12 +173,13 @@ in
             ++ [ ''run_${lib.replaceStrings [ "-" ] [ "_" ] call} "$@"'' ]
           );
         };
+      # `programs` beside git, which finds the package directory.
       cabalRunner =
-        call:
+        call: programs:
         script {
           inherit call;
           text = cabalScript;
-          runtimeInputs = [ pkgs.git ] ++ toolchain;
+          runtimeInputs = [ pkgs.git ] ++ programs;
         };
       # Cheap to evaluate, since an agent waits on it: the toolchain comes
       # with the dev shell a session spawns in, and nix, git and pgrep (procps
@@ -218,10 +230,11 @@ in
       runners = {
         quick-typecheck = ghcidRunner "quick-typecheck";
         quick-test = ghcidRunner "quick-test";
-        build = cabalRunner "build";
-        test = cabalRunner "test";
-        lint = cabalRunner "lint";
-        format = cabalRunner "format";
+        build = cabalRunner "build" toolchain;
+        test = cabalRunner "test" toolchain;
+        # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
+        lint = cabalRunner "lint" (lib.attrValues tools);
+        format = cabalRunner "format" (lib.attrValues tools);
       };
     in
     {
@@ -240,6 +253,7 @@ in
           watchdog
           repl
           ghcCapped
+          tools.fourmolu-fixpoint
         ]
       );
       # The package built with its suite in checkPhase: building it is the

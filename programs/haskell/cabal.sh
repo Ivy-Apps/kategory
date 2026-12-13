@@ -30,7 +30,7 @@ run_lint() {
   local status=0
   if [ "${#hs[@]}" -gt 0 ]; then
     hlint -j "${hs[@]}" || status=1
-    fourmolu -q --mode check "${hs[@]}" || status=1
+    fourmolu -q --mode check -- "${hs[@]}" || status=1
   fi
   if [ "${#cabal[@]}" -gt 0 ]; then
     cabal-fmt --check "${cabal[@]}" || status=1
@@ -38,8 +38,8 @@ run_lint() {
   return "$status"
 }
 
-# Fills the caller's hs and cabal with the files to lint. With `--full`, every
-# source dir and the cabal file. Else the source and cabal files changed since
+# Fills the caller's hs and cabal with the files to lint. With `--full`, every .hs
+# under the source dirs and the cabal file. Else the source and cabal files changed since
 # the merge-base with origin/main, untracked ones too; with no merge-base,
 # every file. CI lints every file that way: its sandbox has no git.
 lint_targets() {
@@ -84,13 +84,32 @@ lint_targets() {
 }
 
 full_targets() {
-  hs=("${source_dirs[@]}")
+  hs_files hs
   cabal=("$cabal_file")
 }
 
+# Each formatter, each running, so a fourmolu failure still formats the cabal
+# file.
 run_format() {
-  fourmolu -q --mode inplace "${source_dirs[@]}"
-  cabal-fmt --inplace "$cabal_file"
+  local status=0
+  local -a files
+  hs_files files
+  fourmolu-fixpoint "${files[@]}" || status=1
+  cabal-fmt --inplace "$cabal_file" || status=1
+  return "$status"
+}
+
+# Sets the array named $1 to every `.hs` under source_dirs, hidden ones too, as
+# fourmolu's own walk of a directory finds them.
+hs_files() {
+  local -n into=$1
+  local dir
+  into=()
+  shopt -s globstar nullglob dotglob
+  for dir in "${source_dirs[@]}"; do
+    into+=("$dir"/**/*.hs)
+  done
+  shopt -u globstar nullglob dotglob
 }
 
 # The quick runners' GHCi session, every component in one multi-unit repl.
