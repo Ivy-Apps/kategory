@@ -13,6 +13,7 @@ import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Upgrader.Scrub (Span (..))
 import Upgrader.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
+import Upgrader.ScrubGen (token)
 
 spec :: Spec
 spec = do
@@ -26,7 +27,7 @@ spec = do
             finds ("üü " <> secret <> "\nand " <> secret) [textFind secret (1, 6) (1, 37)]
                 `shouldBe` Right [Span 3 35, Span 40 72]
         it "spans the lines of a multi-line secret" $
-            let block = secret <> "\n" <> token 5
+            let block = secret <> "\n" <> token 32 5
              in finds ("key:\n" <> block <> "\ndone") [textFind block (2, 1) (3, 33)]
                     `shouldBe` Right [Span 5 70]
         it "reads null tags as none" $
@@ -73,9 +74,9 @@ spec = do
     findsExit = case dropWhile (/= "--exit-code") gitleaksArgs of
         _ : code : _ -> ExitFailure (read code)
         _ -> error "gitleaksArgs sets no --exit-code"
-    secret = token 1
-    encoded = token 2
-    decoded = token 3
+    secret = token 32 1
+    encoded = token 32 2
+    decoded = token 32 3
     textFind found = entry found (Just [])
     decodedFind = entry decoded (Just ["decoded:base64", "decode-depth:1"])
 
@@ -98,11 +99,3 @@ entry found tags (startLine, startColumn) (endLine, endColumn) =
 
 report :: [Value] -> ByteString
 report = Lazy.toStrict . encode
-
--- | 32 letters and digits from a fixed seed: high in entropy, as a key is.
-token :: Int -> Text
-token seed = Text.pack (take 32 (map pick (drop 1 (iterate step seed))))
-  where
-    step x = (x * 1103515245 + 12345) `mod` 2147483648
-    pick x = alphabet !! ((x `div` 65536) `mod` length alphabet)
-    alphabet = ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9']
