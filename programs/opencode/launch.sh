@@ -38,8 +38,8 @@ done
 
 disable_project_config=${OPENCODE_DISABLE_PROJECT_CONFIG:-}
 case ${disable_project_config,,} in
-1 | true) project_trusted=false ;;
-*) project_trusted=true ;;
+  1 | true) project_trusted=false ;;
+  *) project_trusted=true ;;
 esac
 
 if [[ -n ${KATEGORY_LEAD_MODEL:-}${KATEGORY_WORKER_MODEL:-} || $project_trusted == true ]]; then
