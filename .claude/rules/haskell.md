@@ -51,6 +51,8 @@ Caveats:
 In the kernel, each module is found by hspec-discover but also listed in its
 `state.cabal` stanza:
 
+- A library module is `<feature>/<Module>.hs`, in `library state`. Its
+  feature dir and the DAG it obeys: `agents-frontend.md`, Kernel.
 - A unit spec is `test/<Module>Spec.hs`, in `state-test`.
 - An E2E spec, one that runs the built binaries, git or ctx, is
   `e2e/<Module>Spec.hs`, in `state-e2e`.

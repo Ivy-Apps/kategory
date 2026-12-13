@@ -35,7 +35,7 @@ type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 
 # The prefix of the marker line the kernel ends every review body with, such
 # as `<!-- review:summary round:2 -->`: `posted` finds our review by it. Its
-# format is the kernel's: programs/agents/kernel/src/State/Review/Render.hs.
+# format is the kernel's: programs/agents/kernel/review/State/Review/Render.hs.
 SUMMARY_MARKER = "<!-- review:summary"
 
 # The author of every review GITHUB_TOKEN posts.

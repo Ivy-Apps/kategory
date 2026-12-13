@@ -2,7 +2,8 @@
 
 The ladder the architect explains and designs on, the moves between its
 levels, and what an answer at each level shows. Examples come from this
-repo's harness. A `State/...` path is under `programs/agents/kernel/src/`.
+repo's harness. A `State/...` path is under a feature dir of `programs/agents/kernel/`,
+such as `run/` for `State/Run/Fold.hs`.
 
 ## The ladder
 

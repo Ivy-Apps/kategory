@@ -53,7 +53,11 @@ flowchart BT
 The kernel is `state` and its hook entry point `state-hook`
 (`programs/agents/kernel`). A module imports only its own layer or a lower
 one; a test holds it ([layers test][archlayers], [`layers`][layers]).
-Paths below are under `programs/agents/kernel/src/`.
+Paths below are under one of the kernel's feature dirs, such as
+`programs/agents/kernel/run/` for `State/Run/Fold.hs`. Each feature is one
+source dir, and the features import one way, a DAG `ArchitectureSpec`
+holds: [`.claude/rules/agents-frontend.md`](../../.claude/rules/agents-frontend.md#kernel)
+lists them.
 
 | Layer | Holds | Start reading |
 |---|---|---|
@@ -64,8 +68,8 @@ Paths below are under `programs/agents/kernel/src/`.
 | `State/Cli/` | the command line, the effect shell, the Mermaid render | [`Command.hs`][command] |
 
 IO lives only in the effect shell, [`State/Cli/Shell.hs`][shell], and in
-[`Effects/`][effects]. There are nine effects, each one file with its IO
-interpreter, built on the [`effectful`](https://hackage.haskell.org/package/effectful)
+the `Effects.*` modules (the base ones in [`effects/Effects/`][effects]).
+There are nine effects, each one file with its IO interpreter, built on the [`effectful`](https://hackage.haskell.org/package/effectful)
 library: `Clock`, `Console`, `Environment`, `FileSystem`, `Gh`, `Git`,
 `Log`, `Random` and `Store` (`Effects.Store.*`, the only modules that
 speak SQL). Tests run the shell on in-memory doubles in

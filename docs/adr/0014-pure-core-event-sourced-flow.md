@@ -27,7 +27,7 @@ ADR applies them to the program that drives the agents.
   place the flow's logic lives.
 - **Effects at the edge.** Reading git and GitHub, the clock, appending to
   the store and printing are effects. Each is an `effectful` effect in
-  `kernel/src/Effects/`, run by the shell. The core never performs one.
+  `kernel/<feature>/Effects/`, run by the shell. The core never performs one.
 - **Algebraic data.** Events, states and advice are sum types with named
   constructors. Parsing turns untrusted text into these types once, at the
   edge. A line that does not parse is an error value, never skipped.

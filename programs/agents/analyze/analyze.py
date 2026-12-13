@@ -1118,7 +1118,7 @@ def record_result(
 
 
 # What `state` prints on stderr when it refuses a step, failureText in
-# programs/agents/kernel/src/State/Cli/Command.hs:
+# programs/agents/kernel/cli/State/Cli/Command.hs:
 # `state <sub>: what - why`, then what it shows (the handover's index, any
 # lines), then one `fix: ...` line per alternative, all one refusal. A
 # `| tail -1` keeps only the last fix line.
@@ -1132,7 +1132,7 @@ STATE_REFUSAL = re.compile(
 )
 
 # What `state` prints on stderr when optparse rejects argv (runCli in
-# programs/agents/kernel/src/State/Cli/Command.hs): its error line, a blank
+# programs/agents/kernel/cli/State/Cli/Command.hs): its error line, a blank
 # line, then the help of the command it reached, which opens with `Usage:` or,
 # at the top level, with the CLI's header first. `state-hook` is not matched.
 STATE_USAGE = re.compile(
@@ -3057,7 +3057,7 @@ def state_ctx_row(name: str, outcomes: list[Outcome]) -> list[str]:
 # --- State run store ---------------------------------------------------------
 #
 # Each engineer or 10x run appends its steps to the kernel's SQLite run store
-# (programs/agents/kernel/src/Effects/Store/). The kernel folds each run's events
+# (programs/agents/kernel/log/Effects/Store/). The kernel folds each run's events
 # into projection tables, the store's read API (docs/harness/), and builds them
 # anew whenever it opens a store whose projections are not its own. So this
 # reads those tables, never an event's payload. A read-only open cannot build
