@@ -17,6 +17,10 @@ Nothing in `programs/agents` may reach `programs/claude-code`, `opencode` or
 `codex`, even through another program (Deslop `agents-name-no-vendor`).
 `adapters/agents.nix` is its only adapter: it injects `playwright`'s `qa`, the
 host's `secrets` and any `flake = false` skill source as `externalSrcs`.
+It also passes `profiles = { local, factory }`, the caller's profile lists:
+each given key replaces that profile with the fold of its list, for every
+reader. An absent key keeps kategory's profile; an unknown key throws.
+`checks.flake-lib` proves each key reaches exactly its flavors.
 
 ### Source
 
@@ -36,7 +40,9 @@ Each folder has its own rule, loaded when you work in it:
 
 `default.nix` is the surface: `profiles`, `fold`, `renderLead`, `renderRole`,
 `skills`, `ctx`, `state`, `kernel` (the `state` package), `guards`, `hooks`,
-`roles`, `budget`, `homePathPattern` and `check`. `checks.agents` proves every law and every
+`roles`, `budget`, `homePathPattern`, `check`, and `mkProfile`, `mkFragment`
+and `mkInstructions`, which build a host's own profile from a `profile.nix`.
+`checks.agents` proves every law and every
 rejection, and holds the blocks the skills paste, each role's Fuel rows included, equal
 to `state render` (`kernel/rendered.nix`). Such a block is kernel output:
 change its kernel source behind `state render <name>`, never the pasted text.

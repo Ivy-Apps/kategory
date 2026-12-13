@@ -7,6 +7,8 @@
   # name -> decrypted-file path, for the secrets THIS host provides. Paths only,
   # never values. programs/agents drops what needs a secret this host lacks.
   secrets ? { },
+  # `{ local, factory }` profile lists: see programs/agents.
+  profiles ? { },
 }:
 
 import "${root}/programs/claude-code" {
@@ -23,6 +25,7 @@ import "${root}/programs/claude-code" {
       inputs
       lib
       secrets
+      profiles
       ;
   };
 }

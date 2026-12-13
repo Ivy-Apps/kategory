@@ -13,9 +13,17 @@
   # name -> decrypted-file path, for the secrets THIS host provides. Paths only,
   # never values. A server or secret file whose secret is absent is dropped.
   secrets ? { },
+  # Profile lists by slot, `local` or `factory`, each replacing that profile
+  # with the fold of its list for every reader: a host builds the flavors from
+  # its own profiles. An absent key keeps kategory's profile; another key throws.
+  profiles ? { },
   ...
 }:
 
+let
+  # The caller's lists, before the `profiles` binding below shadows the name.
+  givenProfiles = profiles;
+in
 let
   instructionsLib = import ./lib/instructions.nix { inherit pkgs lib; };
   inherit (instructionsLib) mkFragment mkInstructions;
@@ -307,21 +315,30 @@ let
   vale-house = import ./vale { inherit pkgs; };
   # `pr-ci-wait`: the lead's CI wait on a PR, on PATH beside `ctx`.
   pr-ci-wait = import ./pr-ci-wait { inherit pkgs shellCheck; };
-  profiles = import ./profiles {
-    inherit (profileLib) mkProfile;
-    inherit
-      lib
-      mkFragment
-      mkInstructions
-      topics
-      qa
-      ctx
-      state
-      vale-house
-      pr-ci-wait
-      ;
-    inherit (pkgs) ast-grep;
-  };
+  # The folder table, its `local` and `factory` replaced by the caller's lists:
+  # every reader here and in each agent program sees the same profiles.
+  profiles =
+    let
+      folders = import ./profiles {
+        inherit (profileLib) mkProfile;
+        inherit
+          lib
+          mkFragment
+          mkInstructions
+          topics
+          qa
+          ctx
+          state
+          vale-house
+          pr-ci-wait
+          ;
+        inherit (pkgs) ast-grep;
+      };
+      unknown = lib.subtractLists [ "local" "factory" ] (lib.attrNames givenProfiles);
+    in
+    lib.throwIfNot (unknown == [ ]) "agents: unknown profiles key(s) ${toString unknown}" (
+      folders // lib.mapAttrs (_: profileLib.fold) givenProfiles
+    );
 
   # Law: every role's render holds roles/shared/common.md exactly once, and the
   # lead's render none of it. The base profile is in every setup, and no other
@@ -370,6 +387,12 @@ in
   # docs/adr/0002-agent-agnostic-configuration.md.
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
+
+  # What a host builds its own profile with, for the `profiles` argument:
+  # `mkProfile (import ./profile.nix { inherit mkFragment mkInstructions; })`.
+  # mkProfile checks skills against this catalog.
+  inherit (profileLib) mkProfile;
+  inherit mkFragment mkInstructions;
 
   # Profiles appended in order, refused if the result still holds a duplicate,
   # then narrowed to this host's secrets: `mcp` and `secretFiles` hold paths,

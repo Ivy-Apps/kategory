@@ -27,7 +27,7 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
   lead answers every question itself and never ends its turn while work
   remains. A CI flavor adds it on top of `local`; no Claude flavor lists it.
-  The OpenCode review flavor is `base local headless`, without `qa`.
+  The OpenCode review flavor is `base headless`, without `qa` or `local`.
 
 Every flavor gets every shared skill. An optional skill (`agents-skills.md`)
 stays installed in every profile whose prose names its path; one with no
