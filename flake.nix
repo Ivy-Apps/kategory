@@ -101,20 +101,15 @@
                 extra-substituters = ${toString (map (c: c.url) public)}
                 extra-trusted-public-keys = ${toString (map (c: c.key) public)}'';
             in
-            pkgs.runCommand "cache-guard-substituters" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-              # The cache lines of yq query $3 over job $2 of workflow $1.
-              lines() {
-                yq '.jobs."'"$2"'"'"$3" "$1" | grep -E '^extra-(substituters|trusted-public-keys) ' || true
+            pkgs.runCommand "cache-guard-substituters"
+              {
+                nativeBuildInputs = [ pkgs.yq-go ];
+                inherit expected;
               }
-              mirrors() {
-                [ "$(lines "$1" "$2" .env.NIX_CONFIG)" = ${pkgs.lib.escapeShellArg expected} ] \
-                  || { echo "ERROR: $1 job $2's env NIX_CONFIG differs from lib/caches.nix public caches" >&2; exit 1; }
-                [ "$(lines "$1" "$2" ' | .. | select(tag == "!!str")')" = ${pkgs.lib.escapeShellArg expected} ] \
-                  || { echo "ERROR: $1 job $2 sets the cache lines outside its env NIX_CONFIG" >&2; exit 1; }
-              }
-              mirrors ${./.github/workflows/pr-review.yml} review
-              touch "$out"
-            '';
+              ''
+                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml} review
+                touch "$out"
+              '';
 
           # That the harness vision loads wherever the logic ladder does: its
           # rule is a symlink to VISION.md, VISION.md's `paths:` hold every
