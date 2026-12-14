@@ -46,7 +46,7 @@ module State.Review.Gather (
 
 import Control.Applicative ((<|>))
 import Control.Monad (join, when, zipWithM)
-import Data.Aeson (Object, Value (Object, String))
+import Data.Aeson (Object, Value (String))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.ByteString qualified as ByteString
@@ -392,7 +392,7 @@ parseGather value = do
         Issue
             <$> o .: "number"
             <*> o .: "title"
-            <*> comment (Object o)
+            <*> commentOf o
             <*> o .: "url"
             <*> (o .: "repository" >>= repoNamed)
             <*> commentsOf o
@@ -419,7 +419,11 @@ oldestFirst :: Page Comment -> Page Comment
 oldestFirst p = p {nodes = sortOn (.createdAt) p.nodes}
 
 comment :: Value -> Parser Comment
-comment = withObject "comment" $ \o -> do
+comment = withObject "comment" commentOf
+
+-- | A comment's fields, in a comment or in an issue, which carries them too.
+commentOf :: Object -> Parser Comment
+commentOf o = do
     viewer <- o .: "viewerDidAuthor"
     login <- o .:? "author" >>= traverse (.: "login")
     association <- associationOf <$> o .: "authorAssociation"
@@ -597,7 +601,7 @@ not let through keeps only its number and its trusted comments.
 issuesBody :: Repo -> Page Issue -> Text
 issuesBody repository issues =
     paragraphs
-        ( concatMap (\i -> maybe (withheldPart i) issuePart (trusted (.opening) i)) own
+        ( concatMap issuePart own
             <> unreadLine issues "linked issue" "linked issues"
             <> leftOutLine
                 (length issues.nodes - length own)
@@ -606,14 +610,18 @@ issuesBody repository issues =
         )
   where
     own = [i | i <- issues.nodes, i.repository == repository]
-    withheldPart i =
-        ("## #" <> tshow i.number)
-            : ("Issue title and body " <> notTrusted <> " left out.")
-            : timeline i.comments [] []
+    issuePart i =
+        maybe (withheld i) (pure . opened) (trusted (.opening) i)
+            <> timeline i.comments [] []
+    withheld i =
+        [ "## #" <> tshow i.number
+        , "Issue title and body " <> notTrusted <> " left out."
+        ]
 
-issuePart :: Trusted Issue -> [Text]
-issuePart (Trusted i) =
-    ( "## #"
+-- | A trusted issue's number, title, URL and body.
+opened :: Trusted Issue -> Text
+opened (Trusted i) =
+    "## #"
         <> tshow i.number
         <> " "
         <> i.title
@@ -621,8 +629,6 @@ issuePart (Trusted i) =
         <> i.url
         <> "\n\n"
         <> capped i.opening.body
-    )
-        : timeline i.comments [] []
 
 {- | Each of our threads with every reply, and the summary bullets that did
 not read back. Resolved and outdated threads are marked: the lead decides

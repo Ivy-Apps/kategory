@@ -2706,9 +2706,9 @@ groupsCapLine fuel live =
         <> tshow live
         <> " live requirements"
 
-{- | The findings the triage still decides, each by the id its @--decide@
-names, after every decision's form; the reviewers' hand-backs logged them ('Log.raised'). Then the
-concerns it still settles, each with what its hand-back said that the
+{- | Every form a decision takes ('decisionUsage'), then the findings the
+triage still decides, each by the id its @--decide@ names; the reviewers'
+hand-backs logged them ('Log.raised'). Then the concerns it still settles, each with what its hand-back said that the
 kernel did not read ('Log.concerned').
 -}
 triageLines :: ReviewLog -> [Text]
