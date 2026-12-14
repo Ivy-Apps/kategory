@@ -91,8 +91,9 @@
           typos = (import ./programs/typos { inherit pkgs; }).mkCheck self;
 
           # That the CI jobs which set substituters list the public caches of
-          # lib/caches.nix. They read no token, so the private caches stay out.
-          # Lines other than these two are the workflow's own.
+          # lib/caches.nix in the job's env NIX_CONFIG, and nowhere else in the
+          # job: Nix reads NIX_CONFIG last, so `cachix use` (cachix#413) cannot
+          # wipe them. Lines other than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
@@ -100,15 +101,15 @@
                 extra-substituters = ${toString (map (c: c.url) public)}
                 extra-trusted-public-keys = ${toString (map (c: c.key) public)}'';
             in
-            pkgs.runCommand "cache-guard-substituters" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-              mirrors() {
-                got=$(yq '.jobs."'"$2"'".steps[] | select(.uses | test("^cachix/install-nix-action@")) | .with.extra_nix_config' "$1" \
-                  | grep -E '^extra-(substituters|trusted-public-keys) ' || true)
-                [ "$got" = ${pkgs.lib.escapeShellArg expected} ] || { echo "ERROR: $1 job $2's extra_nix_config differs from lib/caches.nix public caches" >&2; exit 1; }
+            pkgs.runCommand "cache-guard-substituters"
+              {
+                nativeBuildInputs = [ pkgs.yq-go ];
+                inherit expected;
               }
-              mirrors ${./.github/workflows/pr-review.yml} review
-              touch "$out"
-            '';
+              ''
+                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml} review
+                touch "$out"
+              '';
 
           # That the harness vision loads wherever the logic ladder does: its
           # rule is a symlink to VISION.md, VISION.md's `paths:` hold every

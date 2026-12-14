@@ -462,6 +462,13 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   set, the token sits in HOME, and every shell the agent runs can read it.
   The artifact redacts it, but the agent can still send it out. See the
   [warning](#example-review-pull-requests-in-github-actions) above.
+- **`cachix-name` drops your `extra-nix-config` caches.** The Cachix
+  action's `cachix use` rewrites `substituters` in `nix.conf` and wipes the
+  extra ones there
+  ([cachix#413](https://github.com/cachix/cachix/issues/413)). The fix,
+  [cachix#738](https://github.com/cachix/cachix/pull/738), is in no release
+  yet. The workflow's own public caches survive: it sets them in
+  `NIX_CONFIG`.
 - **The review is not yet proven in a live run:**
   - `job.workflow_sha`, which pins the tool. github.com has it; GitHub
     Enterprise Server does not, and the workflow then fails at once.
