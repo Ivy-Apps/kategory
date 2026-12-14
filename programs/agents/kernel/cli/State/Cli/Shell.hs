@@ -3186,7 +3186,12 @@ recordedWithBlobs ::
 recordedWithBlobs again bytesRead stamp run plan =
     withBlobs
         (bytesRead <> readBytes again.files)
-        (record stamp run (foldMap (map (plannedSource run.state.run) . (.events)) plan) plan)
+        ( record
+            stamp
+            run
+            (foldMap (map (plannedSource run.state.run) . (.events)) plan)
+            plan
+        )
 
 {- | Who writes an event a command planned: the CLI, but a span's end is
 keyed on its span as the hook keys it ('spanEndedSource'), so the store
@@ -3195,7 +3200,10 @@ logs it once, whoever ends the span first. A command ends only an open span
 -}
 plannedSource :: RunId -> Event -> Source
 plannedSource run event =
-    maybe Cli (spanEndedSource run) (listToMaybe [ended | SpanEnded ended _ _ _ <- [event]])
+    maybe
+        Cli
+        (spanEndedSource run)
+        (listToMaybe [ended | SpanEnded ended _ _ _ <- [event]])
 
 -- | The plan, its events 'resnapshotting' first, saying the files skipped first.
 resnapshotted :: Stamp -> Reread -> Loaded -> Plan -> Plan

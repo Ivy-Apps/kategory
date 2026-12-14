@@ -1285,10 +1285,16 @@ spec = describe "State.Run.Fold" $ do
                 )
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
-        it "ends the span of the reviewer a hand-back by hand names, not an older slot's" $
-            ( \state ->
-                returnOf state reviewer Nothing (Just (OnReviewer (groupSlot 2))) (NoHandback Nothing)
-            )
+        it
+            "ends the span of the reviewer a hand-back by hand names, not an older slot's"
+            $ ( \state ->
+                    returnOf
+                        state
+                        reviewer
+                        Nothing
+                        (Just (OnReviewer (groupSlot 2)))
+                        (NoHandback Nothing)
+              )
                 <$> afterLog [reviewing "G1", reviewing "G2"]
                 `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
         it "a_reviewer_span_ends_once_whoever_ends_it_and_however_often" . hedgehog $ do

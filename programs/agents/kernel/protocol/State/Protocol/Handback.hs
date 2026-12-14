@@ -522,7 +522,10 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
             typed <- fromWorker steps g state worktreeHead next agent handback
             ended <- sliceEnded state (familyOf steps agent) agent slice handback
             Right
-                (closed (ended <> maybeToList (returnOf state agent agentId (OnSlice <$> slice) ending)) typed)
+                ( closed
+                    (ended <> maybeToList (returnOf state agent agentId (OnSlice <$> slice) ending))
+                    typed
+                )
   where
     -- The gaps last, so a question's line keeps the qid counted for it.
     closed more typed = typed {events = typed.events <> more <> gaps}
