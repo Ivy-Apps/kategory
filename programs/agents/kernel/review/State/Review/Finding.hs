@@ -32,7 +32,6 @@ module State.Review.Finding (
     parsePath,
     FileAt (..),
     LineCount (..),
-    pastEnd,
     lineAt,
     Lines,
     spanning,
@@ -259,17 +258,16 @@ parsePath raw
   where
     unfit c = isSpace c || breaksLine c || c `elem` [':', '`', '<']
 
--- | A path at a commit as git reads it: no file there, or a file of so many lines.
-data FileAt = Absent | Present LineCount
+{- | A path at a commit as git reads it: no file there, or a file and its
+lines, as an editor numbers them: a last line with no newline counts, an
+empty file has none.
+-}
+data FileAt = Absent | Present [Text]
     deriving stock (Eq, Show)
 
 -- | How many lines a file holds: a last line with no newline counts, an empty file has none.
 newtype LineCount = LineCount Natural
     deriving stock (Eq, Ord, Show)
-
--- | Whether the line is past the end of a file of so many lines.
-pastEnd :: LineCount -> Line -> Bool
-pastEnd (LineCount n) (Line line) = line > n
 
 -- | The text of a line among a file's lines, or nothing past the end.
 lineAt :: Line -> [Text] -> Maybe Text

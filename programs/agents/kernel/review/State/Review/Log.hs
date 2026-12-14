@@ -117,7 +117,7 @@ import State.Review.Finding (
     FindingId (..),
     FindingNo,
     Line,
-    LineCount,
+    LineCount (..),
     Path,
     Round,
     Shortfall (..),
@@ -126,11 +126,11 @@ import State.Review.Finding (
     findingNoPast,
     findingNosPast,
     firstRound,
+    lineAt,
     newDecision,
     nextRound,
     parseNewDecision,
     parsePath,
-    pastEnd,
     pathText,
  )
 import State.Review.Handback (Concern)
@@ -836,10 +836,16 @@ triageRefusal live log' findings concerns atHead =
         Dropped _ -> False
     missing checked = case checked.file of
         Absent -> Just (NoFileAtHead checked.target checked.path)
-        Present count
-            | pastEnd count checked.line ->
-                Just (PastFileEnd checked.target checked.path checked.line count)
-            | otherwise -> Nothing
+        Present ls -> case lineAt checked.line ls of
+            Just _ -> Nothing
+            Nothing ->
+                Just
+                    ( PastFileEnd
+                        checked.target
+                        checked.path
+                        checked.line
+                        (LineCount (fromIntegral (length ls)))
+                    )
 
 -- | The commit the review's diff ends at, as gather read it: none before gather, or in a log an older kernel wrote.
 reviewedHead :: ReviewLog -> Maybe Sha

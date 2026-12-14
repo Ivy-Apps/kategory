@@ -434,6 +434,7 @@ worktreeOf w =
         , onOrigin = w.originShas
         , pullHeads = w.originPulls
         , committed = w.committed
+        , mergeBases = []
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.

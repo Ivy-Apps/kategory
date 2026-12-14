@@ -18,11 +18,12 @@ module Effects.Git (
     fetchCommit,
     fetchRef,
     fileAt,
-    lineCount,
+    mergeBase,
     runGitIO,
 ) where
 
 import Control.Exception (throwIO)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
@@ -30,6 +31,7 @@ import Data.Field qualified as Field
 import Data.Functor (void)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -43,7 +45,7 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effects.FileSystem (RoFileSystem, procHere)
 import Numeric.Natural (Natural)
 import State.LineCounts (LineCounts, lineCountsOf)
-import State.Review.Finding (FileAt (..), LineCount (..), Path, pathText)
+import State.Review.Finding (FileAt (..), Path, pathText)
 import State.Run.Event (Branch (..), Sha (..))
 import State.Show (firstLine, tshow)
 import State.Step.Artifact (shaText)
@@ -68,6 +70,7 @@ data Git :: Effect where
     WorktreePrune :: Git m (Either Text ())
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FileAtCommit :: Sha -> Path -> Git m FileAt
+    MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
 
 type instance DispatchOf Git = Dynamic
 
@@ -151,17 +154,17 @@ or any other failure of git, throws.
 fileAt :: (Git :> es) => Sha -> Path -> Eff es FileAt
 fileAt sha = send . FileAtCommit sha
 
-{- | The lines of a file's bytes, as an editor numbers them: a last line with
-no newline counts.
+{- | The best common ancestor of the commit and the base, as @git
+merge-base@ picks it and ctx diffs from: 'Nothing' when the two share no
+history, or when the base names no commit here, a sha or a ref as git reads
+it. A commit the repo lacks, or any other failure of git, throws.
+
+Plain @git merge-base@, not @--all@: of a criss-cross merge's several best
+bases git picks one, and so does this. That criss-cross case, where
+another base could read other files, is rare enough to skip.
 -}
-lineCount :: ByteString -> LineCount
-lineCount bytes =
-    LineCount
-        ( fromIntegral (ByteString.count newline bytes)
-            + if ByteString.null bytes || ByteString.last bytes == newline then 0 else 1
-        )
-  where
-    newline = 10
+mergeBase :: (Git :> es) => Sha -> Branch -> Eff es (Maybe Sha)
+mergeBase sha = send . MergeBase sha
 
 runGitIO :: (IOE :> es, RoFileSystem :> es) => Eff (Git : es) a -> Eff es a
 runGitIO = interpret $ \_ -> \case
@@ -199,7 +202,7 @@ runGitIO = interpret $ \_ -> \case
                 [entry, name]
                     | name == pathText path
                     , [_, "blob", object] <- Text.words entry ->
-                        Present . lineCount <$> blob (BlobId object)
+                        Present . Text.lines . decodeUtf8Lenient <$> blob (BlobId object)
                 _ -> pure Absent
       where
         listing =
@@ -211,6 +214,29 @@ runGitIO = interpret $ \_ -> \case
             , "--"
             , pathText path
             ]
+
+    -- git exits 1, and says nothing, for a base that names no commit and for two commits of no common ancestor.
+    MergeBase sha (Branch base) ->
+        exitOne ["rev-parse", "--verify", "--quiet", base <> "^{commit}"] >>= \case
+            Nothing -> pure Nothing
+            Just resolved ->
+                exitOne ["merge-base", shaText sha, Text.strip resolved]
+                    >>= traverse
+                        ( \out -> case Field.decode Field.sha (Text.strip out) of
+                            Just found -> pure found
+                            Nothing ->
+                                liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
+                        )
+
+{- | Stdout, or 'Nothing' when git exits 1; any other failure throws, with
+the first line of why.
+-}
+exitOne :: (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Maybe Text)
+exitOne args =
+    gitExit args >>= \case
+        Right out -> pure (Just out)
+        Left (1, _) -> pure Nothing
+        Left (_, why) -> liftIO (throwIO (userError (Text.unpack why)))
 
 -- | A blob's object name, as @git ls-tree@ prints it.
 newtype BlobId = BlobId Text
@@ -241,12 +267,18 @@ hasCommit sha = isRight <$> git ["cat-file", "-e", shaText sha <> "^{commit}"]
 
 -- | Stdout, or the first line of why git failed.
 git :: (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either Text Text)
-git args =
+git = fmap (first snd) . gitExit
+
+-- | Stdout, or git's exit code and the first line of why it failed.
+gitExit ::
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either (Int, Text) Text)
+gitExit args =
     procHere "git" (map Text.unpack args)
         >>= liftIO . (`readCreateProcessWithExitCode` "")
         >>= \case
             (ExitSuccess, out, _) -> pure (Right (Text.pack out))
             (ExitFailure code, _, err) ->
-                pure (Left ("git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
+                pure
+                    (Left (code, "git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
   where
     orExit code line = if Text.null line then "exit " <> Text.pack (show code) else line
