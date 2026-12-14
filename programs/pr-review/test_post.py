@@ -29,16 +29,21 @@ from post import (
     SUMMARY_MARKER,
     Comment,
     GhError,
+    Json,
     MarkedBody,
     Report,
     Sha,
     UsageError,
     already_posted,
+    diff_lines,
     fallback_payload,
     last_lines,
     main,
+    on_diff,
     parse_report,
+    post,
     provider_key,
+    read_report,
     redact,
     review_payload,
     reviews,
@@ -162,6 +167,37 @@ def test_the_retry_after_a_422_sends_each_comment_on_its_last_line_alone() -> No
         MARKER,
         (Comment("a.py", 9, "b"), Comment("b.py", 4, "c")),
     )
+
+
+PATCH = "@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n d\n@@ -10,2 +11,2 @@\n x\n-y\n+Y\n\\ No newline at end of file"
+
+
+def test_a_comment_anchors_on_the_added_and_context_lines_of_a_patch_only() -> None:
+    lines = diff_lines([{"filename": "a.py", "patch": PATCH}])
+
+    assert lines == {"a.py": frozenset({1, 2, 3, 4, 11, 12})}
+
+
+def test_comments_off_githubs_diff_are_left_out_and_returned() -> None:
+    files: list[Json] = [
+        {"filename": "a.py", "patch": PATCH},
+        # GitHub lists a file past its diff limits with no patch.
+        {"filename": "big.rs", "status": "added", "changes": 0},
+    ]
+    on = Comment("a.py", 4, "on the diff")
+    over = Comment("a.py", 12, "over the diff", 11)
+    removed = Comment("a.py", 5, "below the hunk")
+    straddles = Comment("a.py", 11, "from outside the hunk", 9)
+    unshown = Comment("big.rs", 1, "in a file GitHub shows no diff of")
+    absent = Comment("c.py", 1, "in a file not in the PR")
+    report = Report(
+        HEAD, MARKER, MARKER, (on, removed, over, straddles, unshown, absent)
+    )
+
+    kept, dropped = on_diff(report, diff_lines(files))
+
+    assert kept == Report(HEAD, MARKER, MARKER, (on, over))
+    assert dropped == (removed, straddles, unshown, absent)
 
 
 def test_a_comment_with_a_start_line_below_its_line_parses() -> None:
@@ -719,7 +755,8 @@ def github(tmp_path: Path) -> Iterator[dict[str, str]]:
     yield env
 
 
-BASE_FILES = {"src/a.py": "a = 1\n", "src/b.py": "b = 1\n", "README.md": "hi\n"}
+# src/a.py has two lines, so a comment over both lands on the diff.
+BASE_FILES = {"src/a.py": "a = 1\nb = 2\n", "src/b.py": "b = 1\n", "README.md": "hi\n"}
 
 
 def write_files(repo: Path, files: dict[str, str]) -> None:
@@ -744,6 +781,28 @@ def run_post(
 ) -> subprocess.CompletedProcess[str]:
     """Posts the golden report on the PR's head, the rendered fields given
     replaced."""
+    report = write_report(env, tmp_path, rendered)
+    return post_py(env, ["post", "--pr", "1", "--report", str(report)])
+
+
+def post_in_process(
+    env: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rendered: dict[str, object] | None = None,
+) -> list[float]:
+    """Posts as run_post does, inside this process with a fake clock: the
+    seconds it slept, in order."""
+    for name in ("PATH", "HARNESS_DRY_RUN_GH_STATE", "GH_REPO"):
+        monkeypatch.setenv(name, env[name])
+    slept: list[float] = []
+    post("o/r", 1, read_report(write_report(env, tmp_path, rendered)), slept.append)
+    return slept
+
+
+def write_report(
+    env: dict[str, str], tmp_path: Path, rendered: dict[str, object] | None
+) -> Path:
     golden_report = golden_json()
     golden_rendered = cast("dict[str, object]", golden_report["rendered"])
     report = tmp_path / "review.json"
@@ -756,7 +815,7 @@ def run_post(
             }
         )
     )
-    return post_py(env, ["post", "--pr", "1", "--report", str(report)])
+    return report
 
 
 def post_py(env: dict[str, str], args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -780,11 +839,14 @@ def create_calls(env: dict[str, str]) -> int:
     return sum("--method POST" in line for line in log.splitlines())
 
 
+ON_DIFF: list[dict[str, object]] = [{"path": "src/a.py", "line": 2, "body": "on b\n"}]
+
+
 @needs_fake_gh
 def test_a_post_creates_one_review_with_the_summary_and_inline_comment(
     github: dict[str, str], tmp_path: Path
 ) -> None:
-    result = run_post(github, tmp_path)
+    result = run_post(github, tmp_path, {"inline": ON_DIFF})
 
     assert result.returncode == 0, result.stderr
     pr = stored_pr(github)
@@ -800,8 +862,24 @@ def test_a_post_creates_one_review_with_the_summary_and_inline_comment(
     ]
     threads = pr["reviewThreads"]
     assert [(t["path"], t["line"], t["diffSide"]) for t in threads] == [
-        ("src/Api.hs", 12, "RIGHT")
+        ("src/a.py", 2, "RIGHT")
     ]
+    assert create_calls(github) == 1
+
+
+@needs_fake_gh
+def test_a_comment_off_the_diff_github_serves_is_left_out_of_the_review(
+    github: dict[str, str], tmp_path: Path
+) -> None:
+    off_diff = {"path": "src/Api.hs", "line": 12, "body": "not in this PR\n"}
+
+    result = run_post(github, tmp_path, {"inline": [*ON_DIFF, off_diff]})
+
+    assert result.returncode == 0, result.stderr
+    pr = stored_pr(github)
+    assert [r["body"] for r in pr["reviews"]] == [golden().summary]
+    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 2)]
+    assert "src/Api.hs:12" in result.stderr
     assert create_calls(github) == 1
 
 
@@ -882,6 +960,50 @@ def test_after_a_422_a_comment_over_lines_is_posted_on_its_last_line_first(
         (t["path"], t.get("startLine"), t["line"]) for t in pr["reviewThreads"]
     ] == [("src/a.py", None, 2)]
     assert create_calls(github) == 2
+
+
+def seed(env: dict[str, str], name: str, text: str = "") -> None:
+    _ = (Path(env["HARNESS_DRY_RUN_GH_STATE"]) / name).write_text(text)
+
+
+@needs_fake_gh
+def test_a_create_after_a_refused_one_waits_a_second_first(
+    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(github, "review-422")
+
+    slept = post_in_process(github, tmp_path, monkeypatch, {"fallback": FALLBACK})
+
+    assert [r["body"] for r in stored_pr(github)["reviews"]] == [FALLBACK]
+    assert slept == [1.0]
+
+
+@needs_fake_gh
+def test_a_secondary_rate_limit_waits_a_minute_then_creates_the_review(
+    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(github, "review-403", "2")
+
+    slept = post_in_process(github, tmp_path, monkeypatch, {"inline": ON_DIFF})
+
+    pr = stored_pr(github)
+    assert [r["body"] for r in pr["reviews"]] == [golden().summary]
+    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 2)]
+    assert slept == [60.0, 60.0]
+    assert create_calls(github) == 3
+
+
+@needs_fake_gh
+def test_a_rate_limit_past_three_waits_fails_the_post(
+    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(github, "review-403", "4")
+
+    with pytest.raises(GhError, match="secondary rate limit"):
+        _ = post_in_process(github, tmp_path, monkeypatch)
+
+    assert stored_pr(github).get("reviews", []) == []
+    assert create_calls(github) == 4
 
 
 # A whole review run, then its post: the review flow driven as the pipeline's

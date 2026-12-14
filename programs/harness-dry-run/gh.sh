@@ -22,7 +22,9 @@
 # --input names, as github-actions[bot]: a create-review's comments become
 # review threads. A seeded file review-422 in the state dir fails the next
 # create-review as GitHub refuses an unresolvable line, HTTP 422, and is
-# used up by it. `pr view` serves isCrossRepository as stored, else false.
+# used up by it. A seeded review-403 refuses as many create-reviews as the
+# number it holds, one when empty, as GitHub's secondary rate limit, HTTP 403.
+# `pr view` serves isCrossRepository as stored, else false.
 # `api graphql` answers the review gather's two queries, picked by their
 # operation name: Gather reads a PR, its conversation and the issues it
 # closes, SimilarPrs maps commits to the PRs squash-merged as them.
@@ -615,6 +617,13 @@ create_review() {
     if [[ -f $dir/review-422 ]]; then
       rm "$dir/review-422"
       http_error 422 "Unprocessable Entity" '["Line could not be resolved"]'
+    fi
+    if [[ -f $dir/review-403 ]]; then
+      local left
+      left=$(<"$dir/review-403")
+      left=$((${left:-1} - 1))
+      if ((left > 0)); then echo "$left" >"$dir/review-403"; else rm "$dir/review-403"; fi
+      http_error 403 "You have exceeded a secondary rate limit and have been temporarily blocked from content creation. Please retry your request again later." '[]'
     fi
     # The request goes in on stdin: a long review passes an argument's limit.
     # shellcheck disable=SC2016 # a jq filter, $req, $bot, $oid and $now are jq's

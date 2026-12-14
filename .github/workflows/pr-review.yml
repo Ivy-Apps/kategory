@@ -96,7 +96,12 @@ jobs:
       issues: read # the issues it closes, as review context
     outputs:
       finished: ${{ steps.review.outputs.finished }}
+      # The post job downloads the artifact by this name, not by its own
+      # run_attempt: a rerun of the failed post alone runs in a later attempt
+      # than the review that uploaded it.
+      artifact: ${{ env.ARTIFACT }}
     env:
+      ARTIFACT: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
       # Minutes kept after the review step to stop the agents, redact and
       # upload, and kept for the steps before the build.
       RESERVE_MINUTES: 5
@@ -412,7 +417,7 @@ jobs:
       - if: always() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
+          name: ${{ env.ARTIFACT }}
           path: ${{ runner.temp }}/pr-review-artifact
           if-no-files-found: warn
           retention-days: 14
@@ -498,7 +503,7 @@ jobs:
       # replace it. post.py only parses it as data.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
+          name: ${{ needs.review.outputs.artifact }}
           path: ${{ runner.temp }}/review-artifact
 
       - name: Post the review

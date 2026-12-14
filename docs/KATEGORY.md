@@ -287,7 +287,8 @@ jobs:
 - It posts one review on the reviewed commit: a summary with the verdict,
   plus inline comments. It never approves. A second run on the same commit
   posts nothing.
-- Each run uploads the artifact `pr-review-<pr>-<attempt>` for 14 days: the
+- Each review uploads the artifact `pr-review-<pr>-<attempt>` for 14 days,
+  `<attempt>` the review job's, so a rerun of the post job alone finds it: the
   run store, the lead's notes, `review.json`, `review.md` and `run.log`, the
   agents' output, kept out of the job log unless `debug` is on. The key and
   the tokens are replaced by `*` first.
@@ -462,8 +463,12 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     Enterprise Server does not, and the workflow then fails at once.
   - The resume of an unfinished run with `--continue`.
   - How often GitHub refuses the inline comments (HTTP 422). The post job
-    then posts once more with each comment on its last line, if one spans
-    lines. After a second refusal it puts each comment in the summary.
+    first leaves out a comment on a line GitHub's diff does not show, as on
+    a file past the diff limits of a large PR. The summary still lists its
+    finding, unless the body's size limit cuts it. On a refusal it posts once more with each comment on its last
+    line, if one spans lines. After a second refusal it puts each comment in
+    the summary. It waits a second between tries, and a minute after a
+    secondary rate limit, at most three times.
   - Whether OpenCode runs the reviewers in parallel. The kernel lets it:
     see [ADR 0025](adr/0025-review-shards-on-the-work-graph.md).
 - **Missing tools.** No agent can stop another. No push notifications or

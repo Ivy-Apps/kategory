@@ -25,7 +25,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -51,6 +52,16 @@ PROVIDER_KEYS = {
 }
 
 SQLITE_HEADER = b"SQLite format 3\x00"
+
+# GitHub asks for at least a second between content-creating requests, and
+# for a wait of at least a minute after a secondary rate limit whose answer
+# names no retry-after, which gh does not show:
+# https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
+CREATE_GAP_S = 1.0
+RATE_LIMIT_WAITS_S = (60.0, 60.0, 60.0)
+
+# A unified diff's hunk header; its group is the hunk's first new-side line.
+HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 # A commit's full id, as `sha` parses it: 40 lowercase hex digits.
 Sha = NewType("Sha", str)
@@ -142,7 +153,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             case Redact(names, out, paths):
                 return redact_command(names, out, paths)
             case Post(pr, report_path):
-                post(gh_repo(), pr, read_report(report_path))
+                post(gh_repo(), pr, read_report(report_path), time.sleep)
     except UsageError as error:
         print(f"post.py: {error}", file=sys.stderr)
         return 2
@@ -252,28 +263,98 @@ def provider(model: str) -> str:
 # posted and post
 
 
-def post(repo: str, pr: int, report: Report) -> None:
+def post(repo: str, pr: int, report: Report, sleep: Callable[[float], None]) -> None:
     """Posts the report as one review on its head commit, unless ours is there.
-    After a 422 a review with a comment over lines posts once more with each
-    comment on its last line alone, as GitHub's rule for a range is not
-    documented; after a 422 on that, the report's fallback posts alone."""
+    A comment GitHub's diff cannot anchor is left out first: the summary still
+    lists its finding, as far as its size limit lets it. After a 422 a review with a comment over lines posts once
+    more with each comment on its last line alone, as GitHub's rule for a range
+    is not documented; after a 422 on that, the report's fallback posts alone.
+    Each create after a refused one waits CREATE_GAP_S first."""
     if posted(repo, pr, report.head_sha):
         print(f"PR #{pr} already has our review of {report.head_sha}.", file=sys.stderr)
         return
-    singled = last_lines(report)
-    tries = [report] if singled == report else [report, singled]
+    anchored, dropped = on_diff(report, diff_lines(pr_files(repo, pr)))
+    for comment in dropped:
+        print(
+            f"Left out the comment on {comment.path}:{comment.line}: GitHub's diff of the PR does not show that line.",
+            file=sys.stderr,
+        )
+    singled = last_lines(anchored)
+    tries = [anchored] if singled == anchored else [anchored, singled]
     for attempt in tries:
-        match create_review(repo, pr, review_payload(attempt)):
+        match create_review(repo, pr, review_payload(attempt), sleep):
             case Created():
                 return
             case Unprocessable(message):
                 print(f"GitHub refused the review ({message}).", file=sys.stderr)
+                sleep(CREATE_GAP_S)
     print("Posting the fallback review, its findings in the body.", file=sys.stderr)
-    match create_review(repo, pr, fallback_payload(report)):
+    match create_review(repo, pr, fallback_payload(report), sleep):
         case Created():
             return
         case Unprocessable(message):
             raise GhError(message)
+
+
+def pr_files(repo: str, pr: int) -> list[Json]:
+    """The PR's files as GitHub's REST API lists them: a file whose diff
+    GitHub does not show, as in a diff past its size limits, has no patch."""
+    result = gh(["api", "--paginate", f"repos/{repo}/pulls/{pr}/files?per_page=100"])
+    if result.returncode != 0:
+        raise GhError(result.stderr.strip())
+    return pages(result.stdout, "files")
+
+
+def diff_lines(files: Iterable[Json]) -> dict[str, frozenset[int]]:
+    """The new-side lines of each file's patch, added or context: the lines a
+    RIGHT-side comment can anchor on. A file without a patch has none."""
+    lines: dict[str, frozenset[int]] = {}
+    for file in files:
+        match file:
+            case {"filename": str() as path, "patch": str() as patch}:
+                lines[path] = patch_lines(patch)
+            case _:
+                pass
+    return lines
+
+
+def patch_lines(patch: str) -> frozenset[int]:
+    found: set[int] = set()
+    line = 0
+    for text in patch.splitlines():
+        match HUNK.match(text), text[:1]:
+            case (re.Match() as hunk, _):
+                line = int(hunk[1])
+            # A removed line and git's "\ No newline at end of file" are not on
+            # the new side.
+            case (None, "-" | "\\"):
+                pass
+            case (None, _):
+                found.add(line)
+                line += 1
+    return frozenset(found)
+
+
+def on_diff(
+    report: Report, lines: Mapping[str, frozenset[int]]
+) -> tuple[Report, tuple[Comment, ...]]:
+    """The report with only the comments whose lines are all in `lines`, and
+    the comments left out. GitHub refuses the whole review for one it cannot
+    anchor."""
+    kept: list[Comment] = []
+    dropped: list[Comment] = []
+    for comment in report.inline:
+        shown = lines.get(comment.path, frozenset())
+        (kept if anchors(comment, shown) else dropped).append(comment)
+    return replace(report, inline=tuple(kept)), tuple(dropped)
+
+
+def anchors(comment: Comment, lines: frozenset[int]) -> bool:
+    match comment.start_line:
+        case None:
+            return comment.line in lines
+        case int() as start:
+            return comment.line in lines and start in lines
 
 
 def posted(repo: str, pr: int, head: Sha) -> bool:
@@ -301,7 +382,12 @@ def is_ours(review: Json, head: Sha) -> bool:
 
 
 def reviews(text: str) -> list[Json]:
-    """The reviews `gh api --paginate` printed: one JSON array per page."""
+    """The reviews `gh api --paginate` printed."""
+    return pages(text, "reviews")
+
+
+def pages(text: str, what: str) -> list[Json]:
+    """The items `gh api --paginate` printed: one JSON array per page."""
     decoder = json.JSONDecoder()
     found: list[Json] = []
     index = 0
@@ -311,7 +397,7 @@ def reviews(text: str) -> list[Json]:
             case list():
                 found.extend(cast("list[Json]", page))
             case _:
-                raise GhError(f"a page of reviews is not a JSON array: {text[:200]!r}")
+                raise GhError(f"a page of {what} is not a JSON array: {text[:200]!r}")
     return found
 
 
@@ -320,18 +406,34 @@ def skip_space(text: str, index: int) -> int:
 
 
 def create_review(
-    repo: str, pr: int, payload: dict[str, Json]
+    repo: str,
+    pr: int,
+    payload: dict[str, Json],
+    sleep: Callable[[float], None],
+    waits: tuple[float, ...] = RATE_LIMIT_WAITS_S,
 ) -> Created | Unprocessable:
+    """Creates the review. On GitHub's secondary rate limit it waits the next
+    of `waits` and tries again, and fails once they are used up."""
     result = gh(
         ["api", "--method", "POST", f"repos/{repo}/pulls/{pr}/reviews", "--input", "-"],
         json.dumps(payload),
     )
     if result.returncode == 0:
         return Created()
-    message = result.stderr.strip()
+    # gh prints GitHub's JSON answer, which names the refused field, on stdout.
+    message = f"{result.stderr.strip()} {result.stdout.strip()}".strip()
     if "(HTTP 422)" in message:
         return Unprocessable(message)
-    raise GhError(message)
+    match waits:
+        case (wait, *rest) if "secondary rate limit" in message:
+            print(
+                f"GitHub rate limited the review; trying again in {wait:g}s.",
+                file=sys.stderr,
+            )
+            sleep(wait)
+            return create_review(repo, pr, payload, sleep, tuple(rest))
+        case _:
+            raise GhError(message)
 
 
 def gh(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -346,8 +448,8 @@ def gh(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess
 
 def review_payload(report: Report) -> dict[str, Json]:
     """The create-review request: the kernel's summary and inline comments as
-    its report gives them. The kernel already anchors a comment only on a line
-    of the diff."""
+    its report gives them. The kernel anchors a comment only on a line of the
+    git diff, which GitHub's diff of a large PR may not show: see on_diff."""
     return payload(report.head_sha, report.summary, report.inline)
 
 
