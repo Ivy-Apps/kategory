@@ -7,6 +7,7 @@ module State.Review.Verification (
     VerificationCase (..),
     verificationCase,
     verificationCaseText,
+    evidenceOf,
     FixVerdict (..),
     FixVerdictCase (..),
     fixVerdictCase,
@@ -66,6 +67,13 @@ verificationCase = \case
     Proven {} -> ProvenCase
     Unproven _ -> UnprovenCase
     Disproven _ _ -> DisprovenCase
+
+-- | The evidence a verdict quotes: none for an 'Unproven' one.
+evidenceOf :: Verification -> Maybe Evidence
+evidenceOf = \case
+    Proven _ evidence _ _ -> Just evidence
+    Unproven _ -> Nothing
+    Disproven _ evidence -> Just evidence
 
 -- | As the log spells it: @proven@.
 verificationCaseText :: VerificationCase -> Text
