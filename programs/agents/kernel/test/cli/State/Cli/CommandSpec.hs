@@ -460,6 +460,17 @@ spec = describe "State.Cli.Command" $ do
                     (\(_, reason) -> Right [(Review.findingId "1.G1.1", Review.Dropped reason)])
                     reasons
 
+        it "reads the proof word in any case, as the bar spells it" $
+            map
+                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=kept:major:" <>))
+                ["bug:Potential", "security:CONFIRMED:CWE-79"]
+                `shouldBe` map
+                    ( \category -> Right [(Review.findingId "1.G1.1", Review.Kept Review.Major category)]
+                    )
+                    [ Review.Bug Review.Potential
+                    , Review.Security Review.Confirmed (Review.cweIdFrom 79)
+                    ]
+
         it
             "refuses a keep with no category, a category or reason missing its data or given data it takes none of, and an unknown word"
             $ map
@@ -475,7 +486,8 @@ spec = describe "State.Cli.Command" $ do
                         all
                             (`Text.isInfixOf` why)
                             [ "kept:<nit|minor|major|blocker>:<category>|dropped:<reason>"
-                            , "security:<confirmed|potential>[:CWE-<n>]"
+                            , "security:<proof>[:CWE-<number>]"
+                            , "<proof>: confirmed|potential"
                             , "rule:<path>"
                             , "false_positive:<path>:<line>"
                             , "disputed:<text>"

@@ -163,6 +163,7 @@ import State.Protocol.Record (
     commandOption,
     concernDropFlag,
     concernRaiseCommand,
+    decisionUsage,
     extendOption,
     failedCommand,
     failedHandback,
@@ -2706,7 +2707,7 @@ groupsCapLine fuel live =
         <> " live requirements"
 
 {- | The findings the triage still decides, each by the id its @--decide@
-names; the reviewers' hand-backs logged them ('Log.raised'). Then the
+names, after every decision's form; the reviewers' hand-backs logged them ('Log.raised'). Then the
 concerns it still settles, each with what its hand-back said that the
 kernel did not read ('Log.concerned').
 -}
@@ -2727,7 +2728,8 @@ triageLines review =
         [] -> ["no finding is left to decide"]
         findings ->
             "decide each finding below with --decide <finding-id>=<decision>"
-                : concatMap (renderFinding findingIdText) findings
+                : decisionUsage
+                    <> concatMap (renderFinding findingIdText) findings
     concernLines (cid, logged) =
         (concernIdText cid <> " from " <> slotText logged.slot <> ":")
             : map ("  " <>) (toList (concernItems logged.concern))
