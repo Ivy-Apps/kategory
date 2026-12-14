@@ -30,7 +30,6 @@ import State.Review.Log (
     ShardRef (..),
     ShardScope (..),
     Source (..),
-    SourceKind (..),
     SourceOrigin (..),
  )
 import State.Review.Packet (fenced, packet)
@@ -140,16 +139,16 @@ spec = describe "State.Review.Packet" $ do
                 ]
 
     it
-        "fences every gathered source that holds text, the repo's rules and the researchers' too, the diff index first, then in reading priority"
+        "fences every gathered source that holds text, the repo's rules and the researchers' too, in reading priority, and no diff index"
         $ fencedSources <$> packet (logged gathers) (blockersOn WholeDiff)
-            `shouldBe` Right ["diff_index", "pr_body", "risk", "repo_rules", "code_context"]
+            `shouldBe` Right ["pr_body", "risk", "repo_rules", "code_context"]
 
     it "shows a reviewer none of the similar PRs the review found" $
         fencedSources
             <$> packet
                 (logged (gathersSimilar "#12 Add the cache (merged)"))
                 (blockersOn WholeDiff)
-            `shouldBe` Right ["diff_index", "pr_body", "risk", "repo_rules", "code_context"]
+            `shouldBe` Right ["pr_body", "risk", "repo_rules", "code_context"]
 
     it
         "names the causes a slot owns by id and fences their titles, so a planted title stays data"
@@ -185,8 +184,8 @@ spec = describe "State.Review.Packet" $ do
                         kinds
                     )
             let gathered = logged [ReviewGathered Gathered (Body kind t) | (kind, t) <- zip kinds texts]
-                (lines', cut) = Packet.framedSources budget (map BodyOf kinds) gathered
-                (whole, _) = Packet.framedSources maxBound (map BodyOf kinds) gathered
+                (lines', cut) = Packet.framedSources budget kinds gathered
+                (whole, _) = Packet.framedSources maxBound kinds gathered
                 shown = Text.unlines lines'
             cover 20 "a source is cut" (not (null cut))
             cover 20 "every source fits" (null cut)

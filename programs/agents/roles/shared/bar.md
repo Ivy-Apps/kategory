@@ -81,11 +81,12 @@ for what proves the finding wrong. A refuted finding is dropped silently.
 **How you work.**
 
 - The diff, `stat`, commit `log`, `status` and `index` are already written to
-  the `ctx` folder in your prompt, which also names your hunks as line ranges
-  of `diff`. Read them in ranges: `index` gives each file's first and last
-  line, then Read that range of `diff` with offset and limit. Never run
-  `git diff`, `git log` or `gh pr diff` to get the diff again or widen it:
-  these files are the diff.
+  the `ctx` folder `$D` your prompt names. Read them in ranges: `index` gives
+  each file's first and last line in `diff`, then Read that range of `diff`
+  with offset and limit. Never run `git diff`, `git log` or `gh pr diff` to
+  get the diff again or widen it: these files are the diff.
+- The files listed in `$D/generated`, `$D/vendored` and `$D/noise` are
+  filtered out of the review: skip them.
 - Batch: put every independent command of a step in one turn - several tool
   calls in one message, or one chained Bash. Read ranges (`rg -n`, then
   Read with offset and limit), never whole large files.
