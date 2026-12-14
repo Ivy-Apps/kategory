@@ -1867,21 +1867,23 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawnReviewer world "a1" "blockers"
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+                piped <- logged world
                 _ <-
                     succeeded
                         =<< hook
                             world
                             "handback"
                             (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
-                events <- logged world
+                late <- logged world
 
-                [a1] <- pure (blockersSpans events)
-                [ span'
-                    | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) events
-                    , let span' = SqlInteger (fromIntegral ended.spanSeq)
-                    , span' == a1
-                    ]
-                    `shouldBe` [a1]
+                [a1] <- pure (blockersSpans piped)
+                let ends events =
+                        [ span'
+                        | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) events
+                        , let span' = SqlInteger (fromIntegral ended.spanSeq)
+                        , span' == a1
+                        ]
+                (ends piped, ends late) `shouldBe` ([a1], [a1])
 
         it "refuses a hand-back of a reviewer never sent, naming state reviewer spawned" $ \world -> do
             groupedLenient world
