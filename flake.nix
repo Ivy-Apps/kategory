@@ -368,7 +368,7 @@
             inherit (inputs.llm-agents.packages.${system}) claude-code;
           };
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
-          # docs/KATEGORY.md#install-and-update has the one install command.
+          # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
           claude-kategory =
             (import ./adapters/claude-code.nix {
               inherit inputs pkgs;

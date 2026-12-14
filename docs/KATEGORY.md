@@ -58,12 +58,14 @@ Rather OpenCode on DeepSeek? See [opencode-kategory](#opencode-opencode-kategory
 
 ## Install and update
 
-Liked it? One command installs `claude-kategory` on your `PATH`. Run the same
-command again any time to update to the latest `main`:
+Liked it? Install `claude-kategory` on your `PATH` once:
 
 ```sh
-nix profile remove claude-kategory; nix profile add --refresh "github:Ivy-Apps/kategory#claude-kategory"
+nix profile add "github:Ivy-Apps/kategory#claude-kategory"
 ```
+
+Keep the quotes: zsh, the macOS shell, can read `#` as a special character.
+Unquoted, it may fail with `no matches found` before Nix runs.
 
 Then start it from any project:
 
@@ -71,16 +73,14 @@ Then start it from any project:
 claude-kategory
 ```
 
-Why this one command:
+Update to the latest `main` any time:
 
-- **Keep the quotes.** zsh, the macOS shell, can read `#` as a special
-  character. Unquoted, it may fail with `no matches found` before Nix runs.
-- **`remove` first** makes it work every time: on a first install (it only
-  warns that nothing is there), on an update, and on an install from an old
-  URL. `nix profile upgrade` re-fetches only the URL a package was first
-  installed from. It never moves to a new one.
-- **`--refresh`** makes Nix check GitHub again. Without it Nix may reuse a
-  cached copy for up to an hour and stay on an old version.
+```sh
+nix profile upgrade --refresh claude-kategory
+```
+
+`--refresh` makes Nix check GitHub again. Without it Nix may reuse a cached
+copy for up to an hour and stay on an old version.
 
 To uninstall: `nix profile remove claude-kategory`.
 
@@ -109,7 +109,7 @@ New commits land on `main` often. One command takes the latest:
 
 | You use | Update with |
 |---|---|
-| Installed | The [install command](#install-and-update) again |
+| Installed | `nix profile upgrade --refresh claude-kategory` |
 | Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
 
 ## OpenCode: opencode-kategory
