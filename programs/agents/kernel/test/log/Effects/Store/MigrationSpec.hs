@@ -26,6 +26,7 @@ import Effects.Store.Connection (
     Foreign (..),
     OpenRefusal (..),
     Store (..),
+    patience,
     withStore,
  )
 import System.FilePath ((</>))
@@ -68,7 +69,9 @@ spec = describe "Effects.Store.Migration" $ do
                 withSystemTempDirectory "state-store" $ \dir -> do
                     let path = dir </> "other.db"
                     withConnection path (`execute_` "PRAGMA application_id = 42")
-                    untouched path (withStore Unsynced path (projected shipped) (const (pure ())))
+                    untouched
+                        path
+                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
                         `shouldReturn` Left (NotAStateStore path (ApplicationId 42))
 
             it "a newer kernel's store" $
@@ -78,14 +81,18 @@ spec = describe "Effects.Store.Migration" $ do
                         mapM_
                             (execute_ conn)
                             ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 2"]
-                    untouched path (withStore Unsynced path (projected shipped) (const (pure ())))
+                    untouched
+                        path
+                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
                         `shouldReturn` Left (NewerSchema path 2 1)
 
             it "a file that is no SQLite database" $
                 withSystemTempDirectory "state-store" $ \dir -> do
                     let path = dir </> "notes.txt"
                     BS.writeFile path (BS.replicate 4096 0x61)
-                    untouched path (withStore Unsynced path (projected shipped) (const (pure ())))
+                    untouched
+                        path
+                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
                         `shouldReturn` Left (NotAStateStore path NotSQLite)
 
 -- | The action's result, failing the example when it changed the file's bytes.
@@ -102,6 +109,7 @@ untouched path act = do
 onStore :: FilePath -> (Connection -> IO a) -> IO a
 onStore dir act =
     withStore
+        patience
         Unsynced
         (dir </> "kernel-v2.db")
         (projected shipped)

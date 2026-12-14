@@ -873,3 +873,4 @@ test-suite state-e2e
     , sqlite-simple
     , temporary
     , text
+    , time

@@ -3,11 +3,12 @@ hand-edited and retired rows, kernel.db, UTF-8, and the read side.
 -}
 module State.E2E.StoreSpec (spec) where
 
-import Concurrently (bothAtOnce)
+import Concurrently (allAtOnce, bothAtOnce)
 import Control.Monad (replicateM_, void, (<=<))
 import Data.Aeson (Value (Number, String), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
+import Data.Either (rights)
 import Data.Foldable (for_)
 import Data.List (sort)
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -15,7 +16,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Text.IO qualified as Text
+import Data.Time (NominalDiffTime)
 import Database.SQLite.Simple qualified as SQLite
+import Effects.Clock (sleepIO)
+import Effects.Store.Connection (busyWait)
 import Effects.Store.Projected (projectionRows, projectionTables)
 import State.E2E.Drive
 import State.E2E.Harness
@@ -270,6 +274,22 @@ spec = stateSpec $ \bin hookBin -> do
         bothAtOnce appending appending
         seqs <- mapMaybe (column "seq") <$> dumped bin repo
         seqs `shouldBe` map (Number . fromIntegral) [1 .. before + 2 * perProcess]
+
+    it
+        "stores every event of 24 writers queued behind a write lock held past one busy wait"
+        $ \repo -> do
+            _ <- drive bin repo []
+            before <- logLines bin repo
+            let writers = 24
+                gap = state bin repo ["record", "gap", "--source", "harness", "a gap"]
+            ran <- SQLite.withConnection (storeOf repo) $ \holder -> do
+                SQLite.execute_ holder "BEGIN IMMEDIATE"
+                let released = sleepIO heldFor >> SQLite.execute_ holder "COMMIT"
+                rights <$> allAtOnce ((Left <$> released) : replicate writers (Right <$> gap))
+            filter (not . null) (map (\r -> if r.code == 0 then [] else r.err) ran)
+                `shouldBe` []
+            seqs <- mapMaybe (column "seq") <$> dumped bin repo
+            seqs `shouldBe` map (Number . fromIntegral) [1 .. before + writers]
 
     describe "the read side: state report and state sql" $ do
         it "prints each report of a scripted run, a fixed header first" $ \repo -> do
@@ -624,3 +644,10 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                , [1, 1, 2]
                                )
+
+{- | How long the racing writers' test holds the write lock: 3 s past one
+'busyWait', so every writer that starts within 3 s outwaits SQLite's own
+wait, and 22 s short of the 30 s 'patience', so the queue drains in time.
+-}
+heldFor :: NominalDiffTime
+heldFor = busyWait + 3
