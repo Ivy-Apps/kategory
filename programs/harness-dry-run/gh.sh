@@ -701,8 +701,9 @@ graphql_shapes='
 
 # The Gather query: the repo's name, PR $number's title, body, refs, comments, reviews and review
 # threads, and the issues it closes. Issues are stored gh-shaped as
-# issues/<number>.json, {number, title, body, url, comments}; a PR's stored
-# closingIssuesReferences names them, [{number}].
+# issues/<number>.json, {number, title, author: {login}, createdAt, body, url,
+# comments}: GitHub's issue is a comment too, so it needs a comment's author
+# and createdAt. A PR's stored closingIssuesReferences names them, [{number}].
 gather() {
   local number base oid issues out
   number=$(jq -r '.number | numbers' <<<"$vars")
@@ -730,7 +731,7 @@ gather() {
       body,
       comments: comments,
       closingIssuesReferences: (.closingIssuesReferences // [] | map($issues[.number | tostring])
-        | connection({number, title, body, url, repository: {nameWithOwner: $repo}, comments: comments})),
+        | connection({number, title, url, repository: {nameWithOwner: $repo}, comments: comments} + comment)),
       baseRefOid: $base,
       headRefOid: $oid,
       reviews: (.reviews | connection(comment)),

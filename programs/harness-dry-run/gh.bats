@@ -960,8 +960,8 @@ seed() {
   pr_adding a
   mkdir "$HARNESS_DRY_RUN_GH_STATE/issues"
   for n in 7 8; do
-    jq -n -c --argjson n "$n" '{number: $n, title: "t\($n)", body: "b\($n)",
-      url: "https://github.com/harness-dry-run/toy/issues/\($n)",
+    jq -n -c --argjson n "$n" '{number: $n, title: "t\($n)", author: {login: "harness-dry-run"},
+      createdAt: "2026-01-02T03:00:00Z", body: "b\($n)", url: "https://github.com/harness-dry-run/toy/issues/\($n)",
       comments: [{author: {login: "someone"}, createdAt: "2026-01-02T03:04:05Z", body: "me too"}]}' \
       >"$HARNESS_DRY_RUN_GH_STATE/issues/$n.json"
   done
@@ -969,7 +969,7 @@ seed() {
 
   run gather 1 --jq .data.repository.pullRequest.closingIssuesReferences
 
-  [ "$output" = '{"totalCount":1,"nodes":[{"number":7,"title":"t7","body":"b7","url":"https://github.com/harness-dry-run/toy/issues/7","repository":{"nameWithOwner":"harness-dry-run/toy"},"comments":{"totalCount":1,"nodes":[{"viewerDidAuthor":false,"author":{"login":"someone"},"authorAssociation":"NONE","createdAt":"2026-01-02T03:04:05Z","body":"me too"}]}}]}' ]
+  [ "$output" = '{"totalCount":1,"nodes":[{"number":7,"title":"t7","url":"https://github.com/harness-dry-run/toy/issues/7","repository":{"nameWithOwner":"harness-dry-run/toy"},"comments":{"totalCount":1,"nodes":[{"viewerDidAuthor":false,"author":{"login":"someone"},"authorAssociation":"NONE","createdAt":"2026-01-02T03:04:05Z","body":"me too"}]},"viewerDidAuthor":true,"author":{"login":"harness-dry-run"},"authorAssociation":"OWNER","createdAt":"2026-01-02T03:00:00Z","body":"b7"}]}' ]
 }
 
 @test "api graphql Gather gives the stored review threads in GitHub's shape" {
