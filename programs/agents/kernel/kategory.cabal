@@ -103,6 +103,7 @@ library review
     State.Review.Handback
     State.Review.Log
     State.Review.Packet
+    State.Review.Post
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
@@ -431,10 +432,12 @@ library review-testlib
   other-modules:
     State.Review.FindingSpec
     State.Review.GatherSpec
+    State.Review.PostSpec
     State.Review.RenderSpec
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec

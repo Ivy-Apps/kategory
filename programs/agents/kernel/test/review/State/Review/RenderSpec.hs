@@ -75,6 +75,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Handback (Concern (..))
+import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Render (
     Fold (..),
     Hunk (..),
@@ -87,8 +88,6 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
-    bodyBytes,
-    bodyLimit,
     fitParts,
     markdownText,
     parseBullets,

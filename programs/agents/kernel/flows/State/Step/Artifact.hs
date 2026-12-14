@@ -112,6 +112,7 @@ module State.Step.Artifact (
 
 import Control.Monad (foldM)
 import Data.Aeson (
+    KeyValue,
     Object,
     Value (Object, String),
     parseJSON,
@@ -922,8 +923,10 @@ named what parse raw = maybe (unknownCase what raw) pure (parse raw)
 unknownCase :: String -> Text -> Parser a
 unknownCase what raw = fail ("unknown " <> what <> " " <> show raw)
 
--- | A union's tag, RFC 8927's discriminator: the one key named @kind@.
-tag :: Text -> Series
+{- | A union's tag, RFC 8927's discriminator: the one key named @kind@. A
+'Series' for an encoding, a pair for a 'Value'.
+-}
+tag :: (KeyValue e kv) => Text -> kv
 tag = ("kind" .=)
 
 -- | The case of a union by its @kind@: each case reads the object's other keys.

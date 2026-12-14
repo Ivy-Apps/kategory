@@ -48,14 +48,13 @@ import State.Review.Fixtures (
     round',
     text,
  )
+import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Render (
     Hunk (..),
     Placement (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
-    bodyBytes,
-    bodyLimit,
  )
 import State.Review.Report (
     BaselineState (..),
