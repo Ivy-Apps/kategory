@@ -331,7 +331,8 @@ genReach = Reach <$> Gen.nonEmpty (Range.linear 1 4) genLocation
 
 genFixVerdict :: Gen FixVerdict
 genFixVerdict =
-    Gen.choice [pure FixKept, FixImproved <$> genReviewText, FixDropped <$> genReason]
+    Gen.choice
+        [pure FixKept, FixImproved <$> genReviewText, FixDropped <$> genReason]
 
 genGroupStanding :: Gen GroupStanding
 genGroupStanding = Gen.enumBounded

@@ -49,21 +49,28 @@ spec = describe "State.Review.Verification" $ do
             verdictRefusal (Just kept) (Proven severity at Nothing fix)
                 === Just (NoReach severity)
 
-        it "takes a Proven finding with a reach, or a Minor or Nit one without" . hedgehog $ do
-            kept <- forAll genKept
-            verification <-
-                forAll
-                    ( Gen.choice
-                        [ Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
-                        , Proven <$> Gen.element [Nit, Minor] <*> genEvidence <*> pure Nothing <*> genFixVerdict
-                        ]
-                    )
-            verdictRefusal (Just kept) verification === Nothing
+        it "takes a Proven finding with a reach, or a Minor or Nit one without"
+            . hedgehog
+            $ do
+                kept <- forAll genKept
+                verification <-
+                    forAll
+                        ( Gen.choice
+                            [ Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
+                            , Proven
+                                <$> Gen.element [Nit, Minor]
+                                <*> genEvidence
+                                <*> pure Nothing
+                                <*> genFixVerdict
+                            ]
+                        )
+                verdictRefusal (Just kept) verification === Nothing
 
         it "takes an Unproven or Disproven verdict on a kept finding" . hedgehog $ do
             kept <- forAll genKept
             verification <-
-                forAll (Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence])
+                forAll
+                    (Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence])
             verdictRefusal (Just kept) verification === Nothing
 
         it "refuses any verdict on a finding triage dropped or never decided" . hedgehog $ do
@@ -98,14 +105,17 @@ spec = describe "State.Review.Verification" $ do
             checking verdicts groups findingId === Pending
 
     describe "quoteRefusal" $ do
-        it "takes a quote cut from the evidence's line, spaces around it trimmed" . hedgehog $ do
-            fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'z']))
-            n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
-            slice <- forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
-            (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
-            let cut = before <> slice <> after
-            path' <- forAll genPath
-            quoteRefusal (evidence path' n cut) fileLines === Nothing
+        it "takes a quote cut from the evidence's line, spaces around it trimmed"
+            . hedgehog
+            $ do
+                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'z']))
+                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                slice <-
+                    forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
+                (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
+                let cut = before <> slice <> after
+                path' <- forAll genPath
+                quoteRefusal (evidence path' n cut) fileLines === Nothing
 
         it "refuses a quote not on the evidence's line" . hedgehog $ do
             fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'm']))
@@ -154,21 +164,26 @@ dropped = \case
     Dropped _ -> True
 
 genVerdicts :: Gen (Map FindingId Verification)
-genVerdicts = Map.fromList <$> Gen.list (Range.linear 0 6) ((,) <$> genFindingId <*> genVerification)
+genVerdicts =
+    Map.fromList
+        <$> Gen.list (Range.linear 0 6) ((,) <$> genFindingId <*> genVerification)
 
 verdictsWithout :: FindingId -> Gen (Map FindingId Verification)
 verdictsWithout findingId = Map.delete findingId <$> genVerdicts
 
 genGroups :: Gen [(NonEmpty FindingId, GroupStanding)]
 genGroups =
-    Gen.list (Range.linear 0 4) ((,) <$> Gen.nonEmpty (Range.linear 1 4) genFindingId <*> Gen.enumBounded)
+    Gen.list
+        (Range.linear 0 4)
+        ((,) <$> Gen.nonEmpty (Range.linear 1 4) genFindingId <*> Gen.enumBounded)
 
 -- | Groups none of which holds the finding.
 groupsWithout :: FindingId -> Gen [(NonEmpty FindingId, GroupStanding)]
 groupsWithout findingId = filter ((findingId `notElem`) . fst) <$> genGroups
 
 -- | Groups, one of which holds the finding, among others, at the standing given.
-groupsWith :: FindingId -> GroupStanding -> Gen [(NonEmpty FindingId, GroupStanding)]
+groupsWith ::
+    FindingId -> GroupStanding -> Gen [(NonEmpty FindingId, GroupStanding)]
 groupsWith findingId standing = do
     others <- groupsWithout findingId
     mates <- filter (/= findingId) <$> Gen.list (Range.linear 0 3) genFindingId
@@ -181,7 +196,10 @@ groupsWith findingId standing = do
 genLineOf :: [Char] -> Gen Text
 genLineOf letters = do
     letter <- Gen.element letters
-    rest <- Gen.text (Range.linear 0 30) (Gen.frequency [(4, Gen.element letters), (1, pure ' ')])
+    rest <-
+        Gen.text
+            (Range.linear 0 30)
+            (Gen.frequency [(4, Gen.element letters), (1, pure ' ')])
     pure (Text.cons letter rest)
 
 -- | A part of the text, one character or more.
@@ -196,7 +214,11 @@ genSpaces = Gen.text (Range.linear 0 3) (pure ' ')
 
 evidence :: Path -> Int -> Text -> Evidence
 evidence path' n cut =
-    Evidence {path = path', line = line (fromIntegral n), quote = Quote (knownNonBlank cut)}
+    Evidence
+        { path = path'
+        , line = line (fromIntegral n)
+        , quote = Quote (knownNonBlank cut)
+        }
 
 -- | Evidence in @src/a.hs@.
 evidenceAt :: Int -> Text -> Evidence
