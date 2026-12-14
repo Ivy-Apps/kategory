@@ -44,7 +44,9 @@ import State.Review.Slot (wholeDiff)
 import State.Run.Event (
     AgentRole (..),
     Envelope (..),
-    Event (FindingRaised, ReviewerPlanted, ShardPlanned, SpanStarted),
+    Event (FindingRaised, ReviewerPlanted, ShardPlanned, SpanEnded, SpanStarted),
+    SpanEnding (WithHandback),
+    SpanId (..),
     SpanStart (..),
     stepTook,
  )
@@ -1857,6 +1859,29 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (late.code, late.out, late.err) `shouldBe` (0, [], [])
             listed `shouldContain` ["reviewer blockers (locked, standard): done"]
             count "reviewer_handed_back" world `shouldReturn` 1
+
+        it
+            "end the span of the reviewer the lead pipes in once, piped again or met by a late hook"
+            $ \world -> do
+                groupedLenient world
+                spawnReviewer world "a1" "blockers"
+                _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+                _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+                _ <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+                events <- logged world
+
+                [a1] <- pure (blockersSpans events)
+                [ span'
+                    | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) events
+                    , let span' = SqlInteger (fromIntegral ended.spanSeq)
+                    , span' == a1
+                    ]
+                    `shouldBe` [a1]
 
         it "refuses a hand-back of a reviewer never sent, naming state reviewer spawned" $ \world -> do
             groupedLenient world

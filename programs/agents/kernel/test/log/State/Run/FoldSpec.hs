@@ -7,7 +7,7 @@ import Data.List (find, genericLength, inits, intercalate)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -1219,6 +1219,20 @@ spec = describe "State.Run.Fold" $ do
             closed n =
                 SpanEnded (SpanId n) (NoHandback (Just "Done, all green.")) unreported Nothing
             bare n = SpanEnded (SpanId n) (NoHandback Nothing) unreported Nothing
+            reviewer = AgentRole "reviewer"
+            reviewing slot =
+                SpanStarted
+                    ( SpanStart
+                        reviewer
+                        reviewer
+                        (Harness "claude-code")
+                        ("Reviewer: " <> slot <> "\nReview it.\n")
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                    )
+            groupSlot n = Slot (GroupId n) WholeDiff
             afterLog events = replay g (logOf (Started (startOf Engineer (ByUser OwnPr)) :| events))
             open events =
                 map (\worker -> (worker.role, worker.spawnedAt)) . (.workers)
@@ -1262,10 +1276,36 @@ spec = describe "State.Run.Fold" $ do
                             NoRepo
                         )
              in ( \state ->
-                    returnOf state implementer Nothing (Just (sliceId "s2")) (NoHandback Nothing)
+                    returnOf
+                        state
+                        implementer
+                        Nothing
+                        (Just (OnSlice (sliceId "s2")))
+                        (NoHandback Nothing)
                 )
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it "ends the span of the reviewer a hand-back by hand names, not an older slot's" $
+            ( \state ->
+                returnOf state reviewer Nothing (Just (OnReviewer (groupSlot 2))) (NoHandback Nothing)
+            )
+                <$> afterLog [reviewing "G1", reviewing "G2"]
+                `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it "a_reviewer_span_ends_once_whoever_ends_it_and_however_often" . hedgehog $ do
+            enders <- forAll (Gen.list (Range.linear 1 6) Gen.enumBounded)
+            let told = WithHandback (Told ReadyWord) "READY reviewed"
+                -- What each writer of the end logs, from the run as it reads it.
+                endBy state = \case
+                    ByLead -> returnOf state reviewer Nothing (Just (OnReviewer (groupSlot 2))) told
+                    ByHook -> endSpan state (SpanId 2) told unreported Nothing
+                step events ender =
+                    (\state -> events <> maybeToList (endBy state ender)) <$> afterLog events
+            events <- evalEither (foldM step [reviewing "G1", reviewing "G2"] enders)
+            cover 20 "the lead ended it first" (take 1 enders == [ByLead])
+            cover 20 "the hook ended it first" (take 1 enders == [ByHook])
+            cover 20 "ended again" (length enders > 1)
+            -- A second end of the span would fail the replay ('SpanNotOpen').
+            open events === Right [(reviewer, 1)]
         it "ends no span for a role not at work" $
             (\state -> returnOf state explorer Nothing Nothing (NoHandback Nothing))
                 <$> afterLog [started' fixer]
@@ -3885,6 +3925,10 @@ facts fan =
     , fan.notes.held
     , map (.child.run) fan.children
     )
+
+-- | Who ends a reviewer's span: the lead piping its hand-back in, or the hook seeing it.
+data Ender = ByLead | ByHook
+    deriving stock (Eq, Show, Enum, Bounded)
 
 -- | The state a run is at, if it is at one.
 atName :: RunState -> Maybe StateName

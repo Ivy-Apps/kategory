@@ -1139,8 +1139,11 @@ tokenOf message = either (const Nothing) (.token) (parseHandback message)
 
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
-the events its block adds first, and keeps the text on the event. One the
-hook or the lead recorded already logs nothing.
+the events its block adds first, and keeps the text on the event. It ends
+the span the slot's worker holds too, if one is open ('Fold.returnOf'), so
+no span stays open past its hand-back; a hook's later end of it writes
+nothing ('plannedSource'). One the hook or the lead recorded already logs
+nothing.
 -}
 reviewerHandback :: Stamp -> Loaded -> AgentRole -> Review.Slot -> Text -> Plan
 reviewerHandback stamp run role reviewer message
@@ -1148,7 +1151,7 @@ reviewerHandback stamp run role reviewer message
         reviewerAlready run.state.review.rejected reviewer move
     | otherwise =
         Plan
-            (added <> [ReviewerMoved reviewer move])
+            (added <> [ReviewerMoved reviewer move] <> maybeToList ended)
             ( \_ new ->
                 printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
             )
@@ -1156,6 +1159,13 @@ reviewerHandback stamp run role reviewer message
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing message
     move = ReviewerHandedBack told' (Just message)
+    ended =
+        Fold.returnOf
+            run.state
+            role
+            Nothing
+            (Just (Fold.OnReviewer reviewer))
+            (WithHandback told' message)
 
 {- | What a reviewer's hand-back tells, and the events it adds, which the run
 takes ('Attempt.settleAttempt'), raised by its worker's span when known:
@@ -3173,8 +3183,19 @@ recordedWithBlobs ::
     Loaded ->
     Either Unplanned Plan ->
     (Appending, Either Failure Output)
-recordedWithBlobs again bytesRead stamp run =
-    withBlobs (bytesRead <> readBytes again.files) . record stamp run (repeat Cli)
+recordedWithBlobs again bytesRead stamp run plan =
+    withBlobs
+        (bytesRead <> readBytes again.files)
+        (record stamp run (foldMap (map (plannedSource run.state.run) . (.events)) plan) plan)
+
+{- | Who writes an event a command planned: the CLI, but a span's end is
+keyed on its span as the hook keys it ('spanEndedSource'), so the store
+logs it once, whoever ends the span first. A command ends only an open span
+('Fold.returnOf'), never one a hand-back replaces.
+-}
+plannedSource :: RunId -> Event -> Source
+plannedSource run event =
+    maybe Cli (spanEndedSource run) (listToMaybe [ended | SpanEnded ended _ _ _ <- [event]])
 
 -- | The plan, its events 'resnapshotting' first, saying the files skipped first.
 resnapshotted :: Stamp -> Reread -> Loaded -> Plan -> Plan
