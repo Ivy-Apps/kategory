@@ -63,8 +63,10 @@ When the diff introduces or exposes:
   the repo. Say which secret needs rotating and where it must move to instead.
   A **placeholder secret** is not a credential: a vendor's documented example
   value (AWS's `AKIAIOSFODNN7EXAMPLE`) or an obvious placeholder (`changeme`,
-  `xxx`) unlocks nothing, so drop it. A value in a real provider's shape stays
-  a blocker, test-mode keys included (Stripe's `sk_test_...` is a real
+  `xxx`) in a test, doc or example that nothing runs with unlocks nothing, so
+  drop it. A placeholder a deployment can run with, such as a default
+  password, is a default and stays a blocker. A value in a real provider's
+  shape stays a blocker, test-mode keys included (Stripe's `sk_test_...` is a real
   credential). Unsure which it is? Treat it as real.
 - **Injection** - a query, command, path, template or expression assembled from
   input that is not parameterised or escaped. Unescaped SQL is the canonical
