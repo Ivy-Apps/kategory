@@ -185,7 +185,7 @@ import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
-import State.Review.BodyKind (Reader (PlanLead), readBy)
+import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
@@ -2810,7 +2810,7 @@ planSources state = case (state.stopped, state.at) of
                         [] -> []
                         kinds ->
                             [ ""
-                            , Text.intercalate ", " (map Log.sourceKindText kinds)
+                            , Text.intercalate ", " (map bodyKindText kinds)
                                 <> " cut to fit, whole in: "
                                 <> gatheredLoad state.run kinds
                             ]
@@ -2819,18 +2819,18 @@ planSources state = case (state.stopped, state.at) of
     shown =
         framedSources
             planSourcesCap
-            (map Log.BodyOf (readBy PlanLead))
+            (readBy PlanLead)
             state.review
 
 -- | The @state sql@ that prints the run's gathered sources of these kinds whole.
-gatheredLoad :: RunId -> [Log.SourceKind] -> Text
+gatheredLoad :: RunId -> [BodyKind] -> Text
 gatheredLoad run kinds =
     sqlLoad
         ( "select data ->> '$.source' as source, data ->> '$.body' as body"
             <> " from events where run_id = "
             <> sqlText (runIdText run)
             <> " and type = 'gathered' and data ->> '$.source' in ("
-            <> Text.intercalate ", " (map (sqlText . Log.sourceKindText) kinds)
+            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
             <> ") order by seq"
         )
 

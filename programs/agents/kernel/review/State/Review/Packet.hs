@@ -17,33 +17,29 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Review.BodyKind (Reader (ReviewerSlot), readBy)
+import State.Review.BodyKind (
+    BodyKind,
+    Reader (ReviewerSlot),
+    bodyKindText,
+    readBy,
+ )
 import State.Review.Cause (Cause (..), causeIdText, causes, ownedBy)
 import State.Review.Finding (Path, pathText)
 import State.Review.Log (
-    Change (..),
-    Diff (..),
-    DiffFile (..),
     Refusal (UnknownShard),
     Remaining (..),
     ReviewLog (..),
     Shard (..),
     ShardRef (..),
     Source (..),
-    SourceKind (..),
-    changeCase,
-    changeCaseText,
+    SourceKind (BodyOf),
     remaining,
     slotShards,
-    sourceKindText,
  )
-import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Reach (..), shardsPerReviewer)
-import State.Review.Skip (filterName)
 import State.Review.Slot (Slot (..))
 import State.Run.Id (shardIdText)
-import State.Show (tshow)
 import State.Step.Artifact (nonBlankText)
 
 {- | The packet of a slot: what its earlier attempts left it, then its
@@ -188,34 +184,29 @@ shardMap = \case
             , Text.intercalate ", " (map pathText (toList shard.assigned))
             ]
 
-{- | The diff's index, then each gathered source a reviewer reads, in
-reading priority; nothing before the gather.
+{- | Each gathered source a reviewer reads, in reading priority; nothing
+before the gather. The diff's index is not one: @ctx diff@ writes it.
 -}
 sources :: ReviewLog -> [Text]
 sources log'
     | Map.null log'.sources = []
     | otherwise =
         "## Gathered sources"
-            : fst
-                ( framedSources
-                    maxBound
-                    (DiffIndexKind : map BodyOf (readBy ReviewerSlot))
-                    log'
-                )
+            : fst (framedSources maxBound (readBy ReviewerSlot) log')
 
-{- | The gathered sources of these kinds, in the order given, each under its
+{- | The gathered texts of these kinds, in the order given, each under its
 heading and fenced as a reviewer reads it, in at most this many characters
-of lines. The first source past what is left is cut, its text escaped first
-so its fence still closes once, and the rest are left out: the kinds given
-back. A kind not gathered shows nothing.
+of lines. The first text past what is left is cut, escaped first so its
+fence still closes once, and the rest are left out: the kinds given back. A
+kind not gathered shows nothing.
 -}
-framedSources :: Int -> [SourceKind] -> ReviewLog -> ([Text], [SourceKind])
+framedSources :: Int -> [BodyKind] -> ReviewLog -> ([Text], [BodyKind])
 framedSources budget kinds log' =
     go
         budget
-        [ (kind, escapeClosing (sourceText source))
+        [ (kind, escapeClosing text)
         | kind <- kinds
-        , Just (_, source) <- [Map.lookup kind log'.sources]
+        , Just text <- [bodyOf kind log']
         ]
   where
     go left = \case
@@ -232,44 +223,23 @@ framedSources budget kinds log' =
             shown = left - (size (framed kind "x") - 1)
     size = Text.length . Text.unlines
 
-{- | A source as the reviewer reads it under its heading, every kind fenced:
+-- | The text the round gathered of this kind, once it has.
+bodyOf :: BodyKind -> ReviewLog -> Maybe Text
+bodyOf kind log' = case Map.lookup (BodyOf kind) log'.sources of
+    Just (_, Body _ text) -> Just text
+    Just (_, DiffIndex _) -> Nothing
+    Nothing -> Nothing
+
+{- | A text as the reviewer reads it under its heading, every kind fenced:
 the PR's author can write any of them, the repo's rules and the context
 researchers quote from the PR's head included.
 -}
-framed :: SourceKind -> Text -> [Text]
+framed :: BodyKind -> Text -> [Text]
 framed kind text =
-    ["", "### " <> sourceKindText kind, ""]
+    ["", "### " <> bodyKindText kind, ""]
         <> if Text.all isSpace text
             then ["None found."]
-            else Text.lines (fenced (sourceKindText kind) text)
-
-sourceText :: Source -> Text
-sourceText = \case
-    DiffIndex diff -> Text.unlines (map diffLine diff.files)
-    Body _ text -> text
-
--- | A file's path, its change, the filter that marked it if one did, and its hunks' new sides.
-diffLine :: DiffFile -> Text
-diffLine file =
-    Text.unwords
-        ( pathText file.path
-            : changeCaseText (changeCase file.change)
-            : from
-                <> map filterName (toList file.filtered)
-                <> map hunkText file.hunks
-        )
-  where
-    from = case file.change of
-        Renamed old -> ["from", pathText old]
-        Copied old -> ["from", pathText old]
-        Added -> []
-        Modified -> []
-        Deleted -> []
-        TypeChanged -> []
-
--- | As a unified diff's hunk header spells its new side: @+start,count@.
-hunkText :: Hunk -> Text
-hunkText hunk = "+" <> tshow hunk.start <> "," <> tshow hunk.count
+            else Text.lines (fenced (bodyKindText kind) text)
 
 {- | The text inside one @untrusted-data@ fence, under a line that says it
 is data. Each closing tag in the text is escaped, in any case and with any

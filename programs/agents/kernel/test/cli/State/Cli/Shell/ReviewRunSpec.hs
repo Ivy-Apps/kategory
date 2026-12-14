@@ -934,7 +934,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
                 brief <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
 
-                (take 21 brief, filter ("## " `Text.isPrefixOf`) brief)
+                (take 17 brief, filter ("## " `Text.isPrefixOf`) brief)
                     `shouldBe` (
                                    [ "Reviewer: G1"
                                    , "Reviews: group of R1 R2"
@@ -944,10 +944,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                    , "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
                                    , ""
                                    , "## Gathered sources"
-                                   , ""
-                                   , "### diff_index"
-                                   , ""
-                                   , "None found."
                                    , ""
                                    , "### pr_body"
                                    , ""
