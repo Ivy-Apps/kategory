@@ -1,8 +1,8 @@
 module State.Review.PostSpec (spec) where
 
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson qualified as Aeson
-import Data.Aeson.Types (parseEither)
+import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
 import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
@@ -140,9 +140,28 @@ spec = describe "State.Review.Post" $ do
                     ]
                 )
                 `shouldSatisfy` isLeft
+
+    describe "review-report.v3.schema.json" $
+        it "holds the kernel's version and inline comments per review" $
+            do
+                schema <- Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
+                (schema >>= parseEither versionAndInlineLimit)
+                    `shouldBe` Right (reportVersion3, commentsPerReview)
   where
     decoded = parseEither postPlanOf
     overLimit = Text.replicate (bodyLimit + 1) "x"
+
+-- | The schema's `version` const and a part's `inline` maxItems.
+versionAndInlineLimit :: Value -> Parser (Int, Int)
+versionAndInlineLimit = withObject "schema" $ \schema -> do
+    version <- schema .: "properties" >>= (.: "version") >>= (.: "const")
+    inlineLimit <-
+        schema .: "$defs"
+            >>= (.: "part")
+            >>= (.: "properties")
+            >>= (.: "inline")
+            >>= (.: "maxItems")
+    pure (version, inlineLimit)
 
 -- | The golden's text: the JSON on one line, as the report writes it.
 document :: PostPlan -> Text
