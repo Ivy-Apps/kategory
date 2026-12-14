@@ -3,6 +3,7 @@ module Effects.Random (
     Random (..),
     randomBytes,
     runRandomIO,
+    randomBytesIO,
 ) where
 
 import Data.ByteString (ByteString)
@@ -29,4 +30,8 @@ randomBytes = send . RandomBytes
 
 runRandomIO :: (IOE :> es) => Eff (Random : es) a -> Eff es a
 runRandomIO = interpret $ \_ -> \case
-    RandomBytes n -> liftIO (withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` n))
+    RandomBytes n -> liftIO (randomBytesIO n)
+
+-- | That many bytes of @/dev/urandom@, for a caller below the effect stack (the store's retry).
+randomBytesIO :: Int -> IO ByteString
+randomBytesIO n = withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` n)

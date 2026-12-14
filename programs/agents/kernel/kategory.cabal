@@ -191,6 +191,7 @@ library effects
   import:          shared-properties
   hs-source-dirs:  effects
   exposed-modules:
+    Effects.Backoff
     Effects.Clock
     Effects.Console
     Effects.Environment
@@ -555,6 +556,8 @@ library effects-testlib
     EffectsSpecs
 
   other-modules:
+    Effects.BackoffSpec
+    Effects.ClockSpec
     Effects.FileSystemSpec
     Effects.RandomSpec
 
@@ -564,7 +567,9 @@ library effects-testlib
     , directory
     , effectful
     , filepath
+    , hedgehog
     , hspec
+    , hspec-hedgehog
     , kategory:effects
     , kategory:flows
     , kategory:testlib

@@ -192,7 +192,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Word (Word8)
-import Doubles.Clock (runClockFixed)
+import Doubles.Clock (runClockFake)
 import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
 import Doubles.Environment (runEnvironmentGiven)
@@ -395,9 +395,9 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let (((opened, OtherTops others), disk), streams) =
+    let ((((opened, OtherTops others), disk), streams), clock) =
             runPureEff
-                . runClockFixed w.clock
+                . runClockFake w.clock
                 . runConsoleCaptured input
                 . runEnvironmentGiven w.env
                 . runState w.disk
@@ -413,7 +413,7 @@ withDoubles input program w =
                 $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {entropy, runs, disk, others})
+     in ((a, streams), w {clock, entropy, runs, disk, others})
 
 worktreeOf :: World -> Worktree
 worktreeOf w =

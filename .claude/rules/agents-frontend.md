@@ -73,7 +73,7 @@ dir. The paths below drop the feature dir.
 | `review/` | the other `State.Review.*`, but `Report` | findings, review hand-backs, the review's packet and render |
 | `run/` | `State.Run.*` but `Id`, `State.Review.Report` | log, codec, fold, who answers (`Ask`), the work graph |
 | `protocol/` | `State.Protocol.*` | advice, hand-backs, hooks, the `record` grammar |
-| `effects/` | `Effects.{Clock,Console,Environment,FileSystem,Random}` | the base effects |
+| `effects/` | `Effects.{Clock,Console,Environment,FileSystem,Random}`, `Effects.Backoff` | the base effects; the pure jittered retry backoff |
 | `log/` | `Data.*`, `Effects.Store.*`, `Effects.Log`, `State.Cli.Query` | the run store, its rows and queries |
 | `cli/` | `State.Cli.*` but `Query`, `Effects.{Ctx,Gh,Git}` | commands, views, the effect shell |
 | `upgrader/` | `Upgrader.*` | `upgrader-detect` and `upgrader-scrub`: read a repo, not a run |
