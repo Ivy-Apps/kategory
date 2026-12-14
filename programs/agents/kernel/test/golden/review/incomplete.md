@@ -5,7 +5,7 @@ This review gives no verdict: it lacks the data one needs.
 - The review skipped its plan step.
 - 1 reviewer failed, so its files stay unread.
 - 1 reviewer never handed back.
-- Read 2 of 5 files to review: a verdict needs 90%.
+- Read 2 of 5 files to review: a verdict needs 70%.
 
 **1 finding** · read 2 of 5 files
 
@@ -34,7 +34,7 @@ The limiter resets on restart; the review read too little.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 90% of its files.
+- No verdict while a reviewer failed or the review read under 70% of its files.
 
 </details>
 

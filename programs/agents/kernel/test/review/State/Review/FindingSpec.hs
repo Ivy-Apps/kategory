@@ -3,10 +3,11 @@ module State.Review.FindingSpec (spec) where
 
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, forAll, tripping, (===))
+import Hedgehog (Gen, assert, cover, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Review.Finding (
+    Coverage (..),
     Finding (..),
     FindingId (..),
     Group (..),
@@ -23,6 +24,7 @@ import State.Review.Finding (
     confidenceText,
     cweIdFrom,
     cweIdText,
+    enoughCoverage,
     findingIdText,
     fingerprint,
     fingerprintText,
@@ -142,6 +144,29 @@ spec = describe "State.Review.Finding" $ do
                 ( verdict (before <> [lower] <> after)
                     <= verdict (before <> [changed] <> after)
                 )
+
+    describe "enoughCoverage" $ do
+        it "law: holds exactly when at least 70% of the files to review were read"
+            . hedgehog
+            $ do
+                coverage@(Coverage read' total) <- forAll genCoverage
+                cover 10 "short" (not (enoughCoverage coverage))
+                cover 10 "enough" (enoughCoverage coverage)
+                enoughCoverage coverage === (100 * read' >= 70 * total)
+
+        it "law: one more file read never makes enough coverage short" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "enough" (enoughCoverage coverage)
+            assert
+                ( not (enoughCoverage coverage)
+                    || enoughCoverage (Coverage (read' + 1) (total + 1))
+                )
+
+        it "law: one more file unread never makes short coverage enough" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "short" (not (enoughCoverage coverage))
+            assert
+                (enoughCoverage coverage || not (enoughCoverage (Coverage read' (total + 1))))
 
     describe "Category" $ do
         it "groups correctness, efficiency and evolvability by the category's case" $
@@ -405,6 +430,13 @@ spec = describe "State.Review.Finding" $ do
 
 genJudgements :: Gen [Judgement]
 genJudgements = Gen.list (Range.linear 0 4) Gen.enumBounded
+
+-- | Any share of up to 200 files read, the empty diff included.
+genCoverage :: Gen Coverage
+genCoverage = do
+    total <- Gen.integral (Range.linear 0 200)
+    read' <- Gen.integral (Range.constant 0 total)
+    pure (Coverage read' total)
 
 -- | Another reviewer of the same rule: the lane itself, or any group.
 sameRule :: ReviewerId -> Gen ReviewerId

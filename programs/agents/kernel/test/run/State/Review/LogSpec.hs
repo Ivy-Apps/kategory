@@ -1117,7 +1117,7 @@ spec = describe "State.Review.Log" $ do
                 `shouldBe` Left (Unsettled (OnFinding leaks.id :| []))
 
         it
-            "counts the files to review read, none generated or deleted, and falls short under 90%"
+            "counts the files to review read, none generated or deleted, and falls short under 70%"
             $ fmap
                 (\v -> (v.filesRead, v.shortfalls))
                 ( view
@@ -1192,11 +1192,11 @@ spec = describe "State.Review.Log" $ do
                 `shouldBe` [SlotFailed (LaneId BlockersLane), SlotUnsettled (GroupId 1)]
 
         it
-            "falls short under 90% of the files to review read, never at it, nor with none to read"
+            "falls short under 70% of the files to review read, never at it, nor with none to read"
             $ map
                 (shortfalls (staffed []) . Just)
-                [Coverage 8 9, Coverage 9 10, Coverage 0 0, Coverage 0 1]
-                `shouldBe` [ [LowCoverage (Coverage 8 9)]
+                [Coverage 69 100, Coverage 70 100, Coverage 0 0, Coverage 0 1]
+                `shouldBe` [ [LowCoverage (Coverage 69 100)]
                            , []
                            , []
                            , [LowCoverage (Coverage 0 1)]
