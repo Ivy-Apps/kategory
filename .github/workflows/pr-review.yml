@@ -200,15 +200,17 @@ jobs:
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           # The public caches of lib/caches.nix, as in check.yml's cache
-          # guards (flake check cache-guard-substituters); numtide holds
-          # OpenCode. The netrc line
-          # lets Nix read a private Cachix cache: cachix-action writes the
-          # token there.
+          # guards (flake check cache-guard-substituters): kategory holds
+          # this repo's build of the tool, numtide holds OpenCode. fallback
+          # builds a path from source when its substitution fails. The netrc
+          # line lets Nix read the caller's private Cachix cache:
+          # cachix-action writes the token there.
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
-            extra-substituters = https://cache.numtide.com
-            extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+            fallback = true
+            extra-substituters = https://kategory.cachix.org https://cache.numtide.com
+            extra-trusted-public-keys = kategory.cachix.org-1:m12yTjotE5LqxSiBEAz4oSoHV6CwtpJm/dFOxf7yCVs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
             ${{ inputs.cachix-name != '' && 'netrc-file = /home/runner/.config/nix/netrc' || '' }}
             ${{ inputs.extra-nix-config }}
 

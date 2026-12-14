@@ -91,8 +91,7 @@
           typos = (import ./programs/typos { inherit pkgs; }).mkCheck self;
 
           # That the CI jobs which set substituters list the public caches of
-          # lib/caches.nix. They read no token, so the private caches stay out.
-          # Lines other than these two are the workflow's own.
+          # lib/caches.nix. Lines other than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
