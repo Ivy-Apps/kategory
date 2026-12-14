@@ -191,6 +191,15 @@ First we make the harness really good and robust: context, replay, handover and 
 - Today: fixed flows, and that is good.
   `/engineer`, `/10x-engineer` and `/architect` do their jobs well (`State/Flow/Role/Engineer.hs`, `State/Flow/Role/TenX.hs`, `State/Flow/Role/Architect.hs`) and stay fixed.
 - `/engineer` is the recommended entry for one task.
+- Goal: the PR review pipeline (`pr-review` in CI) reviews PRs for human engineers and earns their trust.
+  Reliable first, then fast and cheap, then trusted.
+  It never loses a finding: each one that reached triage ends on the PR, inline where it can, whatever GitHub's limits and whether or not the run finished.
+  It always halts with a posted verdict, and a run that never reached its terminal state says `Incomplete`.
+  Only proven findings block: a fresh verifier checks each against the code, and one it disproves never blocks.
+  It never approves a PR.
+  The pipeline runs on Fuel Balanced with DeepSeek flash models, and a normal PR takes under 20 minutes, the Nix build aside.
+  It costs about $0.30-0.50 at DeepSeek off-peak prices, a bigger PR up to $1 and a very large one at most $2.
+  Agents only judge; programs filter noise and place, split, pace and fit the comments, within GitHub's rate limits.
 - Models today: frontier only, while the harness is made robust.
   Long flows make a frontier model slow and expensive; that is the cost of robustness now.
 - Next: one very large task runs unattended from A to B: graceful self-resume, no agent stuck over 30 min, its progress and decisions visible in `state`.
