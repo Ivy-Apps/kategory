@@ -15,6 +15,7 @@ module State.Review.Gather (
     Page (..),
     Issue (..),
     Comment (..),
+    Trusted,
     Author (..),
     Association (..),
     Thread (..),
@@ -45,7 +46,7 @@ module State.Review.Gather (
 
 import Control.Applicative ((<|>))
 import Control.Monad (join, when, zipWithM)
-import Data.Aeson (Object, Value (String))
+import Data.Aeson (Object, Value (Object, String))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.ByteString qualified as ByteString
@@ -136,8 +137,10 @@ gatherDocument =
         , "    pullRequest(number: $number) {"
         , "      title body baseRefOid headRefOid"
         , "      " <> commentsField 100
-        , "      closingIssuesReferences(first: 10) { totalCount nodes { number title body url "
+        , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
             <> "repository { nameWithOwner } "
+            <> commentFields
+            <> " "
             <> commentsField 100
             <> " } }"
         , "      reviews(first: 100) { totalCount nodes { " <> commentFields <> " } }"
@@ -286,7 +289,8 @@ data Page a = Page {total :: Natural, nodes :: [a]}
 data Issue = Issue
     { number :: Natural
     , title :: Text
-    , body :: Text
+    , opening :: Comment
+    -- ^ The issue's author and body: GitHub's issue is a comment too.
     , url :: Text
     , repository :: Repo
     -- ^ The issue's repository: a PR may close another repository's issue.
@@ -322,26 +326,29 @@ data Association
     | UnknownAssociation Text
     deriving stock (Eq, Show)
 
-{- | A comment whose text may reach a source: ours, or by the repository's
-owner, a member of its organization or a collaborator. Anyone else may open
-a PR or comment on one, so their text never reaches a model. Only 'trusted'
-makes one.
+{- | A comment or issue whose text may reach a source: ours, or by the
+repository's owner, a member of its organization or a collaborator. Anyone
+else may open an issue or a PR or comment on one, so their text never
+reaches a model. Only 'trusted' makes one.
 -}
-newtype Trusted = Trusted Comment
+newtype Trusted a = Trusted a
 
-trusted :: Comment -> Maybe Trusted
-trusted c = case c.author of
-    Viewer -> Just (Trusted c)
+-- | The value given, trusted when its opening comment's author is.
+trusted :: (a -> Comment) -> a -> Maybe (Trusted a)
+trusted opening a = case c.author of
+    Viewer -> Just (Trusted a)
     Login _ -> case c.association of
-        Owner -> Just (Trusted c)
-        Member -> Just (Trusted c)
-        Collaborator -> Just (Trusted c)
+        Owner -> Just (Trusted a)
+        Member -> Just (Trusted a)
+        Collaborator -> Just (Trusted a)
         Contributor -> Nothing
         FirstTimeContributor -> Nothing
         FirstTimer -> Nothing
         Mannequin -> Nothing
         NoAssociation -> Nothing
         UnknownAssociation _ -> Nothing
+  where
+    c = opening a
 
 data Thread = Thread
     { path :: Text
@@ -385,7 +392,7 @@ parseGather value = do
         Issue
             <$> o .: "number"
             <*> o .: "title"
-            <*> bodyOf o
+            <*> comment (Object o)
             <*> o .: "url"
             <*> (o .: "repository" >>= repoNamed)
             <*> commentsOf o
@@ -482,7 +489,8 @@ finding still counts. A comment that does not read back is no finding: its
 text stays in the @earlier_threads@ body for the lead to read. What else
 the 'trusted' authors wrote on the PR or its issues is data, in the
 @pr_body@ and @linked_issue@ bodies, and never a finding. Other authors'
-comments are left out of every body, and counted.
+comments are left out of every body, and counted, and so are the title and
+body of an issue another author opened.
 -}
 fromPr :: GatherReply -> FromPr
 fromPr reply =
@@ -583,12 +591,13 @@ prBody reply others =
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
 comments as a 'timeline'. Another repository's issue is left out: anyone
-may write one, and @Fixes other/repo#1@ links it.
+may write one, and @Fixes other/repo#1@ links it. An issue 'trusted' does
+not let through keeps only its number and its trusted comments.
 -}
 issuesBody :: Repo -> Page Issue -> Text
 issuesBody repository issues =
     paragraphs
-        ( concatMap issuePart own
+        ( concatMap (\i -> maybe (withheldPart i) issuePart (trusted (.opening) i)) own
             <> unreadLine issues "linked issue" "linked issues"
             <> leftOutLine
                 (length issues.nodes - length own)
@@ -597,17 +606,23 @@ issuesBody repository issues =
         )
   where
     own = [i | i <- issues.nodes, i.repository == repository]
-    issuePart i =
-        ( "## #"
-            <> tshow i.number
-            <> " "
-            <> i.title
-            <> "\n"
-            <> i.url
-            <> "\n\n"
-            <> capped i.body
-        )
+    withheldPart i =
+        ("## #" <> tshow i.number)
+            : ("Issue title and body " <> notTrusted <> " left out.")
             : timeline i.comments [] []
+
+issuePart :: Trusted Issue -> [Text]
+issuePart (Trusted i) =
+    ( "## #"
+        <> tshow i.number
+        <> " "
+        <> i.title
+        <> "\n"
+        <> i.url
+        <> "\n\n"
+        <> capped i.opening.body
+    )
+        : timeline i.comments [] []
 
 {- | Each of our threads with every reply, and the summary bullets that did
 not read back. Resolved and outdated threads are marked: the lead decides
@@ -686,19 +701,23 @@ threadMarks thread =
 {- | The comments 'trusted' lets through, each with its label, and a line
 counting the ones it left out.
 -}
-keepTrusted :: [(label, Comment)] -> ([(label, Trusted)], [Text])
+keepTrusted :: [(label, Comment)] -> ([(label, Trusted Comment)], [Text])
 keepTrusted given =
     ( kept
     , leftOutLine
         (length given - length kept)
-        "comment not by us or an owner, member or collaborator"
-        "comments not by us or an owner, member or collaborator"
+        ("comment " <> notTrusted)
+        ("comments " <> notTrusted)
     )
   where
-    kept = [(label, t) | (label, c) <- given, Just t <- [trusted c]]
+    kept = [(label, t) | (label, c) <- given, Just t <- [trusted id c]]
+
+-- | Why the gather left a text out: 'trusted' did not let its author through.
+notTrusted :: Text
+notTrusted = "not by us or an owner, member or collaborator"
 
 -- | A comment by its author, stamped in ISO 8601 and followed by the labels given.
-stampedText :: [Text] -> Trusted -> Text
+stampedText :: [Text] -> Trusted Comment -> Text
 stampedText labels (Trusted c) =
     "**"
         <> authorText
