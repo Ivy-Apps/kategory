@@ -105,6 +105,17 @@ jobs:
       # Minutes kept after the review step to stop the agents, redact and
       # upload, and kept for the steps before the build.
       RESERVE_MINUTES: 5
+      # The public caches of lib/caches.nix (flake check
+      # cache-guard-substituters): kategory holds this repo's build of the
+      # tool, numtide holds OpenCode. Here, not in install-nix's
+      # extra_nix_config: with a cachix-name, `cachix use` rewrites nix.conf
+      # and drops extra substituters (cachix#413), but Nix reads NIX_CONFIG
+      # last. Only extra- keys, which append. fallback builds a path from
+      # source when its substitution fails.
+      NIX_CONFIG: |
+        fallback = true
+        extra-substituters = https://kategory.cachix.org https://cache.numtide.com
+        extra-trusted-public-keys = kategory.cachix.org-1:m12yTjotE5LqxSiBEAz4oSoHV6CwtpJm/dFOxf7yCVs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
     steps:
       # `job.workflow_*` is allowed in a step's env and `with:` only, not at the
       # job level. A runner without it gives an empty string.
@@ -199,18 +210,12 @@ jobs:
       - if: steps.gate.outputs.run == 'true'
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
-          # The public caches of lib/caches.nix, as in check.yml's cache
-          # guards (flake check cache-guard-substituters): kategory holds
-          # this repo's build of the tool, numtide holds OpenCode. fallback
-          # builds a path from source when its substitution fails. The netrc
-          # line lets Nix read the caller's private Cachix cache:
-          # cachix-action writes the token there.
+          # The public caches are in the job's env NIX_CONFIG. The netrc line
+          # lets Nix read the caller's private Cachix cache: cachix-action
+          # writes the token there.
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
-            fallback = true
-            extra-substituters = https://kategory.cachix.org https://cache.numtide.com
-            extra-trusted-public-keys = kategory.cachix.org-1:m12yTjotE5LqxSiBEAz4oSoHV6CwtpJm/dFOxf7yCVs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
             ${{ inputs.cachix-name != '' && 'netrc-file = /home/runner/.config/nix/netrc' || '' }}
             ${{ inputs.extra-nix-config }}
 
