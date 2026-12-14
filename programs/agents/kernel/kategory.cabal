@@ -396,6 +396,7 @@ library flows-testlib
     State.Category.FlowGen
     State.Flow.Collect
     State.Flow.Triage
+    State.Step.ArtifactGen
 
   other-modules:
     State.Category.FlowSpec
@@ -440,6 +441,7 @@ library review-testlib
     , hspec-hedgehog
     , kategory:category
     , kategory:flows
+    , kategory:flows-testlib
     , kategory:review
     , kategory:testlib
     , text

@@ -15,7 +15,9 @@ import State.Review.Finding (
     MergeVerdict (..),
     Origin (..),
     Path,
+    Progress (..),
     Severity (..),
+    Stage (..),
     atLine,
     categoryLabel,
     confidenceText,
@@ -43,6 +45,7 @@ import State.Review.Finding (
     parsePath,
     parseRound,
     parseSeverity,
+    partIndex,
     pathText,
     rangeEnd,
     readLocation,
@@ -75,7 +78,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Reviewer (Lane (..), ReviewerId (..), ruleText)
-import State.Step.Artifact (Judgement (..), NonBlank, nonBlankText)
+import State.Step.Artifact (Judgement (..), NonBlank, Sha (..), nonBlankText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -283,7 +286,7 @@ spec = describe "State.Review.Finding" $ do
                 `shouldBe` [Nothing, Nothing, Nothing, Nothing]
 
     describe "marker" $ do
-        it "reads a finding's or a summary's marker back" . hedgehog $ do
+        it "reads a finding's, a summary's or a part's marker back" . hedgehog $ do
             marker <- forAll genMarker
             parseMarker (renderMarker marker) === Just marker
 
@@ -294,6 +297,32 @@ spec = describe "State.Review.Finding" $ do
                 `shouldBe` [ "<!-- review:F2.blockers.1 round:2 -->"
                            , "<!-- review:summary round:2 -->"
                            ]
+
+        it "spells a part's marker with its head, progress and place" $
+            map
+                (fmap renderMarker)
+                [ PartMarker sha round2 (InProgress Triaged) <$> partIndex 1 2
+                , PartMarker sha round2 Complete <$> partIndex 2 2
+                ]
+                `shouldBe` [ Just
+                                ("<!-- review:part sha:" <> shaHex <> " progress:triaged part:1/2 round:2 -->")
+                           , Just
+                                ("<!-- review:part sha:" <> shaHex <> " progress:complete part:2/2 round:2 -->")
+                           ]
+
+        it "reads no part marker whose number is past its total or zero" $
+            map
+                ( \place ->
+                    parseMarker
+                        ( "<!-- review:part sha:"
+                            <> shaHex
+                            <> " progress:complete part:"
+                            <> place
+                            <> " round:1 -->"
+                        )
+                )
+                ["3/2", "0/1"]
+                `shouldBe` [Nothing, Nothing]
 
         it "reads only the body's trailing marker, whatever the reviewer wrote above it"
             . hedgehog
@@ -359,6 +388,8 @@ spec = describe "State.Review.Finding" $ do
   where
     round1 = round' 1
     round2 = round' 2
+    shaHex = "0123456789abcdef0123456789abcdef01234567"
+    sha = Sha shaHex
 
 genJudgements :: Gen [Judgement]
 genJudgements = Gen.list (Range.linear 0 4) Gen.enumBounded
