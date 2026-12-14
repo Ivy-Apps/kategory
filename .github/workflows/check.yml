@@ -18,9 +18,9 @@ jobs:
   check:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    # Only main gets environment cachix and its write token; other refs read
-    # with CACHIX_READ and push nothing. The same environment and Cachix step
-    # sit in checks-x86_64 and tech.
+    # Only main gets environment cachix and its write token, so only main
+    # pushes; other refs get an empty token and only read. The same
+    # environment and Cachix step sit in checks-x86_64 and tech.
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
       deployment: false
@@ -34,14 +34,14 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
+            fallback = true
 
-      # Forks and Dependabot get no secrets, and an empty token fails on a
-      # private cache: they build cold.
-      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
-        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+      # kategory is public: every ref reads it with no token, forks and
+      # Dependabot too. fallback builds a path whose substitution fails.
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: kategory
-          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          authToken: ${{ secrets.CACHIX_WRITE }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Run checks
@@ -66,12 +66,12 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
+            fallback = true
 
-      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
-        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: kategory
-          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          authToken: ${{ secrets.CACHIX_WRITE }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build this system's checks
@@ -100,12 +100,12 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
+            fallback = true
 
-      - if: github.event.pull_request.head.repo.fork != true && github.actor != 'dependabot[bot]'
-        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: kategory
-          authToken: ${{ secrets.CACHIX_WRITE || secrets.CACHIX_READ }}
+          authToken: ${{ secrets.CACHIX_WRITE }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Lint, typecheck and test
