@@ -167,6 +167,9 @@ agentSupplied =
           "severity"
         , "category"
         , "reason"
+        , "nit|minor|major|blocker"
+        , "proof"
+        , "line"
         , "Design|Scope"
         ]
 

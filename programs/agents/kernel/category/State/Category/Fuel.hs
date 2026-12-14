@@ -10,6 +10,7 @@ module State.Category.Fuel (
     fuelLabel,
     parseFuel,
     parseByName,
+    parseByNameAnyCase,
     choices,
     PerFuel (..),
     atFuel,
@@ -51,13 +52,17 @@ fuelLabel = Text.toTitle . fuelName
 
 -- | Any case, as a brief writes @Fuel: Balanced@, but a misspelled level is not silently a default.
 parseFuel :: Text -> Maybe Fuel
-parseFuel = parseByName fuelName . Text.toLower
+parseFuel = parseByNameAnyCase fuelName
 
 {- | The value whose wire name is exactly the given text, for any enum named by
 a total function, so a name and its parser cannot drift.
 -}
 parseByName :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe a
 parseByName name raw = lookup raw [(name value, value) | value <- [minBound .. maxBound]]
+
+-- | 'parseByName' in any case: the whole word still, as a person types @Major@ or @MAJOR@.
+parseByNameAnyCase :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe a
+parseByNameAnyCase name = parseByName (Text.toLower . name) . Text.toLower
 
 -- | Every wire name 'parseByName' reads, as a usage line offers them: @a|b|c@.
 choices :: (Bounded a, Enum a) => (a -> Text) -> Text

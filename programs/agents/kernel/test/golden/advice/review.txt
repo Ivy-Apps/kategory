@@ -138,13 +138,20 @@ Review: spawn the role each SPAWN line names, as its line says, all in one messa
 RUN one option below
   at triage: a step you run
   next: do the task below, run the option that fits its result, then state next
-  no finding is left to decide
+  decide each finding below with --decide <finding-id>=<decision>
+  <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>
+  <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other
+  <proof>: confirmed|potential
+  <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding
+  1.blockers.1 src/Api.hs:3 Major the limiter resets on restart
+     its count lives in memory
+     Fix: keep the count in the store
   options:
     state record triage.done [--decide <finding-id>=<decision>]... [--note <finding-id>=<why>]... [--verdict R<number>=<met|not-met|unverified>]... - on to handback
     state record triage.regroup - back to review_plan, the regroup loop's next round
   fuel: balanced
   Regroups: 0 of 2 used, 2 left
-Review: triage the reviewers' findings and settle each requirement as your role's triage says. Then run `state record triage.done` with: one `--decide` for each finding the run logged, by the id `state next` lists, a reviewer's or an earlier review's on the PR; and one `--verdict` for each live requirement. The kept findings are the rows. A decision is `kept:<severity>:<category>` or `dropped:<reason>`: a wrong one is refused with every form. A dispute's why goes in `dropped:disputed:<why>`; `--note <finding-id>=<why>` adds an optional note to any discard. Only an earlier round's finding is dropped as fixed or refuted. Settle each reviewer's concern `state next` lists first: `state concern raise` its findings, or drop it with `--decide <concern-id>=dropped:<reason>`. A refusal names each logged finding and concern still undecided.
+Review: triage the reviewers' findings and settle each requirement as your role's triage says. Then run `state record triage.done` with: one `--decide` for each finding the run logged, by the id `state next` lists, a reviewer's or an earlier review's on the PR; and one `--verdict` for each live requirement. The kept findings are the rows. `state next` lists every form a decision takes. A dispute's why goes in `dropped:disputed:<why>`; `--note <finding-id>=<why>` adds an optional note to any discard. Only an earlier round's finding is dropped as fixed or refuted. Settle each reviewer's concern `state next` lists first: `state concern raise` its findings, or drop it with `--decide <concern-id>=dropped:<reason>`. A refusal names each logged finding and concern still undecided.
 
 == handback
 RUN state record handback.done [--assessment <text>]

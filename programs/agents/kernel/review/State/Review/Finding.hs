@@ -79,6 +79,7 @@ module State.Review.Finding (
     Confidence (..),
     categoryConfidence,
     confidenceText,
+    parseConfidence,
     CweId,
     cweIdFrom,
     cweNumber,
@@ -119,7 +120,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Numeric.Natural (Natural)
 import State.Artifact (Sha256, sha256Of, sha256Text)
-import State.Category.Fuel (parseByName)
+import State.Category.Fuel (parseByName, parseByNameAnyCase)
 import State.Requirement.Id (RequirementId)
 import State.Review.Reviewer (
     ReviewerId,
@@ -144,7 +145,7 @@ severityText = \case
 
 -- | The exact word in any case: @major@ reads as 'Major', @maj@ as nothing.
 parseSeverity :: Text -> Maybe Severity
-parseSeverity = parseByName severityName . Text.toLower
+parseSeverity = parseByNameAnyCase severityText
 
 -- | As the log and the store spell it, lowercase: @major@.
 severityName :: Severity -> Text
@@ -585,6 +586,12 @@ confidenceText :: Confidence -> Text
 confidenceText = \case
     Confirmed -> "confirmed"
     Potential -> "potential"
+
+{- | The exact word in any case, as the bar's Proof words read: @Potential@.
+The log's decoder stays exact: the log spells it lowercase.
+-}
+parseConfidence :: Text -> Maybe Confidence
+parseConfidence = parseByNameAnyCase confidenceText
 
 -- | A CWE weakness by its number, from 1. Built by 'cweIdFrom' and 'parseCweId' alone.
 newtype CweId = CweId Natural
