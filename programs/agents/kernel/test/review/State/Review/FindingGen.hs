@@ -24,6 +24,13 @@ module State.Review.FindingGen (
     genPartIndex,
     genMergeVerdict,
     genShortfall,
+    genVerification,
+    genEvidence,
+    genQuote,
+    genReason,
+    genReach,
+    genFixVerdict,
+    genGroupStanding,
 ) where
 
 import Data.Maybe (fromMaybe)
@@ -68,6 +75,15 @@ import State.Review.Finding (
     spanning,
  )
 import State.Review.Reviewer (ReviewerId (..))
+import State.Review.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    GroupStanding,
+    Quote (..),
+    Reach (..),
+    Reason (..),
+    Verification (..),
+ )
 import State.Step.Artifact (NonBlank, knownNonBlank)
 import State.Step.ArtifactGen (genSha)
 
@@ -290,3 +306,32 @@ genDiscard =
             , Disputed <$> genReviewText
             ]
         <*> Gen.maybe genReviewText
+
+-- | Every verdict, with a reach and without; quotes, reasons and fixes are untrusted text.
+genVerification :: Gen Verification
+genVerification =
+    Gen.choice
+        [ Proven <$> genSeverity <*> genEvidence <*> Gen.maybe genReach <*> genFixVerdict
+        , Unproven <$> genReason
+        , Disproven <$> genReason <*> genEvidence
+        ]
+
+genEvidence :: Gen Evidence
+genEvidence = Evidence <$> genPath <*> genLine <*> genQuote
+
+genQuote :: Gen Quote
+genQuote = Quote <$> genReviewText
+
+genReason :: Gen Reason
+genReason = Reason <$> genReviewText
+
+-- | One location or more, as a code flow from its entry point.
+genReach :: Gen Reach
+genReach = Reach <$> Gen.nonEmpty (Range.linear 1 4) genLocation
+
+genFixVerdict :: Gen FixVerdict
+genFixVerdict =
+    Gen.choice [pure FixKept, FixImproved <$> genReviewText, FixDropped <$> genReason]
+
+genGroupStanding :: Gen GroupStanding
+genGroupStanding = Gen.enumBounded

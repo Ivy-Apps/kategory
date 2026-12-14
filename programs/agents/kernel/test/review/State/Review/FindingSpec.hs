@@ -27,6 +27,7 @@ import State.Review.Finding (
     fingerprint,
     fingerprintText,
     group,
+    lineAt,
     lineText,
     linesEnd,
     linesStart,
@@ -211,6 +212,13 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads a path with no line as the whole file" $
             fmap locationText (parseLocation "src/a.ts") `shouldBe` Just "src/a.ts"
+
+        it "takes a file's line counting from 1" $
+            map (\n -> lineAt (line n) ["a", "b"]) [1, 2] `shouldBe` [Just "a", Just "b"]
+
+        it "takes no line past a file's end" $ do
+            lineAt (line 3) ["a", "b"] `shouldBe` Nothing
+            lineAt (line 1) [] `shouldBe` Nothing
 
         it "spans the same lines whichever end comes first" . hedgehog $ do
             (a, b) <- forAll ((,) <$> genLine <*> genLine)

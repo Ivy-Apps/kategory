@@ -33,6 +33,7 @@ module State.Review.Finding (
     FileAt (..),
     LineCount (..),
     pastEnd,
+    lineAt,
     Lines,
     spanning,
     oneLine,
@@ -124,6 +125,7 @@ import Control.Applicative ((<|>))
 import Data.Char (isSpace)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -214,8 +216,9 @@ findingNosPast taken = map FindingNo [highest ..]
 findingNoPast :: [FindingNo] -> FindingNo
 findingNoPast taken = FindingNo (1 + maximum (0 : [n | FindingNo n <- taken]))
 
-{- | A line of a file on the diff's new (right) side, from 1, as a unified
-diff's @+start@ counts it.
+{- | A line of a file, from 1, as a unified diff's @+start@ counts it. A
+finding's line is on the diff's new (right) side; a verdict's evidence may
+sit on the base side, in a file the diff deleted.
 -}
 newtype Line = Line Natural
     deriving stock (Eq, Ord, Show)
@@ -267,6 +270,10 @@ newtype LineCount = LineCount Natural
 -- | Whether the line is past the end of a file of so many lines.
 pastEnd :: LineCount -> Line -> Bool
 pastEnd (LineCount n) (Line line) = line > n
+
+-- | The text of a line among a file's lines, or nothing past the end.
+lineAt :: Line -> [Text] -> Maybe Text
+lineAt (Line line) = listToMaybe . drop (fromIntegral line - 1)
 
 {- | The lines from a start to an end, both in: one line when the two are the
 same, as a SARIF region and a GitHub review comment's optional @start_line@

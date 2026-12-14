@@ -1,0 +1,164 @@
+{- | A verifier's verdict on one kept finding, whether a finding has one yet,
+and the pure rules the kernel refuses a verdict by. SARIF 2.1.0 is the
+reference vocabulary: a 'Quote' is a region's snippet, a 'Reach' a code flow.
+-}
+module State.Review.Verification (
+    Verification (..),
+    FixVerdict (..),
+    Evidence (..),
+    Quote (..),
+    Reason (..),
+    Reach (..),
+    GroupStanding (..),
+    Checking (..),
+    checking,
+    VerifyRefusal (..),
+    verdictRefusal,
+    quoteRefusal,
+    renderRefusal,
+) where
+
+import Data.List (find)
+import Data.List.NonEmpty (NonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import State.Review.Finding (
+    Decision (..),
+    FindingId,
+    Line,
+    Location,
+    Path,
+    Severity (..),
+    atLine,
+    lineAt,
+    locationText,
+    pathText,
+    severityText,
+ )
+import State.Step.Artifact (NonBlank, nonBlankText)
+
+{- | What a verifier found. The severity is its own; a change from triage's
+is derived by comparing the two, never stored.
+-}
+data Verification
+    = -- | The finding holds, at this severity, shown by this evidence.
+      Proven Severity Evidence (Maybe Reach) FixVerdict
+    | -- | The verifier could not show it holds or not.
+      Unproven Reason
+    | -- | The finding is wrong, as this evidence shows.
+      Disproven Reason Evidence
+    deriving stock (Eq, Show)
+
+-- | The verifier's word on the reviewer's suggested fix.
+data FixVerdict = FixKept | FixImproved NonBlank | FixDropped Reason
+    deriving stock (Eq, Show)
+
+{- | One line of a file and a quote that must stand on it. The file is read
+at head, or at base when the diff deleted it.
+-}
+data Evidence = Evidence {path :: Path, line :: Line, quote :: Quote}
+    deriving stock (Eq, Show)
+
+-- | Text the verifier copied from the evidence's line: one line, not blank.
+newtype Quote = Quote NonBlank
+    deriving stock (Eq, Show)
+
+newtype Reason = Reason NonBlank
+    deriving stock (Eq, Show)
+
+-- | How input reaches the flagged line: the entry point first, the flagged line last. Not quote-checked.
+newtype Reach = Reach (NonEmpty Location)
+    deriving stock (Eq, Show)
+
+-- | Where a verifier group stands: still working, done, or never run as the cap was spent.
+data GroupStanding = Open | Settled | PastCap
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | Whether a finding has a verdict, will get one, or never will.
+data Checking = Pending | NotChecked | Checked Verification
+    deriving stock (Eq, Show)
+
+{- | A finding's checking, from the latest verdict per finding and each
+verifier group's findings and standing. A verdict wins whatever its group's
+standing. A finding in no group yet still waits for one.
+-}
+checking :: Map FindingId Verification -> [(NonEmpty FindingId, GroupStanding)] -> FindingId -> Checking
+checking verdicts groups findingId = case Map.lookup findingId verdicts of
+    Just verification -> Checked verification
+    Nothing -> maybe Pending (unverified . snd) (find ((findingId `elem`) . fst) groups)
+  where
+    unverified = \case
+        Open -> Pending
+        Settled -> NotChecked
+        PastCap -> NotChecked
+
+-- | Why the kernel refuses one verdict.
+data VerifyRefusal
+    = -- | Triage did not keep the finding.
+      NotKept
+    | -- | A Proven Major or Blocker with no reach.
+      NoReach Severity
+    | -- | The quote is not on that line.
+      QuoteNotAt Evidence
+    | -- | The file is not at head, nor at base when the diff deleted it.
+      FileAbsent Evidence
+    | -- | The diff deleted the file, and no base commit is known to read it at.
+      NoBase Evidence
+    deriving stock (Eq, Show)
+
+-- | The refusal a verdict meets from its finding's triage decision alone, before any file is read.
+verdictRefusal :: Maybe Decision -> Verification -> Maybe VerifyRefusal
+verdictRefusal decision verification = case decision of
+    Just (Kept _ _) -> reachRefusal verification
+    Just (Dropped _) -> Just NotKept
+    Nothing -> Just NotKept
+
+-- | A Proven Major or Blocker must say how input reaches it.
+reachRefusal :: Verification -> Maybe VerifyRefusal
+reachRefusal = \case
+    Proven severity _ Nothing _ -> case severity of
+        Nit -> Nothing
+        Minor -> Nothing
+        Major -> Just (NoReach severity)
+        Blocker -> Just (NoReach severity)
+    Proven _ _ (Just _) _ -> Nothing
+    Unproven _ -> Nothing
+    Disproven _ _ -> Nothing
+
+{- | Refused unless the quote, trimmed, is part of the evidence's line among
+the file's lines. One line only; a line past the end holds no quote. A
+CRLF file's line keeps its carriage return, which no quote can hold, so it
+never stands in the way and needs no stripping.
+-}
+quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
+quoteRefusal evidence fileLines
+    | any (quoteText evidence.quote `Text.isInfixOf`) (lineAt evidence.line fileLines) = Nothing
+    | otherwise = Just (QuoteNotAt evidence)
+
+-- | The quote with its outer spaces trimmed, as it is matched.
+quoteText :: Quote -> Text
+quoteText (Quote quote) = Text.strip (nonBlankText quote)
+
+-- | One sentence a verifier reads to fix its verdict.
+renderRefusal :: VerifyRefusal -> Text
+renderRefusal = \case
+    NotKept -> "triage did not keep this finding, so it takes no verdict"
+    NoReach severity ->
+        "a Proven "
+            <> severityText severity
+            <> " needs a reach: the locations from an entry point to the flagged line"
+    QuoteNotAt evidence ->
+        "the quote `" <> quoteText evidence.quote <> "` is not on " <> evidenceAt evidence
+    FileAbsent evidence ->
+        "no file " <> pathText evidence.path <> " to quote at " <> evidenceAt evidence
+    NoBase evidence ->
+        "the diff deleted "
+            <> pathText evidence.path
+            <> ", and no base commit is known to read "
+            <> evidenceAt evidence
+            <> " at"
+
+evidenceAt :: Evidence -> Text
+evidenceAt evidence = locationText (atLine evidence.path evidence.line)
