@@ -255,32 +255,34 @@ genHeader =
                 ["", "// license", goMarker, goMarker <> "\r", "package main", "import x"]
             )
 
--- | A path's raw check-attr fields, filter attributes mixed with others git reports.
-genEntries :: Gen [(Text, [(Text, Text)])]
+{- | A path's check-attr attributes and values, filter attributes mixed with
+others git reports. A filter attribute carries the state its value means.
+-}
+genEntries :: Gen [(Text, [(Maybe (Filter, AttrState), Text, Text)])]
 genEntries = do
     paths <- Gen.set (Range.linear 0 6) genNoisePath
     traverse
         (\p -> (pathText p,) <$> Gen.list (Range.linear 0 4) genField)
         (Set.toList paths)
   where
-    genField =
-        Gen.choice
-            [ (,) . attributeName <$> Gen.enumBounded <*> genValue
-            , (,) <$> Gen.element ["text", "eol", "diff", "linguist-language"] <*> genValue
-            ]
-    genValue = Gen.element ["set", "unset", "false", "true", "lf", "Go"]
+    genField = Gen.choice [genFilterField, genOtherField]
+    genFilterField = do
+        f <- Gen.enumBounded
+        (state, value) <-
+            Gen.element
+                [(Set, "set"), (Set, "true"), (Set, "lf"), (Unset, "unset"), (Unset, "false")]
+        pure (Just (f, state), attributeName f, value)
+    genOtherField =
+        (Nothing,,)
+            <$> Gen.element ["text", "eol", "diff", "linguist-language"]
+            <*> Gen.element ["set", "unset", "lf", "Go"]
 
--- | The filter states a path's fields give, as git prints each attribute once.
-filterStates :: [(Text, Text)] -> [(Filter, AttrState)]
-filterStates fields =
-    [ (f, valueState value)
-    | (name, value) <- fields
-    , f <- [minBound .. maxBound]
-    , attributeName f == name
-    ]
+filterStates ::
+    [(Maybe (Filter, AttrState), Text, Text)] -> [(Filter, AttrState)]
+filterStates fields = [state | (Just state, _, _) <- fields]
 
-render :: (Text, [(Text, Text)]) -> [Text]
-render (raw, fields) = [raw <> "\0" <> name <> "\0" <> value <> "\0" | (name, value) <- fields]
+render :: (Text, [(Maybe (Filter, AttrState), Text, Text)]) -> [Text]
+render (raw, fields) = [raw <> "\0" <> name <> "\0" <> value <> "\0" | (_, name, value) <- fields]
 
 noHeader :: Header
 noHeader = Header []

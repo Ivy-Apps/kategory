@@ -86,10 +86,9 @@ prints @attr=unset@ and @-attr@ alike, so both read as 'Unset'.
 parseAttributes :: Text -> Either String (Map Path Attrs)
 parseAttributes raw = foldl' add Map.empty <$> triples fields
   where
-    -- The NUL that ends the last field leaves an empty field behind it.
-    fields = case Text.splitOn "\0" raw of
-        [""] -> []
-        split -> init split
+    -- The NUL that ends the last field leaves an empty field behind it, and
+    -- no output splits into that one empty field.
+    fields = init (Text.splitOn "\0" raw)
     triples = \case
         [] -> Right []
         path : name : value : rest -> ((path, name, value) :) <$> triples rest
