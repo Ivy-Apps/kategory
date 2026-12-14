@@ -1,0 +1,289 @@
+module State.Review.NoiseSpec (spec) where
+
+import Data.Either (isLeft)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Hedgehog (Gen, assert, forAll, (/==), (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import State.Review.Finding (Path, parsePath, pathText)
+import State.Review.Noise (
+    AttrState (..),
+    Header (..),
+    attributeName,
+    attrs,
+    classify,
+    parseAttributes,
+    valueState,
+ )
+import State.Review.Skip (Filter (..))
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "State.Review.Noise" $ do
+    describe "classify" $ do
+        it "marks a path as git did with ctx's old default attributes" $
+            [(raw, byDefault raw) | (raw, _) <- oldDefaults] `shouldBe` oldDefaults
+        it "marks an SQLx offline query file as generated" $
+            [(raw, byDefault raw) | (raw, _) <- sqlxQueries] `shouldBe` sqlxQueries
+        it "marks a Go file whose leading comments say it is generated" $
+            [ (raw, header, classify (attrs []) (path raw) (Header header))
+            | (raw, header, _) <- goHeaders
+            ]
+                `shouldBe` goHeaders
+        it "marks a file whose attribute is set, with no default rule" $
+            classify (attrs [(Noise, Set)]) (path "docs/big.md") noHeader
+                `shouldBe` Just Noise
+        it "keeps a lockfile the repo opts back in" $
+            classify (attrs [(Generated, Unset)]) (path "flake.lock") noHeader
+                `shouldBe` Nothing
+        it "lets an opt-out block only its own filter" $
+            classify (attrs [(Generated, Unset)]) (path "vendor/Cargo.lock") noHeader
+                `shouldBe` Just Vendored
+        it "keeps a generated Go file the repo opts back in" $
+            classify (attrs [(Generated, Unset)]) (path "api.pb.go") (Header [goMarker])
+                `shouldBe` Nothing
+        it "lets the default apply to an unspecified attribute" $
+            classify
+                (attrs [(Generated, Set), (Generated, Unspecified)])
+                (path "Cargo.lock")
+                noHeader
+                `shouldBe` Just Generated
+        it "never marks a file with a filter whose attribute is unset" . hedgehog $ do
+            (given, p, header) <- forAll genCase
+            f <- forAll Gen.enumBounded
+            classify (attrs (given <> [(f, Unset)])) p header /== Just f
+        it "marks a file with a filter whose attribute is set, or an earlier one"
+            . hedgehog
+            $ do
+                (given, p, header) <- forAll genCase
+                f <- forAll Gen.enumBounded
+                assert (maybe False (<= f) (classify (attrs (given <> [(f, Set)])) p header))
+        it "reads no header but a Go file's" . hedgehog $ do
+            (given, _, header) <- forAll genCase
+            notGo <-
+                forAll (Gen.filter (not . (".go" `Text.isSuffixOf`) . pathText) genNoisePath)
+            classify (attrs given) notGo header === classify (attrs given) notGo noHeader
+    describe "valueState" $ do
+        it "reads unset, false and unspecified as Linguist does" $
+            map valueState ["unset", "false", "unspecified", "set", "true"]
+                `shouldBe` [Unset, Unset, Unspecified, Set, Set]
+        it "reads any other value as set" . hedgehog $ do
+            value <-
+                forAll
+                    ( Gen.filter
+                        (`notElem` ["unset", "false", "unspecified"])
+                        (Gen.text (Range.linear 0 12) Gen.alphaNum)
+                    )
+            valueState value === Set
+    describe "parseAttributes" $ do
+        it "reads each path's filter attributes and ignores the others" . hedgehog $ do
+            entries <- forAll genEntries
+            parseAttributes (Text.concat (concatMap render entries))
+                === Right
+                    ( Map.fromList
+                        [ (path raw, attrs (filterStates fields))
+                        | (raw, fields) <- entries
+                        , not (null (filterStates fields))
+                        ]
+                    )
+        it "reads no output as no attributes" $
+            parseAttributes "" `shouldBe` Right Map.empty
+        it "refuses output that ends mid-entry" $
+            isLeft (parseAttributes "Cargo.lock\0linguist-generated\0") `shouldBe` True
+  where
+    byDefault raw = classify (attrs []) (path raw) noHeader
+
+{- | Each path's verdict from @git check-attr@ with ctx's old NOISE_DEFAULTS
+as @core.attributesFile@, @core.ignorecase=false@ and @GIT_ATTR_NOSYSTEM=1@:
+the first of linguist-generated and linguist-vendored set. Frozen once, before
+the defaults moved to Noise.hs.
+-}
+oldDefaults :: [(Text, Maybe Filter)]
+oldDefaults =
+    [ ("package-lock.json", Just Generated)
+    , ("web/package-lock.json", Just Generated)
+    , ("package-lock.json/inner", Nothing)
+    , ("npm-shrinkwrap.json", Just Generated)
+    , ("pnpm-lock.yaml", Just Generated)
+    , ("yarn.lock", Just Generated)
+    , ("bun.lock", Just Generated)
+    , ("bun.lockb", Just Generated)
+    , ("deno.lock", Just Generated)
+    , ("composer.lock", Just Generated)
+    , ("Gemfile.lock", Just Generated)
+    , ("Cargo.lock", Just Generated)
+    , ("crates/core/Cargo.lock", Just Generated)
+    , ("Cargo.toml.orig", Just Generated)
+    , ("go.sum", Just Generated)
+    , ("Gopkg.lock", Just Generated)
+    , ("glide.lock", Just Generated)
+    , ("poetry.lock", Just Generated)
+    , ("pdm.lock", Just Generated)
+    , ("uv.lock", Just Generated)
+    , ("pixi.lock", Just Generated)
+    , ("Pipfile.lock", Just Generated)
+    , ("flake.lock", Just Generated)
+    , ("MODULE.bazel.lock", Just Generated)
+    , ("Package.resolved", Just Generated)
+    , (".terraform.lock.hcl", Just Generated)
+    , ("Manifest.toml", Just Generated)
+    , ("JuliaManifest.toml", Just Generated)
+    , ("app.js.map", Just Generated)
+    , ("dist/app.css.map", Just Generated)
+    , (".js.map", Just Generated)
+    , ("src/__snapshots__/a.snap", Just Generated)
+    , ("__snapshots__/a.snap", Just Generated)
+    , ("__snapshots__", Nothing)
+    , ("a/__snapshots__", Nothing)
+    , (".idea/workspace.xml", Just Generated)
+    , ("x/.idea/y", Just Generated)
+    , ("Pods/x", Just Generated)
+    , ("ios/Pods/a/b", Just Generated)
+    , ("Carthage/Build/x", Just Generated)
+    , ("a/Carthage/Build/y", Just Generated)
+    , ("x/Carthage/z/Build/y", Nothing)
+    , ("Carthage/Build", Nothing)
+    , ("node_modules/a.js", Just Vendored)
+    , ("web/node_modules/x/y.js", Just Vendored)
+    , ("node_modules/x/package-lock.json", Just Generated)
+    , ("bower_components/x", Just Vendored)
+    , ("vendor/a.js", Just Vendored)
+    , ("lib/vendor/b/c.go", Just Vendored)
+    , ("vendor", Nothing)
+    , ("Vendor/a.js", Nothing)
+    , ("vendors/x", Just Vendored)
+    , ("third_party/x", Just Vendored)
+    , ("third-party/x", Just Vendored)
+    , ("a.min.js", Just Vendored)
+    , ("x/b.min.css", Just Vendored)
+    , ("c-min.js", Just Vendored)
+    , ("d-min.css", Just Vendored)
+    , ("min.js", Nothing)
+    , ("amin.js", Nothing)
+    , ("src/Main.hs", Nothing)
+    , ("README.md", Nothing)
+    , ("Cargo.toml", Nothing)
+    , ("yarn.lock.bak", Nothing)
+    , ("lib/flake.lock.nix", Nothing)
+    , ("Cargo.LOCK", Nothing)
+    , ("Package-Lock.json", Nothing)
+    ]
+
+-- | Linguist's generated.rb rule, new with Noise.hs: not in 'oldDefaults'.
+sqlxQueries :: [(Text, Maybe Filter)]
+sqlxQueries =
+    [ (".sqlx/query-" <> hex64 <> ".json", Just Generated)
+    , ("crates/db/.sqlx/query-" <> hex64 <> ".json", Just Generated)
+    , (".sqlx/query-" <> Text.toUpper hex64 <> ".json", Nothing)
+    , (".sqlx/query-" <> Text.drop 1 hex64 <> ".json", Nothing)
+    , (".sqlx/query-" <> Text.take 63 hex64 <> "g.json", Nothing)
+    , ("sqlx/query-" <> hex64 <> ".json", Nothing)
+    , (".sqlx/a/query-" <> hex64 <> ".json", Nothing)
+    , (".sqlx/notes.json", Nothing)
+    ]
+  where
+    hex64 = Text.replicate 4 "0123456789abcdef"
+
+goHeaders :: [(Text, [Text], Maybe Filter)]
+goHeaders =
+    [ ("api.pb.go", [goMarker, "", "package api"], Just Generated)
+    ,
+        ( "api.pb.go"
+        , ["// Copyright 2026 x", "", "//go:build linux", goMarker]
+        , Just Generated
+        )
+    , ("api.pb.go", [goMarker <> "\r", "package api"], Just Generated)
+    , ("api.pb.go", ["// Code generated  DO NOT EDIT."], Just Generated)
+    , ("api.pb.go", ["package api", goMarker], Nothing)
+    , ("api.pb.go", ["// Code generated by protoc-gen-go. DO NOT EDIT"], Nothing)
+    , ("api.pb.go", ["// Code generated DO NOT EDIT."], Nothing)
+    , ("api.pb.go", ["  " <> goMarker], Nothing)
+    , ("api.pb.go", [], Nothing)
+    , ("api.pb.ts", [goMarker], Nothing)
+    ]
+
+goMarker :: Text
+goMarker = "// Code generated by protoc-gen-go. DO NOT EDIT."
+
+genCase :: Gen ([(Filter, AttrState)], Path, Header)
+genCase = (,,) <$> genStates <*> genNoisePath <*> genHeader
+
+genStates :: Gen [(Filter, AttrState)]
+genStates = Gen.list (Range.linear 0 4) ((,) <$> Gen.enumBounded <*> Gen.enumBounded)
+
+-- | A path built from the segments the default rules read, so they match often.
+genNoisePath :: Gen Path
+genNoisePath = do
+    dirs <- Gen.list (Range.linear 0 3) (Gen.element dirPool)
+    name <- Gen.element namePool
+    pure (path (Text.intercalate "/" (dirs <> [name])))
+  where
+    dirPool =
+        [ "src"
+        , "vendor"
+        , "Vendor"
+        , "node_modules"
+        , "__snapshots__"
+        , "Carthage"
+        , "Build"
+        , ".sqlx"
+        , "x"
+        ]
+    namePool =
+        [ "Cargo.lock"
+        , "go.sum"
+        , "main.go"
+        , "api.pb.go"
+        , "Main.hs"
+        , "a.min.js"
+        , "app.js.map"
+        , "query-" <> Text.replicate 64 "a" <> ".json"
+        , "vendor"
+        ]
+
+genHeader :: Gen Header
+genHeader =
+    Header
+        <$> Gen.list
+            (Range.linear 0 5)
+            ( Gen.element
+                ["", "// license", goMarker, goMarker <> "\r", "package main", "import x"]
+            )
+
+-- | A path's raw check-attr fields, filter attributes mixed with others git reports.
+genEntries :: Gen [(Text, [(Text, Text)])]
+genEntries = do
+    paths <- Gen.set (Range.linear 0 6) genNoisePath
+    traverse
+        (\p -> (pathText p,) <$> Gen.list (Range.linear 0 4) genField)
+        (Set.toList paths)
+  where
+    genField =
+        Gen.choice
+            [ (,) . attributeName <$> Gen.enumBounded <*> genValue
+            , (,) <$> Gen.element ["text", "eol", "diff", "linguist-language"] <*> genValue
+            ]
+    genValue = Gen.element ["set", "unset", "false", "true", "lf", "Go"]
+
+-- | The filter states a path's fields give, as git prints each attribute once.
+filterStates :: [(Text, Text)] -> [(Filter, AttrState)]
+filterStates fields =
+    [ (f, valueState value)
+    | (name, value) <- fields
+    , f <- [minBound .. maxBound]
+    , attributeName f == name
+    ]
+
+render :: (Text, [(Text, Text)]) -> [Text]
+render (raw, fields) = [raw <> "\0" <> name <> "\0" <> value <> "\0" | (name, value) <- fields]
+
+noHeader :: Header
+noHeader = Header []
+
+path :: Text -> Path
+path raw = fromMaybe (error ("not a path: " <> show raw)) (parsePath raw)
