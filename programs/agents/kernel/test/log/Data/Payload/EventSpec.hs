@@ -93,6 +93,7 @@ import State.Review.Reviewer (
 import State.Review.Seed (Tier (..), Tiered (..), Triviality (..), noFacts)
 import State.Review.Skip (Filter (..))
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification qualified as Verification
 import State.Run.Ask (
     Above (..),
     Basis (..),
@@ -1566,6 +1567,8 @@ enumSpellings =
         , map dropReasonCaseText [minBound ..]
         , map categoryCaseText [minBound ..]
         , map confidenceText [minBound ..]
+        , map Verification.verificationCaseText [minBound ..]
+        , map Verification.fixVerdictCaseText [minBound ..]
         ]
 
 -- | Lowercase snake_case: words of @a-z@ and @0-9@, joined by single underscores.
@@ -2156,6 +2159,50 @@ eventGoldens =
         <> [ FindingTriaged (Review.findingId "1.blockers.1") (Review.Dropped reason)
            | reason <- map Review.Discarded discards <> [Review.Fixed, Review.Refuted]
            ]
+    , FindingVerified
+        (Review.findingId "1.blockers.1")
+        ( Verification.Proven
+            Review.Blocker
+            (verdictEvidence "src/Api.hs" 42 "token == expected")
+            ( Just
+                ( Verification.Reach
+                    ( atLine (Review.path "src/Main.hs") (Review.line 9)
+                        :| [ AtLines
+                                (Review.path "src/Api.hs")
+                                (Review.spanning (Review.line 40) (Review.line 42))
+                           , InFile (Review.path "src/Token.hs")
+                           ]
+                    )
+                )
+            )
+            Verification.FixKept
+        )
+        :| [ FindingVerified
+                (Review.findingId "1.blockers.1")
+                ( Verification.Proven
+                    Review.Minor
+                    (verdictEvidence "src/Api.hs" 42 "expected")
+                    Nothing
+                    fix
+                )
+           | fix <-
+                [ Verification.FixImproved (titled "compare in constant time")
+                , Verification.FixDropped
+                    (Verification.Reason (titled "the fix breaks the old clients"))
+                ]
+           ]
+        <> [ FindingVerified
+                (Review.findingId "1.blockers.2")
+                ( Verification.Unproven
+                    (Verification.Reason (titled "no caller reaches the handler"))
+                )
+           , FindingVerified
+                (Review.findingId "1.blockers.3")
+                ( Verification.Disproven
+                    (Verification.Reason (titled "the token is checked first"))
+                    (verdictEvidence "src/Main.hs" 12 "checkToken req")
+                )
+           ]
     , ConcernDropped
         (Review.concernId "1.blockers.c1")
         ( Review.Discard
@@ -2179,6 +2226,11 @@ eventGoldens =
     ]
   where
     raisedAt fid location = Review.findingAt fid location Review.Blocker
+    verdictEvidence file n quote =
+        Verification.Evidence
+            (Review.path file)
+            (Review.line n)
+            (Verification.Quote (titled quote))
     -- Each discard reason, the false positive's with a note.
     discards =
         [ Review.Discard (Review.Duplicate (Review.findingId "1.blockers.2")) Nothing

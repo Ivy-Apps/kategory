@@ -2610,6 +2610,7 @@ eventHatch = \case
     Event.ConcernDropped {} -> Nothing
     Event.FindingRaised {} -> Nothing
     Event.FindingTriaged {} -> Nothing
+    Event.FindingVerified {} -> Nothing
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing

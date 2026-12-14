@@ -954,6 +954,7 @@ runStart = \case
     FileReviewed {} -> Nothing
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
+    FindingVerified _ _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1030,6 +1031,7 @@ outcomeOf = \case
     FileReviewed {} -> Nothing
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
+    FindingVerified _ _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1366,6 +1368,7 @@ applyArm g state n = \case
     FileReviewed reviewer shard path -> going (inReview (Log.reviewed reviewer shard path))
     FindingRaised raise finding -> going (inReview (Log.raisedBy raise finding))
     FindingTriaged fid decision -> going (inReview (Log.triaged fid decision))
+    FindingVerified fid verification -> going (inReview (Log.verified fid verification))
     ConcernDropped cid reason -> going (inReview (Log.concernDropped cid reason))
     RequirementJudged slot rid judgement reason ->
         going (inReview (Log.judged slot rid judgement reason))
@@ -2803,6 +2806,7 @@ reviewerRefused state = \case
     FileReviewed {} -> Right ()
     FindingRaised _ _ -> Right ()
     FindingTriaged _ _ -> Right ()
+    FindingVerified _ _ -> Right ()
     ConcernDropped _ _ -> Right ()
     RequirementJudged {} -> Right ()
     Observed _ -> Right ()

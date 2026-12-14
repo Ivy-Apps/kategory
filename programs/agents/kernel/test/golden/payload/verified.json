@@ -1,0 +1,7 @@
+[
+{"finding":"1.blockers.1","verification":"proven","severity":"blocker","path":"src/Api.hs","line":42,"quote":"token == expected","reach":[{"location":"src/Main.hs:9"},{"location":"src/Api.hs:40","end_line":42},{"location":"src/Token.hs"}],"fix":"kept"},
+{"finding":"1.blockers.1","verification":"proven","severity":"minor","path":"src/Api.hs","line":42,"quote":"expected","fix":"improved","improved_fix":"compare in constant time"},
+{"finding":"1.blockers.1","verification":"proven","severity":"minor","path":"src/Api.hs","line":42,"quote":"expected","fix":"dropped","fix_reason":"the fix breaks the old clients"},
+{"finding":"1.blockers.2","verification":"unproven","reason":"no caller reaches the handler"},
+{"finding":"1.blockers.3","verification":"disproven","reason":"the token is checked first","path":"src/Main.hs","line":12,"quote":"checkToken req"}
+]

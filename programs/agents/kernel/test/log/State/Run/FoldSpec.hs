@@ -85,6 +85,7 @@ import State.Review.FindingGen (
     genFinding,
     genFindingId,
     genLocation,
+    genVerification,
  )
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
@@ -317,6 +318,16 @@ spec = describe "State.Run.Fold" $ do
             reviewed
                 [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other), raised]
                 `shouldBe` reviewed [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other)]
+        it "refuses a verdict on a finding the review never raised" . hedgehog $ do
+            verification <- forAll genVerification
+            reviewed [FindingVerified fid verification]
+                === Left (ReviewRefused (Log.UnknownFinding fid))
+        it "keeps the latest verdict on each raised finding" . hedgehog $ do
+            verdicts <- forAll (Gen.nonEmpty (Range.linear 1 5) genVerification)
+            ( Map.lookup fid . (.verifications)
+                    <$> reviewed (raised : map (FindingVerified fid) (toList verdicts))
+                )
+                === Right (Just (NonEmpty.last verdicts))
         let api = shardId "api"
             plannedFor file =
                 ShardPlanned
