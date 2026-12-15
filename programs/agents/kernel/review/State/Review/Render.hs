@@ -116,7 +116,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding (Finding (location))
 import State.Review.Handback (Concern, concernItems)
-import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
+import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
 import State.Review.Verification (
@@ -1400,20 +1400,6 @@ truncation raw kept = kept <> truncationNote (bodyBytes raw - bodyBytes kept)
 
 truncationNote :: Int -> Text
 truncationNote cut = "... (truncated, " <> tshow cut <> " bytes)"
-
--- | The longest start of a text within so many UTF-8 bytes, cut on a character.
-prefixWithin :: Int -> Text -> Text
-prefixWithin limit raw =
-    Text.pack
-        ( map
-            snd
-            ( takeWhile
-                ((<= limit) . fst)
-                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
-            )
-        )
-  where
-    charBytes = bodyBytes . Text.singleton
 
 {- | The raw bytes of one model-written text. Escaping grows a byte to 4 at
 most (an at sign or @&@ gains a 3-byte zero-width space, 'pingless'), and

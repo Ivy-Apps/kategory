@@ -111,6 +111,7 @@ module State.Review.Finding (
     partIndices,
     partNumber,
     partTotal,
+    PartComments (..),
     Marker (..),
     markerRound,
     renderMarker,
@@ -850,27 +851,36 @@ parsePartIndex raw = case Text.splitOn "/" raw of
         partIndex number' total'
     _ -> Nothing
 
+{- | How many comments ending with a finding's marker of its round a part
+posts, its review first: a part is whole only once that many are listed.
+A part marker posted before parts counted them is 'Uncounted', and whole
+with its review alone.
+-}
+data PartComments = Uncounted | Counted Natural
+    deriving stock (Eq, Show)
+
 {- | The tag that closes what a round posted, so a later round reads it back:
 a finding, by its id, the round's summary, or one part of a review posted
-in several, by the head it reviewed and how far the review got. Each names
-the round that posted it.
+in several, by the head it reviewed, how far the review got and its
+comments. Each names the round that posted it.
 -}
 data Marker
     = FindingMarker FindingId Round
     | SummaryMarker Round
-    | PartMarker Sha Round Progress PartIndex
+    | PartMarker Sha Round Progress PartIndex PartComments
     deriving stock (Eq, Show)
 
 markerRound :: Marker -> Round
 markerRound = \case
     FindingMarker _ posted -> posted
     SummaryMarker posted -> posted
-    PartMarker _ posted _ _ -> posted
+    PartMarker _ posted _ _ _ -> posted
 
 {- | The marker as an HTML comment: @<!-- review:F2.blockers.1 round:3 -->@,
 @<!-- review:summary round:3 -->@ or
-@<!-- review:part sha:<sha> progress:triaged part:1/2 round:3 -->@. No part
-holds @--@ or @>@, so the comment is well formed.
+@<!-- review:part sha:<sha> progress:triaged part:1/2 comments:4 round:3 -->@,
+with no @comments:@ when 'Uncounted'. No part holds @--@ or @>@, so the
+comment is well formed.
 -}
 renderMarker :: Marker -> Text
 renderMarker marker =
@@ -883,13 +893,17 @@ renderMarker marker =
     subject = case marker of
         FindingMarker fid _ -> "F" <> findingIdText fid
         SummaryMarker _ -> "summary"
-        PartMarker sha _ progress index ->
+        PartMarker sha _ progress index comments ->
             Text.unwords
-                [ "part"
-                , "sha:" <> shaText sha
-                , "progress:" <> progressName progress
-                , "part:" <> partIndexText index
-                ]
+                ( [ "part"
+                  , "sha:" <> shaText sha
+                  , "progress:" <> progressName progress
+                  , "part:" <> partIndexText index
+                  ]
+                    <> case comments of
+                        Uncounted -> []
+                        Counted count -> ["comments:" <> tshow count]
+                )
 
 {- | The marker on a comment body's last line that is not blank, and nothing
 else on it. A marker inside the reviewer's text above it is never read.
@@ -911,13 +925,26 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
   where
     -- Split on single spaces, not 'Text.words': exactly the text 'renderMarker' writes.
     parsePart round' subject = case Text.splitOn " " subject of
-        ["part", sha, progress, index] ->
+        ["part", sha, progress, index] -> partOf sha progress index (Just Uncounted)
+        ["part", sha, progress, index, comments] ->
+            partOf
+                sha
+                progress
+                index
+                (Counted <$> (Text.stripPrefix "comments:" comments >>= parseCount))
+        _ -> Nothing
+      where
+        partOf sha progress index comments =
             PartMarker
                 <$> (Text.stripPrefix "sha:" sha >>= parseSha)
                 <*> pure round'
                 <*> (Text.stripPrefix "progress:" progress >>= parseProgress)
                 <*> (Text.stripPrefix "part:" index >>= parsePartIndex)
-        _ -> Nothing
+                <*> comments
+        -- A count from 0, one spelling each, as 'tshow' prints it.
+        parseCount = \case
+            "0" -> Just 0
+            raw -> parsePositive raw
 
 {- | A finding's identity across rounds, for a tool that tracks it from one
 report to the next: the same file, rule and title give the same print,

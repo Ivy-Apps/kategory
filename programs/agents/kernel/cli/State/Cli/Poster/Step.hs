@@ -55,6 +55,7 @@ import State.Review.Post (
     PartInline (..),
     PostPlan (..),
     bodyText,
+    withLine,
  )
 import State.Show (counted)
 
@@ -112,7 +113,7 @@ data PartPlan = PartPlan {marker :: Marker, next :: Next}
 -- | What of a part is left.
 data Next
     = -- | Its review, of this summary and these line comments, then these writes.
-      Reviewing Text [PartInline] [Task]
+      Reviewing Body [PartInline] [Task]
     | -- | Its review is posted: these writes are left.
       Commenting (NonEmpty Task)
 
@@ -155,8 +156,11 @@ prune work part =
                 (Reviewing summary (filter (unposted . (.body)) inline) (mapMaybe task after))
         -- The review landed, its line comments with it.
         (Reviewed, Reviewing _ _ after) -> Commenting <$> nonEmpty (mapMaybe task after)
-        (_, Commenting tasks) -> Commenting <$> nonEmpty (mapMaybe task (toList tasks))
+        -- Its review is written but not listed yet: GitHub's lists lag a write.
+        (Unreviewed _, Commenting tasks) -> commenting tasks
+        (Reviewed, Commenting tasks) -> commenting tasks
   where
+    commenting tasks = Commenting <$> nonEmpty (mapMaybe task (toList tasks))
     task = \case
         Lines comments -> Lines <$> nonEmpty (NonEmpty.filter (unposted . (.body)) comments)
         FileLevel comment -> FileLevel comment <$ guard (unposted comment.body)
@@ -172,7 +176,7 @@ proceed at poster = \case
 -- | The part's next write.
 nextWrite :: PartPlan -> Write
 nextWrite part = case part.next of
-    Reviewing summary inline _ -> Review (summary <> "\n\n" <> renderMarker part.marker) inline
+    Reviewing summary inline _ -> Review (bodyText summary <> "\n\n" <> renderMarker part.marker) inline
     Commenting (task :| _) -> case task of
         Lines comments -> BareReview comments
         FileLevel comment -> FileComment comment
@@ -285,11 +289,14 @@ giveUp at poster parts why = case parts of
     PartPlan {next = Reviewing summary inline after} : rest ->
         let try' comments =
                 Review
-                    ( summary
-                        <> "\n\n"
-                        <> stoppedLine
-                            (length inline - length comments + sum (map taskComments after))
-                            (length rest)
+                    ( bodyText
+                        ( withLine
+                            summary
+                            ( stoppedLine
+                                (length inline - length comments + sum (map taskComments after))
+                                (length rest)
+                            )
+                        )
                     )
                     comments
             alone wroteAt = paced wroteAt (Just wroteAt) (Write (try' []) gaveUp)

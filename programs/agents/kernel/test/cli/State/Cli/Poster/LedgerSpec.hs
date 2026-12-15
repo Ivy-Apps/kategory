@@ -1,8 +1,10 @@
 module State.Cli.Poster.LedgerSpec (spec) where
 
 import Data.Foldable (toList)
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, forAll, (===))
@@ -13,6 +15,7 @@ import State.Cli.Poster.Fixtures (
     aSha,
     body,
     bot,
+    genCrowdedPlan,
     partComments,
     partMarker,
     partReviews,
@@ -37,10 +40,12 @@ import State.Cli.Poster.Ledger (
  )
 import State.Review.Finding (
     Marker (..),
+    PartComments (..),
     Progress (..),
     Round,
     Stage (..),
     oneLine,
+    parseMarker,
     renderMarker,
  )
 import State.Review.FindingGen (
@@ -58,8 +63,11 @@ import State.Review.Post (
     PartInline (..),
     PostPart,
     PostPlan (..),
+    bodyText,
     commentsPerReview,
     partFileLevel,
+    partMarkers,
+    partSummary,
     postPart,
  )
 import State.Step.Artifact (Sha, nonBlankText, parseSha)
@@ -105,6 +113,11 @@ spec = do
             plan <- forAll genCrowdedPlan
             let capped' = capPlan plan
                 kept = (cappedPlan capped').parts
+            Hedgehog.cover 5 "parts past the cap" (length plan.parts > partsCap)
+            Hedgehog.cover
+                5
+                "file-level comments past a part's cap"
+                (any (\part -> length (partFileLevel part) > commentsPerReview) plan.parts)
             Hedgehog.assert (length kept <= partsCap)
             Hedgehog.assert
                 (all (\part -> length (partFileLevel part) <= commentsPerReview) kept)
@@ -123,7 +136,7 @@ spec = do
                     (reviewsOnly [bot (partReview 1)]) {comments = [bot inlineBody]}
                 )
                 `shouldBe` [ (partMarker twoParts 1, Reviewed, (1, 0))
-                           , (partMarker twoParts 2, Unreviewed "Part 2 of 2.", (0, 1))
+                           , (partMarker twoParts 2, Unreviewed (body "Part 2 of 2."), (0, 1))
                            ]
         it "drops a comment the bot posted on the head" $
             map counts (missing (capPlan twoParts) nothing {comments = [bot inlineBody]})
@@ -143,16 +156,22 @@ spec = do
         it "ends part 1's summary alone with what the caps did not post" $ do
             let cut = capPlan (withParts (partsCap + 1))
             map (.review) (take 2 (missing cut nothing))
-                `shouldBe` [ Unreviewed ("only\n\n" <> known (notPostedLine (cappedNotPosted cut)))
-                           , Unreviewed "more"
+                `shouldBe` [ Unreviewed (body ("only\n\n" <> known (notPostedLine (cappedNotPosted cut))))
+                           , Unreviewed (body "more")
                            ]
 
     describe "posted" $ do
-        it "is true when every part of a complete round is posted" $
-            posted aSha (reviewsOnly [bot (partReview 2), bot (partReview 1)])
+        it "is true when every part of a complete round and its comments are posted" $
+            posted aSha (allPosts twoParts) `shouldBe` True
+        it "counts a part marker with no comment count whole with its review alone" $
+            -- As the poster posted parts before their markers counted comments.
+            posted aSha (reviewsOnly (map bot (uncountedReviews twoParts)))
                 `shouldBe` True
         it "is false with a part missing" $
             posted aSha (reviewsOnly [bot (partReview 2)]) `shouldBe` False
+        it "is false while a comment of a listed part is not listed" $
+            -- The post stopped after the parts' reviews, before part 1's file-level comment.
+            posted aSha (allPosts twoParts) {comments = [bot inlineBody]} `shouldBe` False
         it "is false for a round still in progress" $ do
             let triaged = twoParts {progress = InProgress Triaged}
             posted aSha (reviewsOnly (map bot (partReviews triaged))) `shouldBe` False
@@ -224,6 +243,17 @@ reviewsOnly reviews = nothing {reviews}
 partReview :: Int -> Text
 partReview number = partReviews twoParts !! (number - 1)
 
+-- | Each part's review as the poster posted it before part markers counted comments.
+uncountedReviews :: PostPlan -> [Text]
+uncountedReviews plan =
+    [ bodyText (partSummary part) <> "\n\n" <> renderMarker (uncount marker)
+    | (marker, part) <- toList (partMarkers plan)
+    ]
+  where
+    uncount = \case
+        PartMarker sha posted' progress index _ -> PartMarker sha posted' progress index Uncounted
+        other -> other
+
 -- | Everything the plan posts, as the bot on its head, all parts last.
 allPosts :: PostPlan -> Observed
 allPosts plan =
@@ -265,15 +295,21 @@ forge sha observed = do
             Login
             ["github-actions", "octocat", "github-actions[bot] ", "GitHub-Actions[bot]"]
 
--- | A plan whose comments end with their findings' markers, as rendered.
+{- | A plan whose comments end with their findings' markers, as rendered:
+one comment a finding.
+-}
 genPlan :: Gen PostPlan
-genPlan = do
+genPlan = Gen.filter oneCommentEach $ do
     round'' <- genRound
     PostPlan
         <$> genSha
         <*> pure round''
         <*> genProgress
         <*> Gen.nonEmpty (Range.linear 1 4) (genPart round'')
+  where
+    oneCommentEach plan =
+        let markers = concatMap (mapMaybe parseMarker . partComments) plan.parts
+         in length (nub markers) == length markers
 
 genPart :: Round -> Gen PostPart
 genPart posted' =
@@ -364,20 +400,6 @@ crowded count = twoParts {parts = summaryOnly "first" :| [crowdedPart count]}
 
 crowdedPart :: Int -> PostPart
 crowdedPart count = known (postPart (body "crowded") [] (replicate count aFile))
-
--- | A plan of up to two parts past 'partsCap', each with up to two file-level comments past the cap.
-genCrowdedPlan :: Gen PostPlan
-genCrowdedPlan =
-    PostPlan aSha (round' 2) Complete
-        <$> Gen.nonEmpty
-            (Range.linear 1 (partsCap + 2))
-            ( known
-                <$> ( postPart . body
-                        <$> genProse
-                        <*> Gen.list (Range.linear 0 commentsPerReview) (pure anInline)
-                        <*> Gen.list (Range.linear 0 (commentsPerReview + 2)) (pure aFile)
-                    )
-            )
 
 anInline :: PartInline
 anInline =

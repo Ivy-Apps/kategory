@@ -31,14 +31,16 @@ module State.Cli.Poster.Ledger (
 
 import Data.Foldable (toList)
 import Data.Functor qualified as Functor
+import Data.List (genericLength, nub)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Traversable (mapAccumL)
 import Numeric.Natural (Natural)
 import State.Review.Finding (
     Marker (..),
+    PartComments (..),
     Progress (..),
     Round,
     parseMarker,
@@ -46,6 +48,7 @@ import State.Review.Finding (
     partTotal,
  )
 import State.Review.Post (
+    Body,
     PartFile (..),
     PartInline (..),
     PostPlan (..),
@@ -57,6 +60,7 @@ import State.Review.Post (
     partSummary,
     topUp,
     trimFileLevel,
+    withLine,
  )
 import State.Show (counted, parsePositive, tshow)
 import State.Step.Artifact (Sha)
@@ -164,7 +168,7 @@ data PartWork = PartWork
     deriving stock (Eq, Show)
 
 -- | A part's review: still to post, with its summary as it posts, or posted.
-data Review = Unreviewed Text | Reviewed
+data Review = Unreviewed Body | Reviewed
     deriving stock (Eq, Show)
 
 {- | The parts still to post, first to last. A part's review, its marker
@@ -195,34 +199,56 @@ missing capped observed =
                 , fileLevel = filter (\comment -> unposted comment.body) (partFileLevel part)
                 , inline = filter (\comment -> unposted comment.body) (partInline part)
                 }
-    summaryOf marker part =
-        Text.intercalate
-            "\n\n"
-            ( bodyText (partSummary part)
-                : [ line
-                  | marker == firstMarker
-                  , Just line <- [notPostedLine (cappedNotPosted capped)]
-                  ]
-            )
+    summaryOf marker part = case notPostedLine (cappedNotPosted capped) of
+        Just line | marker == firstMarker -> withLine (partSummary part) line
+        _ -> partSummary part
     firstMarker = fst (NonEmpty.head (partMarkers plan))
 
 {- | Whether one round's complete review of @sha@ is on the pull request:
-for some round and part count n, a review for each part 1..n. A review of a
-round still in progress, or a part of n missing, is not posted.
+for some round and part count n, a review for each part 1..n, and as many
+of the round's finding markers as those parts' markers count. A review of a
+round still in progress, a part of n missing, or a comment of a part not
+listed yet, is not posted.
+
+The parts' counts sum against the round's distinct finding markers on
+@sha@, as a finding marker names no part. So a comment an earlier stage of
+the same round posted on @sha@ for a finding this review dropped can stand
+in for one of this review not listed: a rare miss, as it needs a post that
+stopped short after such a stage, and a rerun of the post completes it.
 -}
 posted :: Sha -> Observed -> Bool
 posted sha = not . null . postedRounds sha
 
 -- | The rounds of which a complete review of @sha@ is on the pull request ('posted').
 postedRounds :: Sha -> Observed -> [Round]
-postedRounds sha observed = [round' | (round', _, total) <- parts, covered round' total]
+postedRounds sha observed =
+    [round' | (round', _, total, _) <- parts, whole round' total]
   where
     parts =
-        [ (round', partNumber index, partTotal index)
-        | PartMarker reviewed round' Complete index <- ours sha observed.reviews
+        [ (round', partNumber index, partTotal index, comments)
+        | PartMarker reviewed round' Complete index comments <- ours sha observed.reviews
         , reviewed == sha
         ]
-    covered round' total = all (\number -> (round', number, total) `elem` parts) [1 .. total]
+    whole round' total = case traverse (countOf round' total) [1 .. total] of
+        Just counts -> sum (map expected counts) <= findings round'
+        Nothing -> False
+    countOf round' total number =
+        listToMaybe
+            [ comments
+            | (round'', number', total', comments) <- parts
+            , (round'', number', total') == (round', number, total)
+            ]
+    expected = \case
+        Uncounted -> 0
+        Counted count -> count
+    findings round' =
+        genericLength
+            ( nub
+                [ fid
+                | FindingMarker fid posted' <- ours sha (observed.reviews <> observed.comments)
+                , posted' == round'
+                ]
+            )
 
 -- | The markers the bot posted on @sha@.
 ours :: Sha -> [Posted] -> [Marker]

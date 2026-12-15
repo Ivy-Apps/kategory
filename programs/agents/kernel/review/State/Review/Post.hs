@@ -11,6 +11,8 @@ module State.Review.Post (
     Body,
     parseBody,
     bodyText,
+    withLine,
+    prefixWithin,
     PostPlan (..),
     PostPart,
     postPart,
@@ -34,7 +36,6 @@ import Control.Monad (unless)
 import Data.Aeson (Object, Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair, Parser, parseEither)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
@@ -46,6 +47,7 @@ import Data.Text.Encoding (encodeUtf8)
 import State.Review.Finding (
     Lines,
     Marker (..),
+    PartComments (..),
     Path,
     Progress (..),
     Round,
@@ -54,6 +56,7 @@ import State.Review.Finding (
     linesEnd,
     linesStart,
     oneLine,
+    parseMarker,
     parsePath,
     parseStage,
     partIndices,
@@ -104,6 +107,29 @@ parseBody raw
 
 bodyText :: Body -> Text
 bodyText (Body text) = text
+
+{- | The body, a blank line, then this line: a short note of the poster's.
+When both pass 'bodyLimit', the body's own text is cut on a character to
+make room, as the note says what is missing and outranks the body's tail.
+-}
+withLine :: Body -> Text -> Body
+withLine (Body text) line = Body (prefixWithin (bodyLimit - bodyBytes after) text <> after)
+  where
+    after = "\n\n" <> line
+
+-- | The longest start of a text within so many UTF-8 bytes, cut on a character.
+prefixWithin :: Int -> Text -> Text
+prefixWithin limit raw =
+    Text.pack
+        ( map
+            snd
+            ( takeWhile
+                ((<= limit) . fst)
+                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
+            )
+        )
+  where
+    charBytes = bodyBytes . Text.singleton
 
 -- | One round's review as the poster posts it, in parts, first to last.
 data PostPlan = PostPlan
@@ -175,11 +201,26 @@ the key a later post dedupes on.
 data PartFile = PartFile {path :: Path, body :: Body}
     deriving stock (Eq, Show)
 
--- | Each part with its marker: part @i@ of @n@, by its place in the plan.
+{- | Each part with its marker: part @i@ of @n@, by its place in the plan,
+with how many of its comments end with a finding's marker of the plan's
+round.
+-}
 partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
-partMarkers plan =
-    first (PartMarker plan.headSha plan.round plan.progress)
-        <$> partIndices plan.parts
+partMarkers plan = marked <$> partIndices plan.parts
+  where
+    marked (index, part) =
+        ( PartMarker plan.headSha plan.round plan.progress index (Counted (marks part))
+        , part
+        )
+    marks part =
+        fromIntegral
+            ( length
+                [ ()
+                | comment <- map (.body) part.inline <> map (.body) part.fileLevel
+                , Just (FindingMarker _ posted) <- [parseMarker (bodyText comment)]
+                , posted == plan.round
+                ]
+            )
 
 -- | The wire format's version, in its own schema file.
 reportVersion3 :: Int

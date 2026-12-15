@@ -207,7 +207,8 @@ genPlan = planOf <$> shape <*> Gen.list (Range.linear 0 2) shape
     shape = genShape (Range.linear 0 8) (Gen.list (Range.linear 0 3) genFilePath)
 
 {- | A plan up to two parts past 'partsCap', a part at times up to two
-file-level comments past 'commentsPerReview'.
+file-level comments past 'commentsPerReview', or near that many line
+comments, so a cut part's line comments at times find no room.
 -}
 genCrowdedPlan :: Gen PostPlan
 genCrowdedPlan =
@@ -218,9 +219,14 @@ genCrowdedPlan =
             , (1, Gen.list (Range.constant (partsCap - 1) (partsCap + 1)) shape)
             ]
   where
-    shape =
+    shape = do
+        anchors <-
+            Gen.frequency
+                [ (8, pure (Range.linear 0 3))
+                , (1, pure (Range.constant (commentsPerReview - 2) commentsPerReview))
+                ]
         genShape
-            (Range.linear 0 3)
+            anchors
             ( Gen.frequency
                 [ (8, Gen.list (Range.linear 0 2) genFilePath)
                 ,
