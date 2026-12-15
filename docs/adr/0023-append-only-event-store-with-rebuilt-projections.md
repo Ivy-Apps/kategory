@@ -1,20 +1,14 @@
 # An append-only event store with rebuilt projections
 
-ADR 0014 keeps a run as a pure fold over an event log in one SQLite store.
-That store held each event as one JSON envelope of one wire version (ADR
-0020), and a log of another version was refused. So one renamed step made a
-whole older run unreadable. This ADR makes the log a permanent store of
-facts that every later binary can read. Design: #552.
+## Context
 
-It amends ADR 0014 and ADR 0020:
-
-| ADR | Text | Now |
-|---|---|---|
-| 0014 | "A line that does not parse is an error value, never skipped" | a stored event that does not parse is kept and decodes to `Unknown` |
-| 0014 | Event sourcing: "The only stored thing is an append-only log" | three permanent tables; typed tables are projections of `events` |
-| 0014 | Schema: `Effects.Store`, the only module with SQL; `events(run, seq, json)` | `Effects.Store.*` speaks SQL; the envelope is columns, `data` the payload |
-| 0014 | Consequence: "Old logs need not replay" | logs replay forever |
-| 0020 | "Wire version 4 ... A log with an older version or a removed event is refused" | each event type has its own `schema_version`; no log is refused for its age |
+A run is a pure fold over its event log (ADR 0014). The log is the only
+record of what happened, so it must outlive the binary that wrote it: a
+renamed step or a removed event type must not make an older run
+unreadable. Runs also link to each other: a child's question climbs to its
+parent, and `state tasks` lists a run's children. So every run must be
+found by its id, not by a path. Two processes may append to one run at
+once.
 
 ```text
 state command --append, one transaction--> runs, events, blobs   permanent, append-only
@@ -22,19 +16,32 @@ events        --decode, fold------------> trace                  pure
 trace         --rows, same transaction--> projections            rebuilt, never written by hand
 ```
 
-## Decisions
+## Decision
 
-- **Three permanent tables, in `kernel-v2.db`.** `events` is the only
-  truth: one row per event, its envelope as columns and its payload as
-  `data`, one JSON object. `runs` is a write-once index of each run's
-  first event, inserted in that event's transaction. `blobs` holds file
-  content by sha256. Triggers make all three append-only: UPDATE, DELETE
-  and `INSERT OR REPLACE` abort. A wrong line is voided by a new event
+- **One SQLite store per machine user**,
+  `$XDG_STATE_HOME/state/kernel-v2.db` (else
+  `$HOME/.local/state/state/kernel-v2.db`), holding every run. An older
+  `kernel.db` beside it is never opened.
+- **Every connection** sets WAL mode, a 5 second busy timeout and foreign
+  keys on. Readers never block the writer; a second writer waits.
+  `synchronous = FULL`, or `OFF` only for the test suite's throwaway
+  stores (the hidden `--store-durability unsynced`).
+- **Every write is `BEGIN IMMEDIATE`.** A read-decide-append takes the
+  write lock before it reads, and the pure fold decides inside the lock.
+  So two processes never give two events the same seq. A batch's seqs
+  follow the log's densely from 1: a duplicate or a gap throws, as a
+  writer's bug.
+- **Three permanent tables.** `events` is the only truth: one row per
+  event, its envelope as columns and its payload as `data`, one JSON
+  object. `runs` is a write-once index of each run's first event, inserted
+  in that event's transaction. `blobs` holds file content by sha256.
+  Triggers make all three append-only: UPDATE, DELETE and
+  `INSERT OR REPLACE` abort. A wrong line is voided by a new event
   (ADR 0014).
 - **A file of our own.** The first migration sets `application_id`
-  1263685196 (the bytes `KRNL`) and `user_version`. Open refuses a file
-  with another `application_id` or a newer `user_version`, before it
-  writes anything.
+  1263685196 (the bytes `KRNL`), and `user_version` counts the migrations
+  applied. Open refuses a file with another `application_id` or a newer
+  `user_version`, before it writes anything.
 - **Each event type has its own `schema_version`**, from 1. A new
   optional key is no bump. A removed, renamed or re-typed key bumps the
   type's version and adds one total upcaster. A renamed type adds an
@@ -51,10 +58,12 @@ trace         --rows, same transaction--> projections            rebuilt, never 
 
   A decoder is never deleted. Without `Retired`, every old run holding a
   removed type would decode to `Unknown` and freeze.
-- **Typed tables are projections**, rebuilt per run in the append's
-  transaction from the fold's trace. They take no writes of their own, so
-  dropping one loses nothing.
-- **Three layers, each pure but the last.**
+- **Typed tables are projections**, replaced per run in the append's
+  transaction from the fold's trace, and rebuilt whole at an open that
+  finds them stale. They take no writes of their own, so dropping one
+  loses nothing.
+- **Three layers, each pure but the last**, all in the kernel's `log`
+  feature:
 
   ```text
   Domain  <-  Data  <-  Effects/Store
@@ -62,49 +71,50 @@ trace         --rows, same transaction--> projections            rebuilt, never 
   ```
 
   - `State/` is the domain: the events and states the fold decides on.
-  - `Data/` is the database's shape: column codecs (`Field.hs`), one row
-    type per table (`Entity/`), the alias table (`Payload/Upcast.hs`) and
-    the pure mapping between events and rows (`Payload/Event.hs`).
-  - `Effects/Store/` runs SQL on rows: `Connection.hs`, `Migration.hs`,
-    `Events.hs`. It holds no row type and no mapping.
+  - `log/Data/` is the database's shape: column codecs, one row type per
+    table (`Entity/`), the shared DDL and triggers, the alias table and
+    upcasters (`Payload/Upcast.hs`), the pure mapping between events and
+    rows (`Payload/`), and the projections' and reports' rows.
+  - `log/Effects/Store/` runs SQL on rows. It holds no row type and no
+    mapping.
 
   `ArchitectureSpec` holds the rule, as it holds the kernel's other
   layers. Every mapping is pure, so round trips are property tests with
   no database.
-- **`state dump` prints the raw rows**: JSON Lines, one object per
-  `events` row, every column but `position` a key and `data` as stored.
-  `position` is SQLite's rowid alias: store-internal append order the
-  kernel never reads. Dump never decodes a payload, so it never fails on
-  a row.
+- **Reading out never decodes a payload.**
+  - `state dump <run>` prints the raw rows: JSON Lines, one object per
+    `events` row, every column but `position` a key and `data` as stored.
+    `position` is SQLite's rowid alias, store-internal append order the
+    kernel never reads. So dump never fails on a row.
+  - `state sql "<select>"` and `state report` read on a second,
+    read-only connection that can neither write nor attach a database.
+  - The self-improve analyzer opens the store read-only.
 
-## Laws
-
-The log laws and their tests: [CATEGORY-THEORY, Log](../harness/CATEGORY-THEORY.md#log).
-
-## Considered options
-
-- **Keep one wire version and refuse older logs.** Rejected: one bad line
-  hides a whole run, and a rename makes every older run unreadable.
-- **Migrate stored events in place.** Rejected: it edits facts. Upcasting
-  on read keeps every stored byte and gives the same events.
-- **Row types and mappings inside `Effects/Store/`.** Rejected: the
-  mappings would need a database to test. In `Data/` they are pure.
-- **Migrate `kernel.db` into the new file.** Rejected for now: the new
-  store is a new file, `kernel-v2.db`, next to an untouched `kernel.db`.
-  A run that lives only in `kernel.db` is not found.
+The log laws and their tests:
+[CATEGORY-THEORY, Log](../harness/CATEGORY-THEORY.md#log).
 
 ## Consequences
 
 - A stored event is read by every later binary, as `Known`, `Retired` or
-  `Unknown`.
+  `Unknown`. Logs replay forever.
 - An `Unknown` event freezes its run until a binary that knows it is
   installed.
-- Live runs in `kernel.db` do not carry over: finish or stop them before
-  the switch.
+- The store is per machine user: runs on another machine are not linked.
+- Two writers serialise on the one write lock. A run appends a few events
+  per command, so the wait is short.
 - A file snapshotted into `blobs` by mistake is removed by hand: drop
   `blobs_no_delete`, delete the row, recreate the trigger.
 
-## History
+## Considered options
 
-- #552: the append-only event store, the `Data/` layer and total decode.
-  Projections follow in later slices of the same issue.
+- **One wire version for the whole log, refusing older logs.** Rejected:
+  one bad line hides a whole run, and a rename makes every older run
+  unreadable.
+- **Migrate stored events in place.** Rejected: it edits facts. Upcasting
+  on read keeps every stored byte and gives the same events.
+- **Row types and mappings inside `Effects/Store/`.** Rejected: the
+  mappings would need a database to test. In `Data/` they are pure.
+- **A JSONL file per run, with a lock file.** Rejected: linking runs by
+  path breaks when a worktree moves, listing a run's children means
+  scanning every notes directory, and the lock would be ours to get right,
+  where SQLite's is tested.
