@@ -127,6 +127,8 @@ let
             ./.hlint.yaml
             # The goldens the specs compare against, from the package root.
             ./test/golden
+            # PostSpec holds this schema to the kernel's constants.
+            ./schema/review-report.v3.schema.json
           ]
           ++ map (dir: ./. + "/${dir}") sourceDirs
         );

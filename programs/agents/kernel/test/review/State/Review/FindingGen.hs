@@ -19,6 +19,9 @@ module State.Review.FindingGen (
     requirementId,
     genDiscard,
     genMarker,
+    genStage,
+    genProgress,
+    genPartIndex,
     genMergeVerdict,
     genShortfall,
 ) where
@@ -48,20 +51,25 @@ import State.Review.Finding (
     Location (..),
     Marker (..),
     MergeVerdict,
+    PartIndex,
     Path,
+    Progress (..),
     Round,
     Severity,
     Shortfall (..),
+    Stage,
     cweIdFrom,
     findingNoFrom,
     lineFrom,
     oneLine,
     parsePath,
+    partIndex,
     roundFrom,
     spanning,
  )
 import State.Review.Reviewer (ReviewerId (..))
 import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.ArtifactGen (genSha)
 
 genSeverity :: Gen Severity
 genSeverity = Gen.enumBounded
@@ -221,7 +229,23 @@ genFindingUpTo most genId genAt =
 genMarker :: Gen Marker
 genMarker =
     Gen.choice
-        [FindingMarker <$> genFindingId <*> genRound, SummaryMarker <$> genRound]
+        [ FindingMarker <$> genFindingId <*> genRound
+        , SummaryMarker <$> genRound
+        , PartMarker <$> genSha <*> genRound <*> genProgress <*> genPartIndex
+        ]
+
+genStage :: Gen Stage
+genStage = Gen.enumBounded
+
+genProgress :: Gen Progress
+genProgress = Gen.choice [InProgress <$> genStage, pure Complete]
+
+-- | A part of up to 12, as a long review splits into.
+genPartIndex :: Gen PartIndex
+genPartIndex = do
+    total <- Gen.integral (Range.linear 1 12)
+    number <- Gen.integral (Range.linear 1 total)
+    pure (fromMaybe (error "1 <= number <= total") (partIndex number total))
 
 genDecision :: Gen Decision
 genDecision =

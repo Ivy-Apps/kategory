@@ -555,6 +555,7 @@ ourMarker thread = case thread.comments.nodes of
     Comment {author = Viewer, body} : _ -> case parseMarker body of
         Just (FindingMarker fid posted) -> Just (body, (fid, posted))
         Just (SummaryMarker _) -> Nothing
+        Just (PartMarker {}) -> Nothing
         Nothing -> Nothing
     Comment {author = Login _} : _ -> Nothing
     [] -> Nothing

@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/ILIYANGERMANOV/nixos/main/programs/agents/kernel/schema/review-report.v2.schema.json",
   "title": "Review report, version 2",
   "description": "What `state report review --pr <url> --json` prints: the latest review run of a PR and, once it finished, its review. Version policy: a new optional field keeps `version` 2; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each finding is a SARIF 2.1.0 `result` by its names: `ruleId`, `level` (never `kind`), `message`, `locations`, `partialFingerprints`, `baselineState`, `suppressions`, `taxa`, `properties`. `partialFingerprints.reviewFinding/v1` is the SHA-256 hex of the UTF-8 bytes of the path, the rule id and the title (case-folded, trimmed, inner whitespace one space), joined by NUL; a change to that recipe is `reviewFinding/v2`. Version 2 adds the `incomplete` verdict, with the `shortfalls` that make it and the `coverage` they read, and each finding's `category` or `discardReason` in its `properties`, a security finding's CWE in its `taxa`.",
-  "$comment": "Written by State.Review.Report in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's golden report against it.",
+  "$comment": "Written by State.Review.Report in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's golden report against it. The next version is review-report.v3.schema.json.",
   "type": "object",
   "required": ["version", "run", "pr", "headSha", "round"],
   "properties": {

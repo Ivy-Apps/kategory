@@ -103,6 +103,7 @@ library review
     State.Review.Handback
     State.Review.Log
     State.Review.Packet
+    State.Review.Post
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
@@ -396,6 +397,7 @@ library flows-testlib
     State.Category.FlowGen
     State.Flow.Collect
     State.Flow.Triage
+    State.Step.ArtifactGen
 
   other-modules:
     State.Category.FlowSpec
@@ -430,16 +432,19 @@ library review-testlib
   other-modules:
     State.Review.FindingSpec
     State.Review.GatherSpec
+    State.Review.PostSpec
     State.Review.RenderSpec
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
     , kategory:category
     , kategory:flows
+    , kategory:flows-testlib
     , kategory:review
     , kategory:testlib
     , text
