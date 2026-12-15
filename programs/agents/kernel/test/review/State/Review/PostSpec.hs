@@ -223,13 +223,16 @@ countedPlan =
             known
                 ( postPart
                     (body "s")
-                    [PartInline {path = path "a.hs", lines = oneLine (line 1), body = marked "1"}]
-                    [PartFile {path = path "flake.nix", body = marked "2"}]
+                    [ PartInline
+                        { path = path "a.hs"
+                        , lines = oneLine (line 1)
+                        , body = markedBody "1"
+                        }
+                    ]
+                    [PartFile {path = path "flake.nix", body = markedBody "2"}]
                 )
                 :| [known (postPart (body "t") [anInline] [])]
         }
-  where
-    marked n = body ("x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->")
 
 {- | Round 2's plan of two parts: finding 1 on two comments of part 1 and
 one of part 2, then finding 2 on part 2.
@@ -242,14 +245,17 @@ repeatedPlan =
                 :| [known (postPart (body "t") [onFinding "1"] [onFile "2"])]
         }
   where
-    marker n = "x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->"
     onFinding n =
         PartInline
             { path = path "a.hs"
             , lines = oneLine (line 1)
-            , body = body (marker n)
+            , body = markedBody n
             }
-    onFile n = PartFile {path = path "flake.nix", body = body (marker n)}
+    onFile n = PartFile {path = path "flake.nix", body = markedBody n}
+
+-- | A comment on round 2's blocker finding @n@, its marker as posted.
+markedBody :: Text -> Body
+markedBody n = body ("x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->")
 
 completePlan :: PostPlan
 completePlan =
