@@ -10,6 +10,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -37,7 +38,7 @@ import State.Review.Finding (
     oneLine,
     spanning,
  )
-import State.Review.FindingGen (genFinishedShortfall, genSeverity)
+import State.Review.FindingGen (genFinishedShortfall, genSeverity, genStage)
 import State.Review.Fixtures (
     bareRun,
     findingAt,
@@ -53,9 +54,8 @@ import State.Review.Fixtures (
 import State.Review.Post (
     PartInline (..),
     PostPlan (..),
-    bodyBytes,
-    bodyLimit,
     bodyText,
+    decodePostPlan,
     partInline,
     partSummary,
  )
@@ -109,7 +109,8 @@ import State.Run.Event (
 import State.Run.EventGen (logOf)
 import State.Run.Id (SpanId (..), parseRunId)
 import State.Run.RunGen (sha)
-import State.Show (jsonText, tshow)
+import State.Show (jsonText)
+import State.Step.Artifact (parseSha)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -138,12 +139,12 @@ spec = describe "State.Review.Report" $ do
                            ]
 
         it
-            "names a file-level finding's v2 placement summary, as v2 has no file-level comment"
+            "names a file-level finding's placement file_level"
             $ placementsOf
                 (finished [findingAt "2.blockers.1" (InFile (path "src/a.ts")) Major])
-                `shouldBe` Just [Aeson.String "summary"]
+                `shouldBe` Just [Just (Aeson.String "file_level")]
 
-        it "names a finding its verifier disproved unposted in v2" $ do
+        it "names no placement of a finding its verifier disproved" $ do
             let disproved = findingAt "2.blockers.1" inHunk Major
             placementsOf
                 (finished [disproved])
@@ -155,7 +156,7 @@ spec = describe "State.Review.Report" $ do
                                 (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
                             )
                     }
-                `shouldBe` Just [Aeson.String "unposted"]
+                `shouldBe` Just [Nothing]
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
@@ -407,54 +408,11 @@ spec = describe "State.Review.Report" $ do
             ).reviewerTokens
                 `shouldBe` Nothing
 
-    describe "the fallback" $ do
-        it "bullets every kept finding, the inline ones too, in the summary alone" $
-            fmap
-                ( \fallback ->
-                    [ fid
-                    | fid <- ["2.blockers.1", "2.blockers.2"]
-                    , Text.isInfixOf ("review:F" <> fid <> " ") fallback
-                    ]
-                )
-                ( fallbackOf
-                    ( finished
-                        [ findingAt "2.blockers.1" inHunk Major
-                        , findingAt "2.blockers.2" outsideHunk Minor
-                        ]
-                    )
-                )
-                `shouldBe` Just ["2.blockers.1", "2.blockers.2"]
-
-        it "holds an inline finding's why and fix, which its comment no longer carries" $
-            fmap
-                ( \fallback ->
-                    map
-                        (`Text.isInfixOf` fallback)
-                        ["its count lives in memory", "**Fix:** keep the count in the store"]
-                )
-                (fallbackOf (finished [findingAt "2.blockers.1" inHunk Major]))
-                `shouldBe` Just [True, True]
-
-        it "fits an oversized review within the limit" $
-            fmap
-                ( \fallback -> (bodyBytes fallback <= bodyLimit, Text.isInfixOf "more not shown." fallback)
-                )
-                ( fallbackOf
-                    ( finished
-                        [ (findingAt ("2.tests." <> tshow k) inHunk Minor)
-                            { title = text (Text.replicate 50 "The limit resets. ")
-                            }
-                        | k <- [1 .. 200 :: Int]
-                        ]
-                    )
-                )
-                `shouldBe` Just (True, True)
-
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do
             let json =
                     printed
-                        Json
+                        (Json sha)
                         ReviewReport
                             { run = known (parseRunId "00010203")
                             , pr = prUrl
@@ -488,6 +446,34 @@ spec = describe "State.Review.Report" $ do
             [c.path | part <- toList plan.parts, c <- partInline part]
                 `shouldBe` [path "src/a.ts"]
 
+    describe "the JSON"
+        $ it
+            "law: every report it prints, finished or not, decodes as the plan it posts"
+            . hedgehog
+        $ do
+            shortfalls' <- forAll (Gen.list (Range.linear 0 3) genFinishedShortfall)
+            kept <- forAll (Gen.list (Range.linear 0 3) genSeverity)
+            stage <- forAll (Gen.maybe genStage)
+            let view =
+                    ( finished
+                        [ findingAt ("2.blockers." <> Text.pack (show k)) inHunk s
+                        | (k, s) <- zip [1 :: Int ..] kept
+                        ]
+                    )
+                        { shortfalls = shortfalls'
+                        }
+                report =
+                    (reportOf view)
+                        { outcome =
+                            maybe
+                                (Finished hunks view)
+                                (\at -> Unfinished Report.Going (Latest at hunks view))
+                                stage
+                        }
+            cover 10 "unfinished" (stage /= Nothing)
+            decodePostPlan (encodeUtf8 (printed (Json fullSha) report))
+                === Right (Report.postPlan fullSha report)
+
     describe "progressOf" $
         it "is complete once the run finished, else at the stage it reached" $ do
             progressOf (Finished hunks (finished [])) `shouldBe` Complete
@@ -500,7 +486,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "the verdict" $ do
         it
-            "states each shortfall by its kind, a slot's with its reviewer, and the coverage once"
+            "states each shortfall by its kind, a slot's with its reviewer"
             $ viewFacts
                 ( (finished [])
                     { filesRead = Coverage {read = 1, total = 4}
@@ -525,7 +511,6 @@ spec = describe "State.Review.Report" $ do
                                     ["kind" .= ("slot_unsettled" :: Text), "reviewer" .= ("G2" :: Text)]
                                , Aeson.object ["kind" .= ("low_coverage" :: Text)]
                                ]
-                        , "coverage" .= Aeson.object ["read" .= (1 :: Int), "total" .= (4 :: Int)]
                         ]
                     )
 
@@ -550,14 +535,14 @@ spec = describe "State.Review.Report" $ do
                     )
                     === Just (not (null shortfalls'), length shortfalls')
   where
-    -- The verdict, shortfalls and coverage the report's JSON states of this view.
+    -- The verdict and shortfalls the report's JSON states of this view.
     viewFacts = reviewFacts . reportOf
     -- The SARIF result the report states of one finding of this round, so decided.
     resultOf decision = do
         Aeson.Object json <-
             Aeson.decodeStrictText
                 ( printed
-                    Json
+                    (Json sha)
                     ( reportOf
                         (finished []) {findings = [(findingAt "2.blockers.1" inHunk Minor, decision)]}
                     )
@@ -602,21 +587,15 @@ spec = describe "State.Review.Report" $ do
             (Response usage Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
-    -- The summary the report states it posts when GitHub refuses the review.
-    fallbackOf view = do
-        Aeson.Object json <- Aeson.decodeStrictText (printed Json (reportOf view))
-        Aeson.Object rendered <- KeyMap.lookup "rendered" json
-        Aeson.String fallback <- KeyMap.lookup "fallback" rendered
-        pure fallback
     -- Each finding's placement as the report states it.
     placementsOf view = do
-        Aeson.Object json <- Aeson.decodeStrictText (printed Json (reportOf view))
+        Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
         Aeson.Array findings <- KeyMap.lookup "findings" json
         traverse
             ( \finding -> do
                 Aeson.Object fields <- pure finding
                 Aeson.Object properties <- KeyMap.lookup "properties" fields
-                KeyMap.lookup "placement" properties
+                pure (KeyMap.lookup "placement" properties)
             )
             (toList findings)
     -- Round 2's report of this view, on the one hunk.
@@ -629,6 +608,8 @@ spec = describe "State.Review.Report" $ do
             , outcome = Finished hunks view
             }
     hunks = Map.fromList [(path "src/a.ts", [Hunk {start = 3, count = 2}])]
+    -- A head the decoder takes: 'sha' is too short for 'parseSha'.
+    fullSha = known (parseSha (Text.replicate 40 "a"))
     wideHunks =
         Map.fromList
             [(path "src/a.ts", [Hunk {start = 3, count = 2}, Hunk {start = 7, count = 2}])]
