@@ -12,7 +12,6 @@ a reference, since it may name another repository's ADR.
 -}
 module Upgrader.Adr (
     AdrNumber,
-    adrNumber,
     LineNo (..),
     Ref (..),
     Stale (..),
@@ -42,11 +41,6 @@ import Upgrader.Detect.Marker (RepoPath, repoPath, toFilePath)
 -- | An ADR's number, @0000@ to @9999@: its file name's four leading digits.
 newtype AdrNumber = AdrNumber Int
     deriving stock (Eq, Ord, Show)
-
-adrNumber :: Int -> Maybe AdrNumber
-adrNumber n
-    | n >= 0 && n <= 9999 = Just (AdrNumber n)
-    | otherwise = Nothing
 
 -- | A line's number in its file, the first line 1.
 newtype LineNo = LineNo Int
@@ -100,8 +94,9 @@ checkAdrs dirs files =
     indexed =
         Set.fromList
             [ target
-            | (path, AdrNumber 0) <- Map.toList adrs
-            , line <- Text.lines (Map.findWithDefault "" path texts)
+            | (path, text) <- Map.toList texts
+            , Map.lookup path adrs == Just (AdrNumber 0)
+            , line <- Text.lines text
             , RefPath target <- refsIn path line
             ]
     indexProblems =
@@ -119,10 +114,12 @@ renderProblem = \case
             RefPath target -> Text.pack (toFilePath target)
             RefNumber n -> "ADR " <> numberText n
     StaleLine path line stale ->
-        located path line <> case stale of
-            StatusLine -> "a Status line: an ADR states only its current decision"
-            HistoryHeading -> "a History heading: an ADR states only its current decision"
-            Supersedes -> "a supersede: an ADR states only its current decision"
+        located path line
+            <> case stale of
+                StatusLine -> "a Status line"
+                HistoryHeading -> "a History heading"
+                Supersedes -> "a supersede"
+            <> ": an ADR states only its current decision"
     IndexMissing path ->
         Text.pack (toFilePath path) <> ": not in its directory's index, ADR 0000"
   where

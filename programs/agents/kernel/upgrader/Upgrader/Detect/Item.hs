@@ -240,16 +240,14 @@ marker = \case
     -- Claude Code reads CLAUDE.md, never AGENTS.md: one line imports it.
     ClaudeMdImport -> Line (file "CLAUDE.md") (exactly "@AGENTS.md")
     VisionMd -> Path (file "VISION.md")
-    Adr -> AnyOf [Path (under dir ".md") | dir <- adrDirs]
+    Adr -> Path adrs
     -- Only the ADRs and the instruction files are scanned for references:
     -- an agent reads those, and a whole-tree scan would read every file.
     AdrCurrent ->
         AllOf
             [ AnyOf [Line rules (contains (Text.pack dir)) | dir <- adrDirs]
             , Files
-                ( oneOf
-                    (rules : file "CLAUDE.md" : file "AGENTS.md" : [under dir ".md" | dir <- adrDirs])
-                )
+                (oneOf [rules, file "CLAUDE.md", file "AGENTS.md", adrs])
                 (null . checkAdrs adrDirs)
             ]
     PrTemplate ->
@@ -294,6 +292,10 @@ marker = \case
 -- | Where ADRs live: Nygard's docs/adr, adr-tools' doc/adr and MADR's docs/decisions.
 adrDirs :: [FilePath]
 adrDirs = ["docs/adr", "docs/decisions", "doc/adr"]
+
+-- | The Markdown files below an ADR directory.
+adrs :: Glob
+adrs = oneOf [under dir ".md" | dir <- adrDirs]
 
 -- | Claude Code's rules, which load by path.
 rules :: Glob

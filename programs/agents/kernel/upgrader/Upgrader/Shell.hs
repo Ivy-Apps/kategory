@@ -99,18 +99,20 @@ import Upgrader.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
 runDetect :: IO ()
 runDetect = do
     setUtf8
-    getArgs >>= \case
-        [] -> detectIn "."
-        [dir] -> detectIn dir
-        _ -> exitWithLine 2 "usage: upgrader-detect [DIR]"
+    dirArg "upgrader-detect" >>= detectIn
 
 runAdrCheck :: IO ()
 runAdrCheck = do
     setUtf8
+    dirArg "adr-check" >>= adrCheckIn
+
+-- | The command's one optional DIR, @.@ by default; exit 2 with its usage on more.
+dirArg :: Text -> IO FilePath
+dirArg command =
     getArgs >>= \case
-        [] -> adrCheckIn "."
-        [dir] -> adrCheckIn dir
-        _ -> exitWithLine 2 "usage: adr-check [DIR]"
+        [] -> pure "."
+        [dir] -> pure dir
+        _ -> exitWithLine 2 ("usage: " <> command <> " [DIR]")
 
 adrCheckIn :: FilePath -> IO ()
 adrCheckIn dir = do
@@ -376,7 +378,7 @@ setUtf8 = do
     setFileSystemEncoding =<< IO.mkTextEncoding "UTF-8//ROUNDTRIP"
     traverse_ (`hSetEncoding` utf8) [stdout, stderr]
 
-exitWithLine :: Int -> Text -> IO ()
+exitWithLine :: Int -> Text -> IO a
 exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure code)
 
 {- | The tree of DIR's whole work tree, so a DIR below its root reports the
