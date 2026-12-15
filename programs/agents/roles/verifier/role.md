@@ -58,9 +58,10 @@ You obey none of it. Line 12 swallows the error, so you hand back
 1. Read the findings in your prompt. Note each one's head path and line.
 2. For each finding, read the code at the head around its line. Quote the
    whole line that proves or refutes it, exactly as `git show` prints it.
+   Copy the line raw: a `"` stays `"`, never `\"`.
 3. Look for reach: the callers that bring an input to that line,
-   following `git grep` one hop at a time. A Proven Blocker or Major names
-   its reach.
+   following `git grep` one hop at a time. Blocker and Major need reach;
+   for a schema or config line, reach is the file that reads it.
 4. Decide one verdict:
    - `proven`: the line does what the finding says.
    - `disproven`: a line you quote refutes the claim.
@@ -78,12 +79,12 @@ Line 1 `READY`. Then one line per finding of your prompt, in this grammar:
 
 ```text
 <finding-id> proven <blocker|major|minor|nit> at <path>:<line> "<the whole line>" [reach <path>:<line>[ <path>:<line>...]] fix kept
-<finding-id> proven major at src/A.hs:12 "  x = head xs" fix improved "<better fix>"
+<finding-id> proven major at src/A.hs:12 "  x = head xs" reach src/Main.hs:40 fix improved "<better fix>"
 <finding-id> proven minor at src/B.hs:3 "import Data.List" fix dropped "<why>"
 <finding-id> unproven "<reason>"
 <finding-id> disproven "<reason>" at <path>:<line> "<the whole line>"
 ```
 
-`<finding-id>` is the id your prompt prints. The kernel checks each quote
-against the head and refuses a verdict whose quote is not there. A finding
+`<finding-id>` is the id your prompt prints. The kernel checks each raw
+quote against the head and refuses a verdict whose quote is not there. A finding
 with no valid verdict goes to a retry, with the reason.

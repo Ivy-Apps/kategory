@@ -112,9 +112,11 @@ or once 3 respawns handed back no facts, `state next` offers
 `state init --notes "/tmp/review-<owner>-<repo>-<slug>/" --flow pr-review --pr "<pr-url>"`
 starts the `pr-review` flow. Its skeptic runs once, beside your plan. Each
 regroup awaits it and lists its causes at `risk/notes`. At `owners` you name
-each cause's owner before the reviewers spawn. Pass the skeptic the call
-budget `state next` names. After triage, verifiers check the kept
-findings, as verify says.
+each cause's owner before the reviewers spawn. At `risk/derisk_research`
+spawn one `skeptic`, though its SPAWN line says `researcher`. Pass the
+skeptic the call budget `state next` names. After triage, verifiers check
+the kept findings, as verify says. Once `handback.done` prints `DONE`,
+hand back what it names, then stop: run nothing more.
 
 | State | Run by | Arrows out |
 |---|---|---|
@@ -242,7 +244,9 @@ change is for, in two or three sentences of your own.
 7. **Shards**, for a large diff only: split it by context, so each agent
    keeps a small one, within your Files per shard row. Lanes times shards
    counts against your Reviewers per plan row: draw few, and fit them to
-   it. With two or more, add shard `seams` for the files where they meet.
+   it. With two or more, add the files where they meet as one shard:
+   `state shard add seams --title "<title>" --why "<why>" --assign <path>`,
+   one `--assign` per boundary file.
    Bug lanes take one shard each, house-rules and tests two adjacent ones.
    Past the cap, `state shard defer` files no reviewer needs, with a
    reason. Name the code a shard moves or rewrites with `--port`.
@@ -256,7 +260,10 @@ Only in a pr-review run. `state next` lists the skeptic's causes, `C1`,
 `C2` and on. Settle each one before the reviewers spawn:
 
 - A planted lane can check it: `state cause <id> --owner <lane>`, or
-  `<lane>@<shard>` on a planned shard. That lane's reviewer files the
+  `<lane>@<shard>` on a planned shard. An owner is a lane
+  `state reviewers` prints: never a group's `G<n>`, though `state show`
+  lists groups among the reviewers, and never a lane the kernel did not
+  plant. That lane's reviewer files the
   cause as a finding, or says in its coverage why not. Pick the lane whose
   angle the cause is: a leaked secret goes to `blockers`, a stored shape to
   `data-model`.
@@ -350,7 +357,8 @@ every file; weigh what came back:
    discarded for being one.
 4. Keep each finding as `kept:<severity>:<category>`. A bug, data
    integrity or security category carries the bar's Proof word, a
-   requirement one its `R<n>` and a rule one the rule file's path. Discard
+   requirement one its `R<n>` and a rule one the rule file's path, or
+   `rule:engineering` when it cites your instructions, which have none. Discard
    only with a listed reason: `dropped:disputed:<why>`,
    `dropped:false_positive:<path>:<line>`, `dropped:duplicate:<id>` or
    `dropped:outside_diff`. `--note <id>=<text>` adds an optional note to
