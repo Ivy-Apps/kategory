@@ -112,9 +112,8 @@ import State.Review.Render (
  )
 import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
-import State.Review.Slot (ShardRef (..), Slot (..))
-import State.Run.Id (seamsShard)
 import State.Review.Skip (Filter (..), Skip (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Evidence,
     FixVerdict (..),
@@ -122,6 +121,7 @@ import State.Review.Verification (
     Reach (..),
     Verification (..),
  )
+import State.Run.Id (seamsShard)
 import State.Step.Artifact (Judgement (..), nonBlankText)
 import Test.Hspec (
     Spec,
@@ -559,7 +559,10 @@ spec = describe "State.Review.Render" $ do
         it "omits one spender's tokens alone when its are not known" $ do
             let summary =
                     summaryOf
-                        (rendered Map.empty (ranWith (\facts -> facts {tokens = Map.delete Skeptic facts.tokens})))
+                        ( rendered
+                            Map.empty
+                            (ranWith (\facts -> facts {tokens = Map.delete Skeptic facts.tokens}))
+                        )
             summary `shouldNotSatisfy` Text.isInfixOf "Skeptic tokens"
             summary `shouldSatisfy` Text.isInfixOf "Verifier tokens"
 
@@ -670,7 +673,9 @@ spec = describe "State.Review.Render" $ do
                             ( ranWith $ \ran ->
                                 ran
                                     { reviewers =
-                                        Map.singleton (Slot (LaneId BlockersLane) WholeDiff) (Set.singleton (text "@alice <!-- x"))
+                                        Map.singleton
+                                            (Slot (LaneId BlockersLane) WholeDiff)
+                                            (Set.singleton (text "@alice <!-- x"))
                                     }
                             )
                         )
@@ -1355,7 +1360,10 @@ genHostileView = do
             , requirements = Map.singleton (rid "R1") (NotMet, why)
             , discardedConcerns = concerns
             , skipped = [(docs, Deferred deferral)]
-            , ran = base.ran {reviewers = Map.singleton (Slot (LaneId BlockersLane) WholeDiff) models}
+            , ran =
+                base.ran
+                    { reviewers = Map.singleton (Slot (LaneId BlockersLane) WholeDiff) models
+                    }
             }
         )
   where

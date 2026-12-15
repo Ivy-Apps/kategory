@@ -132,7 +132,6 @@ import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
-import State.Step.Fan (skeptic)
 import State.Step.Artifact (
     Judgement,
     NonBlank,
@@ -146,6 +145,7 @@ import State.Step.Artifact (
     shaText,
     urlText,
  )
+import State.Step.Fan (skeptic)
 
 data ReviewReport = ReviewReport
     { run :: RunId
@@ -588,8 +588,9 @@ verdictName = \case
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the id of the reviewer whose slot it
-names: one per slot, so a reviewer on two shards shows twice. @not_terminal@ carries no stage: the plan's @progress.stage@ states
-it once, so the two cannot disagree.
+names: one per slot, so a reviewer on two shards shows twice.
+@not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
+so the two cannot disagree.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case

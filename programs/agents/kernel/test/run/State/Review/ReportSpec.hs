@@ -491,24 +491,29 @@ spec = describe "State.Review.Report" $ do
             ).tokens
                 `shouldBe` Map.empty
 
-        it "sums every reported usage, and a span that reported none changes no total" . hedgehog $ do
-            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
-            let events =
-                    [spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]]
-                        <> [ended n usage | (n, usage) <- zip [0 ..] usages]
-                reportedBoth = [(i, o) | Usage {inputTokens = Just i, outputTokens = Just o} <- usages]
-                tokensOf events' = (runFacts (logOf events')).tokens
-            cover 10 "a span reported no count" (length reportedBoth < length usages)
-            fmap (\t -> (t.input, t.output)) (Map.lookup Reviewers (tokensOf (NonEmpty.fromList events)))
-                === case reportedBoth of
-                    [] -> Nothing
-                    both -> Just (sum (map fst both), sum (map snd both))
-            let silent = fromIntegral (2 * length usages)
-            tokensOf
-                ( NonEmpty.fromList
-                    (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
-                )
-                === tokensOf (NonEmpty.fromList events)
+        it "sums every reported usage, and a span that reported none changes no total"
+            . hedgehog
+            $ do
+                usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                let events =
+                        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+                        ]
+                            <> [ended n usage | (n, usage) <- zip [0 ..] usages]
+                    reportedBoth = [(i, o) | Usage {inputTokens = Just i, outputTokens = Just o} <- usages]
+                    tokensOf events' = (runFacts (logOf events')).tokens
+                cover 10 "a span reported no count" (length reportedBoth < length usages)
+                fmap
+                    (\t -> (t.input, t.output))
+                    (Map.lookup Reviewers (tokensOf (NonEmpty.fromList events)))
+                    === case reportedBoth of
+                        [] -> Nothing
+                        both -> Just (sum (map fst both), sum (map snd both))
+                let silent = fromIntegral (2 * length usages)
+                tokensOf
+                    ( NonEmpty.fromList
+                        (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
+                    )
+                    === tokensOf (NonEmpty.fromList events)
 
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do

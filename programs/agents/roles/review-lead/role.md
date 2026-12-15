@@ -313,7 +313,8 @@ requirement.
 
 At `code` and `sensitive`, with no regressions agent while a group
 exists, the first group's prompt also asks for the Regressions steps, its
-findings under `regressions`. With no tests agent, the regressions prompt,
+findings in its one `## Findings` list, never a `## Regressions` section.
+With no tests agent, the regressions prompt,
 or else that first group's, also asks: does a bug fix come with a test
 that was red before it?
 

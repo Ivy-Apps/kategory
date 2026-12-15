@@ -31,10 +31,10 @@ import State.Review.Fixtures (quoted, text)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.Verification (
     Checking (..),
-    Unchecked (..),
     Evidence,
     GroupStanding (..),
     Reason (..),
+    Unchecked (..),
     Verification (..),
     VerifyRefusal (..),
     checking,
