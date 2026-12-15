@@ -29,6 +29,7 @@ module State.Cli.Command (
     argvText,
     parseCommand,
     parseHook,
+    runCli,
     optparseText,
     failureText,
     initFix,

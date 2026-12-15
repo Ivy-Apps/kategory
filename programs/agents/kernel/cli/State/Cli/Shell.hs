@@ -7,6 +7,7 @@ module State.Cli.Shell (
     Shell,
     main,
     hook,
+    poster,
     runArgvIO,
     storeDurability,
     recordedEvent,
@@ -53,6 +54,7 @@ import Data.Time (UTCTime)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (Error, catchError, runErrorNoCallStack)
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
+import Effects.Backoff (fractionOf)
 import Effects.Clock (Clock, runClockIO)
 import Effects.Clock qualified as Clock
 import Effects.Console (Console, runConsoleIO, useUtf8)
@@ -162,8 +164,25 @@ import State.Cli.Command (
     untargetedReview,
  )
 import State.Cli.Packet qualified as Packet
+import State.Cli.Poster.Command (
+    PostArgs (..),
+    PosterCommand (..),
+    parsePoster,
+    stoppedText,
+ )
+import State.Cli.Poster.GitHub (
+    Listing (..),
+    commentsPath,
+    decodePosted,
+    request,
+    reviewsPath,
+ )
+import State.Cli.Poster.Ledger (PrNumber, capErrorText, checkCaps)
+import State.Cli.Poster.Ledger qualified as Ledger
+import State.Cli.Poster.Step qualified as Step
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
+import State.Cli.Rest (ApiPath (..), ListResult (..))
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
 import State.Cli.Resume qualified as Resume
 import State.Cli.Route (
@@ -347,6 +366,7 @@ import State.Review.Handback (
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
+import State.Review.Post (decodePostPlan)
 import State.Review.Report qualified as Review
 import State.Review.Seed (Tiered (..), lockedNames, lockedReviewers)
 import State.Review.Slot (slotText)
@@ -669,6 +689,106 @@ hook argv = case parseHook argv of
                             pure ExitSuccess
   where
     usage line = Console.err (line <> "\n") $> ExitFailure 2
+
+{- | @poster post@ and @poster posted@, on the pull request of the
+repository @GH_REPO@ names. Exit 0 done; 1 gave up, or GitHub did not
+answer: a rerun resumes; 2 bad usage, repository or plan, before any call.
+
+A rerun posts only what the markers on the pull request do not show. That
+holds for one poster at a time: the workflow's per-PR post concurrency
+group keeps a second from seeing the same part missing and posting it too.
+-}
+poster ::
+    ( Clock :> es
+    , Console :> es
+    , Environment :> es
+    , Gh :> es
+    , Random :> es
+    , RoFileSystem :> es
+    ) =>
+    [Text] ->
+    Eff es ExitCode
+poster argv = case parsePoster argv of
+    Left said -> usageOut "poster" said
+    Right command -> do
+        named <- lookupEnv "GH_REPO"
+        case Artifact.parseRepo . Text.pack =<< named of
+            Nothing -> refused "GH_REPO must name the repository as OWNER/REPO"
+            Just repo ->
+                try
+                    ( case command of
+                        Post args -> postReport repo args
+                        AskPosted number sha -> askPosted repo number sha
+                    )
+                    >>= \case
+                        Right exit -> pure exit
+                        Left (Gh.GhOutage why) -> failed why
+  where
+    refused why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 2
+    failed why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 1
+    postReport repo args =
+        FileSystem.readText args.report >>= \case
+            Nothing -> refused ("no plan at " <> Text.pack args.report)
+            Just raw -> case decodePostPlan (encodeUtf8 raw) of
+                Left why -> refused ("the plan at " <> Text.pack args.report <> ": " <> Text.pack why)
+                Right plan -> case checkCaps args.sha plan of
+                    Left capError -> refused (capErrorText capError)
+                    Right capped ->
+                        posting repo args.pr args.sha (Step.post args.deadline capped) >>= \case
+                            Right () -> pure ExitSuccess
+                            Left why -> failed why
+    askPosted repo number sha =
+        listPosted repo number >>= \case
+            Right observed ->
+                Console.out (if Ledger.posted sha observed then "true\n" else "false\n")
+                    $> ExitSuccess
+            Left why -> failed why
+
+{- | Run the step's actions on GitHub until all is posted, or why not. Each
+continuation gets the time its action ended; a write's, fresh randomness.
+-}
+posting ::
+    (Clock :> es, Gh :> es, Random :> es) =>
+    Artifact.Repo ->
+    PrNumber ->
+    Artifact.Sha ->
+    Step.Action ->
+    Eff es (Either Text ())
+posting repo number sha = \case
+    Step.List continue ->
+        listPosted repo number >>= \case
+            Right observed -> Clock.now >>= \at -> again (continue at observed)
+            Left why -> pure (Left why)
+    Step.Write write continue -> do
+        let (path, payload) = request repo number sha write
+        result <- Gh.restPost path payload
+        at <- Clock.now
+        share <- fractionOf <$> randomBytes 8
+        again (continue at share result)
+    Step.Sleep wait continue -> Clock.sleep wait *> Clock.now >>= again . continue
+    Step.Done -> pure (Right ())
+    Step.GaveUp why -> pure (Left (stoppedText why))
+  where
+    again = posting repo number sha
+
+{- | The pull request's reviews and review comments, or why GitHub did not
+list them: a list that times out is an outage too, and a rerun resumes.
+-}
+listPosted ::
+    (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
+listPosted repo number =
+    listed ReviewList (reviewsPath repo number) >>= \case
+        Left why -> pure (Left why)
+        Right reviews ->
+            fmap (Ledger.Observed reviews) <$> listed CommentList (commentsPath repo number)
+  where
+    listed listing path@(ApiPath shown) =
+        Gh.restList path <&> \case
+            ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
+            Listed pages ->
+                Bifunctor.first
+                    (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
+                    (decodePosted listing pages)
 
 {- | Why the caller's calls are denied, its bound run taken over by another
 session ('Route.takenOver'). A caller with no session, or a log that does

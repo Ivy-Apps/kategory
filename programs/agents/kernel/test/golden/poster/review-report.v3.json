@@ -1,0 +1,21 @@
+{
+  "headSha": "0123456789abcdef0123456789abcdef01234567",
+  "parts": [
+    {
+      "fileLevel": [],
+      "inline": [
+        {
+          "body": "🔴 Blocker · 💬 Other\n\n**the limiter resets on restart**\n\nits count lives in memory\n\n**Fix:** keep the count in the store\n\n<!-- review-location: src/Api.hs:12 -->\n<!-- review:F2.blockers.1 round:2 -->\n",
+          "line": 12,
+          "path": "src/Api.hs"
+        }
+      ],
+      "summary": "## 🔴 Don't merge\n\n1 blocker must be fixed before merge.\n\n**3 findings** · 1 nit · read 1 of 1 file\n\n- 🔴 Blocker · 💬 Other\n  [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9fR12) · New\n  <!-- review-location: src/Api.hs:12 -->\n  <!-- review:F2.blockers.1 round:2 -->\n\n- 🟠 Major · 💬 Other\n  [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · Still open\n  <!-- review-location: src/Api.hs -->\n  <!-- review:F1.tests.2 round:2 -->\n\n- 🟡 Minor · 💬 Other\n  [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · New\n  <!-- review-location: src/Api.hs -->\n  <!-- review:F2.blockers.2 round:2 -->\n\n<details><summary>What this PR does</summary>\n\nFix the parser first.\n\n- R1 Met: it holds\n\n- R2 Not met: the id drops\n\n</details>\n\n<details><summary>Why this verdict</summary>\n\n- 🔴 Blocker: don't merge\n\n- 🟠 Major: changes needed\n\n- 🟡 Minor: mergeable\n\n- ⚪ Nit: mergeable\n\n- A requirement not met: changes needed\n\n- Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.\n\n- No verdict while a reviewer failed or the review read under 70% of its files.\n\n</details>\n\n<details><summary>Outside the diff · Discarded (1)</summary>\n\n- **Outside the diff**: the limiter resets on restart `src/Ui.hs`\n\n</details>\n\n<details><summary>Nits (1)</summary>\n\n- ⚪ Nit · 💬 Other\n  [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · Still open\n  <!-- review-location: src/Api.hs -->\n  <!-- review:F1.tests.1 round:2 -->\n\n</details>\n\n<details><summary>Since last review</summary>\n\n- New: 2\n\n- Still open: 2\n\n- Fixed: 1\n\n- Refuted: 1\n\n</details>\n\n<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Balanced · 0s\n\n3 reviewers: 3 on the default model\n\n</details>"
+    }
+  ],
+  "progress": {
+    "kind": "complete"
+  },
+  "round": 2,
+  "version": 3
+}
