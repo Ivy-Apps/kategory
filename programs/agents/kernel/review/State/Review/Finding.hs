@@ -764,6 +764,8 @@ data Shortfall
       NoDiff
     | -- | The reviewers read too few of the files to review.
       LowCoverage Coverage
+    | -- | The run is not terminal: it stopped at this stage, so no verdict is final.
+      NotTerminal Stage
     deriving stock (Eq, Ord, Show)
 
 {- | How many of the diff's files to review the reviewers read: none a
@@ -785,7 +787,7 @@ coveragePercent = 70
 
 -- | How far a review got before a part of it was posted, earliest first.
 data Stage = Untriaged | Triaged | Verified
-    deriving stock (Eq, Show, Enum, Bounded)
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | As the marker and the post plan spell it: @triaged@.
 stageName :: Stage -> Text

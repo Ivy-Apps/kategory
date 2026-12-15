@@ -35,7 +35,7 @@ import State.Review.Finding (
     oneLine,
     spanning,
  )
-import State.Review.FindingGen (genSeverity, genShortfall)
+import State.Review.FindingGen (genFinishedShortfall, genSeverity)
 import State.Review.Fixtures (
     bareRun,
     findingAt,
@@ -97,7 +97,7 @@ spec = describe "State.Review.Report" $ do
         it
             "states a new kept finding new, at its kept severity, where the review posts it"
             $ map
-                (reported hunks (round' 2))
+                (reported hunks (round' 2) Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
                 ]
@@ -110,6 +110,7 @@ spec = describe "State.Review.Report" $ do
             $ ( reported
                     hunks
                     (round' 2)
+                    Map.empty
                     ( (findingAt "2.blockers.1" inHunk Minor)
                         { why = text (Text.replicate 7000 "The counter lives in memory. ")
                         }
@@ -124,6 +125,7 @@ spec = describe "State.Review.Report" $ do
                     ( reported
                         wideHunks
                         (round' 2)
+                        Map.empty
                         (findingAt "2.blockers.1" l Minor, Kept Major Other)
                     ).shown
                 )
@@ -136,13 +138,14 @@ spec = describe "State.Review.Report" $ do
             reported
                 hunks
                 (round' 2)
+                Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
                 `shouldBe` Reported New Minor (Suppressed outsideDiff)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
             $ map
-                (reported hunks (round' 2))
+                (reported hunks (round' 2) Map.empty)
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
@@ -152,7 +155,7 @@ spec = describe "State.Review.Report" $ do
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
             map
-                ( \decision -> reported hunks (round' 2) (findingAt "1.tests.1" inHunk Major, decision)
+                ( \decision -> reported hunks (round' 2) Map.empty (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
                 `shouldBe` [ Reported Absent Major (Suppressed Fixed)
@@ -416,7 +419,7 @@ spec = describe "State.Review.Report" $ do
         it "law: the verdict is incomplete exactly when a shortfall is stated"
             . hedgehog
             $ do
-                shortfalls' <- forAll (Gen.list (Range.linear 0 3) genShortfall)
+                shortfalls' <- forAll (Gen.list (Range.linear 0 3) genFinishedShortfall)
                 kept <- forAll (Gen.list (Range.linear 0 3) genSeverity)
                 cover 10 "short" (not (null shortfalls'))
                 cover 10 "judged" (null shortfalls')
@@ -525,4 +528,5 @@ spec = describe "State.Review.Report" $ do
             , skipped = []
             , filesRead = Coverage {read = 1, total = 1}
             , shortfalls = []
+            , verifications = Map.empty
             }

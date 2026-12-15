@@ -24,6 +24,7 @@ module State.Review.FindingGen (
     genPartIndex,
     genMergeVerdict,
     genShortfall,
+    genFinishedShortfall,
     genVerification,
     genEvidence,
     genQuote,
@@ -94,7 +95,11 @@ genMergeVerdict :: Gen MergeVerdict
 genMergeVerdict = Gen.enumBounded
 
 genShortfall :: Gen Shortfall
-genShortfall =
+genShortfall = Gen.choice [genFinishedShortfall, NotTerminal <$> genStage]
+
+-- | A shortfall a finished run can have: never 'NotTerminal', which v2 never renders.
+genFinishedShortfall :: Gen Shortfall
+genFinishedShortfall =
     Gen.choice
         [ pure NoPlan
         , SlotFailed <$> genReviewerId

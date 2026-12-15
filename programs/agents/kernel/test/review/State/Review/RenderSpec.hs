@@ -1023,6 +1023,7 @@ viewWith current findings =
         , skipped = []
         , filesRead = Coverage {read = 2, total = 2}
         , shortfalls = []
+        , verifications = Map.empty
         }
 
 limiter, apiTest, docs :: Path

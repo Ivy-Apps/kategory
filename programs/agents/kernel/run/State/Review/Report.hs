@@ -77,12 +77,12 @@ import State.Review.Post (linesPairs)
 import State.Review.Render (
     Hunks,
     InlineComment (..),
-    Kept (..),
     Placement (..),
     RenderedReview (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
+    keptFinding,
     markdownText,
     placement,
     render,
@@ -90,6 +90,7 @@ import State.Review.Render (
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
+import State.Review.Verification (Verification)
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -318,7 +319,7 @@ reviewJson hunks view =
             , "fallback" .= markdownText rendered.fallback
             ]
     , "findings"
-        .= [ findingJson finding (reported hunks view.round (finding, decision))
+        .= [ findingJson finding (reported hunks view.round view.verifications (finding, decision))
            | (finding, decision) <- view.findings
            ]
     ]
@@ -497,6 +498,8 @@ shortfallJson = \case
     SlotUnsettled reviewer -> slotJson "slot_unsettled" reviewer
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
+    NotTerminal _ ->
+        error "shortfallJson: NotTerminal never reaches v2, which renders finished runs only"
   where
     slotJson kind reviewer =
         object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]
@@ -545,8 +548,13 @@ derives from: the kept one, else the one it was raised or posted at.
 data Reported = Reported {baseline :: BaselineState, severity :: Severity, shown :: Shown}
     deriving stock (Eq, Show)
 
-reported :: Hunks -> Round -> (Finding FindingId, Decision) -> Reported
-reported hunks current (finding, decision) = case (origin current finding.id, decision) of
+reported ::
+    Hunks ->
+    Round ->
+    Map FindingId Verification ->
+    (Finding FindingId, Decision) ->
+    Reported
+reported hunks current verdicts (finding, decision) = case (origin current finding.id, decision) of
     (ThisRound, Kept kept category) -> Reported New kept (posted kept category)
     (ThisRound, Dropped reason) -> Reported New finding.severity (Suppressed reason)
     (Earlier _, Kept kept category)
@@ -558,4 +566,4 @@ reported hunks current (finding, decision) = case (origin current finding.id, de
         Reported Unchanged finding.severity (Suppressed reason)
   where
     posted kept category =
-        Posted category (placement hunks current (KeptFinding finding kept category))
+        Posted category (placement hunks current (keptFinding verdicts finding kept category))

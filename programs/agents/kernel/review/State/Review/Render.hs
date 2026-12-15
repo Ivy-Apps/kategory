@@ -18,6 +18,7 @@ module State.Review.Render (
     render,
     verdictOf,
     Kept (..),
+    keptFinding,
     Placement (..),
     placement,
     PostedBullet (..),
@@ -71,7 +72,9 @@ import State.Review.Finding (
     Round,
     Severity (..),
     Shortfall (..),
+    Stage (..),
     Verdict (..),
+    atLine,
     categoryCase,
     categoryConfidence,
     categoryLabel,
@@ -101,10 +104,21 @@ import State.Review.Finding (
     severityVerdict,
     verdictFrom,
  )
+import State.Review.Finding qualified as Finding (Finding (location))
 import State.Review.Handback (Concern, concernItems)
 import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
+import State.Review.Verification (
+    Checking (..),
+    Evidence (..),
+    Treatment,
+    Verification (..),
+    checking,
+    countedSeverity,
+    shownSeverity,
+    treatment,
+ )
 import State.Show (tshow)
 import State.Step.Artifact (
     Judgement (..),
@@ -156,6 +170,8 @@ data ReviewView = ReviewView
     -- ^ How many of the diff's files to review the reviewers read.
     , shortfalls :: [Shortfall]
     -- ^ Each way the review falls short of the data a verdict needs: none when its findings judge it.
+    , verifications :: Map FindingId Verification
+    -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
     }
     deriving stock (Eq, Show)
 
@@ -203,9 +219,11 @@ newtype Markdown = Markdown Text
 markdownText :: Markdown -> Text
 markdownText (Markdown text) = text
 
--- | A kept finding with the severity and category the lead kept it at.
+{- | A kept finding joined with its verification ('keptFinding'): how the
+review treats it, and the category the lead kept it in.
+-}
 data Kept = KeptFinding
-    {finding :: Finding FindingId, severity :: Severity, category :: Category}
+    {finding :: Finding FindingId, treatment :: Treatment, category :: Category}
 
 {- | The summary and the inline comments, each within 'bodyLimit'. Every
 kept finding is a summary bullet, a nit in the collapsed Nits; a finding of
@@ -243,9 +261,32 @@ inlineComment hunks current kept = case placement hunks current kept of
 
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
-    [ KeptFinding finding severity category
+    [ keptFinding view.verifications finding severity category
     | (finding, Kept severity category) <- view.findings
     ]
+
+{- | The one point a kept finding meets its verification: its 'treatment',
+and a Proven one's location moved to its evidence's line, which the
+verifier quoted. Every other finding keeps the reviewer's location.
+
+No group standings yet (t3b): they only tell 'Pending' from 'NotChecked',
+which 'treatment' treats alike.
+-}
+keptFinding :: Map FindingId Verification -> Finding FindingId -> Severity -> Category -> Kept
+keptFinding verdicts finding severity category =
+    KeptFinding
+        { finding = finding {Finding.location = location}
+        , treatment = treatment severity checked
+        , category
+        }
+  where
+    checked = checking verdicts Map.empty finding.id
+    location = case checked of
+        Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
+        Checked (Unproven _) -> finding.location
+        Checked (Disproven _ _) -> finding.location
+        NotChecked -> finding.location
+        Pending -> finding.location
 
 {- | Where the posted review shows a kept finding: over its lines, on its
 last line alone, or in the summary.
@@ -298,7 +339,7 @@ summaryParts detailOf view =
     , Stays
         ( impactOf
             verdict
-            (keptSeverities view.findings)
+            (countedSeverities keptAll)
             (map fst (Map.elems view.requirements))
         )
     ]
@@ -323,8 +364,9 @@ summaryParts detailOf view =
            ]
   where
     verdict = verdictOf view
+    keptAll = keptFindings view
     (nitsKept, findingsKept) =
-        partition ((== Nit) . (.severity)) (sortOn keptOrder (keptFindings view))
+        partition ((== Nit) . shownSeverity . (.treatment)) (sortOn keptOrder keptAll)
     findings' = map detailed findingsKept
     nits = map detailed nitsKept
     detailed kept =
@@ -335,21 +377,23 @@ summaryParts detailOf view =
     discards = discarded view.round view.findings view.discardedConcerns
     titled title items = title <> " (" <> tshow (length items) <> ")"
 
-{- | What the kept findings and the requirement verdicts say about merging,
-or none while the review falls short ('verdictFrom').
+{- | What the counted findings and the requirement verdicts say about
+merging, or none while the review falls short ('verdictFrom'). Proof before
+blocking: a finding the verifier could not prove, or disproved, never
+blocks ('countedSeverity').
 -}
 verdictOf :: ReviewView -> Verdict
 verdictOf view =
     verdictFrom
         view.shortfalls
-        (mergeVerdict (keptSeverities view.findings) (fst <$> view.requirements))
+        (mergeVerdict (countedSeverities (keptFindings view)) (fst <$> view.requirements))
 
-keptSeverities :: [(Finding FindingId, Decision)] -> [Severity]
-keptSeverities findings = [severity | (_, Kept severity _) <- findings]
+countedSeverities :: [Kept] -> [Severity]
+countedSeverities kept = [severity | Just severity <- map (countedSeverity . (.treatment)) kept]
 
 -- | Worst first, and within one severity bugs before style ('CategoryCase''s order).
 keptOrder :: Kept -> (Down Severity, CategoryCase)
-keptOrder kept = (Down kept.severity, categoryCase kept.category)
+keptOrder kept = (Down (shownSeverity kept.treatment), categoryCase kept.category)
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
@@ -416,6 +460,7 @@ data Missed
     | UnsettledSlots
     | Diffless
     | TooFewRead Coverage
+    | StoppedAt Stage
     deriving stock (Eq, Ord)
 
 missedOf :: Shortfall -> Missed
@@ -425,6 +470,7 @@ missedOf = \case
     SlotUnsettled _ -> UnsettledSlots
     NoDiff -> Diffless
     LowCoverage coverage -> TooFewRead coverage
+    NotTerminal stage -> StoppedAt stage
 
 shortfallText :: Missed -> Int -> Text
 shortfallText kind n = case kind of
@@ -442,6 +488,10 @@ shortfallText kind n = case kind of
             <> " to review: a verdict needs "
             <> tshow coveragePercent
             <> "%."
+    StoppedAt stage -> case stage of
+        Untriaged -> "The review stopped before the lead triaged its findings."
+        Triaged -> "The review stopped before its verifiers checked every kept finding."
+        Verified -> "The review stopped after its verifiers, before it finished."
 
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
@@ -468,7 +518,7 @@ bullet :: Url -> Round -> Kept -> Text
 bullet pr posted kept =
     Text.intercalate
         "\n"
-        [ "- " <> header kept.severity kept.category
+        [ "- " <> header (shownSeverity kept.treatment) kept.category
         , "  ["
             <> linkText kept.finding.title
             <> "]("
@@ -855,7 +905,7 @@ inlineBody :: Round -> Kept -> Text
 inlineBody posted kept =
     Text.intercalate
         "\n\n"
-        ( [ header kept.severity kept.category
+        ( [ header (shownSeverity kept.treatment) kept.category
           , "**" <> reviewerText kept.finding.title <> "**"
           ]
             <> commentDetail kept
