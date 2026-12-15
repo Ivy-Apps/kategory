@@ -10,6 +10,7 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Review.Finding (Decision (..), FindingId, Path, Severity (..))
 import State.Review.FindingGen (
     genCategory,
@@ -17,13 +18,14 @@ import State.Review.FindingGen (
     genEvidence,
     genFindingId,
     genFixVerdict,
+    genGroupStanding,
     genPath,
     genReach,
     genReason,
     genSeverity,
     genVerification,
  )
-import State.Review.Fixtures (line, path)
+import State.Review.Fixtures (line, quoted)
 import State.Review.Verification (
     Checking (..),
     Evidence (..),
@@ -175,7 +177,7 @@ genGroups :: Gen [(NonEmpty FindingId, GroupStanding)]
 genGroups =
     Gen.list
         (Range.linear 0 4)
-        ((,) <$> Gen.nonEmpty (Range.linear 1 4) genFindingId <*> Gen.enumBounded)
+        ((,) <$> Gen.nonEmpty (Range.linear 1 4) genFindingId <*> genGroupStanding)
 
 -- | Groups none of which holds the finding.
 groupsWithout :: FindingId -> Gen [(NonEmpty FindingId, GroupStanding)]
@@ -221,5 +223,5 @@ evidence path' n cut =
         }
 
 -- | Evidence in @src/a.hs@.
-evidenceAt :: Int -> Text -> Evidence
-evidenceAt = evidence (path "src/a.hs")
+evidenceAt :: Natural -> Text -> Evidence
+evidenceAt = quoted "src/a.hs"

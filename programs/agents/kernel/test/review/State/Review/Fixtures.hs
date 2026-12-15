@@ -11,6 +11,8 @@ module State.Review.Fixtures (
     prUrl,
     bareRun,
     findingAt,
+    quoted,
+    reason,
     known,
 ) where
 
@@ -37,6 +39,7 @@ import State.Review.Finding (
     roundFrom,
  )
 import State.Review.Render (RunFacts (..))
+import State.Review.Verification (Evidence (..), Quote (..), Reason (..))
 import State.Step.Artifact (NonBlank, Url (..), knownNonBlank)
 
 -- | The PR every review fixture is on.
@@ -83,6 +86,13 @@ findingAt fid location severity =
         (text "the limiter resets on restart")
         (text "its count lives in memory")
         (text "keep the count in the store")
+
+-- | A verdict's evidence: the quote on this line of this file.
+quoted :: Text -> Natural -> Text -> Evidence
+quoted file n cut = Evidence {path = path file, line = line n, quote = Quote (text cut)}
+
+reason :: Text -> Reason
+reason = Reason . text
 
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")

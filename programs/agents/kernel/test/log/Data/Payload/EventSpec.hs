@@ -2163,7 +2163,7 @@ eventGoldens =
         (Review.findingId "1.blockers.1")
         ( Verification.Proven
             Review.Blocker
-            (verdictEvidence "src/Api.hs" 42 "token == expected")
+            (Review.quoted "src/Api.hs" 42 "token == expected")
             ( Just
                 ( Verification.Reach
                     ( atLine (Review.path "src/Main.hs") (Review.line 9)
@@ -2181,26 +2181,26 @@ eventGoldens =
                 (Review.findingId "1.blockers.1")
                 ( Verification.Proven
                     Review.Minor
-                    (verdictEvidence "src/Api.hs" 42 "expected")
+                    (Review.quoted "src/Api.hs" 42 "expected")
                     Nothing
                     fix
                 )
            | fix <-
                 [ Verification.FixImproved (titled "compare in constant time")
                 , Verification.FixDropped
-                    (Verification.Reason (titled "the fix breaks the old clients"))
+                    (Review.reason "the fix breaks the old clients")
                 ]
            ]
         <> [ FindingVerified
                 (Review.findingId "1.blockers.2")
                 ( Verification.Unproven
-                    (Verification.Reason (titled "no caller reaches the handler"))
+                    (Review.reason "no caller reaches the handler")
                 )
            , FindingVerified
                 (Review.findingId "1.blockers.3")
                 ( Verification.Disproven
-                    (Verification.Reason (titled "the token is checked first"))
-                    (verdictEvidence "src/Main.hs" 12 "checkToken req")
+                    (Review.reason "the token is checked first")
+                    (Review.quoted "src/Main.hs" 12 "checkToken req")
                 )
            ]
     , ConcernDropped
@@ -2226,11 +2226,6 @@ eventGoldens =
     ]
   where
     raisedAt fid location = Review.findingAt fid location Review.Blocker
-    verdictEvidence file n quote =
-        Verification.Evidence
-            (Review.path file)
-            (Review.line n)
-            (Verification.Quote (titled quote))
     -- Each discard reason, the false positive's with a note.
     discards =
         [ Review.Discard (Review.Duplicate (Review.findingId "1.blockers.2")) Nothing

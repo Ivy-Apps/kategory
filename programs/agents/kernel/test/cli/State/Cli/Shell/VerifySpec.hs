@@ -16,19 +16,16 @@ import State.Review.Finding (
     Severity (..),
     atLine,
  )
-import State.Review.Fixtures (findingId, line, path)
+import State.Review.Fixtures (findingId, path, quoted, reason)
 import State.Review.Log (Change (..), DiffFile (..))
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
-    Quote (..),
     Reach (..),
-    Reason (..),
     Verification (..),
     VerifyRefusal (..),
  )
 import State.Run.Event (Branch (..), Sha (..))
-import State.Step.Artifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -153,17 +150,6 @@ proven evidence =
         evidence
         (Just (Reach (atLine evidence.path evidence.line :| [])))
         FixKept
-
-quoted :: Text -> Int -> Text -> Evidence
-quoted file n cut =
-    Evidence
-        { path = path file
-        , line = line (fromIntegral n)
-        , quote = Quote (knownNonBlank cut)
-        }
-
-reason :: Text -> Reason
-reason = Reason . knownNonBlank
 
 removed :: Text -> DiffFile
 removed file = DiffFile {path = path file, change = Deleted, filtered = Nothing, hunks = []}
