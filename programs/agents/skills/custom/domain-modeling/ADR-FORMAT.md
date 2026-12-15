@@ -1,30 +1,62 @@
 # ADR Format
 
-ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc.
+ADRs live in `docs/adr/` as `NNNN-slug.md`, four digits: `0001-slug.md`, `0002-slug.md` and so on. ADR 0, `0000-index.md`, is the index.
 
-Create the `docs/adr/` directory lazily: only when the first ADR is needed.
+Create the `docs/adr/` directory lazily: only when the first ADR is needed. Write ADR 0 with it.
+
+A repo whose own written rules set another ADR process follows those rules.
 
 ## Template
 
 ```md
 # {Short title of the decision}
 
-{1-3 sentences: what's the context, what did we decide, and why.}
+## Context
+
+{The forces at play today.}
+
+## Decision
+
+{What we do, in present tense.}
+
+## Consequences
+
+{What follows from it, good and bad.}
 ```
 
-That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why*, not in filling out sections.
+Each section can be a sentence or two. The value is in recording *that* a decision was made and *why*, not in filling out sections.
 
-## Optional sections
+One optional section goes last: **Considered options**, only for rejected options still worth knowing.
 
-Only include these when they add genuine value. Most ADRs won't need them.
+## One current truth
 
-- **Status** frontmatter (`proposed | accepted | deprecated | superseded by ADR-NNNN`): useful when decisions are revisited
-- **Considered Options**: only when the rejected alternatives are worth remembering
-- **Consequences**: only when non-obvious downstream effects need to be called out
+An ADR states the decision as it holds today.
+
+- Write in present tense. No Status, no History section, no "supersedes" line, no dates.
+- A changed decision overwrites its ADR in place: same number, same file.
+- A dead decision is deleted, and its line leaves ADR 0.
+- A merged decision is deleted, and the ADR it joined absorbs its text.
+- When an ADR and the code disagree, the code is the truth: fix the ADR. The repo's path rules (such as `.claude/rules`) also win over an ADR.
+
+This deviates from Nygard on purpose. Nygard keeps a superseded ADR with a Status. We delete and overwrite instead: git keeps the history, and an agent must read one current truth.
+
+## ADR 0, the index
+
+`docs/adr/0000-index.md` lists every ADR, one relative link per line, then the next free number:
+
+```md
+# Architecture decisions
+
+- [Postgres for the write model](0001-postgres-for-write-model.md)
+
+Next number: 0002.
+```
+
+Relative links let a link checker catch a deleted ADR. Adding, retitling or deleting an ADR updates ADR 0 in the same change.
 
 ## Numbering
 
-Scan `docs/adr/` for the highest existing number and increment by one.
+Take the next number from ADR 0, then raise it there. Never reuse a number, even a deleted one (Nygard). An old link or commit must never point at a different decision. With no ADR 0 yet, take the highest number git ever saw under `docs/adr/`, deleted files included, plus one.
 
 ## When to offer an ADR
 

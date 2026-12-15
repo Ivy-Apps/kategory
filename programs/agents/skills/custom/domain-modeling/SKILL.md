@@ -17,6 +17,7 @@ Most repos have a single context:
 ├── GLOSSARY.md
 ├── docs/
 │   └── adr/
+│       ├── 0000-index.md
 │       ├── 0001-event-sourced-orders.md
 │       └── 0002-postgres-for-write-model.md
 └── src/
@@ -73,3 +74,5 @@ Only offer to create an ADR when all three are true:
 3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
 
 If any of the three is missing, skip the ADR. Use the format in `~/.claude/skills/domain-modeling/ADR-FORMAT.md`.
+
+An ADR holds only the current decision. When a decision changes, overwrite its ADR. When one dies, delete it and its line in ADR 0.
