@@ -426,6 +426,11 @@ const publish = () => {
       deadline: null,
       spawns: [{ role: "researcher", assignment: null, allowed: 1 - researchers.started, brief: "## research ..." }],
     }),
+    derisk: () => ({
+      spawning: "spawner",
+      deadline: null,
+      spawns: [{ role: "skeptic", assignment: null, allowed: 1, brief: "## derisk ..." }],
+    }),
     aborted: () => ({ spawning: "spawner", deadline: null, spawns: ["stuck"].filter(listed).map(reviewer) }),
     lead: () => ({ spawning: "lead", deadline: null, spawns: [reviewer("ok")] }),
     unready: () => null,
@@ -510,8 +515,10 @@ const call = async (name, agents, extra = {}) => {
   } catch (error) {
     result = `threw: ${error.message}`;
   }
-  // Each child's steps in order, from the fake client and the envelopes.
+  // Each child's steps in order, from the fake client and the envelopes, and
+  // the children each end's envelope named running.
   const steps = {};
+  const running = {};
   for (const entry of readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))) {
     const id = entry.id ?? entry.callID;
     const step =
@@ -525,8 +532,11 @@ const call = async (name, agents, extra = {}) => {
               ? `before ${entry.tool} by ${entry.origin}`
               : `after ${entry.output.output.match(/state="(\w+)"/)[1]} of ${entry.output.metadata.sessionId}`;
     steps[id] = [...(steps[id] ?? []), step];
+    if (entry.hook === "after") {
+      running[id] = entry.running;
+    }
   }
-  return { result, steps, seconds: Math.round((Date.now() - started) / 1000) };
+  return { result, steps, running, seconds: Math.round((Date.now() - started) / 1000) };
 };
 
 const review = await call("review", undefined, { deadline: new Date(Date.now() + 1500).toISOString() });
@@ -535,10 +545,11 @@ const gather = await call("gather", [
   { role: "researcher", prompt: "topic B" },
   { role: "reviewer", prompt: "not now" },
 ]);
+const derisk = await call("derisk", [{ role: "researcher", prompt: "topic A" }]);
 const abortedCall = await call("aborted", []);
 const leadSpawns = await call("lead", []);
 const unready = await call("unready", [{ role: "researcher", prompt: "topic A" }]);
-console.log(JSON.stringify({ review, gather, aborted: abortedCall, lead: leadSpawns, unready }));
+console.log(JSON.stringify({ review, gather, derisk, aborted: abortedCall, lead: leadSpawns, unready }));
 EOF
 SPAWN_LOG=$PWD/spawn.log READY_FILE=$PWD/ready.json BUN_BE_BUN=1 "$kategory" spawner.mjs "$PWD/spawn-plugin.mjs" "$project" \
   >spawner.out 2>&1 || fail "the spawner test did not run: $(cat spawner.out)"
@@ -571,9 +582,14 @@ for part in '<task id=\"ses_5\" state=\"completed\">\n<task_result>\nfail'"'"'s 
   'Denied: reviewer denied: not on the ready list' \
   'agent-hook-opencode failed, so no hook judged this: boom' \
   '<task_error>\nsession.create failed: {\"message\":\"no session for nostart\"}' \
-  '<task id=\"ses_3\" state=\"error\">\n<task_error>\naborted'; do
+  '<task id=\"ses_3\" state=\"error\">\n<task_error>\nchild deadline passed: aborted'; do
   spawned ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
 done
+# Each end's envelope names the spawner's other children still prompting,
+# never the child that ended: the respawn ends while the hung child runs, and
+# the hung child ends last.
+spawned '.review.running.ses_5 == ["ses_3"] and .review.running.ses_3 == []' \
+  "an end's envelope did not name the children still running" .review.running
 # At a research step, the lead's agents of the step's role start, as many as
 # it allows, each with the step's brief and its topic; the rest are reported.
 spawned '.gather.steps | [.[] | .[2]] == ["prompt researcher: ## research ...\n\ntopic A"]' \
@@ -581,9 +597,15 @@ spawned '.gather.steps | [.[] | .[2]] == ["prompt researcher: ## research ...\n\
 for part in 'researcher, agent 2: the ready list allowed no more' 'reviewer, agent 3: the ready list allowed no more'; do
   spawned ".gather.result | contains(\"$part\")" "the research result lacks $part" .gather.result
 done
+# A role the step does not take is reported with the role it takes.
+spawned '.derisk.steps == {} and .derisk.result == "Not started: researcher, agent 1: the ready list allowed no more of it. It allows: skeptic."' \
+  "the refusal did not name the role the ready list allows" .derisk
 # The lead's call aborted: its child is aborted and its end told, at once.
 spawned '.aborted.steps.ses_7[-2:] == ["abort", "after error of ses_7"] and .aborted.seconds < 1' \
   "an aborted call left its child running" .aborted
+# No deadline stopped it, so its end names none.
+spawned '.aborted.result | contains("<task_error>\naborted")' \
+  "an aborted call's child was reported as past its deadline" .aborted.result
 # A ready list that fails: the call says so, and only that.
 spawned '.unready.steps == {} and .unready.result == "threw: state next --json failed: no run here"' \
   "a failed ready list was not reported alone" .unready
