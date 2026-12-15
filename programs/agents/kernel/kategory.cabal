@@ -651,6 +651,8 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Doubles.GitHubFake
+    Doubles.GitHubFakeSpec
     Effects.CtxFolderSpec
     Effects.GhRestSpec
     State.Category.LawsSpec
@@ -696,6 +698,7 @@ library cli-testlib
     , hspec-hedgehog
     , kategory:category
     , kategory:cli
+    , kategory:effects
     , kategory:effects-testlib
     , kategory:flows
     , kategory:flows-testlib
