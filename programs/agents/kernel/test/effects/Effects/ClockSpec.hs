@@ -1,0 +1,47 @@
+module Effects.ClockSpec (spec) where
+
+import Data.Time (
+    NominalDiffTime,
+    UTCTime (..),
+    addUTCTime,
+    diffUTCTime,
+    fromGregorian,
+ )
+import Doubles.Clock (runClockFake)
+import Effectful (runEff, runPureEff)
+import Effects.Clock (now, runClockIO, sleep)
+import Hedgehog (forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = do
+    describe "Effects.Clock" $
+        it "reads the time at least the slept duration later" $ do
+            (before, after) <- runEff . runClockIO $ (,) <$> now <*> (sleep wait *> now)
+
+            -- Each reading is floored to the millisecond, so the gap may lose up to one.
+            diffUTCTime after before `shouldSatisfy` (>= wait - 0.001)
+
+    describe "Doubles.Clock" $ do
+        it "reads the start plus the slept duration" $
+            fst (runPureEff . runClockFake start $ sleep 1.5 *> now)
+                `shouldBe` addUTCTime 1.5 start
+
+        it "stands still on a non-positive sleep, as threadDelay returns at once" $
+            fst (runPureEff . runClockFake start $ sleep (-2) *> now) `shouldBe` start
+
+        it "moves on by the sum of its sleeps and ends where it was last read"
+            . hedgehog
+            $ do
+                waits <- forAll $ Gen.list (Range.linear 0 20) seconds
+                let (read', end) = runPureEff . runClockFake start $ mapM_ sleep waits *> now
+
+                read' === addUTCTime (sum waits) start
+                end === read'
+  where
+    wait = 0.02 :: NominalDiffTime
+    start = UTCTime (fromGregorian 2026 12 14) 0
+    seconds = (/ 1000) . fromInteger <$> Gen.integral (Range.linear 0 100000)

@@ -263,6 +263,7 @@ import State.Protocol.Hook (
     Call (..),
     Called (..),
     Delivery (..),
+    Earlier (..),
     End (..),
     Gate (..),
     HandbackVerdict (..),
@@ -822,7 +823,7 @@ spawnUnadmitted run toolCall =
 -- | The call of a lead's spawn, when it names one: the spawn hook may deny it.
 spawnCallOf :: Want -> Maybe ToolCallId
 spawnCallOf = \case
-    SpawnRole _ spawn _ -> (.toolCall) <$> spawn
+    SpawnRole _ spawn _ _ -> (.toolCall) <$> spawn
     ResumeRun _ -> Nothing
     StartsSpan _ -> Nothing
     Hook.HandedBack {} -> Nothing
@@ -1121,7 +1122,7 @@ wantAt steps name call want bound linked = case want of
             <$> stashModel name call opened.model
             <*> atRun steps name call want bound
     -- The route hook denies an unbound lead's spawn: no agent runs, so its run records none.
-    SpawnRole role spawn _ -> case bound of
+    SpawnRole role spawn _ _ -> case bound of
         Just _ -> atRun steps name call want bound
         Nothing ->
             slotFor call.session (keyOf call.agent)
@@ -1142,8 +1143,11 @@ tokenOf message = either (const Nothing) (.token) (parseHandback message)
 
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
-the events its block adds first, and keeps the text on the event. One the
-hook or the lead recorded already logs nothing.
+the events its block adds first, and keeps the text on the event. It ends
+the span the slot's worker holds too, if one is open ('Fold.returnOf'), so
+no span stays open past its hand-back; a hook's later end of it writes
+nothing ('plannedSource'). One the hook or the lead recorded already logs
+nothing.
 -}
 reviewerHandback :: Stamp -> Loaded -> AgentRole -> Review.Slot -> Text -> Plan
 reviewerHandback stamp run role reviewer message
@@ -1151,7 +1155,7 @@ reviewerHandback stamp run role reviewer message
         reviewerAlready run.state.review.rejected reviewer move
     | otherwise =
         Plan
-            (added <> [ReviewerMoved reviewer move])
+            (added <> [ReviewerMoved reviewer move] <> maybeToList ended)
             ( \_ new ->
                 printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
             )
@@ -1159,6 +1163,19 @@ reviewerHandback stamp run role reviewer message
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing message
     move = ReviewerHandedBack told' (Just message)
+    {- A known gap: this end has no usage to report, and a hook's later end
+    of the span, which has its real usage, writes nothing: the span is no
+    longer open. The replace path ('Fold.endSpan') takes only a span ended
+    with no hand-back, so carrying the usage over needs a new parked state in the
+    fold and a usage merge in the reports. It costs the span's token count
+    only when the lead's pipe lands before the hook's end. -}
+    ended =
+        Fold.returnOf
+            run.state
+            role
+            Nothing
+            (Just (Fold.OnReviewer reviewer))
+            (WithHandback told' message)
 
 {- | What a reviewer's hand-back tells, and the events it adds, which the run
 takes ('Attempt.settleAttempt'), raised by its worker's span when known:
@@ -1829,7 +1846,7 @@ runAnswer steps call found want = case want of
                             <> showRun steps after.g after.state (keptLines after)
                             <> out.text
                         )
-    SpawnRole spawned spawn origin -> do
+    SpawnRole spawned spawn origin earlier -> do
         parent <- callerSpan call
         (facts, told) <- readFacts
         tool <- spawnerTool
@@ -1914,7 +1931,11 @@ runAnswer steps call found want = case want of
                             | let refusal = SpawnRefused spawned why
                             ]
                         )
-                Nothing -> spawnLogged stamp run
+                {- No agent runs a call an earlier hook denied, and no event tells of it
+                again: a span or step logged for it would stay open for good. -}
+                Nothing -> case earlier of
+                    EarlierAllowed -> spawnLogged stamp run
+                    EarlierDenied -> ([], "")
     StartsSpan spawn -> do
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn
@@ -3246,8 +3267,27 @@ recordedWithBlobs ::
     Loaded ->
     Either Unplanned Plan ->
     (Appending, Either Failure Output)
-recordedWithBlobs again bytesRead stamp run =
-    withBlobs (bytesRead <> readBytes again.files) . record stamp run (repeat Cli)
+recordedWithBlobs again bytesRead stamp run plan =
+    withBlobs
+        (bytesRead <> readBytes again.files)
+        ( record
+            stamp
+            run
+            (foldMap (map (plannedSource run.state.run) . (.events)) plan)
+            plan
+        )
+
+{- | Who writes an event a command planned: the CLI, but a span's end is
+keyed on its span as the hook keys it ('spanEndedSource'), so the store
+logs it once, whoever ends the span first. A command ends only an open span
+('Fold.returnOf'), never one a hand-back replaces.
+-}
+plannedSource :: RunId -> Event -> Source
+plannedSource run event =
+    maybe
+        Cli
+        (spanEndedSource run)
+        (listToMaybe [ended | SpanEnded ended _ _ _ <- [event]])
 
 -- | The plan, its events 'resnapshotting' first, saying the files skipped first.
 resnapshotted :: Stamp -> Reread -> Loaded -> Plan -> Plan

@@ -50,6 +50,7 @@ import Database.SQLite3.Bindings (CDatabase, CStatement, c_sqlite3_prepare_v2)
 import Database.SQLite3.Bindings.Types (CError (..), CNumBytes (..))
 import Database.SQLite3.Direct (Database (..), Statement (..), Utf8 (..))
 import Database.SQLite3.Direct qualified as Direct
+import Effects.Store.Connection (busyWaitPragma)
 import Foreign (FunPtr, Ptr, alloca, freeHaskellFunPtr, minusPtr, nullPtr, peek)
 import Foreign.C (CInt (..), CString, peekCString)
 
@@ -73,7 +74,7 @@ readOnly :: FilePath -> (ReadOnly -> IO a) -> IO a
 readOnly path act =
     bracket (wrap authorize) freeHaskellFunPtr $ \callback ->
         bracket open SQLite.close $ \db@(Database raw) -> do
-            SQLite.exec db "PRAGMA busy_timeout = 5000"
+            SQLite.exec db busyWaitPragma
             _ <- c_limit raw limitAttached 0
             installed <- c_set_authorizer raw callback nullPtr
             if installed == 0

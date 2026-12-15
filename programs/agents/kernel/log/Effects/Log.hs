@@ -87,7 +87,13 @@ import Effectful (
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Error.Static (Error, throwError)
 import Effects.Environment (Environment, lookupEnv)
-import Effects.Store.Connection (Durability, OpenRefusal, Store (..), withStore)
+import Effects.Store.Connection (
+    Durability,
+    OpenRefusal,
+    Store (..),
+    patience,
+    withStore,
+ )
 import Effects.Store.Events (Batch (..), Write (..))
 import Effects.Store.Events qualified as Store
 import Effects.Store.Report qualified as Report
@@ -339,9 +345,9 @@ sql = send . Sql
 
 {- | The log in the run store the environment names ('runStore'), opened for
 each operation at this durability, its rows read through these upcasts. A
-file that is not this kernel's store is an 'OpenRefusal'. A store error, such
-as a lock still held after the wait, or no store at all, throws an
-'IOException': an outage the shell tells.
+file that is not this kernel's store is an 'OpenRefusal'. A busy store is
+retried for up to 'patience'. A store error, such as a lock still held past
+that, or no store at all, throws an 'IOException': an outage the shell tells.
 -}
 runLogIO ::
     (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
@@ -355,7 +361,8 @@ runLogIO upcasts durability = interpret $ \_ op -> do
                     (userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path")
                 )
         Just db ->
-            liftIO (withStore durability db (projected upcasts) (onStore upcasts db op))
+            liftIO
+                (withStore patience durability db (projected upcasts) (onStore upcasts db op))
                 >>= either throwError pure
 
 onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a

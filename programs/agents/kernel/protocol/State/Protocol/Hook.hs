@@ -49,6 +49,7 @@ module State.Protocol.Hook (
     callOf,
     ToolCallId (..),
     Origin (..),
+    Earlier (..),
     Spawn (..),
     Agent (..),
     Tool (..),
@@ -278,9 +279,18 @@ data HookEvent
     = SessionStart Call Opened
     | {- | The tool's call, its input, a spawn's model and its provider
       ('spawnModel'), what a hand-back's requests got back (none reported
-      for any other tool), and who made the call.
+      for any other tool), who made the call, and whether a hook before
+      this one denied it.
       -}
-      BeforeTool Call Tool (Maybe ToolCallId) Object (Maybe Model) Response Origin
+      BeforeTool
+        Call
+        Tool
+        (Maybe ToolCallId)
+        Object
+        (Maybe Model)
+        Response
+        Origin
+        Earlier
     | {- | The tool's call, its input, its output as the client gave it, and
       the context the agent's newest model call sent, when the client knows it.
       -}
@@ -340,7 +350,7 @@ instance HasField "agent" Call (Maybe Agent) where
 callOf :: HookEvent -> Call
 callOf = \case
     SessionStart call _ -> call
-    BeforeTool call _ _ _ _ _ _ -> call
+    BeforeTool call _ _ _ _ _ _ _ -> call
     AfterTool call _ _ _ _ _ -> call
     AgentStart call -> call
     PromptExpansion call _ _ -> call
@@ -367,6 +377,20 @@ originName :: Origin -> Text
 originName = \case
     ByAgentCall -> "agent"
     BySpawnerTool -> "spawner"
+
+{- | The verdict of the hooks before this one in @agent_hook.py@'s chain,
+as the wire's @denied@ tells it: a call one of them denied never runs, and
+no event after it tells so.
+-}
+data Earlier = EarlierAllowed | EarlierDenied
+    deriving stock (Eq, Show)
+
+-- | The wire's @denied@: left out or null, as an adapter older than the key sends it, is allowed so far.
+earlierFrom :: Maybe Bool -> Earlier
+earlierFrom = \case
+    Just True -> EarlierDenied
+    Just False -> EarlierAllowed
+    Nothing -> EarlierAllowed
 
 -- | The subagent making the call; the lead is none. Either field is absent when its agent gives none.
 data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole}
@@ -496,6 +520,7 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                     <*> response o
                     -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
                     <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
+                    <*> (earlierFrom <$> o .:? "denied")
             "afterTool" ->
                 AfterTool call
                     <$> tool o
@@ -608,9 +633,10 @@ data Want
     = -- | Why the session started.
       ResumeRun Opened
     | {- | The role the lead spawns, when its input names one, the span it
-      starts, when its call makes one, and who made the call.
+      starts, when its call makes one, who made the call, and whether an
+      earlier hook denied it.
       -}
-      SpawnRole (Maybe AgentRole) (Maybe Spawn) Origin
+      SpawnRole (Maybe AgentRole) (Maybe Spawn) Origin Earlier
     | -- | A subagent's spawn: only the span it starts.
       StartsSpan Spawn
     | {- | A step runner's hand-back ('trackedRole'): its message, who sent it,
@@ -700,12 +726,15 @@ wants steps hook event = case hook of
         AgentStop {} -> undeclared
         AgentError {} -> undeclared
         SessionEnded {} -> undeclared
-    -- Every spawn in a run starts a span; only the lead's is a step of its flow.
+    {- Every spawn in a run starts a span; only the lead's is a step of its
+    flow. A spawn an earlier hook denied never runs: a subagent's starts
+    nothing, and the lead's only logs the run's own refusal, if any. -}
     SpawnHook -> case event of
-        BeforeTool call _ toolCall input model _ origin ->
-            Right $ case lead call (SpawnRole role spawn origin) of
-                Just job -> Just job
-                Nothing -> Asks . StartsSpan <$> spawn
+        BeforeTool call _ toolCall input model _ origin earlier ->
+            Right $ case (lead call (SpawnRole role spawn origin earlier), earlier) of
+                (Just job, _) -> Just job
+                (Nothing, EarlierAllowed) -> Asks . StartsSpan <$> spawn
+                (Nothing, EarlierDenied) -> Nothing
           where
             role = AgentRole <$> textAt "subagent_type" input
             spawn =
@@ -723,7 +752,7 @@ wants steps hook event = case hook of
         SessionEnded {} -> undeclared
     -- Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
     HandbackHook -> case event of
-        BeforeTool call _ _ input _ response _ -> Right $ case (call.agent, textAt "message" input) of
+        BeforeTool call _ _ input _ response _ _ -> Right $ case (call.agent, textAt "message" input) of
             (Just agent, Just message) -> Just . Asks $ case trackedRole steps agent of
                 Just role -> HandedBack message agent role response
                 Nothing -> SpanHandback message response
@@ -745,7 +774,7 @@ wants steps hook event = case hook of
         AgentError {} -> undeclared
         SessionEnded {} -> undeclared
     RouteHook -> case event of
-        BeforeTool call tool toolCall input _ _ _ ->
+        BeforeTool call tool toolCall input _ _ _ _ ->
             Right $
                 Routes <$> case tool of
                     Shell -> RunsShell <$> textAt "command" input
@@ -772,7 +801,7 @@ wants steps hook event = case hook of
                 ( (\typedLead -> Begins (TypedSkill typedLead (typedOf =<< args)))
                     <$> leadSkill skill
                 )
-        BeforeTool _ tool _ input _ _ _ ->
+        BeforeTool _ tool _ input _ _ _ _ ->
             Right
                 ( Begins . CalledSkill
                     <$> (guard (tool == Skill) *> textAt "skill" input >>= leadSkill)

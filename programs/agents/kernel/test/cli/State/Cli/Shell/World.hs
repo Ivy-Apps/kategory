@@ -112,6 +112,7 @@ module State.Cli.Shell.World (
     handedBackBy,
     spawnedWith,
     bySpawner,
+    deniedEarlier,
     spawned,
     spawnedAs,
     spawnedSlice,
@@ -192,7 +193,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Word (Word8)
-import Doubles.Clock (runClockFixed)
+import Doubles.Clock (runClockFake)
 import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
 import Doubles.Environment (runEnvironmentGiven)
@@ -398,9 +399,9 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let (((opened, OtherTops others), disk), streams) =
+    let ((((opened, OtherTops others), disk), streams), clock) =
             runPureEff
-                . runClockFixed w.clock
+                . runClockFake w.clock
                 . runConsoleCaptured input
                 . runEnvironmentGiven w.env
                 . runState w.disk
@@ -416,7 +417,7 @@ withDoubles input program w =
                 $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {entropy, runs, disk, others})
+     in ((a, streams), w {clock, entropy, runs, disk, others})
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -1386,6 +1387,10 @@ harnessSpawn world event = do
 -- | A spawn as the harness's spawner tool sends it: the event names the spawner its origin.
 bySpawner :: LBS.ByteString -> LBS.ByteString
 bySpawner = editedEvent (KeyMap.insert "origin" (String "spawner"))
+
+-- | A call a hook before this one denied, as the dispatcher tells each later hook.
+deniedEarlier :: LBS.ByteString -> LBS.ByteString
+deniedEarlier = editedEvent (KeyMap.insert "denied" (Bool True))
 
 {- | The tool call that spawns this agent: its spawn and its result share it.
 Named by the agent, which the harness tells only in the result, so a test

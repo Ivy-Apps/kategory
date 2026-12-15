@@ -138,6 +138,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
 
         it "reads a spawn's model, its input.model with the provider of it" $
@@ -157,6 +158,7 @@ spec = describe "the hooks" $ do
                         (Just (Model "deepseek-v4" (Just (Provider "deepseek"))))
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
 
         it "reads a beforeTool's provider left out or null as none" $
@@ -202,6 +204,24 @@ spec = describe "the hooks" $ do
         it "refuses an origin it does not know" $
             parseHookEvent
                 (withField "origin" "plugin" (beforeTool "delegate" Null (Object spawnInput)))
+                `shouldSatisfy` isLeft
+
+        it
+            "reads a call an earlier hook denied, one an older adapter sends as allowed so far"
+            $ map
+                (fmap earlierOf . parseHookEvent)
+                [ withBool "denied" True (beforeTool "delegate" Null (Object spawnInput))
+                , withBool "denied" False (beforeTool "delegate" Null (Object spawnInput))
+                , without "denied" (beforeTool "delegate" Null (Object spawnInput))
+                , withNull "denied" (beforeTool "delegate" Null (Object spawnInput))
+                ]
+                `shouldBe` map
+                    (Right . Just)
+                    [EarlierDenied, EarlierAllowed, EarlierAllowed, EarlierAllowed]
+
+        it "refuses a denied that is no boolean" $
+            parseHookEvent
+                (withField "denied" "yes" (beforeTool "delegate" Null (Object spawnInput)))
                 `shouldSatisfy` isLeft
 
         it "reads the lead, whose agent is null" $
@@ -533,6 +553,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
               | (toolCall, input) <-
                     [ (Just spawnCall, spawnInput)
@@ -545,11 +566,36 @@ spec = describe "the hooks" $ do
                            , Right Nothing
                            ]
 
+        it "starts no span for a subagent's spawn an earlier hook denied" $
+            wants
+                steps
+                SpawnHook
+                ( BeforeTool
+                    (called (Just reviewLead))
+                    Delegate
+                    (Just spawnCall)
+                    spawnInput
+                    Nothing
+                    unreported
+                    ByAgentCall
+                    EarlierDenied
+                )
+                `shouldBe` Right Nothing
+
         it "reads the role the lead spawns, and the span its call starts" $
             [ wants
                 steps
                 SpawnHook
-                (BeforeTool (called Nothing) Delegate toolCall input model unreported ByAgentCall)
+                ( BeforeTool
+                    (called Nothing)
+                    Delegate
+                    toolCall
+                    input
+                    model
+                    unreported
+                    ByAgentCall
+                    EarlierAllowed
+                )
             | (toolCall, input, model) <-
                 [ (Nothing, KeyMap.fromList [("subagent_type", String "implementer")], Nothing)
                 ,
@@ -560,7 +606,11 @@ spec = describe "the hooks" $ do
                 ]
             ]
                 `shouldBe` [ Right
-                                (Just (Asks (SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall)))
+                                ( Just
+                                    ( Asks
+                                        (SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierAllowed)
+                                    )
+                                )
                            , Right
                                 ( Just
                                     ( Asks
@@ -575,6 +625,7 @@ spec = describe "the hooks" $ do
                                                 )
                                             )
                                             ByAgentCall
+                                            EarlierAllowed
                                         )
                                     )
                                 )
@@ -592,9 +643,36 @@ spec = describe "the hooks" $ do
                     Nothing
                     unreported
                     BySpawnerTool
+                    EarlierAllowed
                 )
                 `shouldBe` Right
-                    (Just (Asks (SpawnRole (Just (AgentRole "implementer")) Nothing BySpawnerTool)))
+                    ( Just
+                        ( Asks
+                            (SpawnRole (Just (AgentRole "implementer")) Nothing BySpawnerTool EarlierAllowed)
+                        )
+                    )
+
+        it
+            "tells the run an earlier hook denied the lead's spawn, as it may still refuse it"
+            $ wants
+                steps
+                SpawnHook
+                ( BeforeTool
+                    (called Nothing)
+                    Delegate
+                    Nothing
+                    (KeyMap.fromList [("subagent_type", String "implementer")])
+                    Nothing
+                    unreported
+                    ByAgentCall
+                    EarlierDenied
+                )
+                `shouldBe` Right
+                    ( Just
+                        ( Asks
+                            (SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierDenied)
+                        )
+                    )
 
         it "records a step runner's hand-back in its run, any other's in its span alone" $
             [ wants
@@ -608,6 +686,7 @@ spec = describe "the hooks" $ do
                     Nothing
                     tokens
                     ByAgentCall
+                    EarlierAllowed
                 )
             | agent <-
                 [ reviewLead
@@ -696,6 +775,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
         it "routes any agent's shell command" $
             map (\agent -> shell agent Shell "state next") [Nothing, Just reviewLead]
@@ -720,6 +800,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
               | (tool, file) <- [(Edit, "a/notes.md"), (Write, "/n/notes.md")]
               ]
@@ -749,6 +830,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         unreported
                         ByAgentCall
+                        EarlierAllowed
                     )
         it "begins a spawned lead's run, and a step runner's brief" $
             map (startOf . Just) ["engineer", "10x", "implementer", "review-lead"]
@@ -912,7 +994,7 @@ spec = describe "the hooks" $ do
             [ delivery want worker slot Nothing Nothing
             | want <-
                 [ ResumeRun (claudeOpened Startup)
-                , SpawnRole Nothing Nothing ByAgentCall
+                , SpawnRole Nothing Nothing ByAgentCall EarlierAllowed
                 , StartsSpan explored
                 ]
             ]
@@ -1142,7 +1224,7 @@ spec = describe "the hooks" $ do
         it "never denies: a spawn's error is context" $
             decoded
                 ( toldOf
-                    (Asks (SpawnRole Nothing Nothing ByAgentCall))
+                    (Asks (SpawnRole Nothing Nothing ByAgentCall EarlierAllowed))
                     "state hook spawn: disk full"
                 )
                 `shouldBe` Right
@@ -1451,7 +1533,7 @@ withModel model = edited (KeyMap.insert "response_model" model)
 -- | The model a hand-back or stop names as the one that answered; none for any other event.
 answeredBy :: HookEvent -> Maybe (Maybe ModelId)
 answeredBy = \case
-    BeforeTool _ _ _ _ _ response _ -> Just response.responseModel
+    BeforeTool _ _ _ _ _ response _ _ -> Just response.responseModel
     AgentStop _ _ response _ _ -> Just response.responseModel
     SessionStart {} -> Nothing
     AfterTool {} -> Nothing
@@ -1459,6 +1541,9 @@ answeredBy = \case
     PromptExpansion {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+
+withBool :: Text -> Bool -> LBS.ByteString -> LBS.ByteString
+withBool key value = edited (KeyMap.insert (Key.fromText key) (Bool value))
 
 withNull :: Text -> LBS.ByteString -> LBS.ByteString
 withNull key = edited (KeyMap.insert (Key.fromText key) Null)
@@ -1487,7 +1572,7 @@ eventOf = \case
 
 providerOf :: HookEvent -> Maybe Provider
 providerOf = \case
-    BeforeTool _ _ _ _ model _ _ -> (.provider) =<< model
+    BeforeTool _ _ _ _ model _ _ _ -> (.provider) =<< model
     SessionStart _ _ -> Nothing
     AfterTool {} -> Nothing
     AgentStart _ -> Nothing
@@ -1498,7 +1583,18 @@ providerOf = \case
 
 originOf :: HookEvent -> Maybe Origin
 originOf = \case
-    BeforeTool _ _ _ _ _ _ origin -> Just origin
+    BeforeTool _ _ _ _ _ _ origin _ -> Just origin
+    SessionStart _ _ -> Nothing
+    AfterTool {} -> Nothing
+    AgentStart _ -> Nothing
+    PromptExpansion {} -> Nothing
+    AgentStop {} -> Nothing
+    AgentError {} -> Nothing
+    SessionEnded {} -> Nothing
+
+earlierOf :: HookEvent -> Maybe Earlier
+earlierOf = \case
+    BeforeTool _ _ _ _ _ _ _ earlier -> Just earlier
     SessionStart _ _ -> Nothing
     AfterTool {} -> Nothing
     AgentStart _ -> Nothing
@@ -1509,7 +1605,7 @@ originOf = \case
 
 toolOf :: HookEvent -> Maybe Tool
 toolOf = \case
-    BeforeTool _ tool _ _ _ _ _ -> Just tool
+    BeforeTool _ tool _ _ _ _ _ _ -> Just tool
     AfterTool _ tool _ _ _ _ -> Just tool
     SessionStart _ _ -> Nothing
     AgentStart _ -> Nothing

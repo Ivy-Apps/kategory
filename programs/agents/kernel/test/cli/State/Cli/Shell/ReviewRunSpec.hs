@@ -23,6 +23,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
+import State.Protocol.Hook (spanEndedSource)
 import State.Review.Finding (
     Finding (..),
     FindingId (..),
@@ -44,7 +45,9 @@ import State.Review.Slot (wholeDiff)
 import State.Run.Event (
     AgentRole (..),
     Envelope (..),
-    Event (FindingRaised, ReviewerPlanted, ShardPlanned, SpanStarted),
+    Event (FindingRaised, ReviewerPlanted, ShardPlanned, SpanEnded, SpanStarted),
+    SpanEnding (WithHandback),
+    SpanId (..),
     SpanStart (..),
     stepTook,
  )
@@ -1603,6 +1606,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             counted "span_started" . drop (length planned) <$> loggedEvents world
                 `shouldReturn` 1
 
+        it
+            "logs nothing of a listed reviewer's start an earlier hook denied, still logging its own refusal"
+            $ \world -> do
+                spawnerHarness world
+                grouped world
+                planned <- loggedEvents world
+                denied <- hook world "spawn" (deniedEarlier (bySpawner houseRules))
+                own <- hook world "spawn" (deniedEarlier houseRules)
+                events <- drop (length planned) <$> loggedEvents world
+
+                map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [denied, own]
+                    `shouldBe` [Nothing, Just True]
+                events `shouldBe` ["spawn_refused"]
+
         it "denies the spawner a role its ready list does not name" $ \world -> do
             spawnerHarness world
             grouped world
@@ -1873,6 +1890,51 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (late.code, late.out, late.err) `shouldBe` (0, [], [])
             listed `shouldContain` ["reviewer blockers (locked, standard): done"]
             count "reviewer_handed_back" world `shouldReturn` 1
+
+        it
+            "end the span of the reviewer the lead pipes in once, piped again or met by a late hook"
+            $ \world -> do
+                groupedLenient world
+                spawnReviewer world "a1" "blockers"
+                _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+                _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+                piped <- logged world
+                _ <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+                late <- logged world
+
+                [a1] <- pure (blockersSpans piped)
+                let ends events =
+                        [ span'
+                        | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) events
+                        , let span' = SqlInteger (fromIntegral ended.spanSeq)
+                        , span' == a1
+                        ]
+                (ends piped, ends late) `shouldBe` ([a1], [a1])
+
+        {- Writers append under the store's lock, so the hook re-reads the span
+        as ended and plans no end. The shared key is what makes an end the
+        hook planned from before the pipe a no-op in the store, not a refusal. -}
+        it "keys the span end the lead pipes in on the span, as the hook keys its own" $ \world -> do
+            groupedLenient world
+            spawnReviewer world "a1" "blockers"
+            _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+            piped <- logged world
+
+            [(run, a1)] <-
+                pure
+                    [ (line.run, SpanId line.seq)
+                    | line <- piped
+                    , SpanStarted start <- [line.event]
+                    , start.role == AgentRole "blockers-reviewer"
+                    ]
+            [ line.source | line <- piped, SpanEnded ended _ _ _ <- [line.event], ended == a1
+              ]
+                `shouldBe` [spanEndedSource run a1]
 
         it "refuses a hand-back of a reviewer never sent, naming state reviewer spawned" $ \world -> do
             groupedLenient world

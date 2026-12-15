@@ -10,7 +10,12 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
-import State.Cli.Shell.World (ready)
+import State.Cli.Shell.World (
+    childHandback,
+    plantedReviewers,
+    ready,
+    reviewerRole,
+ )
 import State.E2E.Drive
 import State.E2E.Harness
 import System.Directory (createDirectory)
@@ -110,6 +115,24 @@ spec = stateSpec $ \bin hookBin -> do
                                , [Just (Number 3), Just "error", Just "no_handback", Nothing, Nothing]
                                ]
 
+            it "log nothing of a spawn an earlier hook denied, the lead's or a subagent's" $ \repo -> do
+                run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                _ <-
+                    succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" "e1")
+                _ <-
+                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" "e1")
+                before <- logLines bin repo
+                denied <-
+                    traverse
+                        (succeeded <=< hook hookBin repo "spawn")
+                        [ spawnedDenied repo Null "Explore" "e2"
+                        , spawnedDenied repo (worker "e1" "Explore") "Explore" "e3"
+                        ]
+                after <- logLines bin repo
+
+                (denied, after) `shouldBe` ([[], []], before)
+                map fst <$> spanEvents repo run `shouldReturn` ["span_started"]
+
             it
                 "ends a span on the closing message its agent stops with, which its real hand-back replaces"
                 $ \repo -> do
@@ -150,6 +173,59 @@ spec = stateSpec $ \bin hookBin -> do
                                 ["sql", "SELECT status_code, handback IS NOT NULL AS said FROM spans"]
                         )
                         `shouldReturn` ["status_code\tsaid", "ok\t1"]
+
+            it
+                "end the span of a reviewer whose hand-back the lead pipes, once, piped again or met by a late hook"
+                $ \repo -> do
+                    run <-
+                        initBound
+                            bin
+                            hookBin
+                            repo
+                            Null
+                            repo
+                            ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
+                    let lead = succeeded <=< state bin repo
+                    mapM_
+                        lead
+                        [ ["record", "fuel.set", "low"]
+                        , ["override", "review_plan", "the sources are gathered"]
+                        , ["requirement", "add", "--source", "plan", "The change holds"]
+                        , ["record", "review_plan.done", "code", "R1"]
+                        ]
+                    tasks <- lead ["tasks"]
+                    reviewer <- case plantedReviewers tasks of
+                        first : _ -> pure first
+                        [] -> fail ("no reviewer planted: " <> show tasks)
+                    let role = reviewerRole reviewer
+                        agent = "a-" <> reviewer
+                        report = childHandback 0 tasks reviewer
+                        pipe =
+                            succeeded
+                                =<< stateIn
+                                    bin
+                                    repo
+                                    (Text.unpack report)
+                                    ["handback", Text.unpack role, "--reviewer", Text.unpack reviewer]
+                    _ <-
+                        succeeded
+                            =<< hook
+                                hookBin
+                                repo
+                                "spawn"
+                                (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
+                    _ <- succeeded =<< hook hookBin repo "bind" (spawnResult repo Null role agent)
+                    _ <- pipe
+                    _ <- pipe
+                    piped <- spanEvents repo run
+                    _ <-
+                        succeeded
+                            =<< hook hookBin repo "handback" (reportedBy repo (worker agent role) report)
+                    late <- spanEvents repo run
+
+                    (map fst piped, late) `shouldBe` (["span_started", "span_ended"], piped)
+                    [field "handback" payload | ("span_ended", payload) <- piped]
+                        `shouldBe` [Just (String report)]
 
             it
                 "keep each worker's model and provider on its span, and the lead's in its session"

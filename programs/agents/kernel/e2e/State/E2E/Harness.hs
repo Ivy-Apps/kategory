@@ -29,6 +29,7 @@ module State.E2E.Harness (
     spawned,
     spawnedWith,
     spawnedAs,
+    spawnedDenied,
     spawnCall,
     spawnResult,
     initBound,
@@ -297,17 +298,22 @@ spawnedWith repo role child prompt =
 be this child, by the call 'spawnCall' names.
 -}
 spawnedAs :: Repo -> Value -> Text -> Text -> String
-spawnedAs repo agent role child =
-    hookEvent
-        repo
-        agent
-        [ "event" .= String "beforeTool"
-        , "tool" .= String "delegate"
-        , "call" .= spawnCall child
-        , "input" .= object ["subagent_type" .= role, "prompt" .= String "state brief"]
-        , "history" .= ([] :: [Text])
-        , "usage" .= Null
-        ]
+spawnedAs repo agent role child = hookEvent repo agent (spawnFields role child)
+
+-- | 'spawnedAs', a hook before the spawn hook having denied the call.
+spawnedDenied :: Repo -> Value -> Text -> Text -> String
+spawnedDenied repo agent role child =
+    hookEvent repo agent (spawnFields role child <> ["denied" .= True])
+
+spawnFields :: Text -> Text -> [Pair]
+spawnFields role child =
+    [ "event" .= String "beforeTool"
+    , "tool" .= String "delegate"
+    , "call" .= spawnCall child
+    , "input" .= object ["subagent_type" .= role, "prompt" .= String "state brief"]
+    , "history" .= ([] :: [Text])
+    , "usage" .= Null
+    ]
 
 {- | The tool call spawning this child: its spawn and its result share it.
 Named by the child, which the harness tells only in the result, so a test

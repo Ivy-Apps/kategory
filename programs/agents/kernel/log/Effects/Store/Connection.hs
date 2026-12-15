@@ -4,8 +4,9 @@ and they speak rows only ("Data.Entity").
 
 Open reads the file's header first and refuses a file that is not this
 kernel's store, or is a newer kernel's, before anything writes to it
-("Effects.Store.Migration"). Then every connection waits up to 5s for
-another writer, runs in WAL mode, so readers never block the writer,
+("Effects.Store.Migration"). Then every connection waits up to 'busyWait'
+for another writer, and a store still busy after that is retried within a
+bound ('withStore'). It runs in WAL mode, so readers never block the writer,
 enforces foreign keys and runs the delete triggers on @INSERT OR REPLACE@
 (@recursive_triggers@), as the DDL's header asks. Last, the projections
 are rebuilt if stale ("Effects.Store.Projection").
@@ -15,16 +16,39 @@ module Effects.Store.Connection (
     Durability (..),
     OpenRefusal (..),
     Foreign (..),
+    Bound (..),
+    patience,
+    busyWait,
+    busyWaitPragma,
     withStore,
 ) where
 
-import Control.Exception (handle, throwIO)
+import Control.Exception (throwIO, try)
+import Data.Bits (shiftL, (.|.))
+import Data.ByteString qualified as ByteString
 import Data.Projection (Projections)
-import Database.SQLite.Simple (Connection, SQLError, execute_, withConnection)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
+import Data.Word (Word64)
+import Database.SQLite.Simple (
+    Connection,
+    Error (ErrorBusy),
+    Query (Query),
+    SQLError (..),
+    execute_,
+    withConnection,
+ )
+import Effects.Backoff (Backoff (..), Fraction, delay, fraction)
+import Effects.Clock (sleepIO)
+import Effects.Random (randomBytesIO)
 import Effects.Store.Migration (Foreign (..), OpenRefusal (..), check, migrate)
 import Effects.Store.Projection (refresh)
+import GHC.Clock (getMonotonicTime)
+import Numeric.Natural (Natural)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
+import System.IO (hPutStrLn, stderr)
 
 {- | An open store: one connection, its pragmas set and its schema and
 projections current, and the projections each append replaces a run's rows in.
@@ -40,21 +64,111 @@ so only the test suite's throwaway stores take it.
 data Durability = Full | Unsynced
     deriving stock (Eq, Show)
 
+{- | How long one statement waits for another connection's write lock
+before SQLite gives up with BUSY.
+-}
+busyWait :: NominalDiffTime
+busyWait = 5
+
+-- | The pragma that sets 'busyWait' on a connection, in milliseconds.
+busyWaitPragma :: Text
+busyWaitPragma =
+    "PRAGMA busy_timeout = " <> Text.pack (show (floor (busyWait * 1000) :: Int))
+
+{- | How long one store open may go on retrying a busy store, counted from
+its first attempt. The attempt running when it is spent still finishes, so
+an open waits at most the bound plus one 'busyWait' and its work.
+-}
+newtype Bound = Bound NominalDiffTime
+    deriving stock (Eq, Show)
+
+{- | The bound every @state@ call opens the store with: long enough for a
+queue of dozens of writers, and far below the minutes an agent harness
+gives a hook before it kills it.
+-}
+patience :: Bound
+patience = Bound 30
+
 {- | The store at this path, created with its directory if absent, open for
 one action, keeping these projections; or why the file there is not opened.
-An SQLite error, such as a lock still held after the wait, throws an 'IOError'.
+A busy store (SQLite's BUSY: another writer kept the lock past 'busyWait')
+reruns the whole open and action after a jittered backoff, until the bound
+is spent; each retry tells stderr. Any other SQLite error, or BUSY past the
+bound, throws an 'IOError'.
+
+Rerunning is safe because nothing the action wrote is ever redone: each
+write is one @BEGIN IMMEDIATE@ transaction, whose BUSY comes at its BEGIN,
+never at or after its COMMIT in WAL mode, and a failed transaction rolls
+back whole. An open's migration and projection refresh only do what is
+still due.
 -}
 withStore ::
+    Bound ->
     Durability ->
     FilePath ->
     Projections ->
     (Store -> IO a) ->
     IO (Either OpenRefusal a)
-withStore durability path projections act = do
+withStore bound durability path projections act = do
     createDirectoryIfMissing True (takeDirectory path)
-    asIOError . withConnection path $ \conn -> do
+    start <- getMonotonicTime
+    let attempt n =
+            try (opened durability path projections act) >>= \case
+                Right result -> pure result
+                Left e -> case sqlError e of
+                    ErrorBusy -> do
+                        elapsed <- realToFrac . subtract start <$> getMonotonicTime
+                        jitter <- fraction . word64 <$> randomBytesIO 8
+                        case retry bound elapsed (Attempt n) jitter of
+                            Wait d -> do
+                                hPutStrLn stderr (retrying n d e)
+                                sleepIO d
+                                attempt (n + 1)
+                            GiveUp -> throwIO (asIOError e)
+                    _ -> throwIO (asIOError e)
+    attempt 0
+  where
+    asIOError e = userError ("the run store: " <> show e)
+    retrying n d e =
+        "state: the run store is busy, retry "
+            <> show (n + 1)
+            <> " in "
+            <> show d
+            <> ": "
+            <> show e
+    word64 = ByteString.foldl' (\w b -> w `shiftL` 8 .|. fromIntegral b) (0 :: Word64)
+
+-- | Which retry of one open this is, 0 for the first.
+newtype Attempt = Attempt Natural
+
+-- | What to do about a busy store.
+data Retry = Wait NominalDiffTime | GiveUp
+
+{- | This retry of an open this long under way: wait the jittered backoff,
+cut to what is left of the bound, or give up once the bound is spent.
+-}
+retry :: Bound -> NominalDiffTime -> Attempt -> Fraction -> Retry
+retry (Bound bound) elapsed (Attempt n) jitter
+    | elapsed < bound = Wait (min (bound - elapsed) (delay backoff n jitter))
+    | otherwise = GiveUp
+
+{- | Full jitter from a 50 ms base, the AWS SDKs' standard retry, capped at
+one 'busyWait'.
+-}
+backoff :: Backoff
+backoff = Backoff {base = 0.05, cap = busyWait}
+
+-- | One attempt: open, set up and run the action on one connection.
+opened ::
+    Durability ->
+    FilePath ->
+    Projections ->
+    (Store -> IO a) ->
+    IO (Either OpenRefusal a)
+opened durability path projections act =
+    withConnection path $ \conn -> do
         -- The wait first, and it writes nothing: switching to WAL takes a lock another writer may hold.
-        execute_ conn "PRAGMA busy_timeout = 5000"
+        execute_ conn (Query busyWaitPragma)
         check path conn >>= \case
             Left refusal -> pure (Left refusal)
             Right _ -> do
@@ -71,5 +185,3 @@ withStore durability path projections act = do
     synchronous = case durability of
         Full -> "PRAGMA synchronous = FULL"
         Unsynced -> "PRAGMA synchronous = OFF"
-    asIOError =
-        handle (\(e :: SQLError) -> throwIO (userError ("the run store: " <> show e)))
