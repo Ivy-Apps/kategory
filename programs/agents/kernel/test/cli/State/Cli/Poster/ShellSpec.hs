@@ -129,57 +129,42 @@ spec = describe "poster" $ do
         (posting (Map.singleton 1 Unreachable) start onePart).exit
             `shouldBe` Right (ExitFailure 1)
     describe "exits 2 before any call" $ do
-        let refused ran = (ran.exit, ran.pr) `shouldBe` (Right (ExitFailure 2), start)
+        -- The fake crashes on the first request, so any call ends in a crash, not exit 2.
+        let refused env argv =
+                (runPoster env (Map.singleton 1 Crash) start onePart argv).exit
+                    `shouldBe` Right (ExitFailure 2)
         it "with no repository" $
-            refused (runPoster Map.empty Map.empty start onePart (postArgv deadlineText))
+            refused Map.empty (postArgv deadlineText)
         it "with a repository that is no OWNER/REPO" $
-            refused
-                ( runPoster
-                    (Map.singleton "GH_REPO" "o")
-                    Map.empty
-                    start
-                    onePart
-                    (postArgv deadlineText)
-                )
+            refused (Map.singleton "GH_REPO" "o") (postArgv deadlineText)
         it "with a deadline not in the Z form" $
-            refused
-                (runPoster repoEnv Map.empty start onePart (postArgv "2026-12-15T10:00:00+00:00"))
+            refused repoEnv (postArgv "2026-12-15T10:00:00+00:00")
         it "with a plan of another head" $
             refused
-                ( runPoster
-                    repoEnv
-                    Map.empty
-                    start
-                    onePart
-                    [ "post"
-                    , "--pr"
-                    , "65"
-                    , "--sha"
-                    , Text.replicate 40 "b"
-                    , "--report"
-                    , "plan.json"
-                    , "--deadline"
-                    , deadlineText
-                    ]
-                )
+                repoEnv
+                [ "post"
+                , "--pr"
+                , "65"
+                , "--sha"
+                , Text.replicate 40 "b"
+                , "--report"
+                , "plan.json"
+                , "--deadline"
+                , deadlineText
+                ]
         it "with no plan" $
             refused
-                ( runPoster
-                    repoEnv
-                    Map.empty
-                    start
-                    onePart
-                    [ "post"
-                    , "--pr"
-                    , "65"
-                    , "--sha"
-                    , shaText aSha
-                    , "--report"
-                    , "none.json"
-                    , "--deadline"
-                    , deadlineText
-                    ]
-                )
+                repoEnv
+                [ "post"
+                , "--pr"
+                , "65"
+                , "--sha"
+                , shaText aSha
+                , "--report"
+                , "none.json"
+                , "--deadline"
+                , deadlineText
+                ]
     it "posts each part and comment once, rerun after a crash at any request" $ hedgehog $ do
         plan <- forAll genPlan
         k <- forAll (Gen.integral (Range.linear 1 40))

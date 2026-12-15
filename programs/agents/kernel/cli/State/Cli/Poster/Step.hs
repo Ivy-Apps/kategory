@@ -87,7 +87,7 @@ post :: Deadline -> CappedPlan -> Action
 post deadline plan = List $ \at observed ->
     if posted (cappedPlan plan).headSha observed
         then Done
-        else listed at observed poster []
+        else proceed at poster (remaining plan observed [])
   where
     poster = Poster {deadline, plan, lastWrite = Nothing, failures = Nothing}
 
@@ -118,11 +118,11 @@ data Task
     | -- | A review of this body alone: a file-level comment GitHub refused.
       Own Body
 
-{- | Carry on from a fresh list: the parts still missing, the current one
-keeping its split writes less the comments now listed.
+{- | The parts a fresh list shows still missing, the current one keeping its
+split writes less the comments now listed.
 -}
-listed :: UTCTime -> Observed -> Poster -> [PartPlan] -> Action
-listed at observed poster old = proceed at poster (rebuild (missing poster.plan observed) old)
+remaining :: CappedPlan -> Observed -> [PartPlan] -> [PartPlan]
+remaining plan observed = rebuild (missing plan observed)
 
 rebuild :: [PartWork] -> [PartPlan] -> [PartPlan]
 rebuild works old = case (works, old) of
@@ -179,13 +179,14 @@ wrote ::
     Poster -> PartPlan -> [PartPlan] -> UTCTime -> Fraction -> RestResult -> Action
 wrote poster part rest at share result = case classify result of
     Ok _ -> proceed at settled (advance part rest)
-    RateLimited hint -> retry hint proceed
-    -- It may have landed: list again before the next try.
+    RateLimited hint -> retry hint (\woke again -> proceed woke again (part : rest)) stop
+    -- It may have landed: list again before the next try, or before part 1's
+    -- summary try, which must not repeat a landed part-1 review.
     Unknown hint ->
         retry
             hint
-            ( \_ again parts -> List (\listedAt observed -> listed listedAt observed again parts)
-            )
+            (\_ again -> relist (`proceed` again))
+            (\why -> relist (\listedAt parts -> giveUp listedAt written parts why))
     Unresolvable response -> case split part of
         Just smaller -> proceed at settled (smaller : rest)
         Nothing -> stop (Refused response)
@@ -193,15 +194,16 @@ wrote poster part rest at share result = case classify result of
   where
     written = poster {lastWrite = Just at}
     settled = written {failures = Nothing}
-    retry hint andThen =
+    retry hint andThen orElse =
         let failures = maybe oneFailure failedAgain poster.failures
          in case next poster.deadline at share failures hint of
-                Wait wait ->
-                    Sleep
-                        wait
-                        (\woke -> andThen woke written {failures = Just failures} (part : rest))
-                GiveUp reason -> stop (WaitedOut reason)
+                Wait wait -> Sleep wait (\woke -> andThen woke written {failures = Just failures})
+                GiveUp reason -> orElse (WaitedOut reason)
     stop = giveUp at written (part : rest)
+    relist andThen =
+        List
+            ( \listedAt observed -> andThen listedAt (remaining poster.plan observed (part : rest))
+            )
 
 -- | The parts once the current part's next write is made.
 advance :: PartPlan -> [PartPlan] -> [PartPlan]
