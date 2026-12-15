@@ -478,7 +478,8 @@ justification reason = case reason of
 placementName :: Shown -> Text
 placementName = \case
     Posted _ (Inline _ _) -> "inline"
-    Posted _ (InlineEnd _ _) -> "inline"
+    -- v2 has no file-level comment: the finding posts as its summary bullet alone.
+    Posted _ (FileLevel _) -> "summary"
     Posted _ Summary -> "summary"
     Suppressed _ -> "unposted"
 
