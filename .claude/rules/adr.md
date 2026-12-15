@@ -26,8 +26,14 @@ This deviates from Nygard, who keeps a superseded ADR with a Status. Git
 keeps the history, the code is the truth, and an agent must read one current
 truth.
 
-`just adr-refs` runs `checks.adr-refs`. It fails on a reference to a missing
-ADR and on an ADR missing from ADR 0. It fails on a Status, History or
-"supersedes" line too. It reads two reference forms, four digits each:
+`just adr-refs` runs `checks.adr-refs`. It fails on any of these:
+
+- a reference to a missing ADR
+- an ADR missing from ADR 0
+- two ADRs with one number
+- an ADR 0 with no `Next number: NNNN` line, or one not above every ADR
+- a Status line, a History heading or a "supersedes" line in an ADR
+
+It reads two reference forms, four digits each:
 `ADR NNNN` (or a list, `ADRs NNNN and NNNN`) and a path to
 `docs/adr/NNNN-slug.md`, from the root or from the file's own directory.

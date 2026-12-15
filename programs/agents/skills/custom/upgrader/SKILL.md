@@ -234,7 +234,9 @@ Detect's `adr-current` item is missing when the ADRs in `docs/adr`,
 `docs/decisions` or `doc/adr` show any of these:
 
 - a Status line, a History heading or a "supersedes" line
-- no ADR 0 index
+- no ADR 0 index, or an ADR it does not list
+- an ADR 0 with no `Next number: NNNN` line, or one not above every ADR
+- two ADRs in one directory with one number
 - no `.claude/rules` file that names the ADR directory
 - a reference, in an ADR or an instruction file, to an ADR that does not exist
 
