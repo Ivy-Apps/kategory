@@ -29,7 +29,7 @@ import Effects.Backoff (Fraction)
 import State.Cli.Poster.GitHub (Write (..))
 import State.Cli.Poster.Ledger (
     CappedPlan,
-    Observed,
+    Observed (..),
     PartWork (..),
     Review (..),
     cappedPlan,
@@ -40,6 +40,7 @@ import State.Cli.Poster.Wait (
     Class (..),
     Deadline,
     Failures,
+    Hint (NoHint),
     Reason,
     Wait (..),
     classify,
@@ -61,8 +62,11 @@ import State.Show (counted)
 
 -- | The poster's next move. Each continuation takes the time its result came.
 data Action
-    = -- | List the pull request's reviews and review comments.
-      List (UTCTime -> Observed -> Action)
+    = {- | List the pull request's reviews and review comments: what it shows,
+      or why GitHub did not list them. The continuation also takes randomness
+      for a backoff.
+      -}
+      List (UTCTime -> Fraction -> Either Text Observed -> Action)
     | -- | Make this write; the continuation also takes randomness for a backoff.
       Write Write (UTCTime -> Fraction -> RestResult -> Action)
     | Sleep NominalDiffTime (UTCTime -> Action)
@@ -75,6 +79,8 @@ data Action
 data Stopped
     = -- | A write was throttled or unanswered for too long.
       WaitedOut Reason
+    | -- | A list failed until its tries or the deadline ran out: why the last one failed.
+      Unlisted Text Reason
     | -- | A write was refused for good: GitHub's answer.
       Refused RestResponse
     deriving stock (Eq, Show)
@@ -90,13 +96,32 @@ review of the head is already posted; else write what is missing, part by
 part.
 -}
 post :: Deadline -> CappedPlan -> Action
-post deadline plan = List $ \at observed ->
+post deadline plan = listing poster (remaining plan unseen []) $ \at observed ->
     if any (/= reviewed.round) (postedRounds reviewed.headSha observed)
         then Done
         else proceed at poster (remaining plan observed [])
   where
     reviewed = cappedPlan plan
     poster = Poster {deadline, plan, lastWrite = Nothing, failures = Nothing}
+    -- With no list, nothing is known posted: a give-up's last try is part 1's.
+    unseen = Observed {reviews = [], comments = []}
+
+{- | List, then carry on from what it shows. A failed list is tried again on
+a write's backoff and deadline. gh shows no headers for a list, so a
+throttled one waits the backoff, at least a minute, as GitHub asks when it
+names no time. Past the tries or the deadline, give up on the parts known
+before the list: a stop still makes its last tries.
+-}
+listing :: Poster -> [PartPlan] -> (UTCTime -> Observed -> Action) -> Action
+listing poster known andThen = attempt Nothing
+  where
+    attempt failures = List $ \at share -> \case
+        Right observed -> andThen at observed
+        Left why ->
+            let failed = maybe oneFailure failedAgain failures
+             in case next poster.deadline at share failed NoHint of
+                    Wait wait -> Sleep wait (const (attempt (Just failed)))
+                    GiveUp reason -> giveUp at poster known (Unlisted why reason)
 
 -- | What holds across the writes.
 data Poster = Poster
@@ -227,10 +252,11 @@ wrote poster part rest at share result = case classify result of
     tries parts again = case parts of
         upcoming : _ | nextWrite upcoming == nextWrite part -> again
         _ -> settled
+    -- A list that never answers gives up on the parts as they stood: its
+    -- last try may repeat a summary that landed, which beats posting none.
     relist andThen =
-        List
-            ( \listedAt observed -> andThen listedAt (remaining poster.plan observed (part : rest))
-            )
+        listing written (part : rest) $ \listedAt observed ->
+            andThen listedAt (remaining poster.plan observed (part : rest))
 
 -- | The parts once the current part's next write is made.
 advance :: PartPlan -> [PartPlan] -> [PartPlan]

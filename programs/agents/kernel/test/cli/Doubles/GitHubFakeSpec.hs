@@ -145,6 +145,10 @@ spec = do
             let ((result, _), end) = run (Map.singleton 1 TimeOut) pr (restList comments)
             result `shouldBe` Right ListTimeout
             end `shouldBe` read "2026-12-15 00:01:00 UTC"
+        it "fails a list with gh's error on a 502, as gh exits 1" $ do
+            let ((result, _), _) = run (Map.singleton 1 BadGateway) pr (restList comments)
+            result
+                `shouldBe` Right (ListFailed "gh api repos/o/r/pulls/65/comments: HTTP 502: Bad Gateway")
 
 run ::
     Map Natural Fault ->
@@ -206,6 +210,7 @@ pageSizes :: ListResult -> Maybe [Int]
 pageSizes = \case
     Listed pages -> map length <$> (decodeStrict pages :: Maybe [[Value]])
     ListTimeout -> Nothing
+    ListFailed _ -> Nothing
 
 -- | Each listed entry's @commit_id@ and @original_commit_id@.
 commits :: ListResult -> Maybe [(Text, Text)]
@@ -221,3 +226,4 @@ commits = \case
                     . concat
                 )
     ListTimeout -> Nothing
+    ListFailed _ -> Nothing

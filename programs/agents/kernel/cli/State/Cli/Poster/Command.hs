@@ -114,16 +114,22 @@ shaOption =
 -- | Why the poster stopped short, a line.
 stoppedText :: Stopped -> Text
 stoppedText = \case
-    WaitedOut OutOfTries -> "a write failed " <> tshow maxTries <> " times in a row"
-    WaitedOut (ServerWaitTooLong wait) ->
-        "GitHub asked to wait "
-            <> tshow wait
-            <> ", over the "
-            <> tshow maxServerWait
-            <> " the poster waits"
-    WaitedOut (PastDeadline wait) -> "a wait of " <> tshow wait <> " would end past the deadline"
+    WaitedOut reason -> waitedText "a write" reason
+    Unlisted why reason -> why <> "; " <> waitedText "a list" reason
     Refused response ->
         "GitHub refused a write: HTTP "
             <> tshow response.status.statusCode
             <> ": "
             <> decodeUtf8Lenient response.body
+
+-- | Why the poster stopped waiting to try this request again.
+waitedText :: Text -> Reason -> Text
+waitedText request = \case
+    OutOfTries -> request <> " failed " <> tshow maxTries <> " times in a row"
+    ServerWaitTooLong wait ->
+        "GitHub asked to wait "
+            <> tshow wait
+            <> ", over the "
+            <> tshow maxServerWait
+            <> " the poster waits"
+    PastDeadline wait -> "a wait of " <> tshow wait <> " would end past the deadline"

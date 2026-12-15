@@ -133,9 +133,9 @@ data Fault
       Crash
     | -- | A POST lands but its response never comes; a list never answers.
       TimeOut
-    | -- | 502 and nothing lands; on a list gh exits 1, which 'Effects.Gh' throws as an outage.
+    | -- | 502 and nothing lands; on a list gh exits 1, which 'Effects.Gh' hands back as 'ListFailed'.
       BadGateway
-    | -- | gh gets no HTTP response at all.
+    | -- | gh gets no HTTP response at all: an outage on a POST, 'ListFailed' on a list.
       Unreachable
     | -- | From this request on, every POST is refused so until the wait has passed. Lists are served.
       Throttle Refusal NominalDiffTime
@@ -188,16 +188,18 @@ runGitHubFake faults start =
             (runState (Run start 0 Open) . runErrorNoCallStack @Crashed)
             ( \_ -> \case
                 RestPost path payload ->
-                    met faults path >>= \case
+                    met faults >>= \case
                         Answered -> Responded <$> answerPost path payload
                         TimedOut -> answerPost path payload *> sleep (timedOutAfter - latency) $> RestTimeout
                         Failed -> sleep latency $> Responded (response 502 [] badGateway)
+                        Unreached -> throwIO (outage path unreachable)
                 RestList path ->
-                    met faults path >>= \case
-                        Answered -> Listed <$> answerList path
+                    met faults >>= \case
+                        Answered -> answerList path
                         TimedOut -> sleep timedOutAfter $> ListTimeout
-                        -- gh exits 1 on a list's 502, which 'Effects.Gh' throws.
-                        Failed -> throwIO (outage path "HTTP 502: Bad Gateway")
+                        -- gh exits 1 on a list's 502, which 'Effects.Gh' hands back.
+                        Failed -> sleep latency $> listFailed path "HTTP 502: Bad Gateway"
+                        Unreached -> pure (listFailed path unreachable)
                 PrView _ -> throwIO (GhOutage "the GitHub fake serves REST only")
                 GraphQlQuery _ -> throwIO (GhOutage "the GitHub fake serves REST only")
             )
@@ -208,17 +210,16 @@ data Run = Run {pr :: PullRequest, served :: Natural, gate :: Gate}
 data Gate = Open | Shut Refusal UTCTime
 
 -- | What a request meets once a crash, an unreachable GitHub or a throttle has had its effect.
-data Met = Answered | TimedOut | Failed
+data Met = Answered | TimedOut | Failed | Unreached
 
-{- | Count the request and meet its scripted fault: a crash or an
-unreachable GitHub ends it here, a throttle shuts the gate and is answered.
+{- | Count the request and meet its scripted fault: a crash ends it here, a
+throttle shuts the gate and is answered.
 -}
 met ::
     (Clock :> es, State Run :> es, Error Crashed :> es) =>
     Map Natural Fault ->
-    ApiPath ->
     Eff es Met
-met faults path = do
+met faults = do
     n <- gets @Run (\run -> run.served + 1)
     modify @Run (\run -> run {served = n})
     case Map.lookup n faults of
@@ -226,7 +227,7 @@ met faults path = do
         Just Crash -> throwError Crashed
         Just TimeOut -> pure TimedOut
         Just BadGateway -> pure Failed
-        Just Unreachable -> throwIO (outage path "error connecting to api.github.com")
+        Just Unreachable -> pure Unreached
         Just (Throttle refusal for) -> do
             at <- now
             modify @Run (\run -> run {gate = Shut refusal (addUTCTime for at)})
@@ -244,15 +245,23 @@ answerPost path payload = do
     sleep latency
     pure result
 
-answerList :: (Clock :> es, State Run :> es) => ApiPath -> Eff es ByteString
+answerList :: (Clock :> es, State Run :> es) => ApiPath -> Eff es ListResult
 answerList path = do
     pr <- gets @Run (.pr)
-    pages <- case route pr.number path of
-        Just Reviews -> pure (slurped (map reviewJson pr.reviews))
-        Just Comments -> pure (slurped (map commentJson pr.comments))
-        Nothing -> throwIO (outage path "HTTP 404: Not Found")
+    let result = case route pr.number path of
+            Just Reviews -> Listed (slurped (map reviewJson pr.reviews))
+            Just Comments -> Listed (slurped (map commentJson pr.comments))
+            Nothing -> listFailed path "HTTP 404: Not Found"
     sleep latency
-    pure pages
+    pure result
+
+-- | What 'Effects.Gh' hands back when gh exits 1 on a list.
+listFailed :: ApiPath -> Text -> ListResult
+listFailed (ApiPath path) why = ListFailed ("gh api " <> path <> ": " <> why)
+
+-- | What gh says when no HTTP response comes.
+unreachable :: Text
+unreachable = "error connecting to api.github.com"
 
 write :: (State Run :> es) => UTCTime -> ApiPath -> Value -> Eff es RestResponse
 write at path payload = do

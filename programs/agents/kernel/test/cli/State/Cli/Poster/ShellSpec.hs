@@ -157,13 +157,19 @@ spec = describe "poster" $ do
                     (postArgv "2026-12-15T00:10:00Z")
         ran.exit `shouldBe` Right (ExitFailure 1)
         ran.ended `shouldSatisfy` (< addUTCTime 600 midnight)
-    it "exits 1 when GitHub does not list" $
-        (posting (Map.singleton 1 Unreachable) start onePart).exit
-            `shouldBe` Right (ExitFailure 1)
-    it "exits 1 and posts no review when a list times out" $ do
-        let ran = posting (Map.singleton 1 TimeOut) start onePart
+    describe "posts everything once a list that failed answers" $
+        for_ [BadGateway, TimeOut, Unreachable] $
+            \fault -> it (show fault) $ do
+                let ran = posting (Map.singleton 1 fault) start onePart
+                ran.exit `shouldBe` Right ExitSuccess
+                placed ran.pr (findingBody 1) `shouldBe` Just Inline
+    it "posts part 1's summary with its line comments when no list answers, exit 1" $ do
+        let ran = posting (Map.fromList [(n, Unreachable) | n <- [1 .. 6]]) start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
-        ran.pr.reviews `shouldBe` []
+        ran.stderr `shouldSatisfy` Text.isInfixOf "a list failed 6 times"
+        placed ran.pr (findingBody 1) `shouldBe` Just Inline
+        map (Text.isInfixOf "Posting stopped early" . (.body)) ran.pr.reviews
+            `shouldBe` [True]
     describe "exits 2 before any call" $ do
         -- The fake crashes on the first request, so any call ends in a crash, not exit 2.
         let refused env argv =

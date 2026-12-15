@@ -753,10 +753,11 @@ posting ::
     Step.Action ->
     Eff es (Either Text ())
 posting repo number sha = \case
-    Step.List continue ->
-        listPosted repo number >>= \case
-            Right observed -> Clock.now >>= \at -> again (continue at observed)
-            Left why -> pure (Left why)
+    Step.List continue -> do
+        listing <- listPosted repo number
+        at <- Clock.now
+        share <- fractionOf <$> randomBytes 8
+        again (continue at share listing)
     Step.Write write continue -> do
         let (path, payload) = request repo number sha write
         result <- Gh.restPost path payload
@@ -770,7 +771,7 @@ posting repo number sha = \case
     again = posting repo number sha
 
 {- | The pull request's reviews and review comments, or why GitHub did not
-list them: a list that times out is an outage too, and a rerun resumes.
+list them: a list that failed or timed out, or one that is no list of posts.
 -}
 listPosted ::
     (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
@@ -783,6 +784,7 @@ listPosted repo number =
     listed listing path@(ApiPath shown) =
         Gh.restList path <&> \case
             ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
+            ListFailed why -> Left why
             Listed pages ->
                 Bifunctor.first
                     (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)

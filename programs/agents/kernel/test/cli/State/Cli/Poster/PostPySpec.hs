@@ -25,6 +25,7 @@ import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Effects.Backoff (fraction)
 import State.Cli.Poster.Fixtures (deadline, midnight, number, repo)
 import State.Cli.Poster.GitHub (request, reviewsPath)
 import State.Cli.Poster.Ledger (Observed (..), capPlan)
@@ -51,7 +52,7 @@ spec = describe "the first create-review payload" $
 -- | The poster's first write on a pull request with nothing posted yet.
 firstWrite :: PostPlan -> Either String (ApiPath, Value)
 firstWrite plan = case post deadline (capPlan plan) of
-    List continue -> case continue midnight (Observed [] []) of
+    List continue -> case continue midnight (fraction 0) (Right (Observed [] [])) of
         Write write _ -> Right (request repo number plan.headSha write)
         _ -> Left "a write after the list"
     _ -> Left "a list first"

@@ -33,9 +33,10 @@ data RestResult = Responded RestResponse | RestTimeout
     deriving stock (Eq, Show)
 
 {- | What a paginated list got: every page, slurped into one JSON array of
-pages, or none in time. gh prints no status or headers for it.
+pages, none in time, or gh's error when it failed. gh prints no status or
+headers for it, so a failed list says only gh's words.
 -}
-data ListResult = Listed ByteString | ListTimeout
+data ListResult = Listed ByteString | ListTimeout | ListFailed Text
     deriving stock (Eq, Show)
 
 data RestResponse = RestResponse

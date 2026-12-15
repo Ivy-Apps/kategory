@@ -18,10 +18,9 @@ import Doubles.GitHubFake (
     runGitHubFake,
  )
 import Effectful (Eff, runPureEff, (:>))
-import Effectful.Exception (try)
 import Effects.Backoff (fraction)
 import Effects.Clock (Clock, now, sleep)
-import Effects.Gh (Gh, GhOutage, restList, restPost)
+import Effects.Gh (Gh, restList, restPost)
 import Hedgehog (
     Gen,
     annotate,
@@ -89,7 +88,14 @@ import State.Review.Post (
  )
 import State.Run.Observation (parseHttpStatus)
 import State.Show (tshow)
-import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
+import Test.Hspec (
+    Spec,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
@@ -151,6 +157,28 @@ spec = do
                 run = posting (Map.singleton 3 BadGateway) plan
             run.end `shouldBe` Finished
             map shape run.events `shouldBe` ["list", "write", "sleep", "list", "write"]
+        it "lists again after a backoff when a list fails, then posts" $ do
+            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                run = posting (Map.singleton 1 BadGateway) plan
+            run.end `shouldBe` Finished
+            map shape run.events `shouldBe` ["unlisted", "sleep", "list", "write"]
+            -- GitHub names no wait for a list: at least a minute, as it asks then.
+            [wait | Slept wait <- run.events] `shouldSatisfy` all (>= 60)
+            placed run.pr (findingBody 1) `shouldBe` Just Inline
+        it "tries part 1's review, inline first, when no list answers in six tries" $ do
+            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                -- Each failed list is one request: its reviews.
+                run = posting (Map.fromList [(n, BadGateway) | n <- [1 .. 6]]) plan
+            case run.end of
+                Stopped (Unlisted _ OutOfTries) -> pure ()
+                other -> expectationFailure ("a stop after six lists, not " <> show other)
+            writes run
+                `shouldBe` [ Review
+                                ("Summary 1\n\n" <> stoppedNote 0 0)
+                                [inlineAt 1 "a.hs" (oneLine (line 2))]
+                           ]
+            placed run.pr (findingBody 1) `shouldBe` Just Inline
+            stoppedNotes run.pr `shouldBe` [(0, 0)]
         it
             "gives up on a server wait over 15 minutes after a last try of part 1's review, inline first"
             $ do
@@ -237,7 +265,7 @@ spec = do
                     part1 = partMarker plan 1
                     observed = Observed [bot ("Summary 1\n\n" <> renderMarker part1)] []
                 case post deadline (capPlan plan) of
-                    List continue -> case continue midnight observed of
+                    List continue -> case continue midnight (fraction 0) (Right observed) of
                         Write write refuse -> do
                             write `shouldBe` partReview plan 2 []
                             case refuse midnight (fraction 0) (Responded notFound) of
@@ -295,9 +323,8 @@ spec = do
                     _ -> False
                 cover 5 "finished with something cut" $
                     run.end == Finished && (cut > 0 || length plan.parts > partsCap)
-                case (writes run, run.end) of
-                    (Review body _ : _, _) -> assert ("Summary 1\n\n" `Text.isPrefixOf` body)
-                    ([], ListFailed) -> pure ()
+                case writes run of
+                    Review body _ : _ -> assert ("Summary 1\n\n" `Text.isPrefixOf` body)
                     _ -> annotate "the first write is not a summary review" *> failure
                 case run.end of
                     Finished -> do
@@ -314,18 +341,18 @@ spec = do
                             -- No note landed: GitHub refused its every try.
                             [] -> assert (lastRefused run)
                             _ -> annotate "more than one note" *> failure
-                    -- A list that never answers stops the shell, not the step.
-                    ListFailed -> pure ()
 
 -- * Running the step on the fake
 
 data Event
     = Listed
+    | -- | A list GitHub failed or never answered.
+      NotListed
     | Wrote {sent :: UTCTime, came :: UTCTime, write :: Write, result :: RestResult}
     | Slept NominalDiffTime
     deriving stock (Eq, Show)
 
-data End = Finished | Stopped Stopped | ListFailed
+data End = Finished | Stopped Stopped
     deriving stock (Eq, Show)
 
 data Run = Run {events :: [Event], end :: End, pr :: PullRequest}
@@ -349,20 +376,17 @@ postingBy deadline' faults before plan =
 drive :: (Gh :> es, Clock :> es) => Action -> Eff es ([Event], End)
 drive = \case
     List continue -> do
-        -- A list's 502 is an outage, as gh exits 1: it stops the post as a timeout does.
-        listed <-
-            try @GhOutage
-                ( (,)
-                    <$> restList (reviewsPath repo number)
-                    <*> restList (commentsPath repo number)
-                )
+        -- As the shell lists: the comments only once the reviews listed.
+        reviews <- listedPosts ReviewList <$> restList (reviewsPath repo number)
+        listing <- case reviews of
+            Left why -> pure (Left why)
+            Right posts ->
+                fmap (Observed posts) . listedPosts CommentList
+                    <$> restList (commentsPath repo number)
         at <- now
-        case listed of
-            Right (reviews, comments)
-                | Just observed <-
-                    Observed <$> listedPosts ReviewList reviews <*> listedPosts CommentList comments ->
-                    logged Listed (drive (continue at observed))
-            _ -> pure ([Listed], ListFailed)
+        logged
+            (either (const NotListed) (const Listed) listing)
+            (drive (continue at (fraction 0) listing))
     Write write continue -> do
         sent <- now
         let (endpoint, payload) = request repo number aSha write
@@ -380,10 +404,11 @@ drive = \case
   where
     logged event = fmap (first (event :))
 
-listedPosts :: Listing -> Rest.ListResult -> Maybe [Posted]
+listedPosts :: Listing -> Rest.ListResult -> Either Text [Posted]
 listedPosts listing = \case
-    Rest.Listed pages -> Just (either error id (decodePosted listing pages))
-    Rest.ListTimeout -> Nothing
+    Rest.Listed pages -> Right (either error id (decodePosted listing pages))
+    Rest.ListTimeout -> Left "no list in time"
+    Rest.ListFailed why -> Left why
 
 -- * What the runs show
 
@@ -452,6 +477,7 @@ listsAfterUnknown = \case
 shape :: Event -> Text
 shape = \case
     Listed -> "list"
+    NotListed -> "unlisted"
     Wrote {} -> "write"
     Slept _ -> "sleep"
 
