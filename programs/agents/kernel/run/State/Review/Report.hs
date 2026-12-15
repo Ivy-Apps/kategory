@@ -125,6 +125,7 @@ import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
 import State.Run.Id (RunId, runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     Judgement,
@@ -210,6 +211,7 @@ reviewReport pr events state =
                     [ (slot, standing slot)
                     | slot <- Reviewer.liveSlots state.reviewers
                     ]
+                , standings = Verifier.standings (fuelOf state) state.verifiers
                 }
             state.review
     latest =
