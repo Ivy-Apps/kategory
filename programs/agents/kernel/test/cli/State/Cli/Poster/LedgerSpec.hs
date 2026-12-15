@@ -8,7 +8,14 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Cli.Poster.Fixtures (aSha, body, capped, partMarker, partReviews)
+import State.Cli.Poster.Fixtures (
+    aSha,
+    body,
+    bot,
+    capped,
+    partMarker,
+    partReviews,
+ )
 import State.Cli.Poster.Ledger (
     CapError (..),
     Login (..),
@@ -185,9 +192,6 @@ nothing = Observed {reviews = [], comments = []}
 
 reviewsOnly :: [Posted] -> Observed
 reviewsOnly reviews = nothing {reviews}
-
-bot :: Text -> Posted
-bot = Posted botLogin aSha
 
 partReview :: Int -> Text
 partReview number = partReviews twoParts !! (number - 1)

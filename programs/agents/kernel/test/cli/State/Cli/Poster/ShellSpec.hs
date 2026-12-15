@@ -128,6 +128,10 @@ spec = describe "poster" $ do
     it "exits 1 when GitHub does not list" $
         (posting (Map.singleton 1 Unreachable) start onePart).exit
             `shouldBe` Right (ExitFailure 1)
+    it "exits 1 and posts no review when a list times out" $ do
+        let ran = posting (Map.singleton 1 TimeOut) start onePart
+        ran.exit `shouldBe` Right (ExitFailure 1)
+        ran.pr.reviews `shouldBe` []
     describe "exits 2 before any call" $ do
         -- The fake crashes on the first request, so any call ends in a crash, not exit 2.
         let refused env argv =

@@ -17,6 +17,7 @@ module State.Cli.Poster.Fixtures (
     repo,
     number,
     aSha,
+    bot,
     midnight,
     deadline,
 ) where
@@ -40,7 +41,14 @@ import Hedgehog (Gen, PropertyT, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Cli.Poster.Ledger (CappedPlan, PrNumber, checkCaps, parsePrNumber)
+import State.Cli.Poster.Ledger (
+    CappedPlan,
+    Posted (..),
+    PrNumber,
+    botLogin,
+    checkCaps,
+    parsePrNumber,
+ )
 import State.Cli.Poster.Wait (Deadline (..))
 import State.Review.Finding (
     Lines,
@@ -211,6 +219,10 @@ number = known (parsePrNumber "65")
 
 aSha :: Sha
 aSha = known (parseSha (Text.replicate 40 "a"))
+
+-- | A post with this body, as the bot made it on 'aSha'.
+bot :: Text -> Posted
+bot = Posted botLogin aSha
 
 midnight :: UTCTime
 midnight = UTCTime (fromGregorian 2026 12 15) 0

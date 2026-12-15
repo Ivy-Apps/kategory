@@ -156,14 +156,16 @@ prune work part =
 proceed :: UTCTime -> Poster -> [PartPlan] -> Action
 proceed at poster = \case
     [] -> Done
-    part : rest -> paced at poster.lastWrite (Write write (wrote poster part rest))
-      where
-        write = case part.comments of
-            Lines comments : _ -> BareReview comments
-            FileLevel comment : _ -> FileComment comment
-            Own body : _ -> Review (bodyText body) []
-            [] ->
-                Review (bodyText part.summary <> "\n\n" <> renderMarker part.marker) part.inline
+    part : rest -> paced at poster.lastWrite (Write (nextWrite part) (wrote poster part rest))
+
+-- | The part's next write.
+nextWrite :: PartPlan -> Write
+nextWrite part = case part.comments of
+    Lines comments : _ -> BareReview comments
+    FileLevel comment : _ -> FileComment comment
+    Own body : _ -> Review (bodyText body) []
+    [] ->
+        Review (bodyText part.summary <> "\n\n" <> renderMarker part.marker) part.inline
 
 -- | The action, after a sleep that leaves 'writeGap' since the last write.
 paced :: UTCTime -> Maybe UTCTime -> Action -> Action
@@ -181,12 +183,18 @@ wrote poster part rest at share result = case classify result of
     Ok _ -> proceed at settled (advance part rest)
     RateLimited hint -> retry hint (\woke again -> proceed woke again (part : rest)) stop
     -- It may have landed: list again before the next try, or before part 1's
-    -- summary try, which must not repeat a landed part-1 review.
+    -- summary try, which must not repeat a landed part-1 review. A list that
+    -- shows it landed ends its tries: the next write starts afresh, or the
+    -- poster is done.
     Unknown hint ->
         retry
             hint
-            (\_ again -> relist (`proceed` again))
-            (\why -> relist (\listedAt parts -> giveUp listedAt written parts why))
+            ( \_ again -> relist (\listedAt parts -> proceed listedAt (tries parts again) parts)
+            )
+            ( \why -> relist $ \listedAt -> \case
+                [] -> Done
+                parts -> giveUp listedAt written parts why
+            )
     Unresolvable response -> case split part of
         Just smaller -> proceed at settled (smaller : rest)
         Nothing -> stop (Refused response)
@@ -200,6 +208,10 @@ wrote poster part rest at share result = case classify result of
                 Wait wait -> Sleep wait (\woke -> andThen woke written {failures = Just failures})
                 GiveUp reason -> orElse (WaitedOut reason)
     stop = giveUp at written (part : rest)
+    -- The failures count one write's tries.
+    tries parts again = case parts of
+        upcoming : _ | nextWrite upcoming == nextWrite part -> again
+        _ -> settled
     relist andThen =
         List
             ( \listedAt observed -> andThen listedAt (remaining poster.plan observed (part : rest))

@@ -10,7 +10,7 @@ import Data.Time (
  )
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effects.Backoff (Fraction, fraction)
-import Hedgehog (Gen, annotateShow, assert, forAll)
+import Hedgehog (Gen, annotateShow, assert, cover, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -144,7 +144,10 @@ spec = do
                 share <- forAll genFraction
                 tried <- forAll (Gen.integral (Range.linear 1 10))
                 given <- forAll genHint
-                case next (Deadline deadline) at share (failures tried) given of
+                let result = next (Deadline deadline) at share (failures tried) given
+                -- The bounds hold only on a wait: make sure the inputs reach one.
+                cover 20 "waits" (isWait result)
+                case result of
                     Wait wait -> do
                         annotateShow wait
                         assert (wait >= 0)

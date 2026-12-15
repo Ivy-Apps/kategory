@@ -25,6 +25,7 @@ import Numeric.Natural (Natural)
 import State.Cli.Poster.Fixtures (
     Place (..),
     aSha,
+    bot,
     capped,
     deadline,
     fileAt,
@@ -52,8 +53,7 @@ import State.Cli.Poster.GitHub (
  )
 import State.Cli.Poster.Ledger (
     Observed (..),
-    Posted (..),
-    botLogin,
+    Posted,
  )
 import State.Cli.Poster.Step (Action (..), Stopped (..), post)
 import State.Cli.Poster.Wait (Class (..), Reason (..), classify)
@@ -126,16 +126,32 @@ spec = do
         it "lists before part 1's summary try when its last write may have landed" $ do
             let plan = planOf ([], []) []
                 -- Each try is a list's two requests, then the write: writes 3, 6, ...
-                faults = Map.fromList ([(n, BadGateway) | n <- [3, 6, 9, 12, 15]] <> [(18, TimeOut)])
-                run = posting faults plan
+                run = posting (Map.fromList [(n, BadGateway) | n <- [3, 6 .. 18]]) plan
             run.end `shouldBe` Stopped (WaitedOut OutOfTries)
+            writes run
+                `shouldBe` replicate 6 (partReview plan 1 []) <> [Review "Summary 1" []]
+            map shape (drop (length run.events - 3) run.events)
+                `shouldBe` ["list", "sleep", "write"]
+        it "is done when the list after its last try shows that write landed" $ do
+            let plan = planOf ([], []) []
+                faults = Map.fromList ([(n, BadGateway) | n <- [3, 6 .. 15]] <> [(18, TimeOut)])
+                run = posting faults plan
+            run.end `shouldBe` Finished
             writes run `shouldBe` replicate 6 (partReview plan 1 [])
             markerCounts plan run.pr `shouldBe` [1]
-            map shape (drop (length run.events - 2) run.events) `shouldBe` ["write", "list"]
+        it
+            "gives the next write all its tries once a list shows an unknown write landed"
+            $ do
+                let plan = planOf ([], ["a.hs"]) []
+                    -- The file comment lands unanswered; the review fails on every try.
+                    faults = Map.fromList ((3, TimeOut) : [(n, BadGateway) | n <- [6, 9 .. 24]])
+                    run = posting faults plan
+                run.end `shouldBe` Stopped (WaitedOut OutOfTries)
+                length (filter (== partReview plan 1 []) (writes run)) `shouldBe` 6
         it "gives up with no summary try once part 1 is on the pull request" $ do
             let plan = planOf ([], []) [([], [])]
                 part1 = partMarker plan 1
-                observed = Observed [ours ("Summary 1\n\n" <> renderMarker part1)] []
+                observed = Observed [bot ("Summary 1\n\n" <> renderMarker part1)] []
             case post deadline (capped plan) of
                 List continue -> case continue midnight observed of
                     Write write refuse -> do
@@ -280,9 +296,6 @@ shape = \case
 
 partReview :: PostPlan -> Int -> [PartInline] -> Write
 partReview plan n = Review (partReviews plan !! (n - 1))
-
-ours :: Text -> Posted
-ours = Posted botLogin aSha
 
 notFound :: RestResponse
 notFound =
