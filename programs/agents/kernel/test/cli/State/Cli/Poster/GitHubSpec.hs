@@ -14,6 +14,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Cli.Poster.Fixtures (aSha, body, number, repo)
 import State.Cli.Poster.GitHub (
+    Listing (..),
     Write (..),
     commentsPath,
     decodePosted,
@@ -94,6 +95,7 @@ spec = do
     describe "decodePosted" $ do
         it "reads every page in order" $
             decodePosted
+                ReviewList
                 (pages [[post "octocat" "first"], [], [post "github-actions[bot]" "second"]])
                 `shouldBe` Right
                     [ Posted (Login "octocat") aSha "first"
@@ -101,6 +103,7 @@ spec = do
                     ]
         it "leaves out a post with no author or no commit" $
             decodePosted
+                ReviewList
                 ( pages
                     [
                         [ object ["user" .= Null, "commit_id" .= aShaText, "body" .= ("ghost" :: Text)]
@@ -111,8 +114,24 @@ spec = do
                 )
                 `shouldBe` Right [Posted (Login "octocat") aSha "kept"]
         it "refuses a list that is not slurped into pages" $
-            decodePosted (LBS.toStrict (encode [post "octocat" "flat"]))
+            decodePosted ReviewList (LBS.toStrict (encode [post "octocat" "flat"]))
                 `shouldSatisfy` isLeft
+        it
+            "keeps a comment on the commit it was posted on after a push moved its commit_id"
+            $ decodePosted
+                CommentList
+                ( pages
+                    [
+                        [ object
+                            [ "user" .= login "octocat"
+                            , "commit_id" .= pushedText
+                            , "original_commit_id" .= aShaText
+                            , "body" .= ("moved" :: Text)
+                            ]
+                        ]
+                    ]
+                )
+                `shouldBe` Right [Posted (Login "octocat") aSha "moved"]
 
 -- | A line comment is on the new side, and so is a range's start.
 expectedSides :: PartInline -> (Maybe Value, Maybe Value)
@@ -166,3 +185,7 @@ range = PartInline (path "a.hs") (spanning (line 10) (line 12)) (body "range")
 
 aShaText :: Text
 aShaText = shaText aSha
+
+-- | The head a push moved the pull request to, after 'aSha'.
+pushedText :: Text
+pushedText = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

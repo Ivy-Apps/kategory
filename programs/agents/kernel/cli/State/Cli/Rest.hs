@@ -6,6 +6,7 @@ module State.Cli.Rest (
     ApiPath (..),
     RestResult (..),
     RestResponse (..),
+    ListResult (..),
     Headers,
     headers,
     header,
@@ -29,6 +30,12 @@ newtype ApiPath = ApiPath Text
 POST that timed out may still have landed.
 -}
 data RestResult = Responded RestResponse | RestTimeout
+    deriving stock (Eq, Show)
+
+{- | What a paginated list got: every page, slurped into one JSON array of
+pages, or none in time. gh prints no status or headers for it.
+-}
+data ListResult = Listed ByteString | ListTimeout
     deriving stock (Eq, Show)
 
 data RestResponse = RestResponse

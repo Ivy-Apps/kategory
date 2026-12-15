@@ -9,11 +9,12 @@ module State.Cli.Poster.GitHub (
     request,
     reviewsPath,
     commentsPath,
+    Listing (..),
     decodePosted,
 ) where
 
 import Control.Monad ((<=<))
-import Data.Aeson (Value, object, withArray, withObject, (.:), (.:?), (.=))
+import Data.Aeson (Key, Value, object, withArray, withObject, (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair, Parser, parseEither)
 import Data.ByteString (ByteString)
@@ -109,21 +110,34 @@ pullPath repo number endpoint =
             <> endpoint
         )
 
+-- | Which of the pull request's lists: its reviews or its review comments.
+data Listing = ReviewList | CommentList
+    deriving stock (Eq, Show)
+
 {- | The reviews or review comments of a list, as @gh api --paginate
 --slurp@ prints it: an array of pages, each an array. An entry with no
 author (a deleted account) or no commit (GitHub's schema allows a null one)
 is left out: the poster's own posts always have both.
 -}
-decodePosted :: ByteString -> Either String [Posted]
-decodePosted = parseEither pages <=< Aeson.eitherDecodeStrict
+decodePosted :: Listing -> ByteString -> Either String [Posted]
+decodePosted listing = parseEither pages <=< Aeson.eitherDecodeStrict
   where
     pages = withArray "pages" (fmap (concatMap catMaybes) . traverse page . toList)
-    page = withArray "page" (traverse posted . toList)
+    page = withArray "page" (traverse (posted (commitKey listing)) . toList)
 
-posted :: Value -> Parser (Maybe Posted)
-posted = withObject "post" $ \o -> do
+{- | The field naming the commit a post was made on. A push moves a review
+comment's @commit_id@ to the new head; its @original_commit_id@ stays. A
+review has only @commit_id@, which stays.
+-}
+commitKey :: Listing -> Key
+commitKey = \case
+    ReviewList -> "commit_id"
+    CommentList -> "original_commit_id"
+
+posted :: Key -> Value -> Parser (Maybe Posted)
+posted key = withObject "post" $ \o -> do
     login <- o .:? "user" >>= traverse (withObject "user" (.: "login"))
-    commit <- o .:? "commit_id"
+    commit <- o .:? key
     body <- o .: "body"
     -- A commit that is no SHA cannot be the head the poster posts on.
     pure (Posted <$> fmap Login login <*> (commit >>= parseSha) <*> pure body)

@@ -22,6 +22,7 @@ import Effects.Gh (
     ApiPath (..),
     Gh,
     GhOutage (..),
+    ListResult (..),
     RestResponse (..),
     RestResult (..),
     graphql,
@@ -218,7 +219,7 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
         got <- onStub dir (restList reviews)
 
         argv <- argvOf dir
-        (argv, responseOf got)
+        (argv, got)
             `shouldBe` (
                            [ "api"
                            , "--paginate"
@@ -227,7 +228,7 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
                            , "X-GitHub-Api-Version: 2022-11-28"
                            , "repos/acme/api/pulls/42/reviews?per_page=100"
                            ]
-                       , Just (200, Nothing, "[[{\"id\":1}],[{\"id\":2}]]\n")
+                       , Listed "[[{\"id\":1}],[{\"id\":2}]]\n"
                        )
 
     it "throws an outage with gh's stderr when a list fails" $ \dir -> do

@@ -4,8 +4,8 @@ hands back what @gh@ did, unread, and
 'State.Protocol.Advice.pullRequestOf' reads it. And a GraphQL query's
 reply, which a review cannot do without: a failure throws 'GhOutage', a
 partial reply comes back. And GitHub's REST API, a POST or a paginated
-list: the HTTP response comes back whatever its status, a timeout is a
-result too.
+list: a POST's HTTP response comes back whatever its status, a list's
+pages; a timeout is a result too.
 -}
 module Effects.Gh (
     Gh (..),
@@ -13,6 +13,7 @@ module Effects.Gh (
     ApiPath (..),
     RestResult (..),
     RestResponse (..),
+    ListResult (..),
     Headers,
     headers,
     header,
@@ -50,6 +51,7 @@ import Effects.FileSystem (RoFileSystem, procHere)
 import State.Cli.Rest (
     ApiPath (..),
     Headers,
+    ListResult (..),
     RestResponse (..),
     RestResult (..),
     header,
@@ -57,7 +59,7 @@ import State.Cli.Rest (
  )
 import State.Protocol.Advice (PrRef (..), PrView (..), prViewFields)
 import State.Review.Gather (GraphQl (..), Variable (..))
-import State.Run.Observation (HttpStatus, httpOk, parseHttpStatus)
+import State.Run.Observation (HttpStatus, parseHttpStatus)
 import State.Step.Artifact (urlText)
 import System.Exit (ExitCode (..))
 import System.Process (readCreateProcessWithExitCode)
@@ -68,7 +70,7 @@ data Gh :: Effect where
     PrView :: PrRef -> Gh m PrView
     GraphQlQuery :: GraphQl -> Gh m Value
     RestPost :: ApiPath -> Value -> Gh m RestResult
-    RestList :: ApiPath -> Gh m RestResult
+    RestList :: ApiPath -> Gh m ListResult
 
 type instance DispatchOf Gh = Dynamic
 
@@ -98,9 +100,9 @@ restPost :: (Gh :> es) => ApiPath -> Value -> Eff es RestResult
 restPost path = send . RestPost path
 
 {- | Every page of the list at the path, slurped into one JSON array of
-pages, or 'RestTimeout'. A failed list throws 'GhOutage': a rerun resumes.
+pages, or 'ListTimeout'. A failed list throws 'GhOutage': a rerun resumes.
 -}
-restList :: (Gh :> es) => ApiPath -> Eff es RestResult
+restList :: (Gh :> es) => ApiPath -> Eff es ListResult
 restList = send . RestList
 
 -- | The @gh@ on PATH.
@@ -134,10 +136,9 @@ runGhWith gh = interpret $ \_ -> \case
                     Nothing -> throwIO (GhOutage (restWhy path err))
     RestList path ->
         timed gh restSeconds "" (listArgs path) >>= \case
-            Nothing -> pure RestTimeout
-            -- --slurp cannot take -i: exit 0 says every page answered, and a list answers 200.
-            Just (ExitSuccess, out, _) ->
-                pure (Responded (RestResponse httpOk (headers []) (encodeUtf8 (Text.pack out))))
+            Nothing -> pure ListTimeout
+            -- --slurp cannot take -i: exit 0 says every page answered, with no status to read.
+            Just (ExitSuccess, out, _) -> pure (Listed (encodeUtf8 (Text.pack out)))
             Just (ExitFailure _, _, err) -> throwIO (GhOutage (restWhy path err))
     GraphQlQuery query ->
         timed gh seconds "" (graphqlArgs query) >>= \case

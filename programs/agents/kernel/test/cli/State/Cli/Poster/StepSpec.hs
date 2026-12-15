@@ -43,6 +43,7 @@ import State.Cli.Poster.Fixtures (
     start,
  )
 import State.Cli.Poster.GitHub (
+    Listing (..),
     Write (..),
     commentsPath,
     decodePosted,
@@ -57,6 +58,7 @@ import State.Cli.Poster.Ledger (
 import State.Cli.Poster.Step (Action (..), Stopped (..), post)
 import State.Cli.Poster.Wait (Class (..), Reason (..), classify)
 import State.Cli.Rest (RestResponse (..), RestResult (..), headers)
+import State.Cli.Rest qualified as Rest
 import State.Review.Finding (oneLine, renderMarker)
 import State.Review.Fixtures (known, line)
 import State.Review.Post (PartInline, PostPlan (..), partInline)
@@ -189,7 +191,7 @@ drive = \case
         reviews <- restList (reviewsPath repo number)
         comments <- restList (commentsPath repo number)
         at <- now
-        case Observed <$> listedPosts reviews <*> listedPosts comments of
+        case Observed <$> listedPosts ReviewList reviews <*> listedPosts CommentList comments of
             Just observed -> logged Listed (drive (continue at observed))
             Nothing -> pure ([Listed], ListFailed)
     Write write continue -> do
@@ -209,10 +211,10 @@ drive = \case
   where
     logged event = fmap (first (event :))
 
-listedPosts :: RestResult -> Maybe [Posted]
-listedPosts = \case
-    Responded response -> Just (either error id (decodePosted response.body))
-    RestTimeout -> Nothing
+listedPosts :: Listing -> Rest.ListResult -> Maybe [Posted]
+listedPosts listing = \case
+    Rest.Listed pages -> Just (either error id (decodePosted listing pages))
+    Rest.ListTimeout -> Nothing
 
 -- * What the runs show
 

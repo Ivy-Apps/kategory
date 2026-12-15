@@ -32,7 +32,6 @@ module State.Run.Observation (
     parseAttempts,
     HttpStatus (statusCode),
     parseHttpStatus,
-    httpOk,
     WakeDecision (..),
     WakeReason (..),
     wakeReasonText,
@@ -235,10 +234,6 @@ newtype HttpStatus = HttpStatus {statusCode :: Natural}
 
 parseHttpStatus :: Natural -> Maybe HttpStatus
 parseHttpStatus n = if n >= 100 && n <= 599 then Just (HttpStatus n) else Nothing
-
--- | 200 OK (RFC 9110 s15.3.1).
-httpOk :: HttpStatus
-httpOk = HttpStatus 200
 
 {- | What a wake check decided: wake the lead, or let it sleep, and why
 ("State.Run.Wake").

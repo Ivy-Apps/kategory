@@ -6,9 +6,8 @@ import Data.Aeson.Types (parseMaybe)
 import Data.Bifunctor (bimap)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Data.Time (UTCTime (..), fromGregorian)
+import Data.Time (UTCTime)
 import Doubles.Clock (runClockFake)
 import Doubles.GitHubFake (
     Anchor (..),
@@ -29,6 +28,7 @@ import Effects.Clock (Clock, sleep)
 import Effects.Gh (
     ApiPath (..),
     Gh,
+    ListResult (..),
     RestResponse (..),
     RestResult (..),
     header,
@@ -36,7 +36,8 @@ import Effects.Gh (
     restPost,
  )
 import Numeric.Natural (Natural)
-import State.Cli.Poster.Ledger (botLogin, parsePrNumber)
+import State.Cli.Poster.Fixtures (midnight, number)
+import State.Cli.Poster.Ledger (botLogin)
 import State.Run.Observation (HttpStatus (statusCode))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -135,6 +136,15 @@ spec = do
         it "slurps an empty list as one empty page" $ do
             let ((result, _), _) = run Map.empty pr (restList (ApiPath "repos/o/r/pulls/65/comments"))
             fmap pageSizes result `shouldBe` Right (Just [0])
+        it "lists a comment with the commit it was posted on" $ do
+            let ((result, _), _) =
+                    run Map.empty pr $
+                        restPost comments (fileLevel "a.hs") *> restList comments
+            fmap commits result `shouldBe` Right (Just [("abc", "abc")])
+        it "times a list out with no pages" $ do
+            let ((result, _), end) = run (Map.singleton 1 TimeOut) pr (restList comments)
+            result `shouldBe` Right ListTimeout
+            end `shouldBe` read "2026-12-15 00:01:00 UTC"
 
 run ::
     Map Natural Fault ->
@@ -143,15 +153,9 @@ run ::
     ((Either Crashed a, PullRequest), UTCTime)
 run faults start = runPureEff . runClockFake midnight . runGitHubFake faults start
 
-midnight :: UTCTime
-midnight = UTCTime (fromGregorian 2026 12 15) 0
-
 -- | PR 65, whose diff touches lines 1-5 and 10-20 of a.hs.
 pr :: PullRequest
-pr =
-    pullRequest
-        (fromMaybe (error "65 is a PR number") (parsePrNumber "65"))
-        (Map.singleton "a.hs" [Hunk 1 5, Hunk 10 20])
+pr = pullRequest number (Map.singleton "a.hs" [Hunk 1 5, Hunk 10 20])
 
 reviews, comments :: ApiPath
 reviews = ApiPath "repos/o/r/pulls/65/reviews"
@@ -198,7 +202,22 @@ errors = \case
     Responded response -> decodeStrict response.body >>= parseMaybe (withObject "422" (.: "errors"))
     RestTimeout -> Nothing
 
-pageSizes :: RestResult -> Maybe [Int]
+pageSizes :: ListResult -> Maybe [Int]
 pageSizes = \case
-    Responded response -> map length <$> (decodeStrict response.body :: Maybe [[Value]])
-    RestTimeout -> Nothing
+    Listed pages -> map length <$> (decodeStrict pages :: Maybe [[Value]])
+    ListTimeout -> Nothing
+
+-- | Each listed entry's @commit_id@ and @original_commit_id@.
+commits :: ListResult -> Maybe [(Text, Text)]
+commits = \case
+    Listed pages ->
+        (decodeStrict pages :: Maybe [[Value]])
+            >>= parseMaybe
+                ( traverse
+                    ( withObject
+                        "comment"
+                        (\o -> (,) <$> o .: "commit_id" <*> o .: "original_commit_id")
+                    )
+                    . concat
+                )
+    ListTimeout -> Nothing

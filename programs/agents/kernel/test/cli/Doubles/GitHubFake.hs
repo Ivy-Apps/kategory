@@ -8,8 +8,8 @@ operations, doing what the poster's probes saw GitHub do (research
 * @POST .../pulls/N/comments@ with @subject_type: file@ creates a
   file-level comment and its own COMMENTED review with an empty body, or
   answers 422 on a path the diff does not touch.
-* A list answers as @gh api --paginate --slurp@ prints it: 200, no
-  headers, a JSON array of pages of at most 100.
+* A list answers as @gh api --paginate --slurp@ prints it: a JSON array
+  of pages of at most 100, no status or headers.
 
 Every write is authored by 'botLogin', the token's account. Each request
 takes 'latency' on the 'Clock'; a timed-out one 'timedOutAfter'. Faults are
@@ -41,6 +41,7 @@ import Data.Aeson (Value, encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Object, Parser, parseEither)
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Functor (($>))
 import Data.List (unfoldr)
@@ -62,19 +63,20 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (reinterpret)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.Exception (throwIO)
-import Effectful.State.Static.Local (State, get, gets, modify, runState)
+import Effectful.State.Static.Local (State, gets, modify, runState)
 import Effects.Clock (Clock, now, sleep)
 import Effects.Gh (
     ApiPath (..),
     Gh (..),
     GhOutage (..),
+    ListResult (..),
     RestResponse (..),
     RestResult (..),
     headers,
  )
 import Numeric.Natural (Natural)
 import State.Cli.Poster.Ledger (Login (..), PrNumber, botLogin, prNumberText)
-import State.Run.Observation (HttpStatus, httpOk, parseHttpStatus)
+import State.Run.Observation (HttpStatus, parseHttpStatus)
 import State.Show (tshow)
 
 -- | The pull request: the lines its diff touches, and what was posted on it, oldest first.
@@ -112,6 +114,9 @@ data Comment = Comment
     , reviewId :: Natural
     , author :: Login
     , commitId :: Text
+    -- ^ The head the comment sits on now: a push moves it, which the fake never does.
+    , originalCommitId :: Text
+    -- ^ The commit the comment was posted on, which stays.
     , path :: Text
     , body :: Text
     , anchor :: Anchor
@@ -182,8 +187,17 @@ runGitHubFake faults start =
         . reinterpret
             (runState (Run start 0 Open) . runErrorNoCallStack @Crashed)
             ( \_ -> \case
-                RestPost path payload -> serve faults (Post path payload)
-                RestList path -> serve faults (List path)
+                RestPost path payload ->
+                    met faults path >>= \case
+                        Answered -> Responded <$> answerPost path payload
+                        TimedOut -> answerPost path payload *> sleep (timedOutAfter - latency) $> RestTimeout
+                        Failed -> sleep latency $> Responded (response 502 [] badGateway)
+                RestList path ->
+                    met faults path >>= \case
+                        Answered -> Listed <$> answerList path
+                        TimedOut -> sleep timedOutAfter $> ListTimeout
+                        -- gh exits 1 on a list's 502, which 'Effects.Gh' throws.
+                        Failed -> throwIO (outage path "HTTP 502: Bad Gateway")
                 PrView _ -> throwIO (GhOutage "the GitHub fake serves REST only")
                 GraphQlQuery _ -> throwIO (GhOutage "the GitHub fake serves REST only")
             )
@@ -193,46 +207,52 @@ data Run = Run {pr :: PullRequest, served :: Natural, gate :: Gate}
 -- | Whether POSTs are refused, and until when.
 data Gate = Open | Shut Refusal UTCTime
 
-data Request = Post ApiPath Value | List ApiPath
+-- | What a request meets once a crash, an unreachable GitHub or a throttle has had its effect.
+data Met = Answered | TimedOut | Failed
 
-serve ::
+{- | Count the request and meet its scripted fault: a crash or an
+unreachable GitHub ends it here, a throttle shuts the gate and is answered.
+-}
+met ::
     (Clock :> es, State Run :> es, Error Crashed :> es) =>
     Map Natural Fault ->
-    Request ->
-    Eff es RestResult
-serve faults request = do
+    ApiPath ->
+    Eff es Met
+met faults path = do
     n <- gets @Run (\run -> run.served + 1)
     modify @Run (\run -> run {served = n})
     case Map.lookup n faults of
-        Nothing -> answer request
+        Nothing -> pure Answered
         Just Crash -> throwError Crashed
-        Just TimeOut -> case request of
-            Post _ _ -> answer request *> sleep (timedOutAfter - latency) $> RestTimeout
-            List _ -> sleep timedOutAfter $> RestTimeout
-        Just BadGateway -> case request of
-            Post _ _ -> sleep latency $> Responded (response 502 [] badGateway)
-            List path -> throwIO (outage path "HTTP 502: Bad Gateway")
-        Just Unreachable -> throwIO (outage (pathOf request) "error connecting to api.github.com")
+        Just TimeOut -> pure TimedOut
+        Just BadGateway -> pure Failed
+        Just Unreachable -> throwIO (outage path "error connecting to api.github.com")
         Just (Throttle refusal for) -> do
             at <- now
             modify @Run (\run -> run {gate = Shut refusal (addUTCTime for at)})
-            answer request
+            pure Answered
 
-answer :: (Clock :> es, State Run :> es) => Request -> Eff es RestResult
-answer request = do
+answerPost ::
+    (Clock :> es, State Run :> es) => ApiPath -> Value -> Eff es RestResponse
+answerPost path payload = do
     at <- now
-    run <- get @Run
-    result <- case request of
-        List path -> case route run.pr.number path of
-            Just Reviews -> pure (slurped (map reviewJson run.pr.reviews))
-            Just Comments -> pure (slurped (map commentJson run.pr.comments))
-            Nothing -> throwIO (outage path "HTTP 404: Not Found")
-        Post path payload -> case run.gate of
-            Shut refusal opensAt | at < opensAt -> pure (refused at opensAt refusal)
-            Shut _ _ -> modify @Run (\r -> r {gate = Open}) *> write at path payload
-            Open -> write at path payload
+    gate <- gets @Run (.gate)
+    result <- case gate of
+        Shut refusal opensAt | at < opensAt -> pure (refused at opensAt refusal)
+        Shut _ _ -> modify @Run (\r -> r {gate = Open}) *> write at path payload
+        Open -> write at path payload
     sleep latency
-    pure (Responded result)
+    pure result
+
+answerList :: (Clock :> es, State Run :> es) => ApiPath -> Eff es ByteString
+answerList path = do
+    pr <- gets @Run (.pr)
+    pages <- case route pr.number path of
+        Just Reviews -> pure (slurped (map reviewJson pr.reviews))
+        Just Comments -> pure (slurped (map commentJson pr.comments))
+        Nothing -> throwIO (outage path "HTTP 404: Not Found")
+    sleep latency
+    pure pages
 
 write :: (State Run :> es) => UTCTime -> ApiPath -> Value -> Eff es RestResponse
 write at path payload = do
@@ -305,6 +325,7 @@ createReview payload pr = case parseEither reviewRequest payload of
             , reviewId = review.id
             , author = botLogin
             , commitId = review.commitId
+            , originalCommitId = review.commitId
             , path = draft.path
             , body = draft.body
             , anchor = case draft.start of
@@ -384,6 +405,7 @@ createFileComment payload pr = case parseEither fileComment payload of
                         , reviewId = review.id
                         , author = botLogin
                         , commitId = request.commitId
+                        , originalCommitId = request.commitId
                         , path = request.path
                         , body = request.body
                         , anchor = OnFile
@@ -431,8 +453,8 @@ statusOf code =
     fromMaybe (error ("not an HTTP status: " <> show code)) (parseHttpStatus code)
 
 -- | What a list prints: every item, in pages of 100, an empty list one empty page.
-slurped :: [Value] -> RestResponse
-slurped items = RestResponse httpOk (headers []) (LBS.toStrict (encode (pages items)))
+slurped :: [Value] -> ByteString
+slurped items = LBS.toStrict (encode (pages items))
   where
     pages [] = [[]]
     pages xs = unfoldr (\rest -> if null rest then Nothing else Just (splitAt 100 rest)) xs
@@ -544,11 +566,6 @@ badGateway = object ["message" .= ("Server Error" :: Text)]
 outage :: ApiPath -> Text -> GhOutage
 outage (ApiPath path) why = GhOutage ("gh api " <> path <> ": " <> why)
 
-pathOf :: Request -> ApiPath
-pathOf = \case
-    Post path _ -> path
-    List path -> path
-
 -- * As GitHub lists them
 
 reviewJson :: Review -> Value
@@ -569,6 +586,7 @@ commentJson c =
         , "user" .= user c.author
         , "body" .= c.body
         , "commit_id" .= c.commitId
+        , "original_commit_id" .= c.originalCommitId
         , "path" .= c.path
         , "side" .= ("RIGHT" :: Text)
         , "subject_type" .= subject

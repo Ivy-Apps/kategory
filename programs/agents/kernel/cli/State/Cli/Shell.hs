@@ -171,6 +171,7 @@ import State.Cli.Poster.Command (
     stoppedText,
  )
 import State.Cli.Poster.GitHub (
+    Listing (..),
     commentsPath,
     decodePosted,
     request,
@@ -181,7 +182,7 @@ import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
-import State.Cli.Rest (ApiPath (..), RestResponse (..), RestResult (..))
+import State.Cli.Rest (ApiPath (..), ListResult (..))
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
 import State.Cli.Resume qualified as Resume
 import State.Cli.Route (
@@ -762,17 +763,18 @@ list them: a list that times out is an outage too, and a rerun resumes.
 listPosted ::
     (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
 listPosted repo number =
-    listed (reviewsPath repo number) >>= \case
+    listed ReviewList (reviewsPath repo number) >>= \case
         Left why -> pure (Left why)
-        Right reviews -> fmap (Ledger.Observed reviews) <$> listed (commentsPath repo number)
+        Right reviews ->
+            fmap (Ledger.Observed reviews) <$> listed CommentList (commentsPath repo number)
   where
-    listed path@(ApiPath shown) =
+    listed listing path@(ApiPath shown) =
         Gh.restList path <&> \case
-            RestTimeout -> Left ("gh api " <> shown <> ": no list in time")
-            Responded response ->
+            ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
+            Listed pages ->
                 Bifunctor.first
                     (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
-                    (decodePosted response.body)
+                    (decodePosted listing pages)
 
 {- | Why the caller's calls are denied, its bound run taken over by another
 session ('Route.takenOver'). A caller with no session, or a log that does
