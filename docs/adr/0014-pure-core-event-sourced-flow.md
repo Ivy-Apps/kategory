@@ -1,10 +1,15 @@
-# A run is a pure fold over an event log in one SQLite store
+# A run is a pure fold over its event log
+
+## Context
 
 The agent flows are state machines. A run of one must be easy to reason
 about, testable as a set of laws, replayable, and never dead weight for the
-agent. This ADR states how the kernel (`programs/agents/kernel`, the
-`state` program) keeps a run: an append-only event log, folded by pure
-code, stored in one SQLite database. ADR 0018 is the model the fold walks.
+agent. The kernel (`programs/agents/kernel`, the `state` program) keeps
+each run. [ADR 0018](0018-category-model-haskell-state.md) is the model the
+fold walks. [ADR 0023](0023-append-only-event-store-with-rebuilt-projections.md)
+is the store that holds the log.
+
+## Decision
 
 ```text
 state <command> --parse--> event       pure
@@ -14,57 +19,45 @@ advice          --render--> text       pure
 read git and GitHub, append, print     effect shell
 ```
 
-## Principles
-
-The preference comes from functional programming and category theory:
-model the domain as algebraic data types, keep the core pure and total,
-push every effect to the edge, and state the laws the core obeys so tests
-can prove them. The engineering instructions apply these to all code; this
-ADR applies them to the program that drives the agents.
-
-- **Pure core.** The functions that decide what a run does are pure: same
-  input, same output, no clock, no file, no network. They are the only
-  place the flow's logic lives.
-- **Effects at the edge.** Reading git and GitHub, the clock, appending to
-  the store and printing are effects. Each is an `effectful` effect in
-  `kernel/<feature>/Effects/`, run by the shell. The core never performs one.
-- **Algebraic data.** Events, states and advice are sum types with named
-  constructors. Parsing turns untrusted text into these types once, at the
-  edge. A line that does not parse is an error value, never skipped.
-- **Total functions.** Every function on (state, event) is defined on every
-  pair. A pair with no edge is a `Refusal` value; it never throws.
-- **Laws as tests.** Each property below is a test, with random inputs
-  where the property is universal.
-
-## Decisions
-
-- **Event sourcing** (Fowler's terms: event log, replay, rebuild). The only
-  stored thing is an append-only log of events: facts in the past tense,
-  each with a dense sequence number, a timestamp and the head commit where
-  one exists. A run's state is rebuilt by replaying its log.
+- **Pure core, effects at the edge.** The functions that decide what a run
+  does are pure: no clock, no file, no network. Reading git and GitHub, the
+  clock, the store and printing are effects, each an `effectful` effect in
+  `kernel/<feature>/Effects/`, run by the shell.
+- **Algebraic data, total functions.** Events, states and advice are sum
+  types. Untrusted text is parsed into them once, at the edge. Every
+  function on (state, event) is defined on every pair: a pair with no edge
+  is a `Refusal` value, never a throw.
+- **Event sourcing.** A run's facts are an append-only log of events in the
+  past tense. Its state is never stored: it is rebuilt by replaying the
+  log. How the log is stored is ADR 0023.
 - **State is a fold.** `replay` (`State.Run.Fold`) folds a non-empty log
-  whose first line is `started`; a log that starts otherwise is refused
-  (`NotStarted`). The log is a free monoid of envelopes, and the fold is a
-  partial action of it on run states: a step may be refused.
+  whose first event is `started`; a log that starts otherwise is refused
+  (`NotStarted`). The fold is a partial action of the log on run states: a
+  step may be refused.
 - **The kernel refuses what its flow lacks.** An event with no edge where
   the run is, a spend past a cap or a ruling the authority table forbids is
   refused: `state` exits 2 and prints `fix: <command>`. The refusal is
   logged as a `Refused` event, so the next `state next`, `state show` and
   hook warn of it. It never moves the run.
-- **Loops are bounded.** Every loop holds a capped step (ADR 0020), and the
-  stuck rule stops a loop that meets the same problem two rounds in a row.
+- **Loops are bounded.** Every loop holds a capped step
+  ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the stuck rule
+  stops a loop that meets the same problem two rounds in a row.
 - **Override is the escape.** `state override <state> <why>` moves the run
   by hand. It is the one event whose target is not a function of the graph,
-  and it is logged like any other.
+  and it is logged like any other. A refusal is never a dead end: the agent
+  can override, void a wrong line, or stop the run with a reason.
 - **A wrong line is voided, never edited.** `state void <seq> <why>` logs a
-  `Voided` reversal event; replay drops both lines, as if neither was
-  logged.
-- **Hook records are idempotent.** A hook record is keyed on a hash of the
-  run, agent and message, so a hook that fires twice appends once.
-- **Outside reads enter as events.** What GitHub shows (a draft PR, a ready
-  PR) and what the run's Fuel already decides (a skip) are appended as
-  events before the run advises (`due`, ADR 0016). So a replay never reads
-  the world: same log, same state.
+  `Voided` event; replay drops both lines, as if neither was logged.
+- **Hook records are idempotent.** A hook's record is keyed on a hash of
+  the run, the agent, its role and its message (`hookSources` in
+  `State.Protocol.Hook`); a span's start on a hash of the run and the tool
+  call that spawned it. A hook that fires twice appends once.
+- **Outside reads enter as events.** Before it advises, the shell records
+  the one outcome the facts or the Fuel already decide (`due` in
+  `State.Protocol.Advice`): a draft or ready PR seen on GitHub, a skip the
+  Fuel makes, the present and confirm of a plan a parent settled, an
+  architect's adopt. So a replay never reads the world: same log, same
+  state.
 - **Advice is a function.** `state next` prints what the flow suggests now,
   with its mechanical payload filled in, from the run state and a few facts
   the shell reads (the head commit, the changed lines).
@@ -73,40 +66,21 @@ ADR applies them to the program that drives the agents.
   branch the agent evaluates.
 - **`state show` is the progress view.** No hand-written progress file;
   the PR body is written from the run.
-- **One SQLite store per machine user**, `$XDG_STATE_HOME/state/kernel.db`
-  (else `$HOME/.local/state/state/kernel.db`), holding every run. A run is
-  found by its id, never by a path. Linked runs need it: a child's question
-  climbs to its parent's run, and `state tasks` lists a run's children.
-- **WAL mode, a 5 second busy timeout, foreign keys on**, on every
-  connection. Readers never block the writer; a second writer waits.
-  `synchronous = FULL` in use; `OFF` only for the test suite's throwaway
-  stores (a hidden `--store-durability unsynced`).
-- **Every write is `BEGIN IMMEDIATE`.** A read-decide-append takes the
-  write lock before it reads, so two processes never give two events the
-  same seq. The pure fold decides inside the lock.
-- **Schema** in `Effects.Store`, the only module with SQL, versioned by
-  `PRAGMA user_version`, one migration per change:
-  - `runs(id, parent, flow, notes, created_at)`: a run's facts from its
-    start. Whether it is live, finished or stopped is derived by replay.
-  - `events(run, seq, json, PRIMARY KEY (run, seq))`: one envelope per row,
-    append-only. `at` and `kind` are generated columns read from `json`.
-  - A batch's seqs follow the log's densely from 1: a duplicate or a gap
-    throws, as a writer's bug.
-- **Reading out**: `state dump <run>` prints a run's envelopes, one JSON
-  object per line. The self-improve analyzer opens the store read-only.
+- **Judgment stays in prose.** Which findings to fix, how to slice a task,
+  what to ask: the kernel emits the mechanical payload around those
+  decisions and leaves the decision to the agent
+  ([ADR 0013](0013-deterministic-programs-over-instructions.md)).
+- **Laws are tests.** The replay laws and their tests:
+  [CATEGORY-THEORY, Log](../harness/CATEGORY-THEORY.md#log) and
+  [part, graph and Run(F)](../harness/CATEGORY-THEORY.md#part-graph-and-runf).
 
-## Laws
+## Consequences
 
-The replay laws and their tests: [CATEGORY-THEORY, Log](../harness/CATEGORY-THEORY.md#log) and
-[part, graph and Run(F)](../harness/CATEGORY-THEORY.md#part-graph-and-runf).
-
-## The agent keeps its judgment
-
-- **Judgment stays in prose.** Which rows to fix, how to slice a task, what
-  to ask: the kernel emits the mechanical payload around those decisions
-  and leaves the decision to the agent (ADR 0013).
-- **Override exists.** A refusal is never a dead end: the agent can
-  override, void a wrong line, or stop the run with a reason.
+- A run is a replayable record. The session analyzer reads its events
+  instead of regexing transcripts.
+- A refusal costs the agent one `fix:` line, not a stuck run.
+- Every rule the kernel adds is a pure function of the log, so it is tested
+  without a fake.
 
 ## Considered options
 
@@ -115,35 +89,7 @@ The replay laws and their tests: [CATEGORY-THEORY, Log](../harness/CATEGORY-THEO
   replayed.
 - **A mutable state file the program rewrites.** Rejected: it loses
   history, and a crash mid-write leaves half a state.
-- **An advisory machine that never refuses.** Tried first, in the Python
-  `state`. Dropped with it: the Haskell kernel keeps only logs that are
-  paths of the flow (law Trace soundness, ADR 0018), so it refuses an
-  event with no edge, logs the refusal, and keeps override as the escape.
-- **A JSONL file per run, with a lock file.** Tried first, then dropped:
-  linking runs by path breaks when a worktree moves, listing a run's
-  children means scanning every notes directory, and the lock would be
-  ours to get right, where SQLite's is tested.
-
-## Consequences
-
-- A run is a replayable record. The self-improve analyzer replays logs
-  instead of regexing transcripts.
-- The store is per machine user: runs on another machine are not linked.
-- Two writers serialise on the one write lock. A run appends a few events
-  per command, so the wait is short.
-- Old logs need not replay: the kernel keeps no compatibility for them
-  (`.claude/rules/agents-kernel.md`).
-
-## History
-
-- #329, #330, #331: the principles and the first `state`, in Python, over
-  a JSONL log.
-- #344: a refused record is logged as an event.
-- #362, #376: the Haskell kernel replaces the Python program.
-- #459, #461, #466, #468: one SQLite store for linked runs.
-- #411: void and move; runs at any delegation depth.
-- #525: questions as plain text.
-- #552: [ADR 0023](0023-append-only-event-store-with-rebuilt-projections.md)
-  amends the store: three append-only tables in `kernel-v2.db`, a
-  `schema_version` per event type, total decode, and logs that replay
-  forever.
+- **An advisory machine that never refuses.** Rejected: a log that is no
+  path of the flow cannot be reasoned about (law Trace soundness). The
+  kernel refuses an event with no edge, logs the refusal, and keeps
+  override as the escape.
