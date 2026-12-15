@@ -9,7 +9,8 @@ its one line comment as is.
 
 The intended differences a first payload cannot show:
 
-* file-level comments post before the review, each on its own; post.py had none;
+* file-level comments post after their part's review, each on its own; post.py
+  had none;
 * a 422 "could not be resolved" bisects the line comments, where post.py
   retried with @start_line@ stripped, then posted the fallback body alone;
 * no comment is dropped up front for missing from GitHub's patch;
