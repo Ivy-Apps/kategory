@@ -212,7 +212,7 @@ data RunFacts = RunFacts
 
 -- | Who spent the tokens the footer shows, in the order it shows them.
 data Spender = Reviewers | Skeptic | Verifiers
-    deriving stock (Eq, Ord, Show, Enum, Bounded)
+    deriving stock (Eq, Ord, Show)
 
 {- | Tokens summed over spans: @input@ includes the cached ones, as
 OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of

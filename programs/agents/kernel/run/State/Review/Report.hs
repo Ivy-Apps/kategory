@@ -257,7 +257,7 @@ runFacts events =
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
         , tokens =
             Map.fromListWith
-                (flip (<>))
+                (<>)
                 [ (spender, used)
                 | (span', start) <- spans
                 , Just spender <- [spenderOf start]

@@ -467,18 +467,20 @@ jobs:
         run: |
           debug="$RUNNER_TEMP/pr-review-debug"
           mkdir -p "$debug"
+          # sealed [NAME=VALUE...] <command> [arg...]: with no GITHUB_* file to write.
+          sealed() {
+            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY "$@"
+          }
           # sqlite <select> [option...]
           sqlite() {
             local select="$1"
             shift
-            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-              /usr/bin/sqlite3 -init /dev/null -safe -batch -bail -separator "$(printf '\t')" "$@" \
+            sealed /usr/bin/sqlite3 -init /dev/null -safe -batch -bail -separator "$(printf '\t')" "$@" \
               "$HOME/.opencode-kategory-review/data/opencode/opencode.db" "$select" \
               </dev/null 2>>"$debug/models.log"
           }
           state() {
-            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-              XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
+            sealed XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
               "$STATE" "$@" </dev/null 2>>"$debug/summary.log"
           }
           # TSV rows on stdin, with no header, to a Markdown table with the

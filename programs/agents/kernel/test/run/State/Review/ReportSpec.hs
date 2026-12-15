@@ -491,29 +491,26 @@ spec = describe "State.Review.Report" $ do
             ).tokens
                 `shouldBe` Map.empty
 
-        it "sums every reported usage, and a span that reported none changes no total"
+        it "sums the reviewers' tokens over every span that reported both counts"
             . hedgehog
             $ do
                 usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
-                let events =
-                        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
-                        ]
-                            <> [ended n usage | (n, usage) <- zip [0 ..] usages]
-                    reportedBoth = [(i, o) | Usage {inputTokens = Just i, outputTokens = Just o} <- usages]
-                    tokensOf events' = (runFacts (logOf events')).tokens
+                let reportedBoth = [(i, o) | Usage {inputTokens = Just i, outputTokens = Just o} <- usages]
                 cover 10 "a span reported no count" (length reportedBoth < length usages)
                 fmap
                     (\t -> (t.input, t.output))
-                    (Map.lookup Reviewers (tokensOf (NonEmpty.fromList events)))
+                    (Map.lookup Reviewers (tokensOver (reviewersUsing usages)))
                     === case reportedBoth of
                         [] -> Nothing
                         both -> Just (sum (map fst both), sum (map snd both))
-                let silent = fromIntegral (2 * length usages)
-                tokensOf
-                    ( NonEmpty.fromList
-                        (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
-                    )
-                    === tokensOf (NonEmpty.fromList events)
+
+        it "changes no total for a span that reported no count" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            let events = reviewersUsing usages
+                silent = fromIntegral (2 * length usages)
+            tokensOver
+                (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
+                === tokensOver events
 
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do
@@ -767,6 +764,12 @@ spec = describe "State.Review.Report" $ do
             (Response usage Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
+    -- One reviewer span per usage, each ended with it.
+    reviewersUsing usages =
+        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+        ]
+            <> [ended n usage | (n, usage) <- zip [0 ..] usages]
+    tokensOver = (.tokens) . runFacts . logOf . NonEmpty.fromList
     -- Each finding's placement as the report states it.
     placementsOf view = do
         Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
