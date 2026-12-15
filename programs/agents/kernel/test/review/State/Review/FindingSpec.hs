@@ -18,6 +18,7 @@ import State.Review.Finding (
     Severity (..),
     atLine,
     categoryLabel,
+    confidenceText,
     cweIdFrom,
     cweIdText,
     findingIdText,
@@ -32,6 +33,7 @@ import State.Review.Finding (
     mergeVerdict,
     origin,
     parseCategoryLabel,
+    parseConfidence,
     parseCweId,
     parseFindingId,
     parseFindingNo,
@@ -175,6 +177,15 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads no severity from a part of the word" $
             parseSeverity "maj" `shouldBe` Nothing
+
+        it "reads a confidence back in any case" . hedgehog $ do
+            confidence <- forAll Gen.enumBounded
+            let word = confidenceText confidence
+            spelled <- forAll (Gen.element [word, Text.toTitle word, Text.toUpper word])
+            parseConfidence spelled === Just confidence
+
+        it "reads no confidence from a part of the word" $
+            parseConfidence "Pot" `shouldBe` Nothing
 
         it "reads a round back" . hedgehog $ do
             r <- forAll genRound

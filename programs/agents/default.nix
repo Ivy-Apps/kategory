@@ -637,5 +637,17 @@ in
         touch "$out"
       '';
     }
+    {
+      # A placeholder secret that unlocks nothing is not a finding
+      # (shared/blockers.md, Hard-coded credentials). "even when the value
+      # looks fake" made reviewers block on test fixtures. Pins wording only.
+      name = "fake-secret-rule";
+      path = pkgs.runCommand "fake-secret-rule" { nativeBuildInputs = [ pkgs.ripgrep ]; } ''
+        ${noneSh}
+        none "fake-secret-rule: a placeholder secret is dropped, not reported" \
+          rg -nUiP 'even\s+(when|if)\s+the\s+value\s+looks\s+fake' ${./roles} ${./instructions} ${./skills}
+        touch "$out"
+      '';
+    }
   ];
 }

@@ -323,9 +323,13 @@ jobs:
 >   ([#793](https://github.com/ILIYANGERMANOV/nixos/issues/793)).
 > - Never run it on `pull_request_target` with a fork's code: that runs its
 >   code with your secrets. The workflow skips forks for this reason.
-> - Anyone who can push or comment can inject instructions, and an agent's
->   shell can read the key from its process. Use a low-limit key made for
->   reviews only.
+> - Anyone who can push can inject instructions, and so can an owner,
+>   member or collaborator who comments or opens a linked issue. Other
+>   authors' comments and linked issues' titles and bodies are left out of
+>   the gathered sources. That is a filter, not a wall: the agent's `gh` can
+>   still fetch them.
+> - An agent's shell can read the key from its process. Use a low-limit key
+>   made for reviews only.
 > - The Cachix token is readable too. With a write token, an injected agent
 >   can push paths to your cache that your other builds then pull. Prefer a
 >   read token and `cachix-push: false`.

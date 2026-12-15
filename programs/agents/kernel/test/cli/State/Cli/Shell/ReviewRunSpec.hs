@@ -180,7 +180,13 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     `shouldBe` [triageAdvice]
                 awaited
                     `shouldContain` [ "  decide each finding below with --decide <finding-id>=<decision>"
-                                    , "  1.blockers.1 src/Api.hs:3 Major the limiter resets on restart"
+                                    , "  <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>"
+                                    ]
+                awaited
+                    `shouldContain` [ "  <proof>: confirmed|potential"
+                                    ]
+                awaited
+                    `shouldContain` [ "  1.blockers.1 src/Api.hs:3 Major the limiter resets on restart"
                                     ]
                 (partial.code, any ("R2" `Text.isInfixOf`) partial.err) `shouldBe` (2, True)
                 take 1 ended `shouldBe` ["DONE R1=met R2=not-met findings: 1.blockers.1"]
@@ -428,7 +434,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (refused.code, take 1 refused.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state record: record triage.done - kept:major is not kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<confirmed|potential>|security:<confirmed|potential>[:CWE-<n>]|data_integrity:<confirmed|potential>|requirement:R<number>|performance|design|rule:<path>|tests|other; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
+                               [ "state record: record triage.done - kept:major is not a <decision>; <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other; <proof>: confirmed|potential; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
                                ]
                            )
 
@@ -928,7 +934,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
                 brief <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
 
-                (take 21 brief, filter ("## " `Text.isPrefixOf`) brief)
+                (take 17 brief, filter ("## " `Text.isPrefixOf`) brief)
                     `shouldBe` (
                                    [ "Reviewer: G1"
                                    , "Reviews: group of R1 R2"
@@ -938,10 +944,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                    , "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
                                    , ""
                                    , "## Gathered sources"
-                                   , ""
-                                   , "### diff_index"
-                                   , ""
-                                   , "None found."
                                    , ""
                                    , "### pr_body"
                                    , ""
