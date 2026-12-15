@@ -194,6 +194,33 @@ def test_a_finished_report_with_a_not_terminal_shortfall_is_invalid() -> None:
     assert not valid(incomplete([{"kind": "not_terminal"}]))
 
 
+# The run's status and the review's progress, as Report.hs pairs them.
+
+
+def of_status(run_report: dict[str, Json], status: str) -> dict[str, Json]:
+    """This report, its run in this status."""
+    run_report["run"] = {"id": "00010203", "status": status}
+    return run_report
+
+
+@pytest.mark.parametrize("status", ["active", "stopped"])
+def test_an_unfinished_runs_report_in_progress_validates(status: str) -> None:
+    unfinished = in_progress("incomplete", [{"kind": "not_terminal"}])
+
+    assert valid(of_status(unfinished, status))
+
+
+def test_a_finished_runs_report_in_progress_is_invalid() -> None:
+    unfinished = in_progress("incomplete", [{"kind": "not_terminal"}])
+
+    assert not valid(of_status(unfinished, "finished"))
+
+
+@pytest.mark.parametrize("status", ["active", "stopped"])
+def test_an_unfinished_runs_complete_report_is_invalid(status: str) -> None:
+    assert not valid(of_status(report(), status))
+
+
 @pytest.mark.parametrize(
     "shortfall",
     [

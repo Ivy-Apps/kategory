@@ -98,6 +98,22 @@
       "then": {
         "properties": { "shortfalls": { "not": { "contains": { "$ref": "#/$defs/notTerminal" } } } }
       }
+    },
+    {
+      "$comment": "A finished run's review is complete. The `if` requires `run`, so a bare plan is free of it.",
+      "if": {
+        "required": ["run"],
+        "properties": { "run": { "properties": { "status": { "const": "finished" } } } }
+      },
+      "then": { "properties": { "progress": { "properties": { "kind": { "const": "complete" } } } } }
+    },
+    {
+      "$comment": "An active or stopped run's review is in progress: a stop ends a run short of its review. The `if` requires `run`, so a bare plan is free of it.",
+      "if": {
+        "required": ["run"],
+        "properties": { "run": { "properties": { "status": { "enum": ["active", "stopped"] } } } }
+      },
+      "then": { "properties": { "progress": { "properties": { "kind": { "const": "in_progress" } } } } }
     }
   ],
   "$defs": {
