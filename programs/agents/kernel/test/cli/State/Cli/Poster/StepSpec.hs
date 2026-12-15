@@ -25,6 +25,7 @@ import Numeric.Natural (Natural)
 import State.Cli.Poster.Fixtures (
     Place (..),
     aSha,
+    capped,
     deadline,
     fileAt,
     findingBody,
@@ -33,6 +34,8 @@ import State.Cli.Poster.Fixtures (
     markerCounts,
     midnight,
     number,
+    partMarker,
+    partReviews,
     placed,
     placements,
     planOf,
@@ -47,20 +50,17 @@ import State.Cli.Poster.GitHub (
     reviewsPath,
  )
 import State.Cli.Poster.Ledger (
-    CappedPlan,
     Observed (..),
     Posted (..),
     botLogin,
-    checkCaps,
  )
 import State.Cli.Poster.Step (Action (..), Stopped (..), post)
 import State.Cli.Poster.Wait (Class (..), Reason (..), classify)
 import State.Cli.Rest (RestResponse (..), RestResult (..), headers)
-import State.Review.Finding (Marker, oneLine, renderMarker)
+import State.Review.Finding (oneLine, renderMarker)
 import State.Review.Fixtures (known, line)
-import State.Review.Post (PartInline, PostPlan (..), partInline, partMarkers)
+import State.Review.Post (PartInline, PostPlan (..), partInline)
 import State.Run.Observation (parseHttpStatus)
-import State.Show (tshow)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -129,7 +129,7 @@ spec = do
                 List continue -> case continue midnight observed of
                     Write write refuse -> do
                         write `shouldBe` partReview plan 2 []
-                        case refuse midnight (fraction 0) notFound of
+                        case refuse midnight (fraction 0) (Responded notFound) of
                             GaveUp why -> why `shouldBe` Refused notFound
                             _ -> expectationFailure "a give-up"
                     _ -> expectationFailure "a write of part 2"
@@ -268,25 +268,14 @@ shape = \case
 -- * Plans
 
 partReview :: PostPlan -> Int -> [PartInline] -> Write
-partReview plan n = Review ("Summary " <> tshow n <> "\n\n" <> renderMarker (partMarker plan n))
-
--- | Part n's marker, from 1.
-partMarker :: PostPlan -> Int -> Marker
-partMarker plan n = case drop (n - 1) (toList (partMarkers plan)) of
-    (marker, _) : _ -> marker
-    [] -> error ("no part " <> show n)
-
-capped :: PostPlan -> CappedPlan
-capped = either (error . show) id . checkCaps aSha
+partReview plan n = Review (partReviews plan !! (n - 1))
 
 ours :: Text -> Posted
 ours = Posted botLogin aSha
 
-notFound :: RestResult
+notFound :: RestResponse
 notFound =
-    Responded
-        ( RestResponse
-            (known (parseHttpStatus 404))
-            (headers [])
-            "{\"message\": \"Not Found\"}"
-        )
+    RestResponse
+        (known (parseHttpStatus 404))
+        (headers [])
+        "{\"message\": \"Not Found\"}"

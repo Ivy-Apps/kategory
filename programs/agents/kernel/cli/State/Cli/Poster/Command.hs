@@ -24,7 +24,7 @@ import State.Cli.Poster.Wait (
     maxServerWait,
     maxTries,
  )
-import State.Cli.Rest (RestResponse (..), RestResult (..))
+import State.Cli.Rest (RestResponse (..))
 import State.Run.Observation (HttpStatus (..))
 import State.Show (tshow)
 import State.Step.Artifact (Sha, parseSha)
@@ -123,10 +123,8 @@ stoppedText = \case
             <> tshow maxServerWait
             <> " the poster waits"
     WaitedOut (PastDeadline wait) -> "a wait of " <> tshow wait <> " would end past the deadline"
-    Refused (Responded response) ->
+    Refused response ->
         "GitHub refused a write: HTTP "
             <> tshow response.status.statusCode
             <> ": "
             <> decodeUtf8Lenient response.body
-    -- A write with no answer is retried, never refused: kept total all the same.
-    Refused RestTimeout -> "GitHub did not answer a write"

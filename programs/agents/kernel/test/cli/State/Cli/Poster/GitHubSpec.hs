@@ -9,10 +9,10 @@ import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import State.Cli.Poster.Fixtures (aSha, body, number, repo)
 import State.Cli.Poster.GitHub (
     Write (..),
     commentsPath,
@@ -20,18 +20,13 @@ import State.Cli.Poster.GitHub (
     request,
     reviewsPath,
  )
-import State.Cli.Poster.Ledger (
-    Login (..),
-    Posted (..),
-    PrNumber,
-    parsePrNumber,
- )
+import State.Cli.Poster.Ledger (Login (..), Posted (..))
 import State.Cli.Rest (ApiPath (..))
 import State.Review.Finding (oneLine, rangeEnd, spanning)
 import State.Review.FindingGen (genLines, genPath, genReviewText)
 import State.Review.Fixtures (known, line, path)
 import State.Review.Post (Body, PartFile (..), PartInline (..), parseBody)
-import State.Step.Artifact (Repo (..), Sha, nonBlankText, parseSha)
+import State.Step.Artifact (nonBlankText, shaText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -39,7 +34,7 @@ spec :: Spec
 spec = do
     describe "request" $ do
         it "posts a review on the head as a COMMENT, its line comments on the new side" $
-            request repo pr aSha (Review "Summary." [single, range])
+            request repo number aSha (Review "Summary." [single, range])
                 `shouldBe` ( ApiPath "repos/o/r/pulls/65/reviews"
                            , object
                                 [ "commit_id" .= aShaText
@@ -64,14 +59,14 @@ spec = do
                                 ]
                            )
         it "sends no body for a bare review" $ do
-            let (endpoint, payload) = request repo pr aSha (BareReview (single :| []))
+            let (endpoint, payload) = request repo number aSha (BareReview (single :| []))
             endpoint `shouldBe` ApiPath "repos/o/r/pulls/65/reviews"
             field "body" payload `shouldBe` Nothing
             length (lineComments payload) `shouldBe` 1
         it "posts a file-level comment on the comments endpoint, on the head" $
             request
                 repo
-                pr
+                number
                 aSha
                 (FileComment (PartFile (path "flake.nix") (body "Pin it.")))
                 `shouldBe` ( ApiPath "repos/o/r/pulls/65/comments"
@@ -84,7 +79,7 @@ spec = do
                            )
         it "makes every review a COMMENT on the head, a range with its start side" $ hedgehog $ do
             write <- forAll genWrite
-            let (_, payload) = request repo pr aSha write
+            let (_, payload) = request repo number aSha write
             field "commit_id" payload === Just (String aShaText)
             case write of
                 FileComment _ -> field "event" payload === Nothing
@@ -94,8 +89,8 @@ spec = do
                 === map expectedSides (writeComments write)
     describe "paths" $
         it "lists where it posts" $ do
-            reviewsPath repo pr `shouldBe` ApiPath "repos/o/r/pulls/65/reviews"
-            commentsPath repo pr `shouldBe` ApiPath "repos/o/r/pulls/65/comments"
+            reviewsPath repo number `shouldBe` ApiPath "repos/o/r/pulls/65/reviews"
+            commentsPath repo number `shouldBe` ApiPath "repos/o/r/pulls/65/comments"
     describe "decodePosted" $ do
         it "reads every page in order" $
             decodePosted
@@ -169,17 +164,5 @@ single, range :: PartInline
 single = PartInline (path "a.hs") (oneLine (line 4)) (body "one")
 range = PartInline (path "a.hs") (spanning (line 10) (line 12)) (body "range")
 
-repo :: Repo
-repo = Repo {owner = "o", name = "r"}
-
-pr :: PrNumber
-pr = known (parsePrNumber "65")
-
-aSha :: Sha
-aSha = known (parseSha aShaText)
-
 aShaText :: Text
-aShaText = Text.replicate 40 "a"
-
-body :: Text -> Body
-body = known . parseBody
+aShaText = shaText aSha

@@ -56,7 +56,7 @@ spec = do
                 `shouldBe` RateLimited NoHint
         it "takes a 422 on an anchor outside the diff as unresolvable" $
             classify (respond 422 [] "{\"errors\":[\"Line could not be resolved\"]}")
-                `shouldBe` Unresolvable
+                `shouldBe` Unresolvable (response 422 [] "{\"errors\":[\"Line could not be resolved\"]}")
         it "fails on a 403 with no rate limit signal" $
             classify (respond 403 [remaining "12", reset 1765800000] denied)
                 `shouldBe` Failed (response 403 [remaining "12", reset 1765800000] denied)

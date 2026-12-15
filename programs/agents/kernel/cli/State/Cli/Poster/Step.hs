@@ -43,7 +43,7 @@ import State.Cli.Poster.Wait (
     next,
     oneFailure,
  )
-import State.Cli.Rest (RestResult)
+import State.Cli.Rest (RestResponse, RestResult)
 import State.Review.Finding (Marker, renderMarker)
 import State.Review.Post (
     Body,
@@ -71,7 +71,7 @@ data Stopped
     = -- | A write was throttled or unanswered for too long.
       WaitedOut Reason
     | -- | A write was refused for good: GitHub's answer.
-      Refused RestResult
+      Refused RestResponse
     deriving stock (Eq, Show)
 
 {- | The least time between two writes: GitHub's secondary limits punish
@@ -186,10 +186,10 @@ wrote poster part rest at share result = case classify result of
             hint
             ( \_ again parts -> List (\listedAt observed -> listed listedAt observed again parts)
             )
-    Unresolvable -> case split part of
+    Unresolvable response -> case split part of
         Just smaller -> proceed at settled (smaller : rest)
-        Nothing -> stop (Refused result)
-    Failed _ -> stop (Refused result)
+        Nothing -> stop (Refused response)
+    Failed response -> stop (Refused response)
   where
     written = poster {lastWrite = Just at}
     settled = written {failures = Nothing}
@@ -232,16 +232,12 @@ bisect comments = case halves comments of
 
 -- | The first and the last half, in order, of two or more; else the one.
 halves :: NonEmpty a -> Either a (NonEmpty a, NonEmpty a)
-halves items@(first :| rest) = case NonEmpty.reverse items of
-    only :| [] -> Left only
-    final :| before ->
-        Right
-            ( first :| take (count - back - 1) rest
-            , NonEmpty.reverse (final :| take (back - 1) before)
-            )
+halves items@(first :| _) = case NonEmpty.splitAt (count - count `div` 2) items of
+    (front : more, back : later) -> Right (front :| more, back :| later)
+    -- One item: the back half is empty.
+    _ -> Left first
   where
     count = length items
-    back = count `div` 2
 
 {- | Stop short. Before part 1's review is on the pull request, first try
 once to post its summary alone, so a verdict is there whatever happened.

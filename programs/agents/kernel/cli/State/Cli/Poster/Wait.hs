@@ -51,7 +51,7 @@ data Class
     | -- | Throttled: wait, then try the same write again.
       RateLimited Hint
     | -- | A comment's anchor is not in the diff: the write needs splitting.
-      Unresolvable
+      Unresolvable RestResponse
     | -- | No answer or a server error: the write may have landed, so re-list first.
       Unknown Hint
     | -- | Refused for good: stop.
@@ -84,7 +84,7 @@ classifyResponse response
     | code >= 200 && code < 300 = Ok response
     | code == 429 || (code `elem` [403, 422] && throttled) =
         RateLimited (hint response.headers)
-    | code == 422 && says "could not be resolved" = Unresolvable
+    | code == 422 && says "could not be resolved" = Unresolvable response
     | code >= 500 = Unknown (hint response.headers)
     | otherwise = Failed response
   where

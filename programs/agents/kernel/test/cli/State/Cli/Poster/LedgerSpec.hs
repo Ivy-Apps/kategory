@@ -1,6 +1,5 @@
 module State.Cli.Poster.LedgerSpec (spec) where
 
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -9,9 +8,9 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import State.Cli.Poster.Fixtures (aSha, body, capped, partMarker, partReviews)
 import State.Cli.Poster.Ledger (
     CapError (..),
-    CappedPlan,
     Login (..),
     Observed (..),
     PartWork (..),
@@ -51,11 +50,8 @@ import State.Review.Post (
     PostPlan (..),
     bodyText,
     commentsPerReview,
-    parseBody,
     partFileLevel,
     partInline,
-    partMarkers,
-    partSummary,
     postPart,
  )
 import State.Step.Artifact (Sha, nonBlankText, parseSha)
@@ -100,7 +96,7 @@ spec = do
             map counts (missing (capped twoParts) nothing) `shouldBe` [(1, 1), (0, 1)]
         it "drops a part whose marker review the bot posted on the head" $
             map (.marker) (missing (capped twoParts) (reviewsOnly [bot (partReview 1)]))
-                `shouldBe` [partMarker 2]
+                `shouldBe` [partMarker twoParts 2]
         it "drops a comment the bot posted on the head" $
             map counts (missing (capped twoParts) nothing {comments = [bot inlineBody]})
                 `shouldBe` [(1, 0), (0, 1)]
@@ -193,21 +189,8 @@ reviewsOnly reviews = nothing {reviews}
 bot :: Text -> Posted
 bot = Posted botLogin aSha
 
-capped :: PostPlan -> CappedPlan
-capped plan = either (error . show) id (checkCaps plan.headSha plan)
-
--- | Each part's summary with its marker, as the poster posts it.
-partReviews :: PostPlan -> [Text]
-partReviews plan =
-    [ bodyText (partSummary part) <> "\n\n" <> renderMarker marker
-    | (marker, part) <- toList (partMarkers plan)
-    ]
-
 partReview :: Int -> Text
 partReview number = partReviews twoParts !! (number - 1)
-
-partMarker :: Int -> Marker
-partMarker number = fst (toList (partMarkers twoParts) !! (number - 1))
 
 -- | Everything the plan posts, as the bot on its head, all parts last.
 allPosts :: PostPlan -> Observed
@@ -346,11 +329,5 @@ fileBody =
     "Pin the input.\n\n"
         <> renderMarker (FindingMarker (findingId "2.blockers.2") (round' 2))
 
-aSha :: Sha
-aSha = known (parseSha (Text.replicate 40 "a"))
-
 otherSha :: Sha
 otherSha = known (parseSha (Text.replicate 40 "b"))
-
-body :: Text -> Body
-body = known . parseBody

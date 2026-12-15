@@ -5,6 +5,9 @@ module State.Cli.Poster.Fixtures (
     placements,
     markerCounts,
     planOf,
+    capped,
+    partReviews,
+    partMarker,
     genPlan,
     inlineAt,
     fileAt,
@@ -37,7 +40,7 @@ import Hedgehog (Gen, PropertyT, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Cli.Poster.Ledger (PrNumber, parsePrNumber)
+import State.Cli.Poster.Ledger (CappedPlan, PrNumber, checkCaps, parsePrNumber)
 import State.Cli.Poster.Wait (Deadline (..))
 import State.Review.Finding (
     Lines,
@@ -61,6 +64,7 @@ import State.Review.Post (
     partFileLevel,
     partInline,
     partMarkers,
+    partSummary,
     postPart,
  )
 import State.Show (tshow)
@@ -138,6 +142,23 @@ planOf firstPart later =
          in ( (n + 1, next + fromIntegral (length files))
             , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
             )
+
+-- | The plan within the poster's caps, for its own head.
+capped :: PostPlan -> CappedPlan
+capped plan = either (error . show) id (checkCaps plan.headSha plan)
+
+-- | Each part's summary with its marker, as the poster posts it.
+partReviews :: PostPlan -> [Text]
+partReviews plan =
+    [ bodyText (partSummary part) <> "\n\n" <> renderMarker marker
+    | (marker, part) <- toList (partMarkers plan)
+    ]
+
+-- | Part n's marker, from 1.
+partMarker :: PostPlan -> Int -> Marker
+partMarker plan n = case drop (n - 1) (toList (partMarkers plan)) of
+    (marker, _) : _ -> marker
+    [] -> error ("no part " <> show n)
 
 inlineAt :: Natural -> Text -> Lines -> PartInline
 inlineAt k p ls = PartInline (path p) ls (body (findingBody k))
