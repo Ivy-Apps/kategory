@@ -1,6 +1,7 @@
 -- | Values as the 'Text' of the lines the kernel prints.
 module State.Show (
     tshow,
+    counted,
     parsePositive,
     firstLine,
     timeText,
@@ -21,6 +22,10 @@ import Numeric.Natural (Natural)
 
 tshow :: (Show a) => a -> Text
 tshow = Text.pack . show
+
+-- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
+counted :: Int -> Text -> Text -> Text
+counted n one many = tshow n <> " " <> if n == 1 then one else many
 
 -- | A decimal from 1 as 'tshow' prints it, with no leading zero: one number has one spelling.
 parsePositive :: Text -> Maybe Natural

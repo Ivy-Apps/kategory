@@ -1263,6 +1263,7 @@ staffed live =
     Staffing
         { tiered = Just (Tiered (Code NotTrivial) (DiffFacts False False))
         , live = map (,LiveSettled) live
+        , standings = Map.empty
         }
 
 -- | The reads, logged after the split's plan.

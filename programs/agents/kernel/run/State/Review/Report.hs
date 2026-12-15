@@ -41,7 +41,6 @@ import State.Category.Fuel (Fuel)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
     Category (..),
-    Coverage (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
@@ -75,7 +74,6 @@ import State.Review.Finding (
     linesStart,
     origin,
     pathText,
-    roundNumber,
     roundText,
     severityName,
  )
@@ -85,9 +83,10 @@ import State.Review.Post (
     PartInline (..),
     PostPart,
     PostPlan (..),
-    linesPairs,
     parseBody,
     postPart,
+    postPlanPairs,
+    reportVersion3,
  )
 import State.Review.Render (
     FileComment (..),
@@ -96,7 +95,6 @@ import State.Review.Render (
     Kept (..),
     Placement (..),
     Posting (..),
-    RenderedReview (..),
     ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
@@ -104,14 +102,18 @@ import State.Review.Render (
     keptFinding,
     markdownText,
     placement,
-    render,
     reviewParts,
     verdictOf,
     viewStage,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (GroupStanding, Verification, shownSeverity)
+import State.Review.Verification (
+    Dropped (..),
+    GroupStanding,
+    Verification,
+    shownSeverity,
+ )
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -125,6 +127,7 @@ import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
 import State.Run.Id (RunId, runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     Judgement,
@@ -134,7 +137,6 @@ import State.Step.Artifact (
     Url,
     VerdictKey (..),
     breaksLine,
-    judgementName,
     nonBlankText,
     parseNonBlank,
     shaText,
@@ -211,6 +213,7 @@ reviewReport pr events state =
                     [ (slot, standing slot)
                     | slot <- Reviewer.liveSlots state.reviewers
                     ]
+                , standings = Verifier.standings (fuelOf state) state.verifiers
                 }
             state.review
     latest =
@@ -291,26 +294,30 @@ progressOf = \case
 
 {- | The review as v3 posts it on this head, one GitHub review a part: the
 latest stage's, so an unfinished run posts what it decided so far. The head
-is the caller's to give, so a report with none has no plan. Here alone a
-review short of 'Complete' gets its 'NotTerminal' shortfall, from
-'progressOf', so its verdict is incomplete.
+is the caller's to give, so a report with none has no plan. A review short
+of 'Complete' posts as 'postedView' states it, so its verdict is incomplete.
 -}
 postPlan :: Sha -> ReviewReport -> PostPlan
 postPlan headSha report =
     PostPlan
         { headSha
         , round = report.round
-        , progress
-        , parts = postedPart <$> reviewParts hunks (halted view)
+        , progress = progressOf report.outcome
+        , parts = postedPart <$> reviewParts hunks view
         }
   where
-    progress = progressOf report.outcome
-    (hunks, view) = case report.outcome of
-        Unfinished _ latest -> (latest.hunks, latest.view)
-        Finished hunks' view' -> (hunks', view')
-    halted view' = case progress of
-        Complete -> view'
-        InProgress stage -> view' {shortfalls = NotTerminal stage : view'.shortfalls}
+    (hunks, view) = postedView report.outcome
+
+{- | The review a plan posts, on its diff's hunks: the latest stage's, with
+its 'NotTerminal' shortfall while the run is short of 'Complete'.
+-}
+postedView :: Outcome -> (Hunks, ReviewView)
+postedView outcome = case outcome of
+    Unfinished _ latest ->
+        ( latest.hunks
+        , latest.view {shortfalls = NotTerminal latest.stage : latest.view.shortfalls}
+        )
+    Finished hunks view -> (hunks, view)
 
 {- | A rendered part as the poster takes it. 'reviewParts' fits each body
 within 'bodyLimit', each with text, and each part within
@@ -335,19 +342,26 @@ postedPart part =
             . parseBody
             . markdownText
 
-{- | How the report prints: a few lines for people, the versioned JSON, or
-the summary the review posts, which an unfinished run has none of.
+{- | How the report prints: a few lines for people, the versioned JSON on
+the head it plans for, or the summary the review posts, each part's body in
+order without the markers the poster adds, which an unfinished run has
+none of. The CLI reads the head as a @Maybe Sha@ and settles it
+against the run's own before it prints.
 -}
-data Format = PlainText | Json | MarkdownSummary
-    deriving stock (Eq, Show)
+data Format sha = PlainText | Json sha | MarkdownSummary
+    deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
-printed :: Format -> ReviewReport -> Text
+printed :: Format Sha -> ReviewReport -> Text
 printed = \case
     PlainText -> plainText
-    Json -> (<> "\n") . jsonText . json
+    Json head' -> (<> "\n") . jsonText . json head'
     MarkdownSummary -> \report -> case report.outcome of
         Unfinished _ _ -> ""
-        Finished hunks view -> markdownText (render hunks view).summary <> "\n"
+        Finished hunks view ->
+            Text.intercalate
+                "\n\n"
+                (map (markdownText . (.body)) (toList (reviewParts hunks view)))
+                <> "\n"
 
 plainText :: ReviewReport -> Text
 plainText report =
@@ -371,69 +385,37 @@ plainText report =
                         <> " dropped"
                     ]
 
--- | The JSON's version: a change of a field's meaning makes the next, in a new schema file.
-reportVersion :: Int
-reportVersion = 2
-
 -- | The schema the JSON follows, in @programs/agents/kernel/schema/@.
 schemaName :: Text
-schemaName = "review-report.v" <> tshow reportVersion <> ".schema.json"
+schemaName = "review-report.v" <> tshow reportVersion3 <> ".schema.json"
 
-{- | The report as 'schemaName' states it. A finished run adds its review:
-the verdict, or why it has none, the lead's assessment, the requirements,
-the files read and left unread, what the review posts, the summary alone
-it posts when GitHub refuses the review's anchors, each inline finding's why
-and fix in its bullet, and each finding.
+{- | The report as 'schemaName' states it: the plan it posts on this head,
+and the run's optional fields beside it - the run, its PR, and of the
+review the plan posts, the verdict, or why it has none, the files left
+unread and each finding.
 -}
-json :: ReviewReport -> Value
-json report =
+json :: Sha -> ReviewReport -> Value
+json head' report =
     object $
-        [ "version" .= reportVersion
-        , "run"
-            .= object
-                [ "id" .= runIdText report.run
-                , "status" .= statusName (statusOf report.outcome)
-                ]
-        , "pr" .= urlText report.pr
-        , "headSha" .= fmap shaText report.headSha
-        , "round" .= roundNumber report.round
-        ]
-            <> case report.outcome of
-                Unfinished _ _ -> []
-                Finished hunks view -> reviewJson hunks view
-
-reviewJson :: Hunks -> ReviewView -> [(Aeson.Key, Value)]
-reviewJson hunks view =
-    [ "verdict" .= verdictName (verdictOf view)
-    , "shortfalls" .= map shortfallJson view.shortfalls
-    , "coverage"
-        .= object ["read" .= view.filesRead.read, "total" .= view.filesRead.total]
-    , "assessment" .= fmap nonBlankText view.assessment
-    , "requirements" .= map requirementJson (Map.toList view.requirements)
-    , "uncovered" .= uncoveredJson view.uncovered
-    , "rendered"
-        .= object
-            [ "summary" .= markdownText rendered.summary
-            , "inline" .= map inlineJson rendered.inline
-            , "fallback" .= markdownText rendered.fallback
-            ]
-    , "findings"
-        .= [ findingJson
-                finding
-                (reported hunks view.round view.verifications view.standings (finding, decision))
-           | (finding, decision) <- view.findings
-           ]
-    ]
+        postPlanPairs (postPlan head' report)
+            <> [ "run"
+                    .= object
+                        [ "id" .= runIdText report.run
+                        , "status" .= statusName (statusOf report.outcome)
+                        ]
+               , "pr" .= urlText report.pr
+               , "verdict" .= verdictName (verdictOf view)
+               , "shortfalls" .= map shortfallJson view.shortfalls
+               , "uncovered" .= uncoveredJson view.uncovered
+               , "findings"
+                    .= [ findingJson
+                            finding
+                            (reported hunks view.round view.verifications view.standings (finding, decision))
+                       | (finding, decision) <- view.findings
+                       ]
+               ]
   where
-    rendered = render hunks view
-
-requirementJson :: (RequirementId, (Judgement, Maybe NonBlank)) -> Value
-requirementJson (rid, (judgement, reason)) =
-    object $
-        [ "id" .= requirementIdText rid
-        , "verdict" .= judgementName judgement
-        ]
-            <> foldMap (\why -> ["reason" .= nonBlankText why]) reason
+    (hunks, view) = postedView report.outcome
 
 {- | Each aspect's unread files by its rule id, written even when none is
 left, so an absent field means only an older kernel wrote the report.
@@ -441,14 +423,6 @@ left, so an absent field means only an older kernel wrote the report.
 uncoveredJson :: Map ReviewerId (Set Path) -> Map Text [Text]
 uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
-
--- | GitHub's review comment fields by their names, its lines as 'linesPairs' writes them.
-inlineJson :: InlineComment -> Value
-inlineJson comment =
-    object
-        ( ["path" .= pathText comment.path, "body" .= markdownText comment.body]
-            <> linesPairs comment.lines
-        )
 
 -- | A SARIF @result@, by its names; what SARIF has no name for is a property.
 findingJson :: Finding FindingId -> Reported -> Value
@@ -467,8 +441,8 @@ findingJson finding stated =
                 ( [ "findingId" .= findingIdText finding.id
                   , "severity" .= severityName stated.severity
                   , "reviewer" .= aspectText (lane finding)
-                  , "placement" .= placementName stated.shown
                   ]
+                    <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
                     <> shownProperties stated.shown
                 )
         ]
@@ -577,15 +551,19 @@ justification reason = case reason of
   where
     label = dropReasonCaseLabel (dropReasonCase reason)
 
-placementName :: Shown -> Text
+{- | Where the posted review comments on a kept finding, beside its summary
+bullet; @disproved@ for one its verifier disproved, or @unproven@ for a Minor
+or Nit it could not prove, each listed in the summary with no marker; none
+for a dropped one.
+-}
+placementName :: Shown -> Maybe Text
 placementName = \case
-    Posted _ (Posts (Inline _ _)) -> "inline"
-    -- v2 has no file-level comment: the finding posts as its summary bullet alone.
-    Posted _ (Posts (FileLevel _)) -> "summary"
-    Posted _ (Posts Summary) -> "summary"
-    -- Listed among the findings its verifier dropped, with no marker.
-    Posted _ (CollapsedAs _) -> "unposted"
-    Suppressed _ -> "unposted"
+    Posted _ (Posts (Inline _ _)) -> Just "inline"
+    Posted _ (Posts (FileLevel _)) -> Just "file_level"
+    Posted _ (Posts Summary) -> Just "summary"
+    Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
+    Suppressed _ -> Nothing
 
 verdictName :: Verdict -> Text
 verdictName = \case
@@ -595,8 +573,8 @@ verdictName = \case
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the id of the reviewer whose slot it
-names. 'NotTerminal' has no v2 kind: only 'postPlan' adds it, to a v3 plan,
-and v2 renders finished runs alone, so reaching it here is a bug and throws.
+names. @not_terminal@ carries no stage: the plan's @progress.stage@ states
+it once, so the two cannot disagree.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
@@ -605,9 +583,7 @@ shortfallJson = \case
     SlotUnsettled reviewer -> slotJson "slot_unsettled" reviewer
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
-    NotTerminal _ ->
-        error
-            "shortfallJson: NotTerminal never reaches v2, which renders finished runs only"
+    NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
   where
     slotJson kind reviewer =
         object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]

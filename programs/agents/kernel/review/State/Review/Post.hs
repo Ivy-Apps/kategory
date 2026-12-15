@@ -11,17 +11,22 @@ module State.Review.Post (
     Body,
     parseBody,
     bodyText,
+    withLine,
+    prefixWithin,
     PostPlan (..),
     PostPart,
     postPart,
     partSummary,
     partInline,
     partFileLevel,
+    trimFileLevel,
+    topUp,
     PartInline (..),
     PartFile (..),
     partMarkers,
     reportVersion3,
     postPlanJson,
+    postPlanPairs,
     postPlanOf,
     decodePostPlan,
     linesPairs,
@@ -31,18 +36,20 @@ import Control.Monad (unless)
 import Data.Aeson (Object, Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair, Parser, parseEither)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
 import Data.Foldable (toList)
+import Data.List (genericLength, nub)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Traversable (mapAccumL)
 import State.Review.Finding (
     Lines,
     Marker (..),
+    PartComments (..),
     Path,
     Progress (..),
     Round,
@@ -51,6 +58,7 @@ import State.Review.Finding (
     linesEnd,
     linesStart,
     oneLine,
+    parseMarker,
     parsePath,
     parseStage,
     partIndices,
@@ -102,6 +110,29 @@ parseBody raw
 bodyText :: Body -> Text
 bodyText (Body text) = text
 
+{- | The body, a blank line, then this line: a short note of the poster's.
+When both pass 'bodyLimit', the body's own text is cut on a character to
+make room, as the note says what is missing and outranks the body's tail.
+-}
+withLine :: Body -> Text -> Body
+withLine (Body text) line = Body (prefixWithin (bodyLimit - bodyBytes after) text <> after)
+  where
+    after = "\n\n" <> line
+
+-- | The longest start of a text within so many UTF-8 bytes, cut on a character.
+prefixWithin :: Int -> Text -> Text
+prefixWithin limit raw =
+    Text.pack
+        ( map
+            snd
+            ( takeWhile
+                ((<= limit) . fst)
+                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
+            )
+        )
+  where
+    charBytes = bodyBytes . Text.singleton
+
 -- | One round's review as the poster posts it, in parts, first to last.
 data PostPlan = PostPlan
     { headSha :: Sha
@@ -139,6 +170,29 @@ partInline part = part.inline
 partFileLevel :: PostPart -> [PartFile]
 partFileLevel part = part.fileLevel
 
+-- | The part with at most 'commentsPerReview' file-level comments, and those past them.
+trimFileLevel :: PostPart -> (PostPart, [PartFile])
+trimFileLevel part = (part {fileLevel = kept}, over)
+  where
+    (kept, over) = splitAt commentsPerReview part.fileLevel
+
+{- | The part topped up, in order, from comments posted with no part of their
+own: inline to 'commentsPerReview', file-level to as many. Then the comments
+left.
+-}
+topUp ::
+    ([PartInline], [PartFile]) -> PostPart -> (([PartInline], [PartFile]), PostPart)
+topUp (inline, fileLevel) part =
+    ( (inlineLeft, fileLeft)
+    , part
+        { inline = part.inline <> inlineHere
+        , fileLevel = part.fileLevel <> fileHere
+        }
+    )
+  where
+    (inlineHere, inlineLeft) = splitAt (commentsPerReview - length part.inline) inline
+    (fileHere, fileLeft) = splitAt (commentsPerReview - length part.fileLevel) fileLevel
+
 -- | A comment on lines of a file's new side.
 data PartInline = PartInline {path :: Path, lines :: Lines, body :: Body}
     deriving stock (Eq, Show)
@@ -149,25 +203,53 @@ the key a later post dedupes on.
 data PartFile = PartFile {path :: Path, body :: Body}
     deriving stock (Eq, Show)
 
--- | Each part with its marker: part @i@ of @n@, by its place in the plan.
+{- | Each part with its marker: part @i@ of @n@, by its place in the plan,
+with how many distinct findings of the plan's round its comments' markers
+name that no earlier part names. So the parts' counts sum to the plan's
+distinct finding markers, which the ledger's 'posted' check counts: two
+comments of one finding, in one part or in two, count once.
+-}
 partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
-partMarkers plan =
-    first (PartMarker plan.headSha plan.round plan.progress)
-        <$> partIndices plan.parts
+partMarkers plan = snd (mapAccumL marked [] (partIndices plan.parts))
+  where
+    marked seen (index, part) =
+        let new = filter (`notElem` seen) (nub (findings part))
+         in ( seen <> new
+            ,
+                ( PartMarker
+                    plan.headSha
+                    plan.round
+                    plan.progress
+                    index
+                    (Counted (genericLength new))
+                , part
+                )
+            )
+    findings part =
+        [ fid
+        | comment <- map (.body) part.inline <> map (.body) part.fileLevel
+        , Just (FindingMarker fid posted) <- [parseMarker (bodyText comment)]
+        , posted == plan.round
+        ]
 
 -- | The wire format's version, in its own schema file.
 reportVersion3 :: Int
 reportVersion3 = 3
 
 postPlanJson :: PostPlan -> Value
-postPlanJson plan =
-    object
-        [ "version" .= reportVersion3
-        , "headSha" .= shaText plan.headSha
-        , "round" .= roundNumber plan.round
-        , "progress" .= progressJson plan.progress
-        , "parts" .= map partJson (toList plan.parts)
-        ]
+postPlanJson = object . postPlanPairs
+
+{- | The plan's keys of a v3 document, which a report extends with the
+optional fields the schema declares.
+-}
+postPlanPairs :: PostPlan -> [Pair]
+postPlanPairs plan =
+    [ "version" .= reportVersion3
+    , "headSha" .= shaText plan.headSha
+    , "round" .= roundNumber plan.round
+    , "progress" .= progressJson plan.progress
+    , "parts" .= map partJson (toList plan.parts)
+    ]
 
 progressJson :: Progress -> Value
 progressJson = \case

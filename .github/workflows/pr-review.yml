@@ -1,21 +1,28 @@
 name: PR review
 
 # A reusable workflow: another repository calls it to review one pull request
-# with the `review` flavor and post one review on the reviewed commit. Usage:
-# docs/KATEGORY.md, "Example: review pull requests in GitHub Actions".
+# with the `review` flavor's pr-review flow and post one review on the
+# reviewed commit. Usage: docs/KATEGORY.md, "Example: review pull requests in
+# GitHub Actions".
 #
-# Two jobs split the privileges. `review` holds the LLM key and reads the
-# untrusted pull request, but its token is read-only. `post` holds the only
-# write token, but no key and no checkout of the pull request: it parses the
-# review artifact as data. The tool itself, `#review`, `#review-state` and
-# post.py, comes from this workflow's own commit, never from the pull request.
+# Three jobs split the privileges. `gate` reads the pull request and decides
+# whether to review it. `review` holds the LLM key and reads the untrusted
+# pull request, but its token is read-only. `post` holds the only write
+# token, but no key and no checkout of the pull request: it parses the review
+# artifact as data. The tool itself, `#review`, `#review-state`,
+# `#review-loop` and post.py, comes from this workflow's own commit, never
+# from the pull request.
+#
+# Degrade, never drop: a gate that cannot tell whether the head was reviewed
+# lets the review run, and the post job posts whatever report the review job
+# uploaded, finished or not, whatever that job's result.
 on:
   workflow_call:
     inputs:
       pr:
         description: The pull request number to review.
         # A string, since a dispatch input reaches the caller as one. The
-        # first step checks it is a number.
+        # gate checks it is a number.
         type: string
         required: true
       fuel:
@@ -25,7 +32,7 @@ on:
       lead-model:
         description: The review lead's model, provider/model.
         type: string
-        default: deepseek/deepseek-v4-pro
+        default: deepseek/deepseek-flash
       worker-model:
         description: The reviewers' model. Its provider must match the lead's, as one key serves both.
         type: string
@@ -40,15 +47,15 @@ on:
       runner:
         description: >-
           The review job's runner label: Linux and ephemeral, x64 or arm64.
-          The post job stays on ubuntu-24.04.
+          The gate and post jobs stay on ubuntu-24.04.
         type: string
         default: ubuntu-24.04
       extra-nix-config:
-        description: Lines added to nix.conf, such as your own binary caches.
+        description: Lines added to the review job's nix.conf, such as your own binary caches.
         type: string
         default: ""
       cachix-name:
-        description: A Cachix cache to pull from, and push to with cachix-push. Empty uses no Cachix.
+        description: A Cachix cache the review job pulls from, and pushes to with cachix-push. Empty uses no Cachix.
         type: string
         default: ""
       cachix-push:
@@ -58,7 +65,7 @@ on:
       budget-minutes:
         description: >-
           The review job's timeout. The build and the review step each time
-          out first, so a stuck review fails the job instead of cancelling it.
+          out first, so a stuck review still uploads its report.
         type: number
         default: 120
       debug:
@@ -80,50 +87,54 @@ on:
 
 permissions: {}
 
+# One run per pull request at a time, over all three jobs: run N's post ends
+# before run N+1's gate reads what is posted, so a head is never posted
+# twice. A running run is never cancelled. A newer pending run replaces an
+# older pending one, which is right: its gate reads the live head. Only here,
+# never on a job too: the same group held twice in one run deadlocks. The
+# caller's `github.workflow` names the caller, so the group keys on the
+# repository and the pull request; a caller must not reuse it.
+concurrency:
+  group: pr-review-${{ github.repository }}-${{ inputs.pr }}
+  cancel-in-progress: false
+
+# The public caches of lib/caches.nix (flake check cache-guard-substituters):
+# kategory holds this repo's build of the tool, numtide holds OpenCode. The
+# only caches the gate and post jobs trust; the caller's reach the review job
+# alone. Here, not in install-nix's extra_nix_config: with a cachix-name,
+# `cachix use` rewrites nix.conf and drops extra substituters (cachix#413),
+# but Nix reads NIX_CONFIG last. Only extra- keys, which append. fallback
+# builds a path from source when its substitution fails.
+env:
+  NIX_CONFIG: |
+    fallback = true
+    extra-substituters = https://kategory.cachix.org https://cache.numtide.com
+    extra-trusted-public-keys = kategory.cachix.org-1:m12yTjotE5LqxSiBEAz4oSoHV6CwtpJm/dFOxf7yCVs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+
 jobs:
-  review:
-    runs-on: ${{ inputs.runner }}
-    # A cold build takes 6-10 minutes and a max review runs many reviewers.
-    timeout-minutes: ${{ inputs.budget-minutes }}
-    # One review of a pull request at a time. A group apart from the post
-    # job's, so the two never wait on each other.
-    concurrency:
-      group: pr-review-${{ github.repository }}-${{ inputs.pr }}
-      cancel-in-progress: false
+  # Before the LLM runs: a fork's code never meets the key, and a head we
+  # already reviewed is not paid for twice. No checkout, and only the trusted
+  # caches: it builds the poster from this workflow's commit.
+  gate:
+    runs-on: ubuntu-24.04
+    # A cold build of the poster takes minutes.
+    timeout-minutes: 30
     permissions:
-      contents: read # the pull request's checkout
-      pull-requests: read # the pull request, its reviews and comments
-      issues: read # the issues it closes, as review context
+      pull-requests: read # the pull request and its reviews
     outputs:
-      finished: ${{ steps.review.outputs.finished }}
-      # The post job downloads the artifact by this name, not by its own
-      # run_attempt: a rerun of the failed post alone runs in a later attempt
-      # than the review that uploaded it.
-      artifact: ${{ env.ARTIFACT }}
-    env:
-      ARTIFACT: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
-      # Minutes kept after the review step to stop the agents, redact and
-      # upload, and kept for the steps before the build.
-      RESERVE_MINUTES: 5
-      # The public caches of lib/caches.nix (flake check
-      # cache-guard-substituters): kategory holds this repo's build of the
-      # tool, numtide holds OpenCode. Here, not in install-nix's
-      # extra_nix_config: with a cachix-name, `cachix use` rewrites nix.conf
-      # and drops extra substituters (cachix#413), but Nix reads NIX_CONFIG
-      # last. Only extra- keys, which append. fallback builds a path from
-      # source when its substitution fails.
-      NIX_CONFIG: |
-        fallback = true
-        extra-substituters = https://kategory.cachix.org https://cache.numtide.com
-        extra-trusted-public-keys = kategory.cachix.org-1:m12yTjotE5LqxSiBEAz4oSoHV6CwtpJm/dFOxf7yCVs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+      repo: ${{ steps.inputs.outputs.repo }}
+      sha: ${{ steps.inputs.outputs.sha }}
+      go: ${{ steps.gate.outputs.go }}
+      head: ${{ steps.pr.outputs.head }}
+      url: ${{ steps.pr.outputs.url }}
+      notes: ${{ steps.pr.outputs.notes }}
     steps:
-      # `job.workflow_*` is allowed in a step's env and `with:` only, not at the
-      # job level. A runner without it gives an empty string.
+      # `job.workflow_*` is allowed in a step's env and `with:` only, not at
+      # the job level. A runner without it gives an empty string.
       - name: Check the inputs
-        id: tool
+        id: inputs
         env:
           PR: ${{ inputs.pr }}
-          BUDGET: ${{ inputs.budget-minutes }}
           TOOL_REPO: ${{ job.workflow_repository }}
           TOOL_SHA: ${{ job.workflow_sha }}
         run: |
@@ -135,6 +146,113 @@ jobs:
             echo '::error::This runner gives no job.workflow_repository or job.workflow_sha.'
             exit 1
           fi
+          {
+            echo "repo=$TOOL_REPO"
+            echo "sha=$TOOL_SHA"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Read the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+        run: |
+          pr="$(gh pr view "$PR" --json isCrossRepository,headRefOid,url)"
+          head="$(jq -r .headRefOid <<<"$pr")"
+          {
+            echo "fork=$(jq -r .isCrossRepository <<<"$pr")"
+            echo "head=$head"
+            echo "url=$(jq -r .url <<<"$pr")"
+            # The review lead's notes dir, as roles/review-lead/role.md names it.
+            echo "notes=/tmp/review-${GITHUB_REPOSITORY/\//-}-$PR-${head:0:7}/"
+          } >>"$GITHUB_OUTPUT"
+
+      - if: steps.pr.outputs.fork == 'false'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
+
+      # Its own step, so a build error shows apart from the gate's answer.
+      # A failure lets the review run: the gate warns instead. Its timeout
+      # sits under the job's, so a stalled build still leaves the gate time
+      # to answer.
+      - name: Build the poster
+        id: poster
+        if: steps.pr.outputs.fork == 'false'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          TOOL_REPO: ${{ steps.inputs.outputs.repo }}
+          TOOL_SHA: ${{ steps.inputs.outputs.sha }}
+        run: |
+          out="$(nix build --no-link --print-out-paths "github:$TOOL_REPO/$TOOL_SHA#review-state")"
+          echo "poster=$out/bin/poster" >>"$GITHUB_OUTPUT"
+
+      - name: Gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          FORK: ${{ steps.pr.outputs.fork }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          POSTER: ${{ steps.poster.outputs.poster }}
+        run: |
+          if [ "$FORK" != false ]; then
+            echo "::notice::Pull request #$PR comes from a fork: it is not reviewed."
+            echo go=false >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          posted=unknown
+          if [ -n "$POSTER" ]; then
+            posted="$("$POSTER" posted --pr "$PR" --sha "$HEAD_SHA")" || posted=unknown
+          fi
+          case "$posted" in
+            true)
+              echo "::notice::Pull request #$PR already has our review of $HEAD_SHA."
+              echo go=false >>"$GITHUB_OUTPUT"
+              ;;
+            false)
+              echo go=true >>"$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::warning::Could not tell whether $HEAD_SHA was reviewed: reviewing it."
+              echo go=true >>"$GITHUB_OUTPUT"
+              ;;
+          esac
+
+  review:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ${{ inputs.runner }}
+    # A cold build takes 6-10 minutes and a max review runs many reviewers.
+    timeout-minutes: ${{ inputs.budget-minutes }}
+    permissions:
+      contents: read # the pull request's checkout
+      pull-requests: read # the pull request, its reviews and comments
+      issues: read # the issues it closes, as review context
+    outputs:
+      # The post job downloads the artifact by this name, not by its own
+      # run_attempt: a rerun of the failed post alone runs in a later attempt
+      # than the review that uploaded it.
+      artifact: ${{ env.ARTIFACT }}
+      # Whether a report reached the artifact: the post job runs on it,
+      # whatever this job's result.
+      reported: ${{ steps.report.outputs.reported == 'true' && steps.upload.outcome == 'success' }}
+    env:
+      ARTIFACT: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
+      # Minutes kept after the review step to stop the agents, report, redact
+      # and upload, and kept for the steps before the build.
+      RESERVE_MINUTES: 5
+    steps:
+      - name: Plan the budget
+        id: budget
+        env:
+          BUDGET: ${{ inputs.budget-minutes }}
+        run: |
           # Expressions have no arithmetic, so the steps' timeouts are
           # computed here and in the build step.
           build=$((BUDGET - 2 * RESERVE_MINUTES))
@@ -143,8 +261,6 @@ jobs:
             exit 1
           fi
           {
-            echo "repo=$TOOL_REPO"
-            echo "sha=$TOOL_SHA"
             echo "start=$(date +%s)"
             echo "build-minutes=$build"
           } >>"$GITHUB_OUTPUT"
@@ -153,8 +269,8 @@ jobs:
       # the workspace.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ steps.tool.outputs.repo }}
-          ref: ${{ steps.tool.outputs.sha }}
+          repository: ${{ needs.gate.outputs.repo }}
+          ref: ${{ needs.gate.outputs.sha }}
           sparse-checkout: programs/pr-review
           persist-credentials: false
 
@@ -168,58 +284,26 @@ jobs:
           var="$(python3 -I programs/pr-review/post.py provider-env --lead "$LEAD_MODEL" --worker "$WORKER_MODEL")"
           echo "var=$var" >>"$GITHUB_OUTPUT"
 
-      # Before the LLM runs: a fork's code never meets the key, and a head we
-      # already reviewed is not paid for twice.
-      - name: Gate
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ inputs.pr }}
-        run: |
-          pr="$(gh pr view "$PR" --json isCrossRepository,headRefOid,url)"
-          head="$(jq -r .headRefOid <<<"$pr")"
-          url="$(jq -r .url <<<"$pr")"
-          if [ "$(jq -r .isCrossRepository <<<"$pr")" = true ]; then
-            echo "::notice::Pull request #$PR comes from a fork: it is not reviewed."
-            echo run=false >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$(python3 -I programs/pr-review/post.py posted --pr "$PR" --sha "$head")" = true ]; then
-            echo "::notice::Pull request #$PR already has our review of $head."
-            echo run=false >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          {
-            echo run=true
-            echo "head=$head"
-            echo "url=$url"
-            # The review lead's notes dir, as roles/review-lead/role.md names it.
-            echo "notes=/tmp/review-${GITHUB_REPOSITORY/\//-}-$PR-${head:0:7}/"
-          } >>"$GITHUB_OUTPUT"
-
       # The whole history: the review diffs against a merge base and reads
       # past commits on the changed paths.
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.gate.outputs.head }}
+          ref: ${{ needs.gate.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
 
-      - if: steps.gate.outputs.run == 'true'
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
-          # The public caches are in the job's env NIX_CONFIG. The netrc line
-          # lets Nix read the caller's private Cachix cache: cachix-action
-          # writes the token there.
+          # The public caches are in the workflow's env NIX_CONFIG. The netrc
+          # line lets Nix read the caller's private Cachix cache:
+          # cachix-action writes the token there.
           extra_nix_config: |
             experimental-features = nix-command flakes
             allow-import-from-derivation = false
             ${{ inputs.cachix-name != '' && 'netrc-file = /home/runner/.config/nix/netrc' || '' }}
             ${{ inputs.extra-nix-config }}
 
-      - if: steps.gate.outputs.run == 'true' && inputs.cachix-name != ''
+      - if: inputs.cachix-name != ''
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: ${{ inputs.cachix-name }}
@@ -228,19 +312,22 @@ jobs:
 
       # Its own step, so a build error shows in the log, which the review
       # step's holds only with `debug`. Then the review gets the minutes left
-      # before the reserve.
+      # before the reserve. The store paths it prints are read-only: the
+      # report step runs `state` by its path, so nothing the agents write
+      # can change which `state` runs.
       - name: Build the tool
         id: build
-        if: steps.gate.outputs.run == 'true'
-        timeout-minutes: ${{ fromJSON(steps.tool.outputs.build-minutes) }}
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.build-minutes) }}
         env:
-          TOOL_REPO: ${{ steps.tool.outputs.repo }}
-          TOOL_SHA: ${{ steps.tool.outputs.sha }}
-          START: ${{ steps.tool.outputs.start }}
+          TOOL_REPO: ${{ needs.gate.outputs.repo }}
+          TOOL_SHA: ${{ needs.gate.outputs.sha }}
+          START: ${{ steps.budget.outputs.start }}
           BUDGET: ${{ inputs.budget-minutes }}
         run: |
           tool="github:$TOOL_REPO/$TOOL_SHA"
-          nix build --no-link "$tool#review" "$tool#review-state"
+          nix build --no-link "$tool#review"
+          state="$(nix build --no-link --print-out-paths "$tool#review-state")/bin/state"
+          loop="$(nix build --no-link --print-out-paths "$tool#review-loop")/bin/review-loop"
           deadline=$((START + (BUDGET - RESERVE_MINUTES) * 60))
           minutes=$(((deadline - $(date +%s)) / 60))
           if [ "$minutes" -le 0 ]; then
@@ -248,6 +335,8 @@ jobs:
             exit 1
           fi
           {
+            echo "state=$state"
+            echo "loop=$loop"
             echo "minutes=$minutes"
             echo "deadline=$deadline"
           } >>"$GITHUB_OUTPUT"
@@ -257,7 +346,6 @@ jobs:
       # use a low-limit key.
       - name: Review
         id: review
-        if: steps.gate.outputs.run == 'true'
         timeout-minutes: ${{ fromJSON(steps.build.outputs.minutes) }}
         env:
           API_KEY: ${{ secrets.api-key }}
@@ -269,10 +357,12 @@ jobs:
           LIVE_LOG: ${{ inputs.debug }}
           # Through env only, never spliced into the script: ctx reads it.
           REVIEW_NOISE: ${{ inputs.noise }}
-          PR_URL: ${{ steps.gate.outputs.url }}
-          NOTES: ${{ steps.gate.outputs.notes }}
-          TOOL_REPO: ${{ steps.tool.outputs.repo }}
-          TOOL_SHA: ${{ steps.tool.outputs.sha }}
+          PR_URL: ${{ needs.gate.outputs.url }}
+          HEAD_SHA: ${{ needs.gate.outputs.head }}
+          NOTES: ${{ needs.gate.outputs.notes }}
+          TOOL_REPO: ${{ needs.gate.outputs.repo }}
+          TOOL_SHA: ${{ needs.gate.outputs.sha }}
+          LOOP: ${{ steps.build.outputs.loop }}
           # When the step times out, in seconds since the epoch, so the
           # kernel can end its run first.
           REVIEW_DEADLINE: ${{ steps.build.outputs.deadline }}
@@ -282,12 +372,10 @@ jobs:
           gh auth setup-git
           export "$KEY_VAR=$API_KEY"
           unset API_KEY
-          tool="github:$TOOL_REPO/$TOOL_SHA"
           report="$RUNNER_TEMP/pr-review-report"
           mkdir -p "$report"
           # The agents' output goes to a file in the redacted artifact, not
-          # to the public log. Without the variables that tool_run unsets they
-          # cannot set the env, PATH or outputs of later steps the plain way.
+          # to the public log.
           log="$report/run.log"
           if [ "$LIVE_LOG" = true ]; then
             : >>"$log"
@@ -299,49 +387,17 @@ jobs:
             echo "::stop-commands::$token"
             tail -n +1 -f --pid="$$" "$log" &
           fi
-          tool_run() {
-            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-              nix run "$@" 2>>"$log"
-          }
-          # An open stdin stalls `opencode run`. Its exit code says nothing
-          # about the review: the report below does.
-          review() {
-            tool_run "$tool#review" -- run --auto --agent review-lead "$@" </dev/null >>"$log" ||
-              echo "::warning::opencode run exited $?."
-          }
-          # The `review` wrapper moves OpenCode's state here, and the run store with it.
-          state_report() {
-            XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
-              tool_run "$tool#review-state" -- report review --pr "$PR_URL" "$@"
-          }
-          review "$(printf 'state init --notes "%s" --flow review --pr "%s"\nFuel: %s' "$NOTES" "$PR_URL" "$FUEL")"
-          # A lead that ends its turn early leaves the run unfinished: resume
-          # its session, at most twice.
-          resumes=0
-          while :; do
-            code=0
-            state_report --json >"$report/review.json" || code=$?
-            case "$code" in
-              0)
-                state_report --markdown >"$report/review.md"
-                echo finished=true >>"$GITHUB_OUTPUT"
-                exit 0
-                ;;
-              3)
-                if [ "$resumes" -ge 2 ]; then
-                  echo '::error::The review run is still unfinished after 2 resumes.'
-                  exit 1
-                fi
-                resumes=$((resumes + 1))
-                echo "- Resume $resumes of 2: the review run was unfinished." >>"$GITHUB_STEP_SUMMARY"
-                review --continue 'Run state next and carry on.'
-                ;;
-              *)
-                echo "::error::state report exited $code."
-                exit 1
-                ;;
-            esac
-          done
+          # A fixed goal: no text of the pull request reaches the init line.
+          init="$(printf 'state init --notes "%s" --flow pr-review --pr "%s" --goal "Review the pull request."' "$NOTES" "$PR_URL")"
+          # Without the variables unset here the agents cannot set the env,
+          # PATH or outputs of later steps the plain way. The loop exits 0
+          # once a run is stored, finished or not: the report step reads it.
+          # The `review` wrapper moves OpenCode's state, and the run store
+          # with it, under its own HOME dir.
+          env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
+            "$LOOP" --store "$HOME/.opencode-kategory-review/state" --pr "$PR_URL" --sha "$HEAD_SHA" --fuel "$FUEL" \
+            --init "$init" --log "$log" -- \
+            nix run "github:$TOOL_REPO/$TOOL_SHA#review" -- run --auto --agent review-lead
 
       # Best effort: an agent process left running could still rewrite what
       # the steps below run or read. Each one inherited the key's variable,
@@ -359,6 +415,33 @@ jobs:
               kill -KILL "${pid%/environ}" 2>/dev/null || :
             fi
           done
+
+      # Here, not in the review step: a review killed at its timeout still
+      # gets its report, Incomplete while the run is unfinished. The gate's
+      # head is the reviewed commit when the run stored none. A stored run
+      # exits 0 when finished, 3 when not; no run id means none is stored.
+      - name: Report the review
+        id: report
+        if: always() && steps.review.outcome != 'skipped'
+        env:
+          STATE: ${{ steps.build.outputs.state }}
+          PR_URL: ${{ needs.gate.outputs.url }}
+          HEAD_SHA: ${{ needs.gate.outputs.head }}
+        run: |
+          report="$RUNNER_TEMP/pr-review-report"
+          mkdir -p "$report"
+          code=0
+          env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
+            XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
+            "$STATE" report review --pr "$PR_URL" --json --sha "$HEAD_SHA" >"$report/review.json" || code=$?
+          if { [ "$code" = 0 ] || [ "$code" = 3 ]; } &&
+            [ -n "$(/usr/bin/jq -r '.run.id // empty' "$report/review.json" 2>/dev/null)" ]; then
+            echo reported=true >>"$GITHUB_OUTPUT"
+          else
+            rm -f "$report/review.json"
+            echo "::error::No review report: state report review exited $code with no run."
+            exit 1
+          fi
 
       # models.tsv: each OpenCode session's agent, model, tokens and cost.
       # The agents could have planted a trap in opencode.db or HOME, so the
@@ -388,8 +471,8 @@ jobs:
       - if: always() && steps.review.outcome != 'skipped'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ steps.tool.outputs.repo }}
-          ref: ${{ steps.tool.outputs.sha }}
+          repository: ${{ needs.gate.outputs.repo }}
+          ref: ${{ needs.gate.outputs.sha }}
           sparse-checkout: programs/pr-review
           persist-credentials: false
 
@@ -404,12 +487,12 @@ jobs:
           API_KEY: ${{ secrets.api-key }}
           GH_TOKEN: ${{ github.token }}
           CACHIX_AUTH_TOKEN: ${{ secrets.cachix-auth-token }}
-          NOTES: ${{ steps.gate.outputs.notes }}
+          NOTES: ${{ needs.gate.outputs.notes }}
         run: |
           report="$RUNNER_TEMP/pr-review-report"
           found=()
           for path in "$HOME/.opencode-kategory-review/state/state/kernel-v2.db" "$NOTES" \
-            "$report/review.json" "$report/review.md" "$report/run.log"; do
+            "$report/review.json" "$report/run.log"; do
             if [ -e "$path" ]; then
               found+=("$path")
             fi
@@ -421,7 +504,8 @@ jobs:
           /usr/bin/python3 -I programs/pr-review/post.py redact --env API_KEY --env GH_TOKEN --env CACHIX_AUTH_TOKEN \
             --out "$RUNNER_TEMP/pr-review-artifact" "${found[@]}"
 
-      - if: always() && steps.redact.outcome == 'success'
+      - id: upload
+        if: always() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARTIFACT }}
@@ -431,7 +515,7 @@ jobs:
 
       # Its own redact call and artifact, so a leak here never blocks the
       # review's artifact or its post. Debug is best effort: its steps never
-      # fail the job, which would skip the post.
+      # fail the job.
       - name: Stage and redact the debug data
         id: debug
         if: always() && inputs.debug && steps.review.outcome != 'skipped'
@@ -470,54 +554,56 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event.repository.private && 14 || 1 }}
 
+  # Posts whatever report the review uploaded, finished or not, whatever the
+  # review job's result. It posts on the commit the run reviewed, even when
+  # the pull request moved on meanwhile. No checkout; only the trusted
+  # caches. install-nix writes github.token, which here can write reviews,
+  # into nix.conf: only Nix and the poster run, and the artifact is data.
   post:
-    needs: review
-    if: needs.review.outputs.finished == 'true'
+    needs: [gate, review]
+    if: always() && needs.gate.outputs.go == 'true' && needs.review.outputs.reported == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # The caller's `github.workflow` names the caller, so the group keys on
-    # the repository and the pull request.
-    concurrency:
-      group: pr-review-post-${{ github.repository }}-${{ inputs.pr }}
-      cancel-in-progress: false
+    # A cold build of the poster, then GitHub's rate limits.
+    timeout-minutes: 45
     permissions:
-      contents: read # the checkout of post.py
-      pull-requests: write # the one review
+      pull-requests: write # the review
     steps:
-      - name: Check the tool's commit
-        id: tool
-        env:
-          TOOL_REPO: ${{ job.workflow_repository }}
-          TOOL_SHA: ${{ job.workflow_sha }}
-        run: |
-          if [ -z "$TOOL_REPO" ] || [ -z "$TOOL_SHA" ]; then
-            echo '::error::This runner gives no job.workflow_repository or job.workflow_sha.'
-            exit 1
-          fi
-          {
-            echo "repo=$TOOL_REPO"
-            echo "sha=$TOOL_SHA"
-          } >>"$GITHUB_OUTPUT"
+      # Before the build, so the poster's waits end 5 minutes before the
+      # job does. The poster takes only the `Z` form, never date -Iseconds'.
+      - name: Set the deadline
+        id: deadline
+        run: echo "at=$(date -u -d "@$(($(date +%s) + 2400))" +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
-          repository: ${{ steps.tool.outputs.repo }}
-          ref: ${{ steps.tool.outputs.sha }}
-          sparse-checkout: programs/pr-review
-          persist-credentials: false
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
 
-      # Outside the workspace that holds post.py, so the artifact cannot
-      # replace it. post.py only parses it as data.
+      # Before the download, so the artifact cannot reach the build.
+      - name: Build the poster
+        id: poster
+        env:
+          TOOL_REPO: ${{ needs.gate.outputs.repo }}
+          TOOL_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          out="$(nix build --no-link --print-out-paths "github:$TOOL_REPO/$TOOL_SHA#review-state")"
+          echo "poster=$out/bin/poster" >>"$GITHUB_OUTPUT"
+
+      # Outside the workspace, read only as data by the poster.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.review.outputs.artifact }}
           path: ${{ runner.temp }}/review-artifact
 
+      # Exit 1: it gave up short of the deadline, and a rerun of this job
+      # resumes where it stopped.
       - name: Post the review
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
+          POSTER: ${{ steps.poster.outputs.poster }}
+          DEADLINE: ${{ steps.deadline.outputs.at }}
         run: |
-          python3 -I programs/pr-review/post.py post --pr "$PR" \
-            --report "$RUNNER_TEMP/review-artifact/review.json"
+          "$POSTER" post --pr "$PR" --report "$RUNNER_TEMP/review-artifact/review.json" --deadline "$DEADLINE"

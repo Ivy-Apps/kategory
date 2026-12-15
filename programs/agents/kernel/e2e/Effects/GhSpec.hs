@@ -202,15 +202,15 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
         responseOf got
             `shouldBe` Just (403, Just "60", "{\"message\":\"secondary rate limit\"}")
 
-    it "throws an outage with gh's stderr when no response came" $ \dir -> do
+    it "fails a POST with gh's stderr when no response came" $ \dir -> do
         stubGh
             dir
             (keepingStdin dir <> "echo 'error connecting to api.github.com' >&2\nexit 1\n")
 
-        got <- onStub dir (try @GhOutage (restPost reviews (object [])))
+        got <- onStub dir (restPost reviews (object []))
 
-        either (\(GhOutage why) -> Just why) (const Nothing) got
-            `shouldBe` Just
+        got
+            `shouldBe` RestFailed
                 "gh api repos/acme/api/pulls/42/reviews: error connecting to api.github.com\n"
 
     it "lists every page, 100 a page, as gh slurps them" $ \dir -> do
@@ -231,15 +231,15 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
                        , Listed "[[{\"id\":1}],[{\"id\":2}]]\n"
                        )
 
-    it "throws an outage with gh's stderr when a list fails" $ \dir -> do
+    it "fails a list with gh's stderr" $ \dir -> do
         stubGh
             dir
             "echo '[{\"message\":\"Not Found\"}]'\necho 'gh: Not Found (HTTP 404)' >&2\nexit 1\n"
 
-        got <- onStub dir (try @GhOutage (restList reviews))
+        got <- onStub dir (restList reviews)
 
-        either (\(GhOutage why) -> Just why) (const Nothing) got
-            `shouldBe` Just "gh api repos/acme/api/pulls/42/reviews: gh: Not Found (HTTP 404)\n"
+        got
+            `shouldBe` ListFailed "gh api repos/acme/api/pulls/42/reviews: gh: Not Found (HTTP 404)\n"
   where
     outageOf dir =
         either (\(GhOutage why) -> Just why) (const Nothing)
@@ -279,6 +279,7 @@ responseOf = \case
             , response.body
             )
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 -- | A reply as GitHub shapes one.
 reply :: Value

@@ -16,6 +16,7 @@ tests = [
   "programs/agents/hooks/agent_hook.py",
   "programs/agents/hooks/guards/shared/bash_corpus.py",
   "programs/agents/hooks/guards/shared/guard_harness.py",
+  "programs/opencode/hooks/plugin_envelopes.py",
 ]
 
 # Optional: without it no Stryker runs. The rest of `root` is Playwright

@@ -26,6 +26,8 @@ Ending your turn ends the run. So never end it while work remains.
 - Wait on CI as lead.md's CI wait rule says, in the foreground. The wait
   guard lets the lead do this, but denies a loop around `sleep`.
 - A step you cannot finish: record why with `state`, then go on.
+- One exception: after a context handover, run what `state next` prints,
+  then end the turn. The job starts a fresh session on the run.
 
 ## Final text
 

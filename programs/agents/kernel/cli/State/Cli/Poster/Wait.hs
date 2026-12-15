@@ -77,6 +77,7 @@ secondary limit as a 403 or a 422 ("was submitted too quickly").
 classify :: RestResult -> Class
 classify = \case
     RestTimeout -> Unknown NoHint
+    RestFailed _ -> Unknown NoHint
     Responded response -> classifyResponse response
 
 classifyResponse :: RestResponse -> Class

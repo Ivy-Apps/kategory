@@ -275,19 +275,21 @@ case $kind in
     # shellcheck disable=SC2016 # a jq filter, $url and $head are jq's
     # An incomplete verdict names its shortfalls, uncovered files among them.
     facts=$(jq -r --arg url "$url" --arg head "$head" '[.pr == $url, .headSha == $head,
+      (.version == 3 and .progress.kind == "complete" and (.parts | length) > 0),
       ((.verdict | IN("mergeable", "changes_needed", "dont_merge"))
         or (.verdict == "incomplete" and (.shortfalls | length) > 0)),
       (.verdict == "incomplete" or .uncovered == {}),
       (.findings | type == "array"),
       ([.shortfalls[]?.kind] | join(",") | if . == "" then "none" else . end)] | @tsv' \
       <<<"$json" 2>/dev/null) || true
-    IFS=$'\t' read -r right_pr right_head known_verdict covered listed shortfalls <<<"$facts"
+    IFS=$'\t' read -r right_pr right_head planned known_verdict covered listed shortfalls <<<"$facts"
     writes=$(gh_writes)
     sessions=$(session_count)
     shards=$(shards_planned)
     check "state report review exits 0" "$reported" -eq 0
     check "the report's pr is the PR's URL" "$right_pr" = true
     check "the report's headSha is the PR's head" "$right_head" = true
+    check "the report is a complete v3 post plan with its parts" "$planned" = true
     check "the report's verdict is mergeable, changes_needed or dont_merge, or incomplete with its shortfalls" "$known_verdict" = true
     check "a judged report leaves no file uncovered" "$covered" = true
     check "the report's findings are a list" "$listed" = true

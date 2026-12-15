@@ -73,6 +73,8 @@ spec = do
                 `shouldBe` Unknown (RetryIn 120)
         it "takes a timeout as unknown" $
             classify RestTimeout `shouldBe` Unknown NoHint
+        it "takes no response at all as unknown" $
+            classify (RestFailed "gh api x: error connecting") `shouldBe` Unknown NoHint
         it "ignores the reset while requests remain" $
             classify (respond 429 [remaining "3", reset 1765800000] "")
                 `shouldBe` RateLimited NoHint

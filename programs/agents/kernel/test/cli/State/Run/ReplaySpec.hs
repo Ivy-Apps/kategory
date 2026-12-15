@@ -185,8 +185,6 @@ spec = describe "an in-flight log, as stored" $ do
                             Aeson..= [ Aeson.object ["kind" Aeson..= ("no_plan" :: Text)]
                                      , Aeson.object ["kind" Aeson..= ("low_coverage" :: Text)]
                                      ]
-                        , "coverage"
-                            Aeson..= Aeson.object ["read" Aeson..= (0 :: Int), "total" Aeson..= (4 :: Int)]
                         ]
                     )
                 )

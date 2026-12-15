@@ -18,6 +18,7 @@ import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Doubles.GitHubFake (
+    Comment (..),
     Crashed (..),
     Fault (..),
     Limited (..),
@@ -47,15 +48,15 @@ import State.Cli.Poster.Fixtures (
  )
 import State.Cli.Poster.Wait (maxServerWait, maxTries)
 import State.Cli.Shell (poster)
-import State.Review.Finding (oneLine)
-import State.Review.Fixtures (line)
+import State.Review.Finding (Progress (..), Stage (..), oneLine)
+import State.Review.Fixtures (known, line)
 import State.Review.Post (
     PostPlan (..),
     partFileLevel,
     partInline,
     postPlanJson,
  )
-import State.Step.Artifact (shaText)
+import State.Step.Artifact (Sha, parseSha, shaText)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -71,6 +72,36 @@ spec = describe "poster" $ do
         ran.exit `shouldBe` Right ExitSuccess
         map (.state) ran.pr.reviews `shouldSatisfy` all (== Commented)
         (after.exit, after.stdout) `shouldBe` (Right ExitSuccess, "true\n")
+    it
+        "posts every part on the commit the plan reviewed, though the PR's head moved since"
+        $ do
+            -- The poster takes no head: a push after the review never stops the post.
+            let plan =
+                    (planOf ([("a.hs", oneLine (line 2))], ["b.hs"]) [([], [])])
+                        { headSha = reviewed
+                        }
+                ran = posting Map.empty start plan
+                after =
+                    runPoster
+                        repoEnv
+                        Map.empty
+                        ran.pr
+                        plan
+                        ["posted", "--pr", "65", "--sha", shaText reviewed]
+            ran.exit `shouldBe` Right ExitSuccess
+            map (.commitId) ran.pr.reviews `shouldSatisfy` all (== shaText reviewed)
+            map (.originalCommitId) ran.pr.comments
+                `shouldSatisfy` all (== shaText reviewed)
+            length ran.pr.reviews `shouldBe` 3
+            after.stdout `shouldBe` "true\n"
+    it "posts an unfinished review's findings inline on the commit it reviewed" $ do
+        -- A run short of Complete still posts what it decided so far, its
+        -- verified findings as line comments.
+        let plan = onePart {headSha = reviewed, progress = InProgress Verified}
+            ran = posting Map.empty start plan
+        ran.exit `shouldBe` Right ExitSuccess
+        placed ran.pr (findingBody 1) `shouldBe` Just Inline
+        map (.originalCommitId) ran.pr.comments `shouldBe` [shaText reviewed]
     it "says false for a part posted short of its plan" $ do
         let plan = planOf ([("a.hs", oneLine (line 2))], []) [([], [])]
             crashed = posting (Map.singleton 4 Crash) start plan
@@ -102,8 +133,9 @@ spec = describe "poster" $ do
             -- Two lists and the refused write, the wait, the write again.
             diffUTCTime ran.ended midnight `shouldBe` 3 + wait + 1
     it "gives up after the sixth try, exit 1" $ do
-        -- Two lists, six tries and part 1's summary alone: a tenth request never comes.
-        let faults = Map.fromList [(3, Throttle (SecondaryLimit Forbidden) 36000), (10, Crash)]
+        -- Two lists, six tries, then part 1's review once with its line comments
+        -- and once alone: an eleventh request never comes.
+        let faults = Map.fromList [(3, Throttle (SecondaryLimit Forbidden) 36000), (11, Crash)]
             ran = posting faults start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
         ran.stderr `shouldSatisfy` Text.isInfixOf "failed 6 times"
@@ -125,13 +157,26 @@ spec = describe "poster" $ do
                     (postArgv "2026-12-15T00:10:00Z")
         ran.exit `shouldBe` Right (ExitFailure 1)
         ran.ended `shouldSatisfy` (< addUTCTime 600 midnight)
-    it "exits 1 when GitHub does not list" $
-        (posting (Map.singleton 1 Unreachable) start onePart).exit
-            `shouldBe` Right (ExitFailure 1)
-    it "exits 1 and posts no review when a list times out" $ do
-        let ran = posting (Map.singleton 1 TimeOut) start onePart
+    describe "posts everything once a list that failed answers" $
+        for_ [BadGateway, TimeOut, Unreachable] $
+            \fault -> it (show fault) $ do
+                let ran = posting (Map.singleton 1 fault) start onePart
+                ran.exit `shouldBe` Right ExitSuccess
+                placed ran.pr (findingBody 1) `shouldBe` Just Inline
+    describe "posts everything once a write that failed answers" $
+        -- Two lists, then the write that fails.
+        for_ [BadGateway, TimeOut, Unreachable] $
+            \fault -> it (show fault) $ do
+                let ran = posting (Map.singleton 3 fault) start onePart
+                ran.exit `shouldBe` Right ExitSuccess
+                placed ran.pr (findingBody 1) `shouldBe` Just Inline
+    it "posts part 1's summary with its line comments when no list answers, exit 1" $ do
+        let ran = posting (Map.fromList [(n, Unreachable) | n <- [1 .. 6]]) start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
-        ran.pr.reviews `shouldBe` []
+        ran.stderr `shouldSatisfy` Text.isInfixOf "a list failed 6 times"
+        placed ran.pr (findingBody 1) `shouldBe` Just Inline
+        map (Text.isInfixOf "Posting stopped early" . (.body)) ran.pr.reviews
+            `shouldBe` [True]
     describe "exits 2 before any call" $ do
         -- The fake crashes on the first request, so any call ends in a crash, not exit 2.
         let refused env argv =
@@ -143,27 +188,12 @@ spec = describe "poster" $ do
             refused (Map.singleton "GH_REPO" "o") (postArgv deadlineText)
         it "with a deadline not in the Z form" $
             refused repoEnv (postArgv "2026-12-15T10:00:00+00:00")
-        it "with a plan of another head" $
-            refused
-                repoEnv
-                [ "post"
-                , "--pr"
-                , "65"
-                , "--sha"
-                , Text.replicate 40 "b"
-                , "--report"
-                , "plan.json"
-                , "--deadline"
-                , deadlineText
-                ]
         it "with no plan" $
             refused
                 repoEnv
                 [ "post"
                 , "--pr"
                 , "65"
-                , "--sha"
-                , shaText aSha
                 , "--report"
                 , "none.json"
                 , "--deadline"
@@ -283,8 +313,6 @@ postArgv deadline =
     [ "post"
     , "--pr"
     , "65"
-    , "--sha"
-    , shaText aSha
     , "--report"
     , "plan.json"
     , "--deadline"
@@ -293,6 +321,10 @@ postArgv deadline =
 
 deadlineText :: Text
 deadlineText = "2026-12-15T10:00:00Z"
+
+-- | A head the run reviewed, other than the fixtures' 'aSha'.
+reviewed :: Sha
+reviewed = known (parseSha (Text.replicate 40 "c"))
 
 repoEnv :: Map String String
 repoEnv = Map.singleton "GH_REPO" "o/r"

@@ -86,8 +86,6 @@ Reviewer tokens: 182400 in (150000 cached) · 9310 out
 
 </details>
 
-<!-- review:summary round:1 -->
-
 
 <!-- inline comment on src/limiter.ts:35-37 -->
 
@@ -101,26 +99,6 @@ It reads the limit of the free plan for every client, so paid clients are cut of
 
 <!-- review-location: src/limiter.ts:35-37 -->
 <!-- review:F1.blockers.1 round:1 -->
-
-
-<!-- inline comment on src/limiter.ts:49 -->
-
-🟡 Minor · 🧪 Tests
-
-**No test covers the 429 reply.**
-
-The counter lives in memory.
-
-**Fix:** Keep the counter in Redis.
-
-<details><summary>Why this was flagged</summary>
-
-After a deploy, every client gets a fresh quota.
-
-</details>
-
-<!-- review-location: src/limiter.ts:61 -->
-<!-- review:F1.tests.1 round:1 -->
 
 
 <!-- inline comment on src/limiter.ts:49 -->
@@ -145,9 +123,9 @@ After a deploy, every client gets a fresh quota.
 
 <!-- inline comment on src/limiter.ts:49 -->
 
-⚪ Nit · 🧪 Tests
+🟡 Minor · 🧪 Tests
 
-**The test name repeats the module name.**
+**No test covers the 429 reply.**
 
 The counter lives in memory.
 
@@ -159,8 +137,8 @@ After a deploy, every client gets a fresh quota.
 
 </details>
 
-<!-- review-location: src/limiter.ts:63 -->
-<!-- review:F1.tests.3 round:1 -->
+<!-- review-location: src/limiter.ts:61 -->
+<!-- review:F1.tests.1 round:1 -->
 
 
 <!-- inline comment on src/limiter.ts:49 -->
@@ -221,6 +199,26 @@ After a deploy, every client gets a fresh quota.
 
 <!-- review-location: src/limiter.ts:66 -->
 <!-- review:F1.tests.6 round:1 -->
+
+
+<!-- inline comment on src/limiter.ts:49 -->
+
+⚪ Nit · 🧪 Tests
+
+**The test name repeats the module name.**
+
+The counter lives in memory.
+
+**Fix:** Keep the counter in Redis.
+
+<details><summary>Why this was flagged</summary>
+
+After a deploy, every client gets a fresh quota.
+
+</details>
+
+<!-- review-location: src/limiter.ts:63 -->
+<!-- review:F1.tests.3 round:1 -->
 
 
 <!-- inline comment on src/limiter.ts:49 -->

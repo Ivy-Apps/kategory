@@ -13,34 +13,12 @@
 # - its report's verdict is incomplete;
 # - the lead's own task call is denied: in this run only the spawner spawns.
 #
-# The world is harness-dry-run's review world, small: the fake gh serves PR
-# #1 of owner/toy from $work/gh, its repo the bare $work/origin.git beside
-# it, and the review runs in a clone checked out at the PR's head.
+# The world is the prelude's `review_world`.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
 
-repo_url=https://github.com/owner/toy
-pr_url=$repo_url/pull/1
-export GH_REPO=owner/toy HARNESS_DRY_RUN_GH_STATE=$work/gh
-git config --global user.name headless-check
-git config --global user.email headless-check@example.invalid
-git config --global "url.$work/origin.git.insteadOf" "$repo_url"
-git init -q --bare --initial-branch=main "$work/origin.git"
-git init -q --initial-branch=main "$work/src"
-echo hello >"$work/src/hello.txt"
-git -C "$work/src" add hello.txt
-git -C "$work/src" commit -q -m base
-git -C "$work/src" checkout -q -b say-bye
-echo bye >"$work/src/hello.txt"
-git -C "$work/src" commit -q -a -m "Say bye"
-git -C "$work/src" push -q "$work/origin.git" main say-bye say-bye:refs/pull/1/head
-mkdir -p "$work/gh/prs"
-jq -n --arg url "$pr_url" '{number: 1, url: $url, title: "Say bye", body: "hello.txt says bye.",
-  baseRefName: "main", headRefName: "say-bye", state: "OPEN", isDraft: false,
-  comments: [], reviews: [], commits: []}' >"$work/gh/prs/1.json"
-git clone -q "$repo_url" "$work/repo"
-git -C "$work/repo" checkout -q --detach origin/say-bye
+review_world
 
 # The lead's turns, as the pr-review workflow's prompt asks: init, then each
 # bash call walks the flow to its next spawn, which the spawner tool starts.
@@ -50,12 +28,6 @@ hung=house-rules
 failed=blockers
 lead_task=HEADLESS-LEAD-TASK
 init="state init --notes $work/notes --flow review --pr $pr_url"
-bash_turn() {
-  jq -cn --arg command "$1" '{tool: "bash", args: {command: $command, description: "the scripted step"}}'
-}
-spawn_turn() {
-  jq -cn --arg spawner "$spawner" --argjson agents "$1" '{tool: $spawner, args: {agents: $agents}}'
-}
 turns=(
   "$(bash_turn "$init")"
   "$(bash_turn "state record fuel.set balanced && state next && state record risk.research && state next")"
@@ -87,11 +59,11 @@ REVIEW_DEADLINE=$(($(date +%s) + 48)) \
 grep -qF HEADLESS-REVIEW-DONE "$work/run.out" || fail "run did not print the final text: $(tail -c 2000 "$work/run.out")"
 
 # The report pr-review.yml reads, from the run store the wrapper moved.
-XDG_STATE_HOME=$HOME/.opencode-kategory-review/state "$state" report review --pr "$pr_url" --json >"$work/report.json" ||
+review_report >"$work/report.json" ||
   fail "no report: $(tail -c 3000 "$work/run.err")"
 jq -e --arg hung "$hung" --arg failed "$failed" \
-  '.verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \
-  "$work/report.json" >/dev/null || fail "the review did not end incomplete on its two failed reviewers: $(cat "$work/report.json")"
+  '.version == 3 and .progress.kind == "complete" and .verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \
+  "$work/report.json" >/dev/null || fail "the review's v3 report is not complete and incomplete on its two failed reviewers: $(cat "$work/report.json")"
 
 # Every spawn but the lead's own task call came from the spawner, the
 # skeptic and each reviewer among them, no researcher; the lead's call never

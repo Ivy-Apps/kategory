@@ -224,7 +224,7 @@ jobs:
       pr: ${{ inputs.pr }}
       # Optional:
       fuel: max                   # low | balanced | max; caps reviewers, never skips a stage
-      lead-model: <model id>      # default: DeepSeek Pro
+      lead-model: <model id>      # default: DeepSeek Flash
       worker-model: <model id>    # default: DeepSeek Flash
       noise: |                    # more files to skip, gitattributes globs
         fixtures/
@@ -253,11 +253,12 @@ jobs:
   [GUARDRAILS: Fuel and caps](harness/GUARDRAILS.md#fuel-and-caps).
 - The models are `provider/model`. One key serves both, so their providers
   must match: `deepseek`, `anthropic`, `openai` or `openrouter`.
-  `lead-model` defaults to `deepseek/deepseek-v4-pro`, `worker-model` to
-  `deepseek/deepseek-flash`.
-- The workflow reads the run's end with `state report review`, as
-  [above](#review). While the run is unfinished it resumes the lead's
-  session, at most twice, then fails.
+  Both default to `deepseek/deepseek-flash`.
+- The review runs the `pr-review` flow and reads the run's end with
+  `state report review`, as [above](#review). While the run is unfinished,
+  as after a context handover, it starts a fresh session on the same run:
+  at most 4 sessions in all. A run still unfinished then posts as
+  Incomplete.
 - The review skips noise: lockfiles, snapshots, `node_modules/`, `vendor/`,
   `*.min.js`, SQLx query files, generated Go files the pull request adds
   and the like, and what your base branch's `.gitattributes` marks
@@ -270,28 +271,38 @@ jobs:
   [`Noise.hs`](../programs/agents/kernel/review/State/Review/Noise.hs).
 - The workflow checks out the pull request with its whole history and
   installs Nix itself. Your dev shell is not used.
-- Caches: `cachix-name` for a Cachix cache it pulls from, and pushes to
-  with `cachix-push: true` and a write token. A private cache needs at
+- Caches: `cachix-name` for a Cachix cache the review job pulls from, and
+  pushes to with `cachix-push: true` and a write token. A private cache needs at
   least a read token. `extra-nix-config` for other caches, read-only.
   Defaults: `cachix-name` empty (no Cachix), `cachix-push` false,
   `extra-nix-config` empty. The secret `cachix-auth-token` is optional.
+  The gate and post jobs build the tool from this repository's public
+  caches only, never from yours.
 - `runner` is the review job's runner label. Use a Linux runner, x64 or
   arm64, that is ephemeral: the agents run the pull request's code on it. The
-  post job stays on `ubuntu-24.04`. A label no runner serves leaves the job
+  gate and post jobs stay on `ubuntu-24.04`. A label no runner serves leaves the job
   queued.
-- One review of a pull request runs at a time. A second dispatch waits.
+- One run per pull request at a time: the workflow sets its own
+  `concurrency` group, `pr-review-<owner/repo>-<pr>`. A second dispatch
+  waits, and a third replaces the waiting one. Do not reuse that group in
+  your caller: the same group twice in one run deadlocks.
 - `budget-minutes` is the review job's timeout, at least 11. The build and
   the review step time out first, the review 5 minutes before the job, so
-  a stuck review fails the job and posts nothing. The review step sets
-  `REVIEW_DEADLINE`, its end in seconds since the epoch.
+  a stuck review still uploads its report, which posts as Incomplete. The
+  review step sets `REVIEW_DEADLINE`, its end in seconds since the epoch.
 - Reviewers can `git fetch` a private repository: the review job's
   read-only token serves git.
 - It posts one review on the reviewed commit: a summary with the verdict,
-  plus inline comments. It never approves. A second run on the same commit
-  posts nothing.
+  plus inline comments. It never approves. A push during the review does
+  not stop it: the findings post on the commit the run reviewed. A second
+  run on a commit already posted reviews nothing. If the gate cannot tell,
+  it warns and reviews.
+- The post job runs whenever the review job uploaded a report, whatever that
+  job's result, within 45 minutes. A post job that ran out of time fails;
+  rerun it and it goes on where it stopped.
 - Each review uploads the artifact `pr-review-<pr>-<attempt>` for 14 days,
   `<attempt>` the review job's, so a rerun of the post job alone finds it: the
-  run store, the lead's notes, `review.json`, `review.md` and `run.log`, the
+  run store, the lead's notes, `review.json` and `run.log`, the
   agents' output, kept out of the job log unless `debug` is on. The key and
   the tokens are replaced by `*` first.
 - `debug: true` shows the review lead's output live in the Review step's log.

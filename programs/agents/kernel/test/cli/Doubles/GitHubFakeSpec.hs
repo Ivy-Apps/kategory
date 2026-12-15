@@ -122,6 +122,14 @@ spec = do
             result `shouldBe` Right RestTimeout
             length after.comments `shouldBe` 1
             end `shouldBe` read "2026-12-15 00:01:00 UTC"
+        it "fails a POST that reaches no GitHub with gh's error, landing nothing" $ do
+            let ((result, after), _) = run (Map.singleton 1 Unreachable) pr (restPost comments (fileLevel "a.hs"))
+            result
+                `shouldBe` Right
+                    ( RestFailed
+                        "gh api repos/o/r/pulls/65/comments: error connecting to api.github.com"
+                    )
+            length after.comments `shouldBe` 0
         it "keeps what landed before a crash" $ do
             let ((result, after), _) =
                     run (Map.singleton 2 Crash) pr $
@@ -145,6 +153,10 @@ spec = do
             let ((result, _), end) = run (Map.singleton 1 TimeOut) pr (restList comments)
             result `shouldBe` Right ListTimeout
             end `shouldBe` read "2026-12-15 00:01:00 UTC"
+        it "fails a list with gh's error on a 502, as gh exits 1" $ do
+            let ((result, _), _) = run (Map.singleton 1 BadGateway) pr (restList comments)
+            result
+                `shouldBe` Right (ListFailed "gh api repos/o/r/pulls/65/comments: HTTP 502: Bad Gateway")
 
 run ::
     Map Natural Fault ->
@@ -191,21 +203,25 @@ status :: RestResult -> Maybe Natural
 status = \case
     Responded response -> Just response.status.statusCode
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 field :: Text -> RestResult -> Maybe Text
 field name = \case
     Responded response -> header name response.headers
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 errors :: RestResult -> Maybe [Text]
 errors = \case
     Responded response -> decodeStrict response.body >>= parseMaybe (withObject "422" (.: "errors"))
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 pageSizes :: ListResult -> Maybe [Int]
 pageSizes = \case
     Listed pages -> map length <$> (decodeStrict pages :: Maybe [[Value]])
     ListTimeout -> Nothing
+    ListFailed _ -> Nothing
 
 -- | Each listed entry's @commit_id@ and @original_commit_id@.
 commits :: ListResult -> Maybe [(Text, Text)]
@@ -221,3 +237,4 @@ commits = \case
                     . concat
                 )
     ListTimeout -> Nothing
+    ListFailed _ -> Nothing

@@ -90,10 +90,10 @@
           # `.typos.toml`, never the private global allowlist.
           typos = (import ./programs/typos { inherit pkgs; }).mkCheck self;
 
-          # That the CI jobs which set substituters list the public caches of
-          # lib/caches.nix in the job's env NIX_CONFIG, and nowhere else in the
-          # job: Nix reads NIX_CONFIG last, so `cachix use` (cachix#413) cannot
-          # wipe them. Lines other than these two are the workflow's own.
+          # That pr-review.yml lists the public caches of lib/caches.nix in its
+          # top-level env NIX_CONFIG, and nowhere else: Nix reads NIX_CONFIG
+          # last, so `cachix use` (cachix#413) cannot wipe them. Lines other
+          # than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
@@ -107,7 +107,7 @@
                 inherit expected;
               }
               ''
-                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml} review
+                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml}
                 touch "$out"
               '';
 
@@ -360,6 +360,9 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
+          # pr-review.yml's bounded resume loop over `review` sessions: see
+          # programs/pr-review/review-loop.sh.
+          review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
         }
         # `just probe-agents-hooks` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.

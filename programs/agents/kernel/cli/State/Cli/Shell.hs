@@ -177,7 +177,7 @@ import State.Cli.Poster.GitHub (
     request,
     reviewsPath,
  )
-import State.Cli.Poster.Ledger (PrNumber, capErrorText, checkCaps)
+import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
 import State.Cli.Render qualified as Render
@@ -366,7 +366,7 @@ import State.Review.Handback (
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
-import State.Review.Post (decodePostPlan)
+import State.Review.Post (PostPlan (..), decodePostPlan)
 import State.Review.Report qualified as Review
 import State.Review.Seed (Tiered (..), lockedNames, lockedReviewers)
 import State.Review.Slot (slotText)
@@ -714,15 +714,10 @@ poster argv = case parsePoster argv of
         named <- lookupEnv "GH_REPO"
         case Artifact.parseRepo . Text.pack =<< named of
             Nothing -> refused "GH_REPO must name the repository as OWNER/REPO"
-            Just repo ->
-                try
-                    ( case command of
-                        Post args -> postReport repo args
-                        AskPosted number sha -> askPosted repo number sha
-                    )
-                    >>= \case
-                        Right exit -> pure exit
-                        Left (Gh.GhOutage why) -> failed why
+            -- A REST call hands back gh's error rather than throwing an outage.
+            Just repo -> case command of
+                Post args -> postReport repo args
+                AskPosted number sha -> askPosted repo number sha
   where
     refused why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 2
     failed why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 1
@@ -731,12 +726,10 @@ poster argv = case parsePoster argv of
             Nothing -> refused ("no plan at " <> Text.pack args.report)
             Just raw -> case decodePostPlan (encodeUtf8 raw) of
                 Left why -> refused ("the plan at " <> Text.pack args.report <> ": " <> Text.pack why)
-                Right plan -> case checkCaps args.sha plan of
-                    Left capError -> refused (capErrorText capError)
-                    Right capped ->
-                        posting repo args.pr args.sha (Step.post args.deadline capped) >>= \case
-                            Right () -> pure ExitSuccess
-                            Left why -> failed why
+                Right plan ->
+                    posting repo args.pr plan.headSha (Step.post args.deadline (capPlan plan)) >>= \case
+                        Right () -> pure ExitSuccess
+                        Left why -> failed why
     askPosted repo number sha =
         listPosted repo number >>= \case
             Right observed ->
@@ -755,10 +748,11 @@ posting ::
     Step.Action ->
     Eff es (Either Text ())
 posting repo number sha = \case
-    Step.List continue ->
-        listPosted repo number >>= \case
-            Right observed -> Clock.now >>= \at -> again (continue at observed)
-            Left why -> pure (Left why)
+    Step.List continue -> do
+        listing <- listPosted repo number
+        at <- Clock.now
+        share <- fractionOf <$> randomBytes 8
+        again (continue at share listing)
     Step.Write write continue -> do
         let (path, payload) = request repo number sha write
         result <- Gh.restPost path payload
@@ -772,7 +766,7 @@ posting repo number sha = \case
     again = posting repo number sha
 
 {- | The pull request's reviews and review comments, or why GitHub did not
-list them: a list that times out is an outage too, and a rerun resumes.
+list them: a list that failed or timed out, or one that is no list of posts.
 -}
 listPosted ::
     (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
@@ -785,6 +779,7 @@ listPosted repo number =
     listed listing path@(ApiPath shown) =
         Gh.restList path <&> \case
             ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
+            ListFailed why -> Left why
             Listed pages ->
                 Bifunctor.first
                     (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
@@ -2958,7 +2953,10 @@ why on stderr, exit 3: a gate tells it from an error. No review run of the
 PR is 'NotStored', exit 3 too.
 -}
 reportReview ::
-    (Log :> es) => Artifact.Url -> Review.Format -> Eff es (Either Failure Told)
+    (Log :> es) =>
+    Artifact.Url ->
+    Review.Format (Maybe Artifact.Sha) ->
+    Eff es (Either Failure Told)
 reportReview pr format =
     Log.latestReviewOf pr >>= \case
         Nothing ->
@@ -2983,17 +2981,27 @@ reportReview pr format =
                     ("its finished review does not settle: " <> tshow refusal)
                     (pure ("state dump " <> runIdText run))
                 )
-        Right report -> Right $ case report.outcome of
-            Review.Finished _ _ -> Said (Review.printed format report)
-            Review.Unfinished _ _ ->
-                Unfinished
-                    (Review.printed format report)
-                    ( "state report review: run "
-                        <> runIdText run
-                        <> " is "
-                        <> statusName (Review.statusOf report.outcome)
-                        <> " - its review is final once the run finishes\n"
+        Right report -> case traverse (report.headSha <|>) format of
+            Nothing ->
+                Left
+                    ( Failure
+                        BadInput
+                        ("run " <> runIdText run)
+                        "it stored no head its review read, so its JSON needs the head given"
+                        (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
                     )
+            Just headed -> Right (saidOf run report (Review.printed headed report))
+    saidOf run report out = case report.outcome of
+        Review.Finished _ _ -> Said out
+        Review.Unfinished _ _ ->
+            Unfinished
+                out
+                ( "state report review: run "
+                    <> runIdText run
+                    <> " is "
+                    <> statusName (Review.statusOf report.outcome)
+                    <> " - its review is final once the run finishes\n"
+                )
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)

@@ -105,8 +105,6 @@ Reviewer tokens: 182400 in (150000 cached) · 9310 out
 
 </details>
 
-<!-- review:summary round:2 -->
-
 
 <!-- inline comment on src/limiter.ts:42 -->
 

@@ -428,8 +428,10 @@ data Command
       one is given, in this format.
       -}
       ReportGaps Window (Maybe Repo) Gaps.Format
-    | -- | The report of the review run started last on this PR, in this format.
-      ReportReview Artifact.Url Review.Format
+    | {- | The report of the review run started last on this PR, in this
+      format; its JSON on the head given, when the run stored none.
+      -}
+      ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
     | {- | The locked reviewers a review at this Fuel spawns on a diff of this
@@ -1225,14 +1227,28 @@ commandInfo steps scope argv =
                             <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
-                                ( (\pr format -> (`ReportReview` format) <$> reviewedPr pr)
+                                ( ( \pr format ->
+                                        ReportReview
+                                            <$> reviewedPr pr
+                                            <*> traverse
+                                                (traverse (\sha -> parsedOr ("--sha " <> sha) shaRule (parseSha sha)))
+                                                format
+                                  )
                                     <$> textOption "pr" "<url>" "the PR the review run reviews"
-                                    <*> ( Optparse.flag'
-                                            Review.Json
-                                            ( Optparse.long "json"
-                                                <> Optparse.help
-                                                    ("the versioned JSON: " <> Text.unpack Review.schemaName)
-                                            )
+                                    <*> ( Review.Json
+                                            <$> ( Optparse.flag'
+                                                    ()
+                                                    ( Optparse.long "json"
+                                                        <> Optparse.help
+                                                            ("the versioned JSON: " <> Text.unpack Review.schemaName)
+                                                    )
+                                                    *> optional
+                                                        ( textOption
+                                                            "sha"
+                                                            "<sha>"
+                                                            "with --json, the head the review read when its run stored none"
+                                                        )
+                                                )
                                             <|> Optparse.flag'
                                                 Review.MarkdownSummary
                                                 ( Optparse.long "markdown"

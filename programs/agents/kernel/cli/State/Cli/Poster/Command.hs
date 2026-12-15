@@ -37,9 +37,8 @@ data PosterCommand
 
 data PostArgs = PostArgs
     { pr :: PrNumber
-    , sha :: Sha
     , report :: FilePath
-    -- ^ The post plan, JSON.
+    -- ^ The post plan, JSON. Its head is the commit every part posts on.
     , deadline :: Deadline
     }
     deriving stock (Eq, Show)
@@ -62,7 +61,8 @@ posterInfo =
             ( Optparse.info
                 (Post <$> postArgs)
                 ( Optparse.progDesc
-                    "Post the plan's parts that are not on the pull request yet, each once."
+                    "Post the plan's parts that are not on the pull request yet, each once,\
+                    \ on the head the plan reviewed."
                 )
             )
     postedCommand =
@@ -79,7 +79,6 @@ postArgs :: Optparse.Parser PostArgs
 postArgs =
     PostArgs
         <$> prOption
-        <*> shaOption
         <*> Optparse.strOption
             ( Optparse.long "report"
                 <> Optparse.metavar "FILE"
@@ -109,22 +108,28 @@ shaOption =
         (Optparse.maybeReader (parseSha . Text.pack))
         ( Optparse.long "sha"
             <> Optparse.metavar "SHA"
-            <> Optparse.help "The head commit the plan reviewed, full and lowercase."
+            <> Optparse.help "The reviewed head commit, full and lowercase."
         )
 
 -- | Why the poster stopped short, a line.
 stoppedText :: Stopped -> Text
 stoppedText = \case
-    WaitedOut OutOfTries -> "a write failed " <> tshow maxTries <> " times in a row"
-    WaitedOut (ServerWaitTooLong wait) ->
-        "GitHub asked to wait "
-            <> tshow wait
-            <> ", over the "
-            <> tshow maxServerWait
-            <> " the poster waits"
-    WaitedOut (PastDeadline wait) -> "a wait of " <> tshow wait <> " would end past the deadline"
+    WaitedOut reason -> waitedText "a write" reason
+    Unlisted why reason -> why <> "; " <> waitedText "a list" reason
     Refused response ->
         "GitHub refused a write: HTTP "
             <> tshow response.status.statusCode
             <> ": "
             <> decodeUtf8Lenient response.body
+
+-- | Why the poster stopped waiting to try this request again.
+waitedText :: Text -> Reason -> Text
+waitedText request = \case
+    OutOfTries -> request <> " failed " <> tshow maxTries <> " times in a row"
+    ServerWaitTooLong wait ->
+        "GitHub asked to wait "
+            <> tshow wait
+            <> ", over the "
+            <> tshow maxServerWait
+            <> " the poster waits"
+    PastDeadline wait -> "a wait of " <> tshow wait <> " would end past the deadline"

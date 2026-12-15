@@ -59,6 +59,7 @@ import State.Review.Finding (
     Location (..),
     Marker (..),
     MergeVerdict,
+    PartComments (..),
     PartIndex,
     Path,
     Progress (..),
@@ -252,8 +253,17 @@ genMarker =
     Gen.choice
         [ FindingMarker <$> genFindingId <*> genRound
         , SummaryMarker <$> genRound
-        , PartMarker <$> genSha <*> genRound <*> genProgress <*> genPartIndex
+        , PartMarker
+            <$> genSha
+            <*> genRound
+            <*> genProgress
+            <*> genPartIndex
+            <*> genPartComments
         ]
+
+genPartComments :: Gen PartComments
+genPartComments =
+    Gen.choice [pure Uncounted, Counted <$> Gen.integral (Range.linear 0 40)]
 
 genStage :: Gen Stage
 genStage = Gen.enumBounded

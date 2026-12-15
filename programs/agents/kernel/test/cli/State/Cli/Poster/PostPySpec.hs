@@ -2,14 +2,15 @@
 first create-review payload each makes for the same review.
 
 @test/golden/poster/post-py-first-payload.json@ is post.py's
-@review_payload(read_report(...))@ of @test/golden/report/review-report.json@,
-frozen once with @python3 -I -B@. @test/golden/poster/review-report.v3.json@
+@review_payload(read_report(...))@ of the v2 golden report, frozen once with
+@python3 -I -B@; post.py's post path and that report are gone since. @test/golden/poster/review-report.v3.json@
 is that report as a v3 plan: its summary without post.py's summary marker,
 its one line comment as is.
 
 The intended differences a first payload cannot show:
 
-* file-level comments post before the review, each on its own; post.py had none;
+* file-level comments post after their part's review, each on its own; post.py
+  had none;
 * a 422 "could not be resolved" bisects the line comments, where post.py
   retried with @start_line@ stripped, then posted the fallback body alone;
 * no comment is dropped up front for missing from GitHub's patch;
@@ -24,9 +25,10 @@ import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Effects.Backoff (fraction)
 import State.Cli.Poster.Fixtures (deadline, midnight, number, repo)
 import State.Cli.Poster.GitHub (request, reviewsPath)
-import State.Cli.Poster.Ledger (Observed (..), checkCaps)
+import State.Cli.Poster.Ledger (Observed (..), capPlan)
 import State.Cli.Poster.Step (Action (..), post)
 import State.Cli.Rest (ApiPath)
 import State.Review.Finding (Marker, renderMarker)
@@ -49,13 +51,11 @@ spec = describe "the first create-review payload" $
 
 -- | The poster's first write on a pull request with nothing posted yet.
 firstWrite :: PostPlan -> Either String (ApiPath, Value)
-firstWrite plan = case checkCaps plan.headSha plan of
-    Right capped -> case post deadline capped of
-        List continue -> case continue midnight (Observed [] []) of
-            Write write _ -> Right (request repo number plan.headSha write)
-            _ -> Left "a write after the list"
-        _ -> Left "a list first"
-    Left capError -> Left (show capError)
+firstWrite plan = case post deadline (capPlan plan) of
+    List continue -> case continue midnight (fraction 0) (Right (Observed [] [])) of
+        Write write _ -> Right (request repo number plan.headSha write)
+        _ -> Left "a write after the list"
+    _ -> Left "a list first"
 
 {- | What the poster changes on purpose in post.py's first payload, each
 named, applied in order.

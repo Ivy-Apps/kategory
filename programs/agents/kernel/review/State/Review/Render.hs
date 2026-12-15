@@ -11,13 +11,11 @@ module State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
-    RenderedReview (..),
     InlineComment (..),
     FileComment (..),
     Comment (..),
     Markdown,
     markdownText,
-    render,
     ReviewPart (..),
     reviewParts,
     verdictOf,
@@ -35,6 +33,7 @@ module State.Review.Render (
     parseHeader,
     Part (..),
     Item (..),
+    Priority (..),
     Fold (..),
     fitParts,
     partsText,
@@ -118,7 +117,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding (Finding (location))
 import State.Review.Handback (Concern, concernItems)
-import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
+import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
 import State.Review.Verification (
@@ -136,7 +135,7 @@ import State.Review.Verification (
     treatment,
  )
 import State.Review.Verification qualified as Treatment (Treatment (..))
-import State.Show (tshow)
+import State.Show (counted, tshow)
 import State.Step.Artifact (
     Judgement (..),
     NonBlank,
@@ -215,16 +214,6 @@ every span reported it.
 data Tokens = Tokens {input :: Natural, cached :: Maybe Natural, output :: Natural}
     deriving stock (Eq, Show)
 
-data RenderedReview = RenderedReview
-    { summary :: Markdown
-    , inline :: [InlineComment]
-    , fallback :: Markdown
-    {- ^ The summary to post alone when GitHub refuses the inline comments:
-    each inline finding's bullet holds its comment's why and fix, collapsed.
-    -}
-    }
-    deriving stock (Eq, Show)
-
 {- | A comment on lines of the diff's new (right) side, one hunk holding them
 all: GitHub's @start_line@ and @line@.
 -}
@@ -252,42 +241,10 @@ review treats it, and the category the lead kept it in.
 data Kept = KeptFinding
     {finding :: Finding FindingId, treatment :: Treatment, category :: Category}
 
-{- | The summary and the inline comments, each within 'bodyLimit', as v2
-posts them. Every kept finding the verifier did not collapse is a summary
-bullet, a nit in the collapsed Nits; a finding of this round 'placement'
-anchors is an inline comment too. The summary is fitted on bytes alone, as
-v2 posts its inline comments apart from it: so 'commentsPerReview' cuts no
-bullet out of it. Then how many items spilled past it, then the round's
-marker, so a later round counts this one even when it kept no finding. So
-does the fallback, whose bullets read back as the summary's do.
--}
-render :: Hunks -> ReviewView -> RenderedReview
-render hunks view =
-    RenderedReview
-        { summary =
-            v2Summary
-                view.round
-                (fitted view.round (summaryParts (const []) (const Nothing) view))
-        , inline =
-            [ comment
-            | kept <- keptFindings view
-            , Just comment <- [inlineComment hunks view.round (reviewStage view) kept]
-            ]
-        , fallback =
-            v2Summary
-                view.round
-                (fitted view.round (summaryParts (const []) inlineDetail view))
-        }
-  where
-    inlineDetail kept = case placement hunks view.round kept of
-        Posts (Inline _ _) ->
-            Just (collapsed detailTitle (commentDetail (reviewStage view) kept))
-        Posts (FileLevel _) -> Nothing
-        Posts Summary -> Nothing
-        CollapsedAs _ -> Nothing
-
 {- | One posted review of a round's: its summary, never a marker, and the
-comments of its bullets, on lines and on whole files.
+comments of its bullets, on lines and on whole files. Every kept finding
+the verifier did not collapse is a summary bullet, a nit in the collapsed
+Nits; a finding of this round 'placement' anchors is a comment too.
 -}
 data ReviewPart = ReviewPart
     {body :: Markdown, inline :: [InlineComment], fileLevel :: [FileComment]}
@@ -310,43 +267,9 @@ reviewParts hunks view =
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
 spilled hunks view =
-    fitted
-        view.round
-        ( summaryParts
-            (toList . findingComment hunks view.round (reviewStage view))
-            (const Nothing)
-            view
-        )
-
-{- | The parts within 'bodyLimit', with room left in each for 'v2Tail' at
-the most items that could spill, so part 1 takes it.
--}
-fitted :: Round -> [Part] -> NonEmpty [Part]
-fitted round' parts =
     fitParts
-        (bodyLimit - bodyBytes (v2Tail round' (length (partItems parts))))
-        parts
-
--- | Part 1 as v2 posts it, alone: 'v2Tail' says how many items spilled past it.
-v2Summary :: Round -> NonEmpty [Part] -> Markdown
-v2Summary round' (opening :| later) =
-    Markdown
-        (partsText opening <> v2Tail round' (length (concatMap partItems later)))
-
--- | How many items spilled, if any, then the round's marker, last (post.py reads it there).
-v2Tail :: Round -> Int -> Text
-v2Tail round' spilledItems =
-    Text.concat
-        ( ["\n\n" <> tshow spilledItems <> " more not shown." | spilledItems > 0]
-            <> ["\n\n" <> renderMarker (SummaryMarker round')]
-        )
-
--- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
-inlineComment :: Hunks -> Round -> Stage -> Kept -> Maybe InlineComment
-inlineComment hunks current stage kept = case findingComment hunks current stage kept of
-    Just (OnLines comment) -> Just comment
-    Just (OnFile _) -> Nothing
-    Nothing -> Nothing
+        bodyLimit
+        (summaryParts (toList . findingComment hunks view.round (reviewStage view)) view)
 
 -- | The comment a finding posts where 'placement' puts it, in the inline body's shape: none in the summary alone.
 findingComment :: Hunks -> Round -> Stage -> Kept -> Maybe Comment
@@ -495,11 +418,10 @@ visibleBullets = 5
 5. The other findings, then what the PR does, why this verdict, the
    discards, nits, since last review and how it ran.
 
-Each bullet ends with its finding's detail, if it has one.
+Each bullet carries its finding's comments.
 -}
-summaryParts ::
-    (Kept -> [Comment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
-summaryParts commentsOf detailOf view =
+summaryParts :: (Kept -> [Comment]) -> ReviewView -> [Part]
+summaryParts commentsOf view =
     [ Stays (verdictHeading verdict)
     , Stays
         ( impactOf
@@ -555,10 +477,9 @@ summaryParts commentsOf detailOf view =
         ]
     detailed kept =
         Item
-            { text =
-                bullet view.pr view.round kept
-                    <> foldMap (("\n\n" <>) . indented) (detailOf kept)
+            { text = bullet view.pr view.round kept
             , comments = commentsOf kept
+            , priority = priorityOf kept.treatment
             }
     (shown, more) = splitAt visibleBullets others
     unread = unreadFiles view.toCover view.checked view.skipped
@@ -608,9 +529,29 @@ verdictOf view =
 countedSeverities :: [Kept] -> [Severity]
 countedSeverities = mapMaybe (countedSeverity . (.treatment))
 
--- | Worst first, and within one severity bugs before style ('CategoryCase''s order).
-keptOrder :: Kept -> (Down Severity, CategoryCase)
-keptOrder kept = (Down (shownSeverity kept.treatment), categoryCase kept.category)
+{- | Proven first ('priorityOf'), then worst first, and within one severity
+bugs before style ('CategoryCase''s order).
+-}
+keptOrder :: Kept -> (Priority, Down Severity, CategoryCase)
+keptOrder kept =
+    ( priorityOf kept.treatment
+    , Down (shownSeverity kept.treatment)
+    , categoryCase kept.category
+    )
+
+{- | A verifier-proven Blocker, Major or Minor goes first: its inline
+comment is the one the user wants posted whatever else is cut.
+-}
+priorityOf :: Treatment -> Priority
+priorityOf = \case
+    Treatment.Counts severity _ -> case severity of
+        Blocker -> ProvenFinding
+        Major -> ProvenFinding
+        Minor -> ProvenFinding
+        Nit -> InSummaryOrder
+    Treatment.CountsUnchecked _ -> InSummaryOrder
+    Treatment.Flagged _ -> InSummaryOrder
+    Treatment.Collapsed _ -> InSummaryOrder
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
@@ -971,9 +912,6 @@ durationText span' =
 tally :: (Ord a) => [a] -> [(a, Int)]
 tally = Map.toList . Map.fromListWith (+) . map (,1)
 
-counted :: Int -> Text -> Text -> Text
-counted n one many = tshow n <> " " <> if n == 1 then one else many
-
 -- * Fitting
 
 {- | A piece of the summary before it is text: fixed, or a section of whole
@@ -985,14 +923,22 @@ data Part
     deriving stock (Eq, Show)
 
 -- | One summary item and the comments posted with it, which 'fitParts' moves as one.
-data Item = Item {text :: Text, comments :: [Comment]}
+data Item = Item {text :: Text, comments :: [Comment], priority :: Priority}
     deriving stock (Eq, Show)
+
+{- | Which items 'fitParts' places first, so their comments land in the
+earliest part and lead its comments: the user's "inline first" for findings
+the verifier proved.
+-}
+data Priority = ProvenFinding | InSummaryOrder
+    deriving stock (Eq, Ord, Show)
 
 partItems :: [Part] -> [Item]
 partItems parts = concat [items | Section {items} <- parts]
 
+-- | A part's comments, a 'ProvenFinding' item's first, else in summary order.
 partComments :: [Part] -> [Comment]
-partComments = concatMap (.comments) . partItems
+partComments = concatMap (.comments) . sortOn (.priority) . partItems
 
 -- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
 partInline :: [Part] -> [InlineComment]
@@ -1004,7 +950,11 @@ data Fold = Open Text | Collapsed Text
 
 -- | A section of text items, which carry no comment.
 section :: Fold -> [Text] -> Part
-section fold texts = Section {fold, items = map (`Item` []) texts}
+section fold texts =
+    Section
+        { fold
+        , items = [Item {text, comments = [], priority = InSummaryOrder} | text <- texts]
+        }
 
 -- | The parts as Markdown, a blank line between each: a section with no item is left out.
 partsText :: [Part] -> Text
@@ -1019,7 +969,9 @@ partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
         Collapsed title -> collapsed title
 
 {- | The parts spilled, in order, into as many as it takes, each within the
-limit of bytes and 'commentsPerReview' comments. Each item goes into its
+limit of bytes and 'commentsPerReview' comments. Items are placed by their
+'Priority', then in order, so a 'ProvenFinding' never lands in a later part
+than another item. Each item goes into its
 section in the current part when it fits, else into the next part, which
 opens with 'continued' and every section again, empty, so a section split
 across parts goes on under its heading. Text is never cut, so no block,
@@ -1034,8 +986,10 @@ fitParts limit parts =
   where
     sections = [part | part@Section {} <- parts]
     indexed =
-        [ (at, item) | (at, Section {items}) <- zip [0 :: Int ..] sections, item <- items
-        ]
+        sortOn
+            ((.priority) . snd)
+            [ (at, item) | (at, Section {items}) <- zip [0 :: Int ..] sections, item <- items
+            ]
     next = Stays continued : emptied sections
     emptied = map $ \case
         Stays text -> Stays text
@@ -1247,10 +1201,6 @@ evidenceTitle = "**Evidence:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
-
--- | The fallback's title for what an inline comment would have shown.
-detailTitle :: Text
-detailTitle = "Why and fix"
 
 {- | The text's first sentence, and the rest when there is more: it ends at
 the first @.@, @!@ or @?@ a space and more text follow. The two joined by
@@ -1488,20 +1438,6 @@ truncation raw kept = kept <> truncationNote (bodyBytes raw - bodyBytes kept)
 
 truncationNote :: Int -> Text
 truncationNote cut = "... (truncated, " <> tshow cut <> " bytes)"
-
--- | The longest start of a text within so many UTF-8 bytes, cut on a character.
-prefixWithin :: Int -> Text -> Text
-prefixWithin limit raw =
-    Text.pack
-        ( map
-            snd
-            ( takeWhile
-                ((<= limit) . fst)
-                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
-            )
-        )
-  where
-    charBytes = bodyBytes . Text.singleton
 
 {- | The raw bytes of one model-written text. Escaping grows a byte to 4 at
 most (an at sign or @&@ gains a 3-byte zero-width space, 'pingless'), and

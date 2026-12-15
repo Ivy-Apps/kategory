@@ -18,24 +18,32 @@ module State.Cli.Poster.Ledger (
     partsCap,
     CappedPlan,
     cappedPlan,
-    CapError (..),
-    checkCaps,
-    capErrorText,
+    cappedNotPosted,
+    NotPosted (..),
+    capPlan,
+    notPostedLine,
     PartWork (..),
+    Review (..),
     missing,
     posted,
+    postedRounds,
 ) where
 
-import Control.Monad (unless)
-import Data.Foldable (toList, traverse_)
+import Data.Foldable (toList)
+import Data.Functor qualified as Functor
+import Data.List (genericLength, nub)
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
+import Data.Traversable (mapAccumL)
 import Numeric.Natural (Natural)
 import State.Review.Finding (
     Marker (..),
-    PartIndex,
+    PartComments (..),
     Progress (..),
+    Round,
     parseMarker,
-    partIndices,
     partNumber,
     partTotal,
  )
@@ -50,9 +58,12 @@ import State.Review.Post (
     partInline,
     partMarkers,
     partSummary,
+    topUp,
+    trimFileLevel,
+    withLine,
  )
-import State.Show (parsePositive, tshow)
-import State.Step.Artifact (Sha, shaText)
+import State.Show (counted, parsePositive, tshow)
+import State.Step.Artifact (Sha)
 
 -- | A pull request's number in its repository, from 1.
 newtype PrNumber = PrNumber Natural
@@ -88,102 +99,156 @@ data Observed = Observed {reviews :: [Posted], comments :: [Posted]}
 partsCap :: Int
 partsCap = 10
 
-{- | A plan within the poster's caps, for the head it is posted on. Built by
-'checkCaps' alone.
+{- | A plan cut to the poster's caps, and what the cut kept off the pull
+request. It posts on the head it reviewed, even when the pull request's head
+moved since: a push never voids a review. Built by 'capPlan' alone.
 -}
-newtype CappedPlan = CappedPlan PostPlan
+data CappedPlan = CappedPlan PostPlan NotPosted
     deriving stock (Eq, Show)
 
 cappedPlan :: CappedPlan -> PostPlan
-cappedPlan (CappedPlan plan) = plan
+cappedPlan (CappedPlan plan _) = plan
 
--- | Why a plan is not posted at all.
-data CapError
-    = -- | The plan reviewed the first head, the poster was asked for the second.
-      OtherHead Sha Sha
-    | -- | More than 'partsCap' parts: their count.
-      TooManyParts Int
-    | -- | A part with more than 'commentsPerReview' file-level comments: their count.
-      TooManyFileComments PartIndex Int
+cappedNotPosted :: CappedPlan -> NotPosted
+cappedNotPosted (CappedPlan _ notPosted) = notPosted
+
+-- | What the caps kept off the pull request: parts past 'partsCap', and comments no part had room for.
+data NotPosted = NotPosted {droppedParts :: Int, droppedComments :: Int}
     deriving stock (Eq, Show)
 
-{- | The plan, when it reviewed @sha@ and keeps within 'partsCap' parts and
-'commentsPerReview' file-level comments a part. Each file-level comment is
-its own review and notification, which the decoder does not cap.
+{- | The plan within 'partsCap' parts and 'commentsPerReview' file-level
+comments a part, each its own notification, which the decoder does not cap.
+It degrades, never refuses: it keeps the first parts, the most needed, and
+moves the comments of a part it cuts, and a part's file-level comments past
+its cap, in order into the kept parts with room, as inline comments outrank
+summary text. The parts keep their summaries whole; what finds no room is
+counted in 'notPosted'.
 -}
-checkCaps :: Sha -> PostPlan -> Either CapError CappedPlan
-checkCaps sha plan = do
-    unless (plan.headSha == sha) (Left (OtherHead plan.headSha sha))
-    let count = length plan.parts
-    unless (count <= partsCap) (Left (TooManyParts count))
-    traverse_ fileCap (partIndices plan.parts)
-    pure (CappedPlan plan)
+capPlan :: PostPlan -> CappedPlan
+capPlan plan =
+    CappedPlan
+        plan {parts = filled}
+        NotPosted
+            { droppedParts = length cut
+            , droppedComments = length inlineLeft + length fileLeft
+            }
   where
-    fileCap (index, part) =
-        let count = length (partFileLevel part)
-         in unless (count <= commentsPerReview) (Left (TooManyFileComments index count))
+    first :| rest = plan.parts
+    (more, cut) = splitAt (partsCap - 1) rest
+    (trimmed, over) = Functor.unzip (trimFileLevel <$> first :| more)
+    homeless = (concatMap partInline cut, concat over <> concatMap partFileLevel cut)
+    ((inlineLeft, fileLeft), filled) = mapAccumL topUp homeless trimmed
 
-capErrorText :: CapError -> Text
-capErrorText = \case
-    OtherHead planned asked ->
-        "the plan reviewed " <> shaText planned <> ", not " <> shaText asked
-    TooManyParts count ->
-        "the plan has " <> tshow count <> " parts, over the cap of " <> tshow partsCap
-    TooManyFileComments index count ->
-        "part "
-            <> tshow (partNumber index)
-            <> " has "
-            <> tshow count
-            <> " file-level comments, over the cap of "
-            <> tshow commentsPerReview
+-- | The line part 1's summary gains when the caps kept something off the pull request.
+notPostedLine :: NotPosted -> Maybe Text
+notPostedLine = \case
+    NotPosted {droppedParts = 0, droppedComments = 0} -> Nothing
+    NotPosted {droppedParts, droppedComments} ->
+        Just
+            ( "**Not posted:** "
+                <> counted droppedParts "more part" "more parts"
+                <> " and "
+                <> counted droppedComments "comment" "comments"
+                <> " of this review, over the poster's caps of "
+                <> tshow partsCap
+                <> " parts and "
+                <> tshow commentsPerReview
+                <> " comments of a kind a part."
+            )
 
-{- | One part still to post: its marker, its summary, and those of its
-comments not on the pull request yet.
+{- | One part still to post: its marker, whether its review is on the pull
+request, and those of its comments not on it yet.
 -}
 data PartWork = PartWork
     { marker :: Marker
-    , summary :: Body
+    , review :: Review
     , fileLevel :: [PartFile]
     , inline :: [PartInline]
     }
     deriving stock (Eq, Show)
 
-{- | The parts still to post, first to last. A part is done when a review
-ends with its marker, the poster's last write for that part. Of a part not
-done, a comment is still to post unless a review or a comment ends with its
-marker: a refused file-level comment is posted as a review of its own. A
-comment with no marker cannot be found again, so it stays to post until its
-part is done.
+-- | A part's review: still to post, with its summary as it posts, or posted.
+data Review = Unreviewed Body | Reviewed
+    deriving stock (Eq, Show)
+
+{- | The parts still to post, first to last. A part's review, its marker
+last, is its first write; its comments follow. A part is done when a review
+ends with its marker and every comment is listed. A comment is listed when a
+review or a comment ends with its marker: a refused file-level comment is
+posted as a review of its own. A comment with no marker cannot be found
+again: it counts as posted once its part's review is.
 -}
 missing :: CappedPlan -> Observed -> [PartWork]
-missing (CappedPlan plan) observed =
-    [ PartWork
-        { marker
-        , summary = partSummary part
-        , fileLevel = filter (\comment -> unposted comment.body) (partFileLevel part)
-        , inline = filter (\comment -> unposted comment.body) (partInline part)
-        }
+missing capped observed =
+    [ work
     | (marker, part) <- toList (partMarkers plan)
-    , marker `notElem` reviewMarkers
+    , let work = partWork marker part
+    , work.review /= Reviewed || not (null work.fileLevel && null work.inline)
     ]
   where
+    plan = cappedPlan capped
     reviewMarkers = ours plan.headSha observed.reviews
     anyMarkers = reviewMarkers <> ours plan.headSha observed.comments
-    unposted body = maybe True (`notElem` anyMarkers) (parseMarker (bodyText body))
+    partWork marker part =
+        let reviewed = marker `elem` reviewMarkers
+            unposted body =
+                maybe (not reviewed) (`notElem` anyMarkers) (parseMarker (bodyText body))
+         in PartWork
+                { marker
+                , review = if reviewed then Reviewed else Unreviewed (summaryOf marker part)
+                , fileLevel = filter (\comment -> unposted comment.body) (partFileLevel part)
+                , inline = filter (\comment -> unposted comment.body) (partInline part)
+                }
+    summaryOf marker part = case notPostedLine (cappedNotPosted capped) of
+        Just line | marker == firstMarker -> withLine (partSummary part) line
+        _ -> partSummary part
+    firstMarker = fst (NonEmpty.head (partMarkers plan))
 
 {- | Whether one round's complete review of @sha@ is on the pull request:
-for some round and part count n, a review for each part 1..n. A review of a
-round still in progress, or a part of n missing, is not posted.
+for some round and part count n, a review for each part 1..n, and as many
+of the round's finding markers as those parts' markers count. A review of a
+round still in progress, a part of n missing, or a comment of a part not
+listed yet, is not posted.
+
+The parts' counts sum against the round's distinct finding markers on
+@sha@, as a finding marker names no part. So a comment an earlier stage of
+the same round posted on @sha@ for a finding this review dropped can stand
+in for one of this review not listed: a rare miss, as it needs a post that
+stopped short after such a stage, and a rerun of the post completes it.
 -}
 posted :: Sha -> Observed -> Bool
-posted sha observed = any covered parts
+posted sha = not . null . postedRounds sha
+
+-- | The rounds of which a complete review of @sha@ is on the pull request ('posted').
+postedRounds :: Sha -> Observed -> [Round]
+postedRounds sha observed =
+    [round' | (round', _, total, _) <- parts, whole round' total]
   where
     parts =
-        [ (round', partNumber index, partTotal index)
-        | PartMarker reviewed round' Complete index <- ours sha observed.reviews
+        [ (round', partNumber index, partTotal index, comments)
+        | PartMarker reviewed round' Complete index comments <- ours sha observed.reviews
         , reviewed == sha
         ]
-    covered (round', _, total) = all (\number -> (round', number, total) `elem` parts) [1 .. total]
+    whole round' total = case traverse (countOf round' total) [1 .. total] of
+        Just counts -> sum (map expected counts) <= findings round'
+        Nothing -> False
+    countOf round' total number =
+        listToMaybe
+            [ comments
+            | (round'', number', total', comments) <- parts
+            , (round'', number', total') == (round', number, total)
+            ]
+    expected = \case
+        Uncounted -> 0
+        Counted count -> count
+    findings round' =
+        genericLength
+            ( nub
+                [ fid
+                | FindingMarker fid posted' <- ours sha (observed.reviews <> observed.comments)
+                , posted' == round'
+                ]
+            )
 
 -- | The markers the bot posted on @sha@.
 ours :: Sha -> [Posted] -> [Marker]
