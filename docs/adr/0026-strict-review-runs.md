@@ -10,15 +10,16 @@ or architect run has one, and must keep every fallback so a missed hook
 never blocks its parent.
 
 ```text
-state init --flow review    principal ByUser  -->  Strict   (hatches closed)
-child review of a lead      principal ByRole  -->  Lenient  (every fallback)
+state init --flow review|pr-review    principal ByUser  -->  Strict   (hatches closed)
+child review of a lead                principal ByRole  -->  Lenient  (every fallback)
 ```
 
 ## Decision
 
 - **Strict is derived, not a flag.** `strictness :: Start -> Strictness`
   ([`Strictness.hs`](../../programs/agents/kernel/run/State/Run/Strictness.hs))
-  is `Strict` when the flow is review and the principal is `ByUser`.
+  is `Strict` when the flow is a review (`review` or `pr-review`) and the
+  principal is `ByUser`.
   ByRole and ByCaller review runs, and every lead's run, are `Lenient`.
 - **A strict run closes four hatches.** `state override`, `state void`, a
   hand-recorded spawn (`<step>.spawned`, `reviewer spawned`) and a piped

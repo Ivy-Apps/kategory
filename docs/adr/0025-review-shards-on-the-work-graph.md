@@ -25,6 +25,12 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   ([`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs)).
   It stands alone or runs as a child, each the same graph. The verdict and
   the report are pure functions of the log, not steps.
+- **CI's `pr-review` flow is the same core with three more steps**
+  (`prReview` in the same file): the skeptic forks beside `review_plan`,
+  an `owners` step gives each risk cause a lane before the reviewers
+  spawn, and after triage the kernel plants the kept findings in verifier
+  groups (`verify_plan`, `verifiers`). Drawn in
+  [FLOWS: PR review](../harness/FLOWS.md#pr-review).
 - **The gather costs a child no lead turn.** One pure function over the
   parent's start decides the gather write (`gatherWrite`). A child of an
   engineer run inherits the parent's gather research as the code context
@@ -102,7 +108,13 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   told which ones. Its `Gap:` lines are logged however it settles.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
   Not met requirement makes it at least Changes needed. Unverified sets
-  nothing.
+  nothing. In `pr-review` only a verifier's proof blocks: a proven finding
+  counts at the verifier's severity, an unproven Blocker or Major is shown
+  but never blocks, and a disproven one is dropped
+  ([`Verification.hs`](../../programs/agents/kernel/review/State/Review/Verification.hs)).
+  A review short of the data a verdict needs gives none: `Incomplete`,
+  with each shortfall
+  ([`Finding.hs`](../../programs/agents/kernel/review/State/Review/Finding.hs)).
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
   ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
