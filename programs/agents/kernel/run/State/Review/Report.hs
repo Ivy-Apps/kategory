@@ -96,7 +96,6 @@ import State.Review.Render (
     Kept (..),
     Placement (..),
     Posting (..),
-    RenderedReview (..),
     ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
@@ -104,7 +103,6 @@ import State.Review.Render (
     keptFinding,
     markdownText,
     placement,
-    render,
     reviewParts,
     verdictOf,
     viewStage,
@@ -125,6 +123,7 @@ import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
 import State.Run.Id (RunId, runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     Judgement,
@@ -210,6 +209,7 @@ reviewReport pr events state =
                     [ (slot, standing slot)
                     | slot <- Reviewer.liveSlots state.reviewers
                     ]
+                , standings = Verifier.standings (fuelOf state) state.verifiers
                 }
             state.review
     latest =
@@ -339,8 +339,9 @@ postedPart part =
             . markdownText
 
 {- | How the report prints: a few lines for people, the versioned JSON on
-the head it plans for, or the summary the review posts, which an unfinished
-run has none of. The CLI reads the head as a @Maybe Sha@ and settles it
+the head it plans for, or the summary the review posts, each part's body in
+order without the markers the poster adds, which an unfinished run has
+none of. The CLI reads the head as a @Maybe Sha@ and settles it
 against the run's own before it prints.
 -}
 data Format sha = PlainText | Json sha | MarkdownSummary
@@ -352,7 +353,11 @@ printed = \case
     Json head' -> (<> "\n") . jsonText . json head'
     MarkdownSummary -> \report -> case report.outcome of
         Unfinished _ _ -> ""
-        Finished hunks view -> markdownText (render hunks view).summary <> "\n"
+        Finished hunks view ->
+            Text.intercalate
+                "\n\n"
+                (map (markdownText . (.body)) (toList (reviewParts hunks view)))
+                <> "\n"
 
 plainText :: ReviewReport -> Text
 plainText report =

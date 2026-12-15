@@ -85,5 +85,3 @@ Round 2 · Fuel Balanced · 0s
 3 reviewers: 3 on the default model
 
 </details>
-
-<!-- review:summary round:2 -->

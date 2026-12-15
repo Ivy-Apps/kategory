@@ -1512,7 +1512,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
-            "retries a bad quote's group with its reason, then leaves it unverified once spent"
+            "retries a bad quote's group with its reason, then reports it not checked once spent"
             $ \world -> do
                 atVerifying [major] world
                 verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
@@ -1521,12 +1521,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
                 advised <- succeeded =<< state world ["next"]
                 count' <- count "verified" world
+                report <- state world ["report", "review", "--pr", prUrl, "--json"]
 
                 retried `shouldBe` ["SPAWN verifier --verifier 1 background: no"]
                 brief
                     `shouldContain` rejectedFenced "1.blockers.1: the quote `tail xs` is not on src/Api.hs:2"
                 take 1 advised `shouldBe` [handbackAdvice]
                 count' `shouldBe` 0
+                -- No verdict, yet verified: the spent group's finding is NotChecked, not Pending.
+                (lookup "progress" =<< reportFields report)
+                    `shouldBe` Just
+                        ( Aeson.object
+                            [ "kind" Aeson..= ("in_progress" :: Text)
+                            , "stage" Aeson..= ("verified" :: Text)
+                            ]
+                        )
 
         it "keeps a mixed batch's good verdicts, its retry listing only the rest" $ \world -> do
             atVerifying [minor 1, minor 2] world

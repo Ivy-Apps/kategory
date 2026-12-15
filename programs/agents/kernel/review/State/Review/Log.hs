@@ -142,7 +142,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
-import State.Review.Verification (Verification)
+import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
 
@@ -504,7 +504,7 @@ shardPath raw
 {- | The review's shards, each with its scope: the whole diff alone while
 the plan has none. The order is reverse id order, as the dependency sort
 the shards' retired second wave needed left it: paired lanes and the
-posted review's order (pr-review's test_post.py) rest on it.
+posted review's order rest on it.
 -}
 shardOrder :: ReviewLog -> NonEmpty OrderedShard
 shardOrder log' =
@@ -942,13 +942,16 @@ loggedOnce taken compared key new entries = case Map.lookup key entries of
         | otherwise -> Left taken
 
 {- | What the run's work says of its review, which the log does not hold:
-whether the lead planned it, and how its reviewers' slots stand.
+whether the lead planned it, how its reviewers' slots stand, and how its
+verifier groups stand.
 -}
 data Staffing = Staffing
     { tiered :: Maybe Tiered
     -- ^ The plan step's tier: none when an override went past the step.
     , live :: [(Slot, SlotStanding)]
     -- ^ The slots no drop took, in the plan's order, each as it stands.
+    , standings :: Map FindingId GroupStanding
+    -- ^ The standing of the verifier group each grouped finding sits in.
     }
     deriving stock (Eq, Show)
 
@@ -1042,8 +1045,7 @@ viewOf pr fuel ran assessment verdicts staffing log' findings =
         , filesRead
         , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
         , verifications = log'.verifications
-        , -- No group standings until t3b logs them.
-          standings = Map.empty
+        , standings = staffing.standings
         }
   where
     -- The diff's files alone: a file read for context is no changed file checked.

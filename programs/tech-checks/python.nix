@@ -46,15 +46,11 @@ let
             "review-report.v3.in-progress.json"
             "review-report.v3.run.json"
             "sarif-enums.json"
-            # test_post.py reads post.py's v2 report, frozen.
-            "review-report.json"
             # test_gaps_report_schema.py validates the kernel's golden gaps report
             # and checks the schema's enums against the kernel's names.
             "gaps-report.v1.schema.json"
             "gaps-report.json"
             "gap-enums.json"
-            # test_post.py holds post.py to the kernel's summary format.
-            "review-summary.md"
           ]
         ) root)
       ]
@@ -117,8 +113,8 @@ in
       # real kernel and guards through them.
       AGENT_HOOK_OPENCODE_MANIFEST = opencode.hookAdapter.manifest;
       STATUSLINE = lib.getExe claude.statusline;
-      # test_post.py posts reviews to it; gh.sh needs jq, which only the
-      # package brings.
+      # test_post.py's review run reads its PR from it; gh.sh needs jq,
+      # which only the package brings.
       FAKE_GH = lib.getExe fakeGh;
       PYTHON_SOURCE = pythonSource;
     }
