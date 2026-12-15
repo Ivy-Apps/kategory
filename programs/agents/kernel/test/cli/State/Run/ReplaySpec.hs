@@ -27,7 +27,7 @@ import Data.Projection.Tasks qualified as Tasks
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
+import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Text.IO qualified as Text
 import Effects.Log (Logged (..), loggedUntil, shipped)
 import Effects.Store.Projected (inserted)
@@ -44,14 +44,18 @@ import State.Protocol.AdviceLint (lint)
 import State.Protocol.Printed (printed)
 import State.Review.Finding qualified as Finding
 import State.Review.Fixtures (findingId, prUrl, text)
+import State.Review.Fixtures qualified as Fixtures
 import State.Review.Log qualified as Log
+import State.Review.Post qualified as Post
 import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (ScreamLane), ReviewerId (..))
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification qualified as Verification
 import State.Run.Codec qualified as Codec
 import State.Run.Event (
     Envelope (..),
+    Event (FindingVerified),
     Picks (..),
     StateName (..),
     stepTook,
@@ -70,6 +74,7 @@ import State.Run.Fold (
 import State.Run.RunGen (architectGraph, g, loadSteps, reviewGraph, tenXGraph)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Show (jsonText)
 import State.Step.Review (Outcome (PickFinal))
 import State.Step.Ship (Outcome (GapsDone))
 import State.Table (Steps)
@@ -254,6 +259,44 @@ spec = describe "an in-flight log, as stored" $ do
                            , (findingId "1.blockers.4", dropped (Finding.Disputed (text "not_reproduced")))
                            , (findingId "1.blockers.5", dropped (Finding.Disputed (text "duplicate")))
                            ]
+    describe "the v3 post plan of a review run killed part way" $ do
+        let afterTriage = rowsUpTo 25 oldTriage
+            killed = NonEmpty.last (logOf afterTriage)
+            verified =
+                killed
+                    { seq = killed.seq + 1
+                    , event =
+                        FindingVerified
+                            (findingId "1.blockers.1")
+                            ( Verification.Proven
+                                Finding.Major
+                                ( Verification.Evidence
+                                    (Fixtures.path "src/Api.hs")
+                                    (Fixtures.line 3)
+                                    (Verification.Quote (text "count <- newIORef 0"))
+                                )
+                                Nothing
+                                Verification.FixKept
+                            )
+                    }
+        it "posts the findings triage kept, though the run never finished" $
+            [ fid
+            | part <- toList (planOf (logOf afterTriage)).parts
+            , comment <- Post.partInline part
+            , Just (Finding.FindingMarker fid _) <-
+                [Finding.parseMarker (Post.bodyText comment.body)]
+            ]
+                `shouldBe` [findingId "1.blockers.1"]
+        it "plans a run killed before triage: counts alone, incomplete" $
+            golden
+                "report/review-v3-before-triage.json"
+                (plannedJson (logOf (rowsUpTo 19 oldTriage)))
+        it "plans a run killed after triage: its findings unverified, incomplete" $
+            golden "report/review-v3-after-triage.json" (plannedJson (logOf afterTriage))
+        it "plans a run killed after verify: its whole review, incomplete" $
+            golden
+                "report/review-v3-after-verify.json"
+                (plannedJson (logOf afterTriage <> pure verified))
     it "prints for each pinned run an advice no lint rule flags" $
         [ violation
         | (graph, rows) <-
@@ -620,6 +663,28 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
         | p <- [Runs.projection, Tasks.projection, Context.projection]
         , t <- toList p.tables
         ]
+
+{- | The v3 plan of the review the log replays to, on the head its gather
+read, as 'plannedJson' states it.
+-}
+planOf :: NonEmpty Envelope -> Post.PostPlan
+planOf logged = case Report.reviewReport
+    prUrl
+    logged
+    (either (error . show) id (replay reviewGraph logged)) of
+    Left refusal -> error ("the review does not report: " <> show refusal)
+    Right report -> case report.headSha of
+        Nothing -> error "the fixture's gather read no head"
+        Just sha -> Report.postPlan sha report
+
+-- | The plan as its JSON, which 'Post.decodePostPlan' reads back as the plan.
+plannedJson :: NonEmpty Envelope -> Text
+plannedJson logged = case Post.decodePostPlan (encodeUtf8 planned) of
+    Right decoded | decoded == plan -> planned
+    decoded -> error ("the plan does not read back: " <> show decoded)
+  where
+    plan = planOf logged
+    planned = jsonText (Post.postPlanJson plan) <> "\n"
 
 -- | The fixture's rows, as @state dump@ printed them.
 stored :: String -> IO Text

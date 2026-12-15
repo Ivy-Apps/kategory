@@ -2985,7 +2985,7 @@ reportReview pr format =
                 )
         Right report -> Right $ case report.outcome of
             Review.Finished _ _ -> Said (Review.printed format report)
-            Review.Unfinished _ ->
+            Review.Unfinished _ _ ->
                 Unfinished
                     (Review.printed format report)
                     ( "state report review: run "

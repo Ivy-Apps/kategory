@@ -63,6 +63,7 @@ module State.Review.Log (
     Staffing (..),
     SlotStanding (..),
     reviewView,
+    latestView,
     shortfalls,
     diffOf,
     diffFiles,
@@ -89,7 +90,7 @@ module State.Review.Log (
     changeCaseText,
 ) where
 
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Foldable (maximumBy, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -780,7 +781,11 @@ check side's to refuse, before the verdict is logged.
 verified :: FindingId -> Verification -> ReviewLog -> Either Refusal ReviewLog
 verified fid verification log'
     | Map.member fid log'.found =
-        Right log' {verifications = Map.insert fid verification log'.verifications}
+        Right
+            log'
+                { State.Review.Log.verifications =
+                    Map.insert fid verification log'.verifications
+                }
     | otherwise = Left (UnknownFinding fid)
 
 {- | Why a triage's decisions do not hold, checked by the command before it
@@ -891,15 +896,17 @@ review decides each, its findings first.
 -}
 settled :: ReviewLog -> Either Refusal Settled
 settled log' =
-    case partitionEithers (map decision (Map.elems log'.found)) of
+    case partitionEithers (map decisionOf (Map.elems log'.found)) of
         (undecided, findings) ->
             case nonEmpty (map OnFinding undecided <> map (OnConcern . fst) (openConcerns log')) of
                 Nothing -> Right (Settled findings)
                 Just open -> Left (Unsettled open)
-  where
-    decision logged = case logged.triage of
-        Untriaged -> Left logged.finding.id
-        Triaged call -> Right (logged.finding, call)
+
+-- | A finding with the lead's decision on it, or its id while it has none.
+decisionOf :: Logged -> Either FindingId (Finding FindingId, Decision)
+decisionOf logged = case logged.triage of
+    Untriaged -> Left logged.finding.id
+    Triaged call -> Right (logged.finding, call)
 
 -- | The concerns the lead has not settled yet, by id: the ones 'settled' names after the findings.
 openConcerns :: ReviewLog -> [(ConcernId, LoggedConcern)]
@@ -973,34 +980,71 @@ reviewView ::
     ReviewLog ->
     Either Refusal ReviewView
 reviewView pr fuel ran assessment verdicts staffing log' =
-    ( \review ->
-        ReviewView
-            { round = currentRound log'
-            , pr
-            , fuel
-            , ran
-            , assessment
-            , findings = decided review
-            , discardedConcerns =
-                [ (logged.concern, discard)
-                | logged@LoggedConcern {settling = DroppedFor discard} <- Map.elems log'.concerns
-                ]
-            , requirements =
-                Map.mapWithKey (\rid j -> (j, snd <$> Map.lookup rid log'.judged)) verdicts
-            , checked
-            , uncovered = uncovered (map fst staffing.live) log'
-            , toCover = Set.fromList (toCover log')
-            , skipped =
-                [ (file.path, why)
-                | file <- diffFiles log'
-                , not (any (Set.member file.path) checked)
-                , Just why <- [skip log'.deferred file]
-                ]
-            , filesRead
-            , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
-            }
-    )
-        <$> settled log'
+    viewOf pr fuel ran assessment verdicts staffing log' . decided <$> settled log'
+
+{- | The view as far as the review got: 'reviewView''s, with the findings
+the lead decided so far alone. Never refused, so an unfinished run shows its
+latest stage; a finding raised after triage is undecided, so never shown.
+-}
+latestView ::
+    Url ->
+    Fuel ->
+    RunFacts ->
+    Maybe NonBlank ->
+    Map RequirementId Judgement ->
+    Staffing ->
+    ReviewLog ->
+    ReviewView
+latestView pr fuel ran assessment verdicts staffing log' =
+    viewOf
+        pr
+        fuel
+        ran
+        assessment
+        verdicts
+        staffing
+        log'
+        (rights (map decisionOf (Map.elems log'.found)))
+
+viewOf ::
+    Url ->
+    Fuel ->
+    RunFacts ->
+    Maybe NonBlank ->
+    Map RequirementId Judgement ->
+    Staffing ->
+    ReviewLog ->
+    [(Finding FindingId, Decision)] ->
+    ReviewView
+viewOf pr fuel ran assessment verdicts staffing log' findings =
+    ReviewView
+        { round = currentRound log'
+        , pr
+        , fuel
+        , ran
+        , assessment
+        , findings
+        , discardedConcerns =
+            [ (logged.concern, discard)
+            | logged@LoggedConcern {settling = DroppedFor discard} <- Map.elems log'.concerns
+            ]
+        , requirements =
+            Map.mapWithKey (\rid j -> (j, snd <$> Map.lookup rid log'.judged)) verdicts
+        , checked
+        , uncovered = uncovered (map fst staffing.live) log'
+        , toCover = Set.fromList (toCover log')
+        , skipped =
+            [ (file.path, why)
+            | file <- diffFiles log'
+            , not (any (Set.member file.path) checked)
+            , Just why <- [skip log'.deferred file]
+            ]
+        , filesRead
+        , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
+        , verifications = log'.verifications
+        , -- No group standings until t3b logs them.
+          standings = Map.empty
+        }
   where
     -- The diff's files alone: a file read for context is no changed file checked.
     checked =

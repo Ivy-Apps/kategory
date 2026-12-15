@@ -1,9 +1,10 @@
 -- | The posted review: where each finding goes, what reviewer text cannot do, how a body fits, and the shapes.
 module State.Review.RenderSpec (spec) where
 
+import Control.Monad (guard)
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit)
-import Data.Foldable (for_)
-import Data.List (isPrefixOf, sort)
+import Data.Foldable (for_, toList)
+import Data.List (sort)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -31,10 +32,12 @@ import State.Review.Finding (
     FindingId (..),
     Location (..),
     Marker (..),
+    MergeVerdict (..),
     Path,
     Round,
     Severity (..),
     Shortfall (..),
+    Verdict (..),
     atLine,
     categoryCase,
     categoryConfidence,
@@ -63,6 +66,7 @@ import State.Review.FindingGen (
     genRound,
     genSeverity,
     genShortfall,
+    genStage,
  )
 import State.Review.Fixtures (
     findingId,
@@ -70,24 +74,33 @@ import State.Review.Fixtures (
     no,
     path,
     prUrl,
+    quoted,
+    reason,
     rid,
     round',
     text,
  )
 import State.Review.Handback (Concern (..))
-import State.Review.Post (bodyBytes, bodyLimit)
+import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
+    Comment (..),
+    FileComment (..),
     Fold (..),
     Hunk (..),
     Hunks,
     InlineComment (..),
+    Item (..),
     Markdown,
     Part (..),
+    Placement (..),
     PostedBullet (PostedBullet),
     RenderedReview (..),
+    ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
+    anchored,
+    codeSpan,
     fitParts,
     markdownText,
     parseBullets,
@@ -95,10 +108,19 @@ import State.Review.Render (
     parseInline,
     partsText,
     render,
+    reviewParts,
+    verdictOf,
  )
 import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
 import State.Review.Skip (Filter (..), Skip (..))
+import State.Review.Verification (
+    Evidence,
+    FixVerdict (..),
+    GroupStanding (Settled),
+    Reach (..),
+    Verification (..),
+ )
 import State.Step.Artifact (Judgement (..), nonBlankText)
 import Test.Hspec (
     Spec,
@@ -121,14 +143,24 @@ spec = describe "State.Review.Render" $ do
                     `shouldBe` [(limiter, oneLine (line 42))]
                 [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
 
-        it "lists a finding on a line outside every hunk in the summary alone" $ do
-            let review =
-                    render
-                        limiterHunks
-                        (viewOf [(resets {location = atLine limiter (line 12)}, Kept Major Other)])
-            review.inline `shouldBe` []
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts:12 -->"
+        it
+            "posts a finding on a line outside every hunk on the hunk line nearest it, its own line in its marker"
+            $ do
+                let review =
+                        render
+                            limiterHunks
+                            (viewOf [(resets {location = atLine limiter (line 12)}, Kept Major Other)])
+                map (\c -> (c.path, c.lines)) review.inline
+                    `shouldBe` [(limiter, oneLine (line 30))]
+                map (markdownText . (.body)) review.inline
+                    `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:12 -->")
+
+        it "posts a finding halfway between two hunks on the earlier hunk's line" $
+            anchored
+                (Map.fromList [(limiter, [Hunk 10 2, Hunk 15 2])])
+                (round' 2)
+                resets {location = atLine limiter (line 13)}
+                `shouldBe` Inline limiter (oneLine (line 11))
 
         it "posts a range inside one hunk as one comment over its lines" $ do
             let review =
@@ -149,30 +181,39 @@ spec = describe "State.Review.Render" $ do
             map (markdownText . (.body)) review.inline
                 `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:32-44 -->")
 
-        it "lists a range whose last line is outside every hunk in the summary" $ do
-            let review =
-                    render
-                        limiterHunks
-                        (viewOf [(resets {location = limiterAt 44 52}, Kept Major Other)])
-            review.inline `shouldBe` []
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts:44-52 -->"
+        it
+            "posts a range whose last line is outside every hunk on the hunk line nearest that line"
+            $ do
+                let review =
+                        render
+                            limiterHunks
+                            (viewOf [(resets {location = limiterAt 44 52}, Kept Major Other)])
+                map (\c -> (c.path, c.lines)) review.inline
+                    `shouldBe` [(limiter, oneLine (line 49))]
+                map (markdownText . (.body)) review.inline
+                    `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:44-52 -->")
 
-        it "lists a finding beside a deletion-only hunk in the summary" $
-            ( render
-                (Map.fromList [(limiter, [Hunk 42 0])])
-                (viewOf [(resets, Kept Major Other)])
-            ).inline
-                `shouldBe` []
+        it
+            "places a finding beside a deletion-only hunk on its file, a summary bullet alone in v2"
+            $ do
+                let hunks = Map.fromList [(limiter, [Hunk 42 0])]
+                anchored hunks (round' 2) resets `shouldBe` FileLevel limiter
+                (render hunks (viewOf [(resets, Kept Major Other)])).inline `shouldBe` []
 
-        it "lists a finding on a whole file in the summary" $ do
+        it "places a finding on a whole file on its file, a summary bullet alone in v2" $ do
             let review =
                     render
                         limiterHunks
                         (viewOf [(resets {location = InFile limiter}, Kept Major Other)])
+            anchored limiterHunks (round' 2) resets {location = InFile limiter}
+                `shouldBe` FileLevel limiter
             review.inline `shouldBe` []
             summaryOf review
                 `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts -->"
+
+        it "lists a finding on a file the diff does not touch in the summary alone" $
+            anchored (Map.fromList [(apiTest, [Hunk 1 40])]) (round' 2) resets
+                `shouldBe` Summary
 
         it "lists an earlier finding raised again in the summary alone, as still open" $ do
             let review =
@@ -194,17 +235,60 @@ spec = describe "State.Review.Render" $ do
                 `shouldSatisfy` Text.isInfixOf
                     "<details><summary>Outside the diff · Discarded (1)</summary>\n\n- **Disputed**: The limit resets when the server restarts. `src/limiter.ts:42`: the limit is per process by design\n\n</details>"
 
-        it "shows five findings worst first and collapses the rest" $ do
-            let review =
-                    render
-                        Map.empty
-                        (viewOf ((resets, Kept Major Other) : map (minorAt . (60 +)) [1 .. 6]))
-                visible = Text.lines (fst (Text.breakOn "<details>" (summaryOf review)))
-            filter (Text.isPrefixOf "- ") visible `shouldSatisfy` ((== 5) . length)
-            take 1 (filter (Text.isPrefixOf "- ") visible)
-                `shouldBe` ["- 🟠 Major · 💬 Other"]
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<summary>2 more findings</summary>"
+        it
+            "shows every blocking finding first, five not blocking, and collapses the rest"
+            $ do
+                let review =
+                        render
+                            Map.empty
+                            (viewOf ((resets, Kept Major Other) : map (minorAt . (60 +)) [1 .. 7]))
+                    visible = Text.lines (fst (Text.breakOn "<details>" (summaryOf review)))
+                    notBlocking =
+                        Text.lines (snd (Text.breakOn "### Not blocking (7)" (summaryOf review)))
+                take 1 (filter (Text.isPrefixOf "- ") visible)
+                    `shouldBe` ["- 🟠 Major · 💬 Other"]
+                filter
+                    (Text.isPrefixOf "- ")
+                    (takeWhile (not . Text.isPrefixOf "<details>") notBlocking)
+                    `shouldSatisfy` ((== 5) . length)
+                summaryOf review
+                    `shouldSatisfy` Text.isInfixOf "<summary>2 more findings</summary>"
+
+        it "orders the summary: blocking, unverified, coverage, overflow, then the rest" $ do
+            let blocker = (resets, Kept Major (Bug Potential))
+                unproven = (resets {id = findingId "2.regressions.2"}, Kept Blocker Other)
+                droppedMinor = (resets {id = findingId "2.regressions.3"}, Kept Minor Other)
+                view =
+                    (viewOf [blocker, unproven, droppedMinor, minorAt 64, nit 42])
+                        { verifications =
+                            Map.fromList
+                                [ (findingId "2.regressions.2", Unproven (reason "No path shown."))
+                                , (findingId "2.regressions.3", Unproven (reason "No path shown."))
+                                ]
+                        , toCover = Set.fromList [limiter, docs, apiTest, path "big.lock"]
+                        , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
+                        , skipped =
+                            [ (path "big.lock", Filtered Generated)
+                            , (apiTest, Deferred (text "next round"))
+                            ]
+                        }
+                summary = summaryOf (render Map.empty view)
+                headings =
+                    [ "### Blocking (1)"
+                    , "### Unverified, not blocking (1)"
+                    , "<summary>Files not read (1)</summary>"
+                    , "<summary>Skipped noise files (1)</summary>"
+                    , "<summary>Dropped by the verifier (1)</summary>"
+                    , "<summary>Deferred files (1)</summary>"
+                    , "### Not blocking (1)"
+                    , "<summary>What this PR does</summary>"
+                    , "<summary>Why this verdict</summary>"
+                    , "<summary>Nits (1)</summary>"
+                    , "<summary>How this review ran</summary>"
+                    ]
+                at heading = Text.length (fst (Text.breakOn heading summary))
+            filter (not . (`Text.isInfixOf` summary)) headings `shouldBe` []
+            map at headings `shouldBe` sort (map at headings)
 
         it "lists a nit in the collapsed Nits alone, and still posts it inline" $ do
             let review = render limiterHunks (viewOf [nit 42])
@@ -244,17 +328,30 @@ spec = describe "State.Review.Render" $ do
                 Set.fromList listed === Map.keysSet rankOf
                 ranks === sort ranks
 
-        it "lists the files no reviewer read, those out of the plan with why" $ do
+        it "lists the files no reviewer read, and those out of the plan apart with why" $ do
             let view =
                     (viewOf [])
                         { uncovered = Map.singleton (LaneId BlockersLane) (Set.fromList [limiter, docs])
                         , toCover = Set.fromList [limiter, docs]
                         , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
-                        , skipped = [(path "package-lock.json", Filtered Generated)]
+                        , skipped =
+                            [ (path "package-lock.json", Filtered Generated)
+                            , (apiTest, Deferred (text "next round"))
+                            ]
                         }
-            summaryOf (render Map.empty view)
+                summary = summaryOf (render Map.empty view)
+            summary
                 `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `package-lock.json` (generated)\n\n</details>"
+                    "<details><summary>Files not read (1)</summary>\n\n- `docs/guide.md`\n\n</details>"
+            summary
+                `shouldSatisfy` Text.isInfixOf
+                    "<details><summary>Skipped noise files (1)</summary>\n\n- `package-lock.json` (generated)\n\n</details>"
+            summary
+                `shouldSatisfy` Text.isInfixOf
+                    ( "<details><summary>Deferred files (1)</summary>\n\n- `"
+                        <> pathText apiTest
+                        <> "` (next round)\n\n</details>"
+                    )
 
         it "lists each file the counts leave unread, though no reviewer was assigned it" $ do
             let view =
@@ -298,6 +395,98 @@ spec = describe "State.Review.Render" $ do
                         (render hunks (viewWith current findings) {shortfalls = missed}).summary
             assert (Text.isPrefixOf "## ❓ Review incomplete\n" summary)
             assert (not (Text.isInfixOf "Mergeable" summary))
+
+        it
+            "gives no verdict while the run is not terminal, naming the stage it stopped at"
+            $ hedgehog
+            $ do
+                (current, _, findings) <- forAll genReview
+                (stage, missed) <-
+                    forAll ((,) <$> genStage <*> Gen.list (Range.linear 0 3) genShortfall)
+                case verdictOf (viewWith current findings) {shortfalls = NotTerminal stage : missed} of
+                    Incomplete shortfalls -> assert (NotTerminal stage `elem` shortfalls)
+                    Judged verdict -> annotate (show verdict) >> failure
+
+    describe "proof before blocking" $ do
+        it "never blocks on a finding the verifier left Unproven or Disproven" $ hedgehog $ do
+            (current, _, findings) <- forAll genReview
+            verdicts <-
+                forAll
+                    ( traverse
+                        (const (Gen.element [Unproven (reason "No path shown."), disproven]))
+                        (Map.fromList [(finding.id, ()) | (finding, _) <- findings])
+                    )
+            verdictOf (viewWith current findings) {verifications = verdicts}
+                === Judged Mergeable
+
+        it "blocks on a Proven finding at the verifier's severity, not triage's" $
+            map
+                (\(triaged, proven) -> verdictOf (provenAt triaged proven))
+                [(Minor, Blocker), (Blocker, Major), (Blocker, Nit)]
+                `shouldBe` [Judged DontMerge, Judged ChangesNeeded, Judged Mergeable]
+
+        it
+            "labels an Unproven major's comment unverified above its impact, never in its header"
+            $ do
+                let view =
+                        (viewOf [(resets, Kept Major Other)])
+                            { verifications = Map.singleton resets.id (Unproven (reason "No path shown."))
+                            }
+                    bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+                map (take 3 . Text.splitOn "\n\n") bodies
+                    `shouldBe` [
+                                   [ "🟠 Major · 💬 Other"
+                                   , "**The limit resets when the server restarts.**"
+                                   , "*Unverified: the verifier could not prove it, so it does not block.*\nThe counter lives in memory."
+                                   ]
+                               ]
+
+        it
+            "quotes a Proven finding's evidence in a code span above its impact, and reads it back"
+            $ do
+                let view =
+                        (provenAt Major Major)
+                            { verifications =
+                                Map.singleton
+                                    resets.id
+                                    (Proven Major (quoted "src/limiter.ts" 42 "a `tick` <!-- x") Nothing FixKept)
+                            }
+                    bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+                map (take 1 . drop 2 . Text.splitOn "\n\n") bodies
+                    `shouldBe` [
+                                   [ "**Evidence:** ``a `tick` <\x200B!-- x``\nThe counter lives in memory."
+                                   ]
+                               ]
+                map (fmap ((.why) . fst) . parseInline) bodies `shouldBe` [Just resets.why]
+
+        it
+            "labels a finding no verifier checked not verified once the review is verified alone"
+            $ map
+                ( \standings ->
+                    any
+                        (Text.isInfixOf "*Not verified: " . markdownText . (.body))
+                        (render limiterHunks (viewOf [(resets, Kept Major Other)]) {standings}).inline
+                )
+                [Map.empty, Map.singleton resets.id Settled]
+                `shouldBe` [False, True]
+
+        it "blocks on a finding no verifier checked, at triage's severity" $
+            verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` Judged DontMerge
+
+        it "counts a Proven finding at the verifier's severity in the impact line" $
+            summaryOf (render limiterHunks (provenAt Minor Major))
+                `shouldSatisfy` Text.isInfixOf "1 major finding should be fixed before merge."
+
+        it "posts a Proven finding on its evidence's line" $
+            map
+                (\c -> (c.path, c.lines))
+                ( render
+                    limiterHunks
+                    (provenAt Major Major)
+                        { findings = [(resets {location = atLine limiter (line 12)}, Kept Major Other)]
+                        }
+                ).inline
+                `shouldBe` [(limiter, oneLine (line 42))]
 
         it "reads Mergeable with a few files unread, and lists them" $ do
             let view =
@@ -465,6 +654,41 @@ spec = describe "State.Review.Render" $ do
                             }
                 fmap fst (parseInline (inlineBodyOf escaped)) `shouldBe` Just escaped
 
+        it
+            "fences a code span one backtick past the longest run, padded where a backtick or space edges it"
+            $ map
+                codeSpan
+                ["src/a.ts", "a ``b`` c", "`x`", " a ", "   ", "<!-- review:F1 -->"]
+                `shouldBe` [ "`src/a.ts`"
+                           , "```a ``b`` c```"
+                           , "`` `x` ``"
+                           , "`  a  `"
+                           , "`   `"
+                           , "`<\x200B!-- review:F1 -->`"
+                           ]
+
+        it
+            "law: a code span shows its one line of text as written, but for zero-width spaces, and spells no marker"
+            $ hedgehog
+            $ do
+                quote <-
+                    forAll
+                        ( Text.concat
+                            <$> Gen.list
+                                (Range.linear 1 8)
+                                (Gen.element ["`", "``", "```", " ", "<!--", "-->", "<", "@", "&", "a", "\\"])
+                        )
+                let posted = codeSpan quote
+                    visible = Text.filter (/= '\x200B')
+                cover 5 "the text starts or ends with a backtick" $
+                    any
+                        (\edge -> edge quote == Just '`')
+                        [fmap fst . Text.uncons, fmap snd . Text.unsnoc]
+                cover 5 "the text holds a comment opener" ("<!--" `Text.isInfixOf` quote)
+                annotate (Text.unpack posted)
+                fmap visible (codeSpanContent posted) === Just (visible quote)
+                assert (not ("<!--" `Text.isInfixOf` posted))
+
         it "spaces a mention in a code span too, where the space shows not" $
             inlineWhy "Call `@alice` now." `shouldSatisfy` elem "Call `@\x200B\&alice` now."
 
@@ -502,70 +726,189 @@ spec = describe "State.Review.Render" $ do
                     liveMentions (markdownText body) === []
 
     describe "fitting" $ do
-        it "fits an oversized review within the limit, dropping whole bullets" $ do
-            let many =
-                    [ ( resets
-                            { id = FindingId (round' 2) (LaneId TestsLane) (no k)
-                            , title = text (Text.replicate 50 "The limit resets. ")
+        it "loses no bullet of an oversized review: each spills into a later part once" $ do
+            let parts = reviewParts Map.empty (viewOf manyMinors)
+                bodies = map (markdownText . (.body)) (toList parts)
+            length parts `shouldSatisfy` (> 1)
+            [fid | part <- toList parts, FindingMarker fid _ <- markersIn part.body]
+                `shouldBe` [f.id | (f, _) <- manyMinors]
+            for_ bodies $ \body -> do
+                bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                balanced body `shouldBe` True
+
+        it
+            "shows part 1 alone in the v2 summary, how many more items spilled, its marker last"
+            $ do
+                let summary = markdownText (render Map.empty (viewOf manyMinors)).summary
+                bodyBytes summary `shouldSatisfy` (<= bodyLimit)
+                summary `shouldSatisfy` Text.isInfixOf "more not shown.\n\n<!-- review:summary"
+                balanced summary `shouldBe` True
+                parseMarker summary `shouldBe` Just (SummaryMarker (round' 2))
+
+        it
+            "lists every bullet in the v2 summary past commentsPerReview inline comments, a whole-file one too"
+            $ do
+                let onLine k =
+                        ( resets {id = FindingId (round' 2) (LaneId TestsLane) (no k)}
+                        , Kept Major Other
+                        )
+                    onFile =
+                        ( resets
+                            { id = FindingId (round' 2) (LaneId TestsLane) (no 99)
+                            , location = InFile limiter
                             }
-                      , Kept Minor Other
-                      )
-                    | k <- [1 .. 200]
-                    ]
-                summary = markdownText (render Map.empty (viewOf many)).summary
-            bodyBytes summary `shouldSatisfy` (<= bodyLimit)
-            summary `shouldSatisfy` Text.isInfixOf "more not shown."
-            balanced summary `shouldBe` True
-            parseMarker summary `shouldBe` Just (SummaryMarker (round' 2))
+                        , Kept Minor Other
+                        )
+                    findings = map onLine [1 .. fromIntegral commentsPerReview + 1] <> [onFile]
+                    review = render limiterHunks (viewOf findings)
+                length review.inline `shouldSatisfy` (> commentsPerReview)
+                sort [fid | FindingMarker fid _ <- markersIn review.summary]
+                    `shouldBe` sort [f.id | (f, _) <- findings]
 
-        it "never posts an inline comment over the limit, and bullets its finding" $ do
-            let long = resets {why = text (Text.replicate 7000 "The counter lives in memory. ")}
-                review = render limiterHunks (viewOf [(long, Kept Major Other)])
-            review.inline `shouldBe` []
-            [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+        it "posts a finding on a whole file as its part's file-level comment" $ do
+            let parts =
+                    reviewParts
+                        limiterHunks
+                        (viewOf [(resets {location = InFile limiter}, Kept Major Other)])
+            [c.path | part <- toList parts, c <- part.fileLevel] `shouldBe` [limiter]
+            concatMap (.inline) parts `shouldBe` []
 
-        it "law: every body fits and leaves no block, comment nor fence open" $ hedgehog $ do
+        it
+            "caps an oversized evidence quote, so its comment and part post within the limit"
+            $ do
+                let long = Text.replicate 7000 "minified();"
+                    view =
+                        (provenAt Major Major)
+                            { verifications =
+                                Map.singleton
+                                    resets.id
+                                    (Proven Major (quoted "src/limiter.ts" 42 long) Nothing FixKept)
+                            }
+                    bodies =
+                        map (markdownText . (.body)) (render limiterHunks view).inline
+                            <> [ markdownText c.body
+                               | part <- toList (reviewParts limiterHunks view)
+                               , c <- part.inline
+                               ]
+                length bodies `shouldBe` 2
+                for_ bodies $ \body -> do
+                    bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                    body `shouldSatisfy` Text.isInfixOf "... (truncated, "
+
+        it
+            "caps an oversized why, so its comment posts within the limit, saying what it cut"
+            $ do
+                let long = resets {why = text (Text.replicate 7000 "The counter lives in memory. ")}
+                    review = render limiterHunks (viewOf [(long, Kept Major Other)])
+                    bodies = map (markdownText . (.body)) review.inline
+                length bodies `shouldBe` 1
+                for_ bodies $ \body -> do
+                    bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                    body `shouldSatisfy` Text.isInfixOf "... (truncated, "
+                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+
+        it "law: every body and part fits and leaves no block, comment nor fence open" $ hedgehog $ do
             view <- forAll genBigView
             let review = render limiterHunks view
+                parts = reviewParts limiterHunks view
                 summary = markdownText review.summary
-            cover 20 "the summary dropped items" (Text.isInfixOf "more not shown." summary)
-            for_ (summary : map markdownText (review.fallback : map (.body) review.inline)) $ \body -> do
+                bodies =
+                    map (markdownText . (.body)) (toList parts)
+                        <> map markdownText (review.summary : review.fallback : map (.body) review.inline)
+            cover 20 "spilled into 2+ parts" (length parts > 1)
+            cover 5 "a text was truncated" (any (Text.isInfixOf "(truncated, ") bodies)
+            for_ bodies $ \body -> do
                 assert (bodyBytes body <= bodyLimit)
                 assert (balanced body)
+            for_ parts $ \part -> assert (length part.inline <= commentsPerReview)
             parseMarker summary === Just (SummaryMarker view.round)
             parseMarker (markdownText review.fallback) === Just (SummaryMarker view.round)
 
-        it "law: parts within the limit come back unchanged" $ hedgehog $ do
-            parts <- forAll genParts
-            fitParts (bodyBytes (partsText parts)) parts === parts
+        it "law: no loss - the parts post each bullet once and each inline comment once" $ hedgehog $ do
+            view <- forAll genBigView
+            let review = render limiterHunks view
+                parts = toList (reviewParts limiterHunks view)
+                marked = [fid | part <- parts, FindingMarker fid _ <- markersIn part.body]
+                posted = [f.id | (f, Kept _ _) <- view.findings]
+                commented = concatMap (.inline) parts
+                onFiles = [c.path | part <- parts, c <- part.fileLevel]
+                onWholeFiles =
+                    [ path'
+                    | (f, Kept _ _) <- view.findings
+                    , FileLevel path' <- [anchored limiterHunks view.round f]
+                    ]
+            cover 10 "a comment on a whole file" (not (null onFiles))
+            sort marked === sort posted
+            length commented === length review.inline
+            for_ review.inline $ \c -> length (filter (== c) commented) === 1
+            sort onFiles === sort onWholeFiles
 
-        it "law: fitting twice is fitting once" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            fitParts limit (fitParts limit parts) === fitParts limit parts
+        it "law: parts within the limit come back as one, unchanged" $ hedgehog $ do
+            -- At most 6 sections of 2 items of 2 comments: always within commentsPerReview.
+            parts <-
+                forAll (genPartsWith genShortText (Range.linear 0 2) (Range.linear 0 2))
+            fitParts (bodyBytes (partsText parts)) parts === parts :| []
 
-        it "law: fitting drops only last items, counts them, and keeps every fixed part" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            let fitted = fitParts limit parts
-            length fitted === length parts
-            for_ (zip parts fitted) $ \case
-                (Stays a, Stays b) -> a === b
-                (Section fold items hidden, Section fold' kept hidden') -> do
-                    fold' === fold
-                    assert (kept `isPrefixOf` items)
-                    hidden' === hidden + fromIntegral (length items - length kept)
-                _ -> failure
+        it
+            "law: spilling loses no item, keeps its order and section, and every fixed part in part 1"
+            $ hedgehog
+            $ do
+                parts <- forAll genParts
+                limit <- forAll (genLimit parts)
+                let first :| later = fitParts limit parts
+                    sectionsOf part = [(fold, items) | Section fold items <- part]
+                    byPosition ps = map (concatMap snd) (List.transpose (map sectionsOf ps))
+                cover 10 "spilled into 2+ parts" (not (null later))
+                [t | Stays t <- first] === [t | Stays t <- parts]
+                for_ later $ \part -> do
+                    take 1 part === [Stays "Continued review."]
+                    map fst (sectionsOf part) === map fst (sectionsOf parts)
+                byPosition (first : later) === map snd (sectionsOf parts)
 
-        it "law: fitted parts are within the limit, or hold no item left to drop" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            let fitted = fitParts limit parts
-            assert
-                ( bodyBytes (partsText fitted) <= limit
-                    || all null [items | Section _ items _ <- fitted]
-                )
+        it
+            "law: each part fits, an item too big alone cut to fit, saying so; the next item never fit the part before"
+            $ hedgehog
+            $ do
+                parts <-
+                    forAll (genPartsWith genLongText (Range.linear 0 30) (Range.linear 0 12))
+                limit <- forAll (genLimit parts)
+                let fitted = toList (fitParts limit parts)
+                    fits part =
+                        bodyBytes (partsText part) <= limit
+                            && length (concatMap (.comments) (itemsOf part)) <= commentsPerReview
+                    sectionItems = [length items | Section _ items <- parts]
+                cover 5 "an item too big for a part alone" $
+                    any ((> limit) . bodyBytes . (.text)) (itemsOf parts)
+                cover 5 "a section split across parts" $
+                    any (\n -> n > 0 && n < sum sectionItems) [length (itemsOf p) | p <- fitted]
+                        && length fitted > 1
+                for_ fitted $ \part -> assert (fits part)
+                length (itemsOf (concat fitted)) === length (itemsOf parts)
+                concatMap (.comments) (itemsOf (concat fitted))
+                    === concatMap (.comments) (itemsOf parts)
+                for_ (zip (itemsOf (concat fitted)) (itemsOf parts)) $ \(posted, given) ->
+                    case Text.breakOn "... (truncated, " posted.text of
+                        (_, "") -> posted.text === given.text
+                        (kept, _) -> assert (kept `Text.isPrefixOf` given.text)
+                for_ (zip fitted (drop 1 fitted)) $ \(before, after) ->
+                    case firstItem after of
+                        Just (at, item) -> assert (not (fits (addAt at item before)))
+                        Nothing -> failure
+
+        it "cuts an item too big for any part after its marker line, which stays whole" $ do
+            let marker = renderMarker (FindingMarker resets.id (round' 2))
+                long = Text.replicate 400 "detail "
+                item = Item {text = "- bullet\n  " <> marker <> "\n\n" <> long, comments = []}
+                cut = case fitParts 1000 [Section (Open "Findings") [item]] of
+                    [Section (Open _) [posted]] :| [] -> posted.text
+                    other -> error ("one part of one item, not " <> show other)
+            cut `shouldSatisfy` Text.isPrefixOf ("- bullet\n  " <> marker <> "\n\ndetail ")
+            cut `shouldSatisfy` Text.isSuffixOf " bytes)"
+            bodyBytes cut `shouldSatisfy` (<= 1000)
 
     describe "properties" $ do
         it
-            "bullets each kept finding once, and posts it inline only when this round's line is in a hunk"
+            "bullets each kept finding once, and posts it inline exactly when it is on lines of this round's file that has a hunk line"
             $ hedgehog
             $ do
                 (current, hunks, findings) <- forAll genReview
@@ -577,38 +920,50 @@ spec = describe "State.Review.Render" $ do
                         ]
                     summaryIds = [fid | FindingMarker fid _ <- markersIn review.summary]
                     kept = [f | (f, Kept _ _) <- findings]
-                    anchored f = case f.location of
-                        AtLines file lines'
-                            | let at = linesEnd lines' ->
-                                f.id.round == current
-                                    && any
-                                        (\h -> h.start <= lineNumber at && lineNumber at < h.start + h.count)
-                                        (Map.findWithDefault [] file hunks)
+                    onHunkLines f = case f.location of
+                        AtLines file _ ->
+                            f.id.round == current
+                                && not (null (hunkLines (Map.findWithDefault [] file hunks)))
                         InFile _ -> False
                 annotate (Text.unpack (markdownText review.summary))
-                Set.fromList inlineIds === Set.fromList [f.id | f <- kept, anchored f]
+                Set.fromList inlineIds === Set.fromList [f.id | f <- kept, onHunkLines f]
                 Set.fromList summaryIds === Set.fromList [f.id | f <- kept]
                 length summaryIds === length kept
 
         it
-            "spans each inline comment over lines one hunk holds, ending on its finding's"
+            "law: spans each inline comment over its finding's lines when one hunk holds them, else on the hunk line nearest its end, the earlier on a tie"
             $ hedgehog
             $ do
                 (current, hunks, findings) <- forAll genReview
                 let review = render hunks (viewWith current findings)
-                    ends = Map.fromList [(f.id, f.location) | (f, Kept _ _) <- findings]
-                for_ review.inline $ \c -> do
+                    locations = Map.fromList [(f.id, f.location) | (f, Kept _ _) <- findings]
+                    holds h l = h.start <= lineNumber l && lineNumber l < h.start + h.count
+                    holdsAll fileHunks lines' =
+                        any (\h -> holds h (linesStart lines') && holds h (linesEnd lines')) fileHunks
+                    placed =
+                        [ (c, file, lines')
+                        | c <- review.inline
+                        , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                        , Just (AtLines file lines') <- [Map.lookup fid locations]
+                        ]
+                cover 5 "a comment on its finding's own lines" $
+                    any (\(c, _, lines') -> c.lines == lines') placed
+                cover 5 "a comment moved to the nearest hunk line" $
+                    any (\(c, _, lines') -> c.lines /= lines') placed
+                length placed === length review.inline
+                for_ placed $ \(c, file, lines') -> do
                     annotate (Text.unpack (markdownText c.body))
-                    let holds h l = h.start <= lineNumber l && lineNumber l < h.start + h.count
-                    assert $
-                        any
-                            (\h -> holds h (linesStart c.lines) && holds h (linesEnd c.lines))
-                            (Map.findWithDefault [] c.path hunks)
-                    case parseMarker (markdownText c.body) of
-                        Just (FindingMarker fid _) -> case Map.lookup fid ends of
-                            Just (AtLines file lines'') -> (file, linesEnd lines'') === (c.path, linesEnd c.lines)
-                            _ -> failure
-                        _ -> failure
+                    let fileHunks = Map.findWithDefault [] file hunks
+                        end = lineNumber (linesEnd lines')
+                        distance n = if n >= end then n - end else end - n
+                        at = lineNumber (linesEnd c.lines)
+                    c.path === file
+                    assert (holdsAll fileHunks c.lines)
+                    if holdsAll fileHunks lines'
+                        then c.lines === lines'
+                        else do
+                            c.lines === oneLine (linesEnd c.lines)
+                            assert (all (\n -> (distance n, n) >= (distance at, at)) (hunkLines fileHunks))
 
         it "reads back each shown finding's own marker, whatever the reviewer wrote" $
             hedgehog $ do
@@ -631,10 +986,25 @@ spec = describe "State.Review.Render" $ do
                 let review = render hunks (viewWith current findings)
                 parseMarker (markdownText review.summary) === Just (SummaryMarker current)
 
-        it "law: reads each inline comment back into its finding at the kept severity" $
-            hedgehog $ do
+        it
+            "law: reads each inline comment back into its finding at the kept severity, labelled or not"
+            $ hedgehog
+            $ do
                 (current, hunks, findings) <- forAll genReview
-                let review = render hunks (viewWith current findings)
+                let ids = [finding.id | (finding, _) <- findings]
+                unproven <- forAll (Gen.subsequence ids)
+                settled <- forAll (Gen.frequency [(1, Gen.subsequence ids), (1, pure ids)])
+                let review =
+                        render
+                            hunks
+                            (viewWith current findings)
+                                { verifications =
+                                    Map.fromList [(fid, Unproven (reason "No path shown.")) | fid <- unproven]
+                                , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                                }
+                    labelled label = any (Text.isInfixOf label . markdownText . (.body)) review.inline
+                cover 5 "an unverified label" (labelled "*Unverified: ")
+                cover 5 "a not verified label" (labelled "*Not verified: ")
                 for_ review.inline $ \c -> do
                     annotate (Text.unpack (markdownText c.body))
                     case parseInline (markdownText c.body) of
@@ -839,6 +1209,30 @@ balanced body = case outsideFences body of
             "</details>" : rest -> depth > 0 && go (depth - 1) False rest
             _ : rest -> go depth inComment rest
 
+-- | Every line the hunks hold, from 1: a hunk of count 0 holds none.
+hunkLines :: [Hunk] -> [Natural]
+hunkLines fileHunks =
+    [n | h <- fileHunks, n <- takeWhile (< h.start + h.count) [max 1 h.start ..]]
+
+{- | A CommonMark code span's content (0.31.2 §6.1), when the text is one
+whole span: the opening backtick run, then content with no run of that
+length, then the closing run; one space stripped from each side when both
+are spaces and the content is not all spaces.
+-}
+codeSpanContent :: Text -> Maybe Text
+codeSpanContent spanText = do
+    let (fence, rest) = Text.span (== '`') spanText
+    guard (not (Text.null fence) && Text.takeWhileEnd (== '`') rest == fence)
+    inner <- Text.stripSuffix fence rest
+    guard (not (Text.null inner))
+    guard (fence `notElem` filter ("`" `Text.isPrefixOf`) (Text.group inner))
+    pure $
+        if " " `Text.isPrefixOf` inner
+            && " " `Text.isSuffixOf` inner
+            && Text.any (/= ' ') inner
+            then Text.drop 1 (Text.dropEnd 1 inner)
+            else inner
+
 -- * Generators
 
 {- | A round, its hunks over a few files, and findings on lines near them, so
@@ -855,18 +1249,23 @@ genReview = do
     raw <-
         Gen.list
             (Range.linear 0 10)
-            ((,) <$> genFinding (pure placeholderId) (genNear paths) <*> genDecision)
+            ((,) <$> genFinding (pure placeholderId) (genNear paths hunks) <*> genDecision)
     findings <- traverse (identify current) (zip [1 ..] raw)
     pure (current, hunks, findings)
   where
     placeholderId = findingId "1.blockers.1"
     genHunk = Hunk <$> Gen.integral (Range.linear 0 30) <*> Gen.integral (Range.linear 0 8)
-    genNear paths =
+    genNear paths hunks =
         Gen.choice
-            [ InFile <$> Gen.element paths
-            , atLine <$> Gen.element paths <*> genLine'
-            , AtLines <$> Gen.element paths <*> (spanning <$> genLine' <*> genLine')
-            ]
+            ( [ InFile <$> Gen.element paths
+              , atLine <$> Gen.element paths <*> genLine'
+              , AtLines <$> Gen.element paths <*> (spanning <$> genLine' <*> genLine')
+              ]
+                <> [ (\(file, n) -> atLine file (line n)) <$> Gen.element spots
+                   | let spots = [(file, n) | (file, fileHunks) <- Map.toList hunks, n <- hunkLines fileHunks]
+                   , not (null spots)
+                   ]
+            )
     genLine' = line <$> Gen.integral (Range.linear 1 40)
     identify current (k, (finding, decision)) = do
         raised <- round' <$> Gen.integral (Range.linear 1 (roundNumber current))
@@ -930,10 +1329,12 @@ genBigView = do
         Gen.list
             (Range.constant 0 400)
             ( (,)
-                <$> genFindingUpTo
-                    80
-                    (pure (findingId "1.blockers.1"))
-                    (Gen.element [atLine limiter (line 42), InFile apiTest])
+                <$> ( genFindingUpTo
+                        80
+                        (pure (findingId "1.blockers.1"))
+                        (Gen.element [atLine limiter (line 42), InFile apiTest])
+                        >>= huge
+                    )
                 <*> genDecision
             )
     concerns <- Gen.list (Range.linear 0 20) ((,) <$> genConcern <*> genDiscard)
@@ -948,6 +1349,12 @@ genBigView = do
             , discardedConcerns = concerns
             }
   where
+    -- Now and then a why past the text cap, so the cap shows.
+    huge f =
+        Gen.frequency
+            [ (19, pure f)
+            , (1, pure f {why = text (Text.replicate 400 "The counter lives in memory. ")})
+            ]
     genConcern =
         fmap Concern $
             (:|)
@@ -963,23 +1370,63 @@ genBigView = do
                     ]
                 )
 
-genLimit :: Gen Int
-genLimit = Gen.int (Range.linear 0 400)
+{- | A limit that holds what stays and leaves room for an empty later part
+with one short item: the floor below which no fitting can hold.
+-}
+genLimit :: [Part] -> Gen Int
+genLimit parts =
+    (bodyBytes (partsText [p | p@(Stays _) <- parts]) +)
+        <$> Gen.int (Range.linear 400 1500)
 
 genParts :: Gen [Part]
-genParts =
+genParts = genPartsWith genShortText (Range.linear 0 8) (Range.linear 0 12)
+
+-- | Parts with item texts so generated, so many in each section, so many comments to each item.
+genPartsWith :: Gen Text -> Range.Range Int -> Range.Range Int -> Gen [Part]
+genPartsWith genItemText itemsPerSection commentsPerItem =
     Gen.list
         (Range.linear 0 6)
         ( Gen.choice
-            [ Stays <$> genItem
+            [ Stays <$> genShortText
             , Section
-                <$> Gen.choice [pure Open, Collapsed <$> genItem]
-                <*> Gen.list (Range.linear 0 8) genItem
-                <*> Gen.integral (Range.linear 0 3)
+                <$> Gen.choice [Open <$> genShortText, Collapsed <$> genShortText]
+                <*> Gen.list itemsPerSection genItem
             ]
         )
   where
-    genItem = Gen.text (Range.linear 1 40) Gen.unicode
+    genItem = Item <$> genItemText <*> Gen.list commentsPerItem (pure aComment)
+    aComment = case (render limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
+        comment : _ -> OnLines comment
+        [] -> error "genParts: the fixture posts one inline comment"
+
+genShortText :: Gen Text
+genShortText = Gen.text (Range.linear 1 40) Gen.unicode
+
+-- | Mostly short, now and then far past any limit 'genLimit' gives.
+genLongText :: Gen Text
+genLongText =
+    Gen.frequency
+        [(6, genShortText), (1, Gen.text (Range.linear 100 4000) Gen.alphaNum)]
+
+itemsOf :: [Part] -> [Item]
+itemsOf part = concat [items | Section _ items <- part]
+
+-- | The first item of a part and the position of its section among the sections.
+firstItem :: [Part] -> Maybe (Int, Item)
+firstItem part = case [ (at, item)
+                      | (at, items) <- zip [0 ..] [items | Section _ items <- part]
+                      , item <- take 1 items
+                      ] of
+    found : _ -> Just found
+    [] -> Nothing
+
+-- | The part with the item added last to its section at that position.
+addAt :: Int -> Item -> [Part] -> [Part]
+addAt at item = snd . List.mapAccumL add 0
+  where
+    add k = \case
+        Section fold items -> (k + 1, Section fold (items <> [item | k == at]))
+        stays -> (k, stays)
 
 -- * Fixtures
 
@@ -1023,6 +1470,8 @@ viewWith current findings =
         , skipped = []
         , filesRead = Coverage {read = 2, total = 2}
         , shortfalls = []
+        , verifications = Map.empty
+        , standings = Map.empty
         }
 
 limiter, apiTest, docs :: Path
@@ -1036,6 +1485,34 @@ limiterAt from to = AtLines limiter (spanning (line from) (line to))
 
 limiterHunks :: Hunks
 limiterHunks = Map.fromList [(limiter, [Hunk 30 20]), (apiTest, [Hunk 1 40])]
+
+-- | 200 kept minors with long titles: more than one body holds.
+manyMinors :: [(Finding FindingId, Decision)]
+manyMinors =
+    [ ( resets
+            { id = FindingId (round' 2) (LaneId TestsLane) (no k)
+            , title = text (Text.replicate 50 "The limit resets. ")
+            }
+      , Kept Minor Other
+      )
+    | k <- [1 .. 200]
+    ]
+
+-- | 'resets' kept at the triaged severity, and Proven at the other, quoting line 42.
+provenAt :: Severity -> Severity -> ReviewView
+provenAt triaged proven =
+    (viewOf [(resets, Kept triaged Other)])
+        { verifications =
+            Map.singleton
+                resets.id
+                (Proven proven resetQuote (Just (Reach (atLine limiter (line 42) :| []))) FixKept)
+        }
+
+disproven :: Verification
+disproven = Disproven (reason "The limit holds across restarts.") resetQuote
+
+resetQuote :: Evidence
+resetQuote = quoted "src/limiter.ts" 42 "reset()"
 
 resets :: Finding FindingId
 resets =

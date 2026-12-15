@@ -20,6 +20,14 @@ module State.Review.Verification (
     GroupStanding (..),
     Checking (..),
     checking,
+    stageOf,
+    Treatment (..),
+    Blocking (..),
+    NonBlocking (..),
+    Dropped (..),
+    treatment,
+    countedSeverity,
+    shownSeverity,
     VerifyRefusal (..),
     verdictRefusal,
     quoteRefusal,
@@ -39,6 +47,7 @@ import State.Review.Finding (
     Location,
     Path,
     Severity (..),
+    Stage (..),
     atLine,
     lineAt,
     locationText,
@@ -153,6 +162,85 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
         Open -> Pending
         Settled -> NotChecked
         PastCap -> NotChecked
+
+{- | How far a review got: untriaged without the lead's judgement, verified
+once no kept finding is still 'Pending' ('checking'), else triaged. A
+finding never checked as its group settled or passed the cap counts as
+settled. Takes the judgement only to see whether there is one.
+-}
+stageOf ::
+    Maybe judgement ->
+    Map FindingId GroupStanding ->
+    Map FindingId Verification ->
+    [FindingId] ->
+    Stage
+stageOf judgement standings verdicts kept = case (judgement, any pending kept) of
+    (Nothing, _) -> Untriaged
+    (Just _, True) -> Triaged
+    (Just _, False) -> Verified
+  where
+    pending fid = checking verdicts standings fid == Pending
+
+{- | How the posted review treats a kept finding, from its checking: the
+one carrier of the severity it shows. Proof before blocking: only the two
+counted cases reach the merge verdict.
+-}
+data Treatment
+    = -- | Proven, at the verifier's severity, by its evidence.
+      Counts Severity Evidence
+    | -- | Not checked, or not yet, at triage's severity.
+      CountsUnchecked Severity
+    | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
+      Flagged Blocking
+    | -- | Disproven, or an Unproven Minor or Nit: out of the findings the review posts.
+      Collapsed Dropped
+    deriving stock (Eq, Show)
+
+-- | The severities that would block a merge, had they been proven.
+data Blocking = BlockingBlocker | BlockingMajor
+    deriving stock (Eq, Show)
+
+-- | The severities that never block a merge.
+data NonBlocking = NonBlockingMinor | NonBlockingNit
+    deriving stock (Eq, Show)
+
+{- | Why a verdict collapses a kept finding, at triage's severity. A
+Disproven one keeps it too, so every 'Treatment' shows one ('shownSeverity').
+-}
+data Dropped = DroppedUnproven NonBlocking | DroppedDisproven Severity
+    deriving stock (Eq, Show)
+
+-- | A kept finding's treatment, from triage's severity and its checking.
+treatment :: Severity -> Checking -> Treatment
+treatment triaged = \case
+    Checked (Proven verified evidence _ _) -> Counts verified evidence
+    Checked (Unproven _) -> case triaged of
+        Blocker -> Flagged BlockingBlocker
+        Major -> Flagged BlockingMajor
+        Minor -> Collapsed (DroppedUnproven NonBlockingMinor)
+        Nit -> Collapsed (DroppedUnproven NonBlockingNit)
+    Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
+    NotChecked -> CountsUnchecked triaged
+    Pending -> CountsUnchecked triaged
+
+-- | The severity a treatment adds to the merge verdict: none unless it counts.
+countedSeverity :: Treatment -> Maybe Severity
+countedSeverity = \case
+    Counts severity _ -> Just severity
+    CountsUnchecked severity -> Just severity
+    Flagged _ -> Nothing
+    Collapsed _ -> Nothing
+
+-- | The severity a treatment shows the finding at.
+shownSeverity :: Treatment -> Severity
+shownSeverity = \case
+    Counts severity _ -> severity
+    CountsUnchecked severity -> severity
+    Flagged BlockingBlocker -> Blocker
+    Flagged BlockingMajor -> Major
+    Collapsed (DroppedUnproven NonBlockingMinor) -> Minor
+    Collapsed (DroppedUnproven NonBlockingNit) -> Nit
+    Collapsed (DroppedDisproven severity) -> severity
 
 -- | Why the kernel refuses one verdict.
 data VerifyRefusal

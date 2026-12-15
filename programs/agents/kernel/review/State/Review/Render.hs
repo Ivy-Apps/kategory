@@ -13,18 +13,28 @@ module State.Review.Render (
     Tokens (..),
     RenderedReview (..),
     InlineComment (..),
+    FileComment (..),
+    Comment (..),
     Markdown,
     markdownText,
     render,
+    ReviewPart (..),
+    reviewParts,
     verdictOf,
+    viewStage,
     Kept (..),
+    keptFinding,
     Placement (..),
+    Posting (..),
     placement,
+    anchored,
+    codeSpan,
     PostedBullet (..),
     parseBullets,
     parseInline,
     parseHeader,
     Part (..),
+    Item (..),
     Fold (..),
     fitParts,
     partsText,
@@ -34,11 +44,12 @@ import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
 import Data.Foldable (toList)
-import Data.List (find, partition, sortOn)
+import Data.List (mapAccumL, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -62,6 +73,7 @@ import State.Review.Finding (
     DropReason (..),
     Finding (..),
     FindingId,
+    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -71,7 +83,9 @@ import State.Review.Finding (
     Round,
     Severity (..),
     Shortfall (..),
+    Stage (..),
     Verdict (..),
+    atLine,
     categoryCase,
     categoryConfidence,
     categoryLabel,
@@ -80,6 +94,7 @@ import State.Review.Finding (
     dropReasonCaseLabel,
     firstRound,
     judgementVerdict,
+    lineFrom,
     lineNumber,
     lineText,
     linesEnd,
@@ -101,10 +116,26 @@ import State.Review.Finding (
     severityVerdict,
     verdictFrom,
  )
+import State.Review.Finding qualified as Finding (Finding (location))
 import State.Review.Handback (Concern, concernItems)
-import State.Review.Post (bodyBytes, bodyLimit)
+import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
+import State.Review.Verification (
+    Checking (..),
+    Dropped (..),
+    Evidence (..),
+    GroupStanding,
+    Quote (..),
+    Treatment,
+    Verification (..),
+    checking,
+    countedSeverity,
+    shownSeverity,
+    stageOf,
+    treatment,
+ )
+import State.Review.Verification qualified as Treatment (Treatment (..))
 import State.Show (tshow)
 import State.Step.Artifact (
     Judgement (..),
@@ -156,6 +187,10 @@ data ReviewView = ReviewView
     -- ^ How many of the diff's files to review the reviewers read.
     , shortfalls :: [Shortfall]
     -- ^ Each way the review falls short of the data a verdict needs: none when its findings judge it.
+    , verifications :: Map FindingId Verification
+    -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
+    , standings :: Map FindingId GroupStanding
+    -- ^ The standing of the verifier group each grouped finding sits in.
     }
     deriving stock (Eq, Show)
 
@@ -196,6 +231,14 @@ all: GitHub's @start_line@ and @line@.
 data InlineComment = InlineComment {path :: Path, lines :: Lines, body :: Markdown}
     deriving stock (Eq, Show)
 
+-- | A comment on a whole file of the diff: GitHub's @subject_type: file@.
+data FileComment = FileComment {path :: Path, body :: Markdown}
+    deriving stock (Eq, Show)
+
+-- | A finding's comment, on its lines or on its whole file.
+data Comment = OnLines InlineComment | OnFile FileComment
+    deriving stock (Eq, Show)
+
 -- | Text to post as GitHub Markdown, built here alone.
 newtype Markdown = Markdown Text
     deriving stock (Eq, Show)
@@ -203,153 +246,371 @@ newtype Markdown = Markdown Text
 markdownText :: Markdown -> Text
 markdownText (Markdown text) = text
 
--- | A kept finding with the severity and category the lead kept it at.
+{- | A kept finding joined with its verification ('keptFinding'): how the
+review treats it, and the category the lead kept it in.
+-}
 data Kept = KeptFinding
-    {finding :: Finding FindingId, severity :: Severity, category :: Category}
+    {finding :: Finding FindingId, treatment :: Treatment, category :: Category}
 
-{- | The summary and the inline comments, each within 'bodyLimit'. Every
-kept finding is a summary bullet, a nit in the collapsed Nits; a finding of
-this round 'placement' anchors is an inline comment too, unless its body
-alone is over the limit. The summary ends with the round's marker, so a
-later round counts this one even when it kept no finding. So does the
-fallback, whose bullets read back as the summary's do.
+{- | The summary and the inline comments, each within 'bodyLimit', as v2
+posts them. Every kept finding the verifier did not collapse is a summary
+bullet, a nit in the collapsed Nits; a finding of this round 'placement'
+anchors is an inline comment too. The summary is fitted on bytes alone, as
+v2 posts its inline comments apart from it: so 'commentsPerReview' cuts no
+bullet out of it. Then how many items spilled past it, then the round's
+marker, so a later round counts this one even when it kept no finding. So
+does the fallback, whose bullets read back as the summary's do.
 -}
 render :: Hunks -> ReviewView -> RenderedReview
 render hunks view =
     RenderedReview
-        { summary = fitted (const Nothing)
+        { summary =
+            v2Summary
+                view.round
+                (fitted view.round (summaryParts (const []) (const Nothing) view))
         , inline =
             [ comment
             | kept <- keptFindings view
-            , Just comment <- [inlineComment hunks view.round kept]
+            , Just comment <- [inlineComment hunks view.round (reviewStage view) kept]
             ]
-        , fallback = fitted inlineDetail
+        , fallback =
+            v2Summary
+                view.round
+                (fitted view.round (summaryParts (const []) inlineDetail view))
         }
   where
-    fitted detailOf = Markdown (partsText (fitParts bodyLimit (summaryParts detailOf view)))
     inlineDetail kept = case placement hunks view.round kept of
-        Inline _ _ -> Just (collapsed detailTitle (commentDetail kept))
-        InlineEnd _ _ -> Just (collapsed detailTitle (commentDetail kept))
-        Summary -> Nothing
+        Posts (Inline _ _) ->
+            Just (collapsed detailTitle (commentDetail (reviewStage view) kept))
+        Posts (FileLevel _) -> Nothing
+        Posts Summary -> Nothing
+        CollapsedAs _ -> Nothing
 
-inlineComment :: Hunks -> Round -> Kept -> Maybe InlineComment
-inlineComment hunks current kept = case placement hunks current kept of
-    Inline path lines' -> Just (comment path lines')
-    InlineEnd path lines' -> Just (comment path (oneLine (linesEnd lines')))
-    Summary -> Nothing
+{- | One posted review of a round's: its summary, never a marker, and the
+comments of its bullets, on lines and on whole files.
+-}
+data ReviewPart = ReviewPart
+    {body :: Markdown, inline :: [InlineComment], fileLevel :: [FileComment]}
+    deriving stock (Eq, Show)
+
+{- | The review in as many parts as 'fitParts' spills it into: the first
+opens with the verdict, and no bullet nor comment is lost.
+-}
+reviewParts :: Hunks -> ReviewView -> NonEmpty ReviewPart
+reviewParts hunks view =
+    ( \part ->
+        ReviewPart
+            { body = Markdown (partsText part)
+            , inline = partInline part
+            , fileLevel = [comment | OnFile comment <- partComments part]
+            }
+    )
+        <$> spilled hunks view
+
+-- | The summary's parts fitted, each bullet carrying its comment.
+spilled :: Hunks -> ReviewView -> NonEmpty [Part]
+spilled hunks view =
+    fitted
+        view.round
+        ( summaryParts
+            (toList . findingComment hunks view.round (reviewStage view))
+            (const Nothing)
+            view
+        )
+
+{- | The parts within 'bodyLimit', with room left in each for 'v2Tail' at
+the most items that could spill, so part 1 takes it.
+-}
+fitted :: Round -> [Part] -> NonEmpty [Part]
+fitted round' parts =
+    fitParts
+        (bodyLimit - bodyBytes (v2Tail round' (length (partItems parts))))
+        parts
+
+-- | Part 1 as v2 posts it, alone: 'v2Tail' says how many items spilled past it.
+v2Summary :: Round -> NonEmpty [Part] -> Markdown
+v2Summary round' (opening :| later) =
+    Markdown
+        (partsText opening <> v2Tail round' (length (concatMap partItems later)))
+
+-- | How many items spilled, if any, then the round's marker, last (post.py reads it there).
+v2Tail :: Round -> Int -> Text
+v2Tail round' spilledItems =
+    Text.concat
+        ( ["\n\n" <> tshow spilledItems <> " more not shown." | spilledItems > 0]
+            <> ["\n\n" <> renderMarker (SummaryMarker round')]
+        )
+
+-- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
+inlineComment :: Hunks -> Round -> Stage -> Kept -> Maybe InlineComment
+inlineComment hunks current stage kept = case findingComment hunks current stage kept of
+    Just (OnLines comment) -> Just comment
+    Just (OnFile _) -> Nothing
+    Nothing -> Nothing
+
+-- | The comment a finding posts where 'placement' puts it, in the inline body's shape: none in the summary alone.
+findingComment :: Hunks -> Round -> Stage -> Kept -> Maybe Comment
+findingComment hunks current stage kept = case placement hunks current kept of
+    Posts (Inline path lines') -> Just (OnLines InlineComment {path, lines = lines', body})
+    Posts (FileLevel path) -> Just (OnFile FileComment {path, body})
+    Posts Summary -> Nothing
+    CollapsedAs _ -> Nothing
   where
-    comment path lines' =
-        InlineComment {path, lines = lines', body = Markdown (inlineBody current kept)}
+    body = Markdown (inlineBody current stage kept)
+
+{- | How far the review got, which the labels read. The labels are only on
+kept findings, each of which the lead triaged, so the judgement is taken as
+given: whether an unfinished run's judgement exists is the report's to read
+('viewStage').
+-}
+reviewStage :: ReviewView -> Stage
+reviewStage = viewStage (Just ())
+
+-- | How far the review in a view got ('stageOf'), given the lead's judgement, if any.
+viewStage :: Maybe judgement -> ReviewView -> Stage
+viewStage judgement view =
+    stageOf
+        judgement
+        view.standings
+        view.verifications
+        [finding.id | (finding, Kept _ _) <- view.findings]
 
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
-    [ KeptFinding finding severity category
+    [ keptFinding view.verifications view.standings finding severity category
     | (finding, Kept severity category) <- view.findings
     ]
 
-{- | Where the posted review shows a kept finding: over its lines, on its
-last line alone, or in the summary.
+{- | The one point a kept finding meets its verification: its 'treatment',
+and a Proven one's location moved to its evidence's line, which the
+verifier quoted. Every other finding keeps the reviewer's location.
 -}
-data Placement = Inline Path Lines | InlineEnd Path Lines | Summary
+keptFinding ::
+    Map FindingId Verification ->
+    Map FindingId GroupStanding ->
+    Finding FindingId ->
+    Severity ->
+    Category ->
+    Kept
+keptFinding verdicts standings finding severity category =
+    KeptFinding
+        { finding = finding {Finding.location = location}
+        , treatment = treatment severity checked
+        , category
+        }
+  where
+    checked = checking verdicts standings finding.id
+    location = case checked of
+        Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
+        Checked (Unproven _) -> finding.location
+        Checked (Disproven _ _) -> finding.location
+        NotChecked -> finding.location
+        Pending -> finding.location
+
+{- | Where the posted review shows a kept finding: inline over lines one hunk
+holds, on its file as a whole, or in the summary alone.
+-}
+data Placement = Inline Path Lines | FileLevel Path | Summary
     deriving stock (Eq, Show)
 
-{- | Where 'anchored' puts a kept finding, or the summary alone when its inline
-body is over 'bodyLimit'.
+{- | Whether the review posts a kept finding, where 'anchored' puts it, or
+lists it as its verifier collapsed it alone.
 -}
-placement :: Hunks -> Round -> Kept -> Placement
-placement hunks current kept = case anchored hunks current kept.finding of
-    Summary -> Summary
-    onDiff
-        | bodyBytes (inlineBody current kept) <= bodyLimit -> onDiff
-        | otherwise -> Summary
+data Posting = Posts Placement | CollapsedAs Dropped
+    deriving stock (Eq, Show)
 
-{- | A finding of this round goes inline over its lines when one hunk holds
-them all, else on its last line when a hunk holds that one; every other kept
-finding is a summary bullet alone, since one bad anchor makes GitHub refuse
-the whole review. A range across hunks is never posted whole, as GitHub's
-rule for one is unconfirmed.
+{- | Where a kept finding posts, whatever its size: the text cap keeps every
+inline body within 'bodyLimit'.
+-}
+placement :: Hunks -> Round -> Kept -> Posting
+placement hunks current kept = case kept.treatment of
+    Treatment.Counts _ _ -> posts
+    Treatment.CountsUnchecked _ -> posts
+    Treatment.Flagged _ -> posts
+    Treatment.Collapsed dropped -> CollapsedAs dropped
+  where
+    posts = Posts (anchored hunks current kept.finding)
+
+{- | Where a kept finding goes, as GitHub refuses the whole review over one
+anchor off the diff:
+
+1. Inline over its lines, when one hunk holds them all.
+2. Else inline on the hunk line nearest its last line, the earlier on a tie.
+   A range across hunks is never posted whole, as GitHub's rule for one is
+   unconfirmed.
+3. On its file, when the diff has that file but no line of it, or the finding
+   is on the whole file.
+4. In the summary alone, when the diff has no such file, or the finding is
+   from an earlier round.
 -}
 anchored :: Hunks -> Round -> Finding FindingId -> Placement
-anchored hunks current finding = case (origin current finding.id, finding.location) of
-    (ThisRound, AtLines path lines') ->
-        case find (`holds` linesEnd lines') (Map.findWithDefault [] path hunks) of
-            Just hunk
-                | holds hunk (linesStart lines') -> Inline path lines'
-                | otherwise -> InlineEnd path lines'
-            Nothing -> Summary
-    (ThisRound, InFile _) -> Summary
-    (Earlier _, _) -> Summary
+anchored hunks current finding = case origin current finding.id of
+    ThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
+    Earlier _ -> Summary
   where
-    holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+    path = locationPath finding.location
+    onDiffFile location fileHunks = case location of
+        AtLines _ lines'
+            | any (`holdsLines` lines') fileHunks -> Inline path lines'
+            | otherwise ->
+                maybe
+                    (FileLevel path)
+                    (Inline path . oneLine)
+                    (nearestLine fileHunks (linesEnd lines'))
+        InFile _ -> FileLevel path
+    holdsLines hunk lines' = holds hunk (linesStart lines') && holds hunk (linesEnd lines')
+
+holds :: Hunk -> Line -> Bool
+holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+
+{- | The hunk line nearest the target, the earlier on a tie: the target itself
+when a hunk holds it. Nothing when the hunks hold no line.
+-}
+nearestLine :: [Hunk] -> Line -> Maybe Line
+nearestLine fileHunks target =
+    snd . minimum <$> NonEmpty.nonEmpty [(distance line, line) | line <- closest]
+  where
+    t = lineNumber target
+    -- A hunk's line nearest the target; 'lineFrom' drops a line 0 no diff holds.
+    closest =
+        [ line
+        | hunk <- fileHunks
+        , hunk.count > 0
+        , Just line <- [lineFrom (max hunk.start (min t (hunk.start + hunk.count - 1)))]
+        ]
+    distance line = let n = lineNumber line in if n >= t then n - t else t - n
 
 -- * The summary
 
--- | The summary bullets show at most this many findings; the rest collapse.
+-- | The summary shows at most this many findings not blocking; the rest collapse.
 visibleBullets :: Int
 visibleBullets = 5
 
-{- | Verdict, impact and counts first, then the findings, then the collapsed
-sections, the least needed last, as 'fitParts' drops from the end. Each
-bullet ends with its finding's detail, if it has one.
+{- | The summary, most needed first, as 'fitParts' spills from the end:
+
+1. Verdict, impact and counts.
+2. The findings that block, then the Blockers and Majors no verifier proved.
+3. Coverage: the files no reviewer read.
+4. What the review left out: noise files, the verifier's drops, deferred files.
+5. The other findings, then what the PR does, why this verdict, the
+   discards, nits, since last review and how it ran.
+
+Each bullet ends with its finding's detail, if it has one.
 -}
-summaryParts :: (Kept -> Maybe Text) -> ReviewView -> [Part]
-summaryParts detailOf view =
+summaryParts ::
+    (Kept -> [Comment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
+summaryParts commentsOf detailOf view =
     [ Stays (verdictHeading verdict)
     , Stays
         ( impactOf
             verdict
-            (keptSeverities view.findings)
+            (countedSeverities keptAll)
             (map fst (Map.elems view.requirements))
         )
     ]
         <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
-        <> [ Stays (countsLine (length findings') (length nits) view.filesRead)
-           , section Open shown
-           , section (Collapsed (counted (length more) "more finding" "more findings")) more
+        <> [ Stays
+                ( countsLine
+                    (length blocking + length flagged + length others)
+                    (length nits)
+                    view.filesRead
+                )
+           , Section (Open (titled "Blocking" blocking)) blocking
+           , Section (Open (titled "Unverified, not blocking" flagged)) flagged
+           , section (Collapsed (titled "Files not read" unread)) unread
+           , section (Collapsed (titled "Skipped noise files" noise)) noise
+           , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
+           , section (Collapsed (titled "Deferred files" deferred)) deferred
+           , Section (Open (titled "Not blocking" others)) shown
+           , Section (Collapsed (counted (length more) "more finding" "more findings")) more
            , section
                 (Collapsed "What this PR does")
                 (whatItDoes view.assessment view.requirements)
            , section (Collapsed "Why this verdict") legend
-           , section (Collapsed (titled "Files not read" unread)) unread
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
-           , section (Collapsed (titled "Nits" nits)) nits
+           , Section (Collapsed (titled "Nits" nits)) nits
            , section
                 (Collapsed "Since last review")
                 (sinceLastReview view.round view.findings)
            , section
                 (Collapsed "How this review ran")
                 (howItRan view.round view.fuel view.ran)
-           , Stays (renderMarker (SummaryMarker view.round))
            ]
   where
     verdict = verdictOf view
-    (nitsKept, findingsKept) =
-        partition ((== Nit) . (.severity)) (sortOn keptOrder (keptFindings view))
-    findings' = map detailed findingsKept
-    nits = map detailed nitsKept
+    keptAll = keptFindings view
+    onShelf shelf =
+        [ detailed kept
+        | kept <- sortOn keptOrder keptAll
+        , shelfOf kept.treatment == Just shelf
+        ]
+    blocking = onShelf Blocks
+    flagged = onShelf Flags
+    others = onShelf Lists
+    nits = onShelf Nits
+    dropped =
+        [ droppedLine kept why
+        | kept <- keptAll
+        , Treatment.Collapsed why <- [kept.treatment]
+        ]
     detailed kept =
-        bullet view.pr view.round kept
-            <> foldMap (("\n\n" <>) . indented) (detailOf kept)
-    (shown, more) = splitAt visibleBullets findings'
+        Item
+            { text =
+                bullet view.pr view.round kept
+                    <> foldMap (("\n\n" <>) . indented) (detailOf kept)
+            , comments = commentsOf kept
+            }
+    (shown, more) = splitAt visibleBullets others
     unread = unreadFiles view.toCover view.checked view.skipped
+    noise = [fileLine file (filterName kind) | (file, Filtered kind) <- view.skipped]
+    deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
+    fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
     discards = discarded view.round view.findings view.discardedConcerns
     titled title items = title <> " (" <> tshow (length items) <> ")"
 
-{- | What the kept findings and the requirement verdicts say about merging,
-or none while the review falls short ('verdictFrom').
+-- | Which list of the summary a kept finding goes in, if it posts.
+data Shelf
+    = -- | A counted Blocker or Major.
+      Blocks
+    | -- | A Blocker or Major no verifier proved, which never blocks.
+      Flags
+    | -- | A counted Minor.
+      Lists
+    | -- | A counted Nit.
+      Nits
+    deriving stock (Eq)
+
+-- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
+shelfOf :: Treatment -> Maybe Shelf
+shelfOf = \case
+    Treatment.Counts severity _ -> Just (bySeverity severity)
+    Treatment.CountsUnchecked severity -> Just (bySeverity severity)
+    Treatment.Flagged _ -> Just Flags
+    Treatment.Collapsed _ -> Nothing
+  where
+    bySeverity = \case
+        Blocker -> Blocks
+        Major -> Blocks
+        Minor -> Lists
+        Nit -> Nits
+
+{- | What the counted findings and the requirement verdicts say about
+merging, or none while the review falls short ('verdictFrom'). Proof before
+blocking: a finding the verifier could not prove, or disproved, never
+blocks ('countedSeverity').
 -}
 verdictOf :: ReviewView -> Verdict
 verdictOf view =
     verdictFrom
         view.shortfalls
-        (mergeVerdict (keptSeverities view.findings) (fst <$> view.requirements))
+        (mergeVerdict (countedSeverities (keptFindings view)) (fst <$> view.requirements))
 
-keptSeverities :: [(Finding FindingId, Decision)] -> [Severity]
-keptSeverities findings = [severity | (_, Kept severity _) <- findings]
+countedSeverities :: [Kept] -> [Severity]
+countedSeverities = mapMaybe (countedSeverity . (.treatment))
 
 -- | Worst first, and within one severity bugs before style ('CategoryCase''s order).
 keptOrder :: Kept -> (Down Severity, CategoryCase)
-keptOrder kept = (Down kept.severity, categoryCase kept.category)
+keptOrder kept = (Down (shownSeverity kept.treatment), categoryCase kept.category)
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
@@ -416,6 +677,7 @@ data Missed
     | UnsettledSlots
     | Diffless
     | TooFewRead Coverage
+    | StoppedAt Stage
     deriving stock (Eq, Ord)
 
 missedOf :: Shortfall -> Missed
@@ -425,6 +687,7 @@ missedOf = \case
     SlotUnsettled _ -> UnsettledSlots
     NoDiff -> Diffless
     LowCoverage coverage -> TooFewRead coverage
+    NotTerminal stage -> StoppedAt stage
 
 shortfallText :: Missed -> Int -> Text
 shortfallText kind n = case kind of
@@ -442,6 +705,10 @@ shortfallText kind n = case kind of
             <> " to review: a verdict needs "
             <> tshow coveragePercent
             <> "%."
+    StoppedAt stage -> case stage of
+        Untriaged -> "The review stopped before the lead triaged its findings."
+        Triaged -> "The review stopped before its verifiers checked every kept finding."
+        Verified -> "The review stopped after its verifiers, before it finished."
 
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
@@ -468,7 +735,7 @@ bullet :: Url -> Round -> Kept -> Text
 bullet pr posted kept =
     Text.intercalate
         "\n"
-        [ "- " <> header kept.severity kept.category
+        [ "- " <> header (shownSeverity kept.treatment) kept.category
         , "  ["
             <> linkText kept.finding.title
             <> "]("
@@ -535,9 +802,9 @@ legend =
            ]
 
 {- | The files to review no reviewer read: those the counts line leaves
-unread ('toCover' less those read), then those out of the plan, each with
-why. A lane given no shard of a plan is assigned no file, so the files read
-alone tell what is left.
+unread ('toCover' less those read), less those out of the plan, which the
+summary lists apart with why. A lane given no shard of a plan is assigned no
+file, so the files read alone tell what is left.
 -}
 unreadFiles :: Set Path -> Map ReviewerId (Set Path) -> [(Path, Skip)] -> [Text]
 unreadFiles toCover checked skipped =
@@ -545,9 +812,6 @@ unreadFiles toCover checked skipped =
     | file <- Set.toAscList (Set.difference toCover (Set.unions (Map.elems checked)))
     , file `notElem` map fst skipped
     ]
-        <> [ "- " <> codeSpan (pathText file) <> " (" <> skipShown why <> ")"
-           | (file, why) <- skipped
-           ]
 
 -- | This round's findings and the concerns the lead discarded, each with why.
 discarded ::
@@ -573,6 +837,22 @@ discarded current findings concerns =
            | (concern, discard) <- concerns
            ]
 
+{- | A kept finding its verifier collapsed, in the line format of
+'discarded' and with no marker: a later round may raise it again.
+-}
+droppedLine :: Kept -> Dropped -> Text
+droppedLine kept why =
+    "- **"
+        <> label
+        <> "**: "
+        <> reviewerText kept.finding.title
+        <> " "
+        <> codeSpan (locationText kept.finding.location)
+  where
+    label = case why of
+        DroppedUnproven _ -> "Unproven"
+        DroppedDisproven _ -> "Disproven"
+
 discardLabel :: Discard -> Text
 discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))
 
@@ -596,9 +876,12 @@ fenced body =
     Text.intercalate "\n" ([fence] <> lines' <> [fence])
   where
     lines' = Text.lines (Text.replace "\r" "\n" (Text.replace "\r\n" "\n" body))
-    fence = Text.replicate (max 3 (longestRun + 1)) "`"
-    longestRun =
-        maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group body)))
+    fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
+
+-- | The length of the longest run of backticks in the text, 0 for none.
+longestBacktickRun :: Text -> Int
+longestBacktickRun text =
+    maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group text)))
 
 -- | The fate of each finding since the last round: new, still open, fixed or refuted.
 sinceLastReview :: Round -> [(Finding FindingId, Decision)] -> [Text]
@@ -694,70 +977,120 @@ counted n one many = tshow n <> " " <> if n == 1 then one else many
 -- * Fitting
 
 {- | A piece of the summary before it is text: fixed, or a section of whole
-items that 'fitParts' may drop, with how many it dropped.
+items that 'fitParts' may spill into later parts.
 -}
 data Part
     = Stays Text
-    | Section {fold :: Fold, items :: [Text], hidden :: Natural}
+    | Section {fold :: Fold, items :: [Item]}
     deriving stock (Eq, Show)
 
--- | A section shown open, or collapsed under its title.
-data Fold = Open | Collapsed Text
+-- | One summary item and the comments posted with it, which 'fitParts' moves as one.
+data Item = Item {text :: Text, comments :: [Comment]}
     deriving stock (Eq, Show)
 
+partItems :: [Part] -> [Item]
+partItems parts = concat [items | Section {items} <- parts]
+
+partComments :: [Part] -> [Comment]
+partComments = concatMap (.comments) . partItems
+
+-- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
+partInline :: [Part] -> [InlineComment]
+partInline parts = [comment | OnLines comment <- partComments parts]
+
+-- | A section shown open under its heading, or collapsed under its title.
+data Fold = Open Text | Collapsed Text
+    deriving stock (Eq, Show)
+
+-- | A section of text items, which carry no comment.
 section :: Fold -> [Text] -> Part
-section fold items = Section {fold, items, hidden = 0}
+section fold texts = Section {fold, items = map (`Item` []) texts}
 
-{- | The parts as Markdown, a blank line between each: a section with no
-item, shown or dropped, is left out.
--}
+-- | The parts as Markdown, a blank line between each: a section with no item is left out.
 partsText :: [Part] -> Text
 partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
   where
     partText = \case
         Stays text -> [text]
-        Section {items = [], hidden = 0} -> []
-        Section {fold, items, hidden} ->
-            [folded fold (items <> [tshow hidden <> " more not shown." | hidden > 0])]
+        Section {items = []} -> []
+        Section {fold, items} -> [folded fold (map (.text) items)]
     folded = \case
-        Open -> Text.intercalate "\n\n"
+        Open title -> Text.intercalate "\n\n" . (("### " <> title) :)
         Collapsed title -> collapsed title
 
-{- | The parts, with whole items dropped from the last section first until
-their text is within the limit. Text is never cut, so no block, comment or
-fence is left open. A part that 'Stays' always does.
+{- | The parts spilled, in order, into as many as it takes, each within the
+limit of bytes and 'commentsPerReview' comments. Each item goes into its
+section in the current part when it fits, else into the next part, which
+opens with 'continued' and every section again, empty, so a section split
+across parts goes on under its heading. Text is never cut, so no block,
+comment or fence is left open, and no item is lost or parted from its
+comments. An item too big for an empty part alone is cut to fit one
+('cutTo'), so every part fits whenever what 'Stays' does and the limit holds
+the item's markers. Part 1 keeps every part that 'Stays'.
 -}
-fitParts :: Int -> [Part] -> [Part]
-fitParts limit parts
-    | excess <= 0 = parts
-    | otherwise = maybe parts (fitParts limit) (dropBytes excess parts)
+fitParts :: Int -> [Part] -> NonEmpty [Part]
+fitParts limit parts =
+    NonEmpty.reverse (foldl' place (emptied parts :| []) indexed)
   where
-    excess = bodyBytes (partsText parts) - limit
+    sections = [part | part@Section {} <- parts]
+    indexed =
+        [ (at, item) | (at, Section {items}) <- zip [0 :: Int ..] sections, item <- items
+        ]
+    next = Stays continued : emptied sections
+    emptied = map $ \case
+        Stays text -> Stays text
+        Section {fold} -> Section {fold, items = []}
+    place (current :| done) (at, item)
+        | fits (grown item) = grown item :| done
+        | fits (fresh item) = fresh item :| current : done
+        | fits (grown cut) = grown cut :| done
+        | otherwise = fresh cut :| current : done
+      where
+        grown it = into at it current
+        fresh it = into at it next
+        -- The room an empty part leaves the item, whichever part takes it.
+        cut = cutTo (limit - bodyBytes (partsText (fresh item {text = ""}))) item
+    fits part =
+        bodyBytes (partsText part) <= limit
+            && length (partInline part) <= commentsPerReview
+    into at item = snd . mapAccumL (add at item) 0
+    add at item k = \case
+        Stays text -> (k, Stays text)
+        Section {fold, items} ->
+            (k + 1, Section {fold, items = items <> [item | k == at]})
 
-{- | The parts less the fewest last items whose bytes, each with the blank
-line before it, reach the excess; none when no section holds an item. Each
-'N more not shown' line costs bytes back, so 'fitParts' measures again.
+{- | An item cut to so many bytes, its comments kept. Its text through its
+last marker line stays whole, so a finding still reads back; the rest is
+cut on a character and ends as 'capped' ends a text. A finding's bullet
+never needs it, as the text cap keeps it and its comment within an empty
+part: a long note a reviewer wrote does. A cut through that note's fence
+leaves it open for the rest of the part, a rare edge not worth parsing the
+Markdown for.
 -}
-dropBytes :: Int -> [Part] -> Maybe [Part]
-dropBytes excess parts = do
-    (item, rest) <- dropLast parts
-    let saved = bodyBytes item + Text.length "\n\n"
-    pure
-        ( if saved >= excess
-            then rest
-            else fromMaybe rest (dropBytes (excess - saved) rest)
-        )
-
--- | The last item of the last section holding one, and the parts without it.
-dropLast :: [Part] -> Maybe (Text, [Part])
-dropLast parts = fmap reverse <$> go (reverse parts)
+cutTo :: Int -> Item -> Item
+cutTo room item =
+    item {text = marked <> truncatedTo (room - bodyBytes marked) rest}
   where
-    go = \case
-        [] -> Nothing
-        part@(Stays _) : rest -> fmap (part :) <$> go rest
-        part@Section {items, hidden} : rest -> case reverse items of
-            item : kept -> Just (item, part {items = reverse kept, hidden = hidden + 1} : rest)
-            [] -> fmap (part :) <$> go rest
+    lines' = Text.splitOn "\n" item.text
+    markedLines =
+        length lines'
+            - length (takeWhile (null . parseMarker . Text.strip) (reverse lines'))
+    (marked, rest) = case markedLines of
+        0 -> ("", item.text)
+        _ ->
+            ( Text.intercalate "\n" (take markedLines lines')
+            , foldMap ("\n" <>) (drop markedLines lines')
+            )
+    truncatedTo budget raw
+        | bodyBytes raw <= budget = raw
+        | otherwise =
+            truncation
+                raw
+                (prefixWithin (budget - bodyBytes (truncationNote (bodyBytes raw))) raw)
+
+-- | The line a later part opens with: its place shows in its marker, never here.
+continued :: Text
+continued = "Continued review."
 
 {- | A collapsed block. The blank lines after @</summary>@ and before
 @</details>@ end the HTML block, so the body between reads as Markdown
@@ -851,14 +1184,14 @@ confidenceMeaning = \case
 {- | The header, the title, the why's first sentence as the impact, the fix,
 the rest of the why collapsed, then the location and the marker.
 -}
-inlineBody :: Round -> Kept -> Text
-inlineBody posted kept =
+inlineBody :: Round -> Stage -> Kept -> Text
+inlineBody posted stage kept =
     Text.intercalate
         "\n\n"
-        ( [ header kept.severity kept.category
+        ( [ header (shownSeverity kept.treatment) kept.category
           , "**" <> reviewerText kept.finding.title <> "**"
           ]
-            <> commentDetail kept
+            <> commentDetail stage kept
             <> [ locationMarker kept.finding.location
                     <> "\n"
                     <> renderMarker (FindingMarker kept.finding.id posted)
@@ -866,15 +1199,51 @@ inlineBody posted kept =
         )
         <> "\n"
 
--- | The impact, the fix and the rest of the why collapsed: all a bullet does not show.
-commentDetail :: Kept -> [Text]
-commentDetail kept =
-    [ reviewerText impact
+{- | The impact, its label on a line above it if it has one, the fix and the
+rest of the why collapsed: all a bullet does not show.
+-}
+commentDetail :: Stage -> Kept -> [Text]
+commentDetail stage kept =
+    [ foldMap (<> "\n") (checkingLabel stage kept.treatment) <> reviewerText impact
     , "**Fix:** " <> reviewerText kept.finding.fix
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
   where
     (impact, rest) = firstSentence kept.finding.why
+
+{- | What a finding's comment says of its checking: a proven one quotes its
+evidence, an unproven blocker or major is flagged, and a finding no verifier
+checked says so once the review is verified, as every other finding then
+was. Never in the header, so 'parseHeader' reads every header back; reviewer
+text is one line, so a line of its own above the impact never reads as the
+impact.
+-}
+checkingLabel :: Stage -> Treatment -> Maybe Text
+checkingLabel stage = \case
+    Treatment.Counts _ evidence -> Just (evidenceLine evidence)
+    Treatment.CountsUnchecked _ -> case stage of
+        Verified -> Just notVerifiedLabel
+        Triaged -> Nothing
+        Untriaged -> Nothing
+    Treatment.Flagged _ -> Just unverifiedLabel
+    Treatment.Collapsed _ -> Nothing
+
+unverifiedLabel :: Text
+unverifiedLabel = "*Unverified: the verifier could not prove it, so it does not block.*"
+
+notVerifiedLabel :: Text
+notVerifiedLabel = "*Not verified: no verifier checked it.*"
+
+{- | The line a verifier quoted as its proof, in a code span: never escaped,
+so shown as copied, but 'capped', as one head-file line may be any length.
+-}
+evidenceLine :: Evidence -> Text
+evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
+  where
+    Quote quoted = evidence.quote
+
+evidenceTitle :: Text
+evidenceTitle = "**Evidence:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
@@ -929,7 +1298,14 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
-        opening <- unescapeReviewerText impact
+        opening <-
+            unescapeReviewerText =<< case Text.lines impact of
+                [above, said]
+                    | above `elem` [unverifiedLabel, notVerifiedLabel]
+                        || evidenceTitle `Text.isPrefixOf` above ->
+                        Just said
+                [said] -> Just said
+                _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
@@ -1019,17 +1395,29 @@ linkEnd = \case
 
 -- * Escaping
 
--- | Why a file is out of the plan, the lead's reason made safe to post.
-skipShown :: Skip -> Text
-skipShown = \case
-    Filtered kind -> filterName kind
-    Deferred why -> "deferred: " <> reviewerText why
-
-{- | A path in a code span, safe to post ('pingless'): none holds a backtick
-to end the span early, as 'parsePath' refuses one.
+{- | One line of text in a code span, shown as written (CommonMark 0.31.2
+§6.1): a path, or a quote of any line. The fence is one backtick longer than
+the longest backtick run inside, so none ends the span early. A space pads
+both sides when the text starts or ends with a backtick, which would join the
+fence, or starts and ends with a space, which the span strips; an all-space
+text is never stripped, so it gets none. A backslash escape shows literally
+in a span, so the text gets none. It pings no one ('pingless'), and a @<!--@
+gets a zero-width space, so it never spells a marker to a reader of the raw
+body. A path holds no backtick ('parsePath'), so its span is one backtick
+each side.
 -}
 codeSpan :: Text -> Text
-codeSpan text = "`" <> pingless text <> "`"
+codeSpan text = fence <> pad <> markerless (pingless text) <> pad <> fence
+  where
+    fence = Text.replicate (longestBacktickRun text + 1) "`"
+    pad
+        | "`" `Text.isPrefixOf` text || "`" `Text.isSuffixOf` text = " "
+        | " " `Text.isPrefixOf` text
+            && " " `Text.isSuffixOf` text
+            && Text.any (/= ' ') text =
+            " "
+        | otherwise = ""
+    markerless = Text.replace "<!--" (Text.pack ['<', zeroWidthSpace, '!', '-', '-'])
 
 {- | Reviewer or lead text, made safe to post: it pings no one ('pingless'),
 it can neither open a comment nor close one, so it cannot forge or hide a
@@ -1039,7 +1427,7 @@ code fence or HTML block that would swallow the rest (CommonMark 0.31.2 §4.5,
 inside a code span shows as @&lt;!--@.
 -}
 reviewerText :: NonBlank -> Text
-reviewerText = leading . html . pingless . Text.stripStart . nonBlankText
+reviewerText = leading . html . pingless . capped . Text.stripStart . nonBlankText
   where
     leading text
         | startsBlockEscaped text = "\\" <> text
@@ -1068,7 +1456,7 @@ link text nor opens a code span that would hide its end (CommonMark 0.31.2
 §2.4, §6.3).
 -}
 linkText :: NonBlank -> Text
-linkText = brackets . html . pingless . Text.stripStart . nonBlankText
+linkText = brackets . html . pingless . capped . Text.stripStart . nonBlankText
   where
     brackets =
         Text.concatMap
@@ -1085,6 +1473,48 @@ unescapeLinkText = parseNonBlank . unpingless . unhtml . Text.pack . unbracket .
 
 linkSpecial :: [Char]
 linkSpecial = ['\\', '`', '[', ']']
+
+{- | Raw model-written text cut to 'textCap' bytes, on a character, with how
+many bytes it cut: escaped later, it still bounds the body it lands in.
+-}
+capped :: Text -> Text
+capped raw
+    | bodyBytes raw <= textCap = raw
+    | otherwise = truncation raw (prefixWithin textCap raw)
+
+-- | The kept start of a text, then how many bytes of it were cut.
+truncation :: Text -> Text -> Text
+truncation raw kept = kept <> truncationNote (bodyBytes raw - bodyBytes kept)
+
+truncationNote :: Int -> Text
+truncationNote cut = "... (truncated, " <> tshow cut <> " bytes)"
+
+-- | The longest start of a text within so many UTF-8 bytes, cut on a character.
+prefixWithin :: Int -> Text -> Text
+prefixWithin limit raw =
+    Text.pack
+        ( map
+            snd
+            ( takeWhile
+                ((<= limit) . fst)
+                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
+            )
+        )
+  where
+    charBytes = bodyBytes . Text.singleton
+
+{- | The raw bytes of one model-written text. Escaping grows a byte to 4 at
+most (an at sign or @&@ gains a 3-byte zero-width space, 'pingless'), and
+one body holds at most 5 such texts: a title, the why's first sentence and
+its rest, a fix and a quote. So they take at most 5/6 of a body, which
+leaves a sixth for headers, links and markers: any one finding's bullet
+and comment always fit an empty part.
+-}
+textCap :: Int
+textCap = bodyLimit `div` (escapeGrowth * (textsPerBody + 1))
+  where
+    escapeGrowth = 4
+    textsPerBody = 5
 
 {- | Model-written text that pings no one, wherever it lands: code span,
 fence, URL, HTML tag or plain text. A zero-width space follows every at sign,
