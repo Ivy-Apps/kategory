@@ -2958,7 +2958,10 @@ why on stderr, exit 3: a gate tells it from an error. No review run of the
 PR is 'NotStored', exit 3 too.
 -}
 reportReview ::
-    (Log :> es) => Artifact.Url -> Review.Format -> Eff es (Either Failure Told)
+    (Log :> es) =>
+    Artifact.Url ->
+    Review.Format (Maybe Artifact.Sha) ->
+    Eff es (Either Failure Told)
 reportReview pr format =
     Log.latestReviewOf pr >>= \case
         Nothing ->
@@ -2983,17 +2986,27 @@ reportReview pr format =
                     ("its finished review does not settle: " <> tshow refusal)
                     (pure ("state dump " <> runIdText run))
                 )
-        Right report -> Right $ case report.outcome of
-            Review.Finished _ _ -> Said (Review.printed format report)
-            Review.Unfinished _ _ ->
-                Unfinished
-                    (Review.printed format report)
-                    ( "state report review: run "
-                        <> runIdText run
-                        <> " is "
-                        <> statusName (Review.statusOf report.outcome)
-                        <> " - its review is final once the run finishes\n"
+        Right report -> case traverse (report.headSha <|>) format of
+            Nothing ->
+                Left
+                    ( Failure
+                        BadInput
+                        ("run " <> runIdText run)
+                        "it stored no head its review read, so its JSON needs the head given"
+                        (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
                     )
+            Just headed -> Right (saidOf run report (Review.printed headed report))
+    saidOf run report out = case report.outcome of
+        Review.Finished _ _ -> Said out
+        Review.Unfinished _ _ ->
+            Unfinished
+                out
+                ( "state report review: run "
+                    <> runIdText run
+                    <> " is "
+                    <> statusName (Review.statusOf report.outcome)
+                    <> " - its review is final once the run finishes\n"
+                )
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)

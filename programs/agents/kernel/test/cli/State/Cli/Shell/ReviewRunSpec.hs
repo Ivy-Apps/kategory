@@ -2202,7 +2202,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 plain <- state world ["report", "review", "--pr", prUrl]
                 json <- state world ["report", "review", "--pr", prUrl, "--json"]
                 markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
-                expectedJson <- BS.readFile "test/golden/report/review-report.json"
+                expectedJson <- BS.readFile "test/golden/report/review-report.v3.run.json"
                 expectedMarkdown <- BS.readFile "test/golden/report/review-summary.md"
 
                 (plain.code, plain.out, plain.err)
@@ -2234,17 +2234,61 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                     <> " is active - its review is final once the run finishes"
                                ]
                            )
-            Aeson.decodeStrict @Aeson.Value ran.stdout
+            reportFields ran
                 `shouldBe` Just
-                    ( Aeson.object
-                        [ "version" Aeson..= (2 :: Int)
-                        , "run"
-                            Aeson..= Aeson.object ["id" Aeson..= run, "status" Aeson..= ("active" :: Text)]
-                        , "pr" Aeson..= prUrl
-                        , "headSha" Aeson..= headSha
-                        , "round" Aeson..= (2 :: Int)
-                        ]
-                    )
+                    [ "version" Aeson..= (3 :: Int)
+                    , "run"
+                        Aeson..= Aeson.object ["id" Aeson..= run, "status" Aeson..= ("active" :: Text)]
+                    , "pr" Aeson..= prUrl
+                    , "headSha" Aeson..= headSha
+                    , "round" Aeson..= (2 :: Int)
+                    , "progress"
+                        Aeson..= Aeson.object
+                            [ "kind" Aeson..= ("in_progress" :: Text)
+                            , "stage" Aeson..= ("untriaged" :: Text)
+                            ]
+                    , "verdict" Aeson..= ("incomplete" :: Text)
+                    , "shortfalls"
+                        Aeson..= [ Aeson.object
+                                    [ "kind" Aeson..= ("not_terminal" :: Text)
+                                    , "stage" Aeson..= ("untriaged" :: Text)
+                                    ]
+                                 ]
+                    ]
+
+        it "reads the head its run stored over --sha" $ \world -> do
+            atTriage world
+            ran <-
+                state world ["report", "review", "--pr", prUrl, "--json", "--sha", otherSha]
+
+            (ran.code, lookup "headSha" =<< reportFields ran)
+                `shouldBe` (3, Just (Aeson.String headSha))
+
+        it "takes the head from --sha when its run stored none" $ \world -> do
+            justStarted world
+            ran <-
+                state world ["report", "review", "--pr", prUrl, "--json", "--sha", otherSha]
+
+            (ran.code, lookup "headSha" =<< reportFields ran)
+                `shouldBe` (3, Just (Aeson.String otherSha))
+
+        it
+            "refuses the JSON of a run that stored no head with no --sha, exit 2, printing nothing"
+            $ \world -> do
+                justStarted world
+                run <- runOf world
+                ran <- state world ["report", "review", "--pr", prUrl, "--json"]
+
+                (ran.code, ran.out, ran.err)
+                    `shouldBe` ( 2
+                               , []
+                               ,
+                                   [ "state report: run "
+                                        <> run
+                                        <> " - it stored no head its review read, so its JSON needs the head given"
+                                   , "fix: state report review --pr " <> prUrl <> " --json --sha <sha>"
+                                   ]
+                               )
 
         it "refuses a PR no review run reviews, exit 3, printing nothing" $ \world -> do
             ran <- state world ["report", "review", "--pr", prUrl]
@@ -2629,6 +2673,36 @@ reportedDecisions =
 -- | The commit the gathered diff ends at.
 headSha :: Text
 headSha = shaText prHead
+
+-- | A head a caller gives with @--sha@, not the one any diff ends at.
+otherSha :: Text
+otherSha = "fedcba9876543210fedcba9876543210fedcba98"
+
+-- | A review of the PR just started: no diff gathered, so no head stored.
+justStarted :: IORef World -> IO ()
+justStarted world = do
+    modifyIORef' world onGitHub
+    void (startedIn world ["--flow", "review", "--pr", prUrl])
+
+{- | The fields of the JSON report this printed that say whose review it is
+and how far it got, in a fixed order; Nothing when one is missing.
+-}
+reportFields :: Ran -> Maybe [(Aeson.Key, Aeson.Value)]
+reportFields ran =
+    Aeson.decodeStrict ran.stdout >>= \case
+        Aeson.Object fields ->
+            traverse
+                (\key -> (key,) <$> KeyMap.lookup key fields)
+                [ "version"
+                , "run"
+                , "pr"
+                , "headSha"
+                , "round"
+                , "progress"
+                , "verdict"
+                , "shortfalls"
+                ]
+        _ -> Nothing
 
 {- | An earlier round's finding, this round's (round 2) and one raised after
 the triage, logged by hand: no command raises one until k6 parses the

@@ -90,8 +90,8 @@ grep -qF HEADLESS-REVIEW-DONE "$work/run.out" || fail "run did not print the fin
 XDG_STATE_HOME=$HOME/.opencode-kategory-review/state "$state" report review --pr "$pr_url" --json >"$work/report.json" ||
   fail "no report: $(tail -c 3000 "$work/run.err")"
 jq -e --arg hung "$hung" --arg failed "$failed" \
-  '.verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \
-  "$work/report.json" >/dev/null || fail "the review did not end incomplete on its two failed reviewers: $(cat "$work/report.json")"
+  '.version == 3 and .progress.kind == "complete" and .verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \
+  "$work/report.json" >/dev/null || fail "the review's v3 report is not complete and incomplete on its two failed reviewers: $(cat "$work/report.json")"
 
 # Every spawn but the lead's own task call came from the spawner, the
 # skeptic and each reviewer among them, no researcher; the lead's call never

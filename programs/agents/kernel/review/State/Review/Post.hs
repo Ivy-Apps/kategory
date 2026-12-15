@@ -22,6 +22,7 @@ module State.Review.Post (
     partMarkers,
     reportVersion3,
     postPlanJson,
+    postPlanPairs,
     postPlanOf,
     decodePostPlan,
     linesPairs,
@@ -160,14 +161,19 @@ reportVersion3 :: Int
 reportVersion3 = 3
 
 postPlanJson :: PostPlan -> Value
-postPlanJson plan =
-    object
-        [ "version" .= reportVersion3
-        , "headSha" .= shaText plan.headSha
-        , "round" .= roundNumber plan.round
-        , "progress" .= progressJson plan.progress
-        , "parts" .= map partJson (toList plan.parts)
-        ]
+postPlanJson = object . postPlanPairs
+
+{- | The plan's keys of a v3 document, which a report extends with the
+optional fields the schema declares.
+-}
+postPlanPairs :: PostPlan -> [Pair]
+postPlanPairs plan =
+    [ "version" .= reportVersion3
+    , "headSha" .= shaText plan.headSha
+    , "round" .= roundNumber plan.round
+    , "progress" .= progressJson plan.progress
+    , "parts" .= map partJson (toList plan.parts)
+    ]
 
 progressJson :: Progress -> Value
 progressJson = \case

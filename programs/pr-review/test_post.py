@@ -1162,24 +1162,21 @@ def handback(slot: str) -> str:
 
 
 @needs_fake_gh
-def test_a_review_run_posts_its_kept_finding_on_the_prs_head(
+def test_a_review_run_plans_its_kept_finding_inline_on_the_prs_head(
     review_run: ReviewRun,
 ) -> None:
     report = cast("dict[str, object]", json.loads(review_run.report.read_text()))
 
-    result = post_py(
-        review_run.env, ["post", "--pr", "1", "--report", str(review_run.report)]
-    )
-
-    assert result.returncode == 0, result.stderr
     findings = cast("list[dict[str, dict[str, str]]]", report["findings"])
     assert (report["verdict"], [f["properties"]["findingId"] for f in findings]) == (
         "changes_needed",
         [FINDING],
     )
-    pr = stored_pr(review_run.env)
-    assert [r["commit"] for r in pr["reviews"]] == [{"oid": head_of(review_run.env)}]
-    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 1)]
+    assert report["headSha"] == head_of(review_run.env)
+    parts = cast("list[dict[str, list[dict[str, object]]]]", report["parts"])
+    assert [(c["path"], c["line"]) for p in parts for c in p["inline"]] == [
+        ("src/a.py", 1)
+    ]
 
 
 @needs_fake_gh

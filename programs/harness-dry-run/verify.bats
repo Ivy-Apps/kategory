@@ -600,7 +600,7 @@ sessions_ran() {
 
   [ "$status" -eq 0 ] || fail "exit $status: $output $stderr"
   [[ $output != *FAIL* ]]
-  [ "$(grep -c '^PASS' <<<"$output")" -eq 10 ]
+  [ "$(grep -c '^PASS' <<<"$output")" -eq 11 ]
   [[ $output == *"INFO shards planned, seams included: 0"* ]]
   # It planned and its reviewers read every file: its review falls short nowhere.
   [[ $output == *"INFO the report's shortfalls: none"* ]]
