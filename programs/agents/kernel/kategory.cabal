@@ -650,6 +650,7 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Effects.CtxFolderSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
@@ -705,6 +706,7 @@ library cli-testlib
     , kategory:run-testlib
     , kategory:testlib
     , optparse-applicative
+    , temporary
     , text
     , time
 

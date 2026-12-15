@@ -9,6 +9,7 @@ module Effects.Ctx (
     CtxDiff (..),
     CtxFailed (..),
     branchDiff,
+    readFolder,
     runCtxIO,
 ) where
 
@@ -76,8 +77,9 @@ runCtxIO = interpret $ \_ -> \case
                 (ExitSuccess, out, _) -> liftIO (readFolder (takeWhile (/= '\n') out))
                 (ExitFailure _, _, err) -> throwIO (CtxFailed (Text.pack err))
 
-{- | Bytes decoded leniently: a diff holds whatever encoding its files use,
-and a byte that is not UTF-8 reads as U+FFFD.
+{- | The folder @ctx diff@ wrote. Bytes decoded leniently: a diff holds
+whatever encoding its files use, and a byte that is not UTF-8 reads as
+U+FFFD. Throws 'CtxFailed' when the folder has no attributes file.
 -}
 readFolder :: FilePath -> IO CtxDiff
 readFolder dir =
