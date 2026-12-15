@@ -959,7 +959,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                    , "Reviews: group of R1 R2"
                                    , "The review directory `$D`: line 1 of what `ctx diff aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0123456789abcdef0123456789abcdef01234567` prints."
                                    , "The requirements file: /notes/requirements.md"
-                                   , "No regressions reviewer runs: also follow the Regressions steps in your instructions, those findings under `regressions`."
+                                   , "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
                                    , "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
                                    , ""
                                    , "## Gathered sources"

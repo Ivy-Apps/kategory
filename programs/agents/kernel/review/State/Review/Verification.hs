@@ -278,13 +278,30 @@ reachRefusal = \case
 {- | Refused unless the quote, trimmed, is part of the evidence's line among
 the file's lines. One line only; a line past the end holds no quote. A
 CRLF file's line keeps its carriage return, which no quote can hold, so it
-never stands in the way and needs no stripping.
+never stands in the way and needs no stripping. A quote a verifier escaped
+as a JSON string body, a @"@ written @\\"@, is also taken when its unescaped
+text is on the line.
 -}
 quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
 quoteRefusal evidence fileLines
-    | any (quoteText evidence.quote `Text.isInfixOf`) (lineAt evidence.line fileLines) =
-        Nothing
+    | any onLine [quote, unescapeJsonQuotes quote] = Nothing
     | otherwise = Just (QuoteNotAt evidence)
+  where
+    quote = quoteText evidence.quote
+    onLine text = any (text `Text.isInfixOf`) (lineAt evidence.line fileLines)
+
+{- | Undoes the two escapes of a JSON string body (RFC 8259 section 7) a
+verifier writes around a quote, @\\\\@ and @\\"@, in one left-to-right pass.
+Every other backslash stays, so a line's own @\\n@ still matches.
+-}
+unescapeJsonQuotes :: Text -> Text
+unescapeJsonQuotes = Text.pack . go . Text.unpack
+  where
+    go = \case
+        '\\' : '\\' : rest -> '\\' : go rest
+        '\\' : '"' : rest -> '"' : go rest
+        char : rest -> char : go rest
+        [] -> []
 
 -- | The quote with its outer spaces trimmed, as it is matched.
 quoteText :: Quote -> Text

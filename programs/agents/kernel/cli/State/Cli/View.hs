@@ -669,7 +669,7 @@ reviewerBrief steps g state agent slot = do
         LaneId _ -> []
     dutyLine = \case
         Reviewer.RegressionsSteps ->
-            "No regressions reviewer runs: also follow the Regressions steps in your instructions, those findings under `regressions`."
+            "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
         Reviewer.RedFirstTest ->
             "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
         -- The categories follow Google's code review guide, "Complexity" and

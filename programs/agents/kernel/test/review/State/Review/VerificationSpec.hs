@@ -163,6 +163,38 @@ spec = describe "State.Review.Verification" $ do
             let at = evidenceAt (fromIntegral n) cut
             quoteRefusal at fileLines === Just (QuoteNotAt at)
 
+        it "takes a line escaped as a JSON string body as a quote of that line"
+            . hedgehog
+            $ do
+                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf "ab\\\""))
+                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                let escaped = jsonStringBody (fileLines !! (n - 1))
+                quoteRefusal (evidenceAt (fromIntegral n) escaped) fileLines === Nothing
+
+        it "refuses a quote whose raw and unescaped forms are both off the line"
+            . hedgehog
+            $ do
+                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf "ab\\\""))
+                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                cut <- forAll ((<> "z") <$> genLineOf "ab\\\"z")
+                let at = evidenceAt (fromIntegral n) cut
+                quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "takes a quote whose double quotes a verifier escaped" $
+            quoteRefusal
+                (evidenceAt 1 "run: echo \\\"${{ github.event.comment.body }}\\\"")
+                ["        run: echo \"${{ github.event.comment.body }}\""]
+                `shouldBe` Nothing
+
+        it "takes a quote whose backslash a verifier escaped" $
+            quoteRefusal (evidenceAt 1 "split \"\\\\n\"") ["xs = split \"\\n\" s"]
+                `shouldBe` Nothing
+
+        it "refuses an escaped quote off the line, showing it raw" $ do
+            let at = evidenceAt 1 "echo \\\"x\\\""
+            fmap renderRefusal (quoteRefusal at ["echo \"y\""])
+                `shouldBe` Just "the quote `echo \\\"x\\\"` is not on src/a.hs:1"
+
         it "refuses a line past the file's end" . hedgehog $ do
             fileLines <- forAll (Gen.list (Range.linear 0 20) (genLineOf ['a' .. 'z']))
             past <- forAll (Gen.int (Range.linear 1 5))
@@ -221,6 +253,10 @@ groupsWithout findingId = Map.delete findingId <$> genStandings
 -- | Standings of groups, one of which holds the finding, among others, at the standing given.
 groupsWith :: FindingId -> GroupStanding -> Gen (Map FindingId GroupStanding)
 groupsWith findingId standing = Map.insert findingId standing <$> genStandings
+
+-- | The text as the body of a JSON string escapes it (RFC 8259 section 7), for the two characters it must.
+jsonStringBody :: Text -> Text
+jsonStringBody = Text.replace "\"" "\\\"" . Text.replace "\\" "\\\\"
 
 -- | One line's text of these letters and spaces, at least one letter.
 genLineOf :: [Char] -> Gen Text
