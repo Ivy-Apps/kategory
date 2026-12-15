@@ -123,7 +123,6 @@ import State.Review.Finding (
     Path,
     Round,
     Shortfall (..),
-    Stage,
     Undecided (..),
     enoughCoverage,
     findingNoPast,
@@ -136,7 +135,6 @@ import State.Review.Finding (
     parsePath,
     pathText,
  )
-import State.Review.Finding qualified as Finding (Stage (..))
 import State.Review.Handback (Concern)
 import State.Review.Render (Hunk, Hunks, ReviewView (..), RunFacts)
 import State.Review.Reviewer (ReviewerId (..))
@@ -144,10 +142,8 @@ import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
 import State.Review.Verification (
-    Checking (Pending),
-    GroupStanding,
     Verification,
-    checking,
+    stageOf,
  )
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
@@ -1001,6 +997,8 @@ reviewView pr fuel ran assessment verdicts staffing log' =
             , filesRead
             , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
             , verifications = log'.verifications
+            , -- No group standings until t3b logs them.
+              standings = Map.empty
             }
     )
         <$> settled log'
@@ -1031,24 +1029,6 @@ shortfalls staffing diffRead =
             ( Set.fromList
                 [slot.reviewer | (slot, stands) <- staffing.live, stands == standing]
             )
-
-{- | How far a review got: untriaged without the lead's judgement, verified
-once no kept finding is still 'Pending' ('checking'), else triaged. A
-finding never checked as its group settled or passed the cap counts as
-settled. Takes the judgement only to see whether there is one.
--}
-stageOf ::
-    Maybe judgement ->
-    Map FindingId GroupStanding ->
-    Map FindingId Verification ->
-    [FindingId] ->
-    Stage
-stageOf judgement standings verdicts kept = case (judgement, any pending kept) of
-    (Nothing, _) -> Finding.Untriaged
-    (Just _, True) -> Finding.Triaged
-    (Just _, False) -> Finding.Verified
-  where
-    pending fid = checking verdicts standings fid == Pending
 
 -- | How many of the diff's files to cover ('toCover') are among those read.
 coverageOf :: Set Path -> ReviewLog -> Coverage

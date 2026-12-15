@@ -19,6 +19,7 @@ module State.Review.Verification (
     GroupStanding (..),
     Checking (..),
     checking,
+    stageOf,
     Treatment (..),
     Blocking (..),
     Dropped (..),
@@ -43,6 +44,7 @@ import State.Review.Finding (
     Location,
     Path,
     Severity (..),
+    Stage (..),
     atLine,
     lineAt,
     locationText,
@@ -151,6 +153,24 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
         Open -> Pending
         Settled -> NotChecked
         PastCap -> NotChecked
+
+{- | How far a review got: untriaged without the lead's judgement, verified
+once no kept finding is still 'Pending' ('checking'), else triaged. A
+finding never checked as its group settled or passed the cap counts as
+settled. Takes the judgement only to see whether there is one.
+-}
+stageOf ::
+    Maybe judgement ->
+    Map FindingId GroupStanding ->
+    Map FindingId Verification ->
+    [FindingId] ->
+    Stage
+stageOf judgement standings verdicts kept = case (judgement, any pending kept) of
+    (Nothing, _) -> Untriaged
+    (Just _, True) -> Triaged
+    (Just _, False) -> Verified
+  where
+    pending fid = checking verdicts standings fid == Pending
 
 {- | How the posted review treats a kept finding, from its checking: the
 one carrier of the severity it shows. Proof before blocking: only the two

@@ -91,7 +91,7 @@ import State.Review.Render (
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (Verification)
+import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -322,7 +322,7 @@ reviewJson hunks view =
     , "findings"
         .= [ findingJson
                 finding
-                (reported hunks view.round view.verifications (finding, decision))
+                (reported hunks view.round view.verifications view.standings (finding, decision))
            | (finding, decision) <- view.findings
            ]
     ]
@@ -559,9 +559,10 @@ reported ::
     Hunks ->
     Round ->
     Map FindingId Verification ->
+    Map FindingId GroupStanding ->
     (Finding FindingId, Decision) ->
     Reported
-reported hunks current verdicts (finding, decision) = case (origin current finding.id, decision) of
+reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
     (ThisRound, Kept kept category) -> Reported New kept (posted kept category)
     (ThisRound, Dropped reason) -> Reported New finding.severity (Suppressed reason)
     (Earlier _, Kept kept category)
@@ -575,4 +576,4 @@ reported hunks current verdicts (finding, decision) = case (origin current findi
     posted kept category =
         Posted
             category
-            (placement hunks current (keptFinding verdicts finding kept category))
+            (placement hunks current (keptFinding verdicts standings finding kept category))

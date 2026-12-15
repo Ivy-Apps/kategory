@@ -123,11 +123,13 @@ import State.Review.Verification (
     Checking (..),
     Dropped (..),
     Evidence (..),
+    GroupStanding,
     Treatment,
     Verification (..),
     checking,
     countedSeverity,
     shownSeverity,
+    stageOf,
     treatment,
  )
 import State.Review.Verification qualified as Treatment (Treatment (..))
@@ -184,6 +186,8 @@ data ReviewView = ReviewView
     -- ^ Each way the review falls short of the data a verdict needs: none when its findings judge it.
     , verifications :: Map FindingId Verification
     -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
+    , standings :: Map FindingId GroupStanding
+    -- ^ The standing of the verifier group each grouped finding sits in.
     }
     deriving stock (Eq, Show)
 
@@ -252,7 +256,7 @@ render hunks view =
         , inline =
             [ comment
             | kept <- keptFindings view
-            , Just comment <- [inlineComment hunks view.round kept]
+            , Just comment <- [inlineComment hunks view.round (reviewStage view) kept]
             ]
         , fallback =
             v2Summary
@@ -261,7 +265,8 @@ render hunks view =
         }
   where
     inlineDetail kept = case placement hunks view.round kept of
-        Posts (Inline _ _) -> Just (collapsed detailTitle (commentDetail kept))
+        Posts (Inline _ _) ->
+            Just (collapsed detailTitle (commentDetail (reviewStage view) kept))
         Posts (FileLevel _) -> Nothing
         Posts Summary -> Nothing
         CollapsedAs _ -> Nothing
@@ -285,7 +290,11 @@ spilled :: Hunks -> ReviewView -> NonEmpty [Part]
 spilled hunks view =
     fitted
         view.round
-        (summaryParts (toList . inlineComment hunks view.round) (const Nothing) view)
+        ( summaryParts
+            (toList . inlineComment hunks view.round (reviewStage view))
+            (const Nothing)
+            view
+        )
 
 {- | The parts within 'bodyLimit', with room left in each for 'v2Tail' at
 the most items that could spill, so part 1 takes it.
@@ -311,38 +320,52 @@ v2Tail round' spilledItems =
         )
 
 -- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
-inlineComment :: Hunks -> Round -> Kept -> Maybe InlineComment
-inlineComment hunks current kept = case placement hunks current kept of
+inlineComment :: Hunks -> Round -> Stage -> Kept -> Maybe InlineComment
+inlineComment hunks current stage kept = case placement hunks current kept of
     Posts (Inline path lines') ->
         Just
-            InlineComment {path, lines = lines', body = Markdown (inlineBody current kept)}
+            InlineComment
+                {path, lines = lines', body = Markdown (inlineBody current stage kept)}
     Posts (FileLevel _) -> Nothing
     Posts Summary -> Nothing
     CollapsedAs _ -> Nothing
 
+{- | How far the review got, which the labels read. A view exists only once
+the lead judged the findings ('settled'), so it is never 'Untriaged'.
+-}
+reviewStage :: ReviewView -> Stage
+reviewStage view =
+    stageOf
+        (Just ())
+        view.standings
+        view.verifications
+        [finding.id | (finding, Kept _ _) <- view.findings]
+
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
-    [ keptFinding view.verifications finding severity category
+    [ keptFinding view.verifications view.standings finding severity category
     | (finding, Kept severity category) <- view.findings
     ]
 
 {- | The one point a kept finding meets its verification: its 'treatment',
 and a Proven one's location moved to its evidence's line, which the
 verifier quoted. Every other finding keeps the reviewer's location.
-
-No group standings yet (t3b): they only tell 'Pending' from 'NotChecked',
-which 'treatment' treats alike.
 -}
 keptFinding ::
-    Map FindingId Verification -> Finding FindingId -> Severity -> Category -> Kept
-keptFinding verdicts finding severity category =
+    Map FindingId Verification ->
+    Map FindingId GroupStanding ->
+    Finding FindingId ->
+    Severity ->
+    Category ->
+    Kept
+keptFinding verdicts standings finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
         , treatment = treatment severity checked
         , category
         }
   where
-    checked = checking verdicts Map.empty finding.id
+    checked = checking verdicts standings finding.id
     location = case checked of
         Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
         Checked (Unproven _) -> finding.location
@@ -1080,14 +1103,14 @@ confidenceMeaning = \case
 {- | The header, the title, the why's first sentence as the impact, the fix,
 the rest of the why collapsed, then the location and the marker.
 -}
-inlineBody :: Round -> Kept -> Text
-inlineBody posted kept =
+inlineBody :: Round -> Stage -> Kept -> Text
+inlineBody posted stage kept =
     Text.intercalate
         "\n\n"
         ( [ header (shownSeverity kept.treatment) kept.category
           , "**" <> reviewerText kept.finding.title <> "**"
           ]
-            <> commentDetail kept
+            <> commentDetail stage kept
             <> [ locationMarker kept.finding.location
                     <> "\n"
                     <> renderMarker (FindingMarker kept.finding.id posted)
@@ -1095,15 +1118,39 @@ inlineBody posted kept =
         )
         <> "\n"
 
--- | The impact, the fix and the rest of the why collapsed: all a bullet does not show.
-commentDetail :: Kept -> [Text]
-commentDetail kept =
-    [ reviewerText impact
+{- | The impact, its label on a line above it if it has one, the fix and the
+rest of the why collapsed: all a bullet does not show.
+-}
+commentDetail :: Stage -> Kept -> [Text]
+commentDetail stage kept =
+    [ foldMap (<> "\n") (checkingLabel stage kept.treatment) <> reviewerText impact
     , "**Fix:** " <> reviewerText kept.finding.fix
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
   where
     (impact, rest) = firstSentence kept.finding.why
+
+{- | What a finding's comment says of its checking: an unproven blocker or
+major is flagged, and a finding no verifier checked says so once the review
+is verified, as every other finding then was. Never in the header, so
+'parseHeader' reads every header back; reviewer text is one line, so a line
+of its own above the impact never reads as the impact.
+-}
+checkingLabel :: Stage -> Treatment -> Maybe Text
+checkingLabel stage = \case
+    Treatment.Counts _ -> Nothing
+    Treatment.CountsUnchecked _ -> case stage of
+        Verified -> Just notVerifiedLabel
+        Triaged -> Nothing
+        Untriaged -> Nothing
+    Treatment.Flagged _ -> Just unverifiedLabel
+    Treatment.Collapsed _ -> Nothing
+
+unverifiedLabel :: Text
+unverifiedLabel = "*Unverified: the verifier could not prove it, so it does not block.*"
+
+notVerifiedLabel :: Text
+notVerifiedLabel = "*Not verified: no verifier checked it.*"
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
@@ -1158,7 +1205,10 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
-        opening <- unescapeReviewerText impact
+        opening <- unescapeReviewerText =<< case Text.lines impact of
+            [label, said] | label `elem` [unverifiedLabel, notVerifiedLabel] -> Just said
+            [said] -> Just said
+            _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)

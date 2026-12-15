@@ -115,6 +115,7 @@ import State.Review.Skip (Filter (..), Skip (..))
 import State.Review.Verification (
     Evidence,
     FixVerdict (..),
+    GroupStanding (Settled),
     Reach (..),
     Verification (..),
  )
@@ -365,6 +366,28 @@ spec = describe "State.Review.Render" $ do
                 (\(triaged, proven) -> verdictOf (provenAt triaged proven))
                 [(Minor, Blocker), (Blocker, Major), (Blocker, Nit)]
                 `shouldBe` [Judged DontMerge, Judged ChangesNeeded, Judged Mergeable]
+
+        it "labels an Unproven major's comment unverified above its impact, never in its header" $ do
+            let view =
+                    (viewOf [(resets, Kept Major Other)])
+                        {verifications = Map.singleton resets.id (Unproven (reason "No path shown."))}
+                bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+            map (take 3 . Text.splitOn "\n\n") bodies
+                `shouldBe` [ [ "🟠 Major · 💬 Other"
+                             , "**The limit resets when the server restarts.**"
+                             , "*Unverified: the verifier could not prove it, so it does not block.*\nThe counter lives in memory."
+                             ]
+                           ]
+
+        it "labels a finding no verifier checked not verified once the review is verified alone" $
+            map
+                ( \standings ->
+                    any
+                        (Text.isInfixOf "*Not verified: " . markdownText . (.body))
+                        (render limiterHunks (viewOf [(resets, Kept Major Other)]) {standings}).inline
+                )
+                [Map.empty, Map.singleton resets.id Settled]
+                `shouldBe` [False, True]
 
         it "blocks on a finding no verifier checked, at triage's severity" $
             verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` Judged DontMerge
@@ -842,10 +865,25 @@ spec = describe "State.Review.Render" $ do
                 let review = render hunks (viewWith current findings)
                 parseMarker (markdownText review.summary) === Just (SummaryMarker current)
 
-        it "law: reads each inline comment back into its finding at the kept severity" $
-            hedgehog $ do
+        it
+            "law: reads each inline comment back into its finding at the kept severity, labelled or not"
+            $ hedgehog
+            $ do
                 (current, hunks, findings) <- forAll genReview
-                let review = render hunks (viewWith current findings)
+                let ids = [finding.id | (finding, _) <- findings]
+                unproven <- forAll (Gen.subsequence ids)
+                settled <- forAll (Gen.frequency [(1, Gen.subsequence ids), (1, pure ids)])
+                let review =
+                        render
+                            hunks
+                            (viewWith current findings)
+                                { verifications =
+                                    Map.fromList [(fid, Unproven (reason "No path shown.")) | fid <- unproven]
+                                , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                                }
+                    labelled label = any (Text.isInfixOf label . markdownText . (.body)) review.inline
+                cover 5 "an unverified label" (labelled "*Unverified: ")
+                cover 5 "a not verified label" (labelled "*Not verified: ")
                 for_ review.inline $ \c -> do
                     annotate (Text.unpack (markdownText c.body))
                     case parseInline (markdownText c.body) of
@@ -1312,6 +1350,7 @@ viewWith current findings =
         , filesRead = Coverage {read = 2, total = 2}
         , shortfalls = []
         , verifications = Map.empty
+        , standings = Map.empty
         }
 
 limiter, apiTest, docs :: Path

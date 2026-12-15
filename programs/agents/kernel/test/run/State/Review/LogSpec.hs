@@ -951,6 +951,7 @@ spec = describe "State.Review.Log" $ do
                         , filesRead = Coverage {read = 1, total = 1}
                         , shortfalls = []
                         , verifications = Map.empty
+                        , standings = Map.empty
                         }
 
         it "shows a file read for context, outside the diff, as no file checked" $

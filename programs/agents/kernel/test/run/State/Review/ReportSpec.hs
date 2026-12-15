@@ -104,7 +104,7 @@ spec = describe "State.Review.Report" $ do
         it
             "states a new kept finding new, at its kept severity, where the review posts it"
             $ map
-                (reported hunks (round' 2) Map.empty)
+                (reported hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
@@ -148,6 +148,7 @@ spec = describe "State.Review.Report" $ do
                     hunks
                     (round' 2)
                     Map.empty
+                    Map.empty
                     ( (findingAt "2.blockers.1" inHunk Minor)
                         { why = text (Text.replicate 7000 "The counter lives in memory. ")
                         }
@@ -164,6 +165,7 @@ spec = describe "State.Review.Report" $ do
                         wideHunks
                         (round' 2)
                         Map.empty
+                        Map.empty
                         (findingAt "2.blockers.1" l Minor, Kept Major Other)
                     ).shown
                 )
@@ -177,13 +179,14 @@ spec = describe "State.Review.Report" $ do
                 hunks
                 (round' 2)
                 Map.empty
+                Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
                 `shouldBe` Reported New Minor (Suppressed outsideDiff)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
             $ map
-                (reported hunks (round' 2) Map.empty)
+                (reported hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
@@ -197,6 +200,7 @@ spec = describe "State.Review.Report" $ do
                     reported
                         hunks
                         (round' 2)
+                        Map.empty
                         Map.empty
                         (findingAt "1.tests.1" inHunk Major, decision)
                 )
@@ -583,4 +587,5 @@ spec = describe "State.Review.Report" $ do
             , filesRead = Coverage {read = 1, total = 1}
             , shortfalls = []
             , verifications = Map.empty
+            , standings = Map.empty
             }
