@@ -203,7 +203,7 @@ graph lacks, and a strict resume refuses the run.
 
 A review's gather once ran a @context@ research loop before its risk loop;
 its pick keeps its labels here, so an old @context.enough@ decodes typed
-too (ADR 0028).
+too (ADR 0025).
 -}
 historicalSteps :: [AnyStep]
 historicalSteps =

@@ -15,7 +15,6 @@ updates:
     # would also hold back the cheap tool bumps - which is exactly what forced
     # the wholesale revert in 58f2f8e. Splitting lets the rest land while
     # nixpkgs waits for a rev the guard accepts.
-    # See docs/adr/0004-darwin-tracks-the-darwin-channel.md.
     #
     # `ungrouped` is a catch-all, so a new flake input can never go un-updated
     # by falling outside the curated groups - the worst it can do is arrive in

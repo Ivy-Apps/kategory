@@ -101,7 +101,7 @@ state next:  SPAWN researcher background: yes
 {"seq":8,"time":"12:24:43","type":"span_started","data":{"agent_role":"researcher","harness":"claude-code","brief":"..."}}
 {"seq":21,"time":"12:27:50","type":"gather/research.handed_back","data":{}}
 {"seq":22,"time":"12:27:50","type":"span_ended","data":{"span":8,"status_code":"ok","handback_token":"ready","handback":"..."}}
-{"seq":26,"time":"12:28:46","type":"worker_handed_back","data":{"role":"researcher","line":"NEEDS_DECISION should ADRs 0011-0022 be merged into fewer files? ..."}}
+{"seq":26,"time":"12:28:46","type":"worker_handed_back","data":{"role":"researcher","line":"NEEDS_DECISION should the harness ADRs be merged into fewer files? ..."}}
 ```
 
 `state show` lists the hooks that write these lines, and what to do when
@@ -121,7 +121,7 @@ Read: [GUARDRAILS: hooks](GUARDRAILS.md#hooks),
 
 ```text
 state next:  RUN state ask --kind <kind> --from researcher <question> - triage: NEEDS_DECISION should ADRs ...
-state next:  ASK Scope 9387cd01:2: How should the harness ADRs (0011-0022) be consolidated? ... - notify the user, then write the question as your final text, with no tool call after it; then state answer 9387cd01:2 <answer>
+state next:  ASK Scope 9387cd01:2: How should the harness ADRs be consolidated? ... - notify the user, then write the question as your final text, with no tool call after it; then state answer 9387cd01:2 <answer>
 ```
 
 - The researcher's question became the run's question `9387cd01:2`, kind
@@ -132,7 +132,7 @@ state next:  ASK Scope 9387cd01:2: How should the harness ADRs (0011-0022) be co
 - Each answer is an `answered` event, written by `state answer`.
 
 ```json
-{"seq":32,"time":"12:30:53","type":"asked","data":{"qid":"9387cd01:2","question_kind":"scope","question":"How should the harness ADRs (0011-0022) be consolidated? A) Merge ... (Recommended) B) ... C) ...","step":"gather","from":{"kind":"subagent","role":"researcher"}}
+{"seq":32,"time":"12:30:53","type":"asked","data":{"qid":"9387cd01:2","question_kind":"scope","question":"How should the harness ADRs be consolidated? A) Merge ... (Recommended) B) ... C) ...","step":"gather","from":{"kind":"subagent","role":"researcher"}}
 {"seq":33,"time":"12:30:56","type":"forwarded","data":{"qid":"9387cd01:2","to":{"kind":"user"}}}
 {"seq":34,"time":"12:31:47","type":"answered","data":{"qid":"9387cd01:2","reply":"chose","answer":"A) Merge into a few current ADRs, delete absorbed files, fix links","by":{"kind":"user"}}}
 ```

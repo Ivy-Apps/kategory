@@ -47,4 +47,4 @@ A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 - `When` is `Live | NextSession | Restart`: when a changed file reaches a
   running session.
 - Adding a backend changes nothing in `programs/agents`: see
-  `docs/adr/0002-agent-agnostic-configuration.md`, "Adding a new agent".
+  `docs/adr/0011-agent-compiler.md`.

@@ -117,8 +117,8 @@ maps events to rows, and only `Effects/Store/` speaks SQL. `state dump <run>`
 prints the raw rows. The session analyzer `programs/agents/analyze/analyze.py`
 reads the events, so a format change updates it too. The step table is `flows/steps.nix`, handed
 to the kernel as JSON (`State/Table.hs`) and to the roles, whose capabilities
-and skills derive from it (`lib/derive.nix`). Why: the ADR table in
-`docs/harness/ARCHITECTURE.md#the-adrs`.
+and skills derive from it (`lib/derive.nix`). Why: ADR 0,
+`docs/adr/0000-index.md`.
 
 A flow is a term of `Flow s i e o` (`State/Category/Flow.hs`), `s` its
 structure (`Shape`), built from a small core (`Do`, `Id`, `:>`,
@@ -186,10 +186,11 @@ hooks run for their effect alone: what they print is dropped. So do
 `vocabulary.json`'s `errors` and `endReasons`. The tool
 `stopAgent` is one agent stopping another. The state hooks are `kernel/hooks.nix`, run by the Haskell
 `state-hook`: each finds its run through the agent's binding, at any depth,
-and two deny. `route` refuses a `state` call aimed at another run, a
+and three deny. `route` refuses a `state` call aimed at another run, a
 subagent's `state init` with no parent and a lead's write before its
 `state init`. `handback` refuses a worker's hand-back whose line 1 opens with
 no token, once per agent: the worker calls again, and its retry goes through.
+`spawn` refuses, in a spawner's run, a spawn its ready list does not admit.
 Why: `docs/adr/0016-hooks-drive-the-state-record.md`.
 
 `hooks/guards/` holds the guards, Python programs on the contract that stop an

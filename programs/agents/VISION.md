@@ -153,7 +153,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 
 ## Design
 
-Category first: name the objects, the arrows and the laws (ADR 0018, ADR 0020, ADR 0021).
+Category first: name the objects, the arrows and the laws (ADR 0018, ADR 0020).
 The concepts live in `State/Category/`; agents use them through `state`.
 
 ```text

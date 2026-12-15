@@ -389,7 +389,7 @@ One review of a PR, or of the diff from a base, led by the review-lead:
    code context and its `derisk` hand-backs as its risk. The kernel
    records `risk.enough` and `risk/notes.done` for it in the same write,
    so the lead spends no turn there
-   ([ADR 0028](../adr/0028-review-core.md)).
+   ([ADR 0025](../adr/0025-review-shards-on-the-work-graph.md)).
 3. **Plan the review** at `review_plan`: its advice prints the PR body,
    the risk, the repo's rules, the code context, the linked issue and the
    similar PRs, in that order, up to its cap. Then the requirements (`R1`, `R2`,
@@ -540,8 +540,8 @@ what the check prints.
 
 ## Decisions
 
-The flow core is in [ADR 0020](../adr/0020-flow-core-from-sums-and-elgot.md)
-and its effects in [ADR 0021](../adr/0021-flow-effects.md); the work graph
+The flow core and its effects are in
+[ADR 0020](../adr/0020-flow-core-from-sums-and-elgot.md); the work graph
 that schedules tasks, slices and reviewers in
 [ADR 0024](../adr/0024-work-graph-folded-from-edits.md); a review's shards
 and seams on it in

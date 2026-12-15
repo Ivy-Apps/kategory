@@ -6,7 +6,7 @@
 | [Kernel layers](#kernel-layers) | `state` in layers; only the shell does IO |
 | [The agent compiler](#the-agent-compiler) | one vendor-free config compiles to Claude Code's and OpenCode's files |
 | [Roles derived from the step table](#roles-derived-from-the-step-table) | no role's tools are written by hand |
-| [The ADRs](#the-adrs) | the decisions behind it; this page does not repeat them |
+| [ADR 0](../adr/0000-index.md) | the decisions behind it, one line each; this page does not repeat them |
 
 ## The logic ladder
 
@@ -56,7 +56,7 @@ one; a test holds it ([layers test][archlayers], [`layers`][layers]).
 Paths below are under one of the kernel's feature dirs, such as
 `programs/agents/kernel/run/` for `State/Run/Fold.hs`. Each feature is one
 internal library of the cabal package `kategory`, built from its own source
-dir ([ADR 0029](../adr/0029-one-internal-library-per-feature.md)). The
+dir (why: [`.claude/rules/haskell.md`](../../.claude/rules/haskell.md)). The
 features import one way, a DAG that each library's `build-depends` and
 `ArchitectureSpec` hold: [`.claude/rules/agents-frontend.md`](../../.claude/rules/agents-frontend.md#kernel)
 lists them.
@@ -77,8 +77,7 @@ library: `Clock`, `Console`, `Environment`, `FileSystem`, `Gh`, `Git`,
 speak SQL). Tests run the shell on in-memory doubles, each in its effect's
 feature testlib, such as [`test/effects/Doubles/`][doubles]. The rest is
 pure, and a test holds that too ([IO test][archio]). The run store is one SQLite file, `kernel-v2.db`
-([ADR 0014](../adr/0014-pure-core-event-sourced-flow.md),
-[ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)).
+([ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)).
 
 The store has three layers of its own, and the layers test holds them too:
 
@@ -111,8 +110,7 @@ flowchart TD
 ```
 
 The agent config is built like a compiler
-([ADR 0011](../adr/0011-agent-compiler.md), refining
-[ADR 0002](../adr/0002-agent-agnostic-configuration.md)). `programs/agents` is
+([ADR 0011](../adr/0011-agent-compiler.md)). `programs/agents` is
 the vendor-free frontend; each `programs/<vendor>` only translates and
 installs.
 
@@ -167,39 +165,6 @@ and the tools, skills, operations and prose it needs.
 
 `roles/<name>/role.nix` keeps only a role's identity.
 
-## The ADRs
-
-The one list of the harness's decisions. Some ADRs were merged into a
-later one; each merged number keeps its row and links its old text at the
-last commit that had it. Numbers are never reused: the next new ADR is
-0030.
-
-| ADR | Decides |
-|---|---|
-| [0011](../adr/0011-agent-compiler.md) | agent config is a compiler: one vendor-free frontend, thin vendor backends |
-| [0012][adr0012] | merged into 0018 |
-| [0013](../adr/0013-deterministic-programs-over-instructions.md) | prefer deterministic programs over agent instructions |
-| [0014](../adr/0014-pure-core-event-sourced-flow.md) | a run is a pure fold over an event log in one SQLite store |
-| [0015][adr0015] | merged into 0014 |
-| [0016](../adr/0016-hooks-drive-the-state-record.md) | hooks drive the `state` record; PR state comes from GitHub |
-| [0017][adr0017] | merged into 0016 |
-| [0018](../adr/0018-category-model-haskell-state.md) | the agent flows follow a category model, checked by a Haskell `state` |
-| [0019][adr0019] | merged into 0020 |
-| [0020](../adr/0020-flow-core-from-sums-and-elgot.md) | the flow core: sums, cases, Elgot-shaped loops and step meters |
-| [0021](../adr/0021-flow-effects.md) | flow effects: Pick, Ask, Focus and Await in a flow's type |
-| [0022][adr0022] | merged into 0014 |
-| [0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md) | an append-only event store with rebuilt projections; total decode |
-| [0024](../adr/0024-work-graph-folded-from-edits.md) | one work graph folded from edits for every kind of work; status a join |
-| [0025](../adr/0025-review-shards-on-the-work-graph.md) | a review's shards are reviewer slots on the work graph, with a seams shard beside them; its lead answers every question |
-| [0026](../adr/0026-strict-review-runs.md) | a review run a user starts is strict: no hatches, no dead ends, bounded respawn |
-| [0028](../adr/0028-review-core.md) | one review core; a child review takes its inherited sources with no lead turn; a standalone one runs the skeptic alone |
-| [0029](../adr/0029-one-internal-library-per-feature.md) | the kernel is one cabal package, `kategory`, with one internal library per feature; cabal enforces the feature DAG |
-
-[adr0012]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0012-engineer-state-machine.md
-[adr0015]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0015-state-program.md
-[adr0017]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0017-pr-state-from-github.md
-[adr0019]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0019-composable-flows.md
-[adr0022]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/docs/adr/0022-sqlite-run-store.md
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L455
 [shell]: ../../programs/agents/kernel/cli/State/Cli/Shell.hs
 [effects]: ../../programs/agents/kernel/effects/Effects

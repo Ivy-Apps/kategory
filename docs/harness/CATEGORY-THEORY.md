@@ -506,7 +506,7 @@ These are Nix assertions over the real step table, run as the
 The design lives in
 [ADR 0018](../adr/0018-category-model-haskell-state.md) (the model, Fuel,
 the law table), [ADR 0020](../adr/0020-flow-core-from-sums-and-elgot.md)
-(the flow core), [ADR 0021](../adr/0021-flow-effects.md) (effects),
+(the flow core and its effects),
 [ADR 0014](../adr/0014-pure-core-event-sourced-flow.md) (the event log and
 the fold) and [ADR 0024](../adr/0024-work-graph-folded-from-edits.md) (the
 work graph a fork schedules).
