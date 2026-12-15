@@ -286,8 +286,7 @@ spec = stateSpec $ \bin hookBin -> do
                 SQLite.execute_ holder "BEGIN IMMEDIATE"
                 let released = sleepIO heldFor >> SQLite.execute_ holder "COMMIT"
                 rights <$> allAtOnce ((Left <$> released) : replicate writers (Right <$> gap))
-            filter (not . null) (map (\r -> if r.code == 0 then [] else r.err) ran)
-                `shouldBe` []
+            [r.err | r <- ran, r.code /= 0] `shouldBe` []
             seqs <- mapMaybe (column "seq") <$> dumped bin repo
             seqs `shouldBe` map (Number . fromIntegral) [1 .. before + writers]
 

@@ -347,8 +347,7 @@ sql = send . Sql
 each operation at this durability, its rows read through these upcasts. A
 file that is not this kernel's store is an 'OpenRefusal'. A busy store is
 retried for up to 'patience'. A store error, such as a lock still held past
-that, or no store at all, throws an
-'IOException': an outage the shell tells.
+that, or no store at all, throws an 'IOException': an outage the shell tells.
 -}
 runLogIO ::
     (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
