@@ -395,7 +395,7 @@
           ]
         }
       },
-      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and no placement; a kept one, with none, its category and its placement.",
+      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and its data, and no placement or category data; a kept one, with none, its category, its data and its placement, and no discard data.",
       "if": {
         "properties": { "suppressions": { "minItems": 1 } }
       },
@@ -403,12 +403,31 @@
         "properties": {
           "properties": {
             "required": ["discardReason"],
-            "not": { "required": ["placement"] }
+            "not": {
+              "anyOf": [
+                { "required": ["placement"] },
+                { "required": ["category"] },
+                { "required": ["confidence"] },
+                { "required": ["requirement"] },
+                { "required": ["rulePath"] }
+              ]
+            }
           }
         }
       },
       "else": {
-        "properties": { "properties": { "required": ["category", "placement"] } }
+        "properties": {
+          "properties": {
+            "required": ["category", "placement"],
+            "not": {
+              "anyOf": [
+                { "required": ["discardReason"] },
+                { "required": ["duplicateOf"] },
+                { "required": ["evidence"] }
+              ]
+            }
+          }
+        }
       }
     },
     "findingId": {

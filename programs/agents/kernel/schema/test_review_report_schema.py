@@ -296,6 +296,39 @@ def test_a_dropped_finding_with_a_placement_is_invalid() -> None:
     assert not valid(run_report)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"category": "performance"},
+        {"confidence": "confirmed"},
+        {"requirement": "R1"},
+        {"rulePath": "docs/rules.md"},
+    ],
+)
+def test_a_dropped_finding_with_a_categorys_data_is_invalid(
+    data: dict[str, Json],
+) -> None:
+    run_report = report()
+    dropped(run_report).update(data)
+
+    assert not valid(run_report)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"discardReason": "fixed"},
+        {"duplicateOf": "1.bugs.1"},
+        {"evidence": {"artifactLocation": {"uri": "a.py"}, "region": {"startLine": 1}}},
+    ],
+)
+def test_a_kept_finding_with_a_discards_data_is_invalid(data: dict[str, Json]) -> None:
+    run_report = report()
+    kept(run_report).update(data)
+
+    assert not valid(run_report)
+
+
 def test_a_kept_finding_without_its_placement_is_invalid() -> None:
     run_report = report()
     del kept(run_report)["placement"]

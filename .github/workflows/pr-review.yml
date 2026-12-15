@@ -176,11 +176,14 @@ jobs:
             allow-import-from-derivation = false
 
       # Its own step, so a build error shows apart from the gate's answer.
-      # A failure lets the review run: the gate warns instead.
+      # A failure lets the review run: the gate warns instead. Its timeout
+      # sits under the job's, so a stalled build still leaves the gate time
+      # to answer.
       - name: Build the poster
         id: poster
         if: steps.pr.outputs.fork == 'false'
         continue-on-error: true
+        timeout-minutes: 20
         env:
           TOOL_REPO: ${{ steps.inputs.outputs.repo }}
           TOOL_SHA: ${{ steps.inputs.outputs.sha }}
