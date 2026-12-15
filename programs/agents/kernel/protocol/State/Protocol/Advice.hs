@@ -163,6 +163,7 @@ import State.Protocol.Record (
     commandOption,
     concernDropFlag,
     concernRaiseCommand,
+    decisionUsage,
     extendOption,
     failedCommand,
     failedHandback,
@@ -184,7 +185,7 @@ import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
-import State.Review.BodyKind (Reader (PlanLead), readBy)
+import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
@@ -2705,9 +2706,9 @@ groupsCapLine fuel live =
         <> tshow live
         <> " live requirements"
 
-{- | The findings the triage still decides, each by the id its @--decide@
-names; the reviewers' hand-backs logged them ('Log.raised'). Then the
-concerns it still settles, each with what its hand-back said that the
+{- | Every form a decision takes ('decisionUsage'), then the findings the
+triage still decides, each by the id its @--decide@ names; the reviewers'
+hand-backs logged them ('Log.raised'). Then the concerns it still settles, each with what its hand-back said that the
 kernel did not read ('Log.concerned').
 -}
 triageLines :: ReviewLog -> [Text]
@@ -2727,7 +2728,8 @@ triageLines review =
         [] -> ["no finding is left to decide"]
         findings ->
             "decide each finding below with --decide <finding-id>=<decision>"
-                : concatMap (renderFinding findingIdText) findings
+                : decisionUsage
+                    <> concatMap (renderFinding findingIdText) findings
     concernLines (cid, logged) =
         (concernIdText cid <> " from " <> slotText logged.slot <> ":")
             : map ("  " <>) (toList (concernItems logged.concern))
@@ -2808,7 +2810,7 @@ planSources state = case (state.stopped, state.at) of
                         [] -> []
                         kinds ->
                             [ ""
-                            , Text.intercalate ", " (map Log.sourceKindText kinds)
+                            , Text.intercalate ", " (map bodyKindText kinds)
                                 <> " cut to fit, whole in: "
                                 <> gatheredLoad state.run kinds
                             ]
@@ -2817,18 +2819,18 @@ planSources state = case (state.stopped, state.at) of
     shown =
         framedSources
             planSourcesCap
-            (map Log.BodyOf (readBy PlanLead))
+            (readBy PlanLead)
             state.review
 
 -- | The @state sql@ that prints the run's gathered sources of these kinds whole.
-gatheredLoad :: RunId -> [Log.SourceKind] -> Text
+gatheredLoad :: RunId -> [BodyKind] -> Text
 gatheredLoad run kinds =
     sqlLoad
         ( "select data ->> '$.source' as source, data ->> '$.body' as body"
             <> " from events where run_id = "
             <> sqlText (runIdText run)
             <> " and type = 'gathered' and data ->> '$.source' in ("
-            <> Text.intercalate ", " (map (sqlText . Log.sourceKindText) kinds)
+            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
             <> ") order by seq"
         )
 

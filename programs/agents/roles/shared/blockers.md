@@ -47,8 +47,8 @@ have been ignored and was force-added anyway, and an untracked path that is abou
 to be committed.
 
 Judge every hit. Most are false alarms - a variable named `token` holding a
-parse result, a fixture with an obviously fake value, an example in a comment.
-Kill those. What remains is a blocker.
+parse result, a placeholder secret (see Hard-coded credentials below), an
+example in a comment. Kill those. What remains is a blocker.
 
 ### Security - always report, no exception
 
@@ -58,10 +58,16 @@ When the diff introduces or exposes:
   access token, session secret, signing key, webhook secret or connection string
   with credentials, written as a literal anywhere the repo keeps text: source,
   config, tests, fixtures, seed data, CI workflows, Dockerfiles, shell scripts,
-  documentation. It counts even when the value looks fake, even when it is only
-  a default, even when it sits behind an `if (dev)`, and even when the same
-  value is already elsewhere in the repo. Say which secret needs rotating and
-  where it must move to instead.
+  documentation. It counts even when it is only a default, even when it sits
+  behind an `if (dev)`, and even when the same value is already elsewhere in
+  the repo. Say which secret needs rotating and where it must move to instead.
+  A **placeholder secret** is not a credential: a vendor's documented example
+  value (AWS's `AKIAIOSFODNN7EXAMPLE`) or an obvious placeholder (`changeme`,
+  `xxx`) in a test, doc or example that nothing runs with unlocks nothing, so
+  drop it. A placeholder a deployment can run with, such as a default
+  password, is a default and stays a blocker. A value in a real provider's
+  shape stays a blocker, test-mode keys included (Stripe's `sk_test_...` is a real
+  credential). Unsure which it is? Treat it as real.
 - **Injection** - a query, command, path, template or expression assembled from
   input that is not parameterised or escaped. Unescaped SQL is the canonical
   case; the same applies to shell, NoSQL, LDAP and template engines.
@@ -83,8 +89,8 @@ When the diff introduces or exposes:
   containing real customer data. Check what the diff *adds*, not only what it
   edits, and check whether the path is actually gitignored. Once pushed this is
   irreversible: the secret is burned and must be rotated, and history has to be
-  rewritten. Report it even if the value looks fake, and say which secret needs
-  rotating.
+  rewritten. Report it unless it is a placeholder secret, and say which secret
+  needs rotating.
 
 Also in scope: path traversal, SSRF, missing validation at a trust boundary, and
 dependencies added with a known CVE.
@@ -127,9 +133,9 @@ assumed correct.
 The bar tells you to refute yourself, and that still holds - but a blocker is
 dropped only when you can show it is **wrong**: the input is parameterised after
 all, the route is unreachable, the guard lives upstream, the `WHERE` clause
-provably matches only the intended rows, the file is gitignored. Never drop one
-for being merely uncertain, and never for being minor. If you cannot refute it,
-report it.
+provably matches only the intended rows, the file is gitignored, the value is
+a placeholder secret. Never drop one for being merely uncertain, and never for
+being minor. If you cannot refute it, report it.
 
 Pre-existing holes in code the diff did not touch are still worth naming, as
 the bar's `pre-existing` findings: reported without blocking the merge.

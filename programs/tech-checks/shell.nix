@@ -254,6 +254,8 @@ in
         nativeBuildInputs = [
           tools.bats
           pkgs.jq
+          # lib/cache-guard-substituters.sh reads workflows with it.
+          pkgs.yq-go
           pkgs.git
           # ghcid.sh finds its daemon with pgrep.
           pkgs.procps

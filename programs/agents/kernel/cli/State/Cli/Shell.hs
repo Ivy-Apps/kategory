@@ -14,6 +14,8 @@ module State.Cli.Shell (
     gatherAt,
     gatherSources,
     childJudgement,
+    checkVerdicts,
+    VerdictsUnread (..),
 ) where
 
 import Control.Applicative (liftA3, (<|>))
@@ -337,6 +339,7 @@ import State.Review.Report qualified as Review
 import State.Review.Seed (Tiered (..), lockedNames, lockedReviewers)
 import State.Review.Slot (slotText)
 import State.Review.Slot qualified as Review
+import State.Review.Verification qualified as Verification
 import State.Role (RoleDef (..), graphOf)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -2588,6 +2591,76 @@ linesAtHeadHere = \case
                                         )
                                         pointed
     _ -> pure (Right [])
+
+{- | Each verifier's verdict, by its finding, passed or refused: refused when
+triage did not keep the finding or a Proven Major or Blocker has no reach
+('Verification.verdictRefusal'), else when its evidence's quote is not on
+its line. The file is read at the reviewed head, or, when the logged diff
+deleted it, at the merge base of the head and the diff's base: refused when
+that base is unknown or shares no history with the head. The head is
+fetched first, as only a verdict with evidence needs it; a fetch that fails
+throws 'VerdictsUnread', and any other git failure throws as 'Git.fileAt'
+does. Run before the lock; the append must take only a verdict this passed.
+-}
+checkVerdicts ::
+    (Git :> es) =>
+    Sha ->
+    Maybe Event.Branch ->
+    [ReviewLog.DiffFile] ->
+    Map Finding.FindingId Finding.Decision ->
+    [(Finding.FindingId, Verification.Verification)] ->
+    Eff
+        es
+        [(Finding.FindingId, Either Verification.VerifyRefusal Verification.Verification)]
+checkVerdicts head' base files decisions verdicts = do
+    Monad.unless (null [() | (_, ToQuote _ _) <- ruled]) $
+        Git.fetchCommit head' Git.ShaOnOrigin >>= either (throwIO . VerdictsUnread) pure
+    traverse
+        ( \(findingId, ruling) ->
+            (findingId,) <$> case ruling of
+                Ruled result -> pure result
+                ToQuote evidence verdict ->
+                    maybe (Right verdict) Left . quoteRefusalIn evidence <$> quotedIn evidence
+        )
+        ruled
+  where
+    ruled =
+        [ (findingId, rulingOf (Map.lookup findingId decisions) verdict)
+        | (findingId, verdict) <- verdicts
+        ]
+    deleted = [file.path | file <- files, file.change == ReviewLog.Deleted]
+    quotedIn evidence
+        | evidence.path `elem` deleted =
+            maybe (pure Nothing) (Git.mergeBase head') base
+                >>= maybe (pure NoBaseCommit) (fmap ReadAt . (`Git.fileAt` evidence.path))
+        | otherwise = ReadAt <$> Git.fileAt head' evidence.path
+
+-- | A verdict ruled on before any file is read, or the evidence it still must quote.
+data Ruling
+    = Ruled (Either Verification.VerifyRefusal Verification.Verification)
+    | ToQuote Verification.Evidence Verification.Verification
+
+rulingOf :: Maybe Finding.Decision -> Verification.Verification -> Ruling
+rulingOf decision verdict = case (Verification.verdictRefusal decision verdict, Verification.evidenceOf verdict) of
+    (Just refusal, _) -> Ruled (Left refusal)
+    (Nothing, Nothing) -> Ruled (Right verdict)
+    (Nothing, Just evidence) -> ToQuote evidence verdict
+
+-- | The file a quote is read in: at a commit, or none as no base commit is known.
+data Quoted = NoBaseCommit | ReadAt Finding.FileAt
+
+quoteRefusalIn ::
+    Verification.Evidence -> Quoted -> Maybe Verification.VerifyRefusal
+quoteRefusalIn evidence = \case
+    NoBaseCommit -> Just (Verification.NoBase evidence)
+    ReadAt Finding.Absent -> Just (Verification.FileAbsent evidence)
+    ReadAt (Finding.Present fileLines) -> Verification.quoteRefusal evidence fileLines
+
+-- | Why the verdicts' check read nothing: the head did not fetch.
+newtype VerdictsUnread = VerdictsUnread Text
+    deriving stock (Show)
+
+instance Exception VerdictsUnread
 
 -- | The requirements the run's review is checked against, where it keeps them.
 reviewRequirements :: RequirementsAt ParentReview -> RunState -> Requirements

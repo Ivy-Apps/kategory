@@ -32,7 +32,7 @@ module State.Review.Finding (
     parsePath,
     FileAt (..),
     LineCount (..),
-    pastEnd,
+    lineAt,
     Lines,
     spanning,
     oneLine,
@@ -79,6 +79,7 @@ module State.Review.Finding (
     Confidence (..),
     categoryConfidence,
     confidenceText,
+    parseConfidence,
     CweId,
     cweIdFrom,
     cweNumber,
@@ -101,6 +102,15 @@ module State.Review.Finding (
     Coverage (..),
     enoughCoverage,
     coveragePercent,
+    Stage (..),
+    stageName,
+    parseStage,
+    Progress (..),
+    PartIndex,
+    partIndex,
+    partIndices,
+    partNumber,
+    partTotal,
     Marker (..),
     markerRound,
     renderMarker,
@@ -112,14 +122,17 @@ module State.Review.Finding (
 
 import Control.Applicative ((<|>))
 import Data.Char (isSpace)
+import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Numeric.Natural (Natural)
 import State.Artifact (Sha256, sha256Of, sha256Text)
-import State.Category.Fuel (parseByName)
+import State.Category.Fuel (parseByName, parseByNameAnyCase)
 import State.Requirement.Id (RequirementId)
 import State.Review.Reviewer (
     ReviewerId,
@@ -128,7 +141,15 @@ import State.Review.Reviewer (
     ruleText,
  )
 import State.Show (parsePositive, tshow)
-import State.Step.Artifact (Judgement (..), NonBlank, breaksLine, nonBlankText)
+import State.Step.Artifact (
+    Judgement (..),
+    NonBlank,
+    Sha,
+    breaksLine,
+    nonBlankText,
+    parseSha,
+    shaText,
+ )
 
 -- | Ordered best to worst, like 'MergeVerdict', so the worst is the 'max'.
 data Severity = Nit | Minor | Major | Blocker
@@ -144,7 +165,7 @@ severityText = \case
 
 -- | The exact word in any case: @major@ reads as 'Major', @maj@ as nothing.
 parseSeverity :: Text -> Maybe Severity
-parseSeverity = parseByName severityName . Text.toLower
+parseSeverity = parseByNameAnyCase severityText
 
 -- | As the log and the store spell it, lowercase: @major@.
 severityName :: Severity -> Text
@@ -195,8 +216,9 @@ findingNosPast taken = map FindingNo [highest ..]
 findingNoPast :: [FindingNo] -> FindingNo
 findingNoPast taken = FindingNo (1 + maximum (0 : [n | FindingNo n <- taken]))
 
-{- | A line of a file on the diff's new (right) side, from 1, as a unified
-diff's @+start@ counts it.
+{- | A line of a file, from 1, as a unified diff's @+start@ counts it. A
+finding's line is on the diff's new (right) side; a verdict's evidence may
+sit on the base side, in a file the diff deleted.
 -}
 newtype Line = Line Natural
     deriving stock (Eq, Ord, Show)
@@ -237,17 +259,22 @@ parsePath raw
   where
     unfit c = isSpace c || breaksLine c || c `elem` [':', '`', '<']
 
--- | A path at a commit as git reads it: no file there, or a file of so many lines.
-data FileAt = Absent | Present LineCount
+{- | A path at a commit as git reads it: no file there, or a file and its
+lines, as an editor numbers them: a last line with no newline counts, an
+empty file has none.
+-}
+data FileAt = Absent | Present [Text]
     deriving stock (Eq, Show)
 
 -- | How many lines a file holds: a last line with no newline counts, an empty file has none.
 newtype LineCount = LineCount Natural
     deriving stock (Eq, Ord, Show)
 
--- | Whether the line is past the end of a file of so many lines.
-pastEnd :: LineCount -> Line -> Bool
-pastEnd (LineCount n) (Line line) = line > n
+{- | The text of a line among a file's lines, or nothing past the end. It
+counts in 'Natural', as an 'Int' would wrap a line past 2^64 to a small one.
+-}
+lineAt :: Line -> [Text] -> Maybe Text
+lineAt (Line line) = listToMaybe . genericDrop (line - 1)
 
 {- | The lines from a start to an end, both in: one line when the two are the
 same, as a SARIF region and a GitHub review comment's optional @start_line@
@@ -586,6 +613,12 @@ confidenceText = \case
     Confirmed -> "confirmed"
     Potential -> "potential"
 
+{- | The exact word in any case, as the bar's Proof words read: @Potential@.
+The log's decoder stays exact: the log spells it lowercase.
+-}
+parseConfidence :: Text -> Maybe Confidence
+parseConfidence = parseByNameAnyCase confidenceText
+
 -- | A CWE weakness by its number, from 1. Built by 'cweIdFrom' and 'parseCweId' alone.
 newtype CweId = CweId Natural
     deriving stock (Eq, Ord, Show)
@@ -750,21 +783,92 @@ enoughCoverage coverage = 100 * coverage.read >= coveragePercent * coverage.tota
 coveragePercent :: Natural
 coveragePercent = 90
 
-{- | The tag that closes what a round posted, so a later round reads it back:
-a finding, by its id, or the round's summary. Each names the round that
-posted it.
+-- | How far a review got before a part of it was posted, earliest first.
+data Stage = Untriaged | Triaged | Verified
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | As the marker and the post plan spell it: @triaged@.
+stageName :: Stage -> Text
+stageName = \case
+    Untriaged -> "untriaged"
+    Triaged -> "triaged"
+    Verified -> "verified"
+
+parseStage :: Text -> Maybe Stage
+parseStage = parseByName stageName
+
+-- | Whether a posted review is the round's last word, or a stage on the way.
+data Progress = InProgress Stage | Complete
+    deriving stock (Eq, Show)
+
+-- | As the marker spells it: a 'stageName', or @complete@.
+progressName :: Progress -> Text
+progressName = \case
+    InProgress stage -> stageName stage
+    Complete -> "complete"
+
+parseProgress :: Text -> Maybe Progress
+parseProgress = \case
+    "complete" -> Just Complete
+    raw -> InProgress <$> parseStage raw
+
+{- | One part of a review posted in several: its number and the part count,
+@1 <= number <= total@. Built by 'partIndex' and 'partIndices' alone.
 -}
-data Marker = FindingMarker FindingId Round | SummaryMarker Round
-    deriving stock (Eq, Ord, Show)
+data PartIndex = PartIndex Natural Natural
+    deriving stock (Eq, Show)
+
+partIndex :: Natural -> Natural -> Maybe PartIndex
+partIndex number total
+    | 1 <= number && number <= total = Just (PartIndex number total)
+    | otherwise = Nothing
+
+-- | Each part with its place among them, @1/n@ to @n/n@, in order.
+partIndices :: NonEmpty a -> NonEmpty (PartIndex, a)
+partIndices parts = NonEmpty.zipWith placed (NonEmpty.iterate (+ 1) 1) parts
+  where
+    total = fromIntegral (length parts)
+    placed number part = (PartIndex number total, part)
+
+partNumber :: PartIndex -> Natural
+partNumber (PartIndex number _) = number
+
+partTotal :: PartIndex -> Natural
+partTotal (PartIndex _ total) = total
+
+-- | @2/3@.
+partIndexText :: PartIndex -> Text
+partIndexText (PartIndex number total) = tshow number <> "/" <> tshow total
+
+parsePartIndex :: Text -> Maybe PartIndex
+parsePartIndex raw = case Text.splitOn "/" raw of
+    [number, total] -> do
+        number' <- parsePositive number
+        total' <- parsePositive total
+        partIndex number' total'
+    _ -> Nothing
+
+{- | The tag that closes what a round posted, so a later round reads it back:
+a finding, by its id, the round's summary, or one part of a review posted
+in several, by the head it reviewed and how far the review got. Each names
+the round that posted it.
+-}
+data Marker
+    = FindingMarker FindingId Round
+    | SummaryMarker Round
+    | PartMarker Sha Round Progress PartIndex
+    deriving stock (Eq, Show)
 
 markerRound :: Marker -> Round
 markerRound = \case
     FindingMarker _ posted -> posted
     SummaryMarker posted -> posted
+    PartMarker _ posted _ _ -> posted
 
-{- | The marker as an HTML comment: @<!-- review:F2.blockers.1 round:3 -->@
-or @<!-- review:summary round:3 -->@. No part holds @--@ or @>@, so the
-comment is well formed.
+{- | The marker as an HTML comment: @<!-- review:F2.blockers.1 round:3 -->@,
+@<!-- review:summary round:3 -->@ or
+@<!-- review:part sha:<sha> progress:triaged part:1/2 round:3 -->@. No part
+holds @--@ or @>@, so the comment is well formed.
 -}
 renderMarker :: Marker -> Text
 renderMarker marker =
@@ -777,6 +881,13 @@ renderMarker marker =
     subject = case marker of
         FindingMarker fid _ -> "F" <> findingIdText fid
         SummaryMarker _ -> "summary"
+        PartMarker sha _ progress index ->
+            Text.unwords
+                [ "part"
+                , "sha:" <> shaText sha
+                , "progress:" <> progressName progress
+                , "part:" <> partIndexText index
+                ]
 
 {- | The marker on a comment body's last line that is not blank, and nothing
 else on it. A marker inside the reviewer's text above it is never read.
@@ -792,9 +903,19 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
                     Just fid -> (`FindingMarker` round') <$> parseFindingId fid
                     Nothing
                         | subject == "summary" -> Just (SummaryMarker round')
-                        | otherwise -> Nothing
+                        | otherwise -> parsePart round' subject
             _ -> Nothing
     [] -> Nothing
+  where
+    -- Split on single spaces, not 'Text.words': exactly the text 'renderMarker' writes.
+    parsePart round' subject = case Text.splitOn " " subject of
+        ["part", sha, progress, index] ->
+            PartMarker
+                <$> (Text.stripPrefix "sha:" sha >>= parseSha)
+                <*> pure round'
+                <*> (Text.stripPrefix "progress:" progress >>= parseProgress)
+                <*> (Text.stripPrefix "part:" index >>= parsePartIndex)
+        _ -> Nothing
 
 {- | A finding's identity across rounds, for a tool that tracks it from one
 report to the next: the same file, rule and title give the same print,

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Ivy-Apps/kategory/main/programs/agents/kernel/schema/review-report.v3.schema.json",
+  "title": "Review report, version 3",
+  "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read. Version policy: a new optional field keeps `version` 3; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none.",
+  "$comment": "Written by State.Review.Post in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. PostSpec also holds the `stage` enum to the kernel's stage names. The kernel alone holds two rules a schema cannot: GitHub's body limit, which counts UTF-8 bytes, and an inline comment's `startLine` before its `line`.",
+  "type": "object",
+  "required": ["version", "headSha", "round", "progress", "parts"],
+  "properties": {
+    "version": { "const": 3 },
+    "headSha": {
+      "description": "The commit the review read: a SHA-1 (40 hex) or SHA-256 (64 hex) object name, lowercase.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    },
+    "round": { "type": "integer", "minimum": 1 },
+    "progress": { "$ref": "#/$defs/progress" },
+    "parts": {
+      "description": "The GitHub reviews to post, in order; part i of n is the i-th.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/part" }
+    }
+  },
+  "$defs": {
+    "progress": {
+      "description": "How far the review got, tagged by its `kind`: `in_progress` at its `stage`, or `complete`.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "stage"],
+          "properties": {
+            "kind": { "const": "in_progress" },
+            "stage": { "enum": ["untriaged", "triaged", "verified"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "const": "complete" } }
+        }
+      ]
+    },
+    "part": {
+      "description": "One GitHub review.",
+      "type": "object",
+      "required": ["summary", "inline", "fileLevel"],
+      "properties": {
+        "summary": { "$ref": "#/$defs/body" },
+        "inline": {
+          "description": "Comments on lines of the diff's right side; GitHub takes at most 30 in one review.",
+          "type": "array",
+          "maxItems": 30,
+          "items": { "$ref": "#/$defs/inline" }
+        },
+        "fileLevel": {
+          "description": "Comments on a whole file.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/fileLevel" }
+        }
+      }
+    },
+    "inline": {
+      "description": "A comment on `line`, or on the range from `startLine` to `line` when `startLine` is present.",
+      "type": "object",
+      "required": ["path", "line", "body"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "line": { "type": "integer", "minimum": 1 },
+        "startLine": {
+          "description": "The range's first line, before `line`.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "fileLevel": {
+      "type": "object",
+      "required": ["path", "body"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "body": { "$ref": "#/$defs/body" }
+      }
+    },
+    "path": {
+      "description": "A file's path in the repository: no space, line break, `:`, backtick or `<`.",
+      "$comment": "The kernel's parsePath: Haskell's isSpace (tab to carriage return and the Zs spaces) and the line breaks U+0085, U+2028 and U+2029, spelled out since `\\s` differs between regex engines.",
+      "type": "string",
+      "pattern": "^[^\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000:`<]+$"
+    },
+    "body": {
+      "description": "GitHub Markdown with at least one non-space character; line breaks allowed.",
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

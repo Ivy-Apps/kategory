@@ -47,6 +47,7 @@ import State.Review.Finding (
     parseMarker,
     parsePath,
     pathText,
+    renderMarker,
     roundNumber,
     spanning,
  )
@@ -74,6 +75,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Handback (Concern (..))
+import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Render (
     Fold (..),
     Hunk (..),
@@ -86,8 +88,6 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
-    bodyBytes,
-    bodyLimit,
     fitParts,
     markdownText,
     parseBullets,
@@ -617,8 +617,10 @@ spec = describe "State.Review.Render" $ do
                     markers =
                         map (parseMarker . markdownText . (.body)) review.inline
                             <> map Just (markersIn review.summary)
-                Set.fromList markers
-                    === Set.fromList
+                    -- Marker has no Ord (Sha has none): its text, one to one with it, orders the set.
+                    texts = Set.fromList . map (fmap renderMarker)
+                texts markers
+                    === texts
                         ( Just (SummaryMarker current)
                             : [Just (FindingMarker f.id current) | (f, Kept _ _) <- findings]
                         )

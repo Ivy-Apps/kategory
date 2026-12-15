@@ -109,6 +109,7 @@ import State.Category.Fuel (
     choices,
     fuelName,
     parseByName,
+    parseByNameAnyCase,
     parseFuel,
  )
 import State.Category.Graph (
@@ -2310,7 +2311,7 @@ kindOf raw =
     parsedOr
         ("no kind " <> raw)
         ("one of " <> choices kindName)
-        (parseByName (Text.toLower . kindName) (Text.toLower raw))
+        (parseByNameAnyCase kindName raw)
 
 -- | A role of the family of one of these roles, as named: a family's member is its own role.
 knownRole :: Steps -> [AgentRole] -> Text -> Either Failure AgentRole
@@ -2609,6 +2610,7 @@ eventHatch = \case
     Event.ConcernDropped {} -> Nothing
     Event.FindingRaised {} -> Nothing
     Event.FindingTriaged {} -> Nothing
+    Event.FindingVerified {} -> Nothing
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing

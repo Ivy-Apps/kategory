@@ -68,12 +68,12 @@ import State.Review.Finding (
     linesStart,
     origin,
     pathText,
-    rangeEnd,
     roundNumber,
     roundText,
     severityName,
  )
 import State.Review.Log qualified as Log
+import State.Review.Post (linesPairs)
 import State.Review.Render (
     Hunks,
     InlineComment (..),
@@ -340,19 +340,12 @@ uncoveredJson :: Map ReviewerId (Set Path) -> Map Text [Text]
 uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
 
-{- | GitHub's review comment fields by their names: @line@ the last line,
-@startLine@ the first only when the comment spans more than one.
--}
+-- | GitHub's review comment fields by their names, its lines as 'linesPairs' writes them.
 inlineJson :: InlineComment -> Value
 inlineJson comment =
     object
-        ( [ "path" .= pathText comment.path
-          , "line" .= lineNumber (linesEnd comment.lines)
-          , "body" .= markdownText comment.body
-          ]
-            <> [ "startLine" .= lineNumber (linesStart comment.lines)
-               | Just _ <- [rangeEnd comment.lines]
-               ]
+        ( ["path" .= pathText comment.path, "body" .= markdownText comment.body]
+            <> linesPairs comment.lines
         )
 
 -- | A SARIF @result@, by its names; what SARIF has no name for is a property.

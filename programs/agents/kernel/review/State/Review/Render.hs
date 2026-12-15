@@ -28,13 +28,10 @@ module State.Review.Render (
     Fold (..),
     fitParts,
     partsText,
-    bodyLimit,
-    bodyBytes,
 ) where
 
 import Control.Monad (guard)
 import Data.Bifunctor (first)
-import Data.ByteString qualified as ByteString
 import Data.Char (isSpace, toLower)
 import Data.Foldable (toList)
 import Data.List (find, partition, sortOn)
@@ -105,6 +102,7 @@ import State.Review.Finding (
     verdictFrom,
  )
 import State.Review.Handback (Concern, concernItems)
+import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
 import State.Show (tshow)
@@ -694,17 +692,6 @@ counted :: Int -> Text -> Text -> Text
 counted n one many = tshow n <> " " <> if n == 1 then one else many
 
 -- * Fitting
-
-{- | GitHub's limit on one body, in UTF-8 bytes: it publishes none, and its
-API refuses a longer one with "maximum is 65536 characters"
-(https://github.com/mshick/add-pr-comment/issues/93). A byte bounds a code
-point and a UTF-16 unit alike, so the unknown unit cannot overrun it.
--}
-bodyLimit :: Int
-bodyLimit = 65000
-
-bodyBytes :: Text -> Int
-bodyBytes = ByteString.length . encodeUtf8
 
 {- | A piece of the summary before it is text: fixed, or a section of whole
 items that 'fitParts' may drop, with how many it dropped.

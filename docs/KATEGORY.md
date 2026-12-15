@@ -323,9 +323,13 @@ jobs:
 >   ([#793](https://github.com/ILIYANGERMANOV/nixos/issues/793)).
 > - Never run it on `pull_request_target` with a fork's code: that runs its
 >   code with your secrets. The workflow skips forks for this reason.
-> - Anyone who can push or comment can inject instructions, and an agent's
->   shell can read the key from its process. Use a low-limit key made for
->   reviews only.
+> - Anyone who can push can inject instructions, and so can an owner,
+>   member or collaborator who comments or opens a linked issue. Other
+>   authors' comments and linked issues' titles and bodies are left out of
+>   the gathered sources. That is a filter, not a wall: the agent's `gh` can
+>   still fetch them.
+> - An agent's shell can read the key from its process. Use a low-limit key
+>   made for reviews only.
 > - The Cachix token is readable too. With a write token, an injected agent
 >   can push paths to your cache that your other builds then pull. Prefer a
 >   read token and `cachix-push: false`.
@@ -458,6 +462,13 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   set, the token sits in HOME, and every shell the agent runs can read it.
   The artifact redacts it, but the agent can still send it out. See the
   [warning](#example-review-pull-requests-in-github-actions) above.
+- **`cachix-name` drops your `extra-nix-config` caches.** The Cachix
+  action's `cachix use` rewrites `substituters` in `nix.conf` and wipes the
+  extra ones there
+  ([cachix#413](https://github.com/cachix/cachix/issues/413)). The fix,
+  [cachix#738](https://github.com/cachix/cachix/pull/738), is in no release
+  yet. The workflow's own public caches survive: it sets them in
+  `NIX_CONFIG`.
 - **The review is not yet proven in a live run:**
   - `job.workflow_sha`, which pins the tool. github.com has it; GitHub
     Enterprise Server does not, and the workflow then fails at once.

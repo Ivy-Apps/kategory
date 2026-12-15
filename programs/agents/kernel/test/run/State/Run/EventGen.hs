@@ -243,6 +243,7 @@ import State.Step.Artifact (
     parseEpicName,
     shellPath,
  )
+import State.Step.ArtifactGen (genHex, genSha)
 import State.Step.Build (Outcome (..))
 import State.Step.Catalog (AnyOutcome (..), Layer (..), outcome, outcomeEvent)
 import State.Step.Fan (Outcome (..), fanOuts)
@@ -401,6 +402,7 @@ genEvent =
             <$> genRaise
             <*> Review.genFinding Review.genFindingId Review.genLocation
         , FindingTriaged <$> Review.genFindingId <*> Review.genDecision
+        , FindingVerified <$> Review.genFindingId <*> Review.genVerification
         , ConcernDropped <$> Review.genConcernId <*> Review.genDiscard
         , RequirementJudged
             <$> genSlot
@@ -1375,16 +1377,9 @@ genVerdictKey =
 genCommit :: Gen Commit
 genCommit = Commit <$> genSha <*> genSet Gen.enumBounded
 
--- | A git object id: SHA-1's 40 or SHA-256's 64 lowercase hex.
-genSha :: Gen Sha
-genSha = Sha <$> (Gen.element [40, 64] >>= genHex)
-
 -- | A hook record's digest: FNV-1a 64's 16 lowercase hex.
 genDigest :: Gen Digest
 genDigest = Digest <$> genHex 16
-
-genHex :: Int -> Gen Text
-genHex n = Gen.text (Range.singleton n) (Gen.element ("0123456789abcdef" :: String))
 
 -- | Why a child's agent is gone: its own handover, or the lead's release.
 genAgentGone :: Gen AgentGone

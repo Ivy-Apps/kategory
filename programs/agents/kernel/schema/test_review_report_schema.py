@@ -1,11 +1,12 @@
-"""The review report's JSON Schema: it is a valid draft 2020-12 schema, the
-kernel's golden report validates against it, and a finished run's report
+"""The review report's JSON Schemas: each is a valid draft 2020-12 schema, the
+kernel's golden reports validate against them, and a finished run's v2 report
 must carry its review, and an incomplete one the shortfalls that make it."""
 
 import json
 from pathlib import Path
 from typing import cast
 
+import pytest
 from jsonschema import Draft202012Validator
 
 type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
@@ -16,16 +17,78 @@ GOLDEN = (
 )
 
 
-def valid(report: dict[str, Json]) -> bool:
+SCHEMA_V3 = SCHEMA.with_name("review-report.v3.schema.json")
+
+
+def valid(report: dict[str, Json], schema_file: Path = SCHEMA) -> bool:
     """Whether the report meets the schema, which must itself be a valid one."""
-    schema = cast("dict[str, Json]", json.loads(SCHEMA.read_text()))
+    schema = cast("dict[str, Json]", json.loads(schema_file.read_text()))
     Draft202012Validator.check_schema(schema)
     # jsonschema's deprecated overload leaves the method partly untyped.
     return Draft202012Validator(schema).is_valid(report)  # pyright: ignore[reportUnknownMemberType]
 
 
+def valid_v3(report: dict[str, Json]) -> bool:
+    return valid(report, SCHEMA_V3)
+
+
 def golden() -> dict[str, Json]:
     return cast("dict[str, Json]", json.loads(GOLDEN.read_text()))
+
+
+def golden_v3(name: str) -> dict[str, Json]:
+    """The kernel's v3 golden of this name, beside the v2 one."""
+    return cast("dict[str, Json]", json.loads(GOLDEN.with_name(name).read_text()))
+
+
+def test_the_complete_v3_golden_validates() -> None:
+    assert valid_v3(golden_v3("review-report.v3.json"))
+
+
+def test_the_in_progress_v3_golden_validates() -> None:
+    assert valid_v3(golden_v3("review-report.v3.in-progress.json"))
+
+
+def test_a_v3_report_of_a_sha_256_commit_validates() -> None:
+    report = golden_v3("review-report.v3.json")
+    report["headSha"] = "0123456789abcdef" * 4
+
+    assert valid_v3(report)
+
+
+def test_a_v3_report_of_a_short_sha_is_invalid() -> None:
+    report = golden_v3("review-report.v3.json")
+    report["headSha"] = "0123456"
+
+    assert not valid_v3(report)
+
+
+def with_inline_path(path: str) -> dict[str, Json]:
+    """The complete v3 golden, its first inline comment on this path."""
+    report = golden_v3("review-report.v3.json")
+    part = cast("list[dict[str, Json]]", report["parts"])[0]
+    cast("list[dict[str, Json]]", part["inline"])[0]["path"] = path
+    return report
+
+
+def test_a_v3_path_the_kernel_takes_validates() -> None:
+    assert valid_v3(with_inline_path("src/Ünï-cöde_1.hs"))
+
+
+# Each breaks the kernel's parsePath once: a space, a Zs space, a line break
+# Haskell's isSpace misses, each of its three refused characters, and nothing.
+@pytest.mark.parametrize(
+    "path", ["a b.hs", "a\u00a0b.hs", "a\u2028b.hs", "a:b.hs", "a`b.hs", "a<b.hs", ""]
+)
+def test_a_v3_path_the_kernel_refuses_is_invalid(path: str) -> None:
+    assert not valid_v3(with_inline_path(path))
+
+
+def test_a_v3_report_without_its_parts_is_invalid() -> None:
+    report = golden_v3("review-report.v3.json")
+    del report["parts"]
+
+    assert not valid_v3(report)
 
 
 def test_the_golden_report_validates() -> None:

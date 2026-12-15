@@ -1,0 +1,1 @@
+{"finding":"1.blockers.1","verification":"proven","severity":"major","path":"src/Api.hs","line":42,"quote":"token == expected","reach":[{"location":"src/Main.hs:9"},{"location":"src/Api.hs:40","end_line":42}],"fix":"improved","improved_fix":"compare in constant time"}
