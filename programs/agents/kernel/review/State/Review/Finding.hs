@@ -106,10 +106,9 @@ module State.Review.Finding (
     stageName,
     parseStage,
     Progress (..),
-    progressName,
-    parseProgress,
     PartIndex,
     partIndex,
+    partIndices,
     partNumber,
     partTotal,
     Marker (..),
@@ -124,6 +123,7 @@ module State.Review.Finding (
 import Control.Applicative ((<|>))
 import Data.Char (isSpace)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -805,7 +805,7 @@ parseProgress = \case
     raw -> InProgress <$> parseStage raw
 
 {- | One part of a review posted in several: its number and the part count,
-@1 <= number <= total@. Built by 'partIndex' alone.
+@1 <= number <= total@. Built by 'partIndex' and 'partIndices' alone.
 -}
 data PartIndex = PartIndex Natural Natural
     deriving stock (Eq, Show)
@@ -814,6 +814,13 @@ partIndex :: Natural -> Natural -> Maybe PartIndex
 partIndex number total
     | 1 <= number && number <= total = Just (PartIndex number total)
     | otherwise = Nothing
+
+-- | Each part with its place among them, @1/n@ to @n/n@, in order.
+partIndices :: NonEmpty a -> NonEmpty (PartIndex, a)
+partIndices parts = NonEmpty.zipWith placed (NonEmpty.iterate (+ 1) 1) parts
+  where
+    total = fromIntegral (length parts)
+    placed number part = (PartIndex number total, part)
 
 partNumber :: PartIndex -> Natural
 partNumber (PartIndex number _) = number

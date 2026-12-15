@@ -22,23 +22,21 @@ module State.Review.Post (
     postPlanOf,
     decodePostPlan,
     linesPairs,
-    linesOf,
 ) where
 
 import Control.Monad (unless)
 import Data.Aeson (Object, Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair, Parser, parseEither)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Numeric.Natural (Natural)
 import State.Review.Finding (
     Lines,
     Marker (..),
@@ -52,7 +50,7 @@ import State.Review.Finding (
     oneLine,
     parsePath,
     parseStage,
-    partIndex,
+    partIndices,
     pathText,
     rangeEnd,
     roundFrom,
@@ -139,12 +137,9 @@ data PartFile = PartFile {path :: Path, body :: Body}
 
 -- | Each part with its marker: part @i@ of @n@, by its place in the plan.
 partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
-partMarkers plan = NonEmpty.zipWith marked (NonEmpty.fromList [1 ..]) plan.parts
-  where
-    total = fromIntegral (length plan.parts) :: Natural
-    marked number part = case partIndex number total of
-        Just index -> (PartMarker plan.headSha plan.round plan.progress index, part)
-        Nothing -> error "a part's place is from 1 to the part count"
+partMarkers plan =
+    first (PartMarker plan.headSha plan.round plan.progress)
+        <$> partIndices plan.parts
 
 -- | The wire format's version, in its own schema file.
 reportVersion3 :: Int

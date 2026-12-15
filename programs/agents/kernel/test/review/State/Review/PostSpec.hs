@@ -48,7 +48,7 @@ import State.Review.Post (
     reportVersion3,
  )
 import State.Show (jsonText)
-import State.Step.Artifact (Sha, nonBlankText, parseSha)
+import State.Step.Artifact (Sha, nonBlankText, parseSha, shaText)
 import State.Step.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -258,7 +258,7 @@ withVersion :: Int -> [Value] -> Value
 withVersion version parts =
     object
         [ "version" .= version
-        , "headSha" .= ("0123456789abcdef0123456789abcdef01234567" :: Text)
+        , "headSha" .= shaText aSha
         , "round" .= (1 :: Int)
         , "progress" .= object ["kind" .= ("complete" :: Text)]
         , "parts" .= parts
