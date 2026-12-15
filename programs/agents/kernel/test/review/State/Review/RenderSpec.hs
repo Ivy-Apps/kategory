@@ -723,7 +723,7 @@ spec = describe "State.Review.Render" $ do
                 byPosition (first : later) === map snd (sectionsOf parts)
 
         it
-            "law: each part fits, an item too big alone left out by a line; the next item never fit the part before"
+            "law: each part fits, an item too big alone cut to fit, saying so; the next item never fit the part before"
             $ hedgehog
             $ do
                 parts <- forAll (genPartsWith genLongText (Range.linear 0 30))
@@ -742,10 +742,25 @@ spec = describe "State.Review.Render" $ do
                 length (itemsOf (concat fitted)) === length (itemsOf parts)
                 concatMap (.comments) (itemsOf (concat fitted))
                     === concatMap (.comments) (itemsOf parts)
+                for_ (zip (itemsOf (concat fitted)) (itemsOf parts)) $ \(posted, given) ->
+                    case Text.breakOn "... (truncated, " posted.text of
+                        (_, "") -> posted.text === given.text
+                        (kept, _) -> assert (kept `Text.isPrefixOf` given.text)
                 for_ (zip fitted (drop 1 fitted)) $ \(before, after) ->
                     case firstItem after of
                         Just (at, item) -> assert (not (fits (addAt at item before)))
                         Nothing -> failure
+
+        it "cuts an item too big for any part after its marker line, which stays whole" $ do
+            let marker = renderMarker (FindingMarker resets.id (round' 2))
+                long = Text.replicate 400 "detail "
+                item = Item {text = "- bullet\n  " <> marker <> "\n\n" <> long, comments = []}
+                cut = case fitParts 1000 [Section Open [item]] of
+                    [Section Open [posted]] :| [] -> posted.text
+                    other -> error ("one part of one item, not " <> show other)
+            cut `shouldSatisfy` Text.isPrefixOf ("- bullet\n  " <> marker <> "\n\ndetail ")
+            cut `shouldSatisfy` Text.isSuffixOf " bytes)"
+            bodyBytes cut `shouldSatisfy` (<= 1000)
 
     describe "properties" $ do
         it

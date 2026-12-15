@@ -920,9 +920,9 @@ section in the current part when it fits, else into the next part, which
 opens with 'continued' and every section again, empty, so a section split
 across parts goes on under its heading. Text is never cut, so no block,
 comment or fence is left open, and no item is lost or parted from its
-comments. An item too big for an empty part alone is replaced by a line
-saying so ('tooLong'), so every part fits whenever what 'Stays' does and
-the limit holds that line. Part 1 keeps every part that 'Stays'.
+comments. An item too big for an empty part alone is cut to fit one
+('cutTo'), so every part fits whenever what 'Stays' does and the limit holds
+the item's markers. Part 1 keeps every part that 'Stays'.
 -}
 fitParts :: Int -> [Part] -> NonEmpty [Part]
 fitParts limit parts =
@@ -939,12 +939,13 @@ fitParts limit parts =
     place (current :| done) (at, item)
         | fits (grown item) = grown item :| done
         | fits (fresh item) = fresh item :| current : done
-        | fits (grown cut) || null (partItems current) = grown cut :| done
+        | fits (grown cut) = grown cut :| done
         | otherwise = fresh cut :| current : done
       where
         grown it = into at it current
         fresh it = into at it next
-        cut = tooLong item
+        -- The room an empty part leaves the item, whichever part takes it.
+        cut = cutTo (limit - bodyBytes (partsText (fresh item {text = ""}))) item
     fits part =
         bodyBytes (partsText part) <= limit
             && length (partComments part) <= commentsPerReview
@@ -954,18 +955,34 @@ fitParts limit parts =
         Section {fold, items} ->
             (k + 1, Section {fold, items = items <> [item | k == at]})
 
-{- | An item too big for any part, as a line saying how big it was. A
-finding's bullet never is one: the text cap keeps it and its comment within
-an empty part, so it keeps its comments only to lose none.
+{- | An item cut to so many bytes, its comments kept. Its text through its
+last marker line stays whole, so a finding still reads back; the rest is
+cut on a character and ends as 'capped' ends a text. A finding's bullet
+never needs it, as the text cap keeps it and its comment within an empty
+part: a long note a reviewer wrote does. A cut through that note's fence
+leaves it open for the rest of the part, a rare edge not worth parsing the
+Markdown for.
 -}
-tooLong :: Item -> Item
-tooLong item =
-    item
-        { text =
-            "- *An item of "
-                <> tshow (bodyBytes item.text)
-                <> " bytes is left out: it is too long to post.*"
-        }
+cutTo :: Int -> Item -> Item
+cutTo room item =
+    item {text = marked <> truncatedTo (room - bodyBytes marked) rest}
+  where
+    lines' = Text.splitOn "\n" item.text
+    markedLines =
+        length lines'
+            - length (takeWhile (null . parseMarker . Text.strip) (reverse lines'))
+    (marked, rest) = case markedLines of
+        0 -> ("", item.text)
+        _ ->
+            ( Text.intercalate "\n" (take markedLines lines')
+            , foldMap ("\n" <>) (drop markedLines lines')
+            )
+    truncatedTo budget raw
+        | bodyBytes raw <= budget = raw
+        | otherwise =
+            truncation
+                raw
+                (prefixWithin (budget - bodyBytes (truncationNote (bodyBytes raw))) raw)
 
 -- | The line a later part opens with: its place shows in its marker, never here.
 continued :: Text
@@ -1322,21 +1339,27 @@ many bytes it cut: escaped later, it still bounds the body it lands in.
 capped :: Text -> Text
 capped raw
     | bodyBytes raw <= textCap = raw
-    | otherwise =
-        kept
-            <> "... (truncated, "
-            <> tshow (bodyBytes raw - bodyBytes kept)
-            <> " bytes)"
-  where
-    kept =
-        Text.pack
-            ( map
-                snd
-                ( takeWhile
-                    ((<= textCap) . fst)
-                    (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
-                )
+    | otherwise = truncation raw (prefixWithin textCap raw)
+
+-- | The kept start of a text, then how many bytes of it were cut.
+truncation :: Text -> Text -> Text
+truncation raw kept = kept <> truncationNote (bodyBytes raw - bodyBytes kept)
+
+truncationNote :: Int -> Text
+truncationNote cut = "... (truncated, " <> tshow cut <> " bytes)"
+
+-- | The longest start of a text within so many UTF-8 bytes, cut on a character.
+prefixWithin :: Int -> Text -> Text
+prefixWithin limit raw =
+    Text.pack
+        ( map
+            snd
+            ( takeWhile
+                ((<= limit) . fst)
+                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
             )
+        )
+  where
     charBytes = bodyBytes . Text.singleton
 
 {- | The raw bytes of one model-written text. Escaping grows a byte to 4 at
