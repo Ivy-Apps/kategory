@@ -278,8 +278,10 @@ library cli
     State.Cli.Command
     State.Cli.Packet
     State.Cli.Poster.Ledger
+    State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Rest
     State.Cli.Resume
     State.Cli.Route
     State.Cli.Shell
@@ -658,6 +660,7 @@ library cli-testlib
     State.Cli.CommandSpec
     State.Cli.PacketSpec
     State.Cli.Poster.LedgerSpec
+    State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
@@ -696,6 +699,7 @@ library cli-testlib
     , hspec-hedgehog
     , kategory:category
     , kategory:cli
+    , kategory:effects
     , kategory:effects-testlib
     , kategory:flows
     , kategory:flows-testlib

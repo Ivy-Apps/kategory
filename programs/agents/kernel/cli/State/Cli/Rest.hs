@@ -1,0 +1,49 @@
+{- | What a GitHub REST call got, as plain values: "Effects.Gh" runs the
+call, and pure code such as "State.Cli.Poster.Wait" reads its result
+without naming an effect.
+-}
+module State.Cli.Rest (
+    RestResult (..),
+    RestResponse (..),
+    Headers,
+    headers,
+    header,
+) where
+
+import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import State.Run.Observation (HttpStatus)
+
+{- | What a REST call got: an HTTP response, any status, or none in time. A
+POST that timed out may still have landed.
+-}
+data RestResult = Responded RestResponse | RestTimeout
+    deriving stock (Eq, Show)
+
+data RestResponse = RestResponse
+    { status :: HttpStatus
+    , headers :: Headers
+    , body :: ByteString
+    }
+    deriving stock (Eq, Show)
+
+{- | A response's header fields, looked up by a case-insensitive name (RFC
+9110 s5.1). A repeated field is one value, joined in order by ", " (s5.3).
+-}
+newtype Headers = Headers (Map Text Text)
+    deriving stock (Eq, Show)
+
+-- | These fields, in the order they came.
+headers :: [(Text, Text)] -> Headers
+headers =
+    Headers
+        . Map.fromListWith (\later earlier -> earlier <> ", " <> later)
+        . map (first Text.toLower)
+
+-- | The field of this name, in any case.
+header :: Text -> Headers -> Maybe Text
+header name (Headers fields) = Map.lookup (Text.toLower name) fields

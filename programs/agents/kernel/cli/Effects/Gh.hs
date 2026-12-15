@@ -30,10 +30,7 @@ import Data.Aeson (Value (Object), eitherDecodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Bifunctor (first)
-import Data.ByteString (ByteString)
 import Data.Char (isDigit)
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -50,6 +47,13 @@ import Effectful (
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Exception (throwIO)
 import Effects.FileSystem (RoFileSystem, procHere)
+import State.Cli.Rest (
+    Headers,
+    RestResponse (..),
+    RestResult (..),
+    header,
+    headers,
+ )
 import State.Protocol.Advice (PrRef (..), PrView (..), prViewFields)
 import State.Review.Gather (GraphQl (..), Variable (..))
 import State.Run.Observation (HttpStatus, httpOk, parseHttpStatus)
@@ -80,36 +84,6 @@ with no query string.
 -}
 newtype ApiPath = ApiPath Text
     deriving stock (Eq, Show)
-
-{- | What a REST call got: an HTTP response, any status, or none in time. A
-POST that timed out may still have landed.
--}
-data RestResult = Responded RestResponse | RestTimeout
-    deriving stock (Eq, Show)
-
-data RestResponse = RestResponse
-    { status :: HttpStatus
-    , headers :: Headers
-    , body :: ByteString
-    }
-    deriving stock (Eq, Show)
-
-{- | A response's header fields, looked up by a case-insensitive name (RFC
-9110 s5.1). A repeated field is one value, joined in order by ", " (s5.3).
--}
-newtype Headers = Headers (Map Text Text)
-    deriving stock (Eq, Show)
-
--- | These fields, in the order they came.
-headers :: [(Text, Text)] -> Headers
-headers =
-    Headers
-        . Map.fromListWith (\later earlier -> earlier <> ", " <> later)
-        . map (first Text.toLower)
-
--- | The field of this name, in any case.
-header :: Text -> Headers -> Maybe Text
-header name (Headers fields) = Map.lookup (Text.toLower name) fields
 
 -- | What @gh pr view@ did for this PR.
 prView :: (Gh :> es) => PrRef -> Eff es PrView
