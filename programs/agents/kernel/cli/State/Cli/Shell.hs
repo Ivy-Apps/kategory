@@ -340,7 +340,12 @@ import State.Review.Cause qualified as Cause
 import State.Review.Finding (ConcernId, concernIdText)
 import State.Review.Finding qualified as Finding
 import State.Review.Gather qualified as Gather
-import State.Review.Handback (exampleBlock, findingBlocks, renderBlock)
+import State.Review.Handback (
+    VerdictBlock (..),
+    exampleBlock,
+    findingBlocks,
+    renderBlock,
+ )
 import State.Review.Log qualified as ReviewLog
 import State.Review.Report qualified as Review
 import State.Review.Seed (Tiered (..), lockedNames, lockedReviewers)
@@ -1959,6 +1964,24 @@ runAnswer steps call found want = case want of
     Hook.HandedBack message agent role usage -> do
         linked <- callerSpan call
         head' <- maybe (pure Nothing) spanHead linked
+        -- A verifier's verdicts are checked before the lock: a run that does not read logs nothing here.
+        verifying <-
+            maybe
+                (pure Nothing)
+                ( \link ->
+                    either (const Nothing) id
+                        <$> verdictsChecked
+                            link.run
+                            ( \state -> case Fold.spanNode state link.spanId of
+                                Just (OnVerifier group) -> Just group
+                                Just (OnSlice _) -> Nothing
+                                Just (OnReviewer _) -> Nothing
+                                Just OnNoNode -> Nothing
+                                Nothing -> Nothing
+                            )
+                            message
+                )
+                linked
         runPr >>= \pr -> onHook pr $ \stamp run ->
             let sources = hookSources run.state.run agent role message
                 said = either (failureText "handback") (.text)
@@ -1971,10 +1994,11 @@ runAnswer steps call found want = case want of
                     Just (_, OnVerifier _) -> (Nothing, Nothing)
                     Just (_, OnNoNode) -> (Nothing, Nothing)
                     Nothing -> (Nothing, Nothing)
-                (added, spanEnding) = case reviewing of
-                    Just (by, slot) ->
+                (added, spanEnding) = case (reviewing, verifierTold run.state verifying message) of
+                    (Just (by, slot), _) ->
                         (`WithHandback` message) <$> reviewerTold stamp run role slot (Just by) message
-                    Nothing -> ([], endingOf message)
+                    (Nothing, Just verified) -> (`WithHandback` message) <$> verified
+                    (Nothing, Nothing) -> ([], endingOf message)
                 -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
                 ended =
                     [ end
@@ -1983,7 +2007,10 @@ runAnswer steps call found want = case want of
                     ]
                 -- Its block's events only when its end moves the reviewer: the lead's pipe may have logged them.
                 blockEvents = case commit stamp run ended of
-                    Right (_, after) | after.state.reviewers /= run.state.reviewers -> added
+                    Right (_, after)
+                        | after.state.reviewers /= run.state.reviewers
+                            || after.state.verifiers /= run.state.verifiers ->
+                            added
                     _ -> []
                 told plan =
                     record
@@ -2374,6 +2401,15 @@ execute steps = \case
             Left failure -> pure (Left failure)
             Right message -> do
                 again <- rereadable
+                -- A verifier's verdicts are checked before the lock, as the hook checks them.
+                checking <- case worked of
+                    Just (WorkedVerifier group) ->
+                        runHere >>= \case
+                            Nothing -> pure (Right Nothing)
+                            Just run -> verdictsChecked run (const (Just group)) message
+                    Just (WorkedSlice _) -> pure (Right Nothing)
+                    Just (WorkedReviewer _) -> pure (Right Nothing)
+                    Nothing -> pure (Right Nothing)
                 appendingOn
                     ( endedBy $ \stamp run ->
                         let workerHandback slice =
@@ -2405,6 +2441,8 @@ execute steps = \case
                                             Just (WorkedReviewer reviewer) ->
                                                 Right (reviewerHandback stamp run role reviewer message)
                                             Just (WorkedSlice slice) -> workerHandback (Just slice)
+                                            Just (WorkedVerifier group) ->
+                                                checking >>= \checked -> verifierHandback run group checked message
                                             Nothing -> workerHandback Nothing
                                         )
                                 )
@@ -2672,6 +2710,89 @@ newtype VerdictsUnread = VerdictsUnread Text
     deriving stock (Show)
 
 instance Exception VerdictsUnread
+
+{- | A verifier's hand-back on the group the run names, its verdicts
+checked as 'checkVerdicts' checks them, against the decisions on the
+group's findings alone: a verdict on any other is refused as not kept.
+Read before the lock, the run read without it as 'reviewingHere' reads.
+None for a group the run never planted. A head that does not fetch, or a
+review that logged none, checks nothing ('Attempt.Unread'): the attempt fails.
+-}
+verdictsChecked ::
+    (Git :> es, Log :> es) =>
+    RunId ->
+    (RunState -> Maybe Verification.VerifierGroup) ->
+    Text ->
+    Eff es (Either Failure (Maybe (Verification.VerifierGroup, Attempt.Checked)))
+verdictsChecked runId groupIn message =
+    replayedRun runId >>= \case
+        Left failure -> pure (Left failure)
+        Right state -> case groupIn state >>= \group -> (group,) <$> Verifier.groupFindings group state.verifiers of
+            Nothing -> pure (Right Nothing)
+            Just (group, findings) ->
+                Right . Just . (group,) <$> case ReviewLog.diffOf state.review of
+                    Just ReviewLog.Diff {base, headSha = Just head', files} ->
+                        either (\(VerdictsUnread why) -> Attempt.Unread why) Attempt.Checked
+                            <$> try
+                                ( checkVerdicts
+                                    head'
+                                    base
+                                    files
+                                    ( Map.restrictKeys
+                                        (ReviewLog.triagedDecisions state.review)
+                                        (Set.fromList (toList findings))
+                                    )
+                                    (Map.toList (Attempt.verdictsOf message).verdicts)
+                                )
+                    _ -> pure (Attempt.Unread "the review logged no reviewed head")
+
+{- | How a verifier's hand-back of this group settles, with the verdicts
+checked before the lock ('verdictsChecked'): its passed verdicts, then the
+end of its span. Only an open span ends: the lead pipes in a hand-back
+whose hook missed, so a group whose worker ended, or that the run never
+planted, is refused, logging nothing.
+-}
+verifierHandback ::
+    Loaded ->
+    Verification.VerifierGroup ->
+    Maybe (Verification.VerifierGroup, Attempt.Checked) ->
+    Text ->
+    Either Failure Plan
+verifierHandback run group checked message =
+    case ( [ SpanId worker.spawnedAt
+           | worker <- run.state.workers
+           , worker.node == OnVerifier group
+           ]
+         , verifierTold run.state checked message
+         ) of
+        (span' : _, Just (added, told')) ->
+            Right
+                ( Plan
+                    (added <> [SpanEnded span' (WithHandback told' message) Event.unreported Nothing])
+                    (\_ new -> printed (recordedLines new))
+                )
+        _ ->
+            Left
+                ( Failure
+                    BadInput
+                    ("verifier " <> Verifier.groupText group)
+                    "no worker of this group is running: its hand-back is recorded, or the run never planted it"
+                    (pure "state next")
+                )
+
+{- | What a verifier's hand-back tells, and the verdicts it adds, by its
+group's findings and the verdicts logged before ('Attempt.settleVerdicts'):
+none for a group the run lacks.
+-}
+verifierTold ::
+    RunState ->
+    Maybe (Verification.VerifierGroup, Attempt.Checked) ->
+    Text ->
+    Maybe ([Event], Event.Told)
+verifierTold state checked message = do
+    (group, checks) <- checked
+    findings <- Verifier.groupFindings group state.verifiers
+    pure (Attempt.settleVerdicts findings state.review.verifications message checks)
 
 -- | The requirements the run's review is checked against, where it keeps them.
 reviewRequirements :: RequirementsAt ParentReview -> RunState -> Requirements

@@ -207,6 +207,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (parseSlot, slotText)
 import State.Review.Slot qualified as Review
+import State.Review.Verification (VerifierGroup)
 import State.Role (RoleDef (..), defaultFlow, fuelTakes)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -512,8 +513,11 @@ data Review
 data NextFormat = NextLines | ReadyList
     deriving stock (Eq, Show)
 
--- | The plan's node a worker's hand-back ends: a slice worker's slice, or a reviewer's reviewer.
-data Worked = WorkedSlice SliceId | WorkedReviewer Review.Slot
+-- | The plan's node a worker's hand-back ends: a slice worker's slice, a reviewer's reviewer, or a verifier's group.
+data Worked
+    = WorkedSlice SliceId
+    | WorkedReviewer Review.Slot
+    | WorkedVerifier VerifierGroup
     deriving stock (Eq, Show)
 
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
@@ -829,7 +833,7 @@ commandInfo steps scope argv =
                     knownRole steps anyRole role >>= \known ->
                         HandbackOf known
                             <$> traverse runId child
-                            <*> traverse (workedBy known) worked
+                            <*> traverse ($ known) worked
                 )
                     <$> textArgument "<role>"
                     <*> optional
@@ -839,12 +843,18 @@ commandInfo steps scope argv =
                             "the child run handing back, when the hand-back names none"
                         )
                     <*> optional
-                        ( Left <$> textOption "slice" "<id>" "the slice its worker worked"
-                            <|> Right
+                        ( (\raw _ -> WorkedSlice <$> sliceIdOf raw)
+                            <$> textOption "slice" "<id>" "the slice its worker worked"
+                            <|> flip reviewerWorked
                                 <$> textOption
                                     "reviewer"
                                     "<id>"
                                     "the reviewer a reviewer worked, when its hand-back hook missed it"
+                            <|> (\raw _ -> WorkedVerifier <$> groupOf raw)
+                                <$> textOption
+                                    "verifier"
+                                    "<group>"
+                                    "the group a verifier checked, when its hand-back hook missed it"
                         )
             , sub
                 "next"
@@ -1677,22 +1687,20 @@ commandInfo steps scope argv =
                 . slotOf
                 <$> textArgument "<id>"
     -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
-    workedBy role = \case
-        Left raw -> WorkedSlice <$> sliceIdOf raw
-        Right raw ->
-            slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
-                worker
-                    | worker == role -> Right (WorkedReviewer reviewer)
-                    | otherwise ->
-                        Left
-                            ( usage
-                                ("--reviewer " <> raw)
-                                ( "only the role a reviewer runs as ends it: state handback "
-                                    <> roleText worker
-                                    <> " --reviewer "
-                                    <> raw
-                                )
+    reviewerWorked role raw =
+        slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
+            worker
+                | worker == role -> Right (WorkedReviewer reviewer)
+                | otherwise ->
+                    Left
+                        ( usage
+                            ("--reviewer " <> raw)
+                            ( "only the role a reviewer runs as ends it: state handback "
+                                <> roleText worker
+                                <> " --reviewer "
+                                <> raw
                             )
+                        )
     slotOf raw =
         parsedOr
             ("reviewer " <> raw)

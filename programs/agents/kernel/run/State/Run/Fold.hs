@@ -1318,10 +1318,7 @@ applyArm g state n = \case
                                 told
                                 unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
                         OnVerifier group ->
-                            unparked
-                                { verifiers =
-                                    Work.amended group (Work.toldEnding told) state.verifiers
-                                }
+                            unparked {verifiers = Verifier.replaced group told state.verifiers}
                         OnSlice _ -> unparked
                         OnNoNode -> unparked
             (WithHandback _ _, (_, [])) -> Left (SpanNotOpen ended)
@@ -2384,7 +2381,7 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
             Just
                 ( Verifier.planting
                     (fuelOf state)
-                    (Map.fromList decisions <> earlier)
+                    (Map.fromList decisions <> Log.triagedDecisions state.review)
                     state.verifiers
                 , Event.tookIn scope VerifyPlanDone
                 )
@@ -2393,13 +2390,6 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
     (Reviews FlowName.Review _, _) -> Nothing
     (Reviews FlowName.PrReview _, Nothing) -> Nothing
     (Leads _, _) -> Nothing
-  where
-    earlier =
-        Map.fromList
-            [ (fid, decision)
-            | (fid, logged) <- Map.toList state.review.found
-            , Log.Triaged decision <- [logged.triage]
-            ]
 
 {- | The risk a review's risk loop gathers, logged in the write of the
 loop's @notes.done@, before it: its researchers' hand-backs and its

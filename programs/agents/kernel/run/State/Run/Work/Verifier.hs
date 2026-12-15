@@ -9,6 +9,7 @@ checked. Where each finding stands is derived ('standings').
 -}
 module State.Run.Work.Verifier (
     VerifierWork,
+    VerifierNotes (..),
     VerifyGroup (..),
     kind,
     minorBatch,
@@ -21,6 +22,9 @@ module State.Run.Work.Verifier (
     sendable,
     spanned,
     ended,
+    replaced,
+    groupFindings,
+    lastRejection,
     briefPrefix,
     briefGroup,
     groupText,
@@ -55,6 +59,7 @@ import State.Run.Event (
     ChildTask (..),
     Event (VerifierPlanted, VerifiersPastCap),
     SpanEnding (..),
+    Told (..),
  )
 import State.Run.Work (
     AsSpan (..),
@@ -69,10 +74,27 @@ import State.Run.Work (
  )
 import State.Run.Work qualified as Work
 import State.Show (tshow)
+import State.Step.Artifact (NonBlank)
 import State.Step.Fan qualified as Fan
 
--- | No status is recorded of a group; the notes are the findings past the cap.
-type VerifierWork = Work VerifierGroup VerifyGroup Void (Set FindingId)
+-- | No status is recorded of a group; the notes are 'VerifierNotes'.
+type VerifierWork = Work VerifierGroup VerifyGroup Void VerifierNotes
+
+{- | The findings past the cap, and why the kernel rejected each group's
+latest hand-back, which its retry's brief gives: none once one is taken.
+-}
+data VerifierNotes = VerifierNotes
+    { pastCap :: Set FindingId
+    , rejected :: Map VerifierGroup NonBlank
+    }
+    deriving stock (Eq, Show)
+
+-- | Only 'Work.empty' combines notes: no two sets of notes ever meet.
+instance Semigroup VerifierNotes where
+    VerifierNotes a b <> VerifierNotes c d = VerifierNotes (a <> c) (b <> d)
+
+instance Monoid VerifierNotes where
+    mempty = VerifierNotes Set.empty Map.empty
 
 -- | A verifier group: the kept findings one verifier checks.
 data VerifyGroup = VerifyGroup {group :: VerifierGroup, findings :: NonEmpty FindingId}
@@ -149,7 +171,7 @@ planting fuel decisions work =
            ]
   where
     planned = Work.nodesOf kind work
-    taken = Set.fromList (concatMap (toList . (.findings)) planned) <> work.notes
+    taken = Set.fromList (concatMap (toList . (.findings)) planned) <> work.notes.pastCap
     (within, beyond) =
         splitAt
             (fromIntegral (atFuel fuel kind.runsAs.perPlan) - length planned)
@@ -167,7 +189,11 @@ planted n group findings work =
 
 -- | These findings never get a verifier: the cap was spent.
 pastCapped :: NonEmpty FindingId -> VerifierWork -> VerifierWork
-pastCapped findings work = work {notes = work.notes <> Set.fromList (toList findings)}
+pastCapped findings work =
+    work
+        { notes =
+            work.notes {pastCap = work.notes.pastCap <> Set.fromList (toList findings)}
+        }
 
 {- | Where each grouped finding stands at this Fuel: 'Settled' once a group
 holding it settled, else 'PastCap' when the cap left it out, else 'Open'.
@@ -179,7 +205,7 @@ standings :: Fuel -> VerifierWork -> Map FindingId GroupStanding
 standings fuel work =
     Map.unionsWith
         max'
-        ( Map.fromSet (const PastCap) work.notes
+        ( Map.fromSet (const PastCap) work.notes.pastCap
             : [ Map.fromList [(fid, standing) | fid <- toList node.findings]
               | node <- Work.nodesOf kind work
               , let standing = if settled node.group then Settled else Open
@@ -247,11 +273,39 @@ refuses the end.
 -}
 ended :: VerifierGroup -> SpanEnding -> VerifierWork -> VerifierWork
 ended group ending work =
-    fromRight work (Work.ended kind group (Work.versionOf work group) endingOf work)
+    toldBy group (toldOf ending) $
+        fromRight work (Work.ended kind group (Work.versionOf work group) endingOf work)
   where
     endingOf = case ending of
         WithHandback told _ -> Work.toldEnding told
         NoHandback _ -> Work.Failed
+    toldOf = \case
+        WithHandback told _ -> Just told
+        NoHandback _ -> Nothing
+
+-- | A real hand-back replaced the hand-back-less end of the group's latest worker.
+replaced :: VerifierGroup -> Told -> VerifierWork -> VerifierWork
+replaced group told work =
+    toldBy group (Just told) (Work.amended group (Work.toldEnding told) work)
+
+-- | The group's latest rejection, as this hand-back, if any, leaves it.
+toldBy :: VerifierGroup -> Maybe Told -> VerifierWork -> VerifierWork
+toldBy group told work = case told of
+    Just (Rejected why) -> withRejected (Map.insert group why)
+    Just (Told _) -> withRejected (Map.delete group)
+    Just (Concerned _ _) -> withRejected (Map.delete group)
+    Just (Trimmed _ _) -> withRejected (Map.delete group)
+    Nothing -> work
+  where
+    withRejected change = work {notes = work.notes {rejected = change work.notes.rejected}}
+
+-- | The findings of a group the run planted.
+groupFindings :: VerifierGroup -> VerifierWork -> Maybe (NonEmpty FindingId)
+groupFindings group work = either (const Nothing) (Just . (.findings)) (Work.known kind group work)
+
+-- | Why the kernel rejected the group's latest hand-back, if it did.
+lastRejection :: VerifierGroup -> VerifierWork -> Maybe NonBlank
+lastRejection group work = Map.lookup group work.notes.rejected
 
 -- | The brief line that names a verifier's group, which its spawn and hand-back hooks read.
 briefPrefix :: Text

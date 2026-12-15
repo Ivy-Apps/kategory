@@ -2622,6 +2622,27 @@ atLine steps g state action more = case state.at of
                     (spawnedRole <> " --reviewer " <> spawnedId "")
                 )
             )
+        | place.name == verifiersAwait ->
+            ( atPlace
+                place
+                ( tshow
+                    (length groups - length (Verifier.unsettled (fuelOf state) state.verifiers))
+                    <> " of "
+                    <> tshow (length groups)
+                    <> " verifier groups done"
+                )
+                :| ( "next: the await ends by itself once every verifier group is done"
+                        : batchLines Verifier.kind.noun
+                            <> [ "each verifier's brief holds the line "
+                                    <> Verifier.briefPrefix
+                                    <> " "
+                                    <> slotName IdSlot
+                                    <> ", the group SPAWN names: its spawn and hand-back move that group"
+                               ]
+                   )
+            , -- The spawn hook alone records a verifier's span: no command records it by hand.
+              Just (missedHook id Nothing (spawnedRole <> " --verifier " <> spawnedId ""))
+            )
     At place -> stepLines place []
     Out -> ("at the end: the flow is done" :| [], Nothing)
     Exit -> ("at the end: the flow is done" :| [], Nothing)
@@ -2686,6 +2707,7 @@ atLine steps g state action more = case state.at of
         1 -> ", 1 slice worker still running"
         n -> ", " <> tshow n <> " slice workers still running"
     reviewers = Work.nodesOf Reviewer.kind state.reviewers
+    groups = Work.nodesOf Verifier.kind state.verifiers
     -- A slice's merge is the status that frees the slices waiting on it.
     merged slice = Work.enabled Slice.kind state.slices slice.id
 

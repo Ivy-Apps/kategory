@@ -546,10 +546,11 @@ sliceBrief steps g state agent slice =
 
 {- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
 and hand-back hooks read, where it reads the diff, then each finding of the
-group. A finding's id, place and kept severity stay outside the fence; its
-title and why are a reviewer's words, so they sit in an @untrusted-data@
-fence (OWASP LLM01:2025). Then the step's brief where the run is. Refused
-for a group the run never planted.
+group with no verdict yet: on a retry, the findings left and why the last
+hand-back was rejected. A finding's id, place and kept severity stay outside
+the fence; its title, why and fix are a reviewer's words, so they sit in an
+@untrusted-data@ fence (OWASP LLM01:2025). Then the step's brief where the
+run is. Refused for a group the run never planted.
 -}
 verifierBrief ::
     Steps ->
@@ -567,10 +568,16 @@ verifierBrief steps g state agent group = do
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
                 <> reviewDirLine (Log.diffOf state.review)
+                <> [ "The last hand-back was rejected: " <> nonBlankText why
+                   | Just why <- [Verifier.lastRejection group state.verifiers]
+                   ]
                 <> ["", "The findings to check:"]
                 <> concatMap
                     findingLines
-                    (mapMaybe (`Map.lookup` state.review.found) (toList found.findings))
+                    ( mapMaybe
+                        (`Map.lookup` state.review.found)
+                        (filter (`Map.notMember` state.review.verifications) (toList found.findings))
+                    )
             )
             <> fold (stepBrief steps g state agent)
         )
@@ -587,7 +594,10 @@ verifierBrief steps g state agent group = do
                 ( fenced
                     "finding"
                     ( Text.unlines
-                        [nonBlankText logged.finding.title, nonBlankText logged.finding.why]
+                        [ nonBlankText logged.finding.title
+                        , nonBlankText logged.finding.why
+                        , "Fix: " <> nonBlankText logged.finding.fix
+                        ]
                     )
                 )
     -- Only kept findings are planted: the raised severity stands for no other call.
