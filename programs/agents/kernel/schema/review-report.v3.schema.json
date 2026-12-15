@@ -361,7 +361,38 @@
               "type": "object",
               "required": ["artifactLocation", "region"]
             }
-          }
+          },
+          "$comment": "Each category and discard reason that carries data always writes it.",
+          "allOf": [
+            {
+              "if": {
+                "required": ["category"],
+                "properties": { "category": { "enum": ["bug", "security", "data_integrity"] } }
+              },
+              "then": { "required": ["confidence"] }
+            },
+            {
+              "if": {
+                "required": ["category"],
+                "properties": { "category": { "const": "requirement" } }
+              },
+              "then": { "required": ["requirement"] }
+            },
+            {
+              "if": {
+                "required": ["category"],
+                "properties": { "category": { "const": "rule" } }
+              },
+              "then": { "required": ["rulePath"] }
+            },
+            {
+              "if": {
+                "required": ["discardReason"],
+                "properties": { "discardReason": { "const": "duplicate" } }
+              },
+              "then": { "required": ["duplicateOf"] }
+            }
+          ]
         }
       },
       "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and no placement; a kept one, with none, its category and its placement.",
