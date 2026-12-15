@@ -66,7 +66,7 @@ import State.Artifact (
 import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (scopePath, unqualify)
 import State.Category.Fuel (Fuel (..), fuelName)
-import State.FlowName (ReviewedFlow (..))
+import State.FlowName (ReviewedFlow (..), flowText)
 import State.Golden (golden)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
@@ -420,6 +420,10 @@ spec = describe "Data.Payload.Event" $ do
 
     it "spells every case of each enum the log writes in lowercase snake_case" $
         filter (not . snakeCase) enumSpellings
+            `shouldBe` []
+
+    it "spells every flow name the log writes in lowercase kebab-case" $
+        filter (not . kebabCase) (map flowText [minBound ..])
             `shouldBe` []
 
     it "spells every task state's kind in lowercase snake_case" . hedgehog $ do
@@ -1553,7 +1557,7 @@ jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
 {- | Every case of each nullary enum a payload holds, as the log spells it.
 A flow's name is not one: like a role's (@review-lead@), it is the name
-@state init --flow@ takes, so @pr-review@ keeps its hyphen.
+@state init --flow@ takes, so it is kebab-case ('kebabCase').
 -}
 enumSpellings :: [Text]
 enumSpellings =
@@ -1591,11 +1595,18 @@ enumSpellings =
 
 -- | Lowercase snake_case: words of @a-z@ and @0-9@, joined by single underscores.
 snakeCase :: Text -> Bool
-snakeCase =
+snakeCase = lowerWordsJoinedBy "_"
+
+-- | Lowercase kebab-case: words of @a-z@ and @0-9@, joined by single hyphens.
+kebabCase :: Text -> Bool
+kebabCase = lowerWordsJoinedBy "-"
+
+lowerWordsJoinedBy :: Text -> Text -> Bool
+lowerWordsJoinedBy separator =
     all
         ( \word -> not (Text.null word) && Text.all (\c -> isAsciiLower c || isDigit c) word
         )
-        . Text.splitOn "_"
+        . Text.splitOn separator
 
 -- | These events' payloads as one JSON array, a payload a line, each verbatim.
 payloads :: NonEmpty Event -> Text

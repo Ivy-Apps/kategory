@@ -687,6 +687,11 @@ untargetedReview reviewed =
         "a review run reviews a PR or a diff: name --pr <url> or --base <ref>"
         (pure (reviewInitFix reviewed))
 
+-- | The review flows' names, as @--flow@ takes them: @review or pr-review@.
+reviewedNames :: Text
+reviewedNames =
+    Text.intercalate " or " (map (flowText . reviewedFlow) [minBound .. maxBound])
+
 {- | Help asked for, or argv the grammar rejects: optparse's verdict. Its
 exit code tells the two apart, so the shell, which owns exit codes, renders it.
 -}
@@ -2079,7 +2084,10 @@ initArgs =
             (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
             (_, _, Just _) ->
                 Left
-                    (usage "--base" "only a review run, --flow review or pr-review, takes a base")
+                    ( usage
+                        "--base"
+                        ("only a review run, --flow " <> reviewedNames <> ", takes a base")
+                    )
             (Just (Right led), _, Nothing) -> Right (Just (Leads led))
             (Nothing, _, Nothing) -> Right Nothing
         let mine = if child then FromCaller else FromUser

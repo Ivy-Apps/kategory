@@ -43,7 +43,6 @@ import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text.Read (decimal)
 import Data.Void (Void, absurd)
 import Numeric.Natural (Natural)
 import State.Category.Flow (AgentRole)
@@ -73,7 +72,7 @@ import State.Run.Work (
     Work (notes),
  )
 import State.Run.Work qualified as Work
-import State.Show (tshow)
+import State.Show (parsePositive, tshow)
 import State.Step.Artifact (NonBlank)
 import State.Step.Fan qualified as Fan
 
@@ -316,9 +315,6 @@ groupText (VerifierGroup n) = tshow n
 briefGroup :: AgentRole -> Text -> Maybe VerifierGroup
 briefGroup = Work.briefNode kind briefPrefix parseGroup
 
--- | A group by the number 'groupText' prints.
+-- | A group by the number 'groupText' prints: groups count from 1.
 parseGroup :: Text -> Maybe VerifierGroup
-parseGroup raw = case decimal raw of
-    Right (n, "") -> Just (VerifierGroup n)
-    Right _ -> Nothing
-    Left _ -> Nothing
+parseGroup = fmap VerifierGroup . parsePositive

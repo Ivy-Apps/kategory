@@ -56,11 +56,12 @@ import State.Review.Finding (
     findingNoText,
     findingNosPast,
     lineFrom,
+    linesStart,
     locationPath,
     locationText,
     parseFindingId,
     parseFindingNo,
-    parseLine,
+    parseLocation,
     parsePath,
     parseSeverity,
     pathText,
@@ -705,9 +706,11 @@ findingVerdictOf rest = case word rest of
         let (place, quote) = word text'
         (path, line) <- placeOf place
         Evidence path line . Quote <$> (parseNonBlank =<< quotedWhole quote)
-    placeOf place = case Text.breakOnEnd ":" place of
-        (pathColon, lineRaw) ->
-            (,) <$> (parsePath =<< Text.stripSuffix ":" pathColon) <*> parseLine lineRaw
+    -- Evidence cites one line, which a strict 'parseLocation' place always has.
+    placeOf place = case parseLocation place of
+        Just (AtLines path lines') -> Just (path, linesStart lines')
+        Just (InFile _) -> Nothing
+        Nothing -> Nothing
 
 -- | The text between a double quote opening it and one closing it, its outer spaces dropped first.
 quotedWhole :: Text -> Maybe Text

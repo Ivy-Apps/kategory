@@ -2,11 +2,10 @@ module State.Run.Work.VerifierSpec (spec) where
 
 import Data.Either (fromRight)
 import Data.Foldable (for_, toList)
-import Data.List (sort, sortOn)
+import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Ord (Down (..))
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -41,10 +40,18 @@ spec = describe "State.Run.Work.Verifier" $ do
             . hedgehog
             $ do
                 decisions <- forAll genDecisions
-                concatMap toList (Verifier.verifyGroups decisions)
-                    === map
-                        fst
-                        (sortOn (\(finding, severity) -> (Down severity, finding)) (keptOf decisions))
+                let grouped = concatMap toList (Verifier.verifyGroups decisions)
+                    severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
+                    inOrder earlier later = case compare (severityOf earlier) (severityOf later) of
+                        GT -> True
+                        EQ -> earlier < later
+                        LT -> False
+                sort grouped === sort (map fst (keptOf decisions))
+                [ pair
+                  | pair@(earlier, later) <- zip grouped (drop 1 grouped)
+                  , not (inOrder earlier later)
+                  ]
+                    === []
 
         it
             "gives each Blocker and Major its own group, and batches Minor and Nit up to 25"
