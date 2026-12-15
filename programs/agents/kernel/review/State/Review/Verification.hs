@@ -189,7 +189,7 @@ data Treatment
 
 -- | The severities that would block a merge, had they been proven.
 data Blocking = BlockingBlocker | BlockingMajor
-    deriving stock (Eq, Show, Enum, Bounded)
+    deriving stock (Eq, Show)
 
 {- | Why a verdict collapses a kept finding, at triage's severity. A
 Disproven one keeps it too, so every 'Treatment' shows one ('shownSeverity').

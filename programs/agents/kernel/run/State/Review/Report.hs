@@ -106,10 +106,11 @@ import State.Review.Render (
     render,
     reviewParts,
     verdictOf,
+    viewStage,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (GroupStanding, Verification, stageOf)
+import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -214,12 +215,7 @@ reviewReport pr events state =
     latest =
         let view = viewWith Log.latestView
          in Latest
-                { stage =
-                    stageOf
-                        state.judgement
-                        view.standings
-                        view.verifications
-                        [finding.id | (finding, Kept _ _) <- view.findings]
+                { stage = viewStage state.judgement view
                 , hunks
                 , view
                 }

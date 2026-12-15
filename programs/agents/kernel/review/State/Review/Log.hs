@@ -64,7 +64,6 @@ module State.Review.Log (
     reviewView,
     latestView,
     shortfalls,
-    stageOf,
     diffOf,
     diffFiles,
     hunks,
@@ -142,10 +141,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
-import State.Review.Verification (
-    Verification,
-    stageOf,
- )
+import State.Review.Verification (Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
 

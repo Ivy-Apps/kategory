@@ -21,6 +21,7 @@ module State.Review.Render (
     ReviewPart (..),
     reviewParts,
     verdictOf,
+    viewStage,
     Kept (..),
     keptFinding,
     Placement (..),
@@ -355,12 +356,17 @@ findingComment hunks current stage kept = case placement hunks current kept of
 
 {- | How far the review got, which the labels read. The labels are only on
 kept findings, each of which the lead triaged, so the judgement is taken as
-given: whether an unfinished run's judgement exists is the report's to read.
+given: whether an unfinished run's judgement exists is the report's to read
+('viewStage').
 -}
 reviewStage :: ReviewView -> Stage
-reviewStage view =
+reviewStage = viewStage (Just ())
+
+-- | How far the review in a view got ('stageOf'), given the lead's judgement, if any.
+viewStage :: Maybe judgement -> ReviewView -> Stage
+viewStage judgement view =
     stageOf
-        (Just ())
+        judgement
         view.standings
         view.verifications
         [finding.id | (finding, Kept _ _) <- view.findings]
@@ -409,8 +415,8 @@ lists it as its verifier collapsed it alone.
 data Posting = Posts Placement | CollapsedAs Dropped
     deriving stock (Eq, Show)
 
-{- | Where a kept finding posts. The text cap keeps every inline body within
-'bodyLimit', so none moves to the summary for its size.
+{- | Where a kept finding posts, whatever its size: the text cap keeps every
+inline body within 'bodyLimit'.
 -}
 placement :: Hunks -> Round -> Kept -> Posting
 placement hunks current kept = case kept.treatment of
@@ -571,7 +577,7 @@ data Shelf
     deriving stock (Eq)
 
 -- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
-shelfOf :: Treatment.Treatment -> Maybe Shelf
+shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
     Treatment.Counts severity _ -> Just (bySeverity severity)
     Treatment.CountsUnchecked severity -> Just (bySeverity severity)

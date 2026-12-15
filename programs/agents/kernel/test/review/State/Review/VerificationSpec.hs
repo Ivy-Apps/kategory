@@ -1,15 +1,22 @@
--- | A verdict's rules: the reach a proven bad finding needs, its checking, and its quote's place.
+-- | A verdict's rules: the reach a proven bad finding needs, its checking, the stage, and its quote's place.
 module State.Review.VerificationSpec (spec) where
 
+import Data.List (nubBy)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, forAll, (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Review.Finding (Decision (..), FindingId, Severity (..))
+import State.Review.Finding (
+    Decision (..),
+    FindingId,
+    Severity (..),
+    Stage (..),
+ )
 import State.Review.FindingGen (
     genCategory,
     genDecision,
@@ -22,16 +29,19 @@ import State.Review.FindingGen (
     genSeverity,
     genVerification,
  )
-import State.Review.Fixtures (quoted)
+import State.Review.Fixtures (quoted, text)
+import State.Review.Fixtures qualified as Fixtures
 import State.Review.Verification (
     Checking (..),
     Evidence,
     GroupStanding (..),
+    Reason (..),
     Verification (..),
     VerifyRefusal (..),
     checking,
     quoteRefusal,
     renderRefusal,
+    stageOf,
     verdictRefusal,
  )
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -101,6 +111,47 @@ spec = describe "State.Review.Verification" $ do
             verdicts <- forAll (verdictsWithout findingId)
             standings <- forAll (groupsWithout findingId)
             checking verdicts standings findingId === Pending
+
+    describe "stageOf" $ do
+        it "derives the stage from the judgement and the kept finding's checking" $ do
+            let fid = Fixtures.findingId "1.blockers.1"
+                unproven = Map.singleton fid (Unproven (Reason (text "No path shown.")))
+                stageWith judgement standing verdicts =
+                    stageOf judgement (maybe Map.empty (Map.singleton fid) standing) verdicts [fid]
+            [ stageWith Nothing Nothing unproven
+                , stageWith (Just ()) Nothing Map.empty
+                , stageWith (Just ()) (Just Open) Map.empty
+                , stageWith (Just ()) (Just Settled) Map.empty
+                , stageWith (Just ()) (Just PastCap) Map.empty
+                , stageWith (Just ()) (Just Open) unproven
+                ]
+                `shouldBe` [Untriaged, Triaged, Triaged, Verified, Verified, Verified]
+
+        it "is verified once triaged and no kept finding waits on a verifier" $ hedgehog $ do
+            -- Gen.maybe leans to Just as the size grows: none half the time instead.
+            let evenly gen = Gen.choice [pure Nothing, Just <$> gen]
+            rows <-
+                forAll
+                    ( nubBy (\(a, _, _) (b, _, _) -> a == b)
+                        <$> Gen.list
+                            (Range.linear 0 4)
+                            ( (,,)
+                                <$> genFindingId
+                                <*> evenly genVerification
+                                <*> evenly genGroupStanding
+                            )
+                    )
+            let verdicts = Map.fromList [(fid, v) | (fid, Just v, _) <- rows]
+                standings = Map.fromList [(fid, s) | (fid, _, Just s) <- rows]
+                waits =
+                    any
+                        ( \(_, verdict, standing) -> isNothing verdict && standing `elem` [Nothing, Just Open]
+                        )
+                        rows
+            cover 10 "a kept finding waits" waits
+            cover 10 "none waits" (not waits)
+            stageOf (Just ()) standings verdicts (map (\(fid, _, _) -> fid) rows)
+                === if waits then Triaged else Verified
 
     describe "quoteRefusal" $ do
         it "takes a quote cut from the evidence's line, spaces around it trimmed"

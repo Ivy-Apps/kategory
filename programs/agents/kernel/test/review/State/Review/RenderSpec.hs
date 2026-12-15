@@ -726,20 +726,11 @@ spec = describe "State.Review.Render" $ do
 
     describe "fitting" $ do
         it "loses no bullet of an oversized review: each spills into a later part once" $ do
-            let many =
-                    [ ( resets
-                            { id = FindingId (round' 2) (LaneId TestsLane) (no k)
-                            , title = text (Text.replicate 50 "The limit resets. ")
-                            }
-                      , Kept Minor Other
-                      )
-                    | k <- [1 .. 200]
-                    ]
-                parts = reviewParts Map.empty (viewOf many)
+            let parts = reviewParts Map.empty (viewOf manyMinors)
                 bodies = map (markdownText . (.body)) (toList parts)
             length parts `shouldSatisfy` (> 1)
             [fid | part <- toList parts, FindingMarker fid _ <- markersIn part.body]
-                `shouldBe` [f.id | (f, _) <- many]
+                `shouldBe` [f.id | (f, _) <- manyMinors]
             for_ bodies $ \body -> do
                 bodyBytes body `shouldSatisfy` (<= bodyLimit)
                 balanced body `shouldBe` True
@@ -747,16 +738,7 @@ spec = describe "State.Review.Render" $ do
         it
             "shows part 1 alone in the v2 summary, how many more items spilled, its marker last"
             $ do
-                let many =
-                        [ ( resets
-                                { id = FindingId (round' 2) (LaneId TestsLane) (no k)
-                                , title = text (Text.replicate 50 "The limit resets. ")
-                                }
-                          , Kept Minor Other
-                          )
-                        | k <- [1 .. 200]
-                        ]
-                    summary = markdownText (render Map.empty (viewOf many)).summary
+                let summary = markdownText (render Map.empty (viewOf manyMinors)).summary
                 bodyBytes summary `shouldSatisfy` (<= bodyLimit)
                 summary `shouldSatisfy` Text.isInfixOf "more not shown.\n\n<!-- review:summary"
                 balanced summary `shouldBe` True
@@ -1444,6 +1426,18 @@ limiterAt from to = AtLines limiter (spanning (line from) (line to))
 
 limiterHunks :: Hunks
 limiterHunks = Map.fromList [(limiter, [Hunk 30 20]), (apiTest, [Hunk 1 40])]
+
+-- | 200 kept minors with long titles: more than one body holds.
+manyMinors :: [(Finding FindingId, Decision)]
+manyMinors =
+    [ ( resets
+            { id = FindingId (round' 2) (LaneId TestsLane) (no k)
+            , title = text (Text.replicate 50 "The limit resets. ")
+            }
+      , Kept Minor Other
+      )
+    | k <- [1 .. 200]
+    ]
 
 -- | 'resets' kept at the triaged severity, and Proven at the other, quoting line 42.
 provenAt :: Severity -> Severity -> ReviewView
