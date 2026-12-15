@@ -2,8 +2,8 @@
 first create-review payload each makes for the same review.
 
 @test/golden/poster/post-py-first-payload.json@ is post.py's
-@review_payload(read_report(...))@ of @test/golden/report/review-report.json@,
-frozen once with @python3 -I -B@. @test/golden/poster/review-report.v3.json@
+@review_payload(read_report(...))@ of the v2 golden report, frozen once with
+@python3 -I -B@; post.py's post path and that report are gone since. @test/golden/poster/review-report.v3.json@
 is that report as a v3 plan: its summary without post.py's summary marker,
 its one line comment as is.
 

@@ -2,46 +2,25 @@
 
 - provider-env --lead M --worker M: prints the env var the models' provider
   reads its key from.
-- posted --pr N --sha S: prints `true` when our review of commit S is on PR N,
-  else `false`.
 - redact --env NAME... --out DIR PATH...: copies each PATH into the new DIR
   with every named env value blanked, and fails closed: a copy that still
-  holds a value is deleted.
-- post --pr N --report FILE: posts the kernel's review report as one review,
-  once per head commit.
+  holds a value is deleted. Symbolic links are dropped, never followed.
 
-`posted` and `post` call `gh`, which reads GH_TOKEN; they read the repository
-from GH_REPO. Exits 2 on a usage error or a malformed report, 1 on a failure.
+Exits 2 on a usage error, 1 when a copy still held a value.
 
 Runs on the GitHub runner's python3, 3.12, as `python3 -I`: stdlib only, and no
 API newer than 3.12.
 """
 
 import argparse
-import json
 import os
-import re
 import shutil
 import sqlite3
-import subprocess
 import sys
-import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import NewType, cast
-
-type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
-
-# The prefix of the marker line the kernel ends every review body with, such
-# as `<!-- review:summary round:2 -->`: `posted` finds our review by it. Its
-# format is the kernel's: programs/agents/kernel/review/State/Review/Render.hs.
-SUMMARY_MARKER = "<!-- review:summary"
-
-# The author of every review GITHUB_TOKEN posts.
-BOT = "github-actions[bot]"
-SHA = re.compile(r"[0-9a-f]{40}")
 
 # The env var each provider's key lives in, as OpenCode reads it.
 PROVIDER_KEYS = {
@@ -53,29 +32,9 @@ PROVIDER_KEYS = {
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 
-# GitHub asks for at least a second between content-creating requests, and
-# for a wait of at least a minute after a secondary rate limit whose answer
-# names no retry-after, which gh does not show:
-# https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
-CREATE_GAP_S = 1.0
-RATE_LIMIT_WAITS_S = (60.0, 60.0, 60.0)
-
-# A unified diff's hunk header; its group is the hunk's first new-side line.
-HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-
-# A commit's full id, as `sha` parses it: 40 lowercase hex digits.
-Sha = NewType("Sha", str)
-
-# A review body whose last line is the summary marker, as `marked` parses it.
-MarkedBody = NewType("MarkedBody", str)
-
 
 class UsageError(Exception):
     """A wrong argument or a malformed input: exit 2."""
-
-
-class GhError(Exception):
-    """gh failed for a reason no retry here handles: exit 1."""
 
 
 @dataclass(frozen=True)
@@ -85,62 +44,13 @@ class ProviderEnv:
 
 
 @dataclass(frozen=True)
-class Posted:
-    pr: int
-    sha: Sha
-
-
-@dataclass(frozen=True)
 class Redact:
     names: tuple[str, ...]
     out: Path
     paths: tuple[Path, ...]
 
 
-@dataclass(frozen=True)
-class Post:
-    pr: int
-    report: Path
-
-
-type Command = ProviderEnv | Posted | Redact | Post
-
-
-@dataclass(frozen=True)
-class Comment:
-    """An inline comment on lines of the diff's new side: GitHub's `line`, the
-    last, and its optional `start_line`, always below `line` when given."""
-
-    path: str
-    line: int
-    body: str
-    start_line: int | None = None
-
-
-@dataclass(frozen=True)
-class Report:
-    """The kernel's review, its bodies already fitted to GitHub's limit and
-    each ending in its summary marker line. `fallback` is the body to post
-    alone when GitHub refuses the inline comments: each finding as a bullet,
-    an inline one with its why and fix."""
-
-    head_sha: Sha
-    summary: MarkedBody
-    fallback: MarkedBody
-    inline: tuple[Comment, ...]
-
-
-@dataclass(frozen=True)
-class Created:
-    pass
-
-
-@dataclass(frozen=True)
-class Unprocessable:
-    """GitHub's 422: as reported, one comment it cannot place on the diff
-    refuses the whole review."""
-
-    message: str
+type Command = ProviderEnv | Redact
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -148,18 +58,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         match parse_command(argv):
             case ProviderEnv(lead, worker):
                 print(provider_key(lead, worker))
-            case Posted(pr, head):
-                print("true" if posted(gh_repo(), pr, head) else "false")
             case Redact(names, out, paths):
                 return redact_command(names, out, paths)
-            case Post(pr, report_path):
-                post(gh_repo(), pr, read_report(report_path), time.sleep)
     except UsageError as error:
         print(f"post.py: {error}", file=sys.stderr)
         return 2
-    except GhError as error:
-        print(f"post.py: gh failed: {error}", file=sys.stderr)
-        return 1
     return 0
 
 
@@ -167,12 +70,9 @@ class Args(argparse.Namespace):
     command: str = ""
     lead: str = ""
     worker: str = ""
-    pr: int = 0
-    sha: Sha = Sha("")
     env: list[str] | None = None
     out: Path = Path()
     paths: list[Path] | None = None
-    report: Path = Path()
 
 
 def parse_command(argv: Sequence[str] | None) -> Command:
@@ -185,50 +85,18 @@ def parse_command(argv: Sequence[str] | None) -> Command:
     provider = commands.add_parser("provider-env")
     _ = provider.add_argument("--lead", required=True)
     _ = provider.add_argument("--worker", required=True)
-    posted_ = commands.add_parser("posted")
-    _ = posted_.add_argument("--pr", type=pr_number, required=True)
-    _ = posted_.add_argument("--sha", type=sha, required=True)
     redact_ = commands.add_parser("redact")
     _ = redact_.add_argument("--env", action="append", required=True)
     _ = redact_.add_argument("--out", type=Path, required=True)
     _ = redact_.add_argument("paths", type=Path, nargs="+")
-    post_ = commands.add_parser("post")
-    _ = post_.add_argument("--pr", type=pr_number, required=True)
-    _ = post_.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv, namespace=Args())
     match args.command:
         case "provider-env":
             return ProviderEnv(args.lead, args.worker)
-        case "posted":
-            return Posted(args.pr, args.sha)
         case "redact":
             return Redact(tuple(args.env or ()), args.out, tuple(args.paths or ()))
-        case "post":
-            return Post(args.pr, args.report)
         case other:
             raise AssertionError(f"argparse knows no subcommand {other!r}")
-
-
-def pr_number(text: str) -> int:
-    if not re.fullmatch(r"[1-9][0-9]*", text):
-        raise argparse.ArgumentTypeError(f"not a pull request number: {text!r}")
-    return int(text)
-
-
-def sha(text: str) -> Sha:
-    """A UsageError, not argparse's error, so a bad `--sha` exits 2 the way a
-    bad report's headSha does."""
-    if not SHA.fullmatch(text):
-        raise UsageError(f"not a 40-hex commit sha: {text!r}")
-    return Sha(text)
-
-
-def gh_repo() -> str:
-    match os.environ.get("GH_REPO", ""):
-        case "":
-            raise UsageError("GH_REPO must name the repository, as owner/name")
-        case repo:
-            return repo
 
 
 # provider-env
@@ -260,307 +128,6 @@ def provider(model: str) -> str:
             raise UsageError(f"model {model!r} is not provider/model")
 
 
-# posted and post
-
-
-def post(repo: str, pr: int, report: Report, sleep: Callable[[float], None]) -> None:
-    """Posts the report as one review on its head commit, unless ours is there.
-    A comment GitHub's diff cannot anchor is left out first: the summary still
-    lists its finding, as far as its size limit lets it. After a 422 a review with a comment over lines posts once
-    more with each comment on its last line alone, as GitHub's rule for a range
-    is not documented; after a 422 on that, the report's fallback posts alone.
-    Each create after a refused one waits CREATE_GAP_S first."""
-    if posted(repo, pr, report.head_sha):
-        print(f"PR #{pr} already has our review of {report.head_sha}.", file=sys.stderr)
-        return
-    anchored, dropped = on_diff(report, diff_lines(pr_files(repo, pr)))
-    for comment in dropped:
-        print(
-            f"Left out the comment on {comment.path}:{comment.line}: GitHub's diff of the PR does not show that line.",
-            file=sys.stderr,
-        )
-    singled = last_lines(anchored)
-    tries = [anchored] if singled == anchored else [anchored, singled]
-    for attempt in tries:
-        match create_review(repo, pr, review_payload(attempt), sleep):
-            case Created():
-                return
-            case Unprocessable(message):
-                print(f"GitHub refused the review ({message}).", file=sys.stderr)
-                sleep(CREATE_GAP_S)
-    print("Posting the fallback review, its findings in the body.", file=sys.stderr)
-    match create_review(repo, pr, fallback_payload(report), sleep):
-        case Created():
-            return
-        case Unprocessable(message):
-            raise GhError(message)
-
-
-def pr_files(repo: str, pr: int) -> list[Json]:
-    """The PR's files as GitHub's REST API lists them: a file whose diff
-    GitHub does not show, as in a diff past its size limits, has no patch."""
-    result = gh(["api", "--paginate", f"repos/{repo}/pulls/{pr}/files?per_page=100"])
-    if result.returncode != 0:
-        raise GhError(result.stderr.strip())
-    return pages(result.stdout, "files")
-
-
-def diff_lines(files: Iterable[Json]) -> dict[str, frozenset[int]]:
-    """The new-side lines of each file's patch, added or context: the lines a
-    RIGHT-side comment can anchor on. A file without a patch has none."""
-    lines: dict[str, frozenset[int]] = {}
-    for file in files:
-        match file:
-            case {"filename": str() as path, "patch": str() as patch}:
-                lines[path] = patch_lines(patch)
-            case _:
-                pass
-    return lines
-
-
-def patch_lines(patch: str) -> frozenset[int]:
-    found: set[int] = set()
-    line = 0
-    for text in patch.splitlines():
-        match HUNK.match(text), text[:1]:
-            case (re.Match() as hunk, _):
-                line = int(hunk[1])
-            # A removed line and git's "\ No newline at end of file" are not on
-            # the new side.
-            case (None, "-" | "\\"):
-                pass
-            case (None, _):
-                found.add(line)
-                line += 1
-    return frozenset(found)
-
-
-def on_diff(
-    report: Report, lines: Mapping[str, frozenset[int]]
-) -> tuple[Report, tuple[Comment, ...]]:
-    """The report with only the comments whose lines are all in `lines`, and
-    the comments left out. GitHub refuses the whole review for one it cannot
-    anchor."""
-    kept: list[Comment] = []
-    dropped: list[Comment] = []
-    for comment in report.inline:
-        shown = lines.get(comment.path, frozenset())
-        (kept if anchors(comment, shown) else dropped).append(comment)
-    return replace(report, inline=tuple(kept)), tuple(dropped)
-
-
-def anchors(comment: Comment, lines: frozenset[int]) -> bool:
-    match comment.start_line:
-        case None:
-            return comment.line in lines
-        case int() as start:
-            return comment.line in lines and start in lines
-
-
-def posted(repo: str, pr: int, head: Sha) -> bool:
-    result = gh(["api", "--paginate", f"repos/{repo}/pulls/{pr}/reviews"])
-    if result.returncode != 0:
-        raise GhError(result.stderr.strip())
-    return already_posted(reviews(result.stdout), head)
-
-
-def already_posted(reviews: Iterable[Json], head: Sha) -> bool:
-    """Whether one of `reviews`, in GitHub's REST shape, is ours on `head`."""
-    return any(is_ours(review, head) for review in reviews)
-
-
-def is_ours(review: Json, head: Sha) -> bool:
-    match review:
-        case {
-            "user": {"login": str() as login},
-            "commit_id": str() as commit,
-            "body": str() as body,
-        }:
-            return login == BOT and commit == head and SUMMARY_MARKER in body
-        case _:
-            return False
-
-
-def reviews(text: str) -> list[Json]:
-    """The reviews `gh api --paginate` printed."""
-    return pages(text, "reviews")
-
-
-def pages(text: str, what: str) -> list[Json]:
-    """The items `gh api --paginate` printed: one JSON array per page."""
-    decoder = json.JSONDecoder()
-    found: list[Json] = []
-    index = 0
-    while (index := skip_space(text, index)) < len(text):
-        page, index = cast("tuple[Json, int]", decoder.raw_decode(text, index))
-        match page:
-            case list():
-                found.extend(cast("list[Json]", page))
-            case _:
-                raise GhError(f"a page of {what} is not a JSON array: {text[:200]!r}")
-    return found
-
-
-def skip_space(text: str, index: int) -> int:
-    return len(text) - len(text[index:].lstrip())
-
-
-def create_review(
-    repo: str,
-    pr: int,
-    payload: dict[str, Json],
-    sleep: Callable[[float], None],
-    waits: tuple[float, ...] = RATE_LIMIT_WAITS_S,
-) -> Created | Unprocessable:
-    """Creates the review. On GitHub's secondary rate limit it waits the next
-    of `waits` and tries again, and fails once they are used up."""
-    result = gh(
-        ["api", "--method", "POST", f"repos/{repo}/pulls/{pr}/reviews", "--input", "-"],
-        json.dumps(payload),
-    )
-    if result.returncode == 0:
-        return Created()
-    # gh prints GitHub's JSON answer, which names the refused field, on stdout.
-    message = f"{result.stderr.strip()} {result.stdout.strip()}".strip()
-    if "(HTTP 422)" in message:
-        return Unprocessable(message)
-    match waits:
-        case (wait, *rest) if "secondary rate limit" in message:
-            print(
-                f"GitHub rate limited the review; trying again in {wait:g}s.",
-                file=sys.stderr,
-            )
-            sleep(wait)
-            return create_review(repo, pr, payload, sleep, tuple(rest))
-        case _:
-            raise GhError(message)
-
-
-def gh(args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["gh", *args],
-        input=stdin,
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-
-def review_payload(report: Report) -> dict[str, Json]:
-    """The create-review request: the kernel's summary and inline comments as
-    its report gives them. The kernel anchors a comment only on a line of the
-    git diff, which GitHub's diff of a large PR may not show: see on_diff."""
-    return payload(report.head_sha, report.summary, report.inline)
-
-
-def last_lines(report: Report) -> Report:
-    """The report with each comment on its last line alone."""
-    return replace(
-        report, inline=tuple(replace(c, start_line=None) for c in report.inline)
-    )
-
-
-def fallback_payload(report: Report) -> dict[str, Json]:
-    """The request after a 422: the kernel's fallback body, no inline comment."""
-    return payload(report.head_sha, report.fallback, ())
-
-
-def payload(head_sha: Sha, body: str, comments: Iterable[Comment]) -> dict[str, Json]:
-    return {
-        "commit_id": head_sha,
-        "event": "COMMENT",
-        "body": body,
-        "comments": [comment_json(comment) for comment in comments],
-    }
-
-
-def comment_json(comment: Comment) -> dict[str, Json]:
-    """A review comment as GitHub's REST API takes one, its start on the same
-    side as its line when it spans lines."""
-    start: dict[str, Json] = (
-        {}
-        if comment.start_line is None
-        else {"start_line": comment.start_line, "start_side": "RIGHT"}
-    )
-    return {
-        "path": comment.path,
-        **start,
-        "line": comment.line,
-        "side": "RIGHT",
-        "body": comment.body,
-    }
-
-
-def read_report(path: Path) -> Report:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        raise UsageError(f"cannot read the report {path}: {error}") from error
-    return parse_report(text)
-
-
-def parse_report(text: str) -> Report:
-    """The fields a review needs from `state report review --json`
-    (programs/agents/kernel/schema/review-report.v2.schema.json)."""
-    try:
-        data = cast("Json", json.loads(text))
-    except json.JSONDecodeError as error:
-        raise UsageError(f"malformed report: {error}") from error
-    match data:
-        case {
-            "headSha": str() as head_sha,
-            "rendered": {
-                "summary": str() as summary,
-                "fallback": str() as fallback,
-                "inline": list() as inline,
-            },
-        }:
-            return Report(
-                sha(head_sha),
-                marked("summary", summary),
-                marked("fallback", fallback),
-                tuple(map(parse_comment, inline)),
-            )
-        case _:
-            raise UsageError(
-                "malformed report: it needs headSha and rendered.summary, .fallback and .inline"
-            )
-
-
-def marked(field: str, text: str) -> MarkedBody:
-    """`text` when its last line is the summary marker, which `posted` finds
-    our review by: a body without it would post twice."""
-    if not text.rstrip().rpartition("\n")[2].startswith(SUMMARY_MARKER):
-        raise UsageError(
-            f"malformed report: the last line of rendered.{field} is not {SUMMARY_MARKER} ..."
-        )
-    return MarkedBody(text)
-
-
-def parse_comment(item: Json) -> Comment:
-    """An inline comment, its `startLine` present only below its `line`."""
-    match item:
-        # bool is an int to Python, never a line.
-        case {
-            "path": str() as path,
-            "line": int() as line,
-            "body": str() as body,
-            **rest,
-        } if path and type(line) is int and line >= 1:
-            match rest.get("startLine"):
-                case None:
-                    return Comment(path, line, body)
-                case int() as start if type(start) is int and 1 <= start < line:
-                    return Comment(path, line, body, start)
-                case _:
-                    pass
-        case _:
-            pass
-    raise UsageError(
-        f"malformed report: an inline comment is not path, line, body and a startLine below its line: {item!r}"
-    )
-
-
 # redact
 
 
@@ -589,8 +156,9 @@ def secrets(names: Iterable[str], environ: Mapping[str, str]) -> tuple[str, ...]
 
 def redact(paths: Sequence[Path], values: Sequence[str], out: Path) -> list[Path]:
     """Copies each path, a file or a directory, to `out`/<its name>, and
-    replaces every value in the copies with as many `*`. Returns the copies a
-    value is still in, each deleted."""
+    replaces every value in the copies with as many `*`. A link, given or
+    inside a directory, is dropped. Returns the copies a value is still in,
+    each deleted."""
     out.mkdir()
     for path in paths:
         stage(path, out / path.name)
@@ -605,10 +173,21 @@ def redact(paths: Sequence[Path], values: Sequence[str], out: Path) -> list[Path
 
 
 def stage(source: Path, target: Path) -> None:
+    """A link is never followed: its target may be any file on the runner,
+    outside what the caller named, and a dangling one would fail the copy."""
+    if source.is_symlink():
+        return
     if source.is_dir():
-        _ = shutil.copytree(source, target, copy_function=copy_file)
+        _ = shutil.copytree(
+            source, target, symlinks=True, ignore=links, copy_function=copy_file
+        )
     else:
         _ = copy_file(source, target)
+
+
+def links(directory: str, names: list[str]) -> set[str]:
+    """copytree's `ignore`: the names in `directory` that are links."""
+    return {name for name in names if Path(directory, name).is_symlink()}
 
 
 def copy_file(source: str | Path, target: str | Path) -> Path:
