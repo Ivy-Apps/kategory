@@ -116,10 +116,15 @@ gh api "repos/<owner>/.github/git/trees/HEAD?recursive=1" \
   repo, and its report format is frozen. Moving the probe into detect is a
   follow-up.
 
+**ADRs.** When `adr-current` is missing, read the repo's written rules
+first, as Compact ADRs below says. A written ADR process of its own drops
+the item.
+
 Then:
 
 - **At the standard:** say so and record `mode.stop`, which ends the run.
-  Name any missing P1 or P2 items as a possible later run.
+  Name any missing P1 or P2 items as a possible later run. If the owner
+  asks to compact the ADRs, record `mode.bootstrap` instead.
 - **Below:** list the missing P0 items. Recommend bootstrap and ask the
   owner: bootstrap or stop. Record `mode.bootstrap` or `mode.stop`.
 
@@ -223,6 +228,46 @@ One task per PR, in this order:
 - No task other than task 3 waits on task 2. The 10x owns the bases and
   merges.
 
+## Compact ADRs
+
+Detect's `adr-current` item is missing when the ADRs in `docs/adr`,
+`docs/decisions` or `doc/adr` show any of these:
+
+- a Status line, a History heading or a "supersedes" line
+- no ADR 0 index
+- no `.claude/rules` file that names the ADR directory
+- a reference, in an ADR or an instruction file, to an ADR that does not exist
+
+**House rules first.** Read the repo's written rules before you plan this:
+AGENTS.md, CLAUDE.md, CONTRIBUTING.md, `.claude/rules`, an ADR about ADRs.
+When they set an ADR process of their own, such as Nygard's with a Status,
+that process wins. Tell the owner what detect flagged and drop the item.
+
+**Audit.** In `derisk`, a researcher compares each ADR with the code. Each
+gets one verdict: current, stale or superseded. The code is the truth.
+
+**The task.** `adr-current` brings task 6. The plan lists its work there as
+one part named "Compact ADRs", in the shape of
+`~/.claude/skills/domain-modeling/ADR-FORMAT.md`:
+
+1. Delete each superseded ADR. Merge its live text into the ADR that
+   replaced it.
+2. Rewrite each stale ADR to the current decision, in place.
+3. Write ADR 0, `<adr dir>/0000-index.md`. Never reuse a number.
+4. Add the rule `.claude/rules/adr.md` with `paths: ["<adr dir>/**"]`.
+5. Fix every reference to a deleted ADR. Markdown links fail in
+   `just check` through the markdown stack's lychee row. The next
+   `/upgrader` run flags the bare ones.
+
+**References.** Detect counts only two forms: `ADR NNNN` and
+`<adr dir>/NNNN-slug.md`, four digits. A repo that writes `ADR-001` or a
+date slug gets its references checked by hand in the audit.
+
+**Asked mid-flow.** The owner may ask to compact the ADRs at any step, even
+with `adr-current` present. Up to `plan`, note it and plan the part as
+above. After `plan`, it is an adjustment: record `confirm.adjusted` at
+`confirm`. After `adopt`, name it for a later run.
+
 ## Prose layout
 
 Task 6 writes this layout. Copy it into the plan's design.
@@ -237,7 +282,8 @@ VISION.md            approved text
                        files, paths:
 .agents/skills/<n>/  SKILL.md standard
 .claude/skills/<n>   symlink per skill
-docs/adr/            Nygard ADRs
+docs/adr/            current ADRs,
+                       ADR 0 index
 .github/pull_request_template.md
 ```
 
@@ -253,8 +299,10 @@ docs/adr/            Nygard ADRs
 - **Skills** live in `.agents/skills/<n>/`, each `name` matching its
   directory. Each gets a `.claude/skills/<n>` symlink for Claude Code.
   Cursor and Codex read AGENTS.md and `.agents/skills`.
-- **ADR:** `docs/adr/0001-record-architecture-decisions.md`, with Nygard's
-  sections.
+- **ADRs** follow `~/.claude/skills/domain-modeling/ADR-FORMAT.md`: ADR 0,
+  `docs/adr/0000-index.md`, then one ADR per decision, each the current
+  truth. The rule `.claude/rules/adr.md` loads on `docs/adr/**` and says
+  how ADRs stay current.
 - **PR template:** only when neither the repo nor the owner's `.github` repo
   has one. Mode settled that.
 

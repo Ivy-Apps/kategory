@@ -217,10 +217,11 @@ Pick the views the question needs. A general question gets all five.
 
 A technology swap is a new "fitted by" with the design unchanged.
 
-**Decisions** follow the repo's ADR shape where `docs/adr/` exists: a title,
-a context paragraph, then Decisions, Considered options, Consequences and
-History (this repo's ADRs). Elsewhere use Nygard's: Title, Status, Context,
-Decision, Consequences. In an answer, a table:
+**Decisions** follow the shape in
+`~/.claude/skills/domain-modeling/ADR-FORMAT.md`: a title, Context, Decision,
+Consequences, then Considered options when a rejected option is worth
+knowing. Present tense, no Status, no History. A repo's own written ADR
+process wins. In an answer, a table:
 
 | Decision | Over | Because | ADR |
 |---|---|---|---|

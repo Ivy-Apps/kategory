@@ -29,6 +29,7 @@ A lint, type or test check for a technology rather than a program is
 `docs/adr/0009-tech-checks.md`.
 
 `just tech haskell` and the faster Haskell runners: `.claude/rules/haskell.md`.
+Which language a new program uses: `.claude/rules/languages.md`.
 
 A script uses `writeShellApplication` from `programs/shell-check`, never
 `pkgs.writeShellApplication`.
