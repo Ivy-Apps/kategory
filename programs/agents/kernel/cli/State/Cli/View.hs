@@ -37,7 +37,7 @@ import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, maybeToList)
+import Data.Maybe (isJust, listToMaybe, mapMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -45,7 +45,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPathText, uriText)
-import State.Category.Flow (qualifyEvent)
+import State.Category.Flow (Runner (..), qualifyEvent)
 import State.Category.Fuel (fuelLabel)
 import State.Category.Graph (
     Edge (..),
@@ -82,11 +82,19 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
+import State.Review.Finding (
+    Decision (..),
+    Finding (..),
+    findingIdText,
+    locationText,
+ )
+import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
-import State.Review.Packet (packet)
+import State.Review.Packet (fenced, packet)
 import State.Review.Reviewer (ReviewerId (..), originText)
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
+import State.Review.Verification (VerifierGroup)
 import State.Role (leads, ledBy, runnerRole)
 import State.Run.Ask (
     ChildTask (..),
@@ -173,6 +181,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (timeText, tshow)
 import State.Step.Artifact (
     Base (..),
@@ -423,11 +432,12 @@ pendingLines state = map line state.pending
         ChildRun run -> runIdText run
 
 {- | Why a brief is not printed: the breakdown lacks the task, the plan
-the slice or reviewer, the role runs no step so named, or none where the
+the slice, reviewer or verifier group, the role runs no step so named, or none where the
 run is. The last two give the steps the role runs.
 -}
 data BriefRefusal
     = NoTask TaskId
+    | NoGroup VerifierGroup
     | NoNode Fold.Refusal
     | NoSuchSection StateName [StateName]
     | NoStepHere [StateName]
@@ -449,6 +459,7 @@ briefPart steps g state worktree agent = \case
     Whole task -> brief steps g state worktree agent task
     OfSlice slice -> sliceBrief steps g state agent slice
     OfReviewer slot -> reviewerBrief steps g state agent slot
+    OfVerifier group -> verifierBrief steps g state agent group
     Section name -> Bifunctor.first (NoSuchSection name) (briefSection steps agent name)
 
 {- | The @state brief@ line that prints this part of a role's brief, as a
@@ -460,6 +471,7 @@ briefCommand agent part =
         Whole task -> foldMap ((" --task " <>) . taskIdText) task
         OfSlice slice -> " --slice " <> sliceIdText slice
         OfReviewer slot -> " --reviewer " <> slotText slot
+        OfVerifier group -> " --verifier " <> Verifier.groupText group
         Section name -> " --section " <> stateNameText name
 
 {- | A role's brief skeleton: its 'stepBrief'; then the rule its hand-back
@@ -532,6 +544,83 @@ sliceBrief steps g state agent slice =
         Builds -> []
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
+{- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
+and hand-back hooks read, where it reads the diff, then each finding of the
+group with no verdict yet: on a retry, the findings left and why the last
+hand-back was rejected. A finding's id, place and kept severity stay outside
+the fence; its title, why and fix are a reviewer's words, so they sit in an
+@untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
+quotes the verifier's own lines and quotes, which can carry PR text. Then the
+step's brief where the run is. Refused for a group the run never planted.
+-}
+verifierBrief ::
+    Steps ->
+    OpenGraph ->
+    RunState ->
+    AgentRole ->
+    VerifierGroup ->
+    Either BriefRefusal Text
+verifierBrief steps g state agent group = do
+    found <-
+        Bifunctor.first
+            (const (NoGroup group))
+            (Work.known Verifier.kind group state.verifiers)
+    pure
+        ( Text.unlines
+            ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
+                <> reviewDirLine (Log.diffOf state.review)
+                <> concat
+                    [ "The last hand-back was rejected:"
+                        : Text.lines (fenced "rejection" (nonBlankText why))
+                    | Just why <- [Verifier.lastRejection group state.verifiers]
+                    ]
+                <> ["", "The findings to check:"]
+                <> concatMap
+                    findingLines
+                    ( mapMaybe
+                        (`Map.lookup` state.review.found)
+                        (filter (`Map.notMember` state.review.verifications) (toList found.findings))
+                    )
+            )
+            <> fold (stepBrief steps g state agent)
+        )
+  where
+    findingLines logged =
+        [ ""
+        , Text.unwords
+            [ findingIdText logged.finding.id
+            , locationText logged.finding.location
+            , Finding.severityText (keptSeverity logged)
+            ]
+        ]
+            <> Text.lines
+                ( fenced
+                    "finding"
+                    ( Text.unlines
+                        [ nonBlankText logged.finding.title
+                        , nonBlankText logged.finding.why
+                        , "Fix: " <> nonBlankText logged.finding.fix
+                        ]
+                    )
+                )
+    -- Only kept findings are planted: the raised severity stands for no other call.
+    keptSeverity logged = case logged.triage of
+        Log.Triaged (Kept severity _) -> severity
+        Log.Triaged (Dropped _) -> logged.finding.severity
+        Log.Untriaged -> logged.finding.severity
+
+-- | Where a reviewer or verifier reads the diff, once the review recorded it.
+reviewDirLine :: Maybe Log.Diff -> [Text]
+reviewDirLine = \case
+    Just Log.Diff {base = Just base, headSha = Just head'} ->
+        [ "The review directory `$D`: line 1 of what `ctx diff "
+            <> branchText base
+            <> " "
+            <> shaText head'
+            <> "` prints."
+        ]
+    _ -> []
+
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
 spawn and hand-back hooks read, what it reviews, where it reads the diff,
 a group's requirements file, the duties it carries for lanes the plan left
@@ -557,7 +646,7 @@ reviewerBrief steps g state agent slot = do
             ( [ Reviewer.briefPrefix <> " " <> slotText slot
               , "Reviews: " <> originText found.reviewer
               ]
-                <> diffLine (Log.diffOf state.review)
+                <> reviewDirLine (Log.diffOf state.review)
                 <> requirementsLine slot.reviewer
                 <> map
                     dutyLine
@@ -573,15 +662,6 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
-    diffLine = \case
-        Just Log.Diff {base = Just base, headSha = Just head'} ->
-            [ "The review directory `$D`: line 1 of what `ctx diff "
-                <> branchText base
-                <> " "
-                <> shaText head'
-                <> "` prints."
-            ]
-        _ -> []
     requirementsLine = \case
         GroupId _ ->
             [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
@@ -605,7 +685,8 @@ records its Fuel line for it.
 -}
 untaskedBrief :: RunState -> AbsPath -> FlowName -> Text
 untaskedBrief state worktree = \case
-    ReviewFlow -> reviewBrief state worktree
+    flow@ReviewFlow -> reviewBrief state worktree flow
+    flow@PrReviewFlow -> reviewBrief state worktree flow
     flow@EngineerFlow -> requestBrief state flow
     flow@TenXFlow -> requestBrief state flow
     flow@ArchitectFlow -> requestBrief state flow
@@ -617,8 +698,8 @@ parent's requirements and hands back once. The line starts in the parent's
 worktree, which it @cd@s to first: a lead run through @cd <wt> &&@, as a
 10x's engineer, spawns its review-lead in the session's directory.
 -}
-reviewBrief :: RunState -> AbsPath -> Text
-reviewBrief state worktree =
+reviewBrief :: RunState -> AbsPath -> FlowName -> Text
+reviewBrief state worktree flow =
     Text.unlines
         [ "Fuel: " <> maybe "<low|balanced|max>" fuelLabel state.fuel
         , "It reviews the parent run's requirements (state requirements lists them) and hands back once."
@@ -626,10 +707,10 @@ reviewBrief state worktree =
         , "cd "
             <> pathWord (absPathText worktree)
             <> " && "
-            <> Text.stripEnd (initLine state ReviewFlow "<dir>" Nothing)
+            <> Text.stripEnd (initLine state flow "<dir>" Nothing)
             <> " "
             <> maybe "--base <branch>" (("--pr " <>) . urlText) (Fold.recordedPr state)
-        , fuelStep ReviewFlow
+        , fuelStep flow
         ]
 
 -- | A brief for a child engineer or 10x that takes no task.
@@ -975,10 +1056,14 @@ utf16Units = Text.foldl' (\n c -> n + if fromEnum c > 0xFFFF then 2 else 1) 0
 {- | The flow the role leads, when the run is at a fork whose children it
 runs: runs of that flow, or agents of its role, as the architect's
 review-leads, each of which starts its run as the parent's direct child.
+Agents of a role that leads several flows run its first: the review-lead's
+is the review flow.
 -}
 forkedFlowOf :: OpenGraph -> Node -> AgentRole -> Maybe FlowName
 forkedFlowOf g at agent =
-    mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) *> ledBy agent
+    mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) >>= \case
+        ChildRuns flow -> Just flow
+        Agents _ -> listToMaybe (ledBy agent)
 
 {- | An epic as a row: its name, repo, branch, stage and its final PR once
 it has one, as the resume packet's @epics@ section lists it.

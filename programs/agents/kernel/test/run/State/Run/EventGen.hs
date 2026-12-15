@@ -179,6 +179,7 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification (VerifierGroup (..))
 import State.Role (drawnOutcomes)
 import State.Run.Ask (
     Above (..),
@@ -404,6 +405,10 @@ genEvent =
             <*> Review.genFinding Review.genFindingId Review.genLocation
         , FindingTriaged <$> Review.genFindingId <*> Review.genDecision
         , FindingVerified <$> Review.genFindingId <*> Review.genVerification
+        , VerifierPlanted . VerifierGroup
+            <$> Gen.integral (Range.linear 1 60)
+            <*> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
+        , VerifiersPastCap <$> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
         , ConcernDropped <$> Review.genConcernId <*> Review.genDiscard
         , RequirementJudged
             <$> genSlot
@@ -1163,7 +1168,8 @@ genRunFlow =
     Gen.choice
         [ Leads <$> Gen.enumBounded
         , Reviews
-            <$> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
+            <$> Gen.enumBounded
+            <*> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
         ]
 
 -- | An outcome taking this edge, if the edge is one of the engineer flow's.
@@ -1319,9 +1325,13 @@ likeIn = \case
             ReviewPlanDone
                 <$> (Tiered <$> genTier <*> genFacts)
                 <*> Gen.list (Range.linear 0 3) (Gen.nonEmpty (Range.linear 1 3) genRequirementId)
+        OwnersDone -> pure OwnersDone
         ReviewGroupDone -> pure ReviewGroupDone
         TriageDone _ -> TriageDone <$> genVerdicts
         TriageRegroup -> pure TriageRegroup
+        VerifyPlanDone -> pure VerifyPlanDone
+        VerifyDone -> pure VerifyDone
+        VerifiedDone -> pure VerifiedDone
         HandBackDone _ -> HandBackDone <$> Gen.maybe genNonBlank
     ShipLayer -> \case
         DescribeDone _ -> DescribeDone <$> genSha

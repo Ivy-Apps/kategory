@@ -87,6 +87,8 @@ module State.Run.Work (
     closed,
     retried,
     ended,
+    toldEnding,
+    spanEnding,
     amended,
     halt,
     versionOf,
@@ -133,6 +135,7 @@ module State.Run.Work (
     unrecorded,
     ready,
     busy,
+    inFlightRoom,
     tries,
     retryLeft,
 
@@ -171,7 +174,11 @@ import State.Run.Event (
     ChildTask (..),
     RunId,
     Said (..),
+    SpanEnding (..),
     Stop,
+    TokenWord (..),
+    Told,
+    toldWord,
  )
 
 {- | What one kind of work is: its nodes' shape, its statuses' meaning and
@@ -417,6 +424,21 @@ data Ending
     | -- | Stopped by the lead: a retry of the version may follow.
       Halted
     deriving stock (Eq, Show)
+
+-- | A span worker's hand-back as the work counts it: a rejected one failed.
+toldEnding :: Told -> Ending
+toldEnding told = case toldWord told of
+    ReadyWord -> Completed
+    FailedWord -> Failed
+    BlockedWord -> Failed
+    NeedsDecisionWord -> HandedOver
+    AwaitWord -> HandedOver
+
+-- | A span worker's end as the work counts it: with no hand-back it failed, else as 'toldEnding'.
+spanEnding :: SpanEnding -> Ending
+spanEnding = \case
+    WithHandback told _ -> toldEnding told
+    NoHandback _ -> Failed
 
 -- | A status written, or 'Nothing' for one cleared, by the write's stamp.
 data Mark s = Mark {stamp :: Stamp, value :: Maybe s}
@@ -1402,6 +1424,14 @@ busy kind work =
         || isJust (runningOn kind (kind.key node) work)
         || spanning work (kind.key node)
     ]
+
+{- | The front of these nodes to send a span worker to, no more than the
+kind's 'inFlight' less the workers running ('busy').
+-}
+inFlightRoom :: (Ord i) => Kind AsSpan i a s -> Work i a s n -> [a] -> [a]
+inFlightRoom kind work = case kind.runsAs.inFlight of
+    Unbounded -> id
+    AtMost most -> take (fromIntegral most - length (busy kind work))
 
 -- | The node's tries so far: each child spawned for it, and each reopen of one.
 tries :: (Eq i) => Kind w i a s -> Work i a s n -> i -> Int

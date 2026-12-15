@@ -13,6 +13,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
@@ -182,7 +183,7 @@ spec = describe "State.Protocol.Advice" $ do
             url <- forAll (Url <$> genText)
             cover 10 "a round" (shape /= OwnPr)
             cover 10 "its own PR" (shape == OwnPr)
-            prRef (Reviews (ReviewsPr url)) shape === PrAt url
+            prRef (Reviews Review (ReviewsPr url)) shape === PrAt url
 
         it "reads the branch's PR for any other run of its own PR" . hedgehog $ do
             flow <- forAll genFlowNamingNoPr
@@ -222,7 +223,7 @@ spec = describe "State.Protocol.Advice" $ do
                 ( explained
                     (Just (SpawnerTool "spawn_agents"))
                     start
-                        { flow = Reviews (ReviewsFrom (Branch "main"))
+                        { flow = Reviews Review (ReviewsFrom (Branch "main"))
                         , principal = ByUser OwnPr
                         , interface = Set.fromList [Background, Spawner]
                         }
@@ -1303,7 +1304,7 @@ spec = describe "State.Protocol.Advice" $ do
             "names the spawner tool the harness names in a strict run that has one, and only there"
             $ let review principal ops =
                     start
-                        { flow = Reviews (ReviewsFrom (Branch "main"))
+                        { flow = Reviews Review (ReviewsFrom (Branch "main"))
                         , principal
                         , interface = Set.fromList ops
                         }
@@ -1835,5 +1836,5 @@ genFlowNamingNoPr = Gen.filter namesNoPr genRunFlow
   where
     namesNoPr = \case
         Leads _ -> True
-        Reviews (ReviewsPr _) -> False
-        Reviews (ReviewsFrom _) -> True
+        Reviews _ (ReviewsPr _) -> False
+        Reviews _ (ReviewsFrom _) -> True

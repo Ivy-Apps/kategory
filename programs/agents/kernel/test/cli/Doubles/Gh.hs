@@ -11,7 +11,7 @@ import Data.Text.Encoding (decodeUtf8)
 import Effectful (Eff)
 import Effectful.Dispatch.Dynamic (interpret)
 import Effectful.Exception (throwIO)
-import Effects.Gh (Gh (..), GhOutage (..))
+import Effects.Gh (ApiPath (..), Gh (..), GhOutage (..))
 import State.Protocol.Advice (
     PrRef (..),
     PrView (..),
@@ -27,7 +27,8 @@ import State.Step.Artifact (shaText)
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh
 does. A read by URL gets the PR only when it is that PR's, else gh's
 not-found; a view that names no PR (a failure, a timeout) is what any read
-gets. A GraphQL query gets its scripted reply; any other is an outage.
+gets. A GraphQL query gets its scripted reply; any other is an outage. It
+scripts no REST: a REST call fails.
 -}
 runGhScripted ::
     Maybe Branch -> PrView -> [(GraphQl, Value)] -> Eff (Gh : es) a -> Eff es a
@@ -43,6 +44,8 @@ runGhScripted branch reply replies = interpret $ \_ -> \case
     PrView (PrAt url) -> pure $ case pullRequestOf reply of
         Right (Just pr) | pr.draft.url /= url -> notFound url
         _ -> reply
+    RestPost (ApiPath path) _ -> throwIO (GhOutage ("runGhScripted scripts no REST: POST " <> path))
+    RestList (ApiPath path) -> throwIO (GhOutage ("runGhScripted scripts no REST: list " <> path))
 
 -- | What gh prints for a PR URL that names no PR.
 notFound :: Url -> PrView

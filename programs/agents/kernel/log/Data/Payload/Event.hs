@@ -46,6 +46,7 @@ import Data.Field qualified as Field
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -85,7 +86,7 @@ import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (roleText, unqualify)
 import State.Category.Fuel (Area, parseByName)
 import State.Category.Step (eventText)
-import State.FlowName (ledOf)
+import State.FlowName (flowKind)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -646,6 +647,9 @@ eventData = \case
                     "severity" .= Review.severityName severity <> categoryData category
                 Review.Dropped reason -> dropReasonData reason
     FindingVerified fid verification -> findingIdData fid <> verificationData verification
+    VerifierPlanted (Verification.VerifierGroup n) findings ->
+        "group" .= n <> findingIdsData findings
+    VerifiersPastCap findings -> findingIdsData findings
     ConcernDropped cid discard ->
         "concern" .= Review.concernIdText cid
             <> dropReasonData (Review.Discarded discard)
@@ -1110,6 +1114,14 @@ eventDecoders =
                     )
         )
     , ("verified", \obj -> FindingVerified <$> findingIdAt obj <*> verificationAt obj)
+    ,
+        ( "verifier_planted"
+        , \obj ->
+            VerifierPlanted
+                <$> (obj .: "group" >>= verifierGroupOf)
+                <*> findingIdsAt obj
+        )
+    , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
     ,
         ( "requirement_judged"
         , \obj ->
@@ -1588,6 +1600,13 @@ findingIdData fid = "finding" .= Review.findingIdText fid
 findingIdAt :: Object -> Parser Review.FindingId
 findingIdAt obj = obj .: "finding" >>= findingIdNamed
 
+-- | A verifier group's findings, one at least, under @findings@.
+findingIdsData :: NonEmpty Review.FindingId -> Series
+findingIdsData findings = "findings" .= fmap Review.findingIdText findings
+
+findingIdsAt :: Object -> Parser (NonEmpty Review.FindingId)
+findingIdsAt obj = obj .: "findings" >>= traverse findingIdNamed
+
 findingIdNamed :: Text -> Parser Review.FindingId
 findingIdNamed = named "finding id, <round>.<reviewer>.<n>" Review.parseFindingId
 
@@ -1817,6 +1836,11 @@ roundOf :: Natural -> Parser Review.Round
 roundOf n =
     ijsonNatural n
         >>= maybe (fail "a posted round counts from 1") pure . Review.roundFrom
+
+verifierGroupOf :: Natural -> Parser Verification.VerifierGroup
+verifierGroupOf n
+    | n > 0 = Verification.VerifierGroup <$> ijsonNatural n
+    | otherwise = fail "a verifier group counts from 1"
 
 shardIdNamed :: Text -> Parser ShardId
 shardIdNamed = either (fail . Text.unpack) pure . parseShardId
@@ -2075,20 +2099,22 @@ nesting.
 reviewsData :: RunFlow -> Series
 reviewsData = \case
     Leads _ -> mempty
-    Reviews (ReviewsPr (Url url)) -> "review_pr" .= url
-    Reviews (ReviewsFrom (Branch base)) -> "review_base" .= base
+    Reviews _ (ReviewsPr (Url url)) -> "review_pr" .= url
+    Reviews _ (ReviewsFrom (Branch base)) -> "review_base" .= base
 
--- | A review run's one target; any other run has none.
+{- | A review run's one target; any other run has none. Which review flow
+it is comes from @flow@ itself, so an old @"review"@ start reads as one.
+-}
 runFlowOf :: Object -> FlowName -> Parser RunFlow
 runFlowOf obj name = do
     pr <- obj .:? "review_pr"
     base <- obj .:? "review_base"
-    case (ledOf name, pr, base) of
-        (Nothing, Just url, Nothing) -> pure (Reviews (ReviewsPr (Url url)))
-        (Nothing, Nothing, Just ref) -> pure (Reviews (ReviewsFrom (Branch ref)))
-        (Nothing, _, _) -> fail "a review run reviews one PR or one base"
-        (Just led, Nothing, Nothing) -> pure (Leads led)
-        (Just _, _, _) -> fail "only a review run reviews a PR or a base"
+    case (flowKind name, pr, base) of
+        (Left reviewed, Just url, Nothing) -> pure (Reviews reviewed (ReviewsPr (Url url)))
+        (Left reviewed, Nothing, Just ref) -> pure (Reviews reviewed (ReviewsFrom (Branch ref)))
+        (Left _, _, _) -> fail "a review run reviews one PR or one base"
+        (Right led, Nothing, Nothing) -> pure (Leads led)
+        (Right _, _, _) -> fail "only a review run reviews a PR or a base"
 
 -- | An absolute, normalised path, as 'absPath' takes it.
 pathOf :: Text -> Parser AbsPath

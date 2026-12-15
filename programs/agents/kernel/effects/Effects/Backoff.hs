@@ -6,10 +6,13 @@ module Effects.Backoff (
     Backoff (..),
     Fraction,
     fraction,
+    fractionOf,
     delay,
 ) where
 
-import Data.Bits (shiftR)
+import Data.Bits (shiftL, shiftR, (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Ratio ((%))
 import Data.Time (NominalDiffTime)
 import Data.Word (Word64)
@@ -32,6 +35,10 @@ uniform double in [0, 1). Exact, so even 'maxBound' stays below 1.
 -}
 fraction :: Word64 -> Fraction
 fraction w = Fraction (toInteger (w `shiftR` 11) % (2 ^ (53 :: Int)))
+
+-- | The 'fraction' of eight random bytes, read big-endian.
+fractionOf :: ByteString -> Fraction
+fractionOf = fraction . ByteString.foldl' (\w b -> w `shiftL` 8 .|. fromIntegral b) 0
 
 {- | The wait before retry @attempt@ (0 for the first), floored to the
 picosecond, so it never passes its ceiling. A retry count stays small, so

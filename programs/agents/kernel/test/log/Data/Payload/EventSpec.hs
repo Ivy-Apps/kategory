@@ -66,6 +66,7 @@ import State.Artifact (
 import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (scopePath, unqualify)
 import State.Category.Fuel (Fuel (..), fuelName)
+import State.FlowName (ReviewedFlow (..), flowText)
 import State.Golden (golden)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
@@ -109,7 +110,6 @@ import State.Run.Ask (
  )
 import State.Run.Codec (
     eventType,
-    flowText,
     handoverReasonText,
     reasonText,
     tokenWordName,
@@ -206,6 +206,7 @@ import State.Run.EventGen (
     genPlaced,
     genResponse,
     genShard,
+    genStart,
     genTaskState,
     genText,
     ijson,
@@ -299,6 +300,21 @@ spec = describe "Data.Payload.Event" $ do
                 e <- forAll genEnvelope
                 label (typeOf e)
                 tripping e encodeLine decodeLine
+
+        it
+            "review_start_round_trips: either review flow's start reads back as that flow"
+            . hedgehog
+            $ do
+                e <- forAll genEnvelope
+                Start _ notes principal interface dir repo began <- forAll genStart
+                reviewed <- forAll (Gen.enumBounded :: Gen ReviewedFlow)
+                cover 10 "review" (reviewed == Review)
+                cover 10 "pr-review" (reviewed == PrReview)
+                let flow = Reviews reviewed (ReviewsFrom (Branch "main"))
+                tripping
+                    e {event = Started (Start flow notes principal interface dir repo began)}
+                    eventRow
+                    (known . decodeRow shipped)
 
         it "writes_no_duplicate_key: no object of a payload repeats a key, at any depth"
             . hedgehog
@@ -404,6 +420,10 @@ spec = describe "Data.Payload.Event" $ do
 
     it "spells every case of each enum the log writes in lowercase snake_case" $
         filter (not . snakeCase) enumSpellings
+            `shouldBe` []
+
+    it "spells every flow name the log writes in lowercase kebab-case" $
+        filter (not . kebabCase) (map flowText [minBound ..])
             `shouldBe` []
 
     it "spells every task state's kind in lowercase snake_case" . hedgehog $ do
@@ -1040,6 +1060,22 @@ spec = describe "Data.Payload.Event" $ do
                 ]
                 `shouldBe` [False, False, False]
 
+    it "reads a verifier group from 1, and refuses group 0" $
+        let planted =
+                VerifierPlanted
+                    (Verification.VerifierGroup 1)
+                    (Review.findingId "1.blockers.1" :| [])
+            decodedAs group =
+                (.event)
+                    <$> known
+                        ( decodeRow
+                            shipped
+                            (eventRow (line 2 planted))
+                                { Row.payload = "{\"group\":" <> group <> ",\"findings\":[\"1.blockers.1\"]}"
+                                }
+                        )
+         in (decodedAs "1", isRight (decodedAs "0")) `shouldBe` (Right planted, False)
+
     describe "a slice's job" $ do
         let added = SliceAdded . Slice (sliceId "s1") [] (titled "build s1")
             withRows keys =
@@ -1535,7 +1571,10 @@ payloadValue raw =
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
--- | Every case of each nullary enum a payload holds, as the log spells it.
+{- | Every case of each nullary enum a payload holds, as the log spells it.
+A flow's name is not one: like a role's (@review-lead@), it is the name
+@state init --flow@ takes, so it is kebab-case ('kebabCase').
+-}
 enumSpellings :: [Text]
 enumSpellings =
     concat
@@ -1545,7 +1584,6 @@ enumSpellings =
         , map planName [minBound ..]
         , map reasonText [minBound ..]
         , map waitingText [minBound ..]
-        , map flowText [minBound ..]
         , map fuelName [minBound ..]
         , map topicText [minBound ..]
         , map fileKindText [minBound ..]
@@ -1573,11 +1611,18 @@ enumSpellings =
 
 -- | Lowercase snake_case: words of @a-z@ and @0-9@, joined by single underscores.
 snakeCase :: Text -> Bool
-snakeCase =
+snakeCase = lowerWordsJoinedBy "_"
+
+-- | Lowercase kebab-case: words of @a-z@ and @0-9@, joined by single hyphens.
+kebabCase :: Text -> Bool
+kebabCase = lowerWordsJoinedBy "-"
+
+lowerWordsJoinedBy :: Text -> Text -> Bool
+lowerWordsJoinedBy separator =
     all
         ( \word -> not (Text.null word) && Text.all (\c -> isAsciiLower c || isDigit c) word
         )
-        . Text.splitOn "_"
+        . Text.splitOn separator
 
 -- | These events' payloads as one JSON array, a payload a line, each verbatim.
 payloads :: NonEmpty Event -> Text
@@ -1643,7 +1688,7 @@ eventGoldens =
                 )
            , Started
                 ( Start
-                    (Reviews (ReviewsPr pr))
+                    (Reviews Review (ReviewsPr pr))
                     "/n"
                     (ByUser OwnPr)
                     Set.empty
@@ -1653,7 +1698,7 @@ eventGoldens =
                 )
            , Started
                 ( Start
-                    (Reviews (ReviewsFrom (Branch "main")))
+                    (Reviews Review (ReviewsFrom (Branch "main")))
                     "/n"
                     (ByRole (Parent parent Direct) OwnPr ChildConfirms)
                     Set.empty
@@ -2203,6 +2248,12 @@ eventGoldens =
                     (Review.quoted "src/Main.hs" 12 "checkToken req")
                 )
            ]
+    , VerifierPlanted
+        (Verification.VerifierGroup 1)
+        (Review.findingId "1.blockers.1" :| [Review.findingId "1.blockers.2"])
+        :| []
+    , VerifiersPastCap (Review.findingId "2.blockers.3" :| [])
+        :| []
     , ConcernDropped
         (Review.concernId "1.blockers.c1")
         ( Review.Discard

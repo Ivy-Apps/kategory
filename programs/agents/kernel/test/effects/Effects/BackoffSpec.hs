@@ -1,9 +1,10 @@
 module Effects.BackoffSpec (spec) where
 
 import Control.Monad (when)
+import Data.ByteString qualified as ByteString
 import Data.Time (NominalDiffTime)
 import Data.Word (Word64)
-import Effects.Backoff (Backoff (..), delay, fraction)
+import Effects.Backoff (Backoff (..), delay, fraction, fractionOf)
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -13,6 +14,10 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Effects.Backoff" $ do
+    describe "fractionOf" $
+        it "reads its bytes big-endian: 0x80 then zeros is a half" $
+            fractionOf (ByteString.pack (0x80 : replicate 7 0)) `shouldBe` half
+
     describe "delay" $ do
         it "waits a share of the base on the first retry" $
             delay store 0 half `shouldBe` 0.025

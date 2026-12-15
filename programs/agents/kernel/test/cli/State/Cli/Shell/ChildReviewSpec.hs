@@ -839,7 +839,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             (late.code, take 1 late.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state cause: a cause's owner - a review names each cause's owner at review_plan, where review_plan.done checks it against the planted reviewers"
+                               [ "state cause: a cause's owner - a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
                                ]
                            )
 

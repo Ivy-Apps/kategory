@@ -152,6 +152,7 @@ library run
     State.Run.Work.Reviewer
     State.Run.Work.Slice
     State.Run.Work.Task
+    State.Run.Work.Verifier
 
   build-depends:
     , aeson
@@ -277,8 +278,14 @@ library cli
     Effects.Git
     State.Cli.Command
     State.Cli.Packet
+    State.Cli.Poster.Command
+    State.Cli.Poster.GitHub
+    State.Cli.Poster.Ledger
+    State.Cli.Poster.Step
+    State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Rest
     State.Cli.Resume
     State.Cli.Route
     State.Cli.Shell
@@ -341,6 +348,12 @@ executable state
 executable state-hook
   import:         shared-properties
   hs-source-dirs: app/state-hook
+  main-is:        Main.hs
+  build-depends:  kategory:cli
+
+executable poster
+  import:         shared-properties
+  hs-source-dirs: app/poster
   main-is:        Main.hs
   build-depends:  kategory:cli
 
@@ -493,6 +506,7 @@ library run-testlib
     State.Run.WakeSpec
     State.Run.Work.ReviewerSpec
     State.Run.Work.SliceSpec
+    State.Run.Work.VerifierSpec
     State.Run.WorkSpec
     State.TableSpec
 
@@ -650,11 +664,21 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Doubles.GitHubFake
+    Doubles.GitHubFakeSpec
     Effects.CtxFolderSpec
+    Effects.GhRestSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
     State.Cli.PacketSpec
+    State.Cli.Poster.Fixtures
+    State.Cli.Poster.GitHubSpec
+    State.Cli.Poster.LedgerSpec
+    State.Cli.Poster.PostPySpec
+    State.Cli.Poster.ShellSpec
+    State.Cli.Poster.StepSpec
+    State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
@@ -693,6 +717,7 @@ library cli-testlib
     , hspec-hedgehog
     , kategory:category
     , kategory:cli
+    , kategory:effects
     , kategory:effects-testlib
     , kategory:flows
     , kategory:flows-testlib
@@ -854,6 +879,7 @@ test-suite state-e2e
     State.E2E.Harness
     State.E2E.HooksSpansSpec
     State.E2E.HooksSpec
+    State.E2E.PosterSpec
     State.E2E.ResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec

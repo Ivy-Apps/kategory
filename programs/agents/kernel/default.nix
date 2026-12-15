@@ -54,6 +54,7 @@ let
     bins = {
       STATE_BIN = "state";
       STATE_HOOK_BIN = "state-hook";
+      POSTER_BIN = "poster";
       UPGRADER_DETECT_BIN = "upgrader-detect";
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
     };
@@ -213,6 +214,7 @@ let
   stateBins = [
     "state"
     "state-hook"
+    "poster"
   ];
   # The upgrader's (library `upgrader`): they read a repo, not a run, so
   # they get none of the kernel's STATE_* environment. The pinned gitleaks
