@@ -7,7 +7,7 @@ Reliable coding agents through state machines.
 pull request. One `nix run`, nothing to clone.
 
 > [!WARNING]
-> Experimental and use at your own risk. Agents read files, run commands and
+> Experimental and use at your own risk. Agents read files, run commands and (probe edit)
 > can send what they read to the services they use. Read the
 > [Disclaimer](docs/KATEGORY.md#disclaimer) first.
 
@@ -47,7 +47,6 @@ just check
 just quick-check
 
 # Mutants no test kills on the lines changed since origin/main (advisory)
-just mutation-diff
 ```
 
 ## License
