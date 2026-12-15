@@ -135,7 +135,7 @@ data Fault
       TimeOut
     | -- | 502 and nothing lands; on a list gh exits 1, which 'Effects.Gh' hands back as 'ListFailed'.
       BadGateway
-    | -- | gh gets no HTTP response at all: an outage on a POST, 'ListFailed' on a list.
+    | -- | gh gets no HTTP response at all: 'RestFailed' on a POST, 'ListFailed' on a list.
       Unreachable
     | -- | From this request on, every POST is refused so until the wait has passed. Lists are served.
       Throttle Refusal NominalDiffTime
@@ -192,7 +192,7 @@ runGitHubFake faults start =
                         Answered -> Responded <$> answerPost path payload
                         TimedOut -> answerPost path payload *> sleep (timedOutAfter - latency) $> RestTimeout
                         Failed -> sleep latency $> Responded (response 502 [] badGateway)
-                        Unreached -> throwIO (outage path unreachable)
+                        Unreached -> pure (RestFailed (ghError path unreachable))
                 RestList path ->
                     met faults >>= \case
                         Answered -> answerList path
@@ -257,7 +257,11 @@ answerList path = do
 
 -- | What 'Effects.Gh' hands back when gh exits 1 on a list.
 listFailed :: ApiPath -> Text -> ListResult
-listFailed (ApiPath path) why = ListFailed ("gh api " <> path <> ": " <> why)
+listFailed path = ListFailed . ghError path
+
+-- | gh's error as 'Effects.Gh' hands it back: the call, then gh's words.
+ghError :: ApiPath -> Text -> Text
+ghError (ApiPath path) why = "gh api " <> path <> ": " <> why
 
 -- | What gh says when no HTTP response comes.
 unreachable :: Text
@@ -571,9 +575,6 @@ notFound = object ["message" .= ("Not Found" :: Text), "status" .= ("404" :: Tex
 
 badGateway :: Value
 badGateway = object ["message" .= ("Server Error" :: Text)]
-
-outage :: ApiPath -> Text -> GhOutage
-outage (ApiPath path) why = GhOutage ("gh api " <> path <> ": " <> why)
 
 -- * As GitHub lists them
 

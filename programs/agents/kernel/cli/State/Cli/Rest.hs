@@ -26,10 +26,11 @@ with no query string.
 newtype ApiPath = ApiPath Text
     deriving stock (Eq, Show)
 
-{- | What a REST call got: an HTTP response, any status, or none in time. A
-POST that timed out may still have landed.
+{- | What a REST call got: an HTTP response, any status, none in time, or
+none at all with gh's error. A POST that got no response may still have
+landed.
 -}
-data RestResult = Responded RestResponse | RestTimeout
+data RestResult = Responded RestResponse | RestTimeout | RestFailed Text
     deriving stock (Eq, Show)
 
 {- | What a paginated list got: every page, slurped into one JSON array of

@@ -5,7 +5,7 @@ hands back what @gh@ did, unread, and
 reply, which a review cannot do without: a failure throws 'GhOutage', a
 partial reply comes back. And GitHub's REST API, a POST or a paginated
 list: a POST's HTTP response comes back whatever its status, a list's
-pages or gh's error; a timeout is a result too.
+pages, or gh's error; a timeout is a result too.
 -}
 module Effects.Gh (
     Gh (..),
@@ -93,8 +93,9 @@ can do without.
 graphql :: (Gh :> es) => GraphQl -> Eff es Value
 graphql = send . GraphQlQuery
 
-{- | POST this JSON to the path: the response whatever its status, or
-'RestTimeout'. 'GhOutage' when gh got no HTTP response at all.
+{- | POST this JSON to the path: the response whatever its status,
+'RestTimeout', or 'RestFailed' with gh's error when gh got no HTTP
+response at all: the poster retries it as it retries a timeout.
 -}
 restPost :: (Gh :> es) => ApiPath -> Value -> Eff es RestResult
 restPost path = send . RestPost path
@@ -134,7 +135,7 @@ runGhWith gh = interpret $ \_ -> \case
                 -- gh exits 1 on an HTTP error status: still a response.
                 Just (_, out, err) -> case parseIncluded (Text.pack out) of
                     Just response -> pure (Responded response)
-                    Nothing -> throwIO (GhOutage (restWhy path err))
+                    Nothing -> pure (RestFailed (restWhy path err))
     RestList path ->
         timed gh restSeconds "" (listArgs path) >>= \case
             Nothing -> pure ListTimeout

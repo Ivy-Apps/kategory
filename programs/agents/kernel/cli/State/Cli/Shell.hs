@@ -714,15 +714,10 @@ poster argv = case parsePoster argv of
         named <- lookupEnv "GH_REPO"
         case Artifact.parseRepo . Text.pack =<< named of
             Nothing -> refused "GH_REPO must name the repository as OWNER/REPO"
-            Just repo ->
-                try
-                    ( case command of
-                        Post args -> postReport repo args
-                        AskPosted number sha -> askPosted repo number sha
-                    )
-                    >>= \case
-                        Right exit -> pure exit
-                        Left (Gh.GhOutage why) -> failed why
+            -- A REST call hands back gh's error rather than throwing an outage.
+            Just repo -> case command of
+                Post args -> postReport repo args
+                AskPosted number sha -> askPosted repo number sha
   where
     refused why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 2
     failed why = Console.err ("poster: " <> why <> "\n") $> ExitFailure 1

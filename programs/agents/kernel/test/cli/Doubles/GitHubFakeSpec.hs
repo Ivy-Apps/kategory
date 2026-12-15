@@ -122,6 +122,14 @@ spec = do
             result `shouldBe` Right RestTimeout
             length after.comments `shouldBe` 1
             end `shouldBe` read "2026-12-15 00:01:00 UTC"
+        it "fails a POST that reaches no GitHub with gh's error, landing nothing" $ do
+            let ((result, after), _) = run (Map.singleton 1 Unreachable) pr (restPost comments (fileLevel "a.hs"))
+            result
+                `shouldBe` Right
+                    ( RestFailed
+                        "gh api repos/o/r/pulls/65/comments: error connecting to api.github.com"
+                    )
+            length after.comments `shouldBe` 0
         it "keeps what landed before a crash" $ do
             let ((result, after), _) =
                     run (Map.singleton 2 Crash) pr $
@@ -195,16 +203,19 @@ status :: RestResult -> Maybe Natural
 status = \case
     Responded response -> Just response.status.statusCode
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 field :: Text -> RestResult -> Maybe Text
 field name = \case
     Responded response -> header name response.headers
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 errors :: RestResult -> Maybe [Text]
 errors = \case
     Responded response -> decodeStrict response.body >>= parseMaybe (withObject "422" (.: "errors"))
     RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 pageSizes :: ListResult -> Maybe [Int]
 pageSizes = \case
