@@ -433,25 +433,30 @@ spec = describe "State.Review.Report" $ do
             json `shouldSatisfy` Text.isInfixOf "\"line\":8,\"path\":\"src/a.ts\"}"
 
     describe "postPlan" $ do
-        it "plans an unfinished run's verifier-proven finding inline, its verdict incomplete" $ do
-            let found = findingAt "2.blockers.1" inHunk Major
-                view = (finished [found]) {verifications = Map.singleton found.id provenMajor}
-                plan =
-                    Report.postPlan
-                        sha
-                        (reportOf view)
-                            { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
-                            }
-                opening :| _ = bodyText . partSummary <$> plan.parts
-            plan.progress `shouldBe` InProgress Verified
-            opening `shouldSatisfy` Text.isInfixOf "ncomplete"
-            [(c.path, c.lines) | part <- toList plan.parts, c <- partInline part]
-                `shouldBe` [(path "src/a.ts", oneLine (line 4))]
+        it
+            "plans an unfinished run's verifier-proven finding inline, its verdict incomplete"
+            $ do
+                let found = findingAt "2.blockers.1" inHunk Major
+                    view = (finished [found]) {verifications = Map.singleton found.id provenMajor}
+                    plan =
+                        Report.postPlan
+                            sha
+                            (reportOf view)
+                                { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                                }
+                    opening :| _ = bodyText . partSummary <$> plan.parts
+                plan.progress `shouldBe` InProgress Verified
+                opening `shouldSatisfy` Text.isInfixOf "ncomplete"
+                [(c.path, c.lines) | part <- toList plan.parts, c <- partInline part]
+                    `shouldBe` [(path "src/a.ts", oneLine (line 4))]
         it
             "plans a verifier-proven finding inline in part 1 when the line comments spill past one review"
             $ do
                 let others =
-                        [ findingAt ("2.blockers." <> Text.pack (show k)) (atLine (path "src/a.ts") (line 3)) Minor
+                        [ findingAt
+                            ("2.blockers." <> Text.pack (show k))
+                            (atLine (path "src/a.ts") (line 3))
+                            Minor
                         | k <- [1 .. 40 :: Int]
                         ]
                     -- Posted on its evidence's line 4, after 40 findings on line 3.
@@ -470,16 +475,16 @@ spec = describe "State.Review.Report" $ do
         it
             "plans a finished run's review complete, with a judged verdict and no shortfall"
             $ do
-            let plan =
-                    Report.postPlan
-                        sha
-                        (reportOf (finished [findingAt "2.blockers.1" inHunk Major]))
-                opening :| _ = bodyText . partSummary <$> plan.parts
-            plan.progress `shouldBe` Complete
-            opening `shouldSatisfy` Text.isInfixOf "Changes needed"
-            opening `shouldSatisfy` (not . Text.isInfixOf "ncomplete")
-            [c.path | part <- toList plan.parts, c <- partInline part]
-                `shouldBe` [path "src/a.ts"]
+                let plan =
+                        Report.postPlan
+                            sha
+                            (reportOf (finished [findingAt "2.blockers.1" inHunk Major]))
+                    opening :| _ = bodyText . partSummary <$> plan.parts
+                plan.progress `shouldBe` Complete
+                opening `shouldSatisfy` Text.isInfixOf "Changes needed"
+                opening `shouldSatisfy` (not . Text.isInfixOf "ncomplete")
+                [c.path | part <- toList plan.parts, c <- partInline part]
+                    `shouldBe` [path "src/a.ts"]
 
     describe "the JSON"
         $ it
@@ -644,7 +649,11 @@ spec = describe "State.Review.Report" $ do
             }
     hunks = Map.fromList [(path "src/a.ts", [Hunk {start = 3, count = 2}])]
     provenMajor =
-        Proven Major (Evidence (path "src/a.ts") (line 4) (Quote (text "x"))) Nothing FixKept
+        Proven
+            Major
+            (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+            Nothing
+            FixKept
     -- A head the decoder takes: 'sha' is too short for 'parseSha'.
     fullSha = known (parseSha (Text.replicate 40 "a"))
     wideHunks =

@@ -228,7 +228,12 @@ genCrowdedPlan =
             (Range.linear 0 3)
             ( Gen.frequency
                 [ (8, Gen.list (Range.linear 0 2) genFilePath)
-                , (1, Gen.list (Range.linear (commentsPerReview + 1) (commentsPerReview + 2)) (pure "a.hs"))
+                ,
+                    ( 1
+                    , Gen.list
+                        (Range.linear (commentsPerReview + 1) (commentsPerReview + 2))
+                        (pure "a.hs")
+                    )
                 ]
             )
 

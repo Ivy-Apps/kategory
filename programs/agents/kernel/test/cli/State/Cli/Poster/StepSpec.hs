@@ -4,6 +4,7 @@ import Data.Bifunctor (first)
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -185,12 +186,14 @@ spec = do
                     faults = Map.fromList [(n, BadGateway) | n <- [4, 7 .. 19]]
                     run = posting faults plan
                 run.end `shouldBe` Stopped (WaitedOut OutOfTries)
-                drop (length (writes run) - 1) (writes run) `shouldBe` [Review (stoppedNote 1 1) []]
+                drop (length (writes run) - 1) (writes run)
+                    `shouldBe` [Review (stoppedNote 1 1) []]
                 stoppedNotes run.pr `shouldBe` [(1, 1)]
         it
             "posts the current part's summary with its line comments when the deadline nears"
             $ do
-                let plan = planOf ([("a.hs", oneLine (line 2))], []) [([("b.hs", oneLine (line 3))], [])]
+                let plan =
+                        planOf ([("a.hs", oneLine (line 2))], []) [([("b.hs", oneLine (line 3))], [])]
                     -- Part 2's review fails once; a backoff of a minute ends past the deadline's margin.
                     run =
                         postingBy
@@ -269,7 +272,7 @@ spec = do
                 let run = postingBy (Deadline (addUTCTime by midnight)) faults start plan
                     kept = cappedPlan (capped plan)
                     cut = (cappedNotPosted (capped plan)).droppedComments
-                    unposted = length [() | text <- commentBodies plan, placed run.pr text == Nothing]
+                    unposted = length [() | text <- commentBodies plan, isNothing (placed run.pr text)]
                     laterComments parts =
                         sum (map (length . commentsOf) (lastN parts (toList kept.parts)))
                 annotateShow run.events
@@ -280,7 +283,10 @@ spec = do
                 case run.end of
                     Finished -> do
                         unposted === cut
-                        notPostedCounts run.pr === [(length plan.parts - length kept.parts, cut) | cut > 0 || length plan.parts > partsCap]
+                        notPostedCounts run.pr
+                            === [ (length plan.parts - length kept.parts, cut)
+                                | cut > 0 || length plan.parts > partsCap
+                                ]
                     Stopped _ -> do
                         -- A stop's last write is a try of a note of what is left.
                         assert (lastIsNote run)
@@ -327,7 +333,10 @@ drive = \case
         -- A list's 502 is an outage, as gh exits 1: it stops the post as a timeout does.
         listed <-
             try @GhOutage
-                ((,) <$> restList (reviewsPath repo number) <*> restList (commentsPath repo number))
+                ( (,)
+                    <$> restList (reviewsPath repo number)
+                    <*> restList (commentsPath repo number)
+                )
         at <- now
         case listed of
             Right (reviews, comments)
@@ -389,7 +398,7 @@ lastIsNote run = case reverse (writes run) of
 
 -- | Each comment's body in the plan, first to last.
 commentBodies :: PostPlan -> [Text]
-commentBodies plan = concatMap commentsOf (toList plan.parts)
+commentBodies plan = concatMap commentsOf plan.parts
 
 commentsOf :: PostPart -> [Text]
 commentsOf part =
@@ -436,7 +445,10 @@ list that never answers.
 -}
 genFaults :: Gen (Map Natural Fault)
 genFaults = do
-    scattered <- Gen.list (Range.linear 0 6) ((,) <$> Gen.integral (Range.constant 1 30) <*> genFault)
+    scattered <-
+        Gen.list
+            (Range.linear 0 6)
+            ((,) <$> Gen.integral (Range.constant 1 30) <*> genFault)
     bursts <- Gen.list (Range.linear 0 2) $ do
         from <- Gen.integral (Range.constant 1 40)
         size <- Gen.integral (Range.constant 1 10)
