@@ -360,6 +360,9 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
+          # pr-review.yml's bounded resume loop over `review` sessions: see
+          # programs/pr-review/review-loop.sh.
+          review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
         }
         # `just probe-agents-hooks` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.

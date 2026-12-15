@@ -65,18 +65,66 @@ touch "$work/hooks.tap"
 # and run.err; it fails the check on a non-zero exit. The variables set before
 # the call reach the run.
 scripted_run() {
-  local kategory=$1 provider status=0
+  local kategory=$1 status=0
   shift
-  provider=$(jq -cn --arg url "http://127.0.0.1:$(cat "$work/port")/v1" --arg lead "$lead_model" --arg worker "$worker_model" \
-    '{provider: {deepseek: {options: {baseURL: $url}, models: {($lead): {}, ($worker): {}}}}}')
   # </dev/null is load-bearing: when stdin is not a TTY, `run` reads it to EOF
   # for a piped message, so an open pipe stalls it after "init" forever.
+  with_scripted_model timeout 120 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
+  [ "$status" = 0 ] || fail "run exited $status: $(tail -c 2000 "$work/run.out" "$work/run.err")"
+}
+
+# Runs command $@ with the env a kategory needs to reach the started model
+# and to tap its hook adapter, as `scripted_run` says.
+with_scripted_model() {
+  local provider
+  provider=$(jq -cn --arg url "http://127.0.0.1:$(cat "$work/port")/v1" --arg lead "$lead_model" --arg worker "$worker_model" \
+    '{provider: {deepseek: {options: {baseURL: $url}, models: {($lead): {}, ($worker): {}}}}}')
   OPENCODE_CONFIG_CONTENT=$provider DEEPSEEK_API_KEY=dummy OPENCODE_DISABLE_MODELS_FETCH=1 \
     KATEGORY_LEAD_MODEL=deepseek/$lead_model KATEGORY_WORKER_MODEL=deepseek/$worker_model \
     PYTHONPATH=$work/tap HOOK_TAP=$work/hooks.tap \
-    timeout 120 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
-  [ "$status" = 0 ] || fail "run exited $status: $(tail -c 2000 "$work/run.out" "$work/run.err")"
+    "$@"
 }
+
+# harness-dry-run's review world, small: the fake gh serves PR #1 of
+# owner/toy, $pr_url, from $work/gh, its repo the bare $work/origin.git
+# beside it, and the review runs in $work/repo, a clone checked out at the
+# PR's head. Its diff, hello.txt from hello to bye, is docs-only.
+repo_url=https://github.com/owner/toy
+pr_url=$repo_url/pull/1
+review_world() {
+  export GH_REPO=owner/toy HARNESS_DRY_RUN_GH_STATE=$work/gh
+  git config --global user.name headless-check
+  git config --global user.email headless-check@example.invalid
+  git config --global "url.$work/origin.git.insteadOf" "$repo_url"
+  git init -q --bare --initial-branch=main "$work/origin.git"
+  git init -q --initial-branch=main "$work/src"
+  echo hello >"$work/src/hello.txt"
+  git -C "$work/src" add hello.txt
+  git -C "$work/src" commit -q -m base
+  git -C "$work/src" checkout -q -b say-bye
+  echo bye >"$work/src/hello.txt"
+  git -C "$work/src" commit -q -a -m "Say bye"
+  git -C "$work/src" push -q "$work/origin.git" main say-bye say-bye:refs/pull/1/head
+  mkdir -p "$work/gh/prs"
+  jq -n --arg url "$pr_url" '{number: 1, url: $url, title: "Say bye", body: "hello.txt says bye.",
+    baseRefName: "main", headRefName: "say-bye", state: "OPEN", isDraft: false,
+    comments: [], reviews: [], commits: []}' >"$work/gh/prs/1.json"
+  git clone -q "$repo_url" "$work/repo"
+  git -C "$work/repo" checkout -q --detach origin/say-bye
+}
+
+# A scripted turn: a bash call of command $1.
+bash_turn() {
+  jq -cn --arg command "$1" '{tool: "bash", args: {command: $command, description: "the scripted step"}}'
+}
+
+# A scripted turn: a spawner call ($spawner) that starts agents $1, a JSON list.
+spawn_turn() {
+  jq -cn --arg spawner "$spawner" --argjson agents "$1" '{tool: $spawner, args: {agents: $agents}}'
+}
+
+# The run store of the review flavor: its wrapper moves XDG_STATE_HOME here.
+review_store=$HOME/.opencode-kategory-review/state
 
 # The events the adapter sent the kernel's hook $1, `state-hook <hook>`.
 kernel_events() {

@@ -17,6 +17,9 @@
   agents,
   # harness-dry-run's fake GitHub, for checks.opencode-headless's review.
   dryRunGh,
+  # The pr-review workflow's resume loop, for checks.opencode-headless's
+  # resume: see programs/pr-review.
+  reviewLoop,
   ...
 }:
 
@@ -98,11 +101,12 @@ in
   };
 
   # checks.opencode-headless: the review flavor, headless without browser QA,
-  # runs scripted agents to the end with nobody there, in two phases, each in
-  # its own dir: a lead and a reviewer, each on its own model
+  # runs scripted agents to the end with nobody there, in three phases, each
+  # in its own dir: a lead and a reviewer, each on its own model
   # (check-headless.sh), then a strict review over a fake PR whose spawns the
   # spawner starts, one reviewer hung and one failed
-  # (check-headless-review.sh).
+  # (check-headless-review.sh), then a pr-review handed over for context and
+  # resumed by the workflow's loop in a fresh session (check-headless-resume.sh).
   checkHeadless =
     pkgs.runCommand "opencode-headless-check"
       {
@@ -119,15 +123,17 @@ in
           hook_manifest = review.hookAdapter.manifest;
           review_kategory = lib.getExe reviewOffline.kategory;
           state = lib.getExe agents.state;
+          review_loop = lib.getExe reviewLoop;
           inherit ((import ./codegen/tools.nix).delegate) spawner;
           prelude = "${./headless-prelude.sh}";
           scripted_model = "${./scripted-model.py}";
         };
       }
       ''
-        mkdir lead review
+        mkdir lead review resume
         (cd lead && bash ${./check-headless.sh})
         (cd review && bash ${./check-headless-review.sh})
+        (cd resume && bash ${./check-headless-resume.sh})
         touch "$out"
       '';
 
