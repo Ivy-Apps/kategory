@@ -127,9 +127,19 @@ def test_an_uncovered_file_listed_twice_is_invalid() -> None:
 
 
 def incomplete(shortfalls: list[Json]) -> dict[str, Json]:
-    """The run's report, its verdict incomplete, with these shortfalls."""
+    """The finished run's report, its verdict incomplete, with these shortfalls."""
     run_report = report()
     run_report["verdict"] = "incomplete"
+    run_report["shortfalls"] = shortfalls
+    return run_report
+
+
+def in_progress(verdict: str, shortfalls: list[Json]) -> dict[str, Json]:
+    """The run's report at its triaged stage, with this verdict and these shortfalls."""
+    run_report = report()
+    run_report["progress"] = {"kind": "in_progress", "stage": "triaged"}
+    run_report["run"] = {"id": "00010203", "status": "active"}
+    run_report["verdict"] = verdict
     run_report["shortfalls"] = shortfalls
     return run_report
 
@@ -143,9 +153,14 @@ def test_an_incomplete_report_with_its_shortfalls_validates() -> None:
                 {"kind": "slot_unsettled", "reviewer": "G1"},
                 {"kind": "no_diff"},
                 {"kind": "low_coverage"},
-                {"kind": "not_terminal", "stage": "triaged"},
             ]
         )
+    )
+
+
+def test_an_unfinished_report_with_its_not_terminal_shortfall_validates() -> None:
+    assert valid(
+        in_progress("incomplete", [{"kind": "no_plan"}, {"kind": "not_terminal"}])
     )
 
 
@@ -160,13 +175,31 @@ def test_a_judged_report_with_a_shortfall_is_invalid() -> None:
     assert not valid(run_report)
 
 
+@pytest.mark.parametrize("verdict", ["mergeable", "changes_needed", "dont_merge"])
+def test_an_unfinished_report_with_a_verdict_is_invalid(verdict: str) -> None:
+    assert not valid(in_progress(verdict, []))
+
+
+def test_an_unfinished_report_without_its_not_terminal_shortfall_is_invalid() -> None:
+    assert not valid(in_progress("incomplete", [{"kind": "no_plan"}]))
+
+
+def test_an_unfinished_report_with_two_not_terminal_shortfalls_is_invalid() -> None:
+    assert not valid(
+        in_progress("incomplete", [{"kind": "not_terminal"}, {"kind": "not_terminal"}])
+    )
+
+
+def test_a_finished_report_with_a_not_terminal_shortfall_is_invalid() -> None:
+    assert not valid(incomplete([{"kind": "not_terminal"}]))
+
+
 @pytest.mark.parametrize(
     "shortfall",
     [
         {"kind": "no_reason"},
         {"kind": "slot_failed"},
-        {"kind": "not_terminal"},
-        {"kind": "not_terminal", "stage": "posted"},
+        {"kind": "slot_unsettled", "reviewer": ""},
     ],
 )
 def test_a_shortfall_short_of_its_data_is_invalid(shortfall: Json) -> None:

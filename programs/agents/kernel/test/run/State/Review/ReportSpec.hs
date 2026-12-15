@@ -27,6 +27,7 @@ import State.Review.Finding (
     DropReason (..),
     Finding (..),
     Location (..),
+    Marker (..),
     Progress (..),
     Severity (..),
     Shortfall (..),
@@ -37,6 +38,7 @@ import State.Review.Finding (
     cweIdFrom,
     dropReasonCaseText,
     oneLine,
+    parseMarker,
     spanning,
  )
 import State.Review.FindingGen (genFinishedShortfall, genSeverity, genStage)
@@ -110,7 +112,7 @@ import State.Run.Event (
 import State.Run.EventGen (logOf)
 import State.Run.Id (SpanId (..), parseRunId)
 import State.Run.RunGen (sha)
-import State.Show (jsonText)
+import State.Show (jsonText, tshow)
 import State.Step.Artifact (parseSha)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -454,7 +456,7 @@ spec = describe "State.Review.Report" $ do
             $ do
                 let others =
                         [ findingAt
-                            ("2.blockers." <> Text.pack (show k))
+                            ("2.blockers." <> tshow k)
                             (atLine (path "src/a.ts") (line 3))
                             Minor
                         | k <- [1 .. 40 :: Int]
@@ -472,6 +474,40 @@ spec = describe "State.Review.Report" $ do
                     part1 :| more = plan.parts
                 more `shouldSatisfy` (not . null)
                 map (.lines) (partInline part1) `shouldSatisfy` elem (oneLine (line 4))
+        it
+            "plans an unfinished run's proven Blocker, Major and Minor inline first, in part 1, ahead of every other kept finding"
+            $ do
+                let others =
+                        [ findingAt ("2.blockers." <> tshow k) (atLine (path "src/a.ts") (line 3)) Major
+                        | k <- [1 .. 40 :: Int]
+                        ]
+                    -- Listed last, the Minor first, so only the plan's order puts them ahead.
+                    proven =
+                        [ (findingAt "2.blockers.41" inHunk Minor, Minor)
+                        , (findingAt "2.blockers.42" inHunk Major, Major)
+                        , (findingAt "2.blockers.43" inHunk Blocker, Blocker)
+                        ]
+                    view =
+                        (finished (others <> map fst proven))
+                            { verifications =
+                                Map.fromList [(f.id, provenAt severity) | (f, severity) <- proven]
+                            }
+                    plan =
+                        Report.postPlan
+                            sha
+                            (reportOf view)
+                                { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                                }
+                    idsOf part =
+                        [ fid
+                        | c <- partInline part
+                        , Just (FindingMarker fid _) <- [parseMarker (bodyText c.body)]
+                        ]
+                    part1 :| more = plan.parts
+                plan.progress `shouldBe` InProgress Verified
+                more `shouldSatisfy` (not . null)
+                take 3 (idsOf part1)
+                    `shouldBe` map findingId ["2.blockers.43", "2.blockers.42", "2.blockers.41"]
         it
             "plans a finished run's review complete, with a judged verdict and no shortfall"
             $ do
@@ -496,7 +532,7 @@ spec = describe "State.Review.Report" $ do
             stage <- forAll (Gen.maybe genStage)
             let view =
                     ( finished
-                        [ findingAt ("2.blockers." <> Text.pack (show k)) inHunk s
+                        [ findingAt ("2.blockers." <> tshow k) inHunk s
                         | (k, s) <- zip [1 :: Int ..] kept
                         ]
                     )
@@ -648,9 +684,10 @@ spec = describe "State.Review.Report" $ do
             , outcome = Finished hunks view
             }
     hunks = Map.fromList [(path "src/a.ts", [Hunk {start = 3, count = 2}])]
-    provenMajor =
+    provenMajor = provenAt Major
+    provenAt severity =
         Proven
-            Major
+            severity
             (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
             Nothing
             FixKept

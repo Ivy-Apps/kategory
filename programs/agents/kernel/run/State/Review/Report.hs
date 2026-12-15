@@ -76,7 +76,6 @@ import State.Review.Finding (
     pathText,
     roundText,
     severityName,
-    stageName,
  )
 import State.Review.Log qualified as Log
 import State.Review.Post (
@@ -567,7 +566,8 @@ verdictName = \case
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the id of the reviewer whose slot it
-names, or the stage an unfinished run reached.
+names. @not_terminal@ carries no stage: the plan's @progress.stage@ states
+it once, so the two cannot disagree.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
@@ -576,8 +576,7 @@ shortfallJson = \case
     SlotUnsettled reviewer -> slotJson "slot_unsettled" reviewer
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
-    NotTerminal stage ->
-        object ["kind" .= ("not_terminal" :: Text), "stage" .= stageName stage]
+    NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
   where
     slotJson kind reviewer =
         object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]

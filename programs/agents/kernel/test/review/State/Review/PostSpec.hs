@@ -169,9 +169,7 @@ versionAndInlineLimit = withObject "schema" $ \schema -> do
             >>= (.: "maxItems")
     pure (version, inlineLimit)
 
-{- | The schema's `stage` enum, which `progress` and the `not_terminal`
-shortfall both refer to.
--}
+-- | The schema's `stage` enum, which `progress` refers to.
 stageEnum :: Value -> Parser [Text]
 stageEnum = withObject "schema" $ \schema ->
     schema .: "$defs" >>= (.: "stage") >>= (.: "enum")
