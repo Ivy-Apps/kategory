@@ -248,16 +248,14 @@ No more than the kind's 'inFlight' less the workers running.
 -}
 sendable :: Fuel -> VerifierWork -> [VerifyGroup]
 sendable fuel work =
-    trimmed
+    Work.inFlightRoom
+        kind
+        work
         [ node
         | node <- Work.ready kind [] work
         , isNothing
             (Work.closed kind fuel work node.group (Work.versionOf work node.group))
         ]
-  where
-    trimmed = case kind.runsAs.inFlight of
-        Unbounded -> id
-        AtMost most -> take (fromIntegral most - length (Work.busy kind work))
 
 {- | A worker's span started on the group its brief names: its next
 attempt. A group the plan lacks, or one past its cap of workers, moves none:
@@ -273,29 +271,28 @@ refuses the end.
 -}
 ended :: VerifierGroup -> SpanEnding -> VerifierWork -> VerifierWork
 ended group ending work =
-    toldBy group (toldOf ending) $
-        fromRight work (Work.ended kind group (Work.versionOf work group) endingOf work)
+    told
+        ( fromRight
+            work
+            (Work.ended kind group (Work.versionOf work group) (Work.spanEnding ending) work)
+        )
   where
-    endingOf = case ending of
-        WithHandback told _ -> Work.toldEnding told
-        NoHandback _ -> Work.Failed
-    toldOf = \case
-        WithHandback told _ -> Just told
-        NoHandback _ -> Nothing
+    told = case ending of
+        WithHandback said _ -> toldBy group said
+        NoHandback _ -> id
 
 -- | A real hand-back replaced the hand-back-less end of the group's latest worker.
 replaced :: VerifierGroup -> Told -> VerifierWork -> VerifierWork
 replaced group told work =
-    toldBy group (Just told) (Work.amended group (Work.toldEnding told) work)
+    toldBy group told (Work.amended group (Work.toldEnding told) work)
 
--- | The group's latest rejection, as this hand-back, if any, leaves it.
-toldBy :: VerifierGroup -> Maybe Told -> VerifierWork -> VerifierWork
+-- | The group's latest rejection, as this hand-back leaves it.
+toldBy :: VerifierGroup -> Told -> VerifierWork -> VerifierWork
 toldBy group told work = case told of
-    Just (Rejected why) -> withRejected (Map.insert group why)
-    Just (Told _) -> withRejected (Map.delete group)
-    Just (Concerned _ _) -> withRejected (Map.delete group)
-    Just (Trimmed _ _) -> withRejected (Map.delete group)
-    Nothing -> work
+    Rejected why -> withRejected (Map.insert group why)
+    Told _ -> withRejected (Map.delete group)
+    Concerned _ _ -> withRejected (Map.delete group)
+    Trimmed _ _ -> withRejected (Map.delete group)
   where
     withRejected change = work {notes = work.notes {rejected = change work.notes.rejected}}
 

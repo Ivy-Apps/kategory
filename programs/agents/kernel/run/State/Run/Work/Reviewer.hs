@@ -91,7 +91,7 @@ import State.Run.Event (
     ChildTask (..),
     Event (ReviewerDropped, ReviewerPlanted),
     ReviewerMove (..),
-    SpanEnding (..),
+    SpanEnding,
     Told,
  )
 import State.Run.Id (newShardId, seamsShard)
@@ -382,15 +382,11 @@ ended reviewer ending work = case (Work.lookupNode kind work reviewer, Work.span
                 kind
                 reviewer
                 (Work.versionOf work reviewer)
-                (spanEndingOf ending)
+                (Work.spanEnding ending)
                 work
             )
     (Just _, False) -> Right work
     (Nothing, _) -> Right work
-  where
-    spanEndingOf = \case
-        WithHandback told _ -> Work.toldEnding told
-        NoHandback _ -> Work.Failed
 
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a
@@ -447,15 +443,13 @@ workers. No more than the kind's 'inFlight' less the workers running.
 -}
 sendable :: Fuel -> ReviewerWork -> [Placed]
 sendable fuel work =
-    trimmed
+    Work.inFlightRoom
+        kind
+        work
         [ placed
         | placed <- Work.ready kind [] work
         , isNothing (closedAt fuel work (placedSlot placed))
         ]
-  where
-    trimmed = case kind.runsAs.inFlight of
-        Unbounded -> id
-        AtMost most -> take (fromIntegral most - length (Work.busy kind work))
 
 {- | The live slots the reviewers' await waits on, in the plan's order: those
 not settled ('Work.unsettled'), less each that failed. A failed slot takes

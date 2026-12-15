@@ -80,7 +80,10 @@ spec = describe "State.Run.Work.Verifier" $ do
                     === [1 .. fromIntegral (length planted)]
 
         it "past 8 groups at Low, logs the rest as past the cap" $
-            [() | VerifierPlanted _ _ <- planting9] `shouldBe` replicate 8 ()
+            ( length [() | VerifierPlanted _ _ <- planting9]
+            , [findings | VerifiersPastCap findings <- planting9]
+            )
+                `shouldBe` (8, [fid 9 :| []])
 
         it
             "plants again only the findings no group took, numbered past the groups before"
@@ -120,7 +123,7 @@ spec = describe "State.Run.Work.Verifier" $ do
             let steps = scanl (flip step) Work.empty ops
             for_ (zip steps (drop 1 steps)) $ \(before, after) ->
                 for_ (Map.toList (standings before)) $ \(finding, was) ->
-                    assert (backward was (Map.lookup finding (standings after)))
+                    assert (noWorse was (Map.lookup finding (standings after)))
 
     describe "over the run's log" $
         it "folds plants and the cap into the run's verifiers" $
@@ -148,8 +151,8 @@ standings :: VerifierWork -> Map FindingId GroupStanding
 standings = Verifier.standings Max
 
 -- | True when a finding that stood so stands now no worse: never back to Open, never pending again.
-backward :: GroupStanding -> Maybe GroupStanding -> Bool
-backward was now = case (was, now) of
+noWorse :: GroupStanding -> Maybe GroupStanding -> Bool
+noWorse was now = case (was, now) of
     (_, Nothing) -> False
     (Open, Just _) -> True
     (PastCap, Just Open) -> False
@@ -186,10 +189,7 @@ step op work = case op of
     Plant _ [] -> work
     Cap (f : fs) -> Verifier.pastCapped (fid f :| map fid fs) work
     Cap [] -> work
-    Start n ->
-        fromRight
-            work
-            (Work.started Verifier.kind Max (group n) (Work.versionOf work (group n)) work)
+    Start n -> Verifier.spanned Max (group n) work
     End n ending ->
         fromRight
             work

@@ -1447,21 +1447,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
     describe "a pr-review's owners" $ do
         it "refuses owners.done while a cause has no owner, its fix needing no hatch" $ \world -> do
-            modifyIORef' world onGitHub
-            _ <- startedIn world ["--flow", "pr-review", "--pr", prUrl]
-            for_ [["record", "fuel.set", "balanced"], ["next"]] (succeeded <=< state world)
-            researched
-                world
-                "skeptic"
-                "skeptic-1"
-                "READY 1 cause found, 1 holds\nC1. empty input crashes the parser - verified, src/Parse.hs:12"
-            addRequirements world
-            for_
-                [ ["record", "review_plan.done", "code", "R1,R2"]
-                , ["next"]
-                , ["record", "risk/notes.done"]
-                ]
-                $ succeeded <=< state world
+            atOwners "balanced" world
             refused <- state world ["record", "owners.done"]
             _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
             owned <- state world ["record", "owners.done"]
@@ -2775,6 +2761,25 @@ reviewer sent and handed back, and these findings raised by hand.
 -}
 atVerifiable :: Text -> [Finding FindingId] -> IORef World -> IO ()
 atVerifiable fuel raised world = do
+    atOwners fuel world
+    for_
+        [ ["cause", "C1", "--owner", "blockers"]
+        , ["record", "owners.done"]
+        ]
+        $ succeeded <=< state world
+    for_ groupedReviewers (uncurry (handsBackReady world))
+    for_ raised $ \finding ->
+        editLog
+            world
+            ( appendEvent
+                (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding)
+            )
+
+{- | A pr-review at @owners@ at this Fuel: its skeptic handed back cause C1,
+which has no owner yet.
+-}
+atOwners :: Text -> IORef World -> IO ()
+atOwners fuel world = do
     modifyIORef' world onGitHub
     _ <- startedIn world ["--flow", "pr-review", "--pr", prUrl]
     for_ [["record", "fuel.set", fuel], ["next"]] (succeeded <=< state world)
@@ -2788,17 +2793,8 @@ atVerifiable fuel raised world = do
         [ ["record", "review_plan.done", "code", "R1,R2"]
         , ["next"]
         , ["record", "risk/notes.done"]
-        , ["cause", "C1", "--owner", "blockers"]
-        , ["record", "owners.done"]
         ]
         $ succeeded <=< state world
-    for_ groupedReviewers (uncurry (handsBackReady world))
-    for_ raised $ \finding ->
-        editLog
-            world
-            ( appendEvent
-                (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding)
-            )
 
 -- | The triage keeping each of these findings at its severity, R1 met and R2 not.
 triagedKeeping :: [Finding FindingId] -> [Text]
@@ -2817,13 +2813,7 @@ triagedKeeping kept =
 
 -- | Ten Major findings, two more than Fuel low's cap of verifier groups.
 majors :: [Finding FindingId]
-majors =
-    [ Review.findingAt
-        ("1.blockers." <> Text.pack (show n))
-        (InFile (Review.path "src/Api.hs"))
-        Major
-    | n <- [1 .. 10 :: Int]
-    ]
+majors = map (apiFinding Major) [1 .. 10]
 
 -- | At the verifiers' await at Fuel balanced: 'atVerifiable', 'putApiAtHead', and each finding kept.
 atVerifying :: [Finding FindingId] -> IORef World -> IO ()
@@ -2886,15 +2876,19 @@ provenQuoting quote finding =
 
 -- | One Major finding, 1.blockers.1.
 major :: Finding FindingId
-major = Review.findingAt "1.blockers.1" (InFile (Review.path "src/Api.hs")) Major
+major = apiFinding Major 1
 
 -- | A Minor finding, 1.blockers.<n>.
 minor :: Int -> Finding FindingId
-minor n =
+minor = apiFinding Minor
+
+-- | A finding of this severity in src/Api.hs, 1.blockers.<n>.
+apiFinding :: Severity -> Int -> Finding FindingId
+apiFinding severity n =
     Review.findingAt
         ("1.blockers." <> Text.pack (show n))
         (InFile (Review.path "src/Api.hs"))
-        Minor
+        severity
 
 -- | A finding's title, why and fix in a verifier's brief, fenced as data.
 fenced :: [Text]

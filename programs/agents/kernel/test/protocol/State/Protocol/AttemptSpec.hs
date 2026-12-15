@@ -23,7 +23,7 @@ import State.Review.Finding (
     atLine,
     spanning,
  )
-import State.Review.Fixtures (findingId, line, path, rid, text)
+import State.Review.Fixtures (findingId, line, path, quoted, reason, rid, text)
 import State.Review.Handback (
     BlockError (..),
     Concern (..),
@@ -34,10 +34,8 @@ import State.Review.Log (Raise (..), RaisedIn (..), Remaining (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
-    Evidence (..),
+    Evidence,
     FixVerdict (..),
-    Quote (..),
-    Reason (..),
     Verification (..),
     VerifyRefusal (..),
  )
@@ -243,7 +241,7 @@ spec = describe "State.Protocol.Attempt" $ do
                 (first :| [second, third, fourth])
                 Map.empty
                 "READY\n2.blockers.3 proven sorta\n"
-                (Checked [(first, Right proven), (second, Left (QuoteNotAt quoted))])
+                (Checked [(first, Right proven), (second, Left (QuoteNotAt apiLine))])
                 `shouldBe` ( [FindingVerified first proven]
                            , Rejected
                                 ( text
@@ -284,13 +282,12 @@ third = findingId "2.blockers.3"
 fourth = findingId "2.blockers.4"
 
 -- | A line of src/Api.hs, quoted.
-quoted :: Evidence
-quoted =
-    Evidence {path = path "src/Api.hs", line = line 3, quote = Quote (text "x = 1")}
+apiLine :: Evidence
+apiLine = quoted "src/Api.hs" 3 "x = 1"
 
 proven, unproven :: Verification
-proven = Proven Minor quoted Nothing FixKept
-unproven = Unproven (Reason (text "no caller reaches it"))
+proven = Proven Minor apiLine Nothing FixKept
+unproven = Unproven (reason "no caller reaches it")
 
 here :: GapArea
 here = GapArea (flattened "review_agents")
