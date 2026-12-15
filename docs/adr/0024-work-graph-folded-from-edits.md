@@ -1,62 +1,66 @@
 # A work graph folded from edits, one block for every kind of work
 
-The 10x fanned its tasks out through `State/Run/Fan.hs`: a ready set over
-task dependencies, built for one kind of work. Slices and reviewers need
-the same block: nodes, "after" edges, a status per node, workers sent to
-the ready ones, and an await that ends once all are settled. This ADR
-makes that block one pure module with a `Kind` record, and the 10x task
-its first kind. Design: #548.
+## Context
+
+Three kinds of work fan out to workers: a 10x's tasks, an engineer's
+slices and a review's reviewers. Each needs the same block: nodes, "after"
+edges, a status per node, workers sent to the ready ones, and an await
+that ends once all are settled. Series `:>` and `parallel` in the flow
+core (ADR 0020) cover chains and antichains, but an N-shaped plan is not
+series-parallel, so it needs a ready-set scheduler.
 
 ```text
-edits   ──fold──► graph P
-records ──join──► status σ
-(P, σ)  ──ready──► the nodes to send a worker to
-(P, σ)  ──settled──► the await may end
+edits   --fold-->    graph P
+records --join-->    status s
+(P, s)  --ready-->   the nodes to send a worker to
+(P, s)  --settled--> the await may end
 ```
 
-## Decisions
+## Decision
 
-- **A plan is a finite poset.** Series `:>` is its chain case, `parallel`
-  its antichain case. The work graph is the general case: an N-shaped plan
-  is not series-parallel, so it needs a ready-set scheduler. The flow core
-  (ADR 0020) does not change.
-- **One module, two files.** `State/Run/Work.hs` is generic and pure.
-  `State/Run/Work/Task.hs` is the 10x task: its `Kind` value, its status
-  rules and its 10x-only views (PRs, heads, CI waits, rounds). It is not
-  named Graph: `State/Category/Graph.hs` is the flow's graph.
-  `Run/Fan.hs` is gone, not kept beside it.
+- **One pure, generic module.** `State/Run/Work.hs` is the work graph.
+  Each kind lives beside it: `Work/Task.hs` (the 10x task),
+  `Work/Slice.hs` (the engineer's slice), `Work/Reviewer.hs` (the review's
+  slot). It is not named Graph: `State/Category/Graph.hs` is the flow's
+  graph.
 - **What varies by kind is a `Kind` record.**
 
-  | Field | What it is | Task |
-  |---|---|---|
-  | `noun` | what one node is called | `task` |
-  | `worker` | the role sent to a node | engineer |
-  | `runsAs` | `AsSpan` or `AsChildRun` | `AsChildRun` |
-  | `key`, `after`, `buildsOn`, `withAfter` | a node's id, the nodes it waits on, the ones it builds on | id, deps, base |
-  | `childNode` | the node a child run took | from `spawned` |
-  | `enables` | E: the statuses that free dependents | Merged |
-  | `settles` | S: when a status ends the await | see below |
-  | `seed` | the nodes every plan starts with | none |
-  | `retries` | workers after the first one stopped, per Fuel | 1 at every Fuel |
+  | Field | What it is |
+  |---|---|
+  | `noun` | what one node is called: `task`, `slice`, `reviewer` |
+  | `workers` | the roles sent to a node |
+  | `runsAs` | `AsChildRun {retries}` (a child run per worker, task) or `AsSpan {respawns, perPlan, inFlight}` (a subagent span, slice and reviewer) |
+  | `key`, `after`, `buildsOn`, `withAfter` | a node's id, the nodes it waits on, the ones it builds on without waiting |
+  | `childNode` | the node a child run took |
+  | `settles` | when a status ends the await, as a `Settling` |
+  | `finishedAs` | how a node settles once its worker finished with no status |
+  | `enables` | the statuses that free the nodes waiting on it |
+  | `releases` | `OnDone`, or `OnDoneOrDrop`: a drop frees its dependents too |
+  | `seed` | the nodes every plan starts with |
 
-- **Settled is a `Settling`, not a plain set S.** Whether a status ends the
-  await can hang on its workers, so `settles :: s -> Settling`:
+  A span kind's caps come from `runsAs`: live nodes per plan by Fuel,
+  workers per node (`PerVersion` retries and successors, or
+  `MaxAttempts n` in all), and workers in flight. A child-run kind's cap
+  is its retries by Fuel. The values are in
+  [GUARDRAILS: Fuel and caps](../harness/GUARDRAILS.md#fuel-and-caps).
+- **Settled is a `Settling`, not a plain set**, since whether a status
+  ends the await can hang on its workers:
 
   | Case | Settled when | Task status |
   |---|---|---|
   | `Aside` | always; a new worker clears it | Parked |
   | `OnceIdle` | no worker of it runs | in review, merged, kept, delivered |
   | `Open` | never: the lead still has work on it | a round |
-  | `Awaited` | never; no new worker is sent while its latest child is finished | in CI |
+  | `Awaited` | never; no new worker is sent while its latest one is finished | in CI |
 
-- **The graph is a fold of its edits.** `Edit` is `Add`, `Change`, `Drop`
-  or `Depend`, and `edit` returns the new graph or a `Refusal`. A cycle
+- **The graph is a fold of its edits.** `Edit` is `Add`, `Change` or
+  `Depend`; `edit` returns the new graph or a `Refusal`. A cycle
   (`Data.Graph` SCCs), an unknown node, a duplicate id or a dropped id is
-  refused. Each refusal prints `fix:` with the command to run.
-  Today's events keep their wire form (ADR 0023), so no edit has an
-  event of its own yet. In the task kind, `Add` rides `task_added`, and
-  `Change` rides `task_base_changed` and a `task` move to a round.
-  `Depend` and `Drop` have no event.
+  refused, and each refusal prints `fix:` with the command to run. A drop
+  is the runner's (`dropChild`, `dropSpan`), since what keeps a node from
+  leaving depends on how its worker runs. Each edit rides an event of its
+  kind, such as `task_added`, `task_changed`, `task_base_changed`,
+  `task_dropped` and the `slice_*`, `reviewer_*` and `shard_*` ones.
 - **Tombstones.** A dropped node's id stays in `dropped`, so it is never
   reused. A node is not dropped while a worker is at work on it or a live
   node builds on it.
@@ -64,16 +68,14 @@ records ──join──► status σ
   `Mark` with the event's seq as its `Stamp`; the later stamp wins. This
   is a last-writer-wins register, a standard state-based CRDT join. So a
   record twice equals once, and a hook's record and the lead's are one.
-  The 10x task's revision is its round. A strict status order was
-  rejected: it would refuse moves the 10x makes today, such as a parked
-  task reset on respawn. Merged is still absorbing: a later move is a
-  refused edit, not a join rule.
+  The 10x task's revision is its round. Merged is still absorbing: a
+  later move is a refused edit, not a join rule.
 - **Ready and settled are pure.** `ready` is the live nodes not settled,
-  not `Awaited` past a finished child, free of a worker, and each node
-  they wait on in E (GitHub Actions' `needs`).
-  `settled` holds when every live node is settled. Neither does IO.
+  not `Awaited` past a finished worker, free of a worker, and each node
+  they wait on enabled (GitHub Actions' `needs`). `settled` holds when
+  every live node is settled. Neither does IO.
 
-## Laws
+### Laws
 
 Each is a hedgehog property in
 `programs/agents/kernel/test/run/State/Run/WorkSpec.hs`.
@@ -81,14 +83,18 @@ Each is a hedgehog property in
 | Law | Rule |
 |---|---|
 | Replay | edits fold to the nodes and refusals a plain model of nodes, edges and tombstones gives; records joined in any order give one status |
-| Idempotent | `σ ⊔ r ⊔ r = σ ⊔ r` |
-| Ready | a live node is ready exactly when it is not settled, is not `Awaited` while its latest child is finished, has no worker (none at work, no child running, its last stop triaged, no question open) and each node it waits on is in E. So an `Open` node with no worker is ready, and an `Awaited` one is ready again once its stopped child is triaged |
+| Idempotent | a record joined twice equals it joined once |
+| Ready | a live node is ready exactly when it may start and each node it waits on enables |
 | Join | the await ends exactly when every live node is settled |
 | Antichain | with no edges, every live node that may start is ready at once, as `parallel` |
 | Acyclic | no edit sequence stores a cycle; an edit is refused exactly when it would close one |
 
-Partition, totality and bounded (#548) come with slices and the review
-run.
+## Consequences
+
+- A new kind of work is a new `Kind` value, not a new scheduler.
+- A new edit needs its event and command before agents can make it.
+- Old logs replay: the join by seq gives the same state whatever order
+  the records came in.
 
 ## Considered options
 
@@ -97,19 +103,5 @@ run.
 - **One noun ("task" or "node") everywhere.** Rejected: "task" clashes
   with 10x tasks, "node" is too abstract for small models. Each kind
   names its own.
-- **A strict status order as the join.** Rejected: it changes what the
-  10x does today. Last writer wins by seq keeps every golden.
-- **Keep `Fan` for differential tests.** Rejected: it keeps legacy code.
-  The goldens, an in-flight 10x replay among them, prove behaviour kept.
-
-## Consequences
-
-- Slices and reviewers are new `Kind` values, not new schedulers.
-- Every golden stays byte-identical; an old 10x log replays to the same
-  state.
-- A new edit needs its event and command before agents can make it.
-
-## History
-
-- #548: the work graph replaces `Run/Fan.hs`; the 10x task is its first
-  kind.
+- **A strict status order as the join.** Rejected: it refuses moves the
+  10x makes, such as a parked task reset on respawn.

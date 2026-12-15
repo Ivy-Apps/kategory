@@ -92,6 +92,26 @@ under `-Werror` fails a stanza that lists a package it does not use. Only
 it: GHCi turns the warning off after `:load` (GHC #21110), so the quick
 runners never report it.
 
+Why this layout:
+
+- A library per feature lets cabal refuse an import the feature DAG does
+  not allow, at build time, before any test runs. `ArchitectureSpec`'s
+  `allowed` bounds each stanza's `kategory:*` deps as a subset, not an
+  equality, since a stanza lists only what it uses.
+- `cabal-version` stays at least 3.4: below it a private sublibrary
+  shadows a Hackage package of the same name. `Paths_kategory`, not
+  `PackageInfo_kategory`, which needs 3.12.
+- Every feature has its own testlib and suite, even one with no shared
+  fixtures: GHC 9.10 needs one unit per feature for one warm quick-test
+  session, and `cabal build <feature>-test` skips the specs of features
+  its testlib does not import.
+- `default.nix` reads the library list from `kategory.cabal`, so a new
+  library cannot drop out of the ghcid repl.
+- Local builds take `-fomit-interface-pragmas` (`cabal.project`): GHC
+  tracks an import from another unit by its whole interface hash, so
+  without it a body edit at `-O1` recompiles every importer in other
+  libraries. CI and the installed `state` are Nix builds and skip it.
+
 A new dependency goes in `default.nix` and in each `kategory.cabal` stanza
 that imports it. A golden file
 under `test/golden` is never created by the check: a missing one fails. Each

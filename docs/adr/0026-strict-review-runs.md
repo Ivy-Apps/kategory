@@ -1,23 +1,25 @@
 # A review run a user starts is strict
 
-A review lead cut its own process short through the hatches the hook laws
-leave open: `state override`, `state void`, a hand-recorded spawn and a
-piped hand-back. A run a user starts (CI, `/review`, a dry run) has no
-caller to catch that. This ADR makes such a run strict: it closes those
-hatches, keeps every refusal finishable and bounds each respawn. A child
-review inside an engineer or architect run keeps every fallback. Design:
-#805.
+## Context
+
+The hook laws leave a lead hatches: `state override`, `state void`, a
+hand-recorded spawn and a piped hand-back. A review lead can cut its own
+process short through them. A review run the user starts (CI, `/review`,
+a dry run) has no caller to catch that. A child review inside an engineer
+or architect run has one, and must keep every fallback so a missed hook
+never blocks its parent.
 
 ```text
 state init --flow review    principal ByUser  -->  Strict   (hatches closed)
 child review of a lead      principal ByRole  -->  Lenient  (every fallback)
 ```
 
-## Decisions
+## Decision
 
 - **Strict is derived, not a flag.** `strictness :: Start -> Strictness`
-  (`State.Run.Strictness`) is `Strict` when the flow is review and the
-  principal is `ByUser`. ByRole and ByCaller review runs are `Lenient`.
+  ([`Strictness.hs`](../../programs/agents/kernel/run/State/Run/Strictness.hs))
+  is `Strict` when the flow is review and the principal is `ByUser`.
+  ByRole and ByCaller review runs, and every lead's run, are `Lenient`.
 - **A strict run closes four hatches.** `state override`, `state void`, a
   hand-recorded spawn (`<step>.spawned`, `reviewer spawned`) and a piped
   hand-back, the lead's own `FAILED` included. Each is refused as
@@ -27,40 +29,36 @@ child review of a lead      principal ByRole  -->  Lenient  (every fallback)
 - **A missed hook costs a respawn, never a pipe.** A dead worker's fix line
   says "end your turn". The Stop hook closes the unseen agent as an attempt,
   and `state next` offers the respawn.
+- **The spawner starts a strict run's spawns** when its harness gives one
+  (`Spawner` in the run's interface, as the opencode plugin does).
+  `Spawning` is then `SpawnerSpawns`: the spawner starts exactly the
+  spawns `state next --json` lists, and the spawn hook denies the lead's
+  own spawn call and any spawn the ready list does not hold. Otherwise the
+  lead spawns (`LeadSpawns`).
 - **Bounded respawn.** A reviewer slot runs 4 attempts (1 + 3 respawns),
   then it is Failed. This holds in every review run. A respawn resumes from
   the earlier attempt's kernel data.
 - **A typed regroup.** `triage.regroup` replaces every `override` fix line
   at triage. At its Fuel cap the run stops as a flow failure.
-- **Strict gather.** Planning needs one research and one derisk hand-back
-  that is READY with a body. Researcher and skeptic share 3 respawns. At the
-  cap the run stops.
+- **Strict gather.** Planning needs one skeptic hand-back from the `risk`
+  loop with facts after line 1: READY, NEEDS_DECISION or BLOCKED.
+  Researcher and skeptic share 3 respawns. At the cap the run stops.
 - **No hook fallback hint.** A strict run's advice drops the "if a hook
   missed" line.
 
-## Laws
+### Laws
+
+Test paths are under `programs/agents/kernel/`.
 
 | Law | Rule | Test |
 |---|---|---|
 | No dead ends | every refusal a strict run can hit has a fix line with no hatch | `test/cli/State/Cli/CodeSpec.hs` |
 | Hatches | each hatch is refused in a strict run with a legal fix line | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
 | Lenient children | a child review keeps every hatch | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
+| Spawner | only a strict run with a `Spawner` interface spawns by the spawner | `test/run/State/Run/StrictnessSpec.hs` |
 | Replay | strict rules are command refusals; the fold replays old logs | `test/cli/State/Run/ReplaySpec.hs` |
 | Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `test/run/State/Run/Work/ReviewerSpec.hs` |
-| Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
-
-Test paths are under `programs/agents/kernel/`.
-
-## Considered options
-
-- **A `--strict` flag on `state init`.** Rejected: the flow and the
-  principal already say it.
-- **Strict for every review run.** Rejected: it breaks "a missed hook never
-  blocks" for engineer child reviews.
-- **Pipe the dead worker's text.** Rejected: lossy, and the hatch that let a
-  lead cut the process.
-- **Refuse, or ask, at the regroup cap.** Rejected: refuse loops between two
-  refusals, and a headless run has no one to ask.
+| Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `ReviewRunSpec.hs` |
 
 ## Consequences
 
@@ -73,12 +71,17 @@ Test paths are under `programs/agents/kernel/`.
 - Child reviews at Max lose 2 attempts per slot: the cap holds in every
   review run.
 - Known gaps:
-  - A lead that spawns a 5th agent by hand is not stopped. The kernel
-    neither advises nor counts it.
+  - Where the lead spawns, a lead that spawns a 5th agent by hand is not
+    stopped. The kernel neither advises nor counts it.
   - An agent with no slot stays open after a dead end of the session.
 
-## History
+## Considered options
 
-- #805: strict top-level review runs, no dead ends, bounded respawn.
-- #838: amended by [ADR 0028](0028-review-core.md): the strict gather
-  needs one skeptic hand-back with facts, no separate research one.
+- **A `--strict` flag on `state init`.** Rejected: the flow and the
+  principal already say it.
+- **Strict for every review run.** Rejected: it breaks "a missed hook never
+  blocks" for engineer child reviews.
+- **Pipe the dead worker's text.** Rejected: lossy, and the hatch that let a
+  lead cut the process.
+- **Refuse, or ask, at the regroup cap.** Rejected: refuse loops between two
+  refusals, and a headless run has no one to ask.

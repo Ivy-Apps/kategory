@@ -1,111 +1,151 @@
 # A review's shards are reviewer slots on the work graph
 
-A review ran one reviewer per lane over the whole diff. On a big pull
-request one reviewer cannot hold the whole diff in context, and nothing
-looked at how the parts fit together. This ADR splits a review into
-shards, places them on the work graph of ADR 0024 as reviewer slots, and
-adds one plain shard, `seams`, for the files where the others meet. It also
-gives the review its own rung: a review never asks the user. Design: #774.
+## Context
+
+One reviewer cannot hold a big pull request's whole diff in context, and
+someone must look at how the parts fit together. A review runs headless
+in CI, where no one can answer a question. A child review of an engineer
+run already holds the research its parent gathered, so it should not pay
+for it twice.
 
 ```text
+fuel > gather > risk loop > reviewCore
+reviewCore = regroup loop ( review_plan > reviewers (parallel) > triage ) > handback
+
 review_plan:   shard api    shard ui    shard seams
                    |            |             |
-review_group:  lane@api     lane@ui     lane@seams    <- in parallel
+reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
 ```
 
-## Decisions
+## Decision
 
+- **One review run.** `reviewRun` is `fuel > gather > risk > reviewCore`,
+  and `reviewCore` is the regroup loop over `review_plan`, the reviewers
+  and a capped triage, then the hand-back
+  ([`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs)).
+  It stands alone or runs as a child, each the same graph. The verdict and
+  the report are pure functions of the log, not steps.
+- **The gather costs a child no lead turn.** One pure function over the
+  parent's start decides the gather write (`gatherWrite`). A child of an
+  engineer run inherits the parent's gather research as the code context
+  and its `derisk` hand-backs as the risk, each even when empty. In the
+  same write the kernel records `risk.enough` and the risk notes, so no
+  skeptic spawns. Any other review writes an empty code context and runs
+  the `risk` loop itself: a skeptic's pre-mortem, whose hand-back with
+  facts is enough.
+- **Only research is a source.** A hand-back is a source when its token
+  is READY, NEEDS_DECISION or BLOCKED and its text after line 1 is not
+  blank. FAILED and AWAIT never are. One predicate decides it, for the
+  sources and for whether a skeptic's hand-back counts. A FAILED skeptic
+  is respawned as a skeptic.
+- **Readers see sources in `BodyKind` order**: the PR body, the risk, the
+  repo's rules, the code context, the linked issue, the similar PRs, the
+  earlier threads. The plan lead reads all but the earlier threads; a
+  reviewer's packet holds all but the similar PRs
+  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs)).
+  A source cut at the advice cap names the `state sql` that reads it.
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
-  ([`Review/Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
-  A review that plans no shard reviews the whole diff. A slot with no
-  shard parses as `WholeDiff`, so an old reviewer event decodes with no
-  wire change (ADR 0023).
-- **Shards ride the reviewer `Kind`, no third kind.** The reviewer kind of
-  ADR 0024 keys its nodes by slot
-  ([`Run/Work/Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs)).
-  A shard's waits become each of its slots' `after`: its `--after`, or
-  none for `seams`
-  ([`waitsOn`](../../programs/agents/kernel/review/State/Review/Log.hs)). An edge A -> B
-  means "B reads A's findings". Slots with no edge run in parallel, as the
-  work graph's antichain.
-- **The lead plans shards by context.** At `review_plan` it runs
-  `state shard add <id> --title --why --assign <path>... [--context <path>]...
-  [--after <id>,...]`, or `state shard drop <id>`. `state shard add`
-  refuses a shard covering more than 12 files of the diff
-  (`maxShardFiles`), any `--after` on `seams` and `seams` in another
-  shard's `--after`
+  ([`Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
+  A review that plans no shard reviews the whole diff.
+- **Shards ride the reviewer `Kind`** of ADR 0024, keyed by slot
+  ([`Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs)).
+  No slot waits on another: every shard starts with the first reviewers,
+  as the work graph's antichain.
+- **The lead plans shards by context** at `review_plan`:
+
+  ```text
+  state shard add <id> --title <t> --why <w> --assign <path>... [--context <path>]... [--port <path>]... [--tests]
+  state shard drop <id>
+  state shard defer <path> --why <w>
+  ```
+
+  `state shard add` refuses a shard covering more than 12 files of the
+  diff (`maxShardFiles`), a `--port` path neither in the checkout nor
+  deleted by the diff, a tests-only `seams`, and a shard planned after a
+  whole-diff read (`MixedShards`)
   ([`plannable`](../../programs/agents/kernel/review/State/Review/Log.hs)).
-  The kernel checks the plan as `review_plan.done` is recorded. Neither
-  check runs in the fold, so every log replays
-  ([`planHolds`](../../programs/agents/kernel/review/State/Review/Log.hs)):
-  - every file of the diff sits in some shard, and every assigned path
-    covers a file (Partition);
-  - with two or more shards, shard `seams` is planned, else
-    `SeamsMissing` names the shards. Its waits are derived, never stored:
-    it waits on none, so it starts with the first reviewers.
+  `defer` leaves files out of the plan for a reason; they still count as
+  unread. As `review_plan.done` is recorded the kernel checks the plan
+  (`planHolds`): every file of the diff sits in some shard and every
+  assigned path covers a file (Partition), and two or more shards hold
+  `seams`, else `SeamsMissing`. These checks run in the commands, never in
+  the fold, so every log replays.
 - **`seams` is a plain shard with a reserved id**
-  ([`Run/Id.hs`](../../programs/agents/kernel/flows/State/Run/Id.hs)).
-  Every locked lane reviews every shard. A bug lane's slot reads one; a
-  house-rules or tests slot reads two named ones adjacent in the plan's
-  order, `seams` between them aside, sitting on the first, so slot ids and
-  the store stay
-  ([`Review/Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)
-  `shardsPerReviewer`). `seams` stays single, and so does a named shard
-  left without a partner. Requirement groups go on `seams`,
-  or on the only shard. A slot's packet holds its shards, the shard
-  map and the findings of the slots it waits on, none for seams
-  ([`Review/Packet.hs`](../../programs/agents/kernel/review/State/Review/Packet.hs)).
-- **Caps by Fuel bound the cost.** The reviewer kind caps the slots
-  (reviewer x shard) one plan may plant, refused at `review_plan.done`,
-  and the workers in flight at once, whatever the Fuel. The values are in
+  ([`Id.hs`](../../programs/agents/kernel/flows/State/Run/Id.hs)) for the
+  files where the others meet. Every locked lane reviews every shard. A
+  bug lane's slot (blockers, regressions, data-model) reads one shard; a
+  house-rules or tests slot reads two named ones adjacent in the plan,
+  `seams` aside (`shardsPerReviewer` in
+  [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  `seams` stays single. A `--tests` shard plants no slot of a single lane.
+  Requirement groups go on `seams`, or on the only shard. A slot's packet
+  holds its shard, the other shards and the sources
+  ([`Packet.hs`](../../programs/agents/kernel/review/State/Review/Packet.hs)).
+- **Caps by Fuel bound the cost.** The reviewer kind caps the slots one
+  plan may plant (refused at `review_plan.done`), the attempts per slot (4)
+  and the workers in flight (24). The values are in
   [GUARDRAILS: Fuel and caps](../harness/GUARDRAILS.md#fuel-and-caps).
-  Fuel sizes caps and lanes; it never skips a stage.
+  Fuel sizes caps and lanes; it never skips a stage. The kernel's default
+  Fuel is Max; the reusable workflow
+  [`pr-review.yml`](../../.github/workflows/pr-review.yml) defaults its
+  `fuel` input to `balanced`.
 - **The kernel reads the hand-back.** A reviewer hands back `READY`, then
   its Coverage, Findings and Requirements blocks. The kernel parses them
   into the files it read, its findings and its requirement verdicts
-  ([`Review/Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
-  A finding's place reads leniently: `path:N`, a range `path:N-M`, a
-  GitHub anchor or backticks, and a path whose lines do not read is the
-  whole file. A bullet missing its severity, title, why or fix is kept
-  with a neutral stand-in triage corrects. Only a bullet whose place holds
-  no path is dropped, kept as written on the attempt's end; the others
-  stand. A block whose
-  structure does not parse fails the attempt, which is retried. Its `Gap:`
-  lines are logged however it settles. A slot that left files unread gets
-  a successor told which ones.
-- **One risk block.** The engineer's `derisk` and the review's gather share
-  [`risk`](../../programs/agents/kernel/flows/State/Flow/Block.hs): a
-  skeptic's pre-mortem first, then researchers, at half the gathering's
-  cap. The engineer adds an interview; the review runs it alone.
-- **The review flow** is `fuel > gather > review_plan > review_group
-  (parallel) > triage > handback`. The verdict and the report are pure
-  functions of the log, not steps.
+  ([`Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
+  The parse is total: a finding's place reads leniently, a finding with
+  no severity stays Minor until triage, and what does not read becomes the
+  slot's concern, which the lead raises as findings or drops at triage. A
+  hand-back the log refuses counts as FAILED and is retried. A locked
+  lane's slot on a planned shard that left files unread gets a successor
+  told which ones. Its `Gap:` lines are logged however it settles.
+- **The merge verdict is a join.** The worst kept severity sets it, and a
+  Not met requirement makes it at least Changes needed. Unverified sets
+  nothing.
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
   ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
-  [`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)). A review
-  runs headless in CI, where no one could answer.
+  [`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)).
 - **House-rules is always locked.** Every review seeds the house-rules
-  lane, at any Fuel, tier or facts
-  ([`Review/Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  lane, at any Fuel, tier or facts.
 
-## Laws
+### Laws
+
+Test paths are under `programs/agents/kernel/` unless named in full.
 
 | Law | Rule | Test |
 |---|---|---|
 | Partition | a plan is refused exactly when a file is in no shard, naming each one | `test/run/State/Review/LogSpec.hs` |
-| Seams | two or more shards hold `seams`, which waits on none however the plan is built; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
-| Shard size | `state shard add` refuses a shard covering more than 12 files of the diff, filtered and deferred ones aside, or porting from a path neither in the checkout nor deleted by the diff | `LogSpec.hs`, `ReviewRunSpec.hs` |
+| Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
+| Shard size | `state shard add` refuses a shard over 12 files of the diff, deferred ones aside, or porting from a path neither in the checkout nor deleted | `LogSpec.hs`, `ReviewRunSpec.hs` |
 | Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/run/State/Run/Work/ReviewerSpec.hs` |
 | In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
-| Pure packet | the same log gives a seams slot the same packet | golden `test/run/State/Review/PacketSpec.hs` |
-| Verdict | the merge verdict is a join: the worst kept severity sets it, and a Not met requirement makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
-| Partial accept | every finding bullet is kept as a finding or dropped as written, never both, never lost | `test/run/State/Review/HandbackSpec.hs` |
-| Antichain | slots with no edge run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
+| Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `test/log/State/Run/FoldSpec.hs` |
+| No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
+| Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `ReviewRunSpec.hs` |
+| Readers | the plan lead reads the similar PRs, a reviewer never | `test/flows/State/Review/BodyKindSpec.hs`, `test/run/State/Review/PacketSpec.hs` |
+| Pure packet | the same log gives a slot the same packet | `PacketSpec.hs` |
+| Verdict | the worst kept severity sets the verdict; Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
+| Total parse | any text reads as a block and its errors; every finding bullet is kept as a finding or as an error | `test/run/State/Review/HandbackSpec.hs` |
+| Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
-Test paths are under `programs/agents/kernel/` unless named in full.
+## Consequences
+
+- A big pull request is reviewed shard by shard, in parallel, the seams
+  among them. The work graph needs no new scheduler.
+- A child review spends no lead turn before `review_plan`, and a
+  standalone review spawns only the skeptic before it.
+- Known gaps:
+  - Low Fuel's slot cap leaves little room for shards: every locked lane
+    reviews every shard, so a big pull request at Low gets few shards.
+  - The gather reads the repo's rules from the pull request's head, so a
+    pull request can rewrite the rules it is judged by.
+  - At the advice cap a long PR body and risk can still cut the code
+    context. The cut line says how to read it.
+  - The end-to-end test proves the kernel lets slots overlap. It does not
+    prove that a live backend spawns them in parallel.
 
 ## Considered options
 
@@ -115,56 +155,18 @@ Test paths are under `programs/agents/kernel/` unless named in full.
   silently skips a lane.
 - **The lead picks the depth in prose.** Rejected: the kernel could not
   check or cap it.
-- **A dedicated integration slot for seams.** Rejected: a special case.
-  The seams shard is a plain shard with one edge rule.
-- **A third work `Kind` for shards.** Rejected: it duplicates the reviewer
-  nodes.
+- **A dedicated integration slot for seams, or a third work `Kind` for
+  shards.** Rejected: a special case that duplicates the reviewer nodes.
+- **Shard waits (`--after`), so a shard reads another's findings.**
+  Rejected: almost no plan used them, and they delayed `seams`.
 - **Reviewers call `state` live per file.** Rejected: one tool call per
   file.
 - **The lead logs findings from the hand-backs.** Rejected: it spends the
   lead's tokens and can drift from what was handed back.
 - **Refuse the whole hand-back for one bad finding.** Rejected: one bad
-  citation lost every finding of the attempt, and its retry redid the
-  whole slot.
-- **Read hooks as coverage proof.** Rejected for now: a subagent's hooks
-  may not fire, and a shell read bypasses them. Coverage is the
-  reviewer's claim.
-- **A separate derisk step after the gather, or one skeptic only.**
-  Rejected: the shared risk block covers both flows.
-
-## Consequences
-
-- A big pull request is reviewed shard by shard, in parallel, the seams
-  among them. The work graph needs no new scheduler.
-- **Deviation from the design:** #774 says Fuel defaults to Max. The
-  reusable workflow
-  [`pr-review.yml`](../../.github/workflows/pr-review.yml) defaults its
-  `fuel` input to `balanced`, the cheaper run. A caller passes
-  `fuel: max` for more lanes and slots. The kernel's own default, for a
-  run that never sets its Fuel, stays Max.
-- **Deviation from the design:** #774 says "MergeVerdict ignores
-  requirement verdicts". A dry run posted Mergeable with a requirement
-  Not met, so a Not met requirement now makes the verdict at least
-  Changes needed. Don't merge stays Don't merge. Unverified sets nothing.
-- Known gaps:
-  - Low Fuel's slot cap leaves little room for shards: every locked lane
-    reviews every shard, so a big pull request at Low gets few shards.
-  - The gather reads the repo's rules from the pull request's head, so a
-    pull request can rewrite the rules it is judged by (#793).
-  - The end-to-end test proves the kernel lets edge-free slots overlap,
-    `seams` among them. It does not prove that a live backend spawns them
-    in parallel.
-
-## History
-
-- #774: review shards on the work graph, the seams shard, the risk block
-  and the `ReviewLead` rung.
-- `seams` waits on every other shard by derivation, not a stored
-  `--after`: a lead that planned it first met a refusal whose fix line did
-  nothing. Shards are capped at 12 files of the diff.
-- #805: `seams` starts with the first reviewers, not after every shard.
-  Its packet no longer holds the other shards' findings.
-- #838: amended by [ADR 0028](0028-review-core.md): the review's risk
-  block needs no researcher after the skeptic, a headless review's
-  `--after` is refused, and a `--tests` shard skips the single lanes.
-- #838: wave removed, see [ADR 0028](0028-review-core.md).
+  citation lost every finding of the attempt.
+- **Read hooks as coverage proof.** Rejected: a subagent's hooks may not
+  fire, and a shell read bypasses them. Coverage is the reviewer's claim.
+- **A hook records `enough` for a child.** Rejected: the kernel decides it
+  from its log, the first rung of the
+  [logic ladder](../../.claude/rules/agents-logic-ladder.md).
