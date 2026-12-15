@@ -4323,7 +4323,81 @@ ownersRefusal state = \case
     Took scope took
         | Event.tookEvent scope took == ownersDone ->
             unownedAt ownersDone state (Set.fromList (Reviewer.liveSlots state.reviewers))
-    _ -> Nothing
+        | otherwise -> Nothing
+    Event.Started {} -> Nothing
+    Event.Extended {} -> Nothing
+    Event.Gapped {} -> Nothing
+    Event.Stopped {} -> Nothing
+    Event.Reopened {} -> Nothing
+    Event.Overridden {} -> Nothing
+    Event.Refused {} -> Nothing
+    Event.Asked {} -> Nothing
+    Event.RetaggedSecurity {} -> Nothing
+    Event.RuledOn {} -> Nothing
+    Event.Forwarded {} -> Nothing
+    Event.Answered {} -> Nothing
+    Event.QuestionParked {} -> Nothing
+    Event.Spawning {} -> Nothing
+    Event.Spawned {} -> Nothing
+    Event.Resumed {} -> Nothing
+    Event.Gone {} -> Nothing
+    Event.HandedBack {} -> Nothing
+    Event.TaskMoved {} -> Nothing
+    Event.Held {} -> Nothing
+    Event.ActedOn {} -> Nothing
+    Event.TaskAdded {} -> Nothing
+    Event.TaskChanged {} -> Nothing
+    Event.TaskDropped {} -> Nothing
+    Event.Restarted {} -> Nothing
+    Event.WorkerHandedBack {} -> Nothing
+    Event.AgentEnded {} -> Nothing
+    Event.Voided {} -> Nothing
+    Event.WorktreeMoved {} -> Nothing
+    Event.ArtifactLogged {} -> Nothing
+    Event.Noted {} -> Nothing
+    Event.Retiered {} -> Nothing
+    Event.HandedOver {} -> Nothing
+    Event.SessionStarted {} -> Nothing
+    Event.GapMoved {} -> Nothing
+    Event.GapSourced {} -> Nothing
+    Event.GapSame {} -> Nothing
+    Event.SpanStarted {} -> Nothing
+    Event.SpanEnded {} -> Nothing
+    Event.EpicMoved {} -> Nothing
+    Event.TaskHead {} -> Nothing
+    Event.TaskBaseChanged {} -> Nothing
+    Event.Instructed {} -> Nothing
+    Event.UserNeeded {} -> Nothing
+    Event.UserNeededDone {} -> Nothing
+    Event.StopgapSet {} -> Nothing
+    Event.StopgapUnset {} -> Nothing
+    Event.SliceAdded {} -> Nothing
+    Event.SliceChanged {} -> Nothing
+    Event.SliceDropped {} -> Nothing
+    Event.SliceMoved {} -> Nothing
+    Event.RequirementAdded {} -> Nothing
+    Event.RequirementChanged {} -> Nothing
+    Event.RequirementDropped {} -> Nothing
+    Event.FedBack {} -> Nothing
+    Event.ReviewerMoved {} -> Nothing
+    Event.ReviewerPlanted {} -> Nothing
+    Event.ReviewerDropped {} -> Nothing
+    Event.ReviewGathered {} -> Nothing
+    Event.CausesListed {} -> Nothing
+    Event.CauseOwned {} -> Nothing
+    Event.ShardPlanned {} -> Nothing
+    Event.ShardDropped {} -> Nothing
+    Event.FileDeferred {} -> Nothing
+    Event.FileReviewed {} -> Nothing
+    Event.ConcernDropped {} -> Nothing
+    Event.FindingRaised {} -> Nothing
+    Event.FindingTriaged {} -> Nothing
+    Event.FindingVerified {} -> Nothing
+    Event.VerifierPlanted {} -> Nothing
+    Event.VerifiersPastCap {} -> Nothing
+    Event.RequirementJudged {} -> Nothing
+    Event.Observed {} -> Nothing
+    Event.SelfResumed {} -> Nothing
 
 -- | The causes the step's end @done@ leaves with no owner among @planted@.
 unownedAt :: EventName -> RunState -> Set Review.Slot -> Maybe CommandRefusal

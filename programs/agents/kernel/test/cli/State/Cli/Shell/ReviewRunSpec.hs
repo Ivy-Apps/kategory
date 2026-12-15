@@ -1594,6 +1594,24 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             again.code `shouldBe` 0
             length twice `shouldBe` length once
 
+        it
+            "tells a verifier's hand-back over a log that does not replay, logging no verdict"
+            $ \world -> do
+                atVerifying [major] world
+                spawnVerifier world "v1" "1"
+                -- review_plan.done has no arrow out of the verifiers' await.
+                editLog
+                    world
+                    ( appendEvent
+                        (stepTook (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) []))
+                    )
+                ran <-
+                    hook world "handback" (handedBackBy "verifier" "v1" (verdictsOf [proven major]))
+
+                (ran.out <> ran.err)
+                    `shouldSatisfy` any ("does not replay - review_plan.done" `Text.isInfixOf`)
+                count "verified" world `shouldReturn` 0
+
         it "takes a verifier's hand-back the lead pipes in a run that is not strict" $ \world -> do
             atVerifyingLenient [major] world
             spawnVerifier world "v1" "1"

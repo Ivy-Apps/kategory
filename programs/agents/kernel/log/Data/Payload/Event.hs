@@ -1117,8 +1117,8 @@ eventDecoders =
     ,
         ( "verifier_planted"
         , \obj ->
-            VerifierPlanted . Verification.VerifierGroup
-                <$> obj .: "group"
+            VerifierPlanted
+                <$> (obj .: "group" >>= verifierGroupOf)
                 <*> findingIdsAt obj
         )
     , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
@@ -1836,6 +1836,11 @@ roundOf :: Natural -> Parser Review.Round
 roundOf n =
     ijsonNatural n
         >>= maybe (fail "a posted round counts from 1") pure . Review.roundFrom
+
+verifierGroupOf :: Natural -> Parser Verification.VerifierGroup
+verifierGroupOf n
+    | n > 0 = Verification.VerifierGroup <$> ijsonNatural n
+    | otherwise = fail "a verifier group counts from 1"
 
 shardIdNamed :: Text -> Parser ShardId
 shardIdNamed = either (fail . Text.unpack) pure . parseShardId

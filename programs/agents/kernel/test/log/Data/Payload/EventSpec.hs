@@ -1060,6 +1060,22 @@ spec = describe "Data.Payload.Event" $ do
                 ]
                 `shouldBe` [False, False, False]
 
+    it "reads a verifier group from 1, and refuses group 0" $
+        let planted =
+                VerifierPlanted
+                    (Verification.VerifierGroup 1)
+                    (Review.findingId "1.blockers.1" :| [])
+            decodedAs group =
+                (.event)
+                    <$> known
+                        ( decodeRow
+                            shipped
+                            (eventRow (line 2 planted))
+                                { Row.payload = "{\"group\":" <> group <> ",\"findings\":[\"1.blockers.1\"]}"
+                                }
+                        )
+         in (decodedAs "1", isRight (decodedAs "0")) `shouldBe` (Right planted, False)
+
     describe "a slice's job" $ do
         let added = SliceAdded . Slice (sliceId "s1") [] (titled "build s1")
             withRows keys =
