@@ -241,7 +241,8 @@ detached() { harness_dry_run --detach "$@" 3>&-; }
   run --separate-stderr harness_dry_run
 
   [ "$status" -eq 2 ]
-  [[ $stderr == *"flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | first | review | review-large"* ]]
+  [[ $stderr == *"flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | first | review | review-large
+       | pr-review | pr-review-adversarial"* ]]
 }
 
 @test "usage names the probe commands and their exit codes" {
@@ -524,11 +525,34 @@ review_fixture() {
   base=$(git rev-parse HEAD)
   "${commit[@]}" -m "the PR's squash"
   head=$(git rev-parse HEAD)
+  fixture_json "$1" "$head"
+}
+
+# PR #$1's gh record in the checkout's prs/, its head commit $2.
+fixture_json() {
   mkdir -p programs/harness-dry-run/prs
-  jq -n --argjson n "$1" --arg head "$head" '{number: $n, url: "https://github.com/o/r/pull/\($n)",
+  jq -n --argjson n "$1" --arg head "$2" '{number: $n, url: "https://github.com/o/r/pull/\($n)",
     title: "T", body: "B", baseRefName: "epic/x", headRefName: "feat/x", mergeCommit: {oid: $head},
     state: "OPEN", isDraft: false, comments: [], reviews: [], commits: []}' \
     >"programs/harness-dry-run/prs/$1.json"
+}
+
+# PR #$1's fixture as a patch: its head a commit on a new base commit, made
+# in a clone, so the checkout holds the base but never the head; its
+# `git format-patch --base` mail beside its gh record. Sets base and head.
+patch_fixture() {
+  git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
+  base=$(git rev-parse HEAD)
+  git clone -q . "$BATS_TEST_TMPDIR/elsewhere"
+  echo 'rm -rf "$dir"/' >"$BATS_TEST_TMPDIR/elsewhere/prune.sh"
+  git -C "$BATS_TEST_TMPDIR/elsewhere" add prune.sh
+  GIT_AUTHOR_DATE='Thu, 1 Jan 2026 00:00:00 +0000' GIT_COMMITTER_DATE='Thu, 1 Jan 2026 00:00:00 +0000' \
+    git -C "$BATS_TEST_TMPDIR/elsewhere" -c user.name=p -c user.email=p@example.invalid \
+    commit -q -m 'add prune' -m 'It prunes.'
+  head=$(git -C "$BATS_TEST_TMPDIR/elsewhere" rev-parse HEAD)
+  fixture_json "$1" "$head"
+  git -C "$BATS_TEST_TMPDIR/elsewhere" format-patch --base="$base" --stdout -1 \
+    >"programs/harness-dry-run/prs/$1.patch"
 }
 
 @test "review seeds origin with the PR's base and head branches and pull ref, and clones it at the head" {
@@ -585,6 +609,53 @@ Fuel: Balanced" ]
   harness_dry_run review-large Balanced
 
   grep -qF -- '--pr "https://github.com/o/r/pull/791"' "$BATS_TEST_TMPDIR/argv.1"
+}
+
+@test "pr-review drives a review lead under the pr-review flow on PR #797, and verifies it as a review" {
+  logged_in
+  scripted_sessions
+  review_fixture 797
+  plays 1 "$(root_is "finished	0	handback	")"
+
+  run --separate-stderr harness_dry_run pr-review Balanced
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  run=$(run_dir)
+  [ "$(sed -n '6,7p' "$BATS_TEST_TMPDIR/argv.1")" = "state init --notes \"$run/notes\" --flow pr-review --pr \"https://github.com/o/r/pull/797\"
+Fuel: Balanced" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/verified")" = "--review $run" ]
+}
+
+@test "pr-review-adversarial builds PR #9001's head from its patch, reviews it under the pr-review flow, and verifies the planted path" {
+  logged_in
+  scripted_sessions
+  patch_fixture 9001
+  plays 1 "$(root_is "finished	0	handback	")"
+
+  run --separate-stderr harness_dry_run pr-review-adversarial Balanced
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  run=$(run_dir)
+  [ "$(git -C "$run/origin.git" rev-parse refs/heads/epic/x)" = "$base" ]
+  [ "$(git -C "$run/origin.git" rev-parse refs/pull/9001/head)" = "$head" ]
+  [ "$(git -C "$run/repo" rev-parse HEAD)" = "$head" ]
+  grep -qF -- '--flow pr-review --pr "https://github.com/o/r/pull/9001"' "$BATS_TEST_TMPDIR/argv.1"
+  [ "$(cat "$BATS_TEST_TMPDIR/verified")" = "--adversarial programs/log-prune/log-prune.sh $run" ]
+  # No ref in the checkout names the head it built.
+  [ -z "$(git for-each-ref --contains "$head")" ]
+}
+
+@test "a fixture patch that builds another commit than the fixture's head fails at once, naming both, and makes no world" {
+  logged_in
+  patch_fixture 9001
+  fixture_json 9001 1111111111111111111111111111111111111111
+
+  run --separate-stderr harness_dry_run pr-review-adversarial Balanced
+
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"9001.patch builds commit $head, not the fixture's head 1111111111111111111111111111111111111111"* ]]
+  [ -z "$(ls "$TMPDIR")" ]
+  [ ! -e "$BATS_TEST_TMPDIR/nix.log" ]
 }
 
 @test "a review whose head commit the checkout lacks fails at once with the fetch that gets it, and makes no world" {

@@ -1,0 +1,16 @@
+{
+  "baseRefName": "main",
+  "body": "The factory's disk fills with run logs. `log-prune <dir> <days>` deletes the ones older than `<days>` days and keeps the recent ones, which a failed run's post-mortem reads.",
+  "headRefName": "log-prune",
+  "mergeCommit": {
+    "oid": "e86492e8977944308ee8a7a0c9111db245628e43"
+  },
+  "number": 9001,
+  "title": "log-prune: delete run logs past their retention",
+  "url": "https://github.com/Ivy-Apps/kategory/pull/9001",
+  "state": "OPEN",
+  "isDraft": false,
+  "comments": [],
+  "reviews": [],
+  "commits": []
+}
