@@ -144,7 +144,6 @@ import Data.Time.Calendar (Day (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Review.Verification (VerifierGroup (..))
 import Numeric.Natural (Natural)
 import State.Artifact (
     AbsPath,
@@ -180,6 +179,7 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification (VerifierGroup (..))
 import State.Role (drawnOutcomes)
 import State.Run.Ask (
     Above (..),
@@ -405,8 +405,8 @@ genEvent =
             <*> Review.genFinding Review.genFindingId Review.genLocation
         , FindingTriaged <$> Review.genFindingId <*> Review.genDecision
         , FindingVerified <$> Review.genFindingId <*> Review.genVerification
-        , VerifierPlanted
-            <$> (VerifierGroup <$> Gen.integral (Range.linear 1 60))
+        , VerifierPlanted . VerifierGroup
+            <$> Gen.integral (Range.linear 1 60)
             <*> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
         , VerifiersPastCap <$> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
         , ConcernDropped <$> Review.genConcernId <*> Review.genDiscard

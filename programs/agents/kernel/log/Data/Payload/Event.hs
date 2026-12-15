@@ -1116,7 +1116,10 @@ eventDecoders =
     , ("verified", \obj -> FindingVerified <$> findingIdAt obj <*> verificationAt obj)
     ,
         ( "verifier_planted"
-        , \obj -> VerifierPlanted . Verification.VerifierGroup <$> obj .: "group" <*> findingIdsAt obj
+        , \obj ->
+            VerifierPlanted . Verification.VerifierGroup
+                <$> obj .: "group"
+                <*> findingIdsAt obj
         )
     , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
     ,

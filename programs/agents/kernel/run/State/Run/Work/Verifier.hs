@@ -19,6 +19,7 @@ module State.Run.Work.Verifier (
     standings,
 ) where
 
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.List (partition, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -31,9 +32,17 @@ import Data.Set qualified as Set
 import Data.Void (Void, absurd)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel, PerFuel (..), atFuel)
-import State.Review.Finding (Decision (..), FindingId, MergeVerdict (..), severityVerdict)
+import State.Review.Finding (
+    Decision (..),
+    FindingId,
+    MergeVerdict (..),
+    severityVerdict,
+ )
 import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
-import State.Run.Event (ChildTask (..), Event (VerifierPlanted, VerifiersPastCap))
+import State.Run.Event (
+    ChildTask (..),
+    Event (VerifierPlanted, VerifiersPastCap),
+ )
 import State.Run.Work (
     AsSpan (..),
     Closed (..),
@@ -106,7 +115,9 @@ verifyGroups decisions =
         Mergeable -> False
     batches = \case
         [] -> []
-        fid : rest -> let (more, later) = splitAt (minorBatch - 1) rest in (fid :| more) : batches later
+        fid : rest ->
+            let (more, later) = splitAt (minorBatch - 1) rest
+             in (fid :| more) : batches later
 
 {- | The events that plant the groups of these decisions' kept findings no
 group or cap took yet: the first groups within the cap at this Fuel,
@@ -116,8 +127,12 @@ recorded, never in the fold, so a log replays whatever today's caps.
 -}
 planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [Event]
 planting fuel decisions work =
-    [VerifierPlanted (VerifierGroup n) findings | (n, findings) <- zip [next ..] within]
-        <> [VerifiersPastCap past | Just past <- [NonEmpty.nonEmpty (concatMap toList beyond)]]
+    [ VerifierPlanted (VerifierGroup n) findings
+    | (n, findings) <- zip [next ..] within
+    ]
+        <> [ VerifiersPastCap past
+           | Just past <- [NonEmpty.nonEmpty (concatMap toList beyond)]
+           ]
   where
     planned = Work.nodesOf kind work
     taken = Set.fromList (concatMap (toList . (.findings)) planned) <> work.notes
@@ -131,9 +146,10 @@ planting fuel decisions work =
 each past every group before it, so a number seen again is a log no kernel
 wrote: the first group of it stands.
 -}
-planted :: Natural -> VerifierGroup -> NonEmpty FindingId -> VerifierWork -> VerifierWork
+planted ::
+    Natural -> VerifierGroup -> NonEmpty FindingId -> VerifierWork -> VerifierWork
 planted n group findings work =
-    either (const work) id (Work.edit kind (Add n (VerifyGroup group findings)) work)
+    fromRight work (Work.edit kind (Add n (VerifyGroup group findings)) work)
 
 -- | These findings never get a verifier: the cap was spent.
 pastCapped :: NonEmpty FindingId -> VerifierWork -> VerifierWork
@@ -156,7 +172,9 @@ standings fuel work =
               ]
         )
   where
-    settled group = case (Work.closed kind fuel work group (Work.versionOf work group), Work.spanning work group) of
+    settled group = case ( Work.closed kind fuel work group (Work.versionOf work group)
+                         , Work.spanning work group
+                         ) of
         (Just VersionCompleted, _) -> True
         (Just (AttemptsSpent _), running) -> not running
         -- A group's workers are capped in all, never per version: neither is reached.

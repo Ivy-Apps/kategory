@@ -99,9 +99,9 @@ import State.Run.Gap (
  )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
 import State.Step.Build (Sing (Refactor))
 import State.Step.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)

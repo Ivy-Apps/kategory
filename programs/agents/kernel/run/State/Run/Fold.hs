@@ -310,12 +310,12 @@ import State.Run.Work (Breakdown (..), Stamp (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier (VerifierWork)
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice (SliceWork)
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
 import State.Step.Artifact (NonBlank, Sha)
 import State.Step.Build (BuildStep, Outcome (..))
@@ -1381,7 +1381,8 @@ applyArm g state n = \case
     FindingVerified fid verification -> going (inReview (Log.verified fid verification))
     -- The kernel alone plants verifiers, as triage is done.
     VerifierPlanted group findings ->
-        going (Right state {verifiers = Verifier.planted n group findings state.verifiers})
+        going
+            (Right state {verifiers = Verifier.planted n group findings state.verifiers})
     VerifiersPastCap findings ->
         going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
     ConcernDropped cid reason -> going (inReview (Log.concernDropped cid reason))
