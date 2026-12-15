@@ -2258,11 +2258,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                             ]
                     , "verdict" Aeson..= ("incomplete" :: Text)
                     , "shortfalls"
-                        Aeson..= [ Aeson.object
-                                    [ "kind" Aeson..= ("not_terminal" :: Text)
-                                    , "stage" Aeson..= ("untriaged" :: Text)
-                                    ]
-                                 ]
+                        Aeson..= [Aeson.object ["kind" Aeson..= ("not_terminal" :: Text)]]
                     ]
 
         it "reads the head its run stored over --sha" $ \world -> do

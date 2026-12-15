@@ -39,7 +39,7 @@
       "enum": ["mergeable", "changes_needed", "dont_merge", "incomplete"]
     },
     "shortfalls": {
-      "description": "Each way the review falls short of the data a verdict needs, by its `kind`: `no_plan`, the run went past its plan step; `slot_failed`, a reviewer's slot whose retries or successors ran out; `slot_unsettled`, a reviewer's slot no worker settled; `no_diff`, the run gathered no diff; `low_coverage`, the reviewers read under 70% of the files to review; `not_terminal`, the run has not finished, and its review is the one of the `stage` it reached. Empty exactly when the verdict is judged.",
+      "description": "Each way the review falls short of the data a verdict needs, by its `kind`: `no_plan`, the run went past its plan step; `slot_failed`, a reviewer's slot whose retries or successors ran out; `slot_unsettled`, a reviewer's slot no worker settled; `no_diff`, the run gathered no diff; `low_coverage`, the reviewers read under 70% of the files to review; `not_terminal`, the run has not finished, and its review is the one of the stage `progress.stage` names: present exactly when `progress` is `in_progress`. Empty exactly when the verdict is judged.",
       "type": "array",
       "items": { "$ref": "#/$defs/shortfall" }
     },
@@ -62,16 +62,44 @@
   "dependentRequired": {
     "run": ["pr", "verdict", "shortfalls", "uncovered", "findings"]
   },
-  "if": {
-    "$comment": "2020-12 `properties` checks only the keys present, so the `if` requires `verdict` too: a plan with no verdict never matches it.",
-    "required": ["verdict"],
-    "properties": { "verdict": { "const": "incomplete" } }
-  },
-  "then": {
-    "required": ["shortfalls"],
-    "properties": { "shortfalls": { "minItems": 1 } }
-  },
-  "else": { "properties": { "shortfalls": { "maxItems": 0 } } },
+  "allOf": [
+    {
+      "if": {
+        "$comment": "2020-12 `properties` checks only the keys present, so the `if` requires `verdict` too: a plan with no verdict never matches it.",
+        "required": ["verdict"],
+        "properties": { "verdict": { "const": "incomplete" } }
+      },
+      "then": {
+        "required": ["shortfalls"],
+        "properties": { "shortfalls": { "minItems": 1 } }
+      },
+      "else": { "properties": { "shortfalls": { "maxItems": 0 } } }
+    },
+    {
+      "$comment": "An unfinished run's review gives no verdict, and says so once with a `not_terminal` shortfall. The `if` requires `verdict`, so a bare plan with no run fields is free of it.",
+      "if": {
+        "required": ["verdict"],
+        "properties": { "progress": { "properties": { "kind": { "const": "in_progress" } } } }
+      },
+      "then": {
+        "required": ["shortfalls"],
+        "properties": {
+          "verdict": { "const": "incomplete" },
+          "shortfalls": {
+            "contains": { "$ref": "#/$defs/notTerminal" },
+            "maxContains": 1
+          }
+        }
+      }
+    },
+    {
+      "$comment": "A finished run's review has no `not_terminal` shortfall.",
+      "if": { "properties": { "progress": { "properties": { "kind": { "const": "complete" } } } } },
+      "then": {
+        "properties": { "shortfalls": { "not": { "contains": { "$ref": "#/$defs/notTerminal" } } } }
+      }
+    }
+  ],
   "$defs": {
     "stage": {
       "description": "How far an unfinished review got: its findings untriaged, triaged, or verified.",
@@ -345,7 +373,7 @@
       "minLength": 1
     },
     "shortfall": {
-      "description": "A shortfall, tagged by its `kind`; a slot's names its reviewer's id, `not_terminal` the stage the run reached.",
+      "description": "A shortfall, tagged by its `kind`; a slot's names its reviewer's id.",
       "oneOf": [
         {
           "type": "object",
@@ -378,15 +406,14 @@
           "required": ["kind"],
           "properties": { "kind": { "const": "low_coverage" } }
         },
-        {
-          "type": "object",
-          "required": ["kind", "stage"],
-          "properties": {
-            "kind": { "const": "not_terminal" },
-            "stage": { "$ref": "#/$defs/stage" }
-          }
-        }
+        { "$ref": "#/$defs/notTerminal" }
       ]
+    },
+    "notTerminal": {
+      "description": "The run has not finished; `progress.stage` names the stage it reached.",
+      "type": "object",
+      "required": ["kind"],
+      "properties": { "kind": { "const": "not_terminal" } }
     }
   }
 }

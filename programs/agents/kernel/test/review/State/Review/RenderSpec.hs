@@ -93,6 +93,7 @@ import State.Review.Render (
     Part (..),
     Placement (..),
     PostedBullet (PostedBullet),
+    Priority (..),
     ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
@@ -872,7 +873,7 @@ spec = describe "State.Review.Render" $ do
                 length (itemsOf (concat fitted)) === length (itemsOf parts)
                 concatMap (.comments) (itemsOf (concat fitted))
                     === concatMap (.comments) (itemsOf parts)
-                for_ (zip (itemsOf (concat fitted)) (itemsOf parts)) $ \(posted, given) ->
+                for_ (zip (concatMap fillOrder fitted) (fillOrder parts)) $ \(posted, given) ->
                     case Text.breakOn "... (truncated, " posted.text of
                         (_, "") -> posted.text === given.text
                         (kept, _) -> assert (kept `Text.isPrefixOf` given.text)
@@ -881,10 +882,33 @@ spec = describe "State.Review.Render" $ do
                         Just (at, item) -> assert (not (fits (addAt at item before)))
                         Nothing -> failure
 
+        it "law: a proven item never lands in a later part than another item" $
+            hedgehog $ do
+                parts <- forAll genParts
+                limit <- forAll (genLimit parts)
+                let fitted = toList (fitParts limit parts)
+                    partsOf priority =
+                        [ n
+                        | (n, part) <- zip [1 :: Int ..] fitted
+                        , item <- itemsOf part
+                        , item.priority == priority
+                        ]
+                cover 10 "a proven item and another in 2+ parts" $
+                    length fitted > 1
+                        && not (null (partsOf ProvenFinding))
+                        && not (null (partsOf InSummaryOrder))
+                for_ (partsOf ProvenFinding) $ \proven ->
+                    for_ (partsOf InSummaryOrder) $ \other -> assert (proven <= other)
+
         it "cuts an item too big for any part after its marker line, which stays whole" $ do
             let marker = renderMarker (FindingMarker resets.id (round' 2))
                 long = Text.replicate 400 "detail "
-                item = Item {text = "- bullet\n  " <> marker <> "\n\n" <> long, comments = []}
+                item =
+                    Item
+                        { text = "- bullet\n  " <> marker <> "\n\n" <> long
+                        , comments = []
+                        , priority = InSummaryOrder
+                        }
                 cut = case fitParts 1000 [Section (Open "Findings") [item]] of
                     [Section (Open _) [posted]] :| [] -> posted.text
                     other -> error ("one part of one item, not " <> show other)
@@ -1397,11 +1421,16 @@ genPartsWith genItemText itemsPerSection commentsPerItem =
             [ Stays <$> genShortText
             , Section
                 <$> Gen.choice [Open <$> genShortText, Collapsed <$> genShortText]
-                <*> Gen.list itemsPerSection genItem
+                -- Proven first in a section, as the summary sorts its findings.
+                <*> (List.sortOn (.priority) <$> Gen.list itemsPerSection genItem)
             ]
         )
   where
-    genItem = Item <$> genItemText <*> Gen.list commentsPerItem (pure aComment)
+    genItem =
+        Item
+            <$> genItemText
+            <*> Gen.list commentsPerItem (pure aComment)
+            <*> Gen.frequency [(1, pure ProvenFinding), (3, pure InSummaryOrder)]
     aComment = case (rendered limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
         comment : _ -> OnLines comment
         [] -> error "genParts: the fixture posts one inline comment"
@@ -1418,14 +1447,23 @@ genLongText =
 itemsOf :: [Part] -> [Item]
 itemsOf part = concat [items | Section _ items <- part]
 
--- | The first item of a part and the position of its section among the sections.
+-- | The items in the order 'fitParts' places them: proven first, else in order.
+fillOrder :: [Part] -> [Item]
+fillOrder = List.sortOn (.priority) . itemsOf
+
+{- | The item 'fitParts' placed first in a part, proven before the rest, and
+the position of its section among the sections.
+-}
 firstItem :: [Part] -> Maybe (Int, Item)
-firstItem part = case [ (at, item)
-                      | (at, items) <- zip [0 ..] [items | Section _ items <- part]
-                      , item <- take 1 items
-                      ] of
-    found : _ -> Just found
-    [] -> Nothing
+firstItem part =
+    case List.sortOn
+        ((.priority) . snd)
+        [ (at, item)
+        | (at, items) <- zip [0 ..] [items | Section _ items <- part]
+        , item <- take 1 items
+        ] of
+        found : _ -> Just found
+        [] -> Nothing
 
 -- | The part with the item added last to its section at that position.
 addAt :: Int -> Item -> [Part] -> [Part]

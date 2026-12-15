@@ -33,6 +33,7 @@ module State.Review.Render (
     parseHeader,
     Part (..),
     Item (..),
+    Priority (..),
     Fold (..),
     fitParts,
     partsText,
@@ -478,6 +479,7 @@ summaryParts commentsOf view =
         Item
             { text = bullet view.pr view.round kept
             , comments = commentsOf kept
+            , priority = priorityOf kept.treatment
             }
     (shown, more) = splitAt visibleBullets others
     unread = unreadFiles view.toCover view.checked view.skipped
@@ -527,9 +529,29 @@ verdictOf view =
 countedSeverities :: [Kept] -> [Severity]
 countedSeverities = mapMaybe (countedSeverity . (.treatment))
 
--- | Worst first, and within one severity bugs before style ('CategoryCase''s order).
-keptOrder :: Kept -> (Down Severity, CategoryCase)
-keptOrder kept = (Down (shownSeverity kept.treatment), categoryCase kept.category)
+{- | Proven first ('priorityOf'), then worst first, and within one severity
+bugs before style ('CategoryCase''s order).
+-}
+keptOrder :: Kept -> (Priority, Down Severity, CategoryCase)
+keptOrder kept =
+    ( priorityOf kept.treatment
+    , Down (shownSeverity kept.treatment)
+    , categoryCase kept.category
+    )
+
+{- | A verifier-proven Blocker, Major or Minor goes first: its inline
+comment is the one the user wants posted whatever else is cut.
+-}
+priorityOf :: Treatment -> Priority
+priorityOf = \case
+    Treatment.Counts severity _ -> case severity of
+        Blocker -> ProvenFinding
+        Major -> ProvenFinding
+        Minor -> ProvenFinding
+        Nit -> InSummaryOrder
+    Treatment.CountsUnchecked _ -> InSummaryOrder
+    Treatment.Flagged _ -> InSummaryOrder
+    Treatment.Collapsed _ -> InSummaryOrder
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
@@ -901,14 +923,22 @@ data Part
     deriving stock (Eq, Show)
 
 -- | One summary item and the comments posted with it, which 'fitParts' moves as one.
-data Item = Item {text :: Text, comments :: [Comment]}
+data Item = Item {text :: Text, comments :: [Comment], priority :: Priority}
     deriving stock (Eq, Show)
+
+{- | Which items 'fitParts' places first, so their comments land in the
+earliest part and lead its comments: the user's "inline first" for findings
+the verifier proved.
+-}
+data Priority = ProvenFinding | InSummaryOrder
+    deriving stock (Eq, Ord, Show)
 
 partItems :: [Part] -> [Item]
 partItems parts = concat [items | Section {items} <- parts]
 
+-- | A part's comments, a 'ProvenFinding' item's first, else in summary order.
 partComments :: [Part] -> [Comment]
-partComments = concatMap (.comments) . partItems
+partComments = concatMap (.comments) . sortOn (.priority) . partItems
 
 -- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
 partInline :: [Part] -> [InlineComment]
@@ -920,7 +950,11 @@ data Fold = Open Text | Collapsed Text
 
 -- | A section of text items, which carry no comment.
 section :: Fold -> [Text] -> Part
-section fold texts = Section {fold, items = map (`Item` []) texts}
+section fold texts =
+    Section
+        { fold
+        , items = [Item {text, comments = [], priority = InSummaryOrder} | text <- texts]
+        }
 
 -- | The parts as Markdown, a blank line between each: a section with no item is left out.
 partsText :: [Part] -> Text
@@ -935,7 +969,9 @@ partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
         Collapsed title -> collapsed title
 
 {- | The parts spilled, in order, into as many as it takes, each within the
-limit of bytes and 'commentsPerReview' comments. Each item goes into its
+limit of bytes and 'commentsPerReview' comments. Items are placed by their
+'Priority', then in order, so a 'ProvenFinding' never lands in a later part
+than another item. Each item goes into its
 section in the current part when it fits, else into the next part, which
 opens with 'continued' and every section again, empty, so a section split
 across parts goes on under its heading. Text is never cut, so no block,
@@ -950,8 +986,10 @@ fitParts limit parts =
   where
     sections = [part | part@Section {} <- parts]
     indexed =
-        [ (at, item) | (at, Section {items}) <- zip [0 :: Int ..] sections, item <- items
-        ]
+        sortOn
+            ((.priority) . snd)
+            [ (at, item) | (at, Section {items}) <- zip [0 :: Int ..] sections, item <- items
+            ]
     next = Stays continued : emptied sections
     emptied = map $ \case
         Stays text -> Stays text
