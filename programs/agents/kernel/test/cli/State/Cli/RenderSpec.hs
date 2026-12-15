@@ -13,7 +13,7 @@ import State.Category.Graph (Cap (..), OpenGraph (..), places)
 import State.Category.Meter (someMeterName)
 import State.Cli.Render
 import State.FlowName (flowText)
-import State.Role (AgentRole (..), graphOf)
+import State.Role (FlowName (..), graphOf, leadOf)
 import State.Run.RunGen (g, loadSteps)
 import State.Run.Work qualified as Work
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldContain)
@@ -148,7 +148,7 @@ spec = describe "State.Cli.Render" $ do
 
         it
             "renders a lead's rows under the header, how many and whether, with no worker's depth"
-            $ fuel (Lead (AgentRole "engineer"))
+            $ fuel (Lead (leadOf EngineerFlow))
                 `shouldBe` Text.unlines
                     [ "| Step | Low | Balanced | Max |"
                     , "|---|---|---|---|"
@@ -171,7 +171,7 @@ spec = describe "State.Cli.Render" $ do
         it "captions a lead's table per flow when it leads several" $
             filter
                 ("In the `" `Text.isPrefixOf`)
-                (Text.lines (fuel (Lead (AgentRole "review-lead"))))
+                (Text.lines (fuel (Lead (leadOf PrReviewFlow))))
                 `shouldBe` ["In the `review` flow:", "In the `pr-review` flow:"]
 
         it "renders a worker's depth as its own row" $

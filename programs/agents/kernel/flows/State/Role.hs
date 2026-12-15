@@ -23,6 +23,11 @@ module State.Role (
     roles,
     leads,
     ledBy,
+    LeadRole,
+    leadOf,
+    leadRoles,
+    leadName,
+    leadFlows,
     runnerRole,
     roleText,
     drawnSteps,
@@ -37,7 +42,7 @@ module State.Role (
 import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
 import Data.Function (on)
-import Data.List (find, nubBy)
+import Data.List (find, nub, nubBy)
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
 import State.Category.Flow (
@@ -163,6 +168,27 @@ order: the review-lead leads two, a worker's role none.
 -}
 ledBy :: AgentRole -> [FlowName]
 ledBy agent = filter ((== agent) . (.name) . role) [minBound .. maxBound]
+
+{- | A role that leads one flow or more. Its constructor stays here: only
+'leadOf' builds one, from a flow, so a worker's role is never one.
+-}
+newtype LeadRole = LeadRole AgentRole
+    deriving stock (Eq, Show)
+
+-- | The role that leads this flow.
+leadOf :: FlowName -> LeadRole
+leadOf flowName = LeadRole (role flowName).name
+
+-- | Every role that leads a flow, once each, in the order of its first flow.
+leadRoles :: [LeadRole]
+leadRoles = nub (map leadOf [minBound .. maxBound])
+
+leadName :: LeadRole -> AgentRole
+leadName (LeadRole agent) = agent
+
+-- | The flows this role leads, in 'FlowName' order: never none ('ledBy').
+leadFlows :: LeadRole -> [FlowName]
+leadFlows (LeadRole agent) = ledBy agent
 
 {- | The role of a group's children: the agents', or the role that leads
 each child run's flow.

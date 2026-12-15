@@ -549,8 +549,9 @@ and hand-back hooks read, where it reads the diff, then each finding of the
 group with no verdict yet: on a retry, the findings left and why the last
 hand-back was rejected. A finding's id, place and kept severity stay outside
 the fence; its title, why and fix are a reviewer's words, so they sit in an
-@untrusted-data@ fence (OWASP LLM01:2025). Then the step's brief where the
-run is. Refused for a group the run never planted.
+@untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
+quotes the verifier's own lines and quotes, which can carry PR text. Then the
+step's brief where the run is. Refused for a group the run never planted.
 -}
 verifierBrief ::
     Steps ->
@@ -568,9 +569,11 @@ verifierBrief steps g state agent group = do
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
                 <> reviewDirLine (Log.diffOf state.review)
-                <> [ "The last hand-back was rejected: " <> nonBlankText why
-                   | Just why <- [Verifier.lastRejection group state.verifiers]
-                   ]
+                <> concat
+                    [ "The last hand-back was rejected:"
+                        : Text.lines (fenced "rejection" (nonBlankText why))
+                    | Just why <- [Verifier.lastRejection group state.verifiers]
+                    ]
                 <> ["", "The findings to check:"]
                 <> concatMap
                     findingLines

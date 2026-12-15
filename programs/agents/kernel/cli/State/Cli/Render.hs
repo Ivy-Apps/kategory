@@ -75,13 +75,15 @@ import State.Requirement qualified as Requirement
 import State.Review.Log qualified as ReviewLog
 import State.Review.Seed (reviewAgents)
 import State.Role (
-    AgentRole,
     FlowName (..),
+    LeadRole,
     RoleDef (..),
     Rung (Orchestrator, ReviewLead, User, Worker),
     SomeFlow (..),
     graphOf,
-    ledBy,
+    leadFlows,
+    leadName,
+    leadRoles,
     role,
     roleText,
  )
@@ -148,19 +150,17 @@ flows, or a worker's that reads how deep it goes. A lead's rows say how many
 and whether; a worker's say how deep, so each fact shows once. A reviewer
 reads none.
 -}
-data FuelRole = Lead AgentRole | Researcher | Refactorer
+data FuelRole = Lead LeadRole | Researcher | Refactorer
     deriving stock (Eq, Show)
 
 -- | Every role that reads Fuel rows, in the order @--role@ offers them: a lead once, by its first flow.
 fuelRoles :: [FuelRole]
-fuelRoles =
-    map Lead (nub [(role flow).name | flow <- [minBound .. maxBound]])
-        <> [Researcher, Refactorer]
+fuelRoles = map Lead leadRoles <> [Researcher, Refactorer]
 
 -- | As @--role@ takes it: a lead by its role's name, so no name is spelled twice.
 fuelRoleName :: FuelRole -> Text
 fuelRoleName = \case
-    Lead agent -> roleText agent
+    Lead lead -> roleText (leadName lead)
     Researcher -> "researcher"
     Refactorer -> "refactorer"
 
@@ -197,11 +197,11 @@ it spawns.
 -}
 fuelTables :: FuelRole -> [FuelTable]
 fuelTables = \case
-    Lead agent ->
+    Lead lead ->
         [ FuelTable
             (Just flow)
             (meterRows (graphOf flow) <> skipRows (flowSkips flow) <> spawnRows flow)
-        | flow <- ledBy agent
+        | flow <- leadFlows lead
         ]
     Researcher -> [FuelTable Nothing [FuelRow "Research depth" (byLevel researchDepth)]]
     Refactorer -> [FuelTable Nothing [FuelRow "Refactor depth" (byLevel refactorDepth)]]

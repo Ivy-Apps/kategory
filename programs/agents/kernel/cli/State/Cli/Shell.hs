@@ -1964,137 +1964,140 @@ runAnswer steps call found want = case want of
     Hook.HandedBack message agent role usage -> do
         linked <- callerSpan call
         head' <- maybe (pure Nothing) spanHead linked
-        -- A verifier's verdicts are checked before the lock: a run that does not read logs nothing here.
-        verifying <-
+        -- A verifier's verdicts are checked before the lock.
+        checked <-
             maybe
-                (pure Nothing)
+                (pure (Right Nothing))
                 ( \link ->
-                    fromRight Nothing
-                        <$> verdictsChecked
-                            link.run
-                            ( \state -> case Fold.spanNode state link.spanId of
-                                Just (OnVerifier group) -> Just group
-                                Just (OnSlice _) -> Nothing
-                                Just (OnReviewer _) -> Nothing
-                                Just OnNoNode -> Nothing
-                                Nothing -> Nothing
-                            )
-                            message
+                    verdictsChecked
+                        link.run
+                        ( \state -> case Fold.spanNode state link.spanId of
+                            Just (OnVerifier group) -> Just group
+                            Just (OnSlice _) -> Nothing
+                            Just (OnReviewer _) -> Nothing
+                            Just OnNoNode -> Nothing
+                            Nothing -> Nothing
+                        )
+                        message
                 )
                 linked
-        runPr >>= \pr -> onHook pr $ \stamp run ->
-            let sources = hookSources run.state.run agent role message
-                said = either (failureText "handback") (.text)
-                -- A slice worker's slice is the one its span's brief names, if its job takes it.
-                ownLink = Monad.mfilter (\link -> link.run == run.state.run) linked
-                -- A reviewer's hand-back is settled first ('reviewerTold'), any other's told by its token.
-                (slice, reviewing) = case (\link -> (link.spanId,) <$> Fold.spanNode run.state link.spanId) =<< ownLink of
-                    Just (_, OnSlice worked) -> (Just worked, Nothing)
-                    Just (by, OnReviewer slot) -> (Nothing, Just (by, slot))
-                    Just (_, OnVerifier _) -> (Nothing, Nothing)
-                    Just (_, OnNoNode) -> (Nothing, Nothing)
-                    Nothing -> (Nothing, Nothing)
-                (added, spanEnding) = case (reviewing, verifierTold run.state verifying message) of
-                    (Just (by, slot), _) ->
-                        (`WithHandback` message) <$> reviewerTold stamp run role slot (Just by) message
-                    (Nothing, Just verified) -> (`WithHandback` message) <$> verified
-                    (Nothing, Nothing) -> ([], endingOf message)
-                -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
-                ended =
-                    [ end
-                    | Just link <- [ownLink]
-                    , Just end <- [spanEnd run.state link.spanId spanEnding usage head']
-                    ]
-                -- Its block's events only when its end moves the reviewer: the lead's pipe may have logged them.
-                blockEvents = case commit stamp run ended of
-                    Right (_, after)
-                        | after.state.reviewers /= run.state.reviewers
-                            || after.state.verifiers /= run.state.verifiers ->
-                            added
-                    _ -> []
-                told plan =
-                    record
-                        stamp
-                        run
-                        (take (length plan.events + length blockEvents) sources <> map fst ended)
-                        ( Right
-                            plan
-                                { events = plan.events <> blockEvents <> map snd ended
-                                , say = childrenTold run.g plan.say
-                                }
-                        )
-                -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
-                pipedFirst = any (endedWithHandback (keptLines run) . (.spanId)) ownLink
-                {- A reviewer never comes here: its family is spawned beside the advice, and the run
-                awaits it at review_agents, never at its own forked review_group. So its unreadable
-                hand-back still ends its span, rejected, through 'reviewerTold' above. -}
-                handedBackOf child =
-                    either
-                        (refusedWith child)
-                        (fmap (Says . said) . told)
-                        ( handbackPlan
-                            steps
-                            stamp.head
-                            run.g
-                            run.state
-                            (nextAsk run)
-                            role
-                            agent.agentId
-                            child
-                            slice
-                            message
-                        )
-                {- A refused hand-back records nothing the flow reads: an observation keeps
-                it, so @state sql@ shows what the stop then ends with no hand-back. -}
-                refusedWith child refusal =
-                    let failure = failureText "handback" (handbackFailure run.state role child refusal)
-                        key = maybe Main AgentKey agent.agentId
-                        -- Read before this refusal's write: a retry of the same text logs nothing new.
-                        verdict = handbackVerdict key (map (.event) (toList run.logged)) (refusalCase refusal)
-                        seen =
-                            Observation.HandbackRefused
-                                key
-                                role
-                                ((.spanId) <$> ownLink)
-                                refusal
-                                message
-                     in case commit
-                            stamp
-                            run
-                            [ (handbackRefusedSource run.state.run agent.agentId role message, Observed seen)
-                            ] of
-                            Right (written, _) ->
-                                ( map (.envelope) written
-                                , case verdict of
-                                    LetThrough -> Says failure
-                                    DenyOnce why -> Denies why failure
+        case checked of
+            -- A run that does not replay is told, logging nothing: never read as no verifier's, its verdicts dropped.
+            Left failure -> pure (Says (aboutKnown (Just found) (failureText "hook" failure)))
+            Right verifying ->
+                runPr >>= \pr -> onHook pr $ \stamp run ->
+                    let sources = hookSources run.state.run agent role message
+                        said = either (failureText "handback") (.text)
+                        -- A slice worker's slice is the one its span's brief names, if its job takes it.
+                        ownLink = Monad.mfilter (\link -> link.run == run.state.run) linked
+                        -- A reviewer's hand-back is settled first ('reviewerTold'), any other's told by its token.
+                        (slice, reviewing) = case (\link -> (link.spanId,) <$> Fold.spanNode run.state link.spanId) =<< ownLink of
+                            Just (_, OnSlice worked) -> (Just worked, Nothing)
+                            Just (by, OnReviewer slot) -> (Nothing, Just (by, slot))
+                            Just (_, OnVerifier _) -> (Nothing, Nothing)
+                            Just (_, OnNoNode) -> (Nothing, Nothing)
+                            Nothing -> (Nothing, Nothing)
+                        (added, spanEnding) = case (reviewing, verifierTold run.state verifying message) of
+                            (Just (by, slot), _) ->
+                                (`WithHandback` message) <$> reviewerTold stamp run role slot (Just by) message
+                            (Nothing, Just verified) -> (`WithHandback` message) <$> verified
+                            (Nothing, Nothing) -> ([], endingOf message)
+                        -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
+                        ended =
+                            [ end
+                            | Just link <- [ownLink]
+                            , Just end <- [spanEnd run.state link.spanId spanEnding usage head']
+                            ]
+                        -- Its block's events only when its end moves the reviewer: the lead's pipe may have logged them.
+                        blockEvents = case commit stamp run ended of
+                            Right (_, after)
+                                | after.state.reviewers /= run.state.reviewers
+                                    || after.state.verifiers /= run.state.verifiers ->
+                                    added
+                            _ -> []
+                        told plan =
+                            record
+                                stamp
+                                run
+                                (take (length plan.events + length blockEvents) sources <> map fst ended)
+                                ( Right
+                                    plan
+                                        { events = plan.events <> blockEvents <> map snd ended
+                                        , say = childrenTold run.g plan.say
+                                        }
                                 )
-                            -- Denied only once its refusal is logged: the retry reads it.
-                            Left refusal' ->
-                                ( []
-                                , Says (failure <> failureText "handback" (explainIn run.g run.state refusal'))
+                        -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
+                        pipedFirst = any (endedWithHandback (keptLines run) . (.spanId)) ownLink
+                        {- A reviewer never comes here: its family is spawned beside the advice, and the run
+                        awaits it at review_agents, never at its own forked review_group. So its unreadable
+                        hand-back still ends its span, rejected, through 'reviewerTold' above. -}
+                        handedBackOf child =
+                            either
+                                (refusedWith child)
+                                (fmap (Says . said) . told)
+                                ( handbackPlan
+                                    steps
+                                    stamp.head
+                                    run.g
+                                    run.state
+                                    (nextAsk run)
+                                    role
+                                    agent.agentId
+                                    child
+                                    slice
+                                    message
                                 )
-             in case ( loggedAlready run.logged sources || pipedFirst
-                     , Fold.childRunsAwaited run.g run.state (familyOf steps role)
-                     , followedAt steps run.g run.state role
-                     , -- A worker beside the advice returns whatever its report says: one with no token reads as ready.
-                       Fold.returnOf run.state role agent.agentId Nothing (endingOf message)
-                     ) of
-                    (True, _, _, _) -> ([], Says "")
-                    {- A child run's lead, at the await of its run: its hand-back ends its span,
-                    and settles the child first when the child's own never came. -}
-                    (False, Just (child : _), _, _) -> handedBackOf (Just child)
-                    (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
-                    (False, Nothing, True, _) -> handedBackOf Nothing
-                    {- A worker beside the advice returns, a reviewer among them, its report its
-                    spawner's alone: silent but for each Gap: line that logs no gap. -}
-                    (False, Nothing, False, back) ->
-                        Says . said
-                            <$> told
-                                ( Plan
-                                    (maybeToList back)
-                                    (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
-                                )
+                        {- A refused hand-back records nothing the flow reads: an observation keeps
+                        it, so @state sql@ shows what the stop then ends with no hand-back. -}
+                        refusedWith child refusal =
+                            let failure = failureText "handback" (handbackFailure run.state role child refusal)
+                                key = maybe Main AgentKey agent.agentId
+                                -- Read before this refusal's write: a retry of the same text logs nothing new.
+                                verdict = handbackVerdict key (map (.event) (toList run.logged)) (refusalCase refusal)
+                                seen =
+                                    Observation.HandbackRefused
+                                        key
+                                        role
+                                        ((.spanId) <$> ownLink)
+                                        refusal
+                                        message
+                             in case commit
+                                    stamp
+                                    run
+                                    [ (handbackRefusedSource run.state.run agent.agentId role message, Observed seen)
+                                    ] of
+                                    Right (written, _) ->
+                                        ( map (.envelope) written
+                                        , case verdict of
+                                            LetThrough -> Says failure
+                                            DenyOnce why -> Denies why failure
+                                        )
+                                    -- Denied only once its refusal is logged: the retry reads it.
+                                    Left refusal' ->
+                                        ( []
+                                        , Says (failure <> failureText "handback" (explainIn run.g run.state refusal'))
+                                        )
+                     in case ( loggedAlready run.logged sources || pipedFirst
+                             , Fold.childRunsAwaited run.g run.state (familyOf steps role)
+                             , followedAt steps run.g run.state role
+                             , -- A worker beside the advice returns whatever its report says: one with no token reads as ready.
+                               Fold.returnOf run.state role agent.agentId Nothing (endingOf message)
+                             ) of
+                            (True, _, _, _) -> ([], Says "")
+                            {- A child run's lead, at the await of its run: its hand-back ends its span,
+                            and settles the child first when the child's own never came. -}
+                            (False, Just (child : _), _, _) -> handedBackOf (Just child)
+                            (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
+                            (False, Nothing, True, _) -> handedBackOf Nothing
+                            {- A worker beside the advice returns, a reviewer among them, its report its
+                            spawner's alone: silent but for each Gap: line that logs no gap. -}
+                            (False, Nothing, False, back) ->
+                                Says . said
+                                    <$> told
+                                        ( Plan
+                                            (maybeToList back)
+                                            (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
+                                        )
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
