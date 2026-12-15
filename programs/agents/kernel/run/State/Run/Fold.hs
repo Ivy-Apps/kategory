@@ -1493,8 +1493,10 @@ agentEndedIn state child agent =
 
 {- | The span of a worker of this role that returned, ended so, when one is
 at work: the oldest of the role, as a hand-back piped in by hand names no
-agent id; of the plan node it names (a slice, a reviewer), if one works it,
-and never another node's, whose worker may still run. A hand-back by a
+agent id; of the plan node it names (a slice, a reviewer), the newest that
+works it, and never another node's, whose worker may still run. The newest,
+as a node's older open span is a worker that died unended and was respawned:
+the live one is the one handing back. A hand-back by a
 known agent ends none here: the hook ends its span through its link
 ('endSpan'), and ending the oldest of its role too would end another
 worker's span.
@@ -1511,7 +1513,8 @@ returnOf state role agent node ending = case agent of
     Nothing ->
         (\worker -> SpanEnded (SpanId worker.spawnedAt) ending unreported Nothing)
             <$> case node of
-                Just named -> find (\worker -> ofRole worker && worker.node == named) state.workers
+                Just named ->
+                    find (\worker -> ofRole worker && worker.node == named) (reverse state.workers)
                 Nothing -> find ofRole state.workers
   where
     ofRole worker = worker.role == role

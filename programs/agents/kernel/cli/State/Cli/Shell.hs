@@ -1160,6 +1160,12 @@ reviewerHandback stamp run role reviewer message
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing message
     move = ReviewerHandedBack told' (Just message)
+    {- A known gap: this end has no usage to report, and a hook's later end
+    of the span, which has its real usage, writes nothing: the span is no
+    longer open. The replace path ('Fold.endSpan') takes only a span ended
+    with no hand-back, so carrying the usage over needs a new parked state in the
+    fold and a usage merge in the reports. It costs the span's token count
+    only when the lead's pipe lands before the hook's end. -}
     ended =
         Fold.returnOf
             run.state

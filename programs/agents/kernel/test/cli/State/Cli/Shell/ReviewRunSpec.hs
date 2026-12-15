@@ -23,6 +23,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
+import State.Protocol.Hook (spanEndedSource)
 import State.Review.Finding (
     Finding (..),
     FindingId (..),
@@ -1898,6 +1899,26 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         , span' == a1
                         ]
                 (ends piped, ends late) `shouldBe` ([a1], [a1])
+
+        {- Writers append under the store's lock, so the hook re-reads the span
+        as ended and plans no end. The shared key is what makes an end the
+        hook planned from before the pipe a no-op in the store, not a refusal. -}
+        it "keys the span end the lead pipes in on the span, as the hook keys its own" $ \world -> do
+            groupedLenient world
+            spawnReviewer world "a1" "blockers"
+            _ <- leadHandsBack world "blockers" (cleanReview "blockers")
+            piped <- logged world
+
+            [(run, a1)] <-
+                pure
+                    [ (line.run, SpanId line.seq)
+                    | line <- piped
+                    , SpanStarted start <- [line.event]
+                    , start.role == AgentRole "blockers-reviewer"
+                    ]
+            [ line.source | line <- piped, SpanEnded ended _ _ _ <- [line.event], ended == a1
+              ]
+                `shouldBe` [spanEndedSource run a1]
 
         it "refuses a hand-back of a reviewer never sent, naming state reviewer spawned" $ \world -> do
             groupedLenient world
