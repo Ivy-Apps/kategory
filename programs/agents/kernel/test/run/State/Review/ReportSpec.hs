@@ -432,10 +432,44 @@ spec = describe "State.Review.Report" $ do
                 `shouldSatisfy` Text.isInfixOf "\"line\":4,\"path\":\"src/a.ts\",\"startLine\":3}"
             json `shouldSatisfy` Text.isInfixOf "\"line\":8,\"path\":\"src/a.ts\"}"
 
-    describe "postPlan"
-        $ it
+    describe "postPlan" $ do
+        it "plans an unfinished run's verifier-proven finding inline, its verdict incomplete" $ do
+            let found = findingAt "2.blockers.1" inHunk Major
+                view = (finished [found]) {verifications = Map.singleton found.id provenMajor}
+                plan =
+                    Report.postPlan
+                        sha
+                        (reportOf view)
+                            { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                            }
+                opening :| _ = bodyText . partSummary <$> plan.parts
+            plan.progress `shouldBe` InProgress Verified
+            opening `shouldSatisfy` Text.isInfixOf "ncomplete"
+            [(c.path, c.lines) | part <- toList plan.parts, c <- partInline part]
+                `shouldBe` [(path "src/a.ts", oneLine (line 4))]
+        it
+            "plans a verifier-proven finding inline in part 1 when the line comments spill past one review"
+            $ do
+                let others =
+                        [ findingAt ("2.blockers." <> Text.pack (show k)) (atLine (path "src/a.ts") (line 3)) Minor
+                        | k <- [1 .. 40 :: Int]
+                        ]
+                    -- Posted on its evidence's line 4, after 40 findings on line 3.
+                    found = findingAt "2.blockers.41" inHunk Major
+                    plan =
+                        Report.postPlan
+                            sha
+                            ( reportOf
+                                (finished (others <> [found]))
+                                    { verifications = Map.singleton found.id provenMajor
+                                    }
+                            )
+                    part1 :| more = plan.parts
+                more `shouldSatisfy` (not . null)
+                map (.lines) (partInline part1) `shouldSatisfy` elem (oneLine (line 4))
+        it
             "plans a finished run's review complete, with a judged verdict and no shortfall"
-        $ do
+            $ do
             let plan =
                     Report.postPlan
                         sha
@@ -609,6 +643,8 @@ spec = describe "State.Review.Report" $ do
             , outcome = Finished hunks view
             }
     hunks = Map.fromList [(path "src/a.ts", [Hunk {start = 3, count = 2}])]
+    provenMajor =
+        Proven Major (Evidence (path "src/a.ts") (line 4) (Quote (text "x"))) Nothing FixKept
     -- A head the decoder takes: 'sha' is too short for 'parseSha'.
     fullSha = known (parseSha (Text.replicate 40 "a"))
     wideHunks =

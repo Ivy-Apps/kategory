@@ -1,5 +1,6 @@
 module State.Cli.Poster.LedgerSpec (spec) where
 
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -17,15 +18,18 @@ import State.Cli.Poster.Fixtures (
     partReviews,
  )
 import State.Cli.Poster.Ledger (
-    CapError (..),
     Login (..),
+    NotPosted (..),
     Observed (..),
     PartWork (..),
     Posted (..),
+    Review (..),
     botLogin,
+    capPlan,
+    cappedNotPosted,
     cappedPlan,
-    checkCaps,
     missing,
+    notPostedLine,
     parsePrNumber,
     partsCap,
     posted,
@@ -37,7 +41,6 @@ import State.Review.Finding (
     Round,
     Stage (..),
     oneLine,
-    partIndices,
     renderMarker,
  )
 import State.Review.FindingGen (
@@ -74,47 +77,77 @@ spec = do
         it "refuses 0" $
             prNumberText <$> parsePrNumber "0" `shouldBe` Nothing
 
-    describe "checkCaps" $ do
-        it "caps a plan within every cap" $
-            cappedPlan <$> checkCaps twoParts `shouldBe` Right twoParts
-        it "takes exactly partsCap parts and refuses one more" $ do
-            cappedPlan <$> checkCaps (withParts partsCap)
-                `shouldBe` Right (withParts partsCap)
-            cappedPlan <$> checkCaps (withParts (partsCap + 1))
-                `shouldBe` Left (TooManyParts (partsCap + 1))
-        it "takes a full review of file-level comments in a part and refuses one more" $ do
-            let crowded count =
+    describe "capPlan" $ do
+        it "keeps a plan within every cap as it is" $
+            capping twoParts `shouldBe` within' twoParts 0 0
+        it "keeps partsCap parts and moves a cut part's comments into a part with room" $
+            capping (withParts partsCap `with` [NonEmpty.head twoParts.parts])
+                `shouldBe` within'
+                    (withParts partsCap)
+                        { parts =
+                            known (postPart (body "only") [anInline] [aFile])
+                                :| replicate (partsCap - 1) (summaryOnly "more")
+                        }
+                    1
+                    0
+        it "moves file-level comments past a part's cap into a part with room" $
+            capping (crowded (commentsPerReview + 1))
+                `shouldBe` within'
                     twoParts
                         { parts =
-                            summaryOnly "first"
-                                :| [known (postPart (body "crowded") [] (replicate count aFile))]
+                            known (postPart (body "first") [] [aFile])
+                                :| [known (postPart (body "crowded") [] (replicate commentsPerReview aFile))]
                         }
-                second = fst (NonEmpty.last (partIndices (crowded 0).parts))
-            cappedPlan <$> checkCaps (crowded commentsPerReview)
-                `shouldBe` Right (crowded commentsPerReview)
-            cappedPlan <$> checkCaps (crowded (commentsPerReview + 1))
-                `shouldBe` Left (TooManyFileComments second (commentsPerReview + 1))
+                    0
+                    0
+        it "counts the comments no part has room for" $
+            cappedNotPosted (capPlan (onePart (crowdedPart (commentsPerReview + 2))))
+                `shouldBe` NotPosted {droppedParts = 0, droppedComments = 2}
+        it "keeps every comment within the caps or counts it" $ hedgehog $ do
+            plan <- forAll genCrowdedPlan
+            let capped' = capPlan plan
+                kept = (cappedPlan capped').parts
+            Hedgehog.assert (length kept <= partsCap)
+            Hedgehog.assert
+                (all (\part -> length (partFileLevel part) <= commentsPerReview) kept)
+            sum (map (length . comments) (toList kept))
+                + (cappedNotPosted capped').droppedComments
+                === sum (map (length . comments) (toList plan.parts))
 
     describe "missing" $ do
         it "is every part and every comment when nothing is posted" $
             map counts (missing (capped twoParts) nothing) `shouldBe` [(1, 1), (0, 1)]
-        it "drops a part whose marker review the bot posted on the head" $
-            map (.marker) (missing (capped twoParts) (reviewsOnly [bot (partReview 1)]))
-                `shouldBe` [partMarker twoParts 2]
+        it "keeps a part whose review is listed while a comment of it is not" $
+            map
+                (\work -> (work.marker, work.review, counts work))
+                ( missing
+                    (capped twoParts)
+                    (reviewsOnly [bot (partReview 1)]) {comments = [bot inlineBody]}
+                )
+                `shouldBe` [ (partMarker twoParts 1, Reviewed, (1, 0))
+                           , (partMarker twoParts 2, Unreviewed "Part 2 of 2.", (0, 1))
+                           ]
         it "drops a comment the bot posted on the head" $
             map counts (missing (capped twoParts) nothing {comments = [bot inlineBody]})
                 `shouldBe` [(1, 0), (0, 1)]
         it "drops a file-level comment the bot posted as a review of its own" $
             map counts (missing (capped twoParts) (reviewsOnly [bot fileBody]))
                 `shouldBe` [(0, 1), (0, 1)]
-        it "keeps a comment with no marker until its part is posted" $
+        it "keeps a comment with no marker until its part's review is listed" $ do
             map
                 counts
                 (missing (capped twoParts) nothing {comments = [bot "An unused import."]})
                 `shouldBe` [(1, 1), (0, 1)]
-        it "is nothing once every part's marker review is posted" $
-            missing (capped twoParts) (reviewsOnly [bot (partReview 1), bot (partReview 2)])
-                `shouldBe` []
+            map (.marker) (missing (capped twoParts) (reviewsOnly [bot (partReview 2)]))
+                `shouldBe` [partMarker twoParts 1]
+        it "is nothing once every review and every comment is listed" $
+            missing (capped twoParts) (allPosts twoParts) `shouldBe` []
+        it "ends part 1's summary alone with what the caps did not post" $ do
+            let cut = capPlan (withParts (partsCap + 1))
+            map (.review) (take 2 (missing cut nothing))
+                `shouldBe` [ Unreviewed ("only\n\n" <> known (notPostedLine (cappedNotPosted cut)))
+                           , Unreviewed "more"
+                           ]
 
     describe "posted" $ do
         it "is true when every part of a complete round is posted" $
@@ -316,6 +349,50 @@ withParts count =
 
 summaryOnly :: Text -> PostPart
 summaryOnly summary = known (postPart (body summary) [] [])
+
+-- | The plan as capped, with what the caps cut.
+within' :: PostPlan -> Int -> Int -> (PostPlan, NotPosted)
+within' plan droppedParts droppedComments = (plan, NotPosted {droppedParts, droppedComments})
+
+-- | The plan as capped, with what the caps cut.
+capping :: PostPlan -> (PostPlan, NotPosted)
+capping plan = let capped' = capPlan plan in (cappedPlan capped', cappedNotPosted capped')
+
+-- | The plan with these parts after its own.
+with :: PostPlan -> [PostPart] -> PostPlan
+with plan more = plan {parts = NonEmpty.appendList plan.parts more}
+
+onePart :: PostPart -> PostPlan
+onePart part = twoParts {parts = part :| []}
+
+-- | Two parts: a summary, then a part of this many file-level comments.
+crowded :: Int -> PostPlan
+crowded count = twoParts {parts = summaryOnly "first" :| [crowdedPart count]}
+
+crowdedPart :: Int -> PostPart
+crowdedPart count = known (postPart (body "crowded") [] (replicate count aFile))
+
+-- | A plan of up to two parts past 'partsCap', each with up to two file-level comments past the cap.
+genCrowdedPlan :: Gen PostPlan
+genCrowdedPlan =
+    PostPlan aSha (round' 2) Complete
+        <$> Gen.nonEmpty
+            (Range.linear 1 (partsCap + 2))
+            ( known
+                <$> ( postPart . body
+                        <$> genProse
+                        <*> Gen.list (Range.linear 0 commentsPerReview) (pure anInline)
+                        <*> Gen.list (Range.linear 0 (commentsPerReview + 2)) (pure aFile)
+                    )
+            )
+
+anInline :: PartInline
+anInline =
+    PartInline
+        { path = path "src/Parser.hs"
+        , lines = oneLine (line 10)
+        , body = body inlineBody
+        }
 
 aFile :: PartFile
 aFile = PartFile {path = path "flake.nix", body = body fileBody}

@@ -4,11 +4,14 @@ module State.Cli.Poster.Fixtures (
     placed,
     placements,
     markerCounts,
+    stoppedNotes,
+    notPostedCounts,
     planOf,
     capped,
     partReviews,
     partMarker,
     genPlan,
+    genCrowdedPlan,
     inlineAt,
     fileAt,
     findingBody,
@@ -46,8 +49,9 @@ import State.Cli.Poster.Ledger (
     Posted (..),
     PrNumber,
     botLogin,
-    checkCaps,
+    capPlan,
     parsePrNumber,
+    partsCap,
  )
 import State.Cli.Poster.Wait (Deadline (..))
 import State.Review.Finding (
@@ -68,6 +72,7 @@ import State.Review.Post (
     PartInline (..),
     PostPlan (..),
     bodyText,
+    commentsPerReview,
     parseBody,
     partFileLevel,
     partInline,
@@ -118,6 +123,24 @@ markerCounts plan pr =
   where
     bodies = map (\r -> r.body) pr.reviews <> map (\c -> c.body) pr.comments
 
+-- | The comments and later parts each review's "Posting stopped early" line names.
+stoppedNotes :: PullRequest -> [(Int, Int)]
+stoppedNotes = countsOn "**Posting stopped early:** " (3, 9)
+
+-- | The parts and comments each review's "Not posted" line names.
+notPostedCounts :: PullRequest -> [(Int, Int)]
+notPostedCounts = countsOn "**Not posted:** " (2, 6)
+
+-- | The numbers at these word positions of each review line with this prefix.
+countsOn :: Text -> (Int, Int) -> PullRequest -> [(Int, Int)]
+countsOn prefix (first, second) pr =
+    [ (numberAt first, numberAt second)
+    | r <- pr.reviews
+    , l <- Text.lines r.body
+    , prefix `Text.isPrefixOf` l
+    , let numberAt i = read (Text.unpack (Text.words l !! i))
+    ]
+
 planMarkers :: PostPlan -> [Marker]
 planMarkers plan =
     map fst (toList (partMarkers plan))
@@ -153,7 +176,7 @@ planOf firstPart later =
 
 -- | The plan within the poster's caps.
 capped :: PostPlan -> CappedPlan
-capped plan = either (error . show) id (checkCaps plan)
+capped = capPlan
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]
@@ -182,13 +205,37 @@ findingBody k =
         <> ".\n\n"
         <> renderMarker (FindingMarker (findingId ("2.blockers." <> tshow k)) (round' 2))
 
+-- | A plan within the poster's caps.
 genPlan :: Gen PostPlan
-genPlan = planOf <$> genShape <*> Gen.list (Range.linear 0 2) genShape
+genPlan = planOf <$> shape <*> Gen.list (Range.linear 0 2) shape
   where
-    genShape =
-        (,)
-            <$> Gen.list (Range.linear 0 8) genAnchor
-            <*> Gen.list (Range.linear 0 3) genFilePath
+    shape = genShape (Range.linear 0 8) (Gen.list (Range.linear 0 3) genFilePath)
+
+{- | A plan up to two parts past 'partsCap', a part at times up to two
+file-level comments past 'commentsPerReview'.
+-}
+genCrowdedPlan :: Gen PostPlan
+genCrowdedPlan =
+    planOf
+        <$> shape
+        <*> Gen.frequency
+            [ (3, Gen.list (Range.linear 0 2) shape)
+            , (1, Gen.list (Range.constant (partsCap - 1) (partsCap + 1)) shape)
+            ]
+  where
+    shape =
+        genShape
+            (Range.linear 0 3)
+            ( Gen.frequency
+                [ (8, Gen.list (Range.linear 0 2) genFilePath)
+                , (1, Gen.list (Range.linear (commentsPerReview + 1) (commentsPerReview + 2)) (pure "a.hs"))
+                ]
+            )
+
+-- | A part of this many line comments and these file-level comments.
+genShape :: Range.Range Int -> Gen [Text] -> Gen Shape
+genShape anchors files = (,) <$> Gen.list anchors genAnchor <*> files
+  where
     genAnchor = do
         p <- genFilePath
         from <- Gen.integral (Range.linear 1 12)
@@ -199,7 +246,9 @@ genPlan = planOf <$> genShape <*> Gen.list (Range.linear 0 2) genShape
                 then oneLine (line from)
                 else spanning (line from) (line (from + extra))
             )
-    genFilePath = Gen.frequency [(4, pure "a.hs"), (4, pure "b.hs"), (1, pure "gone.hs")]
+
+genFilePath :: Gen Text
+genFilePath = Gen.frequency [(4, pure "a.hs"), (4, pure "b.hs"), (1, pure "gone.hs")]
 
 body :: Text -> Body
 body = known . parseBody
