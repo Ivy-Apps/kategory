@@ -67,7 +67,7 @@ data Action
     | Sleep NominalDiffTime (UTCTime -> Action)
     | -- | Everything is on the pull request.
       Done
-    | -- | Stopped short: the last tries of the current part's review, if any, are made.
+    | -- | Stopped short: the last tries that say what is not posted are made.
       GaveUp Stopped
 
 -- | Why the poster stopped short.
@@ -272,10 +272,16 @@ halves items@(first :| _) = case NonEmpty.splitAt (count - count `div` 2) items 
 first try it once more, with no marker so a rerun still posts the part: with
 its line comments, and when GitHub refuses that, alone. Each try's summary
 says what it leaves unposted. So the findings found so far are there,
-inline first, whatever happened.
+inline first, whatever happened. When the part's review is on it, one review
+of that line alone says what is left.
 -}
 giveUp :: UTCTime -> Poster -> [PartPlan] -> Stopped -> Action
 giveUp at poster parts why = case parts of
+    PartPlan {next = Commenting tasks} : rest ->
+        paced at poster.lastWrite $
+            Write
+                (Review (stoppedLine (sum (fmap taskComments tasks)) (length rest)) [])
+                (\_ _ _ -> GaveUp why)
     PartPlan {next = Reviewing summary inline after} : rest ->
         let try' comments =
                 Review
@@ -296,7 +302,7 @@ giveUp at poster parts why = case parts of
                     RateLimited _ -> alone wroteAt
                     Unresolvable _ -> alone wroteAt
                     Failed _ -> alone wroteAt
-    _ -> GaveUp why
+    [] -> GaveUp why
 
 -- | The comments a write after a review posts.
 taskComments :: Task -> Int

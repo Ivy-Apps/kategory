@@ -4,8 +4,10 @@ import Data.Bifunctor (first)
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+
 import Data.Text (Text)
-import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Doubles.Clock (runClockFake)
 import Doubles.GitHubFake (
     Fault (..),
@@ -15,10 +17,11 @@ import Doubles.GitHubFake (
     runGitHubFake,
  )
 import Effectful (Eff, runPureEff, (:>))
+import Effectful.Exception (try)
 import Effects.Backoff (fraction)
 import Effects.Clock (Clock, now, sleep)
-import Effects.Gh (Gh, restList, restPost)
-import Hedgehog (annotateShow, assert, forAll, (===))
+import Effects.Gh (Gh, GhOutage, restList, restPost)
+import Hedgehog (Gen, annotate, annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -30,10 +33,12 @@ import State.Cli.Poster.Fixtures (
     deadline,
     fileAt,
     findingBody,
+    genCrowdedPlan,
     genPlan,
     inlineAt,
     markerCounts,
     midnight,
+    notPostedCounts,
     number,
     partMarker,
     partReviews,
@@ -42,6 +47,7 @@ import State.Cli.Poster.Fixtures (
     planOf,
     repo,
     start,
+    stoppedNotes,
  )
 import State.Cli.Poster.GitHub (
     Listing (..),
@@ -52,20 +58,32 @@ import State.Cli.Poster.GitHub (
     reviewsPath,
  )
 import State.Cli.Poster.Ledger (
+    NotPosted (..),
     Observed (..),
     Posted,
+    cappedNotPosted,
+    cappedPlan,
+    partsCap,
  )
 import State.Cli.Poster.Step (Action (..), Stopped (..), post)
-import State.Cli.Poster.Wait (Class (..), Reason (..), classify)
+import State.Cli.Poster.Wait (Class (..), Deadline (..), Reason (..), classify)
 import State.Cli.Rest (RestResponse (..), RestResult (..), headers)
 import State.Cli.Rest qualified as Rest
 import State.Review.Finding (oneLine, renderMarker)
 import State.Review.Fixtures (known, line)
-import State.Review.Post (PartInline, PostPlan (..), partInline)
+import State.Review.Post (
+    PartFile (..),
+    PartInline (..),
+    PostPart,
+    PostPlan (..),
+    bodyText,
+    partFileLevel,
+    partInline,
+ )
 import State.Run.Observation (parseHttpStatus)
 import State.Show (tshow)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = do
@@ -160,6 +178,42 @@ spec = do
                 run.end `shouldBe` Stopped (WaitedOut OutOfTries)
                 length (filter (== FileComment (fileAt 1 "a.hs")) (writes run)) `shouldBe` 6
         it
+            "gives up past its part's review with a review naming the comments and parts left"
+            $ do
+                let plan = planOf ([], ["a.hs"]) [([], [])]
+                    -- Part 1's review lands; its file comment fails on every try.
+                    faults = Map.fromList [(n, BadGateway) | n <- [4, 7 .. 19]]
+                    run = posting faults plan
+                run.end `shouldBe` Stopped (WaitedOut OutOfTries)
+                drop (length (writes run) - 1) (writes run) `shouldBe` [Review (stoppedNote 1 1) []]
+                stoppedNotes run.pr `shouldBe` [(1, 1)]
+        it
+            "posts the current part's summary with its line comments when the deadline nears"
+            $ do
+                let plan = planOf ([("a.hs", oneLine (line 2))], []) [([("b.hs", oneLine (line 3))], [])]
+                    -- Part 2's review fails once; a backoff of a minute ends past the deadline's margin.
+                    run =
+                        postingBy
+                            (Deadline (addUTCTime 90 midnight))
+                            (Map.singleton 4 BadGateway)
+                            start
+                            plan
+                case run.end of
+                    Stopped (WaitedOut (PastDeadline _)) -> pure ()
+                    other -> expectationFailure ("a stop at the deadline, not " <> show other)
+                map (placed run.pr . findingBody) [1, 2] `shouldBe` [Just Inline, Just Inline]
+                stoppedNotes run.pr `shouldBe` [(0, 0)]
+        it "keeps the line comments of a plan past the parts cap and says what it cut" $ do
+            let plan =
+                    planOf
+                        ([("a.hs", oneLine (line 2))], [])
+                        (replicate partsCap ([("b.hs", oneLine (line 3))], []))
+                run = posting Map.empty plan
+            run.end `shouldBe` Finished
+            map (placed run.pr . findingBody) [1 .. fromIntegral partsCap + 1]
+                `shouldBe` replicate (partsCap + 1) (Just Inline)
+            notPostedCounts run.pr `shouldBe` [(1, 0)]
+        it
             "gives up after a last try of the current part's review, once part 1 is posted"
             $ do
                 let plan = planOf ([], []) [([], [])]
@@ -202,6 +256,41 @@ spec = do
             case run.end of
                 Finished -> placements plan run.pr
                 _ -> pure ()
+        -- More runs than the default: a note lands on a run in about twelve.
+        modifyMaxSuccess (const 300)
+            . it
+                "writes a summary review first and posts each comment or counts it in a not-posted line"
+            $ hedgehog
+            $ do
+                plan <- forAll genCrowdedPlan
+                faults <- forAll genFaults
+                -- Minutes away, so a first backoff gives up, or hours.
+                by <- forAll (Gen.element [90, 300, 36000])
+                let run = postingBy (Deadline (addUTCTime by midnight)) faults start plan
+                    kept = cappedPlan (capped plan)
+                    cut = (cappedNotPosted (capped plan)).droppedComments
+                    unposted = length [() | text <- commentBodies plan, placed run.pr text == Nothing]
+                    laterComments parts =
+                        sum (map (length . commentsOf) (lastN parts (toList kept.parts)))
+                annotateShow run.events
+                case (writes run, run.end) of
+                    (Review body _ : _, _) -> assert ("Summary 1\n\n" `Text.isPrefixOf` body)
+                    ([], ListFailed) -> pure ()
+                    _ -> annotate "the first write is not a summary review" *> failure
+                case run.end of
+                    Finished -> do
+                        unposted === cut
+                        notPostedCounts run.pr === [(length plan.parts - length kept.parts, cut) | cut > 0 || length plan.parts > partsCap]
+                    Stopped _ -> do
+                        -- A stop's last write is a try of a note of what is left.
+                        assert (lastIsNote run)
+                        case stoppedNotes run.pr of
+                            [(comments, parts)] -> assert (unposted <= cut + comments + laterComments parts)
+                            -- No note landed: GitHub refused its every try.
+                            [] -> assert (lastRefused run)
+                            _ -> annotate "more than one note" *> failure
+                    -- A list that never answers stops the shell, not the step.
+                    ListFailed -> pure ()
 
 -- * Running the step on the fake
 
@@ -219,12 +308,15 @@ data Run = Run {events :: [Event], end :: End, pr :: PullRequest}
 posting :: Map Natural Fault -> PostPlan -> Run
 posting faults = posting' faults start
 
--- | Post the plan on this pull request, as the shell does, with these faults.
 posting' :: Map Natural Fault -> PullRequest -> PostPlan -> Run
-posting' faults before plan =
+posting' = postingBy deadline
+
+-- | Post the plan on this pull request by this deadline, as the shell does, with these faults.
+postingBy :: Deadline -> Map Natural Fault -> PullRequest -> PostPlan -> Run
+postingBy deadline' faults before plan =
     let ((outcome, after), _) =
             runPureEff . runClockFake midnight . runGitHubFake faults before $
-                drive (post deadline (capped plan))
+                drive (post deadline' (capped plan))
      in case outcome of
             Right (events, end) -> Run {events, end, pr = after}
             Left crashed -> error (show crashed)
@@ -232,12 +324,17 @@ posting' faults before plan =
 drive :: (Gh :> es, Clock :> es) => Action -> Eff es ([Event], End)
 drive = \case
     List continue -> do
-        reviews <- restList (reviewsPath repo number)
-        comments <- restList (commentsPath repo number)
+        -- A list's 502 is an outage, as gh exits 1: it stops the post as a timeout does.
+        listed <-
+            try @GhOutage
+                ((,) <$> restList (reviewsPath repo number) <*> restList (commentsPath repo number))
         at <- now
-        case Observed <$> listedPosts ReviewList reviews <*> listedPosts CommentList comments of
-            Just observed -> logged Listed (drive (continue at observed))
-            Nothing -> pure ([Listed], ListFailed)
+        case listed of
+            Right (reviews, comments)
+                | Just observed <-
+                    Observed <$> listedPosts ReviewList reviews <*> listedPosts CommentList comments ->
+                    logged Listed (drive (continue at observed))
+            _ -> pure ([Listed], ListFailed)
     Write write continue -> do
         sent <- now
         let (endpoint, payload) = request repo number aSha write
@@ -276,6 +373,32 @@ writesWithLines run = length [() | write <- writes run, carries write]
         BareReview _ -> True
         FileComment _ -> False
 
+-- | Whether GitHub refused the run's last write.
+lastRefused :: Run -> Bool
+lastRefused run = case reverse (wrotes run) of
+    Wrote {result} : _ -> case classify result of
+        Ok _ -> False
+        _ -> True
+    _ -> False
+
+-- | Whether the run's last write is a review naming what is not posted.
+lastIsNote :: Run -> Bool
+lastIsNote run = case reverse (writes run) of
+    Review text _ : _ -> "**Posting stopped early:** " `Text.isInfixOf` text
+    _ -> False
+
+-- | Each comment's body in the plan, first to last.
+commentBodies :: PostPlan -> [Text]
+commentBodies plan = concatMap commentsOf (toList plan.parts)
+
+commentsOf :: PostPart -> [Text]
+commentsOf part =
+    map (\c -> bodyText c.body) (partInline part)
+        <> map (\c -> bodyText c.body) (partFileLevel part)
+
+lastN :: Int -> [a] -> [a]
+lastN n items = drop (length items - n) items
+
 inlineCount :: PostPlan -> Int
 inlineCount plan = sum (map (length . partInline) (toList plan.parts))
 
@@ -305,6 +428,30 @@ shape = \case
     Listed -> "list"
     Wrote {} -> "write"
     Slept _ -> "sleep"
+
+{- | Faults on the first 50 requests: a few scattered, and at times a burst
+on every request of a stretch, long enough to make the poster give up.
+Throttles short and long, which a list passes, and at times a write or a
+list that never answers.
+-}
+genFaults :: Gen (Map Natural Fault)
+genFaults = do
+    scattered <- Gen.list (Range.linear 0 6) ((,) <$> Gen.integral (Range.constant 1 30) <*> genFault)
+    bursts <- Gen.list (Range.linear 0 2) $ do
+        from <- Gen.integral (Range.constant 1 40)
+        size <- Gen.integral (Range.constant 1 10)
+        fault <- genFault
+        pure [(n, fault) | n <- [from .. from + size - 1]]
+    pure (Map.fromList (scattered <> concat bursts))
+  where
+    genFault =
+        Gen.frequency
+            [ (1, pure TimeOut)
+            , (3, pure BadGateway)
+            , (6, pure (Throttle TooQuickly 1))
+            , (3, pure (Throttle (RetryAfterSeconds TooManyRequests) 30))
+            , (1, pure (Throttle (RetryAfterSeconds TooManyRequests) 1000))
+            ]
 
 -- * Plans
 
