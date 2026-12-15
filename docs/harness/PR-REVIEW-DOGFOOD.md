@@ -74,11 +74,66 @@ Runs 2-4, $:
 | Skeptic | 0.027 | 0.033 | 0.014 | 0.043 |
 | **Total** | **0.473** | **0.549** | **0.152** | **1.04** |
 
-- Reasoning tokens are 41-42% of the cost in every run.
-- Reviewers ignore their call budget: 12 of 16, 15 of 16 and 4 of 6
-  sessions went over. About half of the reviewer spend lies past the
-  budget. This is the biggest cost lever.
 - Run 1 cost more mainly from size and 4 verifier retries.
+- R1, R2 and R6 cost $0.058-0.133. Their tokens were not broken down.
+
+### Tokens per run
+
+In = miss + cached. Out includes reasoning. Millions of tokens:
+
+| Run | In | Cached | Miss | Out (reasoning) | Cache hit |
+|---|--:|--:|--:|--:|--:|
+| #57 | 23.27 | 22.18 | 1.09 | 0.404 (0.320) | 95% |
+| #67 | 27.61 | 26.36 | 1.25 | 0.472 (0.387) | 95% |
+| nixos#872 | 6.55 | 6.20 | 0.35 | 0.134 (0.106) | 95% |
+| run 1 (#68) | 51.13 | 48.6 | 2.53 | 0.860 (0.737) | 95% |
+
+- Share of cost, every run: miss 34-36%, cached 12-14%, out 7-11%,
+  reasoning 41-42%.
+- Miss tokens are tool output, not prompts. The system prompt is cached.
+
+### Tokens per role and step, run 1 (#68)
+
+Thousands of tokens:
+
+| Role | Step | Sessions | In | Cached | Miss | Out (reasoning) | $ |
+|---|---|--:|--:|--:|--:|--:|--:|
+| data-model-reviewer | review_agents | 6 | 12832 | 12350 | 482 | 170 (146) | 0.211 |
+| blockers-reviewer | review_agents | 6 | 12954 | 12450 | 504 | 163 (137) | 0.211 |
+| verifier | verifiers | 12 | 6321 | 5900 | 421 | 170 (141) | 0.183 |
+| house-rules-reviewer | review_agents | 4 | 4199 | 3890 | 309 | 133 (122) | 0.138 |
+| tests-reviewer | review_agents | 6 | 4487 | 4030 | 457 | 94 (79) | 0.137 |
+| review-lead | every step | 1 | 8628 | 8490 | 138 | 49 (39) | 0.076 |
+| skeptic | review_plan | 1 | 967 | 890 | 77 | 48 (44) | 0.043 |
+| requirement-reviewer | review_agents | 2 | 777 | 640 | 137 | 33 (29) | 0.042 |
+
+Step wall in s, kernel `v_steps` (agent-seconds in brackets):
+
+| Step | run 1 | #57 | #67 | nixos#872 |
+|---|--:|--:|--:|--:|
+| derisk_research | 25 | 61 | 43 | 33 |
+| review_plan | 306 [226 skeptic] | 221 [144] | 223 [173] | 124 [77] |
+| owners | 18 | 26 | 32 | 53 |
+| review_agents | 384 [4213] | 240 [1789] | 351 [2119] | 194 [452] |
+| triage | 140 | 59 | 63 | 48 |
+| verifiers | 271 [956] | 135 [126] | 75 [123] | 82 [95] |
+| the rest | 19 | 21 | 20 | 19 |
+
+- The rest: fuel, gather, notes, verify_plan and handback.
+
+### Inefficiencies
+
+| # | What | Cost | Where it goes |
+|---|---|---|---|
+| 1 | Reviewers go past their call budget (12 of 16, 15 of 16, 4 of 6 sessions) | 34-54% of reviewer spend lies past the budget | [#78][i78] |
+| 2 | Reasoning tokens, default effort for every role | 33-47% of cost | [#81][i81] |
+| 3 | Reviewers each read 130-150k chars of diff, more than their shard; verifiers `git show` whole files | most of the miss tokens | not filed |
+| 4 | Every lane files the same skeptic cause | duplicate findings | [#80][i80] |
+| 5 | Verifier format slips and retries | $0.008-0.032 a run, and lost verdicts | fixed in #76 (W1) |
+| 6 | Tests-reviewer retries (run 1) | $0.051 | not filed |
+| 7 | The skeptic runs before planning | 0.5-3.8 min wall, $0 | [#79][i79] |
+| 8 | Lead confusions (D2-D5) | ~20 calls, ~2.5 min, under $0.02 | prose in #76; kernel [#86][i86] |
+| 9 | Builds run one after another; the post job builds the poster cold | 8-9 min wall a run | [#87][i87] |
 
 ## Findings: true or false
 
@@ -158,26 +213,39 @@ stay.
 
 ## Follow-ups
 
-Each becomes a `harness` issue.
+Each is a `harness` issue.
 
-- U1: a regression cause has no legal owner at Balanced with groups, so
-  verified causes are lost.
-- U2: hard tool-call caps per role. About half the reviewer spend.
-- U3: run the skeptic beside planning, not before it.
-- U4: every lane files the same skeptic cause, so most findings are
-  duplicates.
-- U5: reasoning effort per role. Reasoning is 42% of the cost.
-- F10: a Blocker that is real but lesser has no demotion exit.
-- F14: a lane over two shards may get 24 files; cap it.
-- W5: cause answers in a form the kernel parses.
-- W2 kernel: the derisk `SPAWN` line names the skeptic in pr-review
-  advice.
-- W6: `state cause --owner` refuses an unplanted lane at once, scoped to
-  pr-review.
-- Budget: the post job's cold poster build (~3 min), and tuning the R1
-  reserve.
+- U1 [#77][i77]: a regression cause has no legal owner at Balanced with
+  groups, so verified causes are lost.
+- U2 [#78][i78]: hard tool-call caps per role. About half the reviewer
+  spend.
+- U3 [#79][i79]: run the skeptic beside planning, not before it.
+- U4 [#80][i80]: every lane files the same skeptic cause, so most
+  findings are duplicates.
+- U5 [#81][i81]: reasoning effort per role. Reasoning is 42% of the cost.
+- F10 [#82][i82]: a Blocker that is real but lesser has no demotion exit.
+- F14 [#83][i83]: a lane over two shards may get 24 files; cap it.
+- W5 [#84][i84]: cause answers in a form the kernel parses.
+- W6 [#85][i85]: `state cause --owner` refuses an unplanted lane at once,
+  scoped to pr-review.
+- W2 kernel [#86][i86]: the derisk `SPAWN` line names the skeptic in
+  pr-review advice.
+- Build [#87][i87]: the poster build takes ~3 min in both the gate and
+  the post job.
+- Not filed: tuning the R1 reserve.
 
 [pr76]: https://github.com/Ivy-Apps/kategory/pull/76
+[i77]: https://github.com/Ivy-Apps/kategory/issues/77
+[i78]: https://github.com/Ivy-Apps/kategory/issues/78
+[i79]: https://github.com/Ivy-Apps/kategory/issues/79
+[i80]: https://github.com/Ivy-Apps/kategory/issues/80
+[i81]: https://github.com/Ivy-Apps/kategory/issues/81
+[i82]: https://github.com/Ivy-Apps/kategory/issues/82
+[i83]: https://github.com/Ivy-Apps/kategory/issues/83
+[i84]: https://github.com/Ivy-Apps/kategory/issues/84
+[i85]: https://github.com/Ivy-Apps/kategory/issues/85
+[i86]: https://github.com/Ivy-Apps/kategory/issues/86
+[i87]: https://github.com/Ivy-Apps/kategory/issues/87
 [r1]: https://github.com/Ivy-Apps/kategory/actions/runs/49540088916
 [r2]: https://github.com/Ivy-Apps/kategory/actions/runs/49547635137
 [r3]: https://github.com/Ivy-Apps/kategory/actions/runs/49547639568

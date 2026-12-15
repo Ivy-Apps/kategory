@@ -39,6 +39,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
+import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
@@ -110,7 +111,7 @@ import State.Review.Render (
     viewStage,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
-import State.Review.Slot (Slot (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Dropped (..),
     GroupStanding,
@@ -127,7 +128,7 @@ import State.Run.Event (
     spansOf,
  )
 import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
-import State.Run.Id (RunId, runIdText)
+import State.Run.Id (RunId, runIdText, shardIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Verifier qualified as Verifier
@@ -260,7 +261,7 @@ runFacts events =
                 (<>)
                 [ (spender, used)
                 | (span', start) <- spans
-                , Just spender <- [spenderOf start]
+                , Just spender <- [spenderOf start.family start.brief]
                 , Just used <- [tokensOf =<< Map.lookup span' usages]
                 ]
         }
@@ -277,11 +278,11 @@ runFacts events =
         parseNonBlank (Text.map (\c -> if breaksLine c then ' ' else c) model.name)
 
 -- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none for any other span.
-spenderOf :: SpanStart -> Maybe Spender
-spenderOf start =
-    Reviewers <$ Reviewer.briefSlot start.family start.brief
-        <|> Verifiers <$ Verifier.briefGroup start.family start.brief
-        <|> Skeptic <$ guard (start.family == skeptic)
+spenderOf :: AgentRole -> Text -> Maybe Spender
+spenderOf family brief =
+    Reviewers <$ Reviewer.briefSlot family brief
+        <|> Verifiers <$ Verifier.briefGroup family brief
+        <|> Skeptic <$ guard (family == skeptic)
 
 -- | A span's usage as tokens, when it reported both counts.
 tokensOf :: Usage -> Maybe Tokens
@@ -437,8 +438,10 @@ uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
 
 {- | A SARIF @result@, by its names; what SARIF has no name for is a property.
-Its location is where the review shows it; its fingerprint hashes the
-reviewer's, so a verifier's move never changes it.
+Its @locations@ are where the review shows it: the verifier's, when it
+moved the finding, even to another file. Its fingerprint hashes the
+reviewer's path, so a verifier's move never changes it, and the
+two may name different files.
 -}
 findingJson :: Finding FindingId -> Reported -> Value
 findingJson finding stated =
@@ -587,8 +590,9 @@ verdictName = \case
     Judged DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
-{- | A shortfall by its @kind@, with the id of the reviewer whose slot it
-names: one per slot, so a reviewer on two shards shows twice.
+{- | A shortfall by its @kind@, with the slot it names: its reviewer's id
+and its shard's, null for the whole diff, so a reviewer on two shards
+shows twice and each record names its own.
 @not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
 so the two cannot disagree.
 -}
@@ -602,7 +606,13 @@ shortfallJson = \case
     NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
   where
     slotJson kind slot =
-        object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText slot.reviewer]
+        object
+            [ "kind" .= (kind :: Text)
+            , "reviewer" .= reviewerIdText slot.reviewer
+            , "shard" .= case slot.shard of
+                WholeDiff -> Nothing
+                Planned shard -> Just (shardIdText shard)
+            ]
 
 baselineName :: BaselineState -> Text
 baselineName = \case

@@ -113,7 +113,8 @@ or once 3 respawns handed back no facts, `state next` offers
 starts the `pr-review` flow. Its skeptic runs once, beside your plan. Each
 regroup awaits it and lists its causes at `risk/notes`. At `owners` you name
 each cause's owner before the reviewers spawn. At `risk/derisk_research`
-spawn one `skeptic`, though its SPAWN line says `researcher`. Pass the
+spawn one `skeptic`, though its SPAWN line says `researcher`
+(issue #86 fixes the kernel). Pass the
 skeptic the call budget `state next` names. After triage, verifiers check
 the kept findings, as verify says. Once `handback.done` prints `DONE`,
 hand back what it names, then stop: run nothing more.

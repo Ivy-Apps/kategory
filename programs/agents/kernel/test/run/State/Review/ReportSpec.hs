@@ -491,22 +491,21 @@ spec = describe "State.Review.Report" $ do
             ).tokens
                 `shouldBe` Map.empty
 
-        it "sums the reviewers' tokens over every span that reported both counts"
+        it "law: the tokens of two runs of spans are the tokens of each, added"
             . hedgehog
             $ do
-                usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
-                let reportedBoth = [(i, o) | Usage {inputTokens = Just i, outputTokens = Just o} <- usages]
-                cover 10 "a span reported no count" (length reportedBoth < length usages)
-                fmap
-                    (\t -> (t.input, t.output))
-                    (Map.lookup Reviewers (tokensOver (reviewersUsing usages)))
-                    === case reportedBoth of
-                        [] -> Nothing
-                        both -> Just (sum (map fst both), sum (map snd both))
+                xs <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                ys <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                tokensOver
+                    (reviewersFrom 0 xs <> reviewersFrom (fromIntegral (2 * length xs)) ys)
+                    === Map.unionWith
+                        (<>)
+                        (tokensOver (reviewersFrom 0 xs))
+                        (tokensOver (reviewersFrom 0 ys))
 
         it "changes no total for a span that reported no count" . hedgehog $ do
             usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
-            let events = reviewersUsing usages
+            let events = reviewersFrom 0 usages
                 silent = fromIntegral (2 * length usages)
             tokensOver
                 (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
@@ -663,7 +662,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "the verdict" $ do
         it
-            "states each shortfall by its kind, a slot's with its reviewer"
+            "states each shortfall by its kind, a slot's with its reviewer and shard"
             $ viewFacts
                 ( (finished [])
                     { filesRead = Coverage {read = 1, total = 4}
@@ -683,9 +682,15 @@ spec = describe "State.Review.Report" $ do
                             .= [ Aeson.object ["kind" .= ("no_plan" :: Text)]
                                , Aeson.object ["kind" .= ("no_diff" :: Text)]
                                , Aeson.object
-                                    ["kind" .= ("slot_failed" :: Text), "reviewer" .= ("blockers" :: Text)]
+                                    [ "kind" .= ("slot_failed" :: Text)
+                                    , "reviewer" .= ("blockers" :: Text)
+                                    , "shard" .= ("api" :: Text)
+                                    ]
                                , Aeson.object
-                                    ["kind" .= ("slot_unsettled" :: Text), "reviewer" .= ("G2" :: Text)]
+                                    [ "kind" .= ("slot_unsettled" :: Text)
+                                    , "reviewer" .= ("G2" :: Text)
+                                    , "shard" .= Aeson.Null
+                                    ]
                                , Aeson.object ["kind" .= ("low_coverage" :: Text)]
                                ]
                         ]
@@ -764,11 +769,12 @@ spec = describe "State.Review.Report" $ do
             (Response usage Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
-    -- One reviewer span per usage, each ended with it.
-    reviewersUsing usages =
+    -- One reviewer span per usage, each ended with it, its spawn the
+    -- log's event at seq first and on.
+    reviewersFrom first usages =
         [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
         ]
-            <> [ended n usage | (n, usage) <- zip [0 ..] usages]
+            <> [ended (first + n) usage | (n, usage) <- zip [0 ..] usages]
     tokensOver = (.tokens) . runFacts . logOf . NonEmpty.fromList
     -- Each finding's placement as the report states it.
     placementsOf view = do
