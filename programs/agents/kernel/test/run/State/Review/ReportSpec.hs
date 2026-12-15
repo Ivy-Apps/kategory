@@ -161,6 +161,15 @@ spec = describe "State.Review.Report" $ do
                     }
                 `shouldBe` Just [Just (Aeson.String "disproved")]
 
+        it "names a minor finding its verifier could not prove placement unproven" $ do
+            let unproven = findingAt "2.blockers.1" inHunk Minor
+            placementsOf
+                (finished [unproven])
+                    { verifications =
+                        Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
+                    }
+                `shouldBe` Just [Just (Aeson.String "unproven")]
+
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
             $ ( reported

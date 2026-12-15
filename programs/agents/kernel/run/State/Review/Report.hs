@@ -108,7 +108,12 @@ import State.Review.Render (
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (GroupStanding, Verification, shownSeverity)
+import State.Review.Verification (
+    Dropped (..),
+    GroupStanding,
+    Verification,
+    shownSeverity,
+ )
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -547,15 +552,17 @@ justification reason = case reason of
     label = dropReasonCaseLabel (dropReasonCase reason)
 
 {- | Where the posted review comments on a kept finding, beside its summary
-bullet, or @disproved@ for one its verifier disproved, listed in the summary
-with no marker; none for a dropped one.
+bullet; @disproved@ for one its verifier disproved, or @unproven@ for a Minor
+or Nit it could not prove, each listed in the summary with no marker; none
+for a dropped one.
 -}
 placementName :: Shown -> Maybe Text
 placementName = \case
     Posted _ (Posts (Inline _ _)) -> Just "inline"
     Posted _ (Posts (FileLevel _)) -> Just "file_level"
     Posted _ (Posts Summary) -> Just "summary"
-    Posted _ (CollapsedAs _) -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
     Suppressed _ -> Nothing
 
 verdictName :: Verdict -> Text

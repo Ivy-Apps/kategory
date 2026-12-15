@@ -301,19 +301,17 @@
           "required": ["findingId", "severity", "reviewer"],
           "properties": {
             "findingId": {
-              "description": "<round>.<reviewer>.<n>, the id the posted review's markers carry.",
-              "type": "string",
-              "pattern": "^[1-9][0-9]*\\.[^.]+\\.[1-9][0-9]*$"
+              "description": "The id the posted review's markers carry.",
+              "$ref": "#/$defs/findingId"
             },
             "severity": { "enum": ["blocker", "major", "minor", "nit"] },
             "reviewer": {
-              "description": "The reviewer that raised it this round: a lane, or a group G<n> numbered anew each round.",
-              "type": "string",
-              "minLength": 1
+              "description": "The reviewer that raised it this round.",
+              "$ref": "#/$defs/reviewer"
             },
             "placement": {
-              "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, listed in the summary with no marker. Absent for a dropped finding.",
-              "enum": ["inline", "file_level", "summary", "disproved"]
+              "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, `unproven` for a minor or nit it could not prove, each listed in the summary with no marker. Absent for a dropped finding.",
+              "enum": ["inline", "file_level", "summary", "disproved", "unproven"]
             },
             "category": {
               "description": "A kept finding's kind of problem, as the lead set it.",
@@ -355,9 +353,8 @@
               ]
             },
             "duplicateOf": {
-              "description": "A duplicate's kept finding, <round>.<reviewer>.<n>.",
-              "type": "string",
-              "pattern": "^[1-9][0-9]*\\.[^.]+\\.[1-9][0-9]*$"
+              "description": "A duplicate's kept finding.",
+              "$ref": "#/$defs/findingId"
             },
             "evidence": {
               "description": "A false positive's evidence: the line, at the reviewed head, that shows the finding wrong. A SARIF physicalLocation.",
@@ -383,8 +380,13 @@
         "properties": { "properties": { "required": ["category", "placement"] } }
       }
     },
+    "findingId": {
+      "description": "A finding's id, <round>.<reviewer>.<n>.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]*\\.[^.]+\\.[1-9][0-9]*$"
+    },
     "reviewer": {
-      "description": "A reviewer's id this round: a lane, or a requirement group G<n>.",
+      "description": "A reviewer's id this round: a lane, or a requirement group G<n> numbered anew each round.",
       "type": "string",
       "minLength": 1
     },

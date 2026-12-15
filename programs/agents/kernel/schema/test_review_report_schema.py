@@ -310,6 +310,34 @@ def test_a_disproved_finding_validates() -> None:
     assert valid(run_report)
 
 
+def test_an_unproven_finding_validates() -> None:
+    run_report = report()
+    kept(run_report)["placement"] = "unproven"
+
+    assert valid(run_report)
+
+
+def test_a_malformed_finding_id_is_invalid() -> None:
+    run_report = report()
+    kept(run_report)["findingId"] = "blockers.1"
+
+    assert not valid(run_report)
+
+
+def test_a_malformed_duplicate_of_is_invalid() -> None:
+    run_report = report()
+    dropped(run_report)["duplicateOf"] = "blockers.1"
+
+    assert not valid(run_report)
+
+
+def test_a_blank_reviewer_is_invalid() -> None:
+    run_report = report()
+    kept(run_report)["reviewer"] = ""
+
+    assert not valid(run_report)
+
+
 def test_a_file_level_finding_validates() -> None:
     run_report = report()
     kept(run_report)["placement"] = "file_level"
