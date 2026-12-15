@@ -48,7 +48,7 @@ import State.Cli.Poster.Fixtures (
  )
 import State.Cli.Poster.Wait (maxServerWait, maxTries)
 import State.Cli.Shell (poster)
-import State.Review.Finding (oneLine)
+import State.Review.Finding (Progress (..), Stage (..), oneLine)
 import State.Review.Fixtures (known, line)
 import State.Review.Post (
     PostPlan (..),
@@ -94,6 +94,14 @@ spec = describe "poster" $ do
                 `shouldSatisfy` all (== shaText reviewed)
             length ran.pr.reviews `shouldBe` 3
             after.stdout `shouldBe` "true\n"
+    it "posts an unfinished review's findings inline on the commit it reviewed" $ do
+        -- A run short of Complete still posts what it decided so far, its
+        -- verified findings as line comments.
+        let plan = onePart {headSha = reviewed, progress = InProgress Verified}
+            ran = posting Map.empty start plan
+        ran.exit `shouldBe` Right ExitSuccess
+        placed ran.pr (findingBody 1) `shouldBe` Just Inline
+        map (.originalCommitId) ran.pr.comments `shouldBe` [shaText reviewed]
     it "says false for a part posted short of its plan" $ do
         let plan = planOf ([("a.hs", oneLine (line 2))], []) [([], [])]
             crashed = posting (Map.singleton 4 Crash) start plan

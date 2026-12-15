@@ -22,7 +22,16 @@ import Effectful.Exception (try)
 import Effects.Backoff (fraction)
 import Effects.Clock (Clock, now, sleep)
 import Effects.Gh (Gh, GhOutage, restList, restPost)
-import Hedgehog (Gen, annotate, annotateShow, assert, failure, forAll, (===))
+import Hedgehog (
+    Gen,
+    annotate,
+    annotateShow,
+    assert,
+    cover,
+    failure,
+    forAll,
+    (===),
+ )
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -72,7 +81,7 @@ import State.Cli.Poster.Wait (Class (..), Deadline (..), Reason (..), classify)
 import State.Cli.Rest (RestResponse (..), RestResult (..), headers)
 import State.Cli.Rest qualified as Rest
 import State.Review.Finding (oneLine, renderMarker)
-import State.Review.Fixtures (known, line)
+import State.Review.Fixtures (known, line, round')
 import State.Review.Post (
     PartInline (..),
     PostPlan (..),
@@ -122,6 +131,14 @@ spec = do
                 again = posting' Map.empty (posting Map.empty plan).pr plan
             again.end `shouldBe` Finished
             again.events `shouldBe` [Listed]
+        it
+            "lists and posts nothing when a later round's complete review of the head is posted"
+            $ do
+                let later = (planOf ([], []) []) {round = round' 3}
+                    plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                    again = posting' Map.empty (posting Map.empty later).pr plan
+                again.end `shouldBe` Finished
+                again.events `shouldBe` [Listed]
         it "waits as long as a throttle asks, then posts" $ do
             let plan = planOf ([("a.hs", oneLine (line 2))], []) []
                 run =
@@ -273,6 +290,11 @@ spec = do
                     laterComments parts =
                         sum (map (length . partComments) (lastN parts (toList kept.parts)))
                 annotateShow run.events
+                cover 5 "stopped with a note" $ case run.end of
+                    Stopped _ -> not (null (stoppedNotes run.pr))
+                    _ -> False
+                cover 5 "finished with something cut" $
+                    run.end == Finished && (cut > 0 || length plan.parts > partsCap)
                 case (writes run, run.end) of
                     (Review body _ : _, _) -> assert ("Summary 1\n\n" `Text.isPrefixOf` body)
                     ([], ListFailed) -> pure ()

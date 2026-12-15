@@ -17,6 +17,7 @@ import State.Review.Finding (
     Marker (..),
     MergeVerdict (..),
     Origin (..),
+    PartComments (..),
     Path,
     Progress (..),
     Severity (..),
@@ -347,17 +348,35 @@ spec = describe "State.Review.Finding" $ do
                            , "<!-- review:summary round:2 -->"
                            ]
 
-        it "spells a part's marker with its head, progress and place" $
+        it "spells a part's marker with its head, progress, place and comment count" $
             map
                 (fmap renderMarker)
-                [ PartMarker sha round2 (InProgress Triaged) <$> partIndex 1 2
-                , PartMarker sha round2 Complete <$> partIndex 2 2
+                [ (\index -> PartMarker sha round2 (InProgress Triaged) index Uncounted)
+                    <$> partIndex 1 2
+                , (\index -> PartMarker sha round2 Complete index (Counted 3)) <$> partIndex 2 2
                 ]
                 `shouldBe` [ Just
                                 ("<!-- review:part sha:" <> shaHex <> " progress:triaged part:1/2 round:2 -->")
                            , Just
-                                ("<!-- review:part sha:" <> shaHex <> " progress:complete part:2/2 round:2 -->")
+                                ( "<!-- review:part sha:"
+                                    <> shaHex
+                                    <> " progress:complete part:2/2 comments:3 round:2 -->"
+                                )
                            ]
+
+        it "reads no part marker whose comment count is not a number from 0" $
+            map
+                ( \count ->
+                    parseMarker
+                        ( "<!-- review:part sha:"
+                            <> shaHex
+                            <> " progress:complete part:1/1 comments:"
+                            <> count
+                            <> " round:1 -->"
+                        )
+                )
+                ["", "-1", "01", "x"]
+                `shouldBe` [Nothing, Nothing, Nothing, Nothing]
 
         it "reads no part marker whose number is past its total or zero" $
             map

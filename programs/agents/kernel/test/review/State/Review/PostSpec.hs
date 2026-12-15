@@ -16,6 +16,7 @@ import Hedgehog.Range qualified as Range
 import State.Golden (golden)
 import State.Review.Finding (
     Marker (..),
+    PartComments (..),
     Progress (..),
     Stage (..),
     oneLine,
@@ -38,7 +39,9 @@ import State.Review.Post (
     PartInline (..),
     PostPart,
     PostPlan (..),
+    bodyBytes,
     bodyLimit,
+    bodyText,
     commentsPerReview,
     decodePostPlan,
     parseBody,
@@ -47,6 +50,7 @@ import State.Review.Post (
     postPlanJson,
     postPlanOf,
     reportVersion3,
+    withLine,
  )
 import State.Show (jsonText)
 import State.Step.Artifact (Sha, nonBlankText, parseSha, shaText)
@@ -76,11 +80,20 @@ spec = describe "State.Review.Post" $ do
                 total = fromIntegral (length plan.parts)
             map snd marked === toList plan.parts
             [ (sha, posted, progress, partNumber index, partTotal index)
-              | (PartMarker sha posted progress index, _) <- marked
+              | (PartMarker sha posted progress index _, _) <- marked
               ]
                 === [ (plan.headSha, plan.round, plan.progress, number, total)
                     | number <- [1 .. total]
                     ]
+
+    describe "partMarkers' comment counts" $ do
+        it
+            "counts each part's comments that end with a finding's marker of the plan's round"
+            $ map partCount (toList (partMarkers countedPlan))
+                `shouldBe` [Just (Counted 2), Just (Counted 0)]
+        it "counts no comment whose marker names another round" $
+            map partCount (toList (partMarkers countedPlan {round = round' 3}))
+                `shouldBe` [Just (Counted 0), Just (Counted 0)]
 
     describe "postPart" $ do
         it "takes commentsPerReview inline comments" $
@@ -90,6 +103,18 @@ spec = describe "State.Review.Post" $ do
         it "refuses one inline comment more" $
             postPart (body "s") (replicate (commentsPerReview + 1) anInline) []
                 `shouldBe` Nothing
+
+    describe "withLine" $ do
+        it "ends the body with the line after a blank line" $
+            bodyText (withLine (body "Summary.") "Not posted.")
+                `shouldBe` "Summary.\n\nNot posted."
+
+        it "cuts a full body's text on a character to keep the line within bodyLimit" $ do
+            let full =
+                    bodyText
+                        (withLine (body (Text.replicate (bodyLimit `div` 2) "é")) "Not posted.")
+            bodyBytes full `shouldSatisfy` (<= bodyLimit)
+            full `shouldSatisfy` Text.isSuffixOf "é\n\nNot posted."
 
     describe "parseBody" $ do
         it "takes bodyLimit bytes, line breaks included" $
@@ -179,6 +204,30 @@ stageEnum = withObject "schema" $ \schema ->
 -- | The golden's text: the JSON on one line, as the report writes it.
 document :: PostPlan -> Text
 document plan = jsonText (postPlanJson plan) <> "\n"
+
+-- | The comments a part's marker counts, when it is a part marker.
+partCount :: (Marker, PostPart) -> Maybe PartComments
+partCount = \case
+    (PartMarker _ _ _ _ comments, _) -> Just comments
+    _ -> Nothing
+
+{- | Round 2's plan of two parts: two comments with a finding's marker,
+then one with none.
+-}
+countedPlan :: PostPlan
+countedPlan =
+    completePlan
+        { parts =
+            known
+                ( postPart
+                    (body "s")
+                    [PartInline {path = path "a.hs", lines = oneLine (line 1), body = marked "1"}]
+                    [PartFile {path = path "flake.nix", body = marked "2"}]
+                )
+                :| [known (postPart (body "t") [anInline] [])]
+        }
+  where
+    marked n = body ("x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->")
 
 completePlan :: PostPlan
 completePlan =
