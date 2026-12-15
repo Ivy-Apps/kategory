@@ -4,6 +4,8 @@
 
 **6 findings** · 2 nits · read 2 of 2 files
 
+### Blocking (2)
+
 - 🔴 Blocker · 🐛 Bug · Confirmed
   [The check compares the count with the wrong limit.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR35-R37) · New
   <!-- review-location: src/limiter.ts:35-37 -->
@@ -13,6 +15,8 @@
   [No test covers a restart.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR62) · New
   <!-- review-location: src/limiter.ts:62 -->
   <!-- review:F1.tests.2 round:1 -->
+
+### Not blocking (4)
 
 - 🟡 Minor · 🧪 Tests
   [No test covers the 429 reply.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR61) · New
@@ -29,14 +33,10 @@
   <!-- review-location: src/limiter.ts:65 -->
   <!-- review:F1.tests.5 round:1 -->
 
-<details><summary>1 more finding</summary>
-
 - 🟡 Minor · 🧪 Tests
   [No test covers a burst.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR66) · New
   <!-- review-location: src/limiter.ts:66 -->
   <!-- review:F1.tests.6 round:1 -->
-
-</details>
 
 <details><summary>What this PR does</summary>
 

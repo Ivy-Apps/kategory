@@ -40,9 +40,8 @@ module State.Review.Render (
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
-import Data.Either (partitionEithers)
 import Data.Foldable (toList)
-import Data.List (mapAccumL, partition, sortOn)
+import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -326,7 +325,10 @@ inlineComment hunks current stage kept = case placement hunks current kept of
     Posts (Inline path lines') ->
         Just
             InlineComment
-                {path, lines = lines', body = Markdown (inlineBody current stage kept)}
+                { path
+                , lines = lines'
+                , body = Markdown (inlineBody current stage kept)
+                }
     Posts (FileLevel _) -> Nothing
     Posts Summary -> Nothing
     CollapsedAs _ -> Nothing
@@ -449,13 +451,20 @@ nearestLine fileHunks target =
 
 -- * The summary
 
--- | The summary bullets show at most this many findings; the rest collapse.
+-- | The summary shows at most this many findings not blocking; the rest collapse.
 visibleBullets :: Int
 visibleBullets = 5
 
-{- | Verdict, impact and counts first, then the findings, then the collapsed
-sections, the least needed last, as 'fitParts' drops from the end. Each
-bullet ends with its finding's detail, if it has one.
+{- | The summary, most needed first, as 'fitParts' spills from the end:
+
+1. Verdict, impact and counts.
+2. The findings that block, then the Blockers and Majors no verifier proved.
+3. Coverage: the files no reviewer read.
+4. What the review left out: noise files, the verifier's drops, deferred files.
+5. The other findings, then what the PR does, why this verdict, the
+   discards, nits, since last review and how it ran.
+
+Each bullet ends with its finding's detail, if it has one.
 -}
 summaryParts ::
     (Kept -> [InlineComment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
@@ -469,16 +478,25 @@ summaryParts commentsOf detailOf view =
         )
     ]
         <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
-        <> [ Stays (countsLine (length findings') (length nits) view.filesRead)
-           , Section Open shown
+        <> [ Stays
+                ( countsLine
+                    (length blocking + length flagged + length others)
+                    (length nits)
+                    view.filesRead
+                )
+           , Section (Open (titled "Blocking" blocking)) blocking
+           , Section (Open (titled "Unverified, not blocking" flagged)) flagged
+           , section (Collapsed (titled "Files not read" unread)) unread
+           , section (Collapsed (titled "Skipped noise files" noise)) noise
+           , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
+           , section (Collapsed (titled "Deferred files" deferred)) deferred
+           , Section (Open (titled "Not blocking" others)) shown
            , Section (Collapsed (counted (length more) "more finding" "more findings")) more
            , section
                 (Collapsed "What this PR does")
                 (whatItDoes view.assessment view.requirements)
            , section (Collapsed "Why this verdict") legend
-           , section (Collapsed (titled "Files not read" unread)) unread
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
-           , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
                 (Collapsed "Since last review")
@@ -490,18 +508,20 @@ summaryParts commentsOf detailOf view =
   where
     verdict = verdictOf view
     keptAll = keptFindings view
-    (postedKept, collapsedKept) = partitionEithers (map postedOr keptAll)
-    postedOr kept = case kept.treatment of
-        Treatment.Counts _ _ -> Left kept
-        Treatment.CountsUnchecked _ -> Left kept
-        Treatment.Flagged _ -> Left kept
-        Treatment.Collapsed why -> Right (kept, why)
-    (nitsKept, findingsKept) =
-        partition
-            ((== Nit) . shownSeverity . (.treatment))
-            (sortOn keptOrder postedKept)
-    findings' = map detailed findingsKept
-    nits = map detailed nitsKept
+    onShelf shelf =
+        [ detailed kept
+        | kept <- sortOn keptOrder keptAll
+        , shelfOf kept.treatment == Just shelf
+        ]
+    blocking = onShelf Blocks
+    flagged = onShelf Flags
+    others = onShelf Lists
+    nits = onShelf Nits
+    dropped =
+        [ droppedLine kept why
+        | kept <- keptAll
+        , Treatment.Collapsed why <- [kept.treatment]
+        ]
     detailed kept =
         Item
             { text =
@@ -509,11 +529,39 @@ summaryParts commentsOf detailOf view =
                     <> foldMap (("\n\n" <>) . indented) (detailOf kept)
             , comments = commentsOf kept
             }
-    (shown, more) = splitAt visibleBullets findings'
+    (shown, more) = splitAt visibleBullets others
     unread = unreadFiles view.toCover view.checked view.skipped
+    noise = [fileLine file (filterName kind) | (file, Filtered kind) <- view.skipped]
+    deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
+    fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
     discards = discarded view.round view.findings view.discardedConcerns
-    dropped = map (uncurry droppedLine) collapsedKept
     titled title items = title <> " (" <> tshow (length items) <> ")"
+
+-- | Which list of the summary a kept finding goes in, if it posts.
+data Shelf
+    = -- | A counted Blocker or Major.
+      Blocks
+    | -- | A Blocker or Major no verifier proved, which never blocks.
+      Flags
+    | -- | A counted Minor.
+      Lists
+    | -- | A counted Nit.
+      Nits
+    deriving stock (Eq)
+
+-- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
+shelfOf :: Treatment.Treatment -> Maybe Shelf
+shelfOf = \case
+    Treatment.Counts severity _ -> Just (bySeverity severity)
+    Treatment.CountsUnchecked severity -> Just (bySeverity severity)
+    Treatment.Flagged _ -> Just Flags
+    Treatment.Collapsed _ -> Nothing
+  where
+    bySeverity = \case
+        Blocker -> Blocks
+        Major -> Blocks
+        Minor -> Lists
+        Nit -> Nits
 
 {- | What the counted findings and the requirement verdicts say about
 merging, or none while the review falls short ('verdictFrom'). Proof before
@@ -723,9 +771,9 @@ legend =
            ]
 
 {- | The files to review no reviewer read: those the counts line leaves
-unread ('toCover' less those read), then those out of the plan, each with
-why. A lane given no shard of a plan is assigned no file, so the files read
-alone tell what is left.
+unread ('toCover' less those read), less those out of the plan, which the
+summary lists apart with why. A lane given no shard of a plan is assigned no
+file, so the files read alone tell what is left.
 -}
 unreadFiles :: Set Path -> Map ReviewerId (Set Path) -> [(Path, Skip)] -> [Text]
 unreadFiles toCover checked skipped =
@@ -733,9 +781,6 @@ unreadFiles toCover checked skipped =
     | file <- Set.toAscList (Set.difference toCover (Set.unions (Map.elems checked)))
     , file `notElem` map fst skipped
     ]
-        <> [ "- " <> codeSpan (pathText file) <> " (" <> skipShown why <> ")"
-           | (file, why) <- skipped
-           ]
 
 -- | This round's findings and the concerns the lead discarded, each with why.
 discarded ::
@@ -918,8 +963,8 @@ partItems parts = concat [items | Section {items} <- parts]
 partComments :: [Part] -> [InlineComment]
 partComments = concatMap (.comments) . partItems
 
--- | A section shown open, or collapsed under its title.
-data Fold = Open | Collapsed Text
+-- | A section shown open under its heading, or collapsed under its title.
+data Fold = Open Text | Collapsed Text
     deriving stock (Eq, Show)
 
 -- | A section of text items, which carry no comment.
@@ -935,7 +980,7 @@ partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
         Section {items = []} -> []
         Section {fold, items} -> [folded fold (map (.text) items)]
     folded = \case
-        Open -> Text.intercalate "\n\n"
+        Open title -> Text.intercalate "\n\n" . (("### " <> title) :)
         Collapsed title -> collapsed title
 
 {- | The parts spilled, in order, into as many as it takes, each within the
@@ -1216,13 +1261,14 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
-        opening <- unescapeReviewerText =<< case Text.lines impact of
-            [above, said]
-                | above `elem` [unverifiedLabel, notVerifiedLabel]
-                    || evidenceTitle `Text.isPrefixOf` above ->
-                    Just said
-            [said] -> Just said
-            _ -> Nothing
+        opening <-
+            unescapeReviewerText =<< case Text.lines impact of
+                [above, said]
+                    | above `elem` [unverifiedLabel, notVerifiedLabel]
+                        || evidenceTitle `Text.isPrefixOf` above ->
+                        Just said
+                [said] -> Just said
+                _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
@@ -1311,12 +1357,6 @@ linkEnd = \case
     [] -> Nothing
 
 -- * Escaping
-
--- | Why a file is out of the plan, the lead's reason made safe to post.
-skipShown :: Skip -> Text
-skipShown = \case
-    Filtered kind -> filterName kind
-    Deferred why -> "deferred: " <> reviewerText why
 
 {- | One line of text in a code span, shown as written (CommonMark 0.31.2
 §6.1): a path, or a quote of any line. The fence is one backtick longer than

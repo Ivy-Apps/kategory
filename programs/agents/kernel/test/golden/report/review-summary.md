@@ -4,6 +4,8 @@
 
 **3 findings** · 1 nit · read 1 of 1 file
 
+### Blocking (2)
+
 - 🔴 Blocker · 💬 Other
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9fR12) · New
   <!-- review-location: src/Api.hs:12 -->
@@ -13,6 +15,8 @@
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · Still open
   <!-- review-location: src/Api.hs -->
   <!-- review:F1.tests.2 round:2 -->
+
+### Not blocking (1)
 
 - 🟡 Minor · 💬 Other
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · New

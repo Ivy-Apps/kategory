@@ -9,10 +9,22 @@ This review gives no verdict: it lacks the data one needs.
 
 **1 finding** · read 2 of 5 files
 
+### Blocking (1)
+
 - 🟠 Major · 💬 Other
   [The limit resets when the server restarts.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR42) · New
   <!-- review-location: src/limiter.ts:42 -->
   <!-- review:F1.regressions.1 round:1 -->
+
+<details><summary>Files not read (3)</summary>
+
+- `docs/guide.md`
+
+- `src/server.ts`
+
+- `src/store.ts`
+
+</details>
 
 <details><summary>What this PR does</summary>
 
@@ -35,16 +47,6 @@ The limiter resets on restart; the review read too little.
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
 - No verdict while a reviewer failed or the review read under 70% of its files.
-
-</details>
-
-<details><summary>Files not read (3)</summary>
-
-- `docs/guide.md`
-
-- `src/server.ts`
-
-- `src/store.ts`
 
 </details>
 

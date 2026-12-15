@@ -233,17 +233,60 @@ spec = describe "State.Review.Render" $ do
                 `shouldSatisfy` Text.isInfixOf
                     "<details><summary>Outside the diff · Discarded (1)</summary>\n\n- **Disputed**: The limit resets when the server restarts. `src/limiter.ts:42`: the limit is per process by design\n\n</details>"
 
-        it "shows five findings worst first and collapses the rest" $ do
-            let review =
-                    render
-                        Map.empty
-                        (viewOf ((resets, Kept Major Other) : map (minorAt . (60 +)) [1 .. 6]))
-                visible = Text.lines (fst (Text.breakOn "<details>" (summaryOf review)))
-            filter (Text.isPrefixOf "- ") visible `shouldSatisfy` ((== 5) . length)
-            take 1 (filter (Text.isPrefixOf "- ") visible)
-                `shouldBe` ["- 🟠 Major · 💬 Other"]
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<summary>2 more findings</summary>"
+        it
+            "shows every blocking finding first, five not blocking, and collapses the rest"
+            $ do
+                let review =
+                        render
+                            Map.empty
+                            (viewOf ((resets, Kept Major Other) : map (minorAt . (60 +)) [1 .. 7]))
+                    visible = Text.lines (fst (Text.breakOn "<details>" (summaryOf review)))
+                    notBlocking =
+                        Text.lines (snd (Text.breakOn "### Not blocking (7)" (summaryOf review)))
+                take 1 (filter (Text.isPrefixOf "- ") visible)
+                    `shouldBe` ["- 🟠 Major · 💬 Other"]
+                filter
+                    (Text.isPrefixOf "- ")
+                    (takeWhile (not . Text.isPrefixOf "<details>") notBlocking)
+                    `shouldSatisfy` ((== 5) . length)
+                summaryOf review
+                    `shouldSatisfy` Text.isInfixOf "<summary>2 more findings</summary>"
+
+        it "orders the summary: blocking, unverified, coverage, overflow, then the rest" $ do
+            let blocker = (resets, Kept Major (Bug Potential))
+                unproven = (resets {id = findingId "2.regressions.2"}, Kept Blocker Other)
+                droppedMinor = (resets {id = findingId "2.regressions.3"}, Kept Minor Other)
+                view =
+                    (viewOf [blocker, unproven, droppedMinor, minorAt 64, nit 42])
+                        { verifications =
+                            Map.fromList
+                                [ (findingId "2.regressions.2", Unproven (reason "No path shown."))
+                                , (findingId "2.regressions.3", Unproven (reason "No path shown."))
+                                ]
+                        , toCover = Set.fromList [limiter, docs, apiTest, path "big.lock"]
+                        , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
+                        , skipped =
+                            [ (path "big.lock", Filtered Generated)
+                            , (apiTest, Deferred (text "next round"))
+                            ]
+                        }
+                summary = summaryOf (render Map.empty view)
+                headings =
+                    [ "### Blocking (1)"
+                    , "### Unverified, not blocking (1)"
+                    , "<summary>Files not read (1)</summary>"
+                    , "<summary>Skipped noise files (1)</summary>"
+                    , "<summary>Dropped by the verifier (1)</summary>"
+                    , "<summary>Deferred files (1)</summary>"
+                    , "### Not blocking (1)"
+                    , "<summary>What this PR does</summary>"
+                    , "<summary>Why this verdict</summary>"
+                    , "<summary>Nits (1)</summary>"
+                    , "<summary>How this review ran</summary>"
+                    ]
+                at heading = Text.length (fst (Text.breakOn heading summary))
+            filter (not . (`Text.isInfixOf` summary)) headings `shouldBe` []
+            map at headings `shouldBe` sort (map at headings)
 
         it "lists a nit in the collapsed Nits alone, and still posts it inline" $ do
             let review = render limiterHunks (viewOf [nit 42])
@@ -283,17 +326,30 @@ spec = describe "State.Review.Render" $ do
                 Set.fromList listed === Map.keysSet rankOf
                 ranks === sort ranks
 
-        it "lists the files no reviewer read, those out of the plan with why" $ do
+        it "lists the files no reviewer read, and those out of the plan apart with why" $ do
             let view =
                     (viewOf [])
                         { uncovered = Map.singleton (LaneId BlockersLane) (Set.fromList [limiter, docs])
                         , toCover = Set.fromList [limiter, docs]
                         , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
-                        , skipped = [(path "package-lock.json", Filtered Generated)]
+                        , skipped =
+                            [ (path "package-lock.json", Filtered Generated)
+                            , (apiTest, Deferred (text "next round"))
+                            ]
                         }
-            summaryOf (render Map.empty view)
+                summary = summaryOf (render Map.empty view)
+            summary
                 `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `package-lock.json` (generated)\n\n</details>"
+                    "<details><summary>Files not read (1)</summary>\n\n- `docs/guide.md`\n\n</details>"
+            summary
+                `shouldSatisfy` Text.isInfixOf
+                    "<details><summary>Skipped noise files (1)</summary>\n\n- `package-lock.json` (generated)\n\n</details>"
+            summary
+                `shouldSatisfy` Text.isInfixOf
+                    ( "<details><summary>Deferred files (1)</summary>\n\n- `"
+                        <> pathText apiTest
+                        <> "` (next round)\n\n</details>"
+                    )
 
         it "lists each file the counts leave unread, though no reviewer was assigned it" $ do
             let view =
@@ -367,35 +423,43 @@ spec = describe "State.Review.Render" $ do
                 [(Minor, Blocker), (Blocker, Major), (Blocker, Nit)]
                 `shouldBe` [Judged DontMerge, Judged ChangesNeeded, Judged Mergeable]
 
-        it "labels an Unproven major's comment unverified above its impact, never in its header" $ do
-            let view =
-                    (viewOf [(resets, Kept Major Other)])
-                        {verifications = Map.singleton resets.id (Unproven (reason "No path shown."))}
-                bodies = map (markdownText . (.body)) (render limiterHunks view).inline
-            map (take 3 . Text.splitOn "\n\n") bodies
-                `shouldBe` [ [ "🟠 Major · 💬 Other"
-                             , "**The limit resets when the server restarts.**"
-                             , "*Unverified: the verifier could not prove it, so it does not block.*\nThe counter lives in memory."
-                             ]
-                           ]
+        it
+            "labels an Unproven major's comment unverified above its impact, never in its header"
+            $ do
+                let view =
+                        (viewOf [(resets, Kept Major Other)])
+                            { verifications = Map.singleton resets.id (Unproven (reason "No path shown."))
+                            }
+                    bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+                map (take 3 . Text.splitOn "\n\n") bodies
+                    `shouldBe` [
+                                   [ "🟠 Major · 💬 Other"
+                                   , "**The limit resets when the server restarts.**"
+                                   , "*Unverified: the verifier could not prove it, so it does not block.*\nThe counter lives in memory."
+                                   ]
+                               ]
 
-        it "quotes a Proven finding's evidence in a code span above its impact, and reads it back" $ do
-            let view =
-                    (provenAt Major Major)
-                        { verifications =
-                            Map.singleton
-                                resets.id
-                                (Proven Major (quoted "src/limiter.ts" 42 "a `tick` <!-- x") Nothing FixKept)
-                        }
-                bodies = map (markdownText . (.body)) (render limiterHunks view).inline
-            map (take 1 . drop 2 . Text.splitOn "\n\n") bodies
-                `shouldBe` [ [ "**Evidence:** ``a `tick` <\x200B!-- x``\nThe counter lives in memory."
-                             ]
-                           ]
-            map (fmap ((.why) . fst) . parseInline) bodies `shouldBe` [Just resets.why]
+        it
+            "quotes a Proven finding's evidence in a code span above its impact, and reads it back"
+            $ do
+                let view =
+                        (provenAt Major Major)
+                            { verifications =
+                                Map.singleton
+                                    resets.id
+                                    (Proven Major (quoted "src/limiter.ts" 42 "a `tick` <!-- x") Nothing FixKept)
+                            }
+                    bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+                map (take 1 . drop 2 . Text.splitOn "\n\n") bodies
+                    `shouldBe` [
+                                   [ "**Evidence:** ``a `tick` <\x200B!-- x``\nThe counter lives in memory."
+                                   ]
+                               ]
+                map (fmap ((.why) . fst) . parseInline) bodies `shouldBe` [Just resets.why]
 
-        it "labels a finding no verifier checked not verified once the review is verified alone" $
-            map
+        it
+            "labels a finding no verifier checked not verified once the review is verified alone"
+            $ map
                 ( \standings ->
                     any
                         (Text.isInfixOf "*Not verified: " . markdownText . (.body))
@@ -793,8 +857,8 @@ spec = describe "State.Review.Render" $ do
             let marker = renderMarker (FindingMarker resets.id (round' 2))
                 long = Text.replicate 400 "detail "
                 item = Item {text = "- bullet\n  " <> marker <> "\n\n" <> long, comments = []}
-                cut = case fitParts 1000 [Section Open [item]] of
-                    [Section Open [posted]] :| [] -> posted.text
+                cut = case fitParts 1000 [Section (Open "Findings") [item]] of
+                    [Section (Open _) [posted]] :| [] -> posted.text
                     other -> error ("one part of one item, not " <> show other)
             cut `shouldSatisfy` Text.isPrefixOf ("- bullet\n  " <> marker <> "\n\ndetail ")
             cut `shouldSatisfy` Text.isSuffixOf " bytes)"
@@ -1283,7 +1347,7 @@ genPartsWith genItemText itemsPerSection =
         ( Gen.choice
             [ Stays <$> genShortText
             , Section
-                <$> Gen.choice [pure Open, Collapsed <$> genShortText]
+                <$> Gen.choice [Open <$> genShortText, Collapsed <$> genShortText]
                 <*> Gen.list itemsPerSection genItem
             ]
         )
