@@ -185,13 +185,22 @@ adrFile dirs path
         adrName (Text.pack (takeFileName (toFilePath path)))
     | otherwise = Nothing
 
+{- | The number of @NNNN-<slug>.md@. A date-named file, @YYYY-MM-DD-<slug>.md@
+as some MADR repositories name theirs, has none: its year is no number.
+-}
 adrName :: Text -> Maybe AdrNumber
 adrName name = do
     (n, rest) <- fourDigits name
     slug <- Text.stripPrefix "-" rest >>= Text.stripSuffix ".md"
-    if not (Text.null slug) && Text.all slugChar slug then Just n else Nothing
+    if not (Text.null slug) && Text.all slugChar slug && not (dated slug)
+        then Just n
+        else Nothing
   where
     slugChar c = isAlphaNum c || c `elem` ("-_." :: String)
+    dated slug = case Text.splitOn "-" slug of
+        month : day : _ -> all twoDigits [month, day]
+        _ -> False
+    twoDigits part = Text.length part == 2 && Text.all isDigit part
 
 {- | The references on a line of the file at the path. A path names the ADR
 it reaches from the root or from the file's directory, the existing one

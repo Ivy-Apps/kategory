@@ -6,11 +6,14 @@ module Upgrader.AdrCheckSpec (spec) where
 import Data.Foldable (traverse_)
 import Data.Text (Text)
 import Effects.TempRepo (writeIn)
+import System.Directory (createDirectoryLink, createFileLink)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
+import Upgrader.Fixtures (currentAdrs)
 
 spec :: Spec
 spec = describe "adr-check" $ do
@@ -36,23 +39,26 @@ spec = describe "adr-check" $ do
                 (("programs/agents/kernel/test/upgrader/Spec.hs", "-- see ADR 0042\n") : clean)
                 pure
         result `shouldBe` (ExitSuccess, "", "")
+    it "reads nothing in .git or behind a symlink" $
+        withSystemTempDirectory "adr-check-e2e" $ \outside ->
+            withSystemTempDirectory "adr-check-e2e" $ \root -> do
+                traverse_ (writeIn root) ((".git/notes.md", dangling) : clean)
+                writeIn outside ("linked/notes.md", dangling)
+                createDirectoryLink (outside </> "linked") (root </> "linked")
+                createFileLink (outside </> "linked/notes.md") (root </> "notes.md")
+                result <- readCreateProcessWithExitCode (proc bin [root]) ""
+                result `shouldBe` (ExitSuccess, "", "")
     it "prints its usage and exits 2 when given more than one DIR" $ do
         result <- checkTree clean (\root -> [root, root])
         result `shouldBe` (ExitFailure 2, "", "usage: adr-check [DIR]\n")
 
--- | An index naming its one ADR, and a reference to it.
+-- | Current ADRs, and a reference to one.
 clean :: [(FilePath, Text)]
-clean =
-    [
-        ( "docs/adr/0000-index.md"
-        , "- [Record decisions](0001-record-decisions.md)\n\nNext number: 0002.\n"
-        )
-    ,
-        ( "docs/adr/0001-record-decisions.md"
-        , "# Record decisions\n\nWe record decisions.\n"
-        )
-    , ("README.md", "# Readme\n\nSee ADR 0001.\n")
-    ]
+clean = ("README.md", "# Readme\n\nSee ADR 0001.\n") : currentAdrs
+
+-- | A reference to an ADR no tree here has.
+dangling :: Text
+dangling = "See ADR 0042.\n"
 
 -- | A dangling reference, a Status line and an ADR its index lacks.
 stale :: [(FilePath, Text)]

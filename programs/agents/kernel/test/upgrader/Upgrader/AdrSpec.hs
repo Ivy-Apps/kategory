@@ -83,6 +83,10 @@ spec = do
                        ]
                 )
                 `shouldBe` ["docs/adr/0002-b.md: its number is also on docs/adr/0002-c.md"]
+        it "counts no date-named file as an ADR, its year as no number" $
+            problems
+                (current <> [("docs/decisions/2024-03-01-x.md", "# X\n"), ("a.md", "ADR 2024\n")])
+                `shouldBe` ["a.md:1: no such ADR: ADR 2024"]
         it "names a next number above every ADR in its directory" $
             map
                 (problems . withIndex)
@@ -143,7 +147,7 @@ number n = Text.justifyRight 4 '0' (Text.pack (show n))
 
 {- | Lines near a reference that hold none: three, five or glued digits, an
 ADR word with no number, a path beside, below or outside an ADR directory or
-with no slug, a URL.
+with no slug, a date-named file, a URL.
 -}
 nearMisses :: [Text]
 nearMisses =
@@ -159,6 +163,7 @@ nearMisses =
     , "docs/adr/sub/0001-x.md"
     , "docs/0001-x.md"
     , "docs/adrs/0001-x.md"
+    , "docs/adr/2024-03-01-x.md"
     , "0001-x.md"
     , "https://x.org/docs/adr/0001-x.md"
     ]

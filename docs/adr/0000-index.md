@@ -19,7 +19,7 @@ deleted.
 - [A run is a pure fold over its event log](0014-pure-core-event-sourced-flow.md) - a command parses to an event, and a pure fold turns the log into run state
 - [Hooks drive the `state` record; PR state comes from GitHub](0016-hooks-drive-the-state-record.md) - hook events record a run's progress, and GitHub is the truth for a PR
 - [The agent flows follow a category model, checked by a Haskell `state`](0018-category-model-haskell-state.md) - small typed steps compose into flows, and every rule is a law with a test
-- [The flow core: sums, cases, Elgot-shaped loops, step meters and effects](0020-flow-core-from-sums-and-elgot.md) - a flow is a term of sums, cases and loops, with Pick, Ask, Focus and Await in its type
+- [The flow core: sums, cases, Elgot-shaped loops, step meters and effects](0020-flow-core-from-sums-and-elgot.md) - a flow is a term of sums, cases and loops, with Pick, Ask and Await in its type
 - [An append-only event store with rebuilt projections](0023-append-only-event-store-with-rebuilt-projections.md) - one SQLite store per machine user; projections rebuild from the events; decode is total
 - [A work graph folded from edits, one block for every kind of work](0024-work-graph-folded-from-edits.md) - one pure work graph serves tasks, slices and reviewers; status is a join
 - [A review's shards are reviewer slots on the work graph](0025-review-shards-on-the-work-graph.md) - one review core; shards are reviewer slots, and the review lead answers every question
