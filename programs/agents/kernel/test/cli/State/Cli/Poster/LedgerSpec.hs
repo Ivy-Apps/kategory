@@ -76,14 +76,11 @@ spec = do
 
     describe "checkCaps" $ do
         it "caps a plan within every cap" $
-            cappedPlan <$> checkCaps aSha twoParts `shouldBe` Right twoParts
-        it "refuses a plan of another head" $
-            cappedPlan <$> checkCaps otherSha twoParts
-                `shouldBe` Left (OtherHead aSha otherSha)
+            cappedPlan <$> checkCaps twoParts `shouldBe` Right twoParts
         it "takes exactly partsCap parts and refuses one more" $ do
-            cappedPlan <$> checkCaps aSha (withParts partsCap)
+            cappedPlan <$> checkCaps (withParts partsCap)
                 `shouldBe` Right (withParts partsCap)
-            cappedPlan <$> checkCaps aSha (withParts (partsCap + 1))
+            cappedPlan <$> checkCaps (withParts (partsCap + 1))
                 `shouldBe` Left (TooManyParts (partsCap + 1))
         it "takes a full review of file-level comments in a part and refuses one more" $ do
             let crowded count =
@@ -93,9 +90,9 @@ spec = do
                                 :| [known (postPart (body "crowded") [] (replicate count aFile))]
                         }
                 second = fst (NonEmpty.last (partIndices (crowded 0).parts))
-            cappedPlan <$> checkCaps aSha (crowded commentsPerReview)
+            cappedPlan <$> checkCaps (crowded commentsPerReview)
                 `shouldBe` Right (crowded commentsPerReview)
-            cappedPlan <$> checkCaps aSha (crowded (commentsPerReview + 1))
+            cappedPlan <$> checkCaps (crowded (commentsPerReview + 1))
                 `shouldBe` Left (TooManyFileComments second (commentsPerReview + 1))
 
     describe "missing" $ do

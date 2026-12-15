@@ -37,9 +37,8 @@ data PosterCommand
 
 data PostArgs = PostArgs
     { pr :: PrNumber
-    , sha :: Sha
     , report :: FilePath
-    -- ^ The post plan, JSON.
+    -- ^ The post plan, JSON. Its head is the commit every part posts on.
     , deadline :: Deadline
     }
     deriving stock (Eq, Show)
@@ -62,7 +61,8 @@ posterInfo =
             ( Optparse.info
                 (Post <$> postArgs)
                 ( Optparse.progDesc
-                    "Post the plan's parts that are not on the pull request yet, each once."
+                    "Post the plan's parts that are not on the pull request yet, each once,\
+                    \ on the head the plan reviewed."
                 )
             )
     postedCommand =
@@ -79,7 +79,6 @@ postArgs :: Optparse.Parser PostArgs
 postArgs =
     PostArgs
         <$> prOption
-        <*> shaOption
         <*> Optparse.strOption
             ( Optparse.long "report"
                 <> Optparse.metavar "FILE"
@@ -109,7 +108,7 @@ shaOption =
         (Optparse.maybeReader (parseSha . Text.pack))
         ( Optparse.long "sha"
             <> Optparse.metavar "SHA"
-            <> Optparse.help "The head commit the plan reviewed, full and lowercase."
+            <> Optparse.help "The reviewed head commit, full and lowercase."
         )
 
 -- | Why the poster stopped short, a line.
