@@ -220,6 +220,10 @@ spec = describe "State.Review.Finding" $ do
             lineAt (line 3) ["a", "b"] `shouldBe` Nothing
             lineAt (line 1) [] `shouldBe` Nothing
 
+        it
+            "takes no line past a machine word's reach, which an Int would wrap to line 1"
+            $ lineAt (line (2 ^ (64 :: Int) + 1)) ["a", "b"] `shouldBe` Nothing
+
         it "spans the same lines whichever end comes first" . hedgehog $ do
             (a, b) <- forAll ((,) <$> genLine <*> genLine)
             spanning a b === spanning b a

@@ -25,7 +25,6 @@ module State.Review.Verification (
     renderRefusal,
 ) where
 
-import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -128,18 +127,19 @@ data GroupStanding = Open | Settled | PastCap
 data Checking = Pending | NotChecked | Checked Verification
     deriving stock (Eq, Show)
 
-{- | A finding's checking, from the latest verdict per finding and each
-verifier group's findings and standing. A verdict wins whatever its group's
-standing. A finding in no group yet still waits for one.
+{- | A finding's checking, from the latest verdict per finding and the
+standing of the one verifier group each grouped finding sits in. A verdict
+wins whatever its group's standing. A finding in no group yet still waits
+for one.
 -}
 checking ::
     Map FindingId Verification ->
-    [(NonEmpty FindingId, GroupStanding)] ->
+    Map FindingId GroupStanding ->
     FindingId ->
     Checking
-checking verdicts groups findingId = case Map.lookup findingId verdicts of
+checking verdicts standings findingId = case Map.lookup findingId verdicts of
     Just verification -> Checked verification
-    Nothing -> maybe Pending (unverified . snd) (find ((findingId `elem`) . fst) groups)
+    Nothing -> maybe Pending unverified (Map.lookup findingId standings)
   where
     unverified = \case
         Open -> Pending

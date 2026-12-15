@@ -1,8 +1,6 @@
 -- | A verdict's rules: the reach a proven bad finding needs, its checking, and its quote's place.
 module State.Review.VerificationSpec (spec) where
 
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -11,7 +9,7 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Review.Finding (Decision (..), FindingId, Path, Severity (..))
+import State.Review.Finding (Decision (..), FindingId, Severity (..))
 import State.Review.FindingGen (
     genCategory,
     genDecision,
@@ -19,18 +17,16 @@ import State.Review.FindingGen (
     genFindingId,
     genFixVerdict,
     genGroupStanding,
-    genPath,
     genReach,
     genReason,
     genSeverity,
     genVerification,
  )
-import State.Review.Fixtures (line, quoted)
+import State.Review.Fixtures (quoted)
 import State.Review.Verification (
     Checking (..),
-    Evidence (..),
+    Evidence,
     GroupStanding (..),
-    Quote (..),
     Verification (..),
     VerifyRefusal (..),
     checking,
@@ -38,7 +34,6 @@ import State.Review.Verification (
     renderRefusal,
     verdictRefusal,
  )
-import State.Step.Artifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -84,27 +79,28 @@ spec = describe "State.Review.Verification" $ do
         it "is the finding's verdict whatever its group's standing" . hedgehog $ do
             (findingId, verification) <- forAll ((,) <$> genFindingId <*> genVerification)
             verdicts <- forAll (Map.insert findingId verification <$> genVerdicts)
-            groups <- forAll genGroups
-            checking verdicts groups findingId === Checked verification
+            standing <- forAll genGroupStanding
+            standings <- forAll (groupsWith findingId standing)
+            checking verdicts standings findingId === Checked verification
 
         it "is NotChecked in a Settled or PastCap group with no verdict" . hedgehog $ do
             findingId <- forAll genFindingId
             standing <- forAll (Gen.element [Settled, PastCap])
             verdicts <- forAll (verdictsWithout findingId)
-            groups <- forAll (groupsWith findingId standing)
-            checking verdicts groups findingId === NotChecked
+            standings <- forAll (groupsWith findingId standing)
+            checking verdicts standings findingId === NotChecked
 
         it "is Pending in an Open group with no verdict" . hedgehog $ do
             findingId <- forAll genFindingId
             verdicts <- forAll (verdictsWithout findingId)
-            groups <- forAll (groupsWith findingId Open)
-            checking verdicts groups findingId === Pending
+            standings <- forAll (groupsWith findingId Open)
+            checking verdicts standings findingId === Pending
 
         it "is Pending in no group with no verdict" . hedgehog $ do
             findingId <- forAll genFindingId
             verdicts <- forAll (verdictsWithout findingId)
-            groups <- forAll (groupsWithout findingId)
-            checking verdicts groups findingId === Pending
+            standings <- forAll (groupsWithout findingId)
+            checking verdicts standings findingId === Pending
 
     describe "quoteRefusal" $ do
         it "takes a quote cut from the evidence's line, spaces around it trimmed"
@@ -116,22 +112,19 @@ spec = describe "State.Review.Verification" $ do
                     forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
                 (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
                 let cut = before <> slice <> after
-                path' <- forAll genPath
-                quoteRefusal (evidence path' n cut) fileLines === Nothing
+                quoteRefusal (evidenceAt (fromIntegral n) cut) fileLines === Nothing
 
         it "refuses a quote not on the evidence's line" . hedgehog $ do
             fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'm']))
             n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
             cut <- forAll ((<> "z") <$> genLineOf ['a' .. 'z'])
-            path' <- forAll genPath
-            let at = evidence path' n cut
+            let at = evidenceAt (fromIntegral n) cut
             quoteRefusal at fileLines === Just (QuoteNotAt at)
 
         it "refuses a line past the file's end" . hedgehog $ do
             fileLines <- forAll (Gen.list (Range.linear 0 20) (genLineOf ['a' .. 'z']))
             past <- forAll (Gen.int (Range.linear 1 5))
-            path' <- forAll genPath
-            let at = evidence path' (length fileLines + past) "a"
+            let at = evidenceAt (fromIntegral (length fileLines + past)) "a"
             quoteRefusal at fileLines === Just (QuoteNotAt at)
 
         it "takes a quote on a CRLF file's line" $
@@ -173,26 +166,19 @@ genVerdicts =
 verdictsWithout :: FindingId -> Gen (Map FindingId Verification)
 verdictsWithout findingId = Map.delete findingId <$> genVerdicts
 
-genGroups :: Gen [(NonEmpty FindingId, GroupStanding)]
-genGroups =
-    Gen.list
-        (Range.linear 0 4)
-        ((,) <$> Gen.nonEmpty (Range.linear 1 4) genFindingId <*> genGroupStanding)
+-- | Each grouped finding's group standing; a finding sits in one group at most.
+genStandings :: Gen (Map FindingId GroupStanding)
+genStandings =
+    Map.fromList
+        <$> Gen.list (Range.linear 0 8) ((,) <$> genFindingId <*> genGroupStanding)
 
--- | Groups none of which holds the finding.
-groupsWithout :: FindingId -> Gen [(NonEmpty FindingId, GroupStanding)]
-groupsWithout findingId = filter ((findingId `notElem`) . fst) <$> genGroups
+-- | Standings of groups none of which holds the finding.
+groupsWithout :: FindingId -> Gen (Map FindingId GroupStanding)
+groupsWithout findingId = Map.delete findingId <$> genStandings
 
--- | Groups, one of which holds the finding, among others, at the standing given.
-groupsWith ::
-    FindingId -> GroupStanding -> Gen [(NonEmpty FindingId, GroupStanding)]
-groupsWith findingId standing = do
-    others <- groupsWithout findingId
-    mates <- filter (/= findingId) <$> Gen.list (Range.linear 0 3) genFindingId
-    ids <- Gen.shuffle (findingId : mates)
-    at <- Gen.int (Range.linear 0 (length others))
-    let (before, after) = splitAt at others
-    pure (before <> [(NonEmpty.fromList ids, standing)] <> after)
+-- | Standings of groups, one of which holds the finding, among others, at the standing given.
+groupsWith :: FindingId -> GroupStanding -> Gen (Map FindingId GroupStanding)
+groupsWith findingId standing = Map.insert findingId standing <$> genStandings
 
 -- | One line's text of these letters and spaces, at least one letter.
 genLineOf :: [Char] -> Gen Text
@@ -213,14 +199,6 @@ genSliceOf whole = do
 
 genSpaces :: Gen Text
 genSpaces = Gen.text (Range.linear 0 3) (pure ' ')
-
-evidence :: Path -> Int -> Text -> Evidence
-evidence path' n cut =
-    Evidence
-        { path = path'
-        , line = line (fromIntegral n)
-        , quote = Quote (knownNonBlank cut)
-        }
 
 -- | Evidence in @src/a.hs@.
 evidenceAt :: Natural -> Text -> Evidence

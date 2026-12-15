@@ -122,6 +122,7 @@ module State.Review.Finding (
 
 import Control.Applicative ((<|>))
 import Data.Char (isSpace)
+import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
@@ -269,9 +270,11 @@ data FileAt = Absent | Present [Text]
 newtype LineCount = LineCount Natural
     deriving stock (Eq, Ord, Show)
 
--- | The text of a line among a file's lines, or nothing past the end.
+{- | The text of a line among a file's lines, or nothing past the end. It
+counts in 'Natural', as an 'Int' would wrap a line past 2^64 to a small one.
+-}
 lineAt :: Line -> [Text] -> Maybe Text
-lineAt (Line line) = listToMaybe . drop (fromIntegral line - 1)
+lineAt (Line line) = listToMaybe . genericDrop (line - 1)
 
 {- | The lines from a start to an end, both in: one line when the two are the
 same, as a SARIF region and a GitHub review comment's optional @start_line@
