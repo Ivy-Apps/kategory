@@ -303,6 +303,7 @@ import State.Run.Fold (
     upward,
     usedUp,
  )
+import State.Review.Verification (VerifierGroup)
 import State.Run.Id (seamsShard, shardIdText, sliceIdText)
 import State.Run.Strictness (
     Spawning (..),
@@ -314,6 +315,8 @@ import State.Run.Work (ChildRun (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice (
     Count (..),
     Sending (..),
@@ -351,7 +354,7 @@ import State.Step.Plan (
  )
 import State.Step.Review (Sing (ReReview))
 import State.Step.ReviewRun (
-    Sing (ReviewGroup, ReviewPlanS, TriageS),
+    Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
  )
 import State.Step.Ship (Outcome (..), Sing (Ready))
 import State.Table (
@@ -625,7 +628,11 @@ ciWaitCommand :: Text
 ciWaitCommand = "pr-ci-wait"
 
 -- | What a spawned worker takes: a task of the 10x's breakdown, or a slice of the engineer's plan.
-data Assignment = ForTask TaskId | ForSlice SliceId | ForReviewer Slot.Slot
+data Assignment
+    = ForTask TaskId
+    | ForSlice SliceId
+    | ForReviewer Slot.Slot
+    | ForVerifier VerifierGroup
     deriving stock (Eq, Show)
 
 -- | What a run names at its end, by its flow: 'endRefs' renders it.
@@ -769,6 +776,8 @@ advise steps g facts state =
                     (slicesAtOnce (fuelOf state) askedKinds state.endedUnreported state.slices)
             | place.name == reviewersAwait ->
                 filter (/= action) (reviewersAtOnce (fuelOf state) state.reviewers)
+            | place.name == verifiersAwait ->
+                filter (/= action) (verifiersAtOnce (fuelOf state) state.verifiers)
         (Nothing, Nothing, _) -> []
         (Just _, _, _) -> []
     -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
@@ -871,6 +880,9 @@ advise steps g facts state =
                 ( atReviewers (fuelOf state) state.reviewers
                 , promptOf (row steps ReviewGroup)
                 )
+        (At place, _)
+            | place.name == verifiersAwait ->
+                (atVerifiers (fuelOf state) state.verifiers, promptOf (row steps Verify))
         (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
         (At place, _)
             | place.name == stepName Fuel ->
@@ -1499,6 +1511,31 @@ reviewersAtOnce fuel work =
     | slot <- map placedSlot (Reviewer.sendable fuel work)
     ]
 
+-- | The verifiers' await: the state of a pr-review run's group of verifiers.
+verifiersAwait :: StateName
+verifiersAwait = namedState Fan.verifiers
+
+{- | At @verifiers@, the verifiers' await: send a worker to each group that
+takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
+spent group settles ('Verifier.unsettled'), so the await never waits on it.
+-}
+atVerifiers :: Category.Fuel -> VerifierWork -> Action
+atVerifiers fuel work = case verifiersAtOnce fuel work of
+    first : _ -> first
+    [] ->
+        Run
+            ( one
+                "wait for each verifier"
+                "you spawned them in the foreground: each hand-back is recorded as it returns, then state next"
+            )
+
+-- | A spawn of each verifier group that takes a worker now, in the plan's order: parallel spans.
+verifiersAtOnce :: Category.Fuel -> VerifierWork -> [Action]
+verifiersAtOnce fuel work =
+    [ Spawn Fan.verifier (Just (ForVerifier node.group))
+    | node <- Verifier.sendable fuel work
+    ]
+
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
 in the hand-back of each slice whose worker ended with none recorded
 (@unreported@, 'State.Run.Fold.endedUnreported'), merge each finished
@@ -2083,21 +2120,24 @@ assignmentKind = \case
     ForTask _ -> "task"
     ForSlice _ -> "slice"
     ForReviewer _ -> "reviewer"
+    ForVerifier _ -> "verifier"
 
--- | The id of the task, slice or reviewer a spawn takes.
+-- | The id of the task, slice, reviewer or verifier group a spawn takes.
 assignmentId :: Assignment -> Text
 assignmentId = \case
     ForTask task -> taskIdText task
     ForSlice slice -> sliceIdText slice
     ForReviewer slot -> slotText slot
+    ForVerifier group -> Verifier.groupText group
 
 {- | Whether a spawn may run in the background where the interface can. A
-reviewer runs in the foreground: its review-lead is often a subagent, and a
-subagent's background children die at its hand-back.
+reviewer or verifier runs in the foreground: its lead is often a subagent,
+and a subagent's background children die at its hand-back.
 -}
 inBackground :: Maybe Assignment -> Bool
 inBackground = \case
     Just (ForReviewer _) -> False
+    Just (ForVerifier _) -> False
     Just (ForTask _) -> True
     Just (ForSlice _) -> True
     Nothing -> True
@@ -2118,6 +2158,7 @@ handbackCommand role node =
     "state handback " <> roleText role <> case node of
         OnSlice slice -> " --slice " <> sliceIdText slice
         OnReviewer slot -> " --reviewer " <> slotText slot
+        OnVerifier group -> " --verifier " <> Verifier.groupText group
         OnNoNode -> ""
 
 -- | A worker as the advice names it: its role, then 'workerName'.
@@ -2132,6 +2173,7 @@ workerName :: Worker -> Text
 workerName worker = case worker.node of
     OnSlice slice -> "on slice " <> sliceIdText slice
     OnReviewer slot -> "for reviewer " <> slotText slot
+    OnVerifier group -> "for group " <> Verifier.groupText group
     OnNoNode -> "(spawned at event " <> tshow worker.spawnedAt <> ")"
 
 {- | The tool a harness's spawner runs as, by the name @STATE_SPAWNER@ gives

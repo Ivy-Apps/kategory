@@ -54,6 +54,7 @@ import State.Run.Strictness (
     strictness,
  )
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Step.Fan (skeptic)
 import State.Step.Gather (Sing (DeriskResearch))
@@ -183,7 +184,7 @@ admit spawns ready origin asked = case spawns of
         PerGroup -> True
 
 {- | A spawn as its call names it, by its role's family, the role and its
-brief: the reviewer slot or slice the brief assigns, as that worker reads
+brief: the reviewer slot, verifier group or slice the brief assigns, as that worker reads
 it. A task's brief names no id the kernel reads, so no spawner starts one:
 a run spawns by its spawner only as a strict review, which has no tasks.
 -}
@@ -192,5 +193,6 @@ askedOf family role brief =
     AdvisedSpawn
         role
         ( ForReviewer <$> Reviewer.briefSlot family brief
+            <|> ForVerifier <$> Verifier.briefGroup family brief
             <|> ForSlice <$> Slice.briefSlice family brief
         )

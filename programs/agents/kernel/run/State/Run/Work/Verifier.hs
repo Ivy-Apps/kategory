@@ -24,6 +24,7 @@ module State.Run.Work.Verifier (
     briefPrefix,
     briefGroup,
     groupText,
+    parseGroup,
 ) where
 
 import Data.Either (fromRight)
@@ -257,8 +258,10 @@ groupText (VerifierGroup n) = tshow n
 -- | The group a worker of this family checks, by its first @Verifier: <group>@ line.
 briefGroup :: AgentRole -> Text -> Maybe VerifierGroup
 briefGroup = Work.briefNode kind briefPrefix parseGroup
-  where
-    parseGroup raw = case decimal raw of
-        Right (n, "") -> Just (VerifierGroup n)
-        Right _ -> Nothing
-        Left _ -> Nothing
+
+-- | A group by the number 'groupText' prints.
+parseGroup :: Text -> Maybe VerifierGroup
+parseGroup raw = case decimal raw of
+    Right (n, "") -> Just (VerifierGroup n)
+    Right _ -> Nothing
+    Left _ -> Nothing

@@ -473,6 +473,7 @@ import State.Run.Tier (Tier (..), tierChoice)
 import State.Run.Wake qualified as Wake
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Show (jsonText, tshow)
@@ -4539,6 +4540,12 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                 ("task " <> taskIdText unknown)
                 "the breakdown has no such task"
                 (pure "state show")
+        NoGroup unknown ->
+            Failure
+                BadInput
+                ("verifier " <> Verifier.groupText unknown)
+                "the run planted no such verifier group"
+                (pure "state show")
         NoNode refusal -> explainIn g state refusal
         NoSuchSection name names ->
             Failure
@@ -5118,6 +5125,7 @@ readyOf steps facts stamp run =
         Advice.ForTask task -> Whole (Just task)
         Advice.ForSlice slice -> OfSlice slice
         Advice.ForReviewer slot -> OfReviewer slot
+        Advice.ForVerifier group -> OfVerifier group
     -- A spawn the kernel lists is one it briefs: a refusal here is the kernel's fault.
     unbriefed role refusal =
         Failure

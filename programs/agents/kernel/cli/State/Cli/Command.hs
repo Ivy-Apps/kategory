@@ -329,6 +329,7 @@ import State.Run.Strictness qualified as Strictness
 import State.Run.Tier (Tier, tierChoice, tierMeaning, tierText)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Show (sqlLoad, sqlText, tshow)
@@ -876,6 +877,8 @@ commandInfo steps scope argv =
                                     <$> textOption "slice" "<id>" "the slice its worker works"
                                 <|> fmap OfReviewer . slotOf
                                     <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
+                                <|> fmap OfVerifier . groupOf
+                                    <$> textOption "verifier" "<group>" "the group a verifier checks"
                                 <|> Right . Whole . fmap TaskId
                                     <$> optional (textOption "task" "<id>" "the task of the breakdown")
                             )
@@ -1695,6 +1698,11 @@ commandInfo steps scope argv =
             ("reviewer " <> raw)
             "a reviewer's id is a lane's name or G<n>, then @<shard> on a planned shard, as state show lists it"
             (parseSlot raw)
+    groupOf raw =
+        parsedOr
+            ("verifier " <> raw)
+            "a verifier's group is its number, as its brief's Verifier: line names it"
+            (Verifier.parseGroup raw)
     requirementIdOf raw =
         parsedOr
             ("requirement " <> raw)
