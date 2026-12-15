@@ -266,6 +266,7 @@ spawnRows = \case
         reviewerRows
             <> [ FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)
                ]
+            <> capRows (Work.spanCaps Verifier.kind)
   where
     reviewerRows =
         capRows (Work.spanCaps Reviewer.kind)

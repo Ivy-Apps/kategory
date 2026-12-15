@@ -87,6 +87,7 @@ module State.Run.Work (
     closed,
     retried,
     ended,
+    toldEnding,
     amended,
     halt,
     versionOf,
@@ -172,6 +173,9 @@ import State.Run.Event (
     RunId,
     Said (..),
     Stop,
+    TokenWord (..),
+    Told,
+    toldWord,
  )
 
 {- | What one kind of work is: its nodes' shape, its statuses' meaning and
@@ -417,6 +421,15 @@ data Ending
     | -- | Stopped by the lead: a retry of the version may follow.
       Halted
     deriving stock (Eq, Show)
+
+-- | A span worker's hand-back as the work counts it: a rejected one failed.
+toldEnding :: Told -> Ending
+toldEnding told = case toldWord told of
+    ReadyWord -> Completed
+    FailedWord -> Failed
+    BlockedWord -> Failed
+    NeedsDecisionWord -> HandedOver
+    AwaitWord -> HandedOver
 
 -- | A status written, or 'Nothing' for one cleared, by the write's stamp.
 data Mark s = Mark {stamp :: Stamp, value :: Maybe s}

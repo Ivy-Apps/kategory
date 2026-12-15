@@ -314,6 +314,7 @@ import State.Run.Work.Slice (SliceWork)
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Review.Verification (VerifierGroup)
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
@@ -502,25 +503,32 @@ data Worker = Worker
 
 {- | The plan node a worker's brief names: a slice, its job's worker's
 ('Slice.sliceWorked'), a reviewer, a reviewer's ('Reviewer.briefSlot'),
-or none, any other worker's or a brief naming no node of the plan.
+a verifier group, a verifier's ('Verifier.briefGroup'), or none, any other
+worker's or a brief naming no node of the plan.
 -}
-data WorkerNode = OnSlice SliceId | OnReviewer Slot | OnNoNode
+data WorkerNode = OnSlice SliceId | OnReviewer Slot | OnVerifier VerifierGroup | OnNoNode
     deriving stock (Eq, Show)
 
 {- | The node a span's brief names: each kind's worker families read only
 their own prefix, and a slice only its job's worker.
 -}
 briefedNode :: SliceWork -> AgentRole -> Text -> WorkerNode
-briefedNode slices family brief = case (Slice.sliceWorked slices family brief, Reviewer.briefSlot family brief) of
-    (Just slice, _) -> OnSlice slice
-    (Nothing, Just reviewer) -> OnReviewer reviewer
-    (Nothing, Nothing) -> OnNoNode
+briefedNode slices family brief =
+    case ( Slice.sliceWorked slices family brief
+         , Reviewer.briefSlot family brief
+         , Verifier.briefGroup family brief
+         ) of
+        (Just slice, _, _) -> OnSlice slice
+        (Nothing, Just reviewer, _) -> OnReviewer reviewer
+        (Nothing, Nothing, Just group) -> OnVerifier group
+        (Nothing, Nothing, Nothing) -> OnNoNode
 
 -- | The slice a worker works, if it works one.
 workerSlice :: Worker -> Maybe SliceId
 workerSlice worker = case worker.node of
     OnSlice slice -> Just slice
     OnReviewer _ -> Nothing
+    OnVerifier _ -> Nothing
     OnNoNode -> Nothing
 
 -- | The reviewer a worker works, if it works one.
@@ -528,6 +536,7 @@ workerReviewer :: Worker -> Maybe Slot
 workerReviewer worker = case worker.node of
     OnReviewer reviewer -> Just reviewer
     OnSlice _ -> Nothing
+    OnVerifier _ -> Nothing
     OnNoNode -> Nothing
 
 -- | A child of the run: a child run of its fan-out, or a span.
@@ -1261,6 +1270,9 @@ applyArm g state n = \case
                         OnReviewer reviewer ->
                             Right
                                 state {reviewers = Reviewer.spanned (fuelOf state) reviewer state.reviewers}
+                        OnVerifier group ->
+                            Right
+                                state {verifiers = Verifier.spanned (fuelOf state) group state.verifiers}
                         OnNoNode -> Right state
                 )
     SpanEnded ended ending _ _ -> going $ case break (isSpan ended) state.workers of
@@ -1288,6 +1300,8 @@ applyArm g state n = \case
                             NoHandback _ -> endedWith reviewer Nothing moved
                         )
                             <$> inReviewers (Reviewer.ended reviewer ending)
+                    OnVerifier group ->
+                        Right state {verifiers = Verifier.ended group ending state.verifiers}
                     OnSlice _ -> Right state
                     OnNoNode -> Right state
         (_, []) -> case (ending, break (isSpan ended) state.endedNoHandback) of
@@ -1306,6 +1320,11 @@ applyArm g state n = \case
                                 reviewer
                                 told
                                 unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
+                        OnVerifier group ->
+                            unparked
+                                { verifiers =
+                                    Work.amended group (Work.toldEnding told) state.verifiers
+                                }
                         OnSlice _ -> unparked
                         OnNoNode -> unparked
             (WithHandback _ _, (_, [])) -> Left (SpanNotOpen ended)
@@ -2150,6 +2169,9 @@ reviewingBy = \case
     ReviewGroupDone -> Nothing
     TriageDone _ -> Just StillPartitions
     TriageRegroup -> Nothing
+    VerifyPlanDone -> Nothing
+    VerifyDone -> Nothing
+    VerifiedDone -> Nothing
     HandBackDone _ -> Nothing
 
 -- | A review run's outcome that needs every finding decided.
@@ -2162,6 +2184,9 @@ settlingBy = \case
     ReviewPlanDone _ _ -> Nothing
     OwnersDone -> Nothing
     ReviewGroupDone -> Nothing
+    VerifyPlanDone -> Nothing
+    VerifyDone -> Nothing
+    VerifiedDone -> Nothing
 
 -- | What a triage's verdicts judge.
 triageJudges :: Settling -> Maybe (Set VerdictKey)
@@ -3098,6 +3123,10 @@ unworked state scope = \case
             [reviewer | OnReviewer reviewer <- spanNodes]
             (Reviewer.unsettled (fuelOf state) state.reviewers)
             + unplanted state
+    Verifiers ->
+        idle
+            [group | OnVerifier group <- spanNodes]
+            (Verifier.unsettled (fuelOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)

@@ -3,7 +3,8 @@
 {- | The steps of a review run ("State.Flow.Block"'s 'State.Flow.Block.reviewRun'):
 the shell gathers the sources, the review-lead plans the review (the diff's
 tier and the requirement groups), a reviewer reviews each group, the lead
-triages their findings and hands back once.
+triages their findings and hands back once. A pr-review run checks each
+kept finding with a verifier before the hand-back.
 -}
 module State.Step.ReviewRun (
     ReviewRunStep (..),
@@ -50,6 +51,9 @@ type data ReviewRunStep
     | Owners
     | ReviewGroup
     | TriageS
+    | VerifyPlan
+    | Verify
+    | Verified
     | HandBack
 
 instance StepSet ReviewRunStep where
@@ -60,6 +64,9 @@ instance StepSet ReviewRunStep where
     type Sig Owners = '( 'Ctx, 'Nothing, 'List 'Diff)
     type Sig ReviewGroup = '( 'Diff, 'Nothing, 'Findings)
     type Sig TriageS = '( 'List 'Findings, 'Just 'Findings, 'Ctx)
+    type Sig VerifyPlan = '( 'Findings, 'Nothing, 'List 'Findings)
+    type Sig Verify = '( 'Findings, 'Nothing, 'Findings)
+    type Sig Verified = '( 'List 'Findings, 'Nothing, 'Findings)
     type Sig HandBack = '( 'Findings, 'Nothing, 'Findings)
 
     data Sing s where
@@ -68,6 +75,9 @@ instance StepSet ReviewRunStep where
         Owners :: Sing Owners
         ReviewGroup :: Sing ReviewGroup
         TriageS :: Sing TriageS
+        VerifyPlan :: Sing VerifyPlan
+        Verify :: Sing Verify
+        Verified :: Sing Verified
         HandBack :: Sing HandBack
 
     data Outcome s l where
@@ -93,6 +103,15 @@ instance StepSet ReviewRunStep where
         TriageDone :: Map VerdictKey Judgement -> Outcome TriageS 'Exited
         -- \| Back to the plan: the groups no longer partition the live requirements.
         TriageRegroup :: Outcome TriageS 'Continued
+        {- \| The kept findings, in their verifier groups: the kernel plants
+        the groups before the @triage.done@ that leads here, and records this
+        in the same write. No lead records it.
+        -}
+        VerifyPlanDone :: Outcome VerifyPlan 'Continued
+        -- \| A verifier handed back its group's verdicts: the forked child's own done, which no parent records.
+        VerifyDone :: Outcome Verify 'Continued
+        -- \| Every verifier group settled: the join goes on at once, nobody records it.
+        VerifiedDone :: Outcome Verified 'Continued
         -- \| The hand-back, with the lead's assessment the posted review shows, when given.
         HandBackDone :: Maybe NonBlank -> Outcome HandBack 'Continued
 
@@ -102,6 +121,9 @@ instance StepSet ReviewRunStep where
         , SomeStep Owners
         , SomeStep ReviewGroup
         , SomeStep TriageS
+        , SomeStep VerifyPlan
+        , SomeStep Verify
+        , SomeStep Verified
         , SomeStep HandBack
         ]
       where
@@ -112,6 +134,9 @@ instance StepSet ReviewRunStep where
             Owners -> ()
             ReviewGroup -> ()
             TriageS -> ()
+            VerifyPlan -> ()
+            Verify -> ()
+            Verified -> ()
             HandBack -> ()
 
     stepName =
@@ -122,6 +147,9 @@ instance StepSet ReviewRunStep where
             Owners -> "owners"
             ReviewGroup -> "review_group"
             TriageS -> "triage"
+            VerifyPlan -> "verify_plan"
+            Verify -> "verify"
+            Verified -> "verified"
             HandBack -> "handback"
 
     outcomes = \case
@@ -130,6 +158,9 @@ instance StepSet ReviewRunStep where
         Owners -> Continues (OutcomeName "done")
         ReviewGroup -> ChildDone (OutcomeName "done")
         TriageS -> ExitsOr (OutcomeName "done") (OutcomeName "regroup")
+        VerifyPlan -> Continues (OutcomeName "done")
+        Verify -> ChildDone (OutcomeName "done")
+        Verified -> PureJoin (OutcomeName "done")
         HandBack -> Continues (OutcomeName "done")
 
     pack = \case
@@ -139,6 +170,9 @@ instance StepSet ReviewRunStep where
         o@ReviewGroupDone -> packed ReviewGroup o
         o@(TriageDone _) -> packed TriageS o
         o@TriageRegroup -> packed TriageS o
+        o@VerifyPlanDone -> packed VerifyPlan o
+        o@VerifyDone -> packed Verify o
+        o@VerifiedDone -> packed Verified o
         o@(HandBackDone _) -> packed HandBack o
 
     encodeOutcome = \case
@@ -154,6 +188,9 @@ instance StepSet ReviewRunStep where
         ReviewGroupDone -> mempty
         TriageDone verdicts -> verdictsData verdicts
         TriageRegroup -> mempty
+        VerifyPlanDone -> mempty
+        VerifyDone -> mempty
+        VerifiedDone -> mempty
         HandBackDone assessment -> foldMap (("assessment" .=) . nonBlankText) assessment
 
     decoders =
@@ -163,6 +200,9 @@ instance StepSet ReviewRunStep where
         , Decoder ReviewGroup (const (pure ReviewGroupDone))
         , Decoder TriageS (fmap TriageDone . verdictsOf)
         , Decoder TriageS (const (pure TriageRegroup))
+        , Decoder VerifyPlan (const (pure VerifyPlanDone))
+        , Decoder Verify (const (pure VerifyDone))
+        , Decoder Verified (const (pure VerifiedDone))
         , Decoder HandBack handBackOf
         ]
 

@@ -855,6 +855,11 @@ fromWorker steps g state worktreeHead next agent handback = case handback.token 
         ReviewRunLayer -> case s of
             -- A forked child: a hand-back ends its reviewer's worker alone, and the reviewers' await moves on by itself.
             ReviewRun.ReviewGroup -> reported (Right [])
+            -- A verifier's hand-back ends its group's worker alone, and the verifiers' await moves on by itself.
+            ReviewRun.Verify -> reported (Right [])
+            -- The kernel takes these: verify_plan in triage.done's write, verified as the await leaves.
+            ReviewRun.VerifyPlan -> inline s
+            ReviewRun.Verified -> inline s
             ReviewRun.GatherSources -> inline s
             ReviewRun.ReviewPlanS -> inline s
             ReviewRun.Owners -> inline s

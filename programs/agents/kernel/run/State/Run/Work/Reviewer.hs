@@ -92,16 +92,14 @@ import State.Run.Event (
     Event (ReviewerDropped, ReviewerPlanted),
     ReviewerMove (..),
     SpanEnding (..),
-    TokenWord (..),
     Told,
-    toldWord,
  )
 import State.Run.Id (newShardId, seamsShard)
 import State.Run.Work (
     AsSpan (..),
     Closed (..),
     Edit (Add),
-    Ending (Completed, HandedOver),
+    Ending (Completed),
     InFlight (..),
     Kind (..),
     Releases (..),
@@ -391,7 +389,7 @@ ended reviewer ending work = case (Work.lookupNode kind work reviewer, Work.span
     (Nothing, _) -> Right work
   where
     spanEndingOf = \case
-        WithHandback told _ -> endingOf told
+        WithHandback told _ -> Work.toldEnding told
         NoHandback _ -> Work.Failed
 
 {- | A reviewer's worker handed back so after its span ended with none: the
@@ -399,7 +397,7 @@ failure that end counted ('ended') ends as the hand-back says, so a
 @READY@ does the reviewer.
 -}
 replaced :: Slot -> Told -> ReviewerWork -> ReviewerWork
-replaced reviewer told = Work.amended reviewer (endingOf told)
+replaced reviewer told = Work.amended reviewer (Work.toldEnding told)
 
 {- | The lead's record of a reviewer's worker, when a hook missed it: sent,
 or handed back with this token. Refused for a reviewer the plan lacks. A
@@ -415,7 +413,7 @@ moved ::
 moved fuel reviewer move work =
     first SpanRefused $ case move of
         ReviewerSent -> Work.sent kind fuel reviewer version work
-        ReviewerHandedBack told _ -> Work.ended kind reviewer version (endingOf told) work
+        ReviewerHandedBack told _ -> Work.ended kind reviewer version (Work.toldEnding told) work
   where
     version = Work.versionOf work reviewer
 
@@ -442,15 +440,6 @@ nothing. A reviewer the plan lacks holds nothing: the record is refused.
 -}
 holds :: Fuel -> Slot -> ReviewerMove -> ReviewerWork -> Bool
 holds fuel reviewer move work = moved fuel reviewer move work == Right work
-
--- | A hand-back as the work graph counts it: a rejected one failed.
-endingOf :: Told -> Ending
-endingOf told = case toldWord told of
-    ReadyWord -> Completed
-    FailedWord -> Work.Failed
-    BlockedWord -> Work.Failed
-    NeedsDecisionWord -> HandedOver
-    AwaitWord -> HandedOver
 
 {- | The slots to send a worker to now, in the plan's order: none of its
 workers runs, none completed it, and it has not taken its cap of

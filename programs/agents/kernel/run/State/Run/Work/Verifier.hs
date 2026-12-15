@@ -17,6 +17,13 @@ module State.Run.Work.Verifier (
     planted,
     pastCapped,
     standings,
+    unsettled,
+    sendable,
+    spanned,
+    ended,
+    briefPrefix,
+    briefGroup,
+    groupText,
 ) where
 
 import Data.Either (fromRight)
@@ -29,8 +36,12 @@ import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Maybe (isNothing)
+import Data.Text (Text)
+import Data.Text.Read (decimal)
 import Data.Void (Void, absurd)
 import Numeric.Natural (Natural)
+import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel, PerFuel (..), atFuel)
 import State.Review.Finding (
     Decision (..),
@@ -42,6 +53,7 @@ import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
 import State.Run.Event (
     ChildTask (..),
     Event (VerifierPlanted, VerifiersPastCap),
+    SpanEnding (..),
  )
 import State.Run.Work (
     AsSpan (..),
@@ -55,6 +67,7 @@ import State.Run.Work (
     Work (notes),
  )
 import State.Run.Work qualified as Work
+import State.Show (tshow)
 import State.Step.Fan qualified as Fan
 
 -- | No status is recorded of a group; the notes are the findings past the cap.
@@ -172,17 +185,80 @@ standings fuel work =
               ]
         )
   where
-    settled group = case ( Work.closed kind fuel work group (Work.versionOf work group)
-                         , Work.spanning work group
-                         ) of
+    settled = settledAt fuel work
+    max' a b = if rank a >= rank b then a else b
+    rank = \case
+        Open -> 0 :: Int
+        PastCap -> 1
+        Settled -> 2
+
+{- | The group settled: a worker completed it, or it took its cap of
+workers and none runs.
+-}
+settledAt :: Fuel -> VerifierWork -> VerifierGroup -> Bool
+settledAt fuel work group =
+    case (Work.closed kind fuel work group (Work.versionOf work group), Work.spanning work group) of
         (Just VersionCompleted, _) -> True
         (Just (AttemptsSpent _), running) -> not running
         -- A group's workers are capped in all, never per version: neither is reached.
         (Just RetriesSpent, running) -> not running
         (Just SuccessorsSpent, running) -> not running
         (Nothing, _) -> False
-    max' a b = if rank a >= rank b then a else b
-    rank = \case
-        Open -> 0 :: Int
-        PastCap -> 1
-        Settled -> 2
+
+-- | The planted groups the verifiers' await waits on, in the plan's order: those not settled.
+unsettled :: Fuel -> VerifierWork -> [VerifierGroup]
+unsettled fuel work =
+    [node.group | node <- Work.nodesOf kind work, not (settledAt fuel work node.group)]
+
+{- | The groups to send a worker to now, in the plan's order: none of its
+workers runs, none completed it, and it has not taken its cap of workers.
+No more than the kind's 'inFlight' less the workers running.
+-}
+sendable :: Fuel -> VerifierWork -> [VerifyGroup]
+sendable fuel work =
+    trimmed
+        [ node
+        | node <- Work.ready kind [] work
+        , isNothing (Work.closed kind fuel work node.group (Work.versionOf work node.group))
+        ]
+  where
+    trimmed = case kind.runsAs.inFlight of
+        Unbounded -> id
+        AtMost most -> take (fromIntegral most - length (Work.busy kind work))
+
+{- | A worker's span started on the group its brief names: its next
+attempt. A group the plan lacks, or one past its cap of workers, moves none:
+the hook refuses such a spawn as it starts, so the fold replays any log.
+-}
+spanned :: Fuel -> VerifierGroup -> VerifierWork -> VerifierWork
+spanned fuel group work =
+    fromRight work (Work.started kind fuel group (Work.versionOf work group) work)
+
+{- | A worker's span on the group ended: with no hand-back it failed, else as
+its token says. The fold ends only a span it holds open, so the work never
+refuses the end.
+-}
+ended :: VerifierGroup -> SpanEnding -> VerifierWork -> VerifierWork
+ended group ending work =
+    fromRight work (Work.ended kind group (Work.versionOf work group) endingOf work)
+  where
+    endingOf = case ending of
+        WithHandback told _ -> Work.toldEnding told
+        NoHandback _ -> Work.Failed
+
+-- | The brief line that names a verifier's group, which its spawn and hand-back hooks read.
+briefPrefix :: Text
+briefPrefix = "Verifier:"
+
+-- | A group as its brief line and spawn name it: its number.
+groupText :: VerifierGroup -> Text
+groupText (VerifierGroup n) = tshow n
+
+-- | The group a worker of this family checks, by its first @Verifier: <group>@ line.
+briefGroup :: AgentRole -> Text -> Maybe VerifierGroup
+briefGroup = Work.briefNode kind briefPrefix parseGroup
+  where
+    parseGroup raw = case decimal raw of
+        Right (n, "") -> Just (VerifierGroup n)
+        Right _ -> Nothing
+        Left _ -> Nothing

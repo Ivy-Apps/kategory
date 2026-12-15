@@ -23,6 +23,7 @@ module State.Step.Fan (
     fixer,
     reviewAgents,
     reviewer,
+    verifiers,
     verifier,
     reviewLead,
     researcher,
@@ -149,10 +150,11 @@ fanNamed :: StateName -> Maybe Name
 fanNamed name = find ((== name) . namedState) fanOuts
 
 {- | The work nodes an await's group waits on beyond its open workers:
-a fan-out's tasks, the engineer's slices or a review run's reviewers.
-'State.Run.Fold.awaitedOpen' reads each from its own work.
+a fan-out's tasks, the engineer's slices, a review run's reviewers or a
+pr-review run's verifier groups. 'State.Run.Fold.awaitedOpen' reads each
+from its own work.
 -}
-data Awaited = Tasks Name | Slices | Reviewers
+data Awaited = Tasks Name | Slices | Reviewers | Verifiers
     deriving stock (Eq, Show)
 
 -- | The engineer's group of implementers, one per slice: its await waits on the slices.
@@ -184,6 +186,10 @@ reviewAgents = "review_agents"
 reviewer :: AgentRole
 reviewer = AgentRole "reviewer"
 
+-- | A pr-review run's group of verifiers: its await waits on the planted verifier groups.
+verifiers :: Name
+verifiers = "verifiers"
+
 -- | The worker of a pr-review run's verifier group: it checks the group's kept findings.
 verifier :: AgentRole
 verifier = AgentRole "verifier"
@@ -208,7 +214,11 @@ awaitedNamed name = snd <$> find ((== name) . namedState . fst) awaits
   where
     awaits =
         [(fan, Tasks fan) | fan <- fanOuts]
-            <> [(implementers, Slices), (fixers, Slices), (reviewAgents, Reviewers)]
+            <> [ (implementers, Slices)
+               , (fixers, Slices)
+               , (reviewAgents, Reviewers)
+               , (verifiers, Verifiers)
+               ]
 
 -- | Whether the state is a slices' await: of the implementers, or of the fixers.
 awaitsSlices :: StateName -> Bool

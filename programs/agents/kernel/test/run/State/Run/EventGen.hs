@@ -1329,6 +1329,9 @@ likeIn = \case
         ReviewGroupDone -> pure ReviewGroupDone
         TriageDone _ -> TriageDone <$> genVerdicts
         TriageRegroup -> pure TriageRegroup
+        VerifyPlanDone -> pure VerifyPlanDone
+        VerifyDone -> pure VerifyDone
+        VerifiedDone -> pure VerifiedDone
         HandBackDone _ -> HandBackDone <$> Gen.maybe genNonBlank
     ShipLayer -> \case
         DescribeDone _ -> DescribeDone <$> genSha

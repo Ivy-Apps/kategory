@@ -194,7 +194,9 @@ risk scope as the run starts and works while the lead plans: its spawn is
 the risk research's, so the skeptic comes first ("State.Protocol.Ready").
 Each regroup round awaits it, so its hand-back lists the causes at the risk
 notes, then the @owners@ step names each cause's owner reviewer before the
-reviewers spawn. On a later round the await passes at once.
+reviewers spawn. On a later round the await passes at once. Once triage is
+done a verifier checks each group of kept findings the kernel planted
+("State.Run.Work.Verifier"), then the lead hands back.
 -}
 prReview :: Flow PrReviewS 'Ctx 'Nothing 'Findings
 prReview =
@@ -212,9 +214,15 @@ prReview =
                     -- Stop, as 'reviewCore' says.
                     :> Capped (upToByFuel 1 2 3) Stop (Step TriageS)
                 )
+            -- The kernel takes verify_plan in triage.done's write: the groups are its list.
+            :> Do VerifyPlan
+            :> parallel verifiers (Do Verify)
+            :> Do Verified
             :> Do HandBack
   where
     reviewers = Group Fan.reviewAgents (Agents Fan.reviewer)
+    -- The run's verifiers: the await waits on its planted groups too ('Fan.awaitedNamed').
+    verifiers = Group Fan.verifiers (Agents Fan.verifier)
 
 type PrReviewS =
     HandleS
@@ -229,6 +237,9 @@ type PrReviewS =
                         :>> ParallelS (DoS ReviewGroup)
                         :>> CappedS (DoS TriageS)
                     )
+            :>> DoS VerifyPlan
+            :>> ParallelS (DoS Verify)
+            :>> DoS Verified
             :>> DoS HandBack
         )
 
