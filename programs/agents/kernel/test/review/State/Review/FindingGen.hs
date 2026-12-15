@@ -8,6 +8,7 @@ module State.Review.FindingGen (
     genPath,
     genLocation,
     genReviewerId,
+    genSlot,
     genFindingId,
     genConcernId,
     genReviewText,
@@ -77,6 +78,7 @@ import State.Review.Finding (
     spanning,
  )
 import State.Review.Reviewer (ReviewerId (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
@@ -86,6 +88,7 @@ import State.Review.Verification (
     Reason (..),
     Verification (..),
  )
+import State.Run.Id (seamsShard)
 import State.Step.Artifact (NonBlank, knownNonBlank)
 import State.Step.ArtifactGen (genSha)
 
@@ -103,14 +106,18 @@ genFinishedShortfall :: Gen Shortfall
 genFinishedShortfall =
     Gen.choice
         [ pure NoPlan
-        , SlotFailed <$> genReviewerId
-        , SlotUnsettled <$> genReviewerId
+        , SlotFailed <$> genSlot
+        , SlotUnsettled <$> genSlot
         , pure NoDiff
         , do
             total <- Gen.integral (Range.linear 1 50)
             read' <- Gen.integral (Range.linear 0 total)
             pure (LowCoverage (Coverage {read = read', total}))
         ]
+
+-- | A reviewer on the whole diff or on a planned shard.
+genSlot :: Gen Slot
+genSlot = Slot <$> genReviewerId <*> Gen.element [WholeDiff, Planned seamsShard]
 
 genRound :: Gen Round
 genRound = positiveOf roundFrom 1 9

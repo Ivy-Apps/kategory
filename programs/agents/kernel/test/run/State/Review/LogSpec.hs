@@ -1202,7 +1202,7 @@ spec = describe "State.Review.Log" $ do
             shortfalls (staffed []) {tiered = Nothing} (Just (Coverage 3 3))
                 `shouldBe` [NoPlan]
 
-        it "names each failed and each unsettled reviewer once, failed first" $
+        it "names each failed and each unsettled slot once, failed first" $
             shortfalls
                 (staffed [])
                     { live =
@@ -1213,7 +1213,10 @@ spec = describe "State.Review.Log" $ do
                         ]
                     }
                 (Just (Coverage 3 3))
-                `shouldBe` [SlotFailed (LaneId BlockersLane), SlotUnsettled (GroupId 1)]
+                `shouldBe` [ SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "api")))
+                           , SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "ui")))
+                           , SlotUnsettled (Slot (GroupId 1) WholeDiff)
+                           ]
 
         it
             "falls short under 70% of the files to review read, never at it, nor with none to read"

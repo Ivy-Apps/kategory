@@ -99,9 +99,13 @@ This PR adds rate limiting to the API. One problem: the limit resets when the se
 
 Round 2 · Fuel Max · 12m 34s
 
-4 reviewers: 2 on claude-opus-4-5 · 1 on claude-sonnet-4-5 · 1 on the default model
+5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out
+Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+
+Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+
+Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
 
 </details>
 

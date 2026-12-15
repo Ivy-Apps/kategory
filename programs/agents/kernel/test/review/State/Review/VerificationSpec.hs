@@ -31,6 +31,7 @@ import State.Review.Fixtures (quoted, text)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.Verification (
     Checking (..),
+    Unchecked (..),
     Evidence,
     GroupStanding (..),
     Reason (..),
@@ -91,12 +92,16 @@ spec = describe "State.Review.Verification" $ do
             standings <- forAll (groupsWith findingId standing)
             checking verdicts standings findingId === Checked verification
 
-        it "is NotChecked in a Settled or PastCap group with no verdict" . hedgehog $ do
-            findingId <- forAll genFindingId
-            standing <- forAll (Gen.element [Settled, PastCap])
-            verdicts <- forAll (verdictsWithout findingId)
-            standings <- forAll (groupsWith findingId standing)
-            checking verdicts standings findingId === NotChecked
+        it
+            "is NotChecked with no verdict: the verifier gave none in a Settled group, none ran in a PastCap one"
+            . hedgehog
+            $ do
+                findingId <- forAll genFindingId
+                (standing, why) <-
+                    forAll (Gen.element [(Settled, VerifierGaveNone), (PastCap, NoVerifierRan)])
+                verdicts <- forAll (verdictsWithout findingId)
+                standings <- forAll (groupsWith findingId standing)
+                checking verdicts standings findingId === NotChecked why
 
         it "is Pending in an Open group with no verdict" . hedgehog $ do
             findingId <- forAll genFindingId

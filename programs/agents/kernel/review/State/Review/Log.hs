@@ -1055,7 +1055,7 @@ viewOf pr fuel ran assessment verdicts staffing log' findings =
     filesRead = coverageOf (Set.unions checked) log'
 
 {- | Each way the review falls short of the data a verdict needs, in order:
-no plan, each failed and each unsettled reviewer once, no diff gathered, or
+no plan, each failed and each unsettled reviewer slot once, no diff gathered, or
 too few of its files read ('enoughCoverage'). None: the kept findings and the
 requirement verdicts judge it. A gathered diff with no file to review is
 read whole; one never gathered is not.
@@ -1063,17 +1063,15 @@ read whole; one never gathered is not.
 shortfalls :: Staffing -> Maybe Coverage -> [Shortfall]
 shortfalls staffing diffRead =
     [NoPlan | Nothing <- [staffing.tiered]]
-        <> map SlotFailed (reviewersOf LiveFailed)
-        <> map SlotUnsettled (reviewersOf LiveUnsettled)
+        <> map SlotFailed (slotsOf LiveFailed)
+        <> map SlotUnsettled (slotsOf LiveUnsettled)
         <> case diffRead of
             Nothing -> [NoDiff]
             Just coverage -> [LowCoverage coverage | not (enoughCoverage coverage)]
   where
-    reviewersOf standing =
+    slotsOf standing =
         Set.toAscList
-            ( Set.fromList
-                [slot.reviewer | (slot, stands) <- staffing.live, stands == standing]
-            )
+            (Set.fromList [slot | (slot, stands) <- staffing.live, stands == standing])
 
 -- | How many of the diff's files to cover ('toCover') are among those read.
 coverageOf :: Set Path -> ReviewLog -> Coverage

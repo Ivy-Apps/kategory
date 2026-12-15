@@ -19,6 +19,7 @@ module State.Review.Verification (
     VerifierGroup (..),
     GroupStanding (..),
     Checking (..),
+    Unchecked (..),
     checking,
     stageOf,
     Treatment (..),
@@ -140,9 +141,15 @@ newtype VerifierGroup = VerifierGroup Natural
 data GroupStanding = Open | Settled | PastCap
     deriving stock (Eq, Show, Enum, Bounded)
 
--- | Whether a finding has a verdict, will get one, or never will.
-data Checking = Pending | NotChecked | Checked Verification
+-- | Whether a finding has a verdict, will get one, or never will, and why.
+data Checking = Pending | NotChecked Unchecked | Checked Verification
     deriving stock (Eq, Show)
+
+{- | Why a finding never gets a verdict: its group's verifier settled with
+none for it, or the cap was spent before any verifier ran on it.
+-}
+data Unchecked = VerifierGaveNone | NoVerifierRan
+    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | A finding's checking, from the latest verdict per finding and the
 standing of the one verifier group each grouped finding sits in. A verdict
@@ -160,8 +167,8 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
   where
     unverified = \case
         Open -> Pending
-        Settled -> NotChecked
-        PastCap -> NotChecked
+        Settled -> NotChecked VerifierGaveNone
+        PastCap -> NotChecked NoVerifierRan
 
 {- | How far a review got: untriaged without the lead's judgement, verified
 once no kept finding is still 'Pending' ('checking'), else triaged. A
@@ -188,8 +195,10 @@ counted cases reach the merge verdict.
 data Treatment
     = -- | Proven, at the verifier's severity, by its evidence.
       Counts Severity Evidence
-    | -- | Not checked, or not yet, at triage's severity.
-      CountsUnchecked Severity
+    | -- | Not checked yet, at triage's severity.
+      CountsPending Severity
+    | -- | Never checked, at triage's severity, and why.
+      CountsUnchecked Severity Unchecked
     | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
       Flagged Blocking
     | -- | Disproven, or an Unproven Minor or Nit: out of the findings the review posts.
@@ -220,14 +229,15 @@ treatment triaged = \case
         Minor -> Collapsed (DroppedUnproven NonBlockingMinor)
         Nit -> Collapsed (DroppedUnproven NonBlockingNit)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
-    NotChecked -> CountsUnchecked triaged
-    Pending -> CountsUnchecked triaged
+    NotChecked why -> CountsUnchecked triaged why
+    Pending -> CountsPending triaged
 
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
 countedSeverity = \case
     Counts severity _ -> Just severity
-    CountsUnchecked severity -> Just severity
+    CountsPending severity -> Just severity
+    CountsUnchecked severity _ -> Just severity
     Flagged _ -> Nothing
     Collapsed _ -> Nothing
 
@@ -235,7 +245,8 @@ countedSeverity = \case
 shownSeverity :: Treatment -> Severity
 shownSeverity = \case
     Counts severity _ -> severity
-    CountsUnchecked severity -> severity
+    CountsPending severity -> severity
+    CountsUnchecked severity _ -> severity
     Flagged BlockingBlocker -> Blocker
     Flagged BlockingMajor -> Major
     Collapsed (DroppedUnproven NonBlockingMinor) -> Minor
