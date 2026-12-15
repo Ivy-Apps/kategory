@@ -192,7 +192,13 @@ import State.Cli.View (
     workerBegin,
  )
 import State.Cli.View qualified as View
-import State.FlowName (ReviewedFlow (Review), defaultLed, fixedFuel, flowKind, ledOf)
+import State.FlowName (
+    ReviewedFlow (Review),
+    defaultLed,
+    fixedFuel,
+    flowKind,
+    ledOf,
+ )
 import State.LineCounts (LineCounts (..), changed)
 import State.Protocol.Advice (
     Action (AwaitAnswer, AwaitOn, Triage),

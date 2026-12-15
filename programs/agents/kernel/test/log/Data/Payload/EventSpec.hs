@@ -52,7 +52,6 @@ import Hedgehog (
  )
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (ReviewedFlow (..))
 import State.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -67,6 +66,7 @@ import State.Artifact (
 import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (scopePath, unqualify)
 import State.Category.Fuel (Fuel (..), fuelName)
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
@@ -110,7 +110,6 @@ import State.Run.Ask (
  )
 import State.Run.Codec (
     eventType,
-    flowText,
     handoverReasonText,
     reasonText,
     tokenWordName,
@@ -207,6 +206,7 @@ import State.Run.EventGen (
     genPlaced,
     genResponse,
     genShard,
+    genStart,
     genTaskState,
     genText,
     ijson,
@@ -300,6 +300,21 @@ spec = describe "Data.Payload.Event" $ do
                 e <- forAll genEnvelope
                 label (typeOf e)
                 tripping e encodeLine decodeLine
+
+        it
+            "review_start_round_trips: either review flow's start reads back as that flow"
+            . hedgehog
+            $ do
+                e <- forAll genEnvelope
+                Start _ notes principal interface dir repo began <- forAll genStart
+                reviewed <- forAll (Gen.enumBounded :: Gen ReviewedFlow)
+                cover 10 "review" (reviewed == Review)
+                cover 10 "pr-review" (reviewed == PrReview)
+                let flow = Reviews reviewed (ReviewsFrom (Branch "main"))
+                tripping
+                    e {event = Started (Start flow notes principal interface dir repo began)}
+                    eventRow
+                    (known . decodeRow shipped)
 
         it "writes_no_duplicate_key: no object of a payload repeats a key, at any depth"
             . hedgehog
@@ -1536,7 +1551,10 @@ payloadValue raw =
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
--- | Every case of each nullary enum a payload holds, as the log spells it.
+{- | Every case of each nullary enum a payload holds, as the log spells it.
+A flow's name is not one: like a role's (@review-lead@), it is the name
+@state init --flow@ takes, so @pr-review@ keeps its hyphen.
+-}
 enumSpellings :: [Text]
 enumSpellings =
     concat
@@ -1546,7 +1564,6 @@ enumSpellings =
         , map planName [minBound ..]
         , map reasonText [minBound ..]
         , map waitingText [minBound ..]
-        , map flowText [minBound ..]
         , map fuelName [minBound ..]
         , map topicText [minBound ..]
         , map fileKindText [minBound ..]

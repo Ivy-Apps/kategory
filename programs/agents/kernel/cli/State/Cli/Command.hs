@@ -140,7 +140,13 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
-import State.FlowName (ReviewedFlow (..), flowKind, flowText, namedFlowText, reviewedFlow)
+import State.FlowName (
+    ReviewedFlow (..),
+    flowKind,
+    flowText,
+    namedFlowText,
+    reviewedFlow,
+ )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -651,7 +657,11 @@ or of the diff from a base with @--base <ref>@.
 -}
 reviewInitFix :: ReviewedFlow -> Text
 reviewInitFix reviewed =
-    notesInit "review" <> " --flow " <> flowText (reviewedFlow reviewed) <> " --pr " <> slot PrSlot
+    notesInit "review"
+        <> " --flow "
+        <> flowText (reviewedFlow reviewed)
+        <> " --pr "
+        <> slot PrSlot
 
 -- | The @state init@ line that starts a new run of this flow, as its lead names it.
 initLineOf :: FlowName -> Text
@@ -2052,7 +2062,8 @@ initArgs =
                     )
             (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
             (_, _, Just _) ->
-                Left (usage "--base" "only a review run, --flow review or pr-review, takes a base")
+                Left
+                    (usage "--base" "only a review run, --flow review or pr-review, takes a base")
             (Just (Right led), _, Nothing) -> Right (Just (Leads led))
             (Nothing, _, Nothing) -> Right Nothing
         let mine = if child then FromCaller else FromUser

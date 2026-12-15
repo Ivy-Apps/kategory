@@ -251,7 +251,10 @@ let
           skills = [ ];
           prose = reviewLeadProse;
           ops = [ ];
-          flows = [ "review" ];
+          flows = [
+            "review"
+            "pr-review"
+          ];
         }
         // step;
     in
@@ -263,7 +266,9 @@ let
       review_plan = reviewStep {
         task = "Review: plan the review as your role's review_plan says. Add each requirement with `state requirement add --source <plan|pr_body|linked_issue> \"<text>\"`, by where it comes from, `plan` for one in your prompt (under `--parent`, none: the parent's are the run's). Then run `state requirements > <requirements>`: the requirement reviewers read that file. For a large diff, split it into shards by context with `state shard add`, as `state next` shows it (`state shard drop <id>` to redo one): every file in some shard, every assigned path covering a file (Partition), at most your Files per shard each, and two or more shards hold shard `seams`. Name with `--port` each path whose code a shard moves or rewrites. Leave out files no reviewer needs with `state shard defer <path> --why \"<why>\"`: they still count as unread. Bug lanes review each shard but a `--tests` one, house-rules and tests two adjacent ones, requirement groups `seams` alone, within your Reviewers per plan cap. Run `state record review_plan.done <docs-only|code|sensitive> <R<number>,...>` with the facts that hold (`--changes-model`, `--changes-tests`, `--sweep-hit`, `--trivial`), one `R<number>,...` argument per group and none for no group. The kernel seeds the locked reviewers from the tier and facts, house-rules always: never drop one.";
       };
+      # Only the pr-review's skeptic names causes for the lead to own.
       owners = reviewStep {
+        flows = [ "pr-review" ];
         task = "Review: the skeptic's causes are in now. Give each one a planted lane's reviewer as its owner with `state cause <id> --owner <lane>`, or settle it with `state cause <id> --settled --why \"<why>\"` when no lane answers for it. Then run `state record owners.done`.";
       };
       # Forked: each reviewer runs it while the run awaits the group of reviewers.
@@ -328,7 +333,10 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = planningFlows ++ [ "review" ];
+      flows = planningFlows ++ [
+        "review"
+        "pr-review"
+      ];
     };
     derisk_interview = {
       runner = "inline";

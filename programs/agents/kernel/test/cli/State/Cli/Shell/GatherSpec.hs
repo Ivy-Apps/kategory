@@ -16,7 +16,6 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effects.Ctx (CtxDiff (..))
-import State.FlowName (ReviewedFlow (..))
 import State.Category.Flow (Branches (End), Flow (..))
 import State.Category.Graph (Node (At), OpenGraph (..), graph)
 import State.Category.Meter (AtCap (Stop))
@@ -24,6 +23,7 @@ import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World (World (..), headOf, inWorld, newWorld, onGitHub)
 import State.Cli.Shell.World qualified as World
 import State.Flow.Block qualified as Block
+import State.FlowName (ReviewedFlow (..))
 import State.LineCounts (Lines (..))
 import State.Protocol.Advice (Readiness (IsReady))
 import State.Review.Finding (Finding (..), findingIdText)

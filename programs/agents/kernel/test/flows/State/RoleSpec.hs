@@ -38,9 +38,9 @@ spec = describe "State.Role" $ do
                 SomeFlow flow -> graph flow `shouldSatisfy` isRight
 
         it
-            "keeps the engineer's and the 10x's flows ending in a PR, the architect's in its child engineers' PRs, the upgrader's in its context, the review's in findings"
+            "keeps the engineer's and the 10x's flows ending in a PR, the architect's in its child engineers' PRs, the upgrader's in its context, the review's and the pr-review's in findings"
             $ map (flowOut . (.flow) . role) [minBound .. maxBound]
-                `shouldBe` [PR, PR, List PR, Ctx, Findings]
+                `shouldBe` [PR, PR, List PR, Ctx, Findings, Findings]
 
         it "has the upgrader lead its flow from the lead's rung, spawned or not" $
             (leads (AgentRole "upgrader"), (role UpgraderFlow).rung)

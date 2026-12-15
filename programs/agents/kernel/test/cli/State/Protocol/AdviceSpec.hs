@@ -11,9 +11,9 @@ import Doubles.Gh (printedPr)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (ReviewedFlow (..))
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)

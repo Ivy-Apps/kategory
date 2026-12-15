@@ -2,8 +2,7 @@
 module State.Run.StrictnessSpec (spec) where
 
 import Data.Set qualified as Set
-import State.FlowName (ReviewedFlow (..))
-import State.FlowName (LedFlow (..))
+import State.FlowName (LedFlow (..), ReviewedFlow (..))
 import State.Run.Ask (Link (..), Op (..), Parent (..), Principal (..))
 import State.Run.Event (Start (..))
 import State.Run.EventGen (absolutePath, runId)

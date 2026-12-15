@@ -107,6 +107,27 @@ takes it with the parent's sources: no turn of yours. At the row's cap,
 or once 3 respawns handed back no facts, `state next` offers
 `state stop rounds <why>`: the run stops.
 
+**A pr-review run.** A line like
+`state init --notes "/tmp/review-<owner>-<repo>-<slug>/" --flow pr-review --pr "<pr-url>"`
+starts the `pr-review` flow. Its skeptic runs once, beside your plan. Each
+regroup awaits it and lists its causes at `risk/notes`. At `owners` you name
+each cause's owner before the reviewers spawn. Pass the skeptic the call
+budget `state next` names.
+
+| State | Run by | Arrows out |
+|---|---|---|
+| fuel | you | set: gather |
+| gather | you | done: risk/derisk_research |
+| risk/derisk_research | researcher | spawned: review_plan |
+| review_plan | you | done: risk/researchers |
+| risk/researchers | await | done: risk/notes; handed_back: risk/researchers |
+| risk/notes | you | done: owners |
+| owners | you | done: review_group |
+| review_group | reviewer | each_done: review_agents; spawned: review_group |
+| review_agents | await | done: triage; handed_back: review_agents |
+| triage | you | done: handback; regroup: review_plan |
+| handback | you | done: end |
+
 **Without a run.** With no `state init` line, `--fixes` included, you run
 no run. A `--fixes` prompt is a re-review, below. Otherwise run gather,
 review_plan, review_group and triage as written, with no `state` record:
@@ -407,7 +428,10 @@ prompt. Your caller applies the Full review row: it sends no `--fixes`.
 The Derisk researchers row caps a review run's `risk` loop.
 The per-plan, per-reviewer and in-flight rows cap the reviewers of one
 review: how many, how often each one is respawned, and how many run at
-once. A slot is one reviewer on one shard.
+once. A slot is one reviewer on one shard. A pr-review run reads its own
+table: its Skeptic calls row is the budget its skeptic's brief names.
+
+In the `review` flow:
 
 | Step | Low | Balanced | Max |
 |---|---|---|---|
@@ -421,6 +445,19 @@ once. A slot is one reviewer on one shard.
 | Review agents | `state reviewers`, one per group unless trivial | `state reviewers`, one per group | `state reviewers`, one per group |
 | Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |
 | Large fix widens on | rewritten history | rewritten history | history, size, file count |
+
+In the `pr-review` flow:
+
+| Step | Low | Balanced | Max |
+|---|---|---|---|
+| Regroups | up to 1 | up to 2 | up to 3 |
+| Reviewers per plan | up to 8 | up to 24 | up to 80 |
+| Attempts per reviewer | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) |
+| Reviewers in flight | up to 24 | up to 24 | up to 24 |
+| Files per shard | up to 12 | up to 12 | up to 12 |
+| Requirement groups | up to 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements |
+| Review agents | `state reviewers`, one per group unless trivial | `state reviewers`, one per group | `state reviewers`, one per group |
+| Skeptic calls | up to 8 | up to 15 | up to 40 |
 
 ## Output
 

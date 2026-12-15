@@ -16,7 +16,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import State.FlowName (ReviewedFlow (..))
 import State.Artifact (uriRule)
 import State.Artifact qualified as Artifact
 import State.Category.Flow (scopePath, unqualify)
@@ -49,6 +48,7 @@ import State.Cli.Command (
     unknownEvent,
  )
 import State.Cli.Render (fuelRoleName, fuelRoles)
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Protocol.Record (
     Recordable (..),
@@ -1333,7 +1333,8 @@ spec = describe "State.Cli.Command" $ do
             map
                 (fmap flowOf . parse . (["init", "--notes", "/n", "--flow", "review"] <>))
                 [["--pr", "https://github.com/o/r/pull/5"], ["--base", "main"]]
-                `shouldBe` [ Right (Just (Just (Reviews Review (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
+                `shouldBe` [ Right
+                                (Just (Just (Reviews Review (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
                            , Right (Just (Just (Reviews Review (ReviewsFrom (Branch "main")))))
                            ]
 

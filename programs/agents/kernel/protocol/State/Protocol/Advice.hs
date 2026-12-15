@@ -144,7 +144,6 @@ import State.Category.Step (
 import State.Category.Ty (TyOf (..), TyVal)
 import State.Flow.Block (deriskName, gatherName)
 import State.FlowName (LedFlow (..), ReviewedFlow (PrReview))
-import State.Step.Gather (Sing (DeriskResearch))
 import State.Protocol.Handback (
     Need (Asks),
     Token (NeedsDecision),
@@ -344,6 +343,7 @@ import State.Step.Catalog qualified as Catalog
 import State.Step.Fan (fanNamed, reviewAgents)
 import State.Step.Fan qualified as Fan
 import State.Step.Fuel (Sing (Fuel))
+import State.Step.Gather (Sing (DeriskResearch))
 import State.Step.Plan (
     Outcome (..),
     Sing (Adopt, Confirm, PlanS, Present),

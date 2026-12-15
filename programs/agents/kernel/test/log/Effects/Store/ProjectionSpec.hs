@@ -109,7 +109,6 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.FlowName (ReviewedFlow (..))
 import State.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -117,6 +116,7 @@ import State.Artifact (
 import State.Artifact qualified as Artifact
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Step (StateName (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.LineCounts (LineCounts (LineCounts), Lines (..))
 import State.Review.Finding qualified as Review

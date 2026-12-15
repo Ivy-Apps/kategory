@@ -1443,6 +1443,37 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             taken <- researchedEnough world ["--child"] "READY\n\n"
             taken.code `shouldBe` 0
 
+    describe "a pr-review's owners" $ do
+        it "refuses owners.done while a cause has no owner, its fix needing no hatch" $ \world -> do
+            modifyIORef' world onGitHub
+            _ <- startedIn world ["--flow", "pr-review", "--pr", prUrl]
+            for_ [["record", "fuel.set", "balanced"], ["next"]] (succeeded <=< state world)
+            researched
+                world
+                "skeptic"
+                "skeptic-1"
+                "READY 1 cause found, 1 holds\nC1. empty input crashes the parser - verified, src/Parse.hs:12"
+            addRequirements world
+            for_
+                [ ["record", "review_plan.done", "code", "R1,R2"]
+                , ["next"]
+                , ["record", "risk/notes.done"]
+                ]
+                $ succeeded <=< state world
+            refused <- state world ["record", "owners.done"]
+            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
+            owned <- state world ["record", "owners.done"]
+
+            (refused.code, refused.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state record: owners.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1"
+                               , "fix: state cause C1 --owner \"<lane>\"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again"
+                               , "fix: state cause C1 --settled --why \"<why>\"  # when no lane answers for it; then record owners.done again"
+                               ]
+                           )
+            owned.code `shouldBe` 0
+
     describe "a review's risk loop" $ do
         it
             "takes its enough in a strict run once its skeptic needs a decision, with facts"

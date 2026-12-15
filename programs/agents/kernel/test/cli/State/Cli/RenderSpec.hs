@@ -126,6 +126,19 @@ spec = describe "State.Cli.Render" $ do
                                    , "Large fix widens on"
                                    ]
                                )
+                           ,
+                               ( "pr-review"
+                               ,
+                                   [ "Regroups"
+                                   , "Reviewers per plan"
+                                   , "Attempts per reviewer"
+                                   , "Reviewers in flight"
+                                   , "Files per shard"
+                                   , "Requirement groups"
+                                   , "Review agents"
+                                   , "Skeptic calls"
+                                   ]
+                               )
                            , ("researcher", ["Research depth"])
                            , ("refactorer", ["Refactor depth"])
                            ]
@@ -152,6 +165,12 @@ spec = describe "State.Cli.Render" $ do
                     , "| Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |"
                     ]
 
+        it "captions a lead's table per flow when it leads several" $
+            filter
+                ("In the `" `Text.isPrefixOf`)
+                (Text.lines (fuel (Lead (AgentRole "review-lead"))))
+                `shouldBe` ["In the `review` flow:", "In the `pr-review` flow:"]
+
         it "renders a worker's depth as its own row" $
             map (drop 2 . Text.lines . fuel) [Researcher, Refactorer]
                 `shouldBe` [
@@ -162,7 +181,9 @@ spec = describe "State.Cli.Render" $ do
 
         it
             "gives every cap a level sets differently, of every flow's meters and the work graph, to some role's rows"
-            $ let shown = Set.fromList [r.name | fuelRole <- fuelRoles, t <- fuelTables fuelRole, r <- t.rows]
+            $ let shown =
+                    Set.fromList
+                        [r.name | fuelRole <- fuelRoles, t <- fuelTables fuelRole, r <- t.rows]
                   varying limit = atFuel Low limit /= atFuel Max limit
                   enforced =
                     [ someMeterName cap.meter

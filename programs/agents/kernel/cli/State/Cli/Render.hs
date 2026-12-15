@@ -63,6 +63,7 @@ import State.Category.Step (
     StepSet (stepName),
     stateNameText,
  )
+import State.FlowName (flowText)
 import State.Protocol.Advice (missedStepHook)
 import State.Protocol.Handback (
     TokenWord (NeedsDecisionWord),
@@ -73,7 +74,6 @@ import State.Protocol.Handback (
 import State.Requirement qualified as Requirement
 import State.Review.Log qualified as ReviewLog
 import State.Review.Seed (reviewAgents)
-import State.FlowName (flowText)
 import State.Role (
     AgentRole,
     FlowName (..),
@@ -152,7 +152,9 @@ data FuelRole = Lead AgentRole | Researcher | Refactorer
 
 -- | Every role that reads Fuel rows, in the order @--role@ offers them: a lead once, by its first flow.
 fuelRoles :: [FuelRole]
-fuelRoles = map Lead (nub [(role flow).name | flow <- [minBound .. maxBound]]) <> [Researcher, Refactorer]
+fuelRoles =
+    map Lead (nub [(role flow).name | flow <- [minBound .. maxBound]])
+        <> [Researcher, Refactorer]
 
 -- | As @--role@ takes it: a lead by its role's name, so no name is spelled twice.
 fuelRoleName :: FuelRole -> Text
@@ -261,7 +263,8 @@ spawnRows = \case
     -- A pr-review reviews a PR once, never a fix, so no fix row.
     PrReviewFlow ->
         reviewerRows
-            <> [FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)]
+            <> [ FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)
+               ]
   where
     reviewerRows =
         capRows (Work.spanCaps Reviewer.kind)
