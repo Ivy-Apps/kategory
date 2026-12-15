@@ -36,20 +36,24 @@ import State.Review.Finding (
     pathText,
     roundNumber,
  )
+import State.Review.Finding qualified as Stage (Stage (..))
 import State.Review.FindingGen (
     genCategory,
     genDecision,
     genDiscard,
     genFinding,
     genFindingId,
+    genGroupStanding,
     genLocation,
     genPath,
     genReviewerId,
     genRound,
+    genVerification,
  )
 import State.Review.Fixtures (
     bareRun,
     findingAt,
+    findingId,
     line,
     no,
     path,
@@ -112,6 +116,7 @@ import State.Review.Log (
     shardPath,
     shortfalls,
     skip,
+    stageOf,
     toCover,
     toPlan,
     triaged,
@@ -137,6 +142,8 @@ import State.Review.Seed (
  )
 import State.Review.Skip (Filter (..), Skip (..))
 import State.Review.Slot (Slot (..), placedSlot)
+import State.Review.Verification (Reason (..), Verification (Unproven))
+import State.Review.Verification qualified as Standing (GroupStanding (..))
 import State.Run.Event (Event (ReviewerPlanted))
 import State.Run.EventGen (
     Split (..),
@@ -1195,6 +1202,53 @@ spec = describe "State.Review.Log" $ do
                 coverage <- either (\e -> annotateShow e >> failure) pure (filesRead files)
                 assert (coverage.read <= coverage.total)
                 filesRead (files <> noisy) === Right coverage
+
+    describe "the stage" $ do
+        it "derives the stage from the judgement and the kept finding's checking" $ do
+            let fid = findingId "1.blockers.1"
+                unproven = Map.singleton fid (Unproven (Reason (text "No path shown.")))
+                stageWith judgement standing verdicts =
+                    stageOf judgement (maybe Map.empty (Map.singleton fid) standing) verdicts [fid]
+            [ stageWith Nothing Nothing unproven
+                , stageWith (Just ()) Nothing Map.empty
+                , stageWith (Just ()) (Just Standing.Open) Map.empty
+                , stageWith (Just ()) (Just Standing.Settled) Map.empty
+                , stageWith (Just ()) (Just Standing.PastCap) Map.empty
+                , stageWith (Just ()) (Just Standing.Open) unproven
+                ]
+                `shouldBe` [ Stage.Untriaged
+                           , Stage.Triaged
+                           , Stage.Triaged
+                           , Stage.Verified
+                           , Stage.Verified
+                           , Stage.Verified
+                           ]
+
+        it "is verified once triaged and no kept finding waits on a verifier" $ hedgehog $ do
+            -- Gen.maybe leans to Just as the size grows: none half the time instead.
+            let evenly gen = Gen.choice [pure Nothing, Just <$> gen]
+            rows <-
+                forAll
+                    ( nubBy (\(a, _, _) (b, _, _) -> a == b)
+                        <$> Gen.list
+                            (Range.linear 0 4)
+                            ( (,,)
+                                <$> genFindingId
+                                <*> evenly genVerification
+                                <*> evenly genGroupStanding
+                            )
+                    )
+            let verdicts = Map.fromList [(fid, v) | (fid, Just v, _) <- rows]
+                standings = Map.fromList [(fid, s) | (fid, _, Just s) <- rows]
+                waits =
+                    any
+                        ( \(_, verdict, standing) -> isNothing verdict && standing `elem` [Nothing, Just Standing.Open]
+                        )
+                        rows
+            cover 10 "a kept finding waits" waits
+            cover 10 "none waits" (not waits)
+            stageOf (Just ()) standings verdicts (map (\(fid, _, _) -> fid) rows)
+                === if waits then Stage.Triaged else Stage.Verified
 
     describe "the shortfalls" $ do
         it "names no plan when an override went past the plan step" $

@@ -319,7 +319,9 @@ reviewJson hunks view =
             , "fallback" .= markdownText rendered.fallback
             ]
     , "findings"
-        .= [ findingJson finding (reported hunks view.round view.verifications (finding, decision))
+        .= [ findingJson
+                finding
+                (reported hunks view.round view.verifications (finding, decision))
            | (finding, decision) <- view.findings
            ]
     ]
@@ -499,7 +501,8 @@ shortfallJson = \case
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
     NotTerminal _ ->
-        error "shortfallJson: NotTerminal never reaches v2, which renders finished runs only"
+        error
+            "shortfallJson: NotTerminal never reaches v2, which renders finished runs only"
   where
     slotJson kind reviewer =
         object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]
@@ -566,4 +569,6 @@ reported hunks current verdicts (finding, decision) = case (origin current findi
         Reported Unchanged finding.severity (Suppressed reason)
   where
     posted kept category =
-        Posted category (placement hunks current (keptFinding verdicts finding kept category))
+        Posted
+            category
+            (placement hunks current (keptFinding verdicts finding kept category))

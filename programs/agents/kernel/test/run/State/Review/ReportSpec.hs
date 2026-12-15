@@ -155,7 +155,12 @@ spec = describe "State.Review.Report" $ do
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
             map
-                ( \decision -> reported hunks (round' 2) Map.empty (findingAt "1.tests.1" inHunk Major, decision)
+                ( \decision ->
+                    reported
+                        hunks
+                        (round' 2)
+                        Map.empty
+                        (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
                 `shouldBe` [ Reported Absent Major (Suppressed Fixed)

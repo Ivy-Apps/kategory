@@ -39,7 +39,7 @@ import Data.List (find, partition, sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -272,7 +272,8 @@ verifier quoted. Every other finding keeps the reviewer's location.
 No group standings yet (t3b): they only tell 'Pending' from 'NotChecked',
 which 'treatment' treats alike.
 -}
-keptFinding :: Map FindingId Verification -> Finding FindingId -> Severity -> Category -> Kept
+keptFinding ::
+    Map FindingId Verification -> Finding FindingId -> Severity -> Category -> Kept
 keptFinding verdicts finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
@@ -389,7 +390,7 @@ verdictOf view =
         (mergeVerdict (countedSeverities (keptFindings view)) (fst <$> view.requirements))
 
 countedSeverities :: [Kept] -> [Severity]
-countedSeverities kept = [severity | Just severity <- map (countedSeverity . (.treatment)) kept]
+countedSeverities = mapMaybe (countedSeverity . (.treatment))
 
 -- | Worst first, and within one severity bugs before style ('CategoryCase''s order).
 keptOrder :: Kept -> (Down Severity, CategoryCase)

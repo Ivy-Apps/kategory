@@ -136,13 +136,13 @@ import State.Review.Finding (
     parsePath,
     pathText,
  )
+import State.Review.Finding qualified as Finding (Stage (..))
 import State.Review.Handback (Concern)
 import State.Review.Render (Hunk, Hunks, ReviewView (..), RunFacts)
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
-import State.Review.Finding qualified as Finding (Stage (..))
 import State.Review.Verification (
     Checking (Pending),
     GroupStanding,

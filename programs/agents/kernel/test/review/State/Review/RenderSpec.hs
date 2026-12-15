@@ -31,10 +31,12 @@ import State.Review.Finding (
     FindingId (..),
     Location (..),
     Marker (..),
+    MergeVerdict (..),
     Path,
     Round,
     Severity (..),
     Shortfall (..),
+    Verdict (..),
     atLine,
     categoryCase,
     categoryConfidence,
@@ -63,6 +65,7 @@ import State.Review.FindingGen (
     genRound,
     genSeverity,
     genShortfall,
+    genStage,
  )
 import State.Review.Fixtures (
     findingId,
@@ -70,6 +73,8 @@ import State.Review.Fixtures (
     no,
     path,
     prUrl,
+    quoted,
+    reason,
     rid,
     round',
     text,
@@ -95,10 +100,17 @@ import State.Review.Render (
     parseInline,
     partsText,
     render,
+    verdictOf,
  )
 import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
 import State.Review.Skip (Filter (..), Skip (..))
+import State.Review.Verification (
+    Evidence,
+    FixVerdict (..),
+    Reach (..),
+    Verification (..),
+ )
 import State.Step.Artifact (Judgement (..), nonBlankText)
 import Test.Hspec (
     Spec,
@@ -298,6 +310,53 @@ spec = describe "State.Review.Render" $ do
                         (render hunks (viewWith current findings) {shortfalls = missed}).summary
             assert (Text.isPrefixOf "## ❓ Review incomplete\n" summary)
             assert (not (Text.isInfixOf "Mergeable" summary))
+
+        it
+            "gives no verdict while the run is not terminal, naming the stage it stopped at"
+            $ hedgehog
+            $ do
+                (current, _, findings) <- forAll genReview
+                (stage, missed) <-
+                    forAll ((,) <$> genStage <*> Gen.list (Range.linear 0 3) genShortfall)
+                case verdictOf (viewWith current findings) {shortfalls = NotTerminal stage : missed} of
+                    Incomplete shortfalls -> assert (NotTerminal stage `elem` shortfalls)
+                    Judged verdict -> annotate (show verdict) >> failure
+
+    describe "proof before blocking" $ do
+        it "never blocks on a finding the verifier left Unproven or Disproven" $ hedgehog $ do
+            (current, _, findings) <- forAll genReview
+            verdicts <-
+                forAll
+                    ( traverse
+                        (const (Gen.element [Unproven (reason "No path shown."), disproven]))
+                        (Map.fromList [(finding.id, ()) | (finding, _) <- findings])
+                    )
+            verdictOf (viewWith current findings) {verifications = verdicts}
+                === Judged Mergeable
+
+        it "blocks on a Proven finding at the verifier's severity, not triage's" $
+            map
+                (\(triaged, proven) -> verdictOf (provenAt triaged proven))
+                [(Minor, Blocker), (Blocker, Major), (Blocker, Nit)]
+                `shouldBe` [Judged DontMerge, Judged ChangesNeeded, Judged Mergeable]
+
+        it "blocks on a finding no verifier checked, at triage's severity" $
+            verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` Judged DontMerge
+
+        it "counts a Proven finding at the verifier's severity in the impact line" $
+            summaryOf (render limiterHunks (provenAt Minor Major))
+                `shouldSatisfy` Text.isInfixOf "1 major finding should be fixed before merge."
+
+        it "posts a Proven finding on its evidence's line" $
+            map
+                (\c -> (c.path, c.lines))
+                ( render
+                    limiterHunks
+                    (provenAt Major Major)
+                        { findings = [(resets {location = atLine limiter (line 12)}, Kept Major Other)]
+                        }
+                ).inline
+                `shouldBe` [(limiter, oneLine (line 42))]
 
         it "reads Mergeable with a few files unread, and lists them" $ do
             let view =
@@ -1037,6 +1096,22 @@ limiterAt from to = AtLines limiter (spanning (line from) (line to))
 
 limiterHunks :: Hunks
 limiterHunks = Map.fromList [(limiter, [Hunk 30 20]), (apiTest, [Hunk 1 40])]
+
+-- | 'resets' kept at the triaged severity, and Proven at the other, quoting line 42.
+provenAt :: Severity -> Severity -> ReviewView
+provenAt triaged proven =
+    (viewOf [(resets, Kept triaged Other)])
+        { verifications =
+            Map.singleton
+                resets.id
+                (Proven proven resetQuote (Just (Reach (atLine limiter (line 42) :| []))) FixKept)
+        }
+
+disproven :: Verification
+disproven = Disproven (reason "The limit holds across restarts.") resetQuote
+
+resetQuote :: Evidence
+resetQuote = quoted "src/limiter.ts" 42 "reset()"
 
 resets :: Finding FindingId
 resets =
