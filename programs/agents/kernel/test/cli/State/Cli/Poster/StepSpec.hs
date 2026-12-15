@@ -123,6 +123,15 @@ spec = do
                         plan
             run.end `shouldBe` Stopped (WaitedOut (ServerWaitTooLong 1000))
             lastWrite run `shouldBe` Just (Review "Summary 1" [])
+        it "lists before part 1's summary try when its last write may have landed" $ do
+            let plan = planOf ([], []) []
+                -- Each try is a list's two requests, then the write: writes 3, 6, ...
+                faults = Map.fromList ([(n, BadGateway) | n <- [3, 6, 9, 12, 15]] <> [(18, TimeOut)])
+                run = posting faults plan
+            run.end `shouldBe` Stopped (WaitedOut OutOfTries)
+            writes run `shouldBe` replicate 6 (partReview plan 1 [])
+            markerCounts plan run.pr `shouldBe` [1]
+            map shape (drop (length run.events - 2) run.events) `shouldBe` ["write", "list"]
         it "gives up with no summary try once part 1 is on the pull request" $ do
             let plan = planOf ([], []) [([], [])]
                 part1 = partMarker plan 1

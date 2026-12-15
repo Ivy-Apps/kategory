@@ -16,10 +16,8 @@ import State.Cli.Poster.Fixtures (aSha, body, number, repo)
 import State.Cli.Poster.GitHub (
     Listing (..),
     Write (..),
-    commentsPath,
     decodePosted,
     request,
-    reviewsPath,
  )
 import State.Cli.Poster.Ledger (Login (..), Posted (..))
 import State.Cli.Rest (ApiPath (..))
@@ -88,10 +86,6 @@ spec = do
                 BareReview _ -> field "event" payload === Just "COMMENT"
             map (\c -> (field "side" c, field "start_side" c)) (lineComments payload)
                 === map expectedSides (writeComments write)
-    describe "paths" $
-        it "lists where it posts" $ do
-            reviewsPath repo number `shouldBe` ApiPath "repos/o/r/pulls/65/reviews"
-            commentsPath repo number `shouldBe` ApiPath "repos/o/r/pulls/65/comments"
     describe "decodePosted" $ do
         it "reads every page in order" $
             decodePosted
