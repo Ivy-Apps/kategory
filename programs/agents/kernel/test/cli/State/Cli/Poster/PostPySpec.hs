@@ -49,7 +49,7 @@ spec = describe "the first create-review payload" $
 
 -- | The poster's first write on a pull request with nothing posted yet.
 firstWrite :: PostPlan -> Either String (ApiPath, Value)
-firstWrite plan = case checkCaps plan.headSha plan of
+firstWrite plan = case checkCaps plan of
     Right capped -> case post deadline capped of
         List continue -> case continue midnight (Observed [] []) of
             Write write _ -> Right (request repo number plan.headSha write)

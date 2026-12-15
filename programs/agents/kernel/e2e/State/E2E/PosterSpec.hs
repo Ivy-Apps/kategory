@@ -30,8 +30,6 @@ spec = describe "poster" $ around (withSystemTempDirectory "poster") $ do
                 [ "post"
                 , "--pr"
                 , "42"
-                , "--sha"
-                , headSha
                 , "--report"
                 , plan
                 , "--deadline"

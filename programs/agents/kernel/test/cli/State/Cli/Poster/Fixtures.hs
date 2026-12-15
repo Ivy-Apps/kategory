@@ -151,9 +151,9 @@ planOf firstPart later =
             , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
             )
 
--- | The plan within the poster's caps, for its own head.
+-- | The plan within the poster's caps.
 capped :: PostPlan -> CappedPlan
-capped plan = either (error . show) id (checkCaps plan.headSha plan)
+capped plan = either (error . show) id (checkCaps plan)
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]

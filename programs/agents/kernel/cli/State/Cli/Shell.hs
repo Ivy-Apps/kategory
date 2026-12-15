@@ -366,7 +366,7 @@ import State.Review.Handback (
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
-import State.Review.Post (decodePostPlan)
+import State.Review.Post (PostPlan (..), decodePostPlan)
 import State.Review.Report qualified as Review
 import State.Review.Seed (Tiered (..), lockedNames, lockedReviewers)
 import State.Review.Slot (slotText)
@@ -731,10 +731,10 @@ poster argv = case parsePoster argv of
             Nothing -> refused ("no plan at " <> Text.pack args.report)
             Just raw -> case decodePostPlan (encodeUtf8 raw) of
                 Left why -> refused ("the plan at " <> Text.pack args.report <> ": " <> Text.pack why)
-                Right plan -> case checkCaps args.sha plan of
+                Right plan -> case checkCaps plan of
                     Left capError -> refused (capErrorText capError)
                     Right capped ->
-                        posting repo args.pr args.sha (Step.post args.deadline capped) >>= \case
+                        posting repo args.pr plan.headSha (Step.post args.deadline capped) >>= \case
                             Right () -> pure ExitSuccess
                             Left why -> failed why
     askPosted repo number sha =

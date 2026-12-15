@@ -52,7 +52,7 @@ import State.Review.Post (
     partSummary,
  )
 import State.Show (parsePositive, tshow)
-import State.Step.Artifact (Sha, shaText)
+import State.Step.Artifact (Sha)
 
 -- | A pull request's number in its repository, from 1.
 newtype PrNumber = PrNumber Natural
@@ -88,8 +88,9 @@ data Observed = Observed {reviews :: [Posted], comments :: [Posted]}
 partsCap :: Int
 partsCap = 10
 
-{- | A plan within the poster's caps, for the head it is posted on. Built by
-'checkCaps' alone.
+{- | A plan within the poster's caps. It posts on the head it reviewed, even
+when the pull request's head moved since: a push never voids a review.
+Built by 'checkCaps' alone.
 -}
 newtype CappedPlan = CappedPlan PostPlan
     deriving stock (Eq, Show)
@@ -99,21 +100,18 @@ cappedPlan (CappedPlan plan) = plan
 
 -- | Why a plan is not posted at all.
 data CapError
-    = -- | The plan reviewed the first head, the poster was asked for the second.
-      OtherHead Sha Sha
-    | -- | More than 'partsCap' parts: their count.
+    = -- | More than 'partsCap' parts: their count.
       TooManyParts Int
     | -- | A part with more than 'commentsPerReview' file-level comments: their count.
       TooManyFileComments PartIndex Int
     deriving stock (Eq, Show)
 
-{- | The plan, when it reviewed @sha@ and keeps within 'partsCap' parts and
-'commentsPerReview' file-level comments a part. Each file-level comment is
-its own review and notification, which the decoder does not cap.
+{- | The plan, when it keeps within 'partsCap' parts and 'commentsPerReview'
+file-level comments a part. Each file-level comment is its own review and
+notification, which the decoder does not cap.
 -}
-checkCaps :: Sha -> PostPlan -> Either CapError CappedPlan
-checkCaps sha plan = do
-    unless (plan.headSha == sha) (Left (OtherHead plan.headSha sha))
+checkCaps :: PostPlan -> Either CapError CappedPlan
+checkCaps plan = do
     let count = length plan.parts
     unless (count <= partsCap) (Left (TooManyParts count))
     traverse_ fileCap (partIndices plan.parts)
@@ -125,8 +123,6 @@ checkCaps sha plan = do
 
 capErrorText :: CapError -> Text
 capErrorText = \case
-    OtherHead planned asked ->
-        "the plan reviewed " <> shaText planned <> ", not " <> shaText asked
     TooManyParts count ->
         "the plan has " <> tshow count <> " parts, over the cap of " <> tshow partsCap
     TooManyFileComments index count ->
