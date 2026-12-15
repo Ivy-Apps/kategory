@@ -102,6 +102,7 @@ library review
     State.Review.Gather
     State.Review.Handback
     State.Review.Log
+    State.Review.Noise
     State.Review.Packet
     State.Review.Post
     State.Review.Render
@@ -434,6 +435,7 @@ library review-testlib
   other-modules:
     State.Review.FindingSpec
     State.Review.GatherSpec
+    State.Review.NoiseSpec
     State.Review.PostSpec
     State.Review.RenderSpec
     State.Review.VerificationSpec
@@ -648,6 +650,7 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Effects.CtxFolderSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
@@ -703,6 +706,7 @@ library cli-testlib
     , kategory:run-testlib
     , kategory:testlib
     , optparse-applicative
+    , temporary
     , text
     , time
 

@@ -2,6 +2,7 @@
 module State.Run.EventGen (
     genEnvelope,
     genEvent,
+    genDiffFile,
     genAgentGone,
     genStop,
     genStanding,

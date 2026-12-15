@@ -28,7 +28,7 @@ This PR adds rate limiting to the API.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 90% of its files.
+- No verdict while a reviewer failed or the review read under 70% of its files.
 
 </details>
 

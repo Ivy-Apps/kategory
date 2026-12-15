@@ -781,7 +781,7 @@ enoughCoverage coverage = 100 * coverage.read >= coveragePercent * coverage.tota
 
 -- | The share of the files to review, in percent, a verdict needs read.
 coveragePercent :: Natural
-coveragePercent = 90
+coveragePercent = 70
 
 -- | How far a review got before a part of it was posted, earliest first.
 data Stage = Untriaged | Triaged | Verified

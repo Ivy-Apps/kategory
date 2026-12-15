@@ -88,9 +88,6 @@ def test_manifest_counts_each_files_lines(
         "log",
         "rules",
         "similar",
-        "generated",
-        "vendored",
-        "noise",
         "diff",
     }
 
@@ -262,7 +259,7 @@ def test_an_empty_diff_has_empty_files_and_zero_counts(
     folder = folder_of(out)
     assert code == 0
     assert out.splitlines()[2] == "0 files, +0 -0, cached: no"
-    names = ("diff", "rules", "similar", "generated", "vendored", "noise")
+    names = ("diff", "rules", "similar", "attributes")
     assert {name: (folder / name).read_text() for name in names} == dict.fromkeys(
         names, ""
     )
@@ -348,7 +345,7 @@ def test_a_store_another_account_owns_is_refused(
     assert "belongs to another account" in err
 
 
-# ---- rules, similar, generated ------------------------------------------------
+# ---- rules, similar, attributes -----------------------------------------------
 
 
 def topic(repo: Path, base: dict[str, str], change: dict[str, str]) -> None:
@@ -616,7 +613,25 @@ def test_similar_skips_merges_and_stops_at_ten(
     assert "merge side" not in subjects
 
 
-def test_generated_holds_changed_paths_the_gitattributes_mark_deleted_ones_too(
+type Attribute = tuple[str, str, str]
+
+
+def attributes_of(out: str) -> set[Attribute]:
+    """The folder's `attributes` file: NUL-ended path, attribute and value."""
+    fields = (folder_of(out) / "attributes").read_text().split("\0")[:-1]
+    return set(zip(fields[0::3], fields[1::3], fields[2::3], strict=True))
+
+
+def diff_attributes(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], noise: str = ""
+) -> set[Attribute]:
+    code = main(["diff", "main", "HEAD"], repo, tmp_path / "store", noise)
+    out, _ = capsys.readouterr()
+    assert code == 0
+    return attributes_of(out)
+
+
+def test_attributes_hold_each_changed_paths_set_unset_and_valued_ones_deleted_ones_too(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     topic(
@@ -627,20 +642,39 @@ def test_generated_holds_changed_paths_the_gitattributes_mark_deleted_ones_too(
                     "gen/** linguist-generated",
                     "old.txt linguist-generated=true",
                     "keep.txt -linguist-generated",
+                    "plain.txt !linguist-generated",
                 ]
             ),
             "old.txt": "old\n",
             "keep.txt": "keep\n",
         },
-        {"gen/a.js": "a\n", "keep.txt": "edit\n"},
+        {"gen/a.js": "a\n", "keep.txt": "edit\n", "plain.txt": "p\n"},
     )
     (repo / "old.txt").unlink()
     _ = commit(repo, {}, "delete old")
 
-    assert source(repo, tmp_path, capsys, "generated") == ["gen/a.js", "old.txt"]
+    assert diff_attributes(repo, tmp_path, capsys) == {
+        ("gen/a.js", "linguist-generated", "set"),
+        ("keep.txt", "linguist-generated", "unset"),
+        ("old.txt", "linguist-generated", "true"),
+    }
 
 
-def test_filters_read_the_base_gitattributes_so_a_pr_cannot_hide_its_own_files(
+def test_attributes_hold_no_defaults_only_what_the_repo_says(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    topic(
+        repo,
+        {".gitattributes": "Cargo.lock -linguist-generated\n"},
+        dict.fromkeys(["Cargo.lock", "package-lock.json", "vendor/x.go"], "x\n"),
+    )
+
+    assert diff_attributes(repo, tmp_path, capsys) == {
+        ("Cargo.lock", "linguist-generated", "unset")
+    }
+
+
+def test_attributes_read_the_base_gitattributes_so_a_pr_cannot_hide_its_own_files(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     topic(
@@ -664,13 +698,29 @@ def test_filters_read_the_base_gitattributes_so_a_pr_cannot_hide_its_own_files(
         },
     )
 
-    assert {
-        name: source(repo, tmp_path, capsys, name)
-        for name in ("generated", "vendored", "noise")
-    } == {"generated": ["gen/a.js"], "vendored": ["lib/l.js"], "noise": []}
+    assert diff_attributes(repo, tmp_path, capsys) == {
+        ("gen/a.js", "linguist-generated", "set"),
+        ("lib/l.js", "linguist-vendored", "set"),
+    }
 
 
-def test_a_delta_reads_filters_from_its_base_never_from_prev(
+def test_attributes_ignore_the_users_global_file_and_match_case_sensitively(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    global_file = tmp_path / "global-attributes"
+    _ = global_file.write_text("*.txt review-noise\n")
+    _ = git(repo, "config", "core.attributesFile", str(global_file))
+    _ = git(repo, "config", "core.ignorecase", "true")
+    topic(
+        repo,
+        {".gitattributes": "Vendor/** linguist-vendored\n"},
+        {"vendor/x.go": "x\n", "c.txt": "c\n"},
+    )
+
+    assert diff_attributes(repo, tmp_path, capsys) == set()
+
+
+def test_a_delta_reads_attributes_from_its_base_never_from_prev(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     topic(
@@ -681,89 +731,14 @@ def test_a_delta_reads_filters_from_its_base_never_from_prev(
     prev = commit(repo, {".gitattributes": "src/** review-noise\n"}, "round 1")
     _ = commit(repo, {"src/evil.py": "x\n", "flake.lock": "x\n"}, "round 2")
 
-    def filters(*argv: str) -> dict[str, list[str]]:
+    def delta(*argv: str) -> set[Attribute]:
         _, out, _ = run(repo, tmp_path / "store", capsys, "delta", *argv)
-        return {
-            name: (folder_of(out) / name).read_text().splitlines()
-            for name in ("generated", "noise")
-        }
+        return attributes_of(out)
 
-    assert filters("--base", "main", prev, "HEAD") == {"generated": [], "noise": []}
-    assert filters(prev, "HEAD") == {"generated": ["flake.lock"], "noise": []}
-
-
-def test_default_filters_hold_lockfiles_and_vendored_code_never_files_that_run(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    paths = [
-        "package-lock.json",
-        "web/yarn.lock",
-        "Cargo.lock",
-        "src/__snapshots__/a.test.ts.snap",
-        "web/node_modules/x/index.js",
-        "vendor/github.com/x/y.go",
-        "web/app.min.js",
-        "src/main.py",
-        "gradlew",
-        "gradle/wrapper/gradle-wrapper.jar",
-        "mvnw",
-        ".yarn/releases/yarn-4.0.0.cjs",
-        ".pnp.cjs",
-        ".secrets.baseline",
-    ]
-    topic(
-        repo,
-        {".gitattributes": "Cargo.lock -linguist-generated\n"}
-        | dict.fromkeys(paths, "x\n"),
-        dict.fromkeys(paths, "edit\n"),
-    )
-
-    assert {
-        name: source(repo, tmp_path, capsys, name)
-        for name in ("generated", "vendored", "noise")
-    } == {
-        "generated": [
-            "package-lock.json",
-            "src/__snapshots__/a.test.ts.snap",
-            "web/yarn.lock",
-        ],
-        "vendored": [
-            "vendor/github.com/x/y.go",
-            "web/app.min.js",
-            "web/node_modules/x/index.js",
-        ],
-        "noise": [],
+    assert delta("--base", "main", prev, "HEAD") == {
+        ("flake.lock", "linguist-generated", "unset")
     }
-
-
-def test_default_filters_skip_a_file_the_pr_adds_but_the_base_gitattributes_do_not(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    topic(
-        repo,
-        {".gitattributes": "lib/** linguist-vendored\n", "src/vendor/old.py": "x\n"},
-        {"src/vendor/x.py": "x\n", "src/vendor/old.py": "edit\n", "lib/y.js": "y\n"},
-    )
-
-    assert source(repo, tmp_path, capsys, "vendored") == [
-        "lib/y.js",
-        "src/vendor/old.py",
-    ]
-
-
-def test_default_filters_skip_a_file_the_pr_moves_into_a_vendored_path(
-    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    body = "".join(f"line {i}\n" for i in range(20))
-    topic(repo, {"app.py": body, "vendor/old.py": "x\n"}, {"c": "c\n"})
-    _ = git(repo, "mv", "app.py", "vendor/app.py")
-    _ = commit(
-        repo,
-        {"vendor/app.py": body + "evil()\n", "vendor/old.py": "edit\n"},
-        "move",
-    )
-
-    assert source(repo, tmp_path, capsys, "vendored") == ["vendor/old.py"]
+    assert delta(prev, "HEAD") == set()
 
 
 def test_review_noise_globs_mark_noise_and_a_dir_means_the_files_under_it(
@@ -786,16 +761,13 @@ def test_review_noise_globs_mark_noise_and_a_dir_means_the_files_under_it(
     )
     noise = "# test data\n\nfixtures/\n  docs/  \n/snap/\n"
 
-    code = main(["diff", "main", "HEAD"], repo, tmp_path / "store", noise)
-
-    out, _ = capsys.readouterr()
-    assert code == 0
-    assert (folder_of(out) / "noise").read_text().splitlines() == [
-        "a/fixtures/x.json",
-        "docs/a.md",
-        "fixtures/y.json",
-        "snap/b.txt",
-    ]
+    assert diff_attributes(repo, tmp_path, capsys, noise) == {
+        ("a/fixtures/x.json", "review-noise", "set"),
+        ("docs/a.md", "review-noise", "set"),
+        ("docs/keep.md", "review-noise", "unset"),
+        ("fixtures/y.json", "review-noise", "set"),
+        ("snap/b.txt", "review-noise", "set"),
+    }
 
 
 @pytest.mark.parametrize("line", ["!docs/**", "my docs/**", "a\tb"])
@@ -822,4 +794,4 @@ def test_review_noise_is_part_of_the_folder_key(
 
     assert folders[0] != folders[1]
     assert folders[1] == folders[2] == folders[3]
-    assert (folders[1] / "noise").read_text() == "b.txt\n"
+    assert (folders[1] / "attributes").read_text() == "b.txt\0review-noise\0set\0"

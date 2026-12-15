@@ -615,7 +615,7 @@ changed files =
         { index = Text.unlines (zipWith row [1 :: Int, 3 ..] paths)
         , status = Text.unlines (map ("M\t" <>) paths)
         , diff = Text.unlines (concatMap fileLines files)
-        , filtered = Map.empty
+        , attributes = ""
         }
   where
     paths = map (pathText . fst) files
@@ -1035,7 +1035,7 @@ onGitHub w =
 
 -- | ctx's folder for a diff of no file, under one rule file, with no earlier commit.
 prDiff :: CtxDiff
-prDiff = CtxDiff (DiffFolder "" "" "" Map.empty) "CLAUDE.md\n" ""
+prDiff = CtxDiff (DiffFolder "" "" "" "") "CLAUDE.md\n" ""
 
 -- | GitHub's Gather reply for the PR at 'prUrl': its title, body and refs, these reviews, no issue or thread.
 prReplyWith :: [Value] -> Value

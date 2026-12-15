@@ -14,11 +14,13 @@ module State.Review.Fixtures (
     quoted,
     reason,
     known,
+    attribute,
 ) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Requirement.Id (RequirementId, parseRequirementId)
 import State.Review.Finding (
@@ -96,3 +98,7 @@ reason = Reason . text
 
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")
+
+-- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
+attribute :: Text -> Text -> Text -> Text
+attribute p name value = Text.concat [p, "\0", name, "\0", value, "\0"]

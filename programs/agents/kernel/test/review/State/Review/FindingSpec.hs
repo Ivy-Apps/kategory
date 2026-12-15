@@ -1,12 +1,15 @@
 -- | The review domain's laws: the merge verdict's join and the text codecs' round trips.
 module State.Review.FindingSpec (spec) where
 
+import Data.List (find)
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, forAll, tripping, (===))
+import Hedgehog (Gen, assert, cover, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Review.Finding (
+    Coverage (..),
     Finding (..),
     FindingId (..),
     Group (..),
@@ -23,6 +26,7 @@ import State.Review.Finding (
     confidenceText,
     cweIdFrom,
     cweIdText,
+    enoughCoverage,
     findingIdText,
     fingerprint,
     fingerprintText,
@@ -142,6 +146,39 @@ spec = describe "State.Review.Finding" $ do
                 ( verdict (before <> [lower] <> after)
                     <= verdict (before <> [changed] <> after)
                 )
+
+    describe "enoughCoverage" $ do
+        -- 70% of each total, rounded up by hand: 4 files need 2.8 read, so 3.
+        -- 100 and 101 tell 70% from 69% or 71%, which agree up to 10.
+        it "needs at least 70% of the files to review read, rounded up" $ do
+            let table =
+                    [(0, 0), (1, 1), (2, 2), (3, 3), (4, 3), (5, 4), (6, 5), (7, 5)]
+                        <> [(8, 6), (9, 7), (10, 7), (100, 70), (101, 71)]
+            map (leastEnoughRead . fst) table `shouldBe` map (Just . snd) table
+
+        it "law: reading one more of the same files never makes enough coverage short"
+            . hedgehog
+            $ do
+                coverage@(Coverage read' total) <- forAll genCoverage
+                cover 10 "enough" (enoughCoverage coverage)
+                assert
+                    ( not (enoughCoverage coverage)
+                        || enoughCoverage (Coverage (min total (read' + 1)) total)
+                    )
+
+        it "law: one more file read never makes enough coverage short" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "enough" (enoughCoverage coverage)
+            assert
+                ( not (enoughCoverage coverage)
+                    || enoughCoverage (Coverage (read' + 1) (total + 1))
+                )
+
+        it "law: one more file unread never makes short coverage enough" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "short" (not (enoughCoverage coverage))
+            assert
+                (enoughCoverage coverage || not (enoughCoverage (Coverage read' (total + 1))))
 
     describe "Category" $ do
         it "groups correctness, efficiency and evolvability by the category's case" $
@@ -405,6 +442,19 @@ spec = describe "State.Review.Finding" $ do
 
 genJudgements :: Gen [Judgement]
 genJudgements = Gen.list (Range.linear 0 4) Gen.enumBounded
+
+{- | The fewest of @total@ files read that make enough coverage, found by
+search: every smaller count falls short.
+-}
+leastEnoughRead :: Natural -> Maybe Natural
+leastEnoughRead total = find (\read' -> enoughCoverage (Coverage read' total)) [0 .. total]
+
+-- | Any share of up to 200 files read, the empty diff included.
+genCoverage :: Gen Coverage
+genCoverage = do
+    total <- Gen.integral (Range.linear 0 200)
+    read' <- Gen.integral (Range.constant 0 total)
+    pure (Coverage read' total)
 
 -- | Another reviewer of the same rule: the lane itself, or any group.
 sameRule :: ReviewerId -> Gen ReviewerId

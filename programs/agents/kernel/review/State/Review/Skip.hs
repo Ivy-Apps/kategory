@@ -10,8 +10,9 @@ module State.Review.Skip (
 import Data.Text (Text)
 import State.Step.Artifact (NonBlank)
 
-{- | The kind of file no reviewer reads, as @ctx diff@ marks it from the base
-tree's attributes. A file of two kinds is of the first, in this order.
+{- | The kind of file no reviewer reads, as 'State.Review.Noise.classify'
+marks it from the base tree's attributes and its defaults. A file of two kinds
+is of the first, in this order.
 -}
 data Filter
     = -- | A tool wrote it: a lockfile, a source map (@linguist-generated@).
@@ -22,7 +23,7 @@ data Filter
       Noise
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | As @ctx diff@ names its path file, and the log and the packet spell it.
+-- | As the log and the packet spell it.
 filterName :: Filter -> Text
 filterName = \case
     Generated -> "generated"

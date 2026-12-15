@@ -259,13 +259,15 @@ jobs:
   [above](#review). While the run is unfinished it resumes the lead's
   session, at most twice, then fails.
 - The review skips noise: lockfiles, snapshots, `node_modules/`, `vendor/`,
-  `*.min.js` and the like, and what your base branch's `.gitattributes`
-  marks `linguist-generated`, `linguist-vendored` or `review-noise`. A
+  `*.min.js`, SQLx query files, generated Go files the pull request adds
+  and the like, and what your base branch's `.gitattributes` marks
+  `linguist-generated`, `linguist-vendored` or `review-noise`. A
   `-linguist-generated` there keeps a default out. `noise` adds globs, one
   gitattributes pattern per line; `dir/` means the files under it. A line
   with a space or a leading `!` is refused. Files that run, such as
-  `gradlew`, are never skipped by default. Nor is a file the pull request
-  adds: only your `.gitattributes` and `noise` skip those.
+  `gradlew`, are never skipped by default. The defaults apply to files the
+  pull request adds too. They live in
+  [`Noise.hs`](../programs/agents/kernel/review/State/Review/Noise.hs).
 - The workflow checks out the pull request with its whole history and
   installs Nix itself. Your dev shell is not used.
 - Caches: `cachix-name` for a Cachix cache it pulls from, and pushes to

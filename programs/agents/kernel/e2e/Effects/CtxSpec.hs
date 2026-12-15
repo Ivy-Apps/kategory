@@ -3,7 +3,6 @@ shell specs run on failing as ctx does.
 -}
 module Effects.CtxSpec (spec) where
 
-import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Doubles.Ctx (runCtxScripted)
@@ -17,11 +16,14 @@ import Effects.FileSystem (
     runFileSystemIO,
  )
 import Effects.TempRepo (commitIn, gitIn)
+import State.Review.Finding (pathText)
 import State.Review.Gather (
     DiffFolder (..),
     SimilarCommit (..),
+    diffIndex,
     parseSimilarCommits,
  )
+import State.Review.Log (DiffFile (..))
 import State.Review.Skip (Filter (..))
 import State.Run.Event (Sha (..))
 import State.Run.Event qualified as Event
@@ -40,13 +42,26 @@ spec = describe "Effects.Ctx" $ around withBranch $ do
                 , diff.rules
                 , map (.subject) <$> parseSimilarCommits diff.similar
                 )
-                `shouldBe` ("M\ta.txt\nA\tb.txt\n", "CLAUDE.md\n", Right ["base" :: Text])
+                `shouldBe` ( "A\t" <> sqlx <> "\nA\tCargo.lock\nM\ta.txt\nA\tb.txt\n"
+                           , "CLAUDE.md\n"
+                           , Right ["base" :: Text]
+                           )
 
-    it "reads each filter's paths, as the base tree's attributes mark them" $ \branch -> do
+    it "leaves the lockfile and SQLx query files a PR adds out of the review" $ \branch -> do
         diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
 
-        diff.folder.filtered
-            `shouldBe` Map.fromList [(Generated, ""), (Vendored, "b.txt\n"), (Noise, "")]
+        map (\file -> (pathText file.path, file.filtered)) <$> diffIndex diff.folder
+            `shouldBe` Right
+                [ (sqlx, Just Generated)
+                , ("Cargo.lock", Just Generated)
+                , ("a.txt", Nothing)
+                , ("b.txt", Just Vendored)
+                ]
+
+    it "reads the attributes the base tree gives the changed paths" $ \branch -> do
+        diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+
+        diff.folder.attributes `shouldBe` "b.txt\0linguist-vendored\0set\0"
 
     it
         "answers as ctx does: a diff of two commits, a failure for a head the repo lacks"
@@ -75,8 +90,8 @@ data Outcome = Done | Failed
 outcome :: Either CtxFailed CtxDiff -> Outcome
 outcome = either (const Failed) (const Done)
 
-{- | A repo whose branch edits @a.txt@ and adds @b.txt@ on @base@, which has
-a rule file and marks @b.txt@ vendored.
+{- | A repo whose branch edits @a.txt@ and adds @b.txt@, a lockfile and an
+SQLx query file on @base@, which has a rule file and marks @b.txt@ vendored.
 -}
 data Branch = Branch {work :: FilePath, base :: Sha, head :: Sha}
 
@@ -92,8 +107,20 @@ withBranch test = withSystemTempDirectory "state-ctx" $ \root -> do
             , (".gitattributes", "b.txt linguist-vendored\n")
             ]
             "base"
-    head' <- commitIn work [("a.txt", "two\n"), ("b.txt", "new\n")] "branch"
+    head' <-
+        commitIn
+            work
+            [ ("a.txt", "two\n")
+            , ("b.txt", "new\n")
+            , ("Cargo.lock", "version = 4\n")
+            , (Text.unpack sqlx, "{}\n")
+            ]
+            "branch"
     test Branch {work, base, head = head'}
+
+-- | An SQLx offline query file: Linguist marks it generated.
+sqlx :: Text
+sqlx = ".sqlx/query-" <> Text.replicate 64 "a" <> ".json"
 
 inRepo :: Branch -> Eff '[Ctx, WrFileSystem, RoFileSystem, IOE] a -> IO a
 inRepo branch = runEff . runFileSystemIO . runCtxIO . inDirectory branch.work
