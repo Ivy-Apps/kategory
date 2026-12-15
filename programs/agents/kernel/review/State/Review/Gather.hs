@@ -53,13 +53,11 @@ import Data.ByteString qualified as ByteString
 import Data.Char (isOctDigit, ord)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
-import Data.List (find, isPrefixOf, sortOn)
+import Data.List (isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, mapMaybe)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -83,13 +81,13 @@ import State.Review.Finding (
     roundText,
  )
 import State.Review.Log (Change (..), DiffFile (..), Source (..))
+import State.Review.Noise (Header (..), attrs, classify, parseAttributes)
 import State.Review.Render (
     Hunk (..),
     PostedBullet (..),
     parseBullets,
     parseInline,
  )
-import State.Review.Skip (Filter)
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -863,21 +861,22 @@ commitLine c = "- `" <> Text.take 7 (shaText c.sha) <> "` " <> c.subject
 
 -- * The diff index
 
-{- | The files of a @ctx diff@ folder the diff index reads: each filter's
-paths, one per line, under its 'filterName'.
+{- | The files of a @ctx diff@ folder the diff index reads. @attributes@ is
+@git check-attr -a -z@ on the changed paths, as 'parseAttributes' reads it.
 -}
 data DiffFolder = DiffFolder
     { index :: Text
     , status :: Text
     , diff :: Text
-    , filtered :: Map Filter Text
+    , attributes :: Text
     }
     deriving stock (Eq, Show)
 
 {- | The diff's files: paths from @index@ (from @--name-only -z@, so never
 quoted), each change from @status@, row for row in the same order, and the
-hunks from the @\@\@@ headers inside each file's range of @diff@. A folder
-whose files disagree is a bug: 'Left'.
+hunks from the @\@\@@ headers inside each file's range of @diff@. Its filter
+is the one 'classify' gives from its attributes, and an added file's header.
+A folder whose files disagree is a bug: 'Left'.
 
 A path 'parsePath' refuses, with a space or a colon, is left out: no finding
 can name it, and the reviewers still read it in the diff.
@@ -893,22 +892,40 @@ diffIndex folder = do
                 <> show (length changes)
                 <> " status rows"
             )
-    catMaybes <$> zipWithM file rows changes
+    byPath <- parseAttributes folder.attributes
+    catMaybes <$> zipWithM (file byPath) rows changes
   where
-    file (raw, first, final) change = do
-        hunks <- traverse hunkOf (filter (Text.isPrefixOf "@@ ") (slice first final))
-        pure
-            ( DiffFile
-                <$> parsePath raw
-                <*> change
-                <*> pure (find (Set.member raw . marked) [minBound .. maxBound])
-                <*> pure hunks
-            )
+    file byPath (raw, first, final) change = do
+        let section = slice first final
+        hunks <- traverse hunkOf (filter (Text.isPrefixOf "@@ ") section)
+        pure $ do
+            path <- parsePath raw
+            change' <- change
+            let given = Map.findWithDefault (attrs []) path byPath
+            pure
+                (DiffFile path change' (classify given path (headerOf change' section)) hunks)
     diffLines = Text.lines folder.diff
     slice first final = take (final - first + 1) (drop (first - 1) diffLines)
-    -- The first filter in order wins: ctx lists a file under each it matches.
-    marked kind = Map.findWithDefault Set.empty kind byFilter
-    byFilter = Set.fromList . Text.lines <$> folder.filtered
+
+{- | An added file's first 40 lines, the @+@ lines of its one hunk. Any other
+change has none: a PR that prepends a generated-code line to a file it edits
+must not hide its edits.
+-}
+headerOf :: Change -> [Text] -> Header
+headerOf = \case
+    Added ->
+        Header
+            . take 40
+            . mapMaybe (Text.stripPrefix "+")
+            . drop 1
+            . dropWhile (not . Text.isPrefixOf "@@ ")
+    Modified -> none
+    Deleted -> none
+    Renamed _ -> none
+    Copied _ -> none
+    TypeChanged -> none
+  where
+    none = const (Header [])
 
 -- | @<path> <first> <last>@, read from the right: the path may hold spaces.
 indexRow :: Text -> Either String (Text, Int, Int)

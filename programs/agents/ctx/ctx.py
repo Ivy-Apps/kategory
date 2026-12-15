@@ -35,13 +35,6 @@ STORE = Path("/tmp/ctx")  # noqa: S108
 # not steer the PR's own review (OWASP LLM01).
 UNTRUSTED = " (changed by this PR: untrusted)"
 
-# Each filter's folder file and the attribute that marks a path for it.
-FILTERS = {
-    "generated": "linguist-generated",
-    "vendored": "linguist-vendored",
-    "noise": "review-noise",
-}
-
 # What each file in a folder holds, in the order the manifest lists them.
 MEANINGS = {
     "index": "<path> <first> <last>: each file's line range in diff",
@@ -51,10 +44,6 @@ MEANINGS = {
     "ancestor": "yes|no: prev is an ancestor of head",
     "rules": f"rule files for the changed paths, from head; '{UNTRUSTED.strip()}' ends one the diff changes",
     "similar": "<sha> <subject>: up to 10 earlier commits on those paths",
-    **{
-        file: f"changed paths with {attribute} set, one per line"
-        for file, attribute in FILTERS.items()
-    },
     "diff": "unified diff",
 }
 # How to read one file's range in diff, from its index row.
@@ -86,10 +75,12 @@ Folder files (ancestor: delta only)
     + "Read     index first, then diff. Both are files in the folder line 1\n"
     + f"         prints, an absolute path: <folder>/diff, with {READ_RANGE}\n"
     + """\
-Attrs    generated, vendored and noise read the merge-base's .gitattributes over
-         ctx's defaults (lockfiles, node_modules/, *.min.js, ...), which skip
-         files the range adds; a delta reads merge-base(--base, head)'s, or the
-         defaults alone without --base
+Attrs    The folder's attributes file, for the state kernel, not the manifest:
+         git check-attr -a -z on the changed paths (path, attribute, value,
+         each ending in NUL). It reads the merge-base's .gitattributes over
+         REVIEW_NOISE; a delta reads merge-base(--base, head)'s, or
+         REVIEW_NOISE alone without --base. The kernel classifies each file
+         from them and its defaults (lockfiles, node_modules/, *.min.js, ...)
 Env      REVIEW_NOISE: more review-noise globs, one gitattributes pattern per
          line; a dir/ means the files under it
 Exit     0 ok (cached reruns too)  2 bad usage, ref or REVIEW_NOISE  1 git or disk failure
@@ -409,7 +400,7 @@ def from_commit(target: Range) -> str:
 
 
 def attributes_commit(target: Range) -> str:
-    """The tree whose .gitattributes the filters read: one the reviewed work
+    """The tree whose .gitattributes `attributes` reads: one the reviewed work
     did not write."""
     match target:
         case DiffRange(merge_base=sha) | DeltaRange(attributes_from=sha):
@@ -511,7 +502,7 @@ def nul_split(data: bytes) -> list[bytes]:
     return [name for name in data.split(b"\0") if name]
 
 
-# ---- Rules, similar commits and filtered paths ------------------------------
+# ---- Rules, similar commits and attributes ---------------------------------
 
 
 def sources(repo: Path, target: Range, names: list[bytes], noise: NoiseGlobs) -> Files:
@@ -520,7 +511,7 @@ def sources(repo: Path, target: Range, names: list[bytes], noise: NoiseGlobs) ->
     match names:
         case []:
             # `git log` with no paths would list the whole history.
-            return {"rules": b"", "similar": b""} | dict.fromkeys(FILTERS, b"")
+            return {"rules": b"", "similar": b"", "attributes": b""}
         case _:
             touched = [PurePosixPath(os.fsdecode(n)) for n in names]
             changed = set(touched)
@@ -530,33 +521,8 @@ def sources(repo: Path, target: Range, names: list[bytes], noise: NoiseGlobs) ->
                     for path in rules(repo, target.head.tree, touched)
                 ),
                 "similar": similar(repo, from_commit(target), names),
-            } | filtered(
-                repo, attributes_commit(target), names, added(repo, target), noise
-            )
-
-
-def added(repo: Path, target: Range) -> set[bytes]:
-    """The paths the from commit lacks. A file renamed or copied into a path
-    counts, so a PR cannot hide new code by moving it under vendor/. A
-    delta's are those absent at prev: one the PR added in an earlier round
-    was added in that round's diff.
-
-    `--no-renames` makes every new path an A row, whatever `-M` or the
-    user's config would pair it with."""
-    return set(
-        nul_split(
-            git(
-                repo,
-                "diff",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                "--diff-filter=A",
-                from_commit(target),
-                target.head.tree,
-            )
-        )
-    )
+                "attributes": attributes(repo, attributes_commit(target), names, noise),
+            }
 
 
 # Instruction files in each directory: Claude Code's in the order it reads
@@ -735,123 +701,40 @@ def similar(repo: Path, start: str, names: list[bytes]) -> bytes:
     )
 
 
-def filtered(
-    repo: Path,
-    attributes_from: str,
-    names: list[bytes],
-    added: set[bytes],
-    noise: NoiseGlobs,
-) -> Files:
-    """Per filter, the paths of `names` whose attribute is set or true.
+def attributes(
+    repo: Path, attributes_from: str, names: list[bytes], noise: NoiseGlobs
+) -> bytes:
+    """`git check-attr -a -z` on `names`: each set, unset or valued attribute
+    as a path, attribute and value field, each ending in NUL. The state
+    kernel reads the ones it knows and applies its defaults to the rest.
 
     Read from `attributes_from`, a tree the reviewed work did not write, so a
     PR that edits `.gitattributes` cannot hide its own files. Its
-    `.gitattributes` override the defaults and REVIEW_NOISE, which sit in
-    `core.attributesFile`, as on GitHub. The defaults skip the `added`
-    paths: a guess must never hide a file the PR adds, such as its own
-    `vendor/` code. The repo's `.gitattributes` and REVIEW_NOISE, its
-    owner's word, still filter them. A path may land in more than one filter.
-    """
-    own = "".join(f"{glob} review-noise\n" for glob in noise.globs)
-    hits = set_attributes(
-        repo,
-        attributes_from,
-        [n for n in names if n not in added],
-        NOISE_DEFAULTS + own,
-    ) | set_attributes(repo, attributes_from, [n for n in names if n in added], own)
-    return {
-        file: b"".join(
-            path + b"\n" for path in names if (path, attribute.encode()) in hits
-        )
-        for file, attribute in FILTERS.items()
-    }
-
-
-def set_attributes(
-    repo: Path, attributes_from: str, names: list[bytes], defaults: str
-) -> set[tuple[bytes, bytes]]:
-    """The (path, attribute) pairs of FILTERS set or true on `names`, with
-    `defaults` as `core.attributesFile`. Read through a temp index:
-    `check-attr --source` needs git 2.40, and ctx runs the session's git."""
+    `.gitattributes` override REVIEW_NOISE, which sits in
+    `core.attributesFile`, as on GitHub. That file is always passed, empty
+    without REVIEW_NOISE, so the user's global attributes never apply, and
+    GIT_ATTR_NOSYSTEM drops the system's: the folder's key holds neither.
+    `core.ignorecase=false` matches case-sensitively, as the kernel's defaults
+    do. Read through a temp index: `check-attr --source` needs git 2.40, and
+    ctx runs the session's git."""
     with temp_index() as (index, env):
-        attributes = index.parent / "attributes"
-        _ = attributes.write_text(defaults)
+        own = index.parent / "attributes"
+        _ = own.write_text("".join(f"{glob} review-noise\n" for glob in noise.globs))
         _ = git(repo, "read-tree", attributes_from, env=env)
-        out = git(
+        return git(
             repo,
             "-c",
-            f"core.attributesFile={attributes}",
+            f"core.attributesFile={own}",
+            "-c",
+            "core.ignorecase=false",
             "check-attr",
             "--cached",
             "--stdin",
             "-z",
-            *FILTERS.values(),
-            env=env,
+            "-a",
+            env=env | {"GIT_ATTR_NOSYSTEM": "1"},
             input=b"".join(name + b"\0" for name in names),
         )
-    fields = out.split(b"\0")
-    return {
-        (path, attribute)
-        for path, attribute, value in zip(
-            fields[0::3], fields[1::3], fields[2::3], strict=False
-        )
-        if value in {b"set", b"true"}
-    }
-
-
-# Linguist's path-only generated.rb and vendor.yml rules, plus lockfiles and
-# snapshots it misses, as gitattributes(5) lines. Content checks (minified,
-# "Code generated") are left out. Lockfiles and vendored code are filtered,
-# though they pin or hold what builds run: a repo that reviews one opts it back
-# in with `-linguist-generated` or `-linguist-vendored` in its .gitattributes,
-# as this repo does for flake.lock. Never a script or allowlist that runs or
-# vets what runs (gradlew, mvnw, gradle/wrapper, .yarn/releases, .pnp.*,
-# .secrets.baseline): no repo would think to opt one back in. They never apply
-# to a file the PR adds (see `filtered`): a large vendor import is the review
-# lead's to defer, with a reason.
-NOISE_DEFAULTS = """\
-package-lock.json linguist-generated
-npm-shrinkwrap.json linguist-generated
-pnpm-lock.yaml linguist-generated
-yarn.lock linguist-generated
-bun.lock linguist-generated
-bun.lockb linguist-generated
-deno.lock linguist-generated
-composer.lock linguist-generated
-Gemfile.lock linguist-generated
-Cargo.lock linguist-generated
-Cargo.toml.orig linguist-generated
-go.sum linguist-generated
-Gopkg.lock linguist-generated
-glide.lock linguist-generated
-poetry.lock linguist-generated
-pdm.lock linguist-generated
-uv.lock linguist-generated
-pixi.lock linguist-generated
-Pipfile.lock linguist-generated
-flake.lock linguist-generated
-MODULE.bazel.lock linguist-generated
-Package.resolved linguist-generated
-.terraform.lock.hcl linguist-generated
-Manifest.toml linguist-generated
-JuliaManifest.toml linguist-generated
-*.js.map linguist-generated
-*.css.map linguist-generated
-**/__snapshots__/** linguist-generated
-**/.idea/** linguist-generated
-**/Pods/** linguist-generated
-**/Carthage/Build/** linguist-generated
-**/node_modules/** linguist-vendored
-**/bower_components/** linguist-vendored
-**/vendor/** linguist-vendored
-**/vendors/** linguist-vendored
-**/third_party/** linguist-vendored
-**/third-party/** linguist-vendored
-*.min.js linguist-vendored
-*.min.css linguist-vendored
-*-min.js linguist-vendored
-*-min.css linguist-vendored
-"""
 
 
 def materialize(store: Path, name: str, make: Callable[[], Files]) -> tuple[Path, bool]:

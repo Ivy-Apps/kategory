@@ -1013,7 +1013,7 @@ baseReview world parent = do
             { ctxDiffs =
                 [
                     ( (Branch "main", headOf w.commits)
-                    , CtxDiff (DiffFolder "" "" "" Map.empty) "" ""
+                    , CtxDiff (DiffFolder "" "" "" "") "" ""
                     )
                 ]
             }

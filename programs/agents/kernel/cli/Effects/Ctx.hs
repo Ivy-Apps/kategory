@@ -1,7 +1,8 @@
 {- | A branch's diff as the @ctx@ on PATH writes it, run in the directory
 'Effects.FileSystem.inDirectory' scopes: the merge base of two commits to the second, read back from the
 folder @ctx diff@ prints. A @ctx@ that fails, as on a commit the repo lacks,
-throws 'CtxFailed': a review never reads a diff it could not get.
+or one too old to write the attributes file, throws 'CtxFailed': a review
+never reads a diff it could not get.
 -}
 module Effects.Ctx (
     Ctx (..),
@@ -12,8 +13,8 @@ module Effects.Ctx (
 ) where
 
 import Control.Exception (Exception)
+import Control.Exception qualified as Exception
 import Data.ByteString qualified as ByteString
-import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -30,7 +31,6 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Exception (throwIO)
 import Effects.FileSystem (RoFileSystem, procHere)
 import State.Review.Gather (DiffFolder (..))
-import State.Review.Skip (filterName)
 import State.Run.Event (Branch (..))
 import State.Step.Artifact (Sha, shaText)
 import System.Directory (doesFileExist)
@@ -53,7 +53,9 @@ data CtxDiff = CtxDiff
     }
     deriving stock (Eq, Show)
 
--- | What @ctx@ printed on stderr when it failed: its message and fix line.
+{- | What @ctx@ printed on stderr when it failed, or why its folder is
+unusable: a message and a fix line.
+-}
 newtype CtxFailed = CtxFailed Text
     deriving stock (Show)
 
@@ -84,14 +86,22 @@ readFolder dir =
                 <$> file "index"
                 <*> file "status"
                 <*> file "diff"
-                <*> (Map.fromList <$> traverse filtered [minBound .. maxBound])
+                <*> attributes
             )
         <*> file "rules"
         <*> file "similar"
   where
     file name = decodeUtf8Lenient <$> ByteString.readFile (dir </> name)
-    -- An older ctx on PATH writes no file of a newer filter: none marked.
-    filtered kind = do
-        let name = Text.unpack (filterName kind)
-        exists <- doesFileExist (dir </> name)
-        (,) kind <$> if exists then file name else pure ""
+    -- An older ctx on PATH writes no attributes: reading on would drop the
+    -- repo's opt-outs without a word, so it fails loudly instead.
+    attributes =
+        doesFileExist (dir </> "attributes") >>= \case
+            True -> file "attributes"
+            False ->
+                Exception.throwIO
+                    ( CtxFailed
+                        ( "ctx wrote no attributes file in "
+                            <> Text.pack dir
+                            <> ": the ctx on PATH is older than state\nfix: put the ctx of this state's build first on PATH"
+                        )
+                    )

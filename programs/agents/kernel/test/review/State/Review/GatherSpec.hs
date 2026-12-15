@@ -5,6 +5,7 @@ import Control.Monad (when)
 import Data.Aeson (Value (Null, Number, Object, String), object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (isLeft)
 import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -660,7 +661,7 @@ spec = describe "State.Review.Gather" $ do
                     "a b.txt 1 3\n"
                     "A\ta b.txt\n"
                     "diff --git a/a b.txt b/a b.txt\n+++ b/a b.txt\n@@ -0,0 +1 @@\n"
-                    Map.empty
+                    ""
                 )
                 `shouldBe` Right []
 
@@ -677,8 +678,61 @@ spec = describe "State.Review.Gather" $ do
                     )
             let (index, diff) = diffOf files
                 status = Text.concat ["M\t" <> pathText p <> "\n" | (p, _) <- files]
-            diffIndex (DiffFolder index status diff Map.empty)
+            diffIndex (DiffFolder index status diff "")
                 === Right [DiffFile p Modified Nothing hunks | (p, hunks) <- files]
+
+        it "refuses attributes that end mid-entry" $
+            diffIndex folder {attributes = "gen/api.ts\0linguist-generated\0"}
+                `shouldSatisfy` isLeft
+
+        it "leaves the lockfiles and SQLx query files a PR adds out, and its source in" $
+            filters
+                ( changedFolder
+                    ""
+                    [ ("A", path "Cargo.lock", ["version = 4"])
+                    , ("A", path "nix/flake.lock", ["{}"])
+                    , ("A", path sqlx, ["{}"])
+                    , ("A", path "src/main.rs", ["fn main() {}"])
+                    ]
+                )
+                `shouldBe` Right
+                    [ (path "Cargo.lock", Just Generated)
+                    , (path "nix/flake.lock", Just Generated)
+                    , (path sqlx, Just Generated)
+                    , (path "src/main.rs", Nothing)
+                    ]
+
+        it
+            "reads a Go header only on a file the PR adds: an edited file stays in review"
+            $ filters
+                ( changedFolder
+                    ""
+                    [ ("A", path "api/new.go", goHeader)
+                    , ("M", path "api/old.go", goHeader)
+                    ]
+                )
+                `shouldBe` Right [(path "api/new.go", Just Generated), (path "api/old.go", Nothing)]
+
+        it "keeps a lockfile the repo unsets linguist-generated on in review" $
+            filters
+                ( changedFolder
+                    (attribute "Cargo.lock" "linguist-generated" "unset")
+                    [("A", path "Cargo.lock", ["version = 4"]), ("M", path "go.sum", ["x"])]
+                )
+                `shouldBe` Right [(path "Cargo.lock", Nothing), (path "go.sum", Just Generated)]
+
+        it "law: a file's filter is the same in any order of the diff's files" $ hedgehog $ do
+            files <- forAll genChanged
+            marks <- forAll (genMarks files)
+            shuffled <- forAll (Gen.shuffle files)
+            let byPath = fmap Map.fromList . filters . changedFolder marks
+            byPath shuffled === byPath files
+
+        it "law: a path rule marks a file the PR adds as it marks one it edits" $ hedgehog $ do
+            files <- forAll genChanged
+            marks <- forAll (genMarks files)
+            let as code = filters (changedFolder marks [(code, p, body) | (_, p, body) <- files])
+            as "A" === as "M"
   where
     earlierOf reviews threads = map (.finding) <$> postedOf reviews threads
     postedOf reviews threads = (.earlier) . fromPr <$> parseGather (reply reviews threads)
@@ -1047,21 +1101,95 @@ folder =
                 , "+++ b/gen/api.ts"
                 , "@@ -0,0 +1 @@"
                 ]
-        , filtered =
-            Map.fromList
-                [ (Generated, "gen/api.ts\n")
-                , (Vendored, "")
-                , (Noise, "gen/api.ts\nsrc/new.ts\n")
+        , attributes =
+            Text.concat
+                [ attribute "gen/api.ts" "review-noise" "set"
+                , attribute "gen/api.ts" "linguist-generated" "set"
+                , attribute "src/new.ts" "review-noise" "set"
+                , attribute "src/new.ts" "text" "auto"
                 ]
         }
 
+-- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
+attribute :: Text -> Text -> Text -> Text
+attribute p name value = Text.concat [p, "\0", name, "\0", value, "\0"]
+
+{- | A folder of these files, each a @git diff --name-status@ code, its path
+and its lines, all in one hunk, with these attributes.
+-}
+changedFolder :: Text -> [(Text, Path, [Text])] -> DiffFolder
+changedFolder attributes files =
+    DiffFolder
+        { index
+        , status =
+            Text.concat [code <> "\t" <> pathText p <> "\n" | (code, p, _) <- files]
+        , diff
+        , attributes
+        }
+  where
+    (index, diff) = sectionsOf [(p, hunk body) | (_, p, body) <- files]
+    hunk body = ("@@ -0,0 +1," <> tshow (length body) <> " @@") : map ("+" <>) body
+
+-- | What 'diffIndex' marks each file of the folder with, by path.
+filters :: DiffFolder -> Either String [(Path, Maybe Filter)]
+filters = fmap (map (\file -> (file.path, file.filtered))) . diffIndex
+
+-- | An SQLx offline query file: Linguist marks it generated.
+sqlx :: Text
+sqlx = ".sqlx/query-" <> Text.replicate 64 "0" <> ".json"
+
+-- | A Go file's first lines, as @go generate@'s tools write them.
+goHeader :: [Text]
+goHeader = ["// Code generated by protoc-gen-go. DO NOT EDIT.", "", "package api"]
+
+-- | Files of distinct paths, each added or modified, with lines no header rule reads.
+genChanged :: Gen [(Text, Path, [Text])]
+genChanged =
+    nubOrdOn (\(_, p, _) -> p)
+        <$> Gen.list
+            (Range.linear 0 6)
+            ((,,) <$> Gen.element ["A", "M"] <*> genNoisyPath <*> genBody)
+
+-- | Attributes some of the files' paths hold, of every state and one no filter reads.
+genMarks :: [(Text, Path, [Text])] -> Gen Text
+genMarks files = Text.concat <$> traverse mark files
+  where
+    mark (_, p, _) =
+        Text.concat
+            <$> Gen.list
+                (Range.linear 0 2)
+                ( attribute (pathText p)
+                    <$> Gen.element ["linguist-generated", "linguist-vendored", "review-noise", "text"]
+                    <*> Gen.element ["set", "unset", "true", "false", "unspecified"]
+                )
+
+-- | A path a default rule may mark, or any other.
+genNoisyPath :: Gen Path
+genNoisyPath =
+    Gen.choice
+        [ genPath
+        , path <$> Gen.element ["Cargo.lock", "web/yarn.lock", "vendor/x.go", "a.min.js"]
+        , path . (".sqlx/query-" <>) . (<> ".json")
+            <$> Gen.text (Range.singleton 64) Gen.hexit
+        ]
+
+-- | Lines no default rule reads as a generated-code header.
+genBody :: Gen [Text]
+genBody = Gen.list (Range.linear 0 3) (Gen.text (Range.linear 0 10) Gen.alphaNum)
+
 -- | A diff of the files given, each with its hunks' headers, and its index.
 diffOf :: [(Path, [Hunk])] -> (Text, Text)
-diffOf files = (Text.concat indexRows, Text.unlines (concat sections))
+diffOf files = sectionsOf [(p, map header hunks) | (p, hunks) <- files]
+  where
+    header h = "@@ -1,3 +" <> tshow h.start <> "," <> tshow h.count <> " @@"
+
+-- | A diff of the files given, each with the lines below its @diff --git@ line, and its index.
+sectionsOf :: [(Path, [Text])] -> (Text, Text)
+sectionsOf files = (Text.concat indexRows, Text.unlines (concat sections))
   where
     sections =
-        [ ("diff --git a/" <> pathText p <> " b/" <> pathText p) : map header hunks
-        | (p, hunks) <- files
+        [ ("diff --git a/" <> pathText p <> " b/" <> pathText p) : body
+        | (p, body) <- files
         ]
     starts = scanl (+) 1 (map length sections)
     indexRows =
@@ -1073,7 +1201,6 @@ diffOf files = (Text.concat indexRows, Text.unlines (concat sections))
             <> "\n"
         | ((p, _), section, first) <- zip3 files sections starts
         ]
-    header h = "@@ -1,3 +" <> tshow h.start <> "," <> tshow h.count <> " @@"
 
 genHunk :: Gen Hunk
 genHunk =
