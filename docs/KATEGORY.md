@@ -289,7 +289,7 @@ jobs:
 - `budget-minutes` is the review job's timeout, at least 8. The build and
   the review step time out first, the review 5 minutes before the job, so
   a stuck review still uploads its report, which posts as Incomplete. The
-  review step sets `REVIEW_DEADLINE`, its end in seconds since the epoch.
+  review step sets `REVIEW_DEADLINE`, its end in seconds since the epoch. It is not extended.
 - Reviewers can `git fetch` a private repository: the review job's
   read-only token serves git.
 - It posts one review on the reviewed commit: a summary with the verdict,
