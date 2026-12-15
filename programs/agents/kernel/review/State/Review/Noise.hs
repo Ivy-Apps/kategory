@@ -18,9 +18,7 @@ module State.Review.Noise (
     AttrState (..),
     Attrs,
     attrs,
-    attrState,
     attributeName,
-    valueState,
     parseAttributes,
     Header (..),
     classify,
@@ -59,46 +57,6 @@ with f state (Attrs states) = Attrs $ case state of
 
 attrState :: Filter -> Attrs -> AttrState
 attrState f (Attrs states) = Map.findWithDefault Unspecified f states
-
--- | The gitattributes(5) attribute that marks a file with the filter.
-attributeName :: Filter -> Text
-attributeName = \case
-    Generated -> "linguist-generated"
-    Vendored -> "linguist-vendored"
-    Noise -> "review-noise"
-
-{- | An attribute's state from the value @git check-attr@ prints, as
-Linguist's @boolean_attribute@ reads it: any value but these sets it.
--}
-valueState :: Text -> AttrState
-valueState = \case
-    "unset" -> Unset
-    "false" -> Unset
-    "unspecified" -> Unspecified
-    _ -> Set
-
-{- | The attributes of each path from @git check-attr -a -z@: NUL-terminated
-path, attribute and value fields. A path it does not name has every attribute
-'Unspecified'. An attribute no 'Filter' uses, such as @text@, is ignored, as is
-a path 'parsePath' refuses: its file is left out of the review anyway. git
-prints @attr=unset@ and @-attr@ alike, so both read as 'Unset'.
--}
-parseAttributes :: Text -> Either String (Map Path Attrs)
-parseAttributes raw = foldl' add Map.empty <$> triples fields
-  where
-    -- The NUL that ends the last field leaves an empty field behind it, and
-    -- no output splits into that one empty field.
-    fields = init (Text.splitOn "\0" raw)
-    triples = \case
-        [] -> Right []
-        path : name : value : rest -> ((path, name, value) :) <$> triples rest
-        odd' -> Left ("git check-attr output ends mid-entry: " <> show odd')
-    add acc (path, name, value) = case (parsePath path, filterNamed name) of
-        (Just p, Just f) -> Map.alter (Just . with f (valueState value) . fromMaybe (attrs [])) p acc
-        _ -> acc
-
-filterNamed :: Text -> Maybe Filter
-filterNamed name = find ((== name) . attributeName) [minBound .. maxBound]
 
 {- | An added file's leading lines, at most 40. Empty means no header is known,
 as for a modified, renamed or copied file, and not only an empty file.
@@ -208,3 +166,43 @@ goGenerated path (Header headerLines) =
     marker line =
         isJust
             (Text.stripPrefix "// Code generated " line >>= Text.stripSuffix " DO NOT EDIT.")
+
+{- | The attributes of each path from @git check-attr -a -z@: NUL-terminated
+path, attribute and value fields. A path it does not name has every attribute
+'Unspecified'. An attribute no 'Filter' uses, such as @text@, is ignored, as is
+a path 'parsePath' refuses: its file is left out of the review anyway. git
+prints @attr=unset@ and @-attr@ alike, so both read as 'Unset'.
+-}
+parseAttributes :: Text -> Either String (Map Path Attrs)
+parseAttributes raw = foldl' add Map.empty <$> triples fields
+  where
+    -- The NUL that ends the last field leaves an empty field behind it, and
+    -- no output splits into that one empty field.
+    fields = init (Text.splitOn "\0" raw)
+    triples = \case
+        [] -> Right []
+        path : name : value : rest -> ((path, name, value) :) <$> triples rest
+        odd' -> Left ("git check-attr output ends mid-entry: " <> show odd')
+    add acc (path, name, value) = case (parsePath path, filterNamed name) of
+        (Just p, Just f) -> Map.alter (Just . with f (valueState value) . fromMaybe (attrs [])) p acc
+        _ -> acc
+
+filterNamed :: Text -> Maybe Filter
+filterNamed name = find ((== name) . attributeName) [minBound .. maxBound]
+
+{- | An attribute's state from the value @git check-attr@ prints, as
+Linguist's @boolean_attribute@ reads it: any value but these sets it.
+-}
+valueState :: Text -> AttrState
+valueState = \case
+    "unset" -> Unset
+    "false" -> Unset
+    "unspecified" -> Unspecified
+    _ -> Set
+
+-- | The gitattributes(5) attribute that marks a file with the filter.
+attributeName :: Filter -> Text
+attributeName = \case
+    Generated -> "linguist-generated"
+    Vendored -> "linguist-vendored"
+    Noise -> "review-noise"

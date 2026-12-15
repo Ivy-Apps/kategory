@@ -17,7 +17,6 @@ import State.Review.Noise (
     attrs,
     classify,
     parseAttributes,
-    valueState,
  )
 import State.Review.Skip (Filter (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -68,10 +67,12 @@ spec = describe "State.Review.Noise" $ do
             notGo <-
                 forAll (Gen.filter (not . (".go" `Text.isSuffixOf`) . pathText) genNoisePath)
             classify (attrs given) notGo header === classify (attrs given) notGo noHeader
-    describe "valueState" $ do
+    describe "parseAttributes" $ do
         it "reads unset, false and unspecified as Linguist does" $
-            map valueState ["unset", "false", "unspecified", "set", "true"]
-                `shouldBe` [Unset, Unset, Unspecified, Set, Set]
+            map noiseValue ["unset", "false", "unspecified", "set", "true"]
+                `shouldBe` map
+                    (\state -> Right (Map.singleton (path "a.txt") (attrs [(Noise, state)])))
+                    [Unset, Unset, Unspecified, Set, Set]
         it "reads any other value as set" . hedgehog $ do
             value <-
                 forAll
@@ -79,8 +80,7 @@ spec = describe "State.Review.Noise" $ do
                         (`notElem` ["unset", "false", "unspecified"])
                         (Gen.text (Range.linear 0 12) Gen.alphaNum)
                     )
-            valueState value === Set
-    describe "parseAttributes" $ do
+            noiseValue value === Right (Map.singleton (path "a.txt") (attrs [(Noise, Set)]))
         it "reads each path's filter attributes and ignores the others" . hedgehog $ do
             entries <- forAll genEntries
             parseAttributes (Text.concat (concatMap render entries))
@@ -97,6 +97,7 @@ spec = describe "State.Review.Noise" $ do
             isLeft (parseAttributes "Cargo.lock\0linguist-generated\0") `shouldBe` True
   where
     byDefault raw = classify (attrs []) (path raw) noHeader
+    noiseValue value = parseAttributes ("a.txt\0review-noise\0" <> value <> "\0")
 
 {- | Each path's verdict from @git check-attr@ with ctx's old NOISE_DEFAULTS
 as @core.attributesFile@, @core.ignorecase=false@ and @GIT_ATTR_NOSYSTEM=1@:
