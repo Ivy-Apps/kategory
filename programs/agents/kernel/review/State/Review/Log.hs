@@ -504,7 +504,7 @@ shardPath raw
 {- | The review's shards, each with its scope: the whole diff alone while
 the plan has none. The order is reverse id order, as the dependency sort
 the shards' retired second wave needed left it: paired lanes and the
-posted review's order (pr-review's test_post.py) rest on it.
+posted review's order rest on it.
 -}
 shardOrder :: ReviewLog -> NonEmpty OrderedShard
 shardOrder log' =
