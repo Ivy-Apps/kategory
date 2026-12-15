@@ -471,7 +471,7 @@ stateDiagram-v2
 ## PR review
 
 The same review, built for CI on any PR, led by the review-lead. It
-differs from [Review](#review) in two places:
+differs from [Review](#review) in three places:
 
 1. The skeptic forks once, beside `review_plan`, within the call budget
    its brief names (the review-lead's Skeptic calls row). Each regroup
@@ -479,6 +479,10 @@ differs from [Review](#review) in two places:
 2. **Owners** at `owners`: the lead gives each cause a planted lane as
    its owner, or settles it, before the reviewers spawn. The kernel
    refuses `owners.done` while a cause has no owner.
+3. **Verify** at `verifiers`: as triage is done the kernel plants the
+   kept findings in verifier groups, up to the Fuel cap, and records
+   `verify_plan.done` itself. A verifier checks each group. The run
+   goes on once every group is settled.
 
 Source: `prReview` in [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs).
 It starts with `state init --flow pr-review --pr <url>`.
@@ -503,11 +507,19 @@ stateDiagram-v2
   review_group --> review_group: spawned
   review_agents --> triage: done
   review_agents --> review_agents: handed_back
-  triage --> handback: done
+  triage --> verify_plan: done
   triage --> review_plan: regroup
+  verify_plan --> verify: done
+  verify --> verifiers: each_done
+  verify --> verify: spawned
+  verifiers --> verified: done
+  verifiers --> verifiers: handed_back
+  verified --> handback: done
   handback --> [*]: done
   classDef scheduler fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
-  class review_group,review_agents scheduler
+  classDef join fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#451a03
+  class review_group,review_agents,verify,verifiers scheduler
+  class verified join
 
 ```
 

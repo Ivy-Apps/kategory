@@ -281,6 +281,24 @@ let
       triage = reviewStep {
         task = "Review: triage the reviewers' findings and settle each requirement as your role's triage says. Then run `state record triage.done` with: one `--decide` for each finding the run logged, by the id `state next` lists, a reviewer's or an earlier review's on the PR; and one `--verdict` for each live requirement. The kept findings are the rows. `state next` lists every form a decision takes. A dispute's why goes in `dropped:disputed:<why>`; `--note <finding-id>=<why>` adds an optional note to any discard. Only an earlier round's finding is dropped as fixed or refuted. Settle each reviewer's concern `state next` lists first: `state concern raise` its findings, or drop it with `--decide <concern-id>=dropped:<reason>`. A refusal names each logged finding and concern still undecided.";
       };
+      # Taken by the kernel in triage.done's write, which plants the verifier groups.
+      verify_plan = reviewStep {
+        flows = [ "pr-review" ];
+        task = "Review: the kernel planted a verifier group for the kept findings as triage was done; nothing to record.";
+      };
+      # Forked: each verifier runs it while the run awaits the group of verifiers.
+      verify = reviewStep {
+        runner = "verifier";
+        prose = reviewProse [ ];
+        flows = [ "pr-review" ];
+        lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the output of `state brief verifier --verifier <group>`. The await moves on by itself once each group is settled. Each verifier's task:";
+        task = "Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.";
+      };
+      verified = reviewStep {
+        flows = [ "pr-review" ];
+        tools = [ ];
+        task = "Review: every verifier group is settled; nothing to record.";
+      };
       handback = reviewStep {
         task = "Review: run `state record handback.done --assessment \"<text>\"` with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.";
       };

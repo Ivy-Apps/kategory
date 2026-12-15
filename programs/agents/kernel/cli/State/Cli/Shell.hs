@@ -424,6 +424,7 @@ import State.Run.Event (
 import State.Run.Event qualified as Event
 import State.Run.Fold (
     Append (..),
+    WorkerNode (..),
     Pending (asking, waits),
     RequirementsAt (..),
     RunState (..),
@@ -1289,7 +1290,7 @@ sliceHalted :: RunState -> SpanLink -> [(Source, Event)]
 sliceHalted state link =
     [ (sliceStoppedSource link.run link.spanId, SliceMoved slice WorkerStopped)
     | not (Fold.over state)
-    , Just slice <- [Fold.spanSlice state link.spanId]
+    , Just (OnSlice slice) <- [Fold.spanNode state link.spanId]
     , not (Slice.holds (Fold.fuelOf state) slice WorkerStopped state.slices)
     , Right _ <- [Work.known Slice.kind slice state.slices]
     ]
@@ -1963,11 +1964,13 @@ runAnswer steps call found want = case want of
                 said = either (failureText "handback") (.text)
                 -- A slice worker's slice is the one its span's brief names, if its job takes it.
                 ownLink = Monad.mfilter (\link -> link.run == run.state.run) linked
-                slice = ownLink >>= Fold.spanSlice run.state . (.spanId)
                 -- A reviewer's hand-back is settled first ('reviewerTold'), any other's told by its token.
-                reviewing =
-                    (\link -> (link.spanId,) <$> Fold.spanReviewer run.state link.spanId)
-                        =<< ownLink
+                (slice, reviewing) = case (\link -> (link.spanId,) <$> Fold.spanNode run.state link.spanId) =<< ownLink of
+                    Just (_, OnSlice worked) -> (Just worked, Nothing)
+                    Just (by, OnReviewer slot) -> (Nothing, Just (by, slot))
+                    Just (_, OnVerifier _) -> (Nothing, Nothing)
+                    Just (_, OnNoNode) -> (Nothing, Nothing)
+                    Nothing -> (Nothing, Nothing)
                 (added, spanEnding) = case reviewing of
                     Just (by, slot) ->
                         (`WithHandback` message) <$> reviewerTold stamp run role slot (Just by) message
@@ -4379,6 +4382,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             (Left _, _, _) -> Right ()
         let plants = Fold.plantedBy g state n event
             planted = maybe [] (.events) plants
+            verifying = Fold.verifiersBy state n (findingDecisions recording) event
         -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
         maybe (Right ()) (Left . Refusing) (planRefusal reviewing state =<< plants)
         maybe (Right ()) (Left . Refusing) (ownersRefusal state event)
@@ -4388,7 +4392,10 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
         plants, and its event reads no seq, so @n@ stays the file's next. A
         review's research loop's notes log its researchers' hand-backs as a
         source first, so the gather's end finds it. A triage logs each
-        decision first, so the outcome finds every finding decided.
+        decision first, so the outcome finds every finding decided. A
+        pr-review's triage plants its verifier groups next, before it, and
+        the kernel's verify_plan.done follows it, so the verifiers' await
+        finds the groups.
         -}
         Right
             ( Plan
@@ -4396,7 +4403,9 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                     <> planted
                     <> Fold.gatheredBy state.review.sources kept n event
                     <> decisionsOf recording
+                    <> foldMap fst verifying
                     <> [event]
+                    <> foldMap (pure . snd) verifying
                 )
                 ( \after written ->
                     printed unread
@@ -4694,6 +4703,30 @@ fileRead recording file = case recording of
     JoinsFix _ -> ([], "")
     Triaging {} -> ([], "")
     Picking {} -> ([], "")
+
+-- | The decisions on findings a triage records, in the order given.
+findingDecisions :: Recording -> [(Finding.FindingId, Finding.Decision)]
+findingDecisions = \case
+    Triaging decisions _ _ _ -> decisions
+    Plain _ -> []
+    AtHead _ -> []
+    NamesFile {} -> []
+    Filing _ -> []
+    OnTask _ _ -> []
+    AddsTask _ -> []
+    ChangesTask _ _ -> []
+    OnChild _ _ -> []
+    HeadOf _ _ -> []
+    OnTasks _ _ -> []
+    NeedDone _ _ -> []
+    MovesTask _ _ -> []
+    AddsSlice {} -> []
+    ChangesSlice {} -> []
+    MovesSlice _ _ -> []
+    AddsRequirement _ -> []
+    Judging _ _ -> []
+    JoinsFix _ -> []
+    Picking {} -> []
 
 {- | The decisions a triage logs before its outcome, each its own event, in
 the order given: the findings', then the concerns' drops.

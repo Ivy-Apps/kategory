@@ -137,6 +137,9 @@ spec = describe "State.Cli.Render" $ do
                                    , "Requirement groups"
                                    , "Review agents"
                                    , "Skeptic calls"
+                                   , "Verifiers per plan"
+                                   , "Attempts per verifier"
+                                   , "Verifiers in flight"
                                    ]
                                )
                            , ("researcher", ["Research depth"])

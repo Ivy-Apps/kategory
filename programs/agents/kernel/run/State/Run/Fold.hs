@@ -18,8 +18,7 @@ module State.Run.Fold (
     Open (..),
     ledger,
     returnOf,
-    spanSlice,
-    spanReviewer,
+    spanNode,
     endSpan,
     spanOpen,
     agentEndedIn,
@@ -111,6 +110,7 @@ module State.Run.Fold (
     currentFan,
     inScope,
     plantedBy,
+    verifiersBy,
     Plants (..),
     gatheredBy,
     gatherWrite,
@@ -208,6 +208,7 @@ import State.Category.Step (
 import State.Category.Ty (TyOf (..))
 import State.Flow.Block (deriskName, gatherName)
 import State.FlowName (FlowName (..), LedFlow (..))
+import State.FlowName qualified as FlowName
 import State.Requirement (RequirementId, Requirements)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -528,14 +529,6 @@ workerSlice :: Worker -> Maybe SliceId
 workerSlice worker = case worker.node of
     OnSlice slice -> Just slice
     OnReviewer _ -> Nothing
-    OnVerifier _ -> Nothing
-    OnNoNode -> Nothing
-
--- | The reviewer a worker works, if it works one.
-workerReviewer :: Worker -> Maybe Slot
-workerReviewer worker = case worker.node of
-    OnReviewer reviewer -> Just reviewer
-    OnSlice _ -> Nothing
     OnVerifier _ -> Nothing
     OnNoNode -> Nothing
 
@@ -1557,16 +1550,12 @@ returnOf state role agent node ending = case agent of
   where
     ofRole worker = worker.role == role
 
-{- | The slice the span's worker works, if its brief names one ('Worker'):
-while the span is open, or a hand-back may still replace its end.
+{- | The plan node the span's worker works, as its brief names it
+('Worker'): while the span is open, or a hand-back may still replace its
+end. Nothing for any other span.
 -}
-spanSlice :: RunState -> SpanId -> Maybe SliceId
-spanSlice state span' = workerSlice =<< find (isSpan span') (state.workers <> state.endedNoHandback)
-
--- | The reviewer the span's worker works, if its brief names one: as 'spanSlice' finds a slice.
-spanReviewer :: RunState -> SpanId -> Maybe Slot
-spanReviewer state span' =
-    workerReviewer =<< find (isSpan span') (state.workers <> state.endedNoHandback)
+spanNode :: RunState -> SpanId -> Maybe WorkerNode
+spanNode state span' = (.node) <$> find (isSpan span') (state.workers <> state.endedNoHandback)
 
 {- | The event ending this span so, when it is open, or a real hand-back
 replacing the hand-back-less end it had (a harness may re-prompt an agent
@@ -2369,6 +2358,36 @@ plantedBy g state n event = case (outcomeOf event, applyEvent g state n event) o
         Nothing -> Nothing
     (Just _, Left _) -> Nothing
     (Nothing, _) -> Nothing
+
+{- | The verifier groups a pr-review run's @triage.done@ plants in its own
+write, after the decisions it logs and before it, then the
+@verify_plan.done@ the kernel takes after it: the groups are that step's
+list, so no lead records it. The groups hold the kept findings of these
+decisions and of each earlier triage that no group or cap took yet
+('Verifier.planting'), within the cap at the run's Fuel: checked here, as
+the events are recorded, never in the fold. Nothing in a @review@ run, or
+for any other event.
+-}
+verifiersBy :: RunState -> Natural -> [(Finding.FindingId, Finding.Decision)] -> Event -> Maybe ([Event], Event)
+verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) of
+    (Reviews FlowName.PrReview _, Just (scope, outcome)) -> case (effects n scope outcome).settling of
+        Just (Triages _) ->
+            Just
+                ( Verifier.planting (fuelOf state) (Map.fromList decisions <> earlier) state.verifiers
+                , Event.tookIn scope VerifyPlanDone
+                )
+        Just (HandingBack _) -> Nothing
+        Nothing -> Nothing
+    (Reviews FlowName.Review _, _) -> Nothing
+    (Reviews FlowName.PrReview _, Nothing) -> Nothing
+    (Leads _, _) -> Nothing
+  where
+    earlier =
+        Map.fromList
+            [ (fid, decision)
+            | (fid, logged) <- Map.toList state.review.found
+            , Log.Triaged decision <- [logged.triage]
+            ]
 
 {- | The risk a review's risk loop gathers, logged in the write of the
 loop's @notes.done@, before it: its researchers' hand-backs and its

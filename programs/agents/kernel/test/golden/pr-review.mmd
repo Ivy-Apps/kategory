@@ -16,8 +16,16 @@ stateDiagram-v2
   review_group --> review_group: spawned
   review_agents --> triage: done
   review_agents --> review_agents: handed_back
-  triage --> handback: done
+  triage --> verify_plan: done
   triage --> review_plan: regroup
+  verify_plan --> verify: done
+  verify --> verifiers: each_done
+  verify --> verify: spawned
+  verifiers --> verified: done
+  verifiers --> verifiers: handed_back
+  verified --> handback: done
   handback --> [*]: done
   classDef scheduler fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
-  class review_group,review_agents scheduler
+  classDef join fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#451a03
+  class review_group,review_agents,verify,verifiers scheduler
+  class verified join
