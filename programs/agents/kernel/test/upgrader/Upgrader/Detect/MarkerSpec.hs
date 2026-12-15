@@ -1,6 +1,7 @@
 {- | What the per-rule fixtures through 'detect' (Upgrader.DetectSpec) do not
-cover: the comment skip every 'Line' marker shares, a file left unread, and
-the read set 'linesRead' derives.
+cover: the comment skip every 'Line' marker shares, a file left unread, the
+files a 'Files' marker hands its predicate, and the read set 'linesRead'
+derives.
 -}
 module Upgrader.Detect.MarkerSpec (spec) where
 
@@ -9,6 +10,7 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 import Upgrader.Detect.Marker (
     Marker (..),
     command,
+    extension,
     file,
     holds,
     linesRead,
@@ -28,16 +30,27 @@ spec = do
             holds (treeFrom [pathOf "f"] []) (Line (file "f") (command "go"))
                 `shouldBe` False
 
+    describe "a Files marker" $
+        it "hands its predicate each read file its glob matches, with its whole text" $
+            holds
+                ( treeFrom
+                    (map pathOf ["a.md", "b.md", "c.txt"])
+                    [(pathOf "a.md", "# x\n"), (pathOf "c.txt", "y")]
+                )
+                (Files (extension [".md"]) (== [(pathOf "a.md", "# x\n")]))
+                `shouldBe` True
+
     describe "linesRead" $
-        it "names the globs of the Line markers at any depth, and no Path's" $
+        it "names the globs of the Line and Files markers at any depth, and no Path's" $
             let globs =
                     linesRead
                         [ Path (file "a")
                         , Line (file "b") (command "go")
                         , AnyOf [Path (file "c"), AllOf [Line (file "d") (command "go")]]
+                        , AllOf [Files (file "e") (const True)]
                         ]
-             in filter (\name -> any ($ pathOf name) globs) ["a", "b", "c", "d"]
-                    `shouldBe` ["b", "d"]
+             in filter (\name -> any ($ pathOf name) globs) ["a", "b", "c", "d", "e"]
+                    `shouldBe` ["b", "d", "e"]
 
 lineHolds :: Text -> Bool
 lineHolds content = holds (treeOf [("f", content)]) (Line (file "f") (command "go"))

@@ -20,6 +20,7 @@ import Upgrader.Detect.Marker (Tree, treeFrom)
 import Upgrader.DetectGen (RawTree (..), genGrowths, genPermuted, genRawTree)
 import Upgrader.Fixtures (
     atStandard,
+    currentAdrs,
     frozenTree,
     kategory,
     listed,
@@ -67,6 +68,16 @@ spec = do
                 (\path -> present Adr [(path, "")])
                 ["docs/adr-notes.md", "docs/adr/README.txt", "adr/0001-x.md"]
                 `shouldBe` [False, False, False]
+
+    describe "adr-current" $ do
+        it "is current ADRs, indexed, and a rule that names their directory" $
+            present AdrCurrent currentAdrs `shouldBe` True
+        it "is not ADRs no rule names" $
+            present AdrCurrent (filter ((/= ".claude/rules/adr.md") . fst) currentAdrs)
+                `shouldBe` False
+        it "is not ADRs with no index" $
+            present AdrCurrent (filter ((/= "docs/adr/0000-index.md") . fst) currentAdrs)
+                `shouldBe` False
 
     describe "pr-template" $ do
         it "is GitHub's file at the root, in .github or docs, in any case" $

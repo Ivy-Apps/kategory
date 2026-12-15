@@ -13,6 +13,7 @@ module Upgrader.Fixtures (
     androidViews,
     androidCatalogOnly,
     atStandard,
+    currentAdrs,
 
     -- * Frozen trees
     kategory,
@@ -178,16 +179,25 @@ androidCatalogOnly =
         )
     ]
 
+-- | An ADR, its index and the rule that loads them: current ADRs.
+currentAdrs :: [(FilePath, Text)]
+currentAdrs =
+    [
+        ( "docs/adr/0000-index.md"
+        , "- [Record decisions](0001-record-decisions.md)\n\nNext number: 0002.\n"
+        )
+    , ("docs/adr/0001-record-decisions.md", "# Record decisions\n")
+    , (".claude/rules/adr.md", "---\npaths:\n  - \"docs/adr/**\"\n---\n")
+    ]
+
 -- | A Haskell library with an Android app that has every item.
 atStandard :: [(FilePath, Text)]
 atStandard =
     androidComposeFresh
+        <> currentAdrs
         <> [ ("AGENTS.md", "# Rules\n")
            , ("CLAUDE.md", "@AGENTS.md\n")
            , ("VISION.md", "# Vision\n")
-           , ("docs/adr/0000-index.md", "- [Record decisions](0001-record-decisions.md)\n")
-           , ("docs/adr/0001-record-decisions.md", "# Record decisions\n")
-           , (".claude/rules/adr.md", "---\npaths:\n  - \"docs/adr/**\"\n---\n")
            , (".github/pull_request_template.md", "## Summary\n")
            ,
                ( ".github/workflows/ci.yml"

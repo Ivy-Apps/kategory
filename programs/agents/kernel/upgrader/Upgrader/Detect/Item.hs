@@ -13,12 +13,14 @@ module Upgrader.Detect.Item (
 ) where
 
 import Data.List (isSuffixOf)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Upgrader.Adr (checkAdrs)
 import Upgrader.Detect.Marker (
     Glob,
     Marker (..),
+    RepoPath,
     assigns,
     both,
     command,
@@ -34,7 +36,9 @@ import Upgrader.Detect.Marker (
     namedIn,
     oneOf,
     recipe,
+    repoPath,
     starts,
+    toFilePath,
     under,
     within,
  )
@@ -245,7 +249,7 @@ marker = \case
     -- an agent reads those, and a whole-tree scan would read every file.
     AdrCurrent ->
         AllOf
-            [ AnyOf [Line rules (contains (Text.pack dir)) | dir <- adrDirs]
+            [ AnyOf [Line rules (contains (Text.pack (toFilePath dir))) | dir <- adrDirs]
             , Files
                 (oneOf [rules, file "CLAUDE.md", file "AGENTS.md", adrs])
                 (null . checkAdrs adrDirs)
@@ -290,12 +294,13 @@ marker = \case
             ]
 
 -- | Where ADRs live: Nygard's docs/adr, adr-tools' doc/adr and MADR's docs/decisions.
-adrDirs :: [FilePath]
-adrDirs = ["docs/adr", "docs/decisions", "doc/adr"]
+adrDirs :: [RepoPath]
+-- Each name is relative and non-empty, so 'repoPath' drops none.
+adrDirs = mapMaybe repoPath ["docs/adr", "docs/decisions", "doc/adr"]
 
 -- | The Markdown files below an ADR directory.
 adrs :: Glob
-adrs = oneOf [under dir ".md" | dir <- adrDirs]
+adrs = oneOf [under (toFilePath dir) ".md" | dir <- adrDirs]
 
 -- | Claude Code's rules, which load by path.
 rules :: Glob

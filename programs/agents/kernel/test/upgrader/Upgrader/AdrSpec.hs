@@ -3,7 +3,7 @@ module Upgrader.AdrSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, forAll, (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -27,6 +27,10 @@ spec = do
                 `shouldBe` [ "x.nix:1: no such ADR: ADR 0007"
                            , "y.yml:1: no such ADR: docs/adr/0004-b.md"
                            ]
+        it "dangle at any item of a list" $
+            problems
+                (current <> [("x.md", "ADRs 0001, 0007 and 0002, ADRs 0002 or 0008\n")])
+                `shouldBe` ["x.md:1: no such ADR: ADR 0007", "x.md:1: no such ADR: ADR 0008"]
         it "resolve relative to the file's directory" $
             problems (current <> [("docs/harness/A.md", "[x](../adr/0009-z.md#top)\n")])
                 `shouldBe` ["docs/harness/A.md:1: no such ADR: docs/adr/0009-z.md"]
@@ -43,17 +47,18 @@ spec = do
     describe "an ADR's lines" $
         it "flag a Status line, a History heading and a supersede" $
             problems
-                ( current
-                    <> [("docs/adr/0003-c.md", "# C\n**Status:** done\n## History\nSuperseded by x\n")]
+                ( withIndex
+                    "- [A](0001-a.md)\n- [B](0002-b.md)\n- [C](0003-c.md)\nNext number: 0004.\n"
                     <> [
-                           ( "docs/adr/0000-index.md"
-                           , "- [A](0001-a.md)\n- [B](0002-b.md)\n- [C](0003-c.md)\n"
+                           ( "docs/adr/0003-c.md"
+                           , "# C\n**Status:** done\n## History\nSuperseded by x\n## Status\n"
                            )
                        ]
                 )
                 `shouldBe` [ "docs/adr/0003-c.md:2: a Status line: an ADR states only its current decision"
                            , "docs/adr/0003-c.md:3: a History heading: an ADR states only its current decision"
                            , "docs/adr/0003-c.md:4: a supersede: an ADR states only its current decision"
+                           , "docs/adr/0003-c.md:5: a Status line: an ADR states only its current decision"
                            ]
     describe "the index" $ do
         it "names every ADR, or each missing one is a problem" $
@@ -63,9 +68,34 @@ spec = do
                            ]
         it "holds iff it lists exactly the ADR files" . hedgehog $ do
             files <- forAll (Gen.subsequence [1 .. 30 :: Int])
-            listed <- forAll (Gen.subsequence files)
+            listed <- forAll (Gen.choice [pure files, Gen.subsequence files])
+            cover 30 "complete" (listed == files)
+            cover 30 "incomplete" (listed /= files)
             let tree = index listed : map adr files
             null (problems tree) === (listed == files)
+        it "gives no two ADRs in a directory one number" $
+            problems
+                ( withIndex
+                    "- [A](0001-a.md)\n- [B](0002-b.md)\n- [C](0002-c.md)\nNext number: 0003.\n"
+                    <> [ ("docs/adr/0002-c.md", "# C\n")
+                       , ("docs/decisions/0000-index.md", "- [B](0002-b.md)\nNext number: 0003.\n")
+                       , ("docs/decisions/0002-b.md", "# B\n")
+                       ]
+                )
+                `shouldBe` ["docs/adr/0002-b.md: its number is also on docs/adr/0002-c.md"]
+        it "names a next number above every ADR in its directory" $
+            map
+                (problems . withIndex)
+                [ "- [A](0001-a.md)\n- [B](0002-b.md)\n"
+                , "- [A](0001-a.md)\n- [B](0002-b.md)\nNext number: 0002.\n"
+                , "- [A](0001-a.md)\n- [B](0002-b.md)\nNext number: 0003.\n"
+                ]
+                `shouldBe` [ ["docs/adr/0000-index.md: no \"Next number: NNNN\" line"]
+                           ,
+                               [ "docs/adr/0000-index.md:3: the next number is not above the highest ADR, 0002"
+                               ]
+                           , []
+                           ]
     describe "the check" $ do
         it "dangles a number iff no ADR has it" . hedgehog $ do
             files <- forAll (Gen.subsequence [1 .. 30 :: Int])
@@ -79,7 +109,7 @@ spec = do
         it "finds nothing in a file with no reference" . hedgehog $ do
             tree <- forAll genTree
             text <-
-                forAll (Gen.text (Range.linear 0 80) (Gen.element ("abc xyz.\n#-" :: String)))
+                forAll (Text.unlines <$> Gen.list (Range.linear 0 20) (Gen.element nearMisses))
             problems (("plain.txt", text) : tree) === problems tree
 
 problems :: [(FilePath, Text)] -> [Text]
@@ -87,8 +117,12 @@ problems files = map renderProblem (checkAdrs adrDirs [(pathOf p, t) | (p, t) <-
 
 -- | Two current ADRs and their index.
 current :: [(FilePath, Text)]
-current =
-    [ ("docs/adr/0000-index.md", "- [A](0001-a.md)\n- [B](0002-b.md)\n")
+current = withIndex "- [A](0001-a.md)\n- [B](0002-b.md)\nNext number: 0003.\n"
+
+-- | ADRs 0001 and 0002, and an index of this text.
+withIndex :: Text -> [(FilePath, Text)]
+withIndex text =
+    [ ("docs/adr/0000-index.md", text)
     , ("docs/adr/0001-a.md", "# A\n")
     , ("docs/adr/0002-b.md", "# B\n")
     ]
@@ -96,14 +130,38 @@ current =
 adr :: Int -> (FilePath, Text)
 adr n = ("docs/adr/" <> Text.unpack (number n) <> "-x.md", "# X\n")
 
+-- | An index listing these of 'adr''s files, its next number above them all.
 index :: [Int] -> (FilePath, Text)
 index ns =
     ( "docs/adr/0000-index.md"
-    , Text.unlines ["- [X](" <> number n <> "-x.md)" | n <- ns]
+    , Text.unlines
+        (["- [X](" <> number n <> "-x.md)" | n <- ns] <> ["Next number: 0031."])
     )
 
 number :: Int -> Text
 number n = Text.justifyRight 4 '0' (Text.pack (show n))
+
+{- | Lines near a reference that hold none: three, five or glued digits, an
+ADR word with no number, a path beside, below or outside an ADR directory or
+with no slug, a URL.
+-}
+nearMisses :: [Text]
+nearMisses =
+    [ "ADR 001"
+    , "ADR 00001"
+    , "ADRs 0001x"
+    , "ADR-0001"
+    , "adr 0001"
+    , "ADRs"
+    , "0001"
+    , "docs/adr/0001.md"
+    , "docs/adr/0001-x.txt"
+    , "docs/adr/sub/0001-x.md"
+    , "docs/0001-x.md"
+    , "docs/adrs/0001-x.md"
+    , "0001-x.md"
+    , "https://x.org/docs/adr/0001-x.md"
+    ]
 
 -- | ADRs, an index of some of them and files that reference some numbers.
 genTree :: Gen [(FilePath, Text)]

@@ -259,8 +259,9 @@ one part named "Compact ADRs", in the shape of
    `just check` through the markdown stack's lychee row. The next
    `/upgrader` run flags the bare ones.
 
-**References.** Detect counts only two forms: `ADR NNNN` and
-`<adr dir>/NNNN-slug.md`, four digits. A repo that writes `ADR-001` or a
+**References.** Detect counts two forms, four digits each: `ADR NNNN`
+(or `ADRs NNNN and NNNN`) and a path to `<adr dir>/NNNN-slug.md`, from
+the root or the file's own directory. A repo that writes `ADR-001` or a
 date slug gets its references checked by hand in the audit.
 
 **Asked mid-flow.** The owner may ask to compact the ADRs at any step, even
