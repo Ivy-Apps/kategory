@@ -20,7 +20,12 @@ import State.Category.Graph (Node (..), OpenGraph, placeName, places)
 import State.Category.Path (forkPasses, joinPasses)
 import State.Category.Step (StateName (..), stateNameText)
 import State.Cli.View (WorkerBegin (..), beginExpected, beginText)
-import State.FlowName (flowText, ledFlow)
+import State.FlowName (
+    FlowName (PrReviewFlow),
+    ReviewedFlow (..),
+    flowText,
+    ledFlow,
+ )
 import State.Golden (golden)
 import State.Protocol.Advice (
     Action (..),
@@ -172,6 +177,19 @@ spec = describe "the advice at every state" $ do
         ]
             `shouldBe` []
     it
+        "of a pr-review's derisk_research names the skeptic's call budget at each Fuel"
+        $ map
+            (budgetLines . everyState steps (RunGen.flowGraph PrReviewFlow) . prReviewAt)
+            [Low, Balanced, Max]
+            `shouldBe` [ [ "put this line in the skeptic's brief: Call budget: up to "
+                            <> calls
+                            <> " tool calls"
+                         ]
+                       | calls <- ["8", "15", "40"]
+                       ]
+    it "of an engineer's or a review's states names no call budget" $
+        budgetLines (concat engineer <> review) `shouldBe` []
+    it
         "of each action's first line, as a user's lead and a child's deliver it, breaks no advice lint rule"
         $ [ (action, problem)
           | action <- arms
@@ -214,6 +232,34 @@ spec = describe "the advice at every state" $ do
           ]
             `shouldBe` []
   where
+    budgetLines printouts =
+        [ Text.strip printedLine
+        | Printout _ run advice <- printouts
+        , printedLine <- Text.lines (printed run advice)
+        , "Call budget" `Text.isInfixOf` printedLine
+        ]
+    -- A fresh pr-review of a diff from main, past its Fuel step.
+    prReviewAt fuel =
+        either
+            (error . show)
+            id
+            ( replay
+                (RunGen.flowGraph PrReviewFlow)
+                ( logOf
+                    ( Started
+                        ( Start
+                            (Reviews PrReview (ReviewsFrom (Branch "main")))
+                            "notes"
+                            (ByUser OwnPr)
+                            Set.empty
+                            (absolutePath "/work")
+                            Nothing
+                            Nothing
+                        )
+                        :| [fuelSet fuel]
+                    )
+                )
+            )
     -- A Balanced review of a diff from main, planned at code: house-rules, blockers and a group of R1 planted, blockers' finding raised.
     reviewAt =
         either
@@ -224,7 +270,7 @@ spec = describe "the advice at every state" $ do
                 ( logOf
                     ( Started
                         ( Start
-                            (Reviews (ReviewsFrom (Branch "main")))
+                            (Reviews Review (ReviewsFrom (Branch "main")))
                             "notes"
                             (ByUser OwnPr)
                             Set.empty

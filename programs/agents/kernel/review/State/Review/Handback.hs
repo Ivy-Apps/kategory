@@ -16,12 +16,17 @@ module State.Review.Handback (
     renderBlock,
     renderFinding,
     exampleBlock,
+    VerdictBlock (..),
+    VerdictError (..),
+    parseVerdicts,
+    renderVerdictLine,
 ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Either (partitionEithers)
+import Data.Foldable (toList)
 import Data.List (find, partition)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
@@ -40,23 +45,36 @@ import State.Requirement.Id (
  )
 import State.Review.Finding (
     Finding (..),
+    FindingId,
     FindingNo,
     Location (..),
     Path,
     Severity (..),
     atLine,
+    findingIdText,
     findingNoFrom,
     findingNoText,
     findingNosPast,
     lineFrom,
+    linesStart,
     locationPath,
     locationText,
+    parseFindingId,
     parseFindingNo,
+    parseLocation,
     parsePath,
     parseSeverity,
     pathText,
     readLocation,
     severityText,
+ )
+import State.Review.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Quote (..),
+    Reach (..),
+    Reason (..),
+    Verification (..),
  )
 import State.Step.Artifact (
     Judgement (..),
@@ -562,3 +580,138 @@ exampleBlock =
     text = knownNonBlank
     known :: Maybe a -> a
     known = fromMaybe (error "the example block's parts parse")
+
+{- | What a verifier's hand-back says below its line 1: a verdict per
+finding it names, the first standing, and each line that does not read.
+-}
+data VerdictBlock = VerdictBlock
+    { verdicts :: Map FindingId Verification
+    , errors :: [VerdictError]
+    }
+    deriving stock (Eq, Show)
+
+-- | A line of a verifier's block that gives no verdict, kept as written.
+data VerdictError
+    = -- | A line naming a finding whose verdict does not fit the grammar.
+      MalformedVerdict FindingId Text
+    | -- | A second verdict on a finding: the first stands.
+      RepeatedVerdict FindingId
+    | -- | A line that names no finding.
+      StrayVerdict Text
+    deriving stock (Eq, Show)
+
+{- | The verdicts in a verifier's block, one line per finding, its id first
+in its text form ('findingIdText'). A line may be bulleted; blank and code
+fence lines are skipped. The grammar ('renderVerdictLine' writes it):
+
+> <id> proven <severity> at <path>:<line> "<quote>" [reach <location>...] fix kept
+> <id> proven <severity> at <path>:<line> "<quote>" fix improved "<fix>"
+> <id> proven <severity> at <path>:<line> "<quote>" fix dropped "<why>"
+> <id> unproven "<reason>"
+> <id> disproven "<reason>" at <path>:<line> "<quote>"
+
+A quote may hold double quotes: it ends at the first @"@ whose rest reads.
+-}
+parseVerdicts :: Text -> VerdictBlock
+parseVerdicts =
+    finish
+        . foldl' add (VerdictBlock Map.empty [])
+        . filter (\line -> not (Text.null line || fence line))
+        . map (unbulleted . Text.strip)
+        . Text.lines
+  where
+    finish block = block {errors = reverse block.errors}
+    add block line = case word line of
+        (raw, rest)
+            | Just fid <- parseFindingId raw ->
+                case (Map.member fid block.verdicts, findingVerdictOf rest) of
+                    (True, _) -> failed (RepeatedVerdict fid)
+                    (False, Just verdict) -> block {verdicts = Map.insert fid verdict block.verdicts}
+                    (False, Nothing) -> failed (MalformedVerdict fid line)
+        _ -> failed (StrayVerdict line)
+      where
+        failed err = block {errors = err : block.errors}
+
+-- | A finding's verdict as the grammar writes it, one line: 'parseVerdicts' reads it back.
+renderVerdictLine :: FindingId -> Verification -> Text
+renderVerdictLine fid verdict =
+    Text.unwords $
+        findingIdText fid : case verdict of
+            Proven severity evidence reach fix ->
+                ["proven", severityText severity, "at", evidenceText evidence]
+                    <> concat
+                        [ ["reach", Text.unwords (map locationText (toList at))]
+                        | Just (Reach at) <- [reach]
+                        ]
+                    <> ["fix", fixText fix]
+            Unproven (Reason why) -> ["unproven", quoted (nonBlankText why)]
+            Disproven (Reason why) evidence ->
+                ["disproven", quoted (nonBlankText why), "at", evidenceText evidence]
+  where
+    evidenceText evidence =
+        locationText (atLine evidence.path evidence.line)
+            <> " "
+            <> quoted (let Quote quote = evidence.quote in nonBlankText quote)
+    fixText = \case
+        FixKept -> "kept"
+        FixImproved better -> "improved " <> quoted (nonBlankText better)
+        FixDropped (Reason why) -> "dropped " <> quoted (nonBlankText why)
+    quoted text' = "\"" <> text' <> "\""
+
+-- | A verdict after its finding's id, if it reads.
+findingVerdictOf :: Text -> Maybe Verification
+findingVerdictOf rest = case word rest of
+    ("proven", more) -> provenOf more
+    ("unproven", more) -> Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
+    ("disproven", more) ->
+        listToMaybe
+            [ verdict
+            | (before, after) <- Text.breakOnAll "\" at " more
+            , Just verdict <-
+                [ Disproven . Reason
+                    <$> (parseNonBlank =<< quotedWhole (before <> "\""))
+                    <*> evidenceOf (Text.drop 5 after)
+                ]
+            ]
+    _ -> Nothing
+  where
+    provenOf more = do
+        let (severityRaw, afterSeverity) = word more
+        severity <- parseSeverity severityRaw
+        placed <- Text.stripPrefix "at " (Text.stripStart afterSeverity)
+        let (place, afterPlace) = word placed
+        (path, line) <- placeOf place
+        opened <- Text.stripPrefix "\"" (Text.stripStart afterPlace)
+        listToMaybe
+            [ Proven severity (Evidence path line (Quote quote)) reach fix
+            | (inner, after) <- Text.breakOnAll "\" " opened
+            , Just quote <- [parseNonBlank inner]
+            , Just (reach, fix) <- [reachAndFix (Text.drop 2 after)]
+            ]
+    reachAndFix text' = case Text.breakOn " fix " (" " <> text') of
+        (reachPart, fixPart) -> do
+            fixed <- Text.stripPrefix " fix " fixPart
+            reach <- case word reachPart of
+                ("", _) -> Just Nothing
+                ("reach", places) ->
+                    Just . Reach <$> (nonEmpty =<< traverse readLocation (Text.words places))
+                _ -> Nothing
+            (reach,) <$> fixOf fixed
+    fixOf fixed = case word fixed of
+        ("kept", "") -> Just FixKept
+        ("improved", better) -> FixImproved <$> (parseNonBlank =<< quotedWhole better)
+        ("dropped", why) -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole why)
+        _ -> Nothing
+    evidenceOf text' = do
+        let (place, quote) = word text'
+        (path, line) <- placeOf place
+        Evidence path line . Quote <$> (parseNonBlank =<< quotedWhole quote)
+    -- Evidence cites one line, which a strict 'parseLocation' place always has.
+    placeOf place = case parseLocation place of
+        Just (AtLines path lines') -> Just (path, linesStart lines')
+        Just (InFile _) -> Nothing
+        Nothing -> Nothing
+
+-- | The text between a double quote opening it and one closing it, its outer spaces dropped first.
+quotedWhole :: Text -> Maybe Text
+quotedWhole raw = Text.stripPrefix "\"" (Text.strip raw) >>= Text.stripSuffix "\""

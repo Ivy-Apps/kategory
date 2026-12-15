@@ -16,6 +16,7 @@ module State.Review.Verification (
     Quote (..),
     Reason (..),
     Reach (..),
+    VerifierGroup (..),
     GroupStanding (..),
     Checking (..),
     checking,
@@ -30,6 +31,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Numeric.Natural (Natural)
 import State.Review.Finding (
     Decision (..),
     FindingId,
@@ -118,6 +120,12 @@ newtype Reason = Reason NonBlank
 -- | How input reaches the flagged line: the entry point first, the flagged line last. Not quote-checked.
 newtype Reach = Reach (NonEmpty Location)
     deriving stock (Eq, Show)
+
+{- | A verifier group's number in its run, from 1: the kernel numbers each
+group past every one planted before, so no number comes back.
+-}
+newtype VerifierGroup = VerifierGroup Natural
+    deriving stock (Eq, Ord, Show)
 
 -- | Where a verifier group stands: still working, done, or never run as the cap was spent.
 data GroupStanding = Open | Settled | PastCap

@@ -33,7 +33,12 @@ import State.Cli.Query (SqlRefusal (..))
 import State.Cli.Route (Segment (..), segments, stateCommands)
 import State.FlowName (FlowName (ReviewFlow))
 import State.Golden (golden)
-import State.Protocol.Record (Recording (Plain), slotName)
+import State.Protocol.Record (
+    Recording (Plain),
+    ownersDone,
+    reviewPlanDone,
+    slotName,
+ )
 import State.Protocol.SlotFill (fill)
 import State.Requirement (Version (..))
 import State.Requirement qualified as Requirement
@@ -535,6 +540,11 @@ samplesWith given =
         <> reviewerVariants given
         <> noneOpen given
         <> hatchVariants
+        <> ownersVariants
+
+-- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
+ownersVariants :: [CommandRefusal]
+ownersVariants = [UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| [])]
 
 -- | The refusals that share a code with a constructor sample: every other hatch a strict run refuses.
 hatchVariants :: [CommandRefusal]
@@ -572,6 +582,7 @@ constructorSamples given =
            , NoRequirement
            , ReviewersPastCap (Reviewer.PastCap 9 8) 1
            , UnownedCauses
+                reviewPlanDone
                 ( Cause.NoOwner (causeId 2)
                     :| [ Cause.NotPlanted
                             (causeId 4)

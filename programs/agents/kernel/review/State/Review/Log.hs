@@ -55,6 +55,7 @@ module State.Review.Log (
     falsePositives,
     triageRefusal,
     reviewedHead,
+    triagedDecisions,
     Settled,
     decided,
     settled,
@@ -861,6 +862,15 @@ triageRefusal live log' findings concerns atHead =
                         checked.line
                         (LineCount (fromIntegral (length ls)))
                     )
+
+-- | The decision triage logged on each finding, by id: none on one not triaged yet.
+triagedDecisions :: ReviewLog -> Map FindingId Decision
+triagedDecisions log' =
+    Map.fromList
+        [ (fid, decision)
+        | (fid, logged) <- Map.toList log'.found
+        , Triaged decision <- [logged.triage]
+        ]
 
 -- | The commit the review's diff ends at, as gather read it: none before gather, or in a log an older kernel wrote.
 reviewedHead :: ReviewLog -> Maybe Sha

@@ -5,7 +5,10 @@ with each flow's definition.
 module State.FlowName (
     FlowName (..),
     LedFlow (..),
+    ReviewedFlow (..),
     ledFlow,
+    reviewedFlow,
+    flowKind,
     ledOf,
     defaultLed,
     defaultFlow,
@@ -14,7 +17,6 @@ module State.FlowName (
     fixedFuel,
 ) where
 
-import Data.List (find)
 import Data.Text (Text)
 import State.Category.Fuel (Fuel (Max))
 
@@ -28,9 +30,11 @@ fixedFuel = \case
     ArchitectFlow -> Nothing
     UpgraderFlow -> Nothing
     ReviewFlow -> Nothing
+    PrReviewFlow -> Nothing
 
-{- | A flow a run follows. Each but the review flow is named after the role
-that leads it: the review-lead leads @review@ ("State.Role").
+{- | A flow a run follows. Each but the two review flows is named after the
+role that leads it: the review-lead leads @review@ and @pr-review@
+("State.Role").
 -}
 data FlowName
     = EngineerFlow
@@ -38,9 +42,10 @@ data FlowName
     | ArchitectFlow
     | UpgraderFlow
     | ReviewFlow
+    | PrReviewFlow
     deriving stock (Eq, Show, Enum, Bounded)
 
-{- | A flow its role leads: every flow but the review flow, whose run
+{- | A flow its role leads: every flow but the review flows, whose run
 reviews a target instead ("State.Step.Artifact" 'RunFlow').
 -}
 data LedFlow = Engineer | TenX | Architect | Upgrader
@@ -53,9 +58,28 @@ ledFlow = \case
     Architect -> ArchitectFlow
     Upgrader -> UpgraderFlow
 
--- | The led flow a name is, unless it names the review flow: 'ledFlow' inverted.
+-- | A flow whose run reviews a target ("State.Step.Artifact" 'RunFlow').
+data ReviewedFlow = Review | PrReview
+    deriving stock (Eq, Show, Enum, Bounded)
+
+reviewedFlow :: ReviewedFlow -> FlowName
+reviewedFlow = \case
+    Review -> ReviewFlow
+    PrReview -> PrReviewFlow
+
+-- | The one split of flow names: a run reviews a target or its role leads it.
+flowKind :: FlowName -> Either ReviewedFlow LedFlow
+flowKind = \case
+    EngineerFlow -> Right Engineer
+    TenXFlow -> Right TenX
+    ArchitectFlow -> Right Architect
+    UpgraderFlow -> Right Upgrader
+    ReviewFlow -> Left Review
+    PrReviewFlow -> Left PrReview
+
+-- | The led flow a name is, unless it names a review flow.
 ledOf :: FlowName -> Maybe LedFlow
-ledOf name = find ((== name) . ledFlow) [minBound .. maxBound]
+ledOf = either (const Nothing) Just . flowKind
 
 -- | The flow a run, or a breakdown's task, follows when none is named.
 defaultLed :: LedFlow
@@ -73,6 +97,7 @@ flowText = \case
     ArchitectFlow -> "architect"
     UpgraderFlow -> "upgrader"
     ReviewFlow -> "review"
+    PrReviewFlow -> "pr-review"
 
 {- | Its wire name, unless it is 'defaultFlow', which a line or an encoding
 leaves out so it reads as it did before flows.

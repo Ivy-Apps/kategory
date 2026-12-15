@@ -342,3 +342,6 @@ strict_hatch
   fix: state next  # spawn the agent its SPAWN names: the spawn hook records it
 strict_hatch
   fix: state next  # the hand-back hook records each one; end your turn: the stop hook closes an agent that ended with no hand-back, then state next spawns its retry
+unowned_causes
+  fix: state cause C2 --owner "<lane>"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again
+  fix: state cause C2 --settled --why "<why>"  # when no lane answers for it; then record owners.done again

@@ -34,6 +34,7 @@ let
     architect = "architect";
     upgrader = "upgrader";
     review = "review-lead";
+    pr-review = "review-lead";
   };
   flowNames = lib.attrNames leads;
 

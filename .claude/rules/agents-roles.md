@@ -52,7 +52,8 @@ hand-back, its checks. No step row names it: the base profile lists it in
   review lane its `<lane>-reviewer` and a requirement group
   `requirement-reviewer` (each a `roles/*-reviewer` folder, whose `offFlow`
   row `reviewerRoles` in `flows/steps.nix` derives from it); a large-fixes
-  re-review's reviewers `reviewer`; a skill dry run `skill-dry-run`; the 10x
+  re-review's reviewers `reviewer`; a pr-review's verify step, one per
+  verifier group, `verifier`; a skill dry run `skill-dry-run`; the 10x
   final audit `tenx-audit`; review rows and requested changes `fixer`; red
   CI and rebases `ci-fixer`; the PR body `pr-describer`, its visuals
   `pr-visualizer` and its shortening `pr-simplifier`; a long check

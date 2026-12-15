@@ -8,11 +8,15 @@ module State.Protocol.Attempt (
     attemptCtx,
     Settled (..),
     settleAttempt,
+    verdictsOf,
+    Checked (..),
+    settleVerdicts,
 ) where
 
 import Data.Foldable (toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
@@ -27,23 +31,28 @@ import State.Protocol.Handback (
     refusalText,
  )
 import State.Requirement.Id (RequirementId)
-import State.Review.Finding (Finding (..), FindingId, Path)
+import State.Review.Finding (Finding (..), FindingId, Path, findingIdText)
 import State.Review.Handback (
     Concern (..),
     ReviewBlock (..),
+    VerdictBlock (..),
+    VerdictError (..),
     omission,
     parseBlock,
+    parseVerdicts,
     renderBlockError,
  )
 import State.Review.Log (DiffFile (..), Raise (..), RaisedIn (..), ReviewLog)
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (Reviewer (..))
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification (Verification, VerifyRefusal, renderRefusal)
 import State.Run.Event (
     AgentRole,
-    Event (FileReviewed, FindingRaised, RequirementJudged),
+    Event (FileReviewed, FindingRaised, FindingVerified, RequirementJudged),
     SpanId,
     TokenWord (..),
+    Told (..),
  )
 import State.Run.Gap (GapArea)
 import State.Run.Work qualified as Work
@@ -157,3 +166,60 @@ readWord handover covered = case handover of
     Log.Remaining left
         | Set.null (left `Set.difference` Set.fromList covered) -> ReadyWord
         | otherwise -> AwaitWord
+
+{- | A verifier's verdicts as the shell checked them before the lock: each
+by its finding, passed or refused; or none, as the reviewed head did not
+fetch, for this reason.
+-}
+data Checked
+    = Checked [(FindingId, Either VerifyRefusal Verification)]
+    | Unread Text
+    deriving stock (Eq, Show)
+
+{- | How a verifier group's attempt settles: a 'FindingVerified' for each
+verdict that passed, kept however it settles; @READY@ once every finding of
+the group has a verdict, logged before or passed here; else rejected, its
+reason naming each finding still without one and why, which its retry
+reads. A head that did not fetch rejects it with that reason.
+-}
+settleVerdicts ::
+    -- | The group's findings.
+    NonEmpty FindingId ->
+    -- | The verdicts logged before, by finding.
+    Map FindingId Verification ->
+    -- | The hand-back.
+    Text ->
+    Checked ->
+    ([Event], Told)
+settleVerdicts findings logged message = \case
+    Unread why ->
+        ( []
+        , Rejected
+            (knownNonBlank ("the head did not fetch to check the verdicts: " <> why))
+        )
+    Checked checked ->
+        ( [FindingVerified fid verdict | (fid, Right verdict) <- checked]
+        , maybe
+            (Told ReadyWord)
+            ( Rejected
+                . knownNonBlank
+                . Text.intercalate "; "
+                . map (missing checked)
+                . toList
+            )
+            (nonEmpty [fid | fid <- toList findings, not (verified checked fid)])
+        )
+  where
+    verified checked fid =
+        Map.member fid logged
+            || or [True | (checkedId, Right _) <- checked, checkedId == fid]
+    missing checked fid =
+        findingIdText fid <> ": " <> case (lookup fid checked, lookup fid malformed) of
+            (Just (Left refusal), _) -> renderRefusal refusal
+            (_, Just line) -> "its line does not fit the grammar: " <> line
+            _ -> "no verdict"
+    malformed = [(fid, line) | MalformedVerdict fid line <- (verdictsOf message).errors]
+
+-- | A verifier's verdicts below its hand-back's line 1 ('parseVerdicts').
+verdictsOf :: Text -> VerdictBlock
+verdictsOf = parseVerdicts . Text.unlines . proseLines

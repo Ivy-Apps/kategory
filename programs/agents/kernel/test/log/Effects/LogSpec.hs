@@ -56,6 +56,7 @@ import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
+import State.FlowName (ReviewedFlow (..))
 import State.Review.Log qualified as ReviewLog
 import State.Run.Ask (ChildTask (..), Link (..), Parent (..), Principal (..))
 import State.Run.Codec (eventType)
@@ -549,7 +550,7 @@ reviewing run url =
         1
         ( Started
             Start
-                { flow = Reviews (ReviewsPr (Url url))
+                { flow = Reviews Review (ReviewsPr (Url url))
                 , notes = "/review"
                 , principal = ByUser OwnPr
                 , interface = Set.empty

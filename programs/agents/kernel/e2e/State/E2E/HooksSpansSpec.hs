@@ -810,7 +810,7 @@ spec = stateSpec $ \bin hookBin -> do
                         `shouldSatisfy` maybe False ("fix: state init --notes \"$PWD\" --flow 10x" `Text.isInfixOf`)
 
             it
-                "deny the edit of a root session started as review-lead before its state init, naming the review's init"
+                "deny the edit of a root session started as review-lead before its state init, naming the init of each flow it leads"
                 $ \repo -> do
                     said <-
                         succeeded
@@ -820,7 +820,8 @@ spec = stateSpec $ \bin hookBin -> do
                     replyField "reason" said
                         `shouldSatisfy` maybe
                             False
-                            ( "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\"\n"
+                            ( "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\"\n\
+                              \fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow pr-review --pr \"<pr-url>\"\n"
                                 `Text.isSuffixOf`
                             )
 

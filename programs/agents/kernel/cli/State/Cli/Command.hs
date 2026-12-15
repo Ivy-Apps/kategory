@@ -141,7 +141,13 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
-import State.FlowName (flowText, ledOf, namedFlowText)
+import State.FlowName (
+    ReviewedFlow (..),
+    flowKind,
+    flowText,
+    namedFlowText,
+    reviewedFlow,
+ )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -202,6 +208,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (parseSlot, slotText)
 import State.Review.Slot qualified as Review
+import State.Review.Verification (VerifierGroup)
 import State.Role (RoleDef (..), defaultFlow, fuelTakes)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -326,6 +333,7 @@ import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
@@ -506,8 +514,11 @@ data Review
 data NextFormat = NextLines | ReadyList
     deriving stock (Eq, Show)
 
--- | The plan's node a worker's hand-back ends: a slice worker's slice, or a reviewer's reviewer.
-data Worked = WorkedSlice SliceId | WorkedReviewer Review.Slot
+-- | The plan's node a worker's hand-back ends: a slice worker's slice, a reviewer's reviewer, or a verifier's group.
+data Worked
+    = WorkedSlice SliceId
+    | WorkedReviewer Review.Slot
+    | WorkedVerifier VerifierGroup
     deriving stock (Eq, Show)
 
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
@@ -647,11 +658,16 @@ quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 tenXInitFix :: Text
 tenXInitFix = "state init --notes \"$PWD\" --flow 10x"
 
-{- | The review-lead's @state init@ line: a review of a PR, or of the diff
-from a base with @--base <ref>@.
+{- | The review-lead's @state init@ line of a review flow: a review of a PR,
+or of the diff from a base with @--base <ref>@.
 -}
-reviewInitFix :: Text
-reviewInitFix = notesInit "review" <> " --flow review --pr " <> slot PrSlot
+reviewInitFix :: ReviewedFlow -> Text
+reviewInitFix reviewed =
+    notesInit "review"
+        <> " --flow "
+        <> flowText (reviewedFlow reviewed)
+        <> " --pr "
+        <> slot PrSlot
 
 -- | The @state init@ line that starts a new run of this flow, as its lead names it.
 initLineOf :: FlowName -> Text
@@ -660,16 +676,22 @@ initLineOf = \case
     TenXFlow -> tenXInitFix
     ArchitectFlow -> notesFlowInit ArchitectFlow
     UpgraderFlow -> notesFlowInit UpgraderFlow
-    ReviewFlow -> reviewInitFix
+    ReviewFlow -> reviewInitFix Review
+    PrReviewFlow -> reviewInitFix PrReview
 
 -- | A review run's @state init@ that names nothing to review.
-untargetedReview :: Failure
-untargetedReview =
+untargetedReview :: ReviewedFlow -> Failure
+untargetedReview reviewed =
     Failure
         BadInput
-        "--flow review"
+        ("--flow " <> flowText (reviewedFlow reviewed))
         "a review run reviews a PR or a diff: name --pr <url> or --base <ref>"
-        (pure reviewInitFix)
+        (pure (reviewInitFix reviewed))
+
+-- | The review flows' names, as @--flow@ takes them: @review or pr-review@.
+reviewedNames :: Text
+reviewedNames =
+    Text.intercalate " or " (map (flowText . reviewedFlow) [minBound .. maxBound])
 
 {- | Help asked for, or argv the grammar rejects: optparse's verdict. Its
 exit code tells the two apart, so the shell, which owns exit codes, renders it.
@@ -817,7 +839,7 @@ commandInfo steps scope argv =
                     knownRole steps anyRole role >>= \known ->
                         HandbackOf known
                             <$> traverse runId child
-                            <*> traverse (workedBy known) worked
+                            <*> traverse ($ known) worked
                 )
                     <$> textArgument "<role>"
                     <*> optional
@@ -827,12 +849,18 @@ commandInfo steps scope argv =
                             "the child run handing back, when the hand-back names none"
                         )
                     <*> optional
-                        ( Left <$> textOption "slice" "<id>" "the slice its worker worked"
-                            <|> Right
+                        ( (\raw _ -> WorkedSlice <$> sliceIdOf raw)
+                            <$> textOption "slice" "<id>" "the slice its worker worked"
+                            <|> flip reviewerWorked
                                 <$> textOption
                                     "reviewer"
                                     "<id>"
                                     "the reviewer a reviewer worked, when its hand-back hook missed it"
+                            <|> (\raw _ -> WorkedVerifier <$> groupOf raw)
+                                <$> textOption
+                                    "verifier"
+                                    "<group>"
+                                    "the group a verifier checked, when its hand-back hook missed it"
                         )
             , sub
                 "next"
@@ -865,6 +893,8 @@ commandInfo steps scope argv =
                                     <$> textOption "slice" "<id>" "the slice its worker works"
                                 <|> fmap OfReviewer . slotOf
                                     <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
+                                <|> fmap OfVerifier . groupOf
+                                    <$> textOption "verifier" "<group>" "the group a verifier checks"
                                 <|> Right . Whole . fmap TaskId
                                     <$> optional (textOption "task" "<id>" "the task of the breakdown")
                             )
@@ -1663,27 +1693,30 @@ commandInfo steps scope argv =
                 . slotOf
                 <$> textArgument "<id>"
     -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
-    workedBy role = \case
-        Left raw -> WorkedSlice <$> sliceIdOf raw
-        Right raw ->
-            slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
-                worker
-                    | worker == role -> Right (WorkedReviewer reviewer)
-                    | otherwise ->
-                        Left
-                            ( usage
-                                ("--reviewer " <> raw)
-                                ( "only the role a reviewer runs as ends it: state handback "
-                                    <> roleText worker
-                                    <> " --reviewer "
-                                    <> raw
-                                )
+    reviewerWorked role raw =
+        slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
+            worker
+                | worker == role -> Right (WorkedReviewer reviewer)
+                | otherwise ->
+                    Left
+                        ( usage
+                            ("--reviewer " <> raw)
+                            ( "only the role a reviewer runs as ends it: state handback "
+                                <> roleText worker
+                                <> " --reviewer "
+                                <> raw
                             )
+                        )
     slotOf raw =
         parsedOr
             ("reviewer " <> raw)
             "a reviewer's id is a lane's name or G<n>, then @<shard> on a planned shard, as state show lists it"
             (parseSlot raw)
+    groupOf raw =
+        parsedOr
+            ("verifier " <> raw)
+            "a verifier's group is its number, as its brief's Verifier: line names it"
+            (Verifier.parseGroup raw)
     requirementIdOf raw =
         parsedOr
             ("requirement " <> raw)
@@ -2039,23 +2072,29 @@ initArgs =
                 )
                 goalRaw
         flowName <- traverse flowNamed flowRaw
-        flow <- case (ledOf <$> flowName, prRaw, baseRaw) of
-            (Just Nothing, Just pr, Nothing) -> Just . Reviews . ReviewsPr <$> roundPr pr
-            (Just Nothing, Nothing, Just base) -> Right (Just (Reviews (ReviewsFrom (Branch base))))
-            (Just Nothing, Just _, Just _) ->
+        flow <- case (flowKind <$> flowName, prRaw, baseRaw) of
+            (Just (Left reviewed), Just pr, Nothing) -> Just . Reviews reviewed . ReviewsPr <$> roundPr pr
+            (Just (Left reviewed), Nothing, Just base) ->
+                Right (Just (Reviews reviewed (ReviewsFrom (Branch base))))
+            (Just (Left _), Just _, Just _) ->
                 Left
                     ( usage
                         "--pr with --base"
                         "a review run reviews a PR or the diff from a base, not both"
                     )
-            (Just Nothing, Nothing, Nothing) -> Left untargetedReview
-            (_, _, Just _) -> Left (usage "--base" "only a review run, --flow review, takes a base")
-            (Just (Just led), _, Nothing) -> Right (Just (Leads led))
+            (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
+            (_, _, Just _) ->
+                Left
+                    ( usage
+                        "--base"
+                        ("only a review run, --flow " <> reviewedNames <> ", takes a base")
+                    )
+            (Just (Right led), _, Nothing) -> Right (Just (Leads led))
             (Nothing, _, Nothing) -> Right Nothing
         let mine = if child then FromCaller else FromUser
             -- A review run's PR is what it reviews, not one it takes a round on.
             roundOn = case flow of
-                Just (Reviews _) -> Nothing
+                Just (Reviews _ _) -> Nothing
                 Just (Leads _) -> prRaw
                 Nothing -> prRaw
         origin <- case (roundOn, parentRaw, taskRaw) of
@@ -2411,11 +2450,12 @@ data CommandRefusal
       today's cap still replays.
       -}
       ReviewersPastCap Reviewer.PastCap Natural
-    | {- | A @review_plan.done@ that leaves these skeptics' causes with no
-      reviewer to answer for them ('Cause.unownedCauses'). The fold takes
-      it, so a log older than owners still replays.
+    | {- | The step's end, a review's @review_plan.done@ or a pr-review's
+      @owners.done@, that leaves these skeptics' causes with no reviewer
+      to answer for them ('Cause.unownedCauses'). The fold takes it, so a
+      log older than owners still replays.
       -}
-      UnownedCauses (NonEmpty Cause.Unowned)
+      UnownedCauses EventName (NonEmpty Cause.Unowned)
     | {- | A shard added or dropped, or a path deferred, away from
       @review_plan@: its reviewers are planted as that step ends, so a plan
       changed later has none.
@@ -2612,6 +2652,8 @@ eventHatch = \case
     Event.FindingRaised {} -> Nothing
     Event.FindingTriaged {} -> Nothing
     Event.FindingVerified {} -> Nothing
+    Event.VerifierPlanted {} -> Nothing
+    Event.VerifiersPastCap {} -> Nothing
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
@@ -2756,20 +2798,23 @@ explainRefusal g strict fuel at = \case
                         `commented` "fewer shards, as each takes every lane; then record review_plan.done again"
                    ]
             )
-    UnownedCauses unowned ->
+    UnownedCauses ending unowned ->
         Failure
             BadInput
-            "review_plan.done"
+            (eventText ending)
             ( "each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: "
                 <> Text.intercalate ", " (map unownedText (toList unowned))
             )
             ( unowned >>= \cause ->
                 let cid = Cause.causeIdText (unownedId cause)
                  in ( causeOwnerCommand cid
-                        `commented` "a lane state show lists, @shard after it on a planned shard; then record review_plan.done again"
+                        `commented` ( "a lane state show lists, @shard after it on a planned shard; then record "
+                                        <> eventText ending
+                                        <> " again"
+                                    )
                     )
                         :| [ causeSettledCommand cid
-                                `commented` "when no lane answers for it; then record review_plan.done again"
+                                `commented` ("when no lane answers for it; then record " <> eventText ending <> " again")
                            ]
             )
     ShardOutsidePlan ->
@@ -2782,7 +2827,7 @@ explainRefusal g strict fuel at = \case
         Failure
             BadInput
             "a cause's owner"
-            "a review names each cause's owner at review_plan, where review_plan.done checks it against the planted reviewers"
+            "a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
             (pure (goOn `commented` "an owner named later is never checked"))
     UnreadyResearch loop ->
         Failure

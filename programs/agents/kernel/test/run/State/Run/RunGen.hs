@@ -97,7 +97,7 @@ import State.Category.Step (
     stateNameText,
  )
 import State.Category.Ty (NotSum, TyOf (..))
-import State.Flow.Block (review, reviewRun)
+import State.Flow.Block (prReview, review, reviewRun)
 import State.Flow.Collect (Sing (Collect))
 import State.Flow.Combinator (parallel)
 import State.Flow.Role.Architect (architect)
@@ -187,6 +187,9 @@ tenXGraph = either (error . show) id (graph tenX)
 reviewGraph :: OpenGraph
 reviewGraph = either (error . show) id (graph reviewRun)
 
+prReviewGraph :: OpenGraph
+prReviewGraph = either (error . show) id (graph prReview)
+
 architectGraph :: OpenGraph
 architectGraph = either (error . show) id (graph architect)
 
@@ -259,6 +262,7 @@ flowGraph = \case
     ArchitectFlow -> architectGraph
     UpgraderFlow -> upgraderGraph
     ReviewFlow -> reviewGraph
+    PrReviewFlow -> prReviewGraph
 
 {- | A 10x run, by the user, at its fan-out with these
 tasks, then these events.

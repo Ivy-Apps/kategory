@@ -1,6 +1,6 @@
 Usage: state brief (--self | <role>
                      [--section <step> | --slice <id> | --reviewer <id> |
-                       --task <id>])
+                       --verifier <group> | --task <id>])
 
   Print a role's brief, a part of it, or this worker's
 
@@ -10,5 +10,6 @@ Available options:
   --section <step>         only the section of this step
   --slice <id>             the slice its worker works
   --reviewer <id>          the reviewer a reviewer works
+  --verifier <group>       the group a verifier checks
   --task <id>              the task of the breakdown
   -h,--help                Show this help text

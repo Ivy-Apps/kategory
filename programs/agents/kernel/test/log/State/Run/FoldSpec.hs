@@ -90,6 +90,12 @@ import State.Review.FindingGen (
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (Reviewer (Grouped), ReviewerId (GroupId))
+import State.Review.Seed (
+    DiffFacts (..),
+    Tier (Code),
+    Tiered (..),
+    Triviality (NotTrivial),
+ )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..), wholeDiff)
 import State.Role (drawnOutcomes, fuelTakes)
 import State.Role qualified as Role
@@ -228,7 +234,7 @@ import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..), Sing (PlanS))
 import State.Step.Review (Outcome (..))
 import State.Step.ReviewRun (
-    Outcome (HandBackDone),
+    Outcome (HandBackDone, OwnersDone, ReviewPlanDone, TriageRegroup),
     Sing (HandBack),
  )
 import State.Step.Ship (Outcome (..), Sing (SimplifyPR))
@@ -576,6 +582,92 @@ spec = describe "State.Run.Fold" $ do
                     )
                 )
                     <$> replayed events
+            -- The pr-review graph, each write as the shell logs it.
+            prGraph = either (error . show) id (graph Block.prReview)
+            prWritten =
+                foldl
+                    ( \logged event ->
+                        let soFar = logOf (started :| logged)
+                         in logged
+                                <> Fold.gatheredBy
+                                    (either (error . show) (.review.sources) (replay prGraph soFar))
+                                    (toList soFar)
+                                    (genericLength logged + 1)
+                                    event
+                                <> [event]
+                    )
+                    [fuelSet Balanced]
+            prReplayed events = replay prGraph (logOf (started :| prWritten events))
+            skepticSpawn = tookIn (scopePath "risk") DeriskResearchSpawned
+            -- The skeptic spawned at seq 10, its span 11, handing back after the plan or before it.
+            -- As the shell logs it: the skeptic joins the researchers' family.
+            skepticRun =
+                [ skepticSpawn
+                , SpanStarted
+                    ( SpanStart
+                        skeptic
+                        researcher
+                        (Harness "claude-code")
+                        "Read it."
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                    )
+                , SpanEnded
+                    (SpanId 11)
+                    (WithHandback (Told ReadyWord) "READY\nC1. a lock is taken twice")
+                    unreported
+                    Nothing
+                ]
+            plan =
+                tookIn
+                    mempty
+                    (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
+            prNotes = tookIn (scopePath "risk") NotesDone
+            prCauses st = [Cause.causeIdText c.id | c <- Cause.causes st.review.causes]
+            owned = tookIn mempty OwnersDone
+            regroup = tookIn mempty TriageRegroup
+            -- One reviewer planted by the plan, sent and handed back.
+            reviewedRound =
+                [ ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
+                , plan
+                , prNotes
+                , owned
+                , ReviewerMoved (Slot (GroupId 1) WholeDiff) ReviewerSent
+                , ReviewerMoved
+                    (Slot (GroupId 1) WholeDiff)
+                    (ReviewerHandedBack (Told ReadyWord) Nothing)
+                ]
+            -- How many times the writes log the risk.
+            prRisks events = length [() | ReviewGathered _ (Log.Body Log.Risk _) <- prWritten events]
+        it "pr-review: the lead plans while the skeptic works, then awaits it" $
+            atName <$> prReplayed (ownWrite <> take 2 skepticRun <> [plan])
+                `shouldBe` Right (Just (StateName "risk/researchers"))
+        it
+            "pr-review: the skeptic's hand-back during the plan lands on its fork, its causes listed at notes"
+            $ ( (\st -> (atName st, prCauses st))
+                    <$> prReplayed (ownWrite <> skepticRun <> [plan, prNotes])
+              )
+                `shouldBe` Right (Just (StateName "owners"), ["C1"])
+        it
+            "pr-review: the skeptic's hand-back after the plan lands on its fork, its causes listed at notes"
+            $ ( (\st -> (atName st, prCauses st))
+                    <$> prReplayed
+                        (ownWrite <> take 2 skepticRun <> [plan] <> drop 2 skepticRun <> [prNotes])
+              )
+                `shouldBe` Right (Just (StateName "owners"), ["C1"])
+        it
+            "pr-review: a regroup round passes the skeptic's await at once, its risk logged once"
+            $ let regrouped = ownWrite <> skepticRun <> reviewedRound <> [regroup, plan]
+               in ( atName <$> prReplayed regrouped
+                  , (\st -> (atName st, prCauses st)) <$> prReplayed (regrouped <> [prNotes])
+                  , prRisks (regrouped <> [prNotes])
+                  )
+                    `shouldBe` ( Right (Just (StateName "risk/notes"))
+                               , Right (Just (StateName "owners"), ["C1"])
+                               , 1
+                               )
         it
             "logs the risk loop's hand-backs as its risk at its notes, and ends with every kind"
             $ fmap
