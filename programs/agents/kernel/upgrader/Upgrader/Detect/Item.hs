@@ -247,7 +247,9 @@ marker = \case
         AllOf
             [ AnyOf [Line rules (contains (Text.pack dir)) | dir <- adrDirs]
             , Files
-                (oneOf (rules : file "CLAUDE.md" : file "AGENTS.md" : [under dir ".md" | dir <- adrDirs]))
+                ( oneOf
+                    (rules : file "CLAUDE.md" : file "AGENTS.md" : [under dir ".md" | dir <- adrDirs])
+                )
                 (null . checkAdrs adrDirs)
             ]
     PrTemplate ->

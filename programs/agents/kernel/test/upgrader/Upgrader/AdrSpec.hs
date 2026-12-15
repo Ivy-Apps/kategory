@@ -22,7 +22,8 @@ spec = do
                 )
                 `shouldBe` []
         it "dangle when the path or number names no ADR" $
-            problems (current <> [("x.nix", "# ADR 0007\n"), ("y.yml", "see docs/adr/0004-b.md\n")])
+            problems
+                (current <> [("x.nix", "# ADR 0007\n"), ("y.yml", "see docs/adr/0004-b.md\n")])
                 `shouldBe` [ "x.nix:1: no such ADR: ADR 0007"
                            , "y.yml:1: no such ADR: docs/adr/0004-b.md"
                            ]
@@ -44,7 +45,11 @@ spec = do
             problems
                 ( current
                     <> [("docs/adr/0003-c.md", "# C\n**Status:** done\n## History\nSuperseded by x\n")]
-                    <> [("docs/adr/0000-index.md", "- [A](0001-a.md)\n- [B](0002-b.md)\n- [C](0003-c.md)\n")]
+                    <> [
+                           ( "docs/adr/0000-index.md"
+                           , "- [A](0001-a.md)\n- [B](0002-b.md)\n- [C](0003-c.md)\n"
+                           )
+                       ]
                 )
                 `shouldBe` [ "docs/adr/0003-c.md:2: a Status line: an ADR states only its current decision"
                            , "docs/adr/0003-c.md:3: a History heading: an ADR states only its current decision"
@@ -73,7 +78,8 @@ spec = do
             problems shuffled === problems tree
         it "finds nothing in a file with no reference" . hedgehog $ do
             tree <- forAll genTree
-            text <- forAll (Gen.text (Range.linear 0 80) (Gen.element ("abc xyz.\n#-" :: String)))
+            text <-
+                forAll (Gen.text (Range.linear 0 80) (Gen.element ("abc xyz.\n#-" :: String)))
             problems (("plain.txt", text) : tree) === problems tree
 
 problems :: [(FilePath, Text)] -> [Text]
@@ -108,4 +114,6 @@ genTree = do
     pure $
         index listed
             : map adr files
-                <> [("r" <> show i <> ".md", "ADR " <> number n <> "\n") | (i, n) <- zip [0 :: Int ..] refs]
+                <> [ ("r" <> show i <> ".md", "ADR " <> number n <> "\n")
+                   | (i, n) <- zip [0 :: Int ..] refs
+                   ]

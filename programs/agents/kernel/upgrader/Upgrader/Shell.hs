@@ -33,8 +33,8 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (rights)
 import Data.Foldable (traverse_)
-import Data.Map.Strict qualified as Map
 import Data.List (isPrefixOf)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -117,7 +117,9 @@ adrCheckIn dir = do
     paths <- filesBelow dir
     files <-
         traverse
-            (\path -> (path,) . decodeUtf8Lenient <$> ByteString.readFile (dir </> toFilePath path))
+            ( \path ->
+                (path,) . decodeUtf8Lenient <$> ByteString.readFile (dir </> toFilePath path)
+            )
             (filter (not . skipped) paths)
     case checkAdrs adrDirs files of
         [] -> pure ()

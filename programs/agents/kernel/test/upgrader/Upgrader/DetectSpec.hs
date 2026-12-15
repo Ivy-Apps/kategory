@@ -396,9 +396,10 @@ spec = do
         files <- runIO kategory
         it "has every file a marker reads frozen" $
             [path | (path, Nothing) <- files, wantsContent path] `shouldBe` []
-        it "lacks AGENTS.md, the CLAUDE.md import, VISION.md, current ADRs and a PR template" $
-            golden "kategory-e9bf949.json" . rendered . detect $
-                frozenTree files
+        it
+            "lacks AGENTS.md, the CLAUDE.md import, VISION.md, current ADRs and a PR template"
+            $ golden "kategory-e9bf949.json" . rendered . detect
+            $ frozenTree files
 
 -- | The tree the shell would build from what git listed and what it read.
 fromRaw :: RawTree -> Tree

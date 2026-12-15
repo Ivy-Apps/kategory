@@ -26,12 +26,17 @@ import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Foldable (asum)
 import Data.List (intercalate)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Read (decimal)
-import System.FilePath.Posix (splitDirectories, takeDirectory, takeFileName, (</>))
+import System.FilePath.Posix (
+    splitDirectories,
+    takeDirectory,
+    takeFileName,
+    (</>),
+ )
 import Upgrader.Detect.Marker (RepoPath, repoPath, toFilePath)
 
 -- | An ADR's number, @0000@ to @9999@: its file name's four leading digits.
@@ -75,7 +80,8 @@ checkAdrs dirs files =
         concatMap fileProblems (Map.toList texts) <> indexProblems
   where
     texts = Map.fromList files
-    adrs = Map.fromList [(path, n) | path <- Map.keys texts, Just n <- [adrFile dirs path]]
+    adrs =
+        Map.fromList [(path, n) | path <- Map.keys texts, Just n <- [adrFile dirs path]]
     numbers = Set.fromList (Map.elems adrs)
     refsIn = refs dirs (`Map.member` adrs)
     fileProblems (path, text) =
@@ -127,7 +133,8 @@ renderProblem = \case
 -- | The number of an ADR's file: @NNNN-<slug>.md@ directly in an ADR directory.
 adrFile :: [FilePath] -> RepoPath -> Maybe AdrNumber
 adrFile dirs path
-    | takeDirectory (toFilePath path) `elem` dirs = adrName (Text.pack (takeFileName (toFilePath path)))
+    | takeDirectory (toFilePath path) `elem` dirs =
+        adrName (Text.pack (takeFileName (toFilePath path)))
     | otherwise = Nothing
 
 adrName :: Text -> Maybe AdrNumber
@@ -149,7 +156,7 @@ refs dirs exists from line =
     pathRef token =
         let candidates =
                 filter
-                    (\path -> adrFile dirs path /= Nothing)
+                    (isJust . adrFile dirs)
                     (mapMaybe normalised [takeDirectory (toFilePath from) </> token, token])
          in RefPath <$> listToMaybe (filter exists candidates <> candidates)
 
@@ -171,7 +178,8 @@ pathTokens = mapMaybe candidate . Text.split separator
 the root.
 -}
 normalised :: FilePath -> Maybe RepoPath
-normalised path = foldM step [] (splitDirectories path) >>= repoPath . intercalate "/" . reverse
+normalised path =
+    foldM step [] (splitDirectories path) >>= repoPath . intercalate "/" . reverse
   where
     step kept = \case
         "/" -> Just kept
@@ -202,10 +210,14 @@ numberRefs line =
     separated text =
         let rest = Text.stripStart text
             conjunction after =
-                asum [Text.stripStart <$> Text.stripPrefix word after | word <- ["and ", "or ", "& ", "/"]]
+                asum
+                    [ Text.stripStart <$> Text.stripPrefix word after
+                    | word <- ["and ", "or ", "& ", "/"]
+                    ]
          in case Text.stripPrefix "," rest of
                 Just afterComma ->
-                    let next = Text.stripStart afterComma in Just (fromMaybe next (conjunction next))
+                    let next = Text.stripStart afterComma
+                     in Just (fromMaybe next (conjunction next))
                 Nothing -> conjunction rest
 
 -- | Exactly four digits at the start, and the text after them.
@@ -227,8 +239,13 @@ staleLine line
     | otherwise = Nothing
   where
     folded = Text.toCaseFold (Text.strip line)
-    bare = Text.dropWhile (`elem` ("#*_->" :: String)) (Text.filter (/= ' ') (Text.take 12 folded))
-    status = bare == "status" || any (`Text.isPrefixOf` bare) ["status:", "status*", "status_"]
+    bare =
+        Text.dropWhile
+            (`elem` ("#*_->" :: String))
+            (Text.filter (/= ' ') (Text.take 12 folded))
+    status =
+        bare == "status"
+            || any (`Text.isPrefixOf` bare) ["status:", "status*", "status_"]
     history =
         "#" `Text.isPrefixOf` folded
             && "history" `Text.isPrefixOf` Text.stripStart (Text.dropWhile (== '#') folded)
