@@ -1,67 +1,58 @@
 # Deslop enforces the architecture, and adapters get their own layer
 
-`CLAUDE.md` describes a layering - hosts are identity only, programs are
-host-agnostic, lib assembles systems - that nothing checked. It held by
-discipline, and drifted in small ways nobody noticed: `lib/claude-code.nix` was
-imported by modules and shells, and two programs reached into each other's
-files. [Deslop](https://github.com/Ivy-Apps/deslop) reads every path literal in
-the repo as an import edge and checks the resulting graph against
-`deslop/rules/architecture.yaml`. `just check` runs `deslop check .`, so CI
-fails on a violation. Issue #211 holds the original rulebook and findings.
+## Context
 
-## `adapters/` is a layer, not part of `lib/`
+`CLAUDE.md` describes a layering: programs know no host, adapters only wire
+inputs to programs, and only `flake.nix` imports `lib/`. Held by discipline
+alone, such a layering drifts in small ways nobody notices.
+[Deslop](https://github.com/Ivy-Apps/deslop) reads every path literal in the
+repo as an import edge and checks the resulting graph against rules.
 
-`lib/agents.nix` and `lib/claude-code.nix` do not assemble systems. They take
-`inputs`, pick what a program needs from them (`llm-agents`' `claude-code`, the
-`flake = false` skill sources) and call the program's `default.nix`. Modules
-and shells import them, so leaving them in `lib/` made `lib` both the top and a
-middle layer, and `lib -> modules -> lib` a loop at directory level.
+## Decision
 
-They now live in `adapters/`, and the flow is one way:
+- **Deslop checks the import graph.** `just architecture` runs `deslop check
+  .` against `deslop/rules/architecture.yaml`, and `just check` runs it, so CI
+  fails on a violation.
+- **Imports flow one way:**
 
-```
-flake.nix -> lib/ -> modules/, shells/ -> adapters/ -> programs/
-```
+  ```
+  flake.nix -> lib/, shells/ and adapters/ -> programs/
+  ```
 
-`lib-is-private-to-the-flake` keeps `lib/` to `flake.nix`, and
-`adapters-are-thin` allows an adapter to import only flake inputs, other
-adapters and a program's `default.nix`. Narrowing the lib rule to
-`lib/default.nix` instead was rejected: it would have kept the loop and given the
-glue no rule of its own.
-
-## Packaged by Deslop's own flake
-
-Deslop's flake exposes `packages.<system>.deslop`, built from the prebuilt
-GitHub Release binaries for x86_64-linux, aarch64-linux and aarch64-darwin, so
-it is a flake input here (`github:Ivy-Apps/deslop`, its `main`, following our
-`nixpkgs`) and the default dev shell
-takes the package straight from it. Bumping it is `nix flake update deslop`.
-
-This supersedes the original choice, a local `programs/deslop` that fetched the
-static binary from the `@ivy-apps/deslop-<platform>` npm tarball with a pinned
-version and three hashes. That existed only because upstream shipped no Nix
-package. Owning the package upstream keeps the version, the hashes and the
-choice of prebuilt binaries over a source build with the project that releases
-them, and every consumer gets the same derivation.
-
-## Consequences
-
-- **Dynamic paths cannot be judged.** `builtins.readDir dir` in
-  `programs/agents/skills/lib.nix` and `builtins.readFile script` in
-  `programs/software-factory` name no file Deslop can resolve. They are accepted
-  in `deslop/baseline.yaml`, which is regenerated with `deslop baseline .`,
-  never edited by hand. A new dynamic path fails the check until it is
-  baselined, which is the point: someone looks at it.
+- **`adapters/` is its own layer.** An adapter takes `inputs`, picks what a
+  program needs (packages, `flake = false` sources) and calls the program's
+  `default.nix`. It assembles nothing, so it does not belong in `lib/`.
+- **The rules.** `programs-are-host-agnostic`, `programs-are-isolated`,
+  `agents-name-no-vendor`, `roles-climb-the-ladder`, `adapters-are-thin`
+  (an adapter imports only flake inputs, other adapters and a program's
+  `default.nix`), `lib-is-private-to-the-flake` and
+  `nothing-imports-the-flake`.
 - **`deslop/rules/tests.yaml` makes every script keep its test.** Deslop lists
   every file as a module, so `exists` rules can ask for a companion. It has no
   baseline entries: a gap is an exclude with a reason.
+- **Packaged by Deslop's own flake.** `github:Ivy-Apps/deslop` is a flake
+  input following our `nixpkgs`, built from its prebuilt release binaries, and
+  the default dev shell takes the package from it. Bumping it is `nix flake
+  update deslop`.
+
+## Consequences
+
+- **Dynamic paths cannot be judged.** `builtins.readDir dir` or `readFile
+  file` with a computed path names no file Deslop can resolve. They are
+  accepted in `deslop/baseline.yaml`, which `deslop baseline .` regenerates
+  and nobody edits by hand. A new dynamic path fails the check until it is
+  baselined, so someone looks at it.
 - **`deslop/rules/` holds only rule files.** Anything else there, a README
   included, breaks rule loading.
-- **Known over-approximation.** `${hostname}` in lib's builders expands to every
-  host directory, so lib appears to import the macOS hosts from
-  `mkNixosSystem` too. No rule is affected by it.
-- **Deslop cannot express "must be imported by"**, so an orphan host or module
-  goes unnoticed.
+- **Deslop cannot express "must be imported by"**, so an orphan program goes
+  unnoticed.
 - **The graph is browsable.** `deslop explore .` writes
-  `deslop/diagram/index.html` (gitignored). CI publishes it to GitHub Pages:
-  `main` at the site root, each same-repository pull request under `pr/<n>/`.
+  `deslop/diagram/index.html` (gitignored). `explore.yml` publishes it to
+  GitHub Pages: `main` at the site root, each same-repository pull request
+  under `pr/<n>/`.
+
+## Considered options
+
+- **Keep adapters in `lib/` and narrow the lib rule to `lib/default.nix`.**
+  Rejected: it keeps a `lib -> ... -> lib` loop at directory level and gives
+  the glue no rule of its own.
