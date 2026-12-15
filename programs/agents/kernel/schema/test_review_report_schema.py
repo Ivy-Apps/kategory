@@ -79,7 +79,7 @@ def test_a_path_the_kernel_takes_validates() -> None:
 # Each breaks the kernel's parsePath once: a space, a Zs space, a line break
 # Haskell's isSpace misses, each of its three refused characters, and nothing.
 @pytest.mark.parametrize(
-    "path", ["a b.hs", "a b.hs", "a b.hs", "a:b.hs", "a`b.hs", "a<b.hs", ""]
+    "path", ["a b.hs", "a\u00a0b.hs", "a\u2028b.hs", "a:b.hs", "a`b.hs", "a<b.hs", ""]
 )
 def test_a_path_the_kernel_refuses_is_invalid(path: str) -> None:
     assert not valid(with_inline_path(path))
