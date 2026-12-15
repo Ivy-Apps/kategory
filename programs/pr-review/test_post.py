@@ -90,6 +90,20 @@ def test_redact_blanks_a_value_in_a_text_file_with_as_many_stars(
     assert KEY in source.read_text()
 
 
+# Made up for this test: nothing runs with it.
+DEEPSEEK_KEY = "sk-EXAMPLE0123456789ABCDEFNOTREAL"
+
+
+def test_redact_blanks_a_deepseek_key_in_a_log(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    _ = log.write_text(f"auth: Bearer {DEEPSEEK_KEY}\n")
+
+    leaked = redact([log], [DEEPSEEK_KEY], tmp_path / "out")
+
+    assert leaked == []
+    assert DEEPSEEK_KEY not in (tmp_path / "out" / "run.log").read_text()
+
+
 def test_redact_copies_a_directory_whole_under_its_name(tmp_path: Path) -> None:
     notes = tmp_path / "review-o-r-1-abc" / ""
     (notes / "sub").mkdir(parents=True)
