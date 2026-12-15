@@ -11,13 +11,11 @@ module State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
-    RenderedReview (..),
     InlineComment (..),
     FileComment (..),
     Comment (..),
     Markdown,
     markdownText,
-    render,
     ReviewPart (..),
     reviewParts,
     verdictOf,
@@ -215,16 +213,6 @@ every span reported it.
 data Tokens = Tokens {input :: Natural, cached :: Maybe Natural, output :: Natural}
     deriving stock (Eq, Show)
 
-data RenderedReview = RenderedReview
-    { summary :: Markdown
-    , inline :: [InlineComment]
-    , fallback :: Markdown
-    {- ^ The summary to post alone when GitHub refuses the inline comments:
-    each inline finding's bullet holds its comment's why and fix, collapsed.
-    -}
-    }
-    deriving stock (Eq, Show)
-
 {- | A comment on lines of the diff's new (right) side, one hunk holding them
 all: GitHub's @start_line@ and @line@.
 -}
@@ -252,42 +240,10 @@ review treats it, and the category the lead kept it in.
 data Kept = KeptFinding
     {finding :: Finding FindingId, treatment :: Treatment, category :: Category}
 
-{- | The summary and the inline comments, each within 'bodyLimit', as v2
-posts them. Every kept finding the verifier did not collapse is a summary
-bullet, a nit in the collapsed Nits; a finding of this round 'placement'
-anchors is an inline comment too. The summary is fitted on bytes alone, as
-v2 posts its inline comments apart from it: so 'commentsPerReview' cuts no
-bullet out of it. Then how many items spilled past it, then the round's
-marker, so a later round counts this one even when it kept no finding. So
-does the fallback, whose bullets read back as the summary's do.
--}
-render :: Hunks -> ReviewView -> RenderedReview
-render hunks view =
-    RenderedReview
-        { summary =
-            v2Summary
-                view.round
-                (fitted view.round (summaryParts (const []) (const Nothing) view))
-        , inline =
-            [ comment
-            | kept <- keptFindings view
-            , Just comment <- [inlineComment hunks view.round (reviewStage view) kept]
-            ]
-        , fallback =
-            v2Summary
-                view.round
-                (fitted view.round (summaryParts (const []) inlineDetail view))
-        }
-  where
-    inlineDetail kept = case placement hunks view.round kept of
-        Posts (Inline _ _) ->
-            Just (collapsed detailTitle (commentDetail (reviewStage view) kept))
-        Posts (FileLevel _) -> Nothing
-        Posts Summary -> Nothing
-        CollapsedAs _ -> Nothing
-
 {- | One posted review of a round's: its summary, never a marker, and the
-comments of its bullets, on lines and on whole files.
+comments of its bullets, on lines and on whole files. Every kept finding
+the verifier did not collapse is a summary bullet, a nit in the collapsed
+Nits; a finding of this round 'placement' anchors is a comment too.
 -}
 data ReviewPart = ReviewPart
     {body :: Markdown, inline :: [InlineComment], fileLevel :: [FileComment]}
@@ -310,43 +266,9 @@ reviewParts hunks view =
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
 spilled hunks view =
-    fitted
-        view.round
-        ( summaryParts
-            (toList . findingComment hunks view.round (reviewStage view))
-            (const Nothing)
-            view
-        )
-
-{- | The parts within 'bodyLimit', with room left in each for 'v2Tail' at
-the most items that could spill, so part 1 takes it.
--}
-fitted :: Round -> [Part] -> NonEmpty [Part]
-fitted round' parts =
     fitParts
-        (bodyLimit - bodyBytes (v2Tail round' (length (partItems parts))))
-        parts
-
--- | Part 1 as v2 posts it, alone: 'v2Tail' says how many items spilled past it.
-v2Summary :: Round -> NonEmpty [Part] -> Markdown
-v2Summary round' (opening :| later) =
-    Markdown
-        (partsText opening <> v2Tail round' (length (concatMap partItems later)))
-
--- | How many items spilled, if any, then the round's marker, last (post.py reads it there).
-v2Tail :: Round -> Int -> Text
-v2Tail round' spilledItems =
-    Text.concat
-        ( ["\n\n" <> tshow spilledItems <> " more not shown." | spilledItems > 0]
-            <> ["\n\n" <> renderMarker (SummaryMarker round')]
-        )
-
--- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
-inlineComment :: Hunks -> Round -> Stage -> Kept -> Maybe InlineComment
-inlineComment hunks current stage kept = case findingComment hunks current stage kept of
-    Just (OnLines comment) -> Just comment
-    Just (OnFile _) -> Nothing
-    Nothing -> Nothing
+        bodyLimit
+        (summaryParts (toList . findingComment hunks view.round (reviewStage view)) view)
 
 -- | The comment a finding posts where 'placement' puts it, in the inline body's shape: none in the summary alone.
 findingComment :: Hunks -> Round -> Stage -> Kept -> Maybe Comment
@@ -495,11 +417,10 @@ visibleBullets = 5
 5. The other findings, then what the PR does, why this verdict, the
    discards, nits, since last review and how it ran.
 
-Each bullet ends with its finding's detail, if it has one.
+Each bullet carries its finding's comments.
 -}
-summaryParts ::
-    (Kept -> [Comment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
-summaryParts commentsOf detailOf view =
+summaryParts :: (Kept -> [Comment]) -> ReviewView -> [Part]
+summaryParts commentsOf view =
     [ Stays (verdictHeading verdict)
     , Stays
         ( impactOf
@@ -555,9 +476,7 @@ summaryParts commentsOf detailOf view =
         ]
     detailed kept =
         Item
-            { text =
-                bullet view.pr view.round kept
-                    <> foldMap (("\n\n" <>) . indented) (detailOf kept)
+            { text = bullet view.pr view.round kept
             , comments = commentsOf kept
             }
     (shown, more) = splitAt visibleBullets others
@@ -1247,10 +1166,6 @@ evidenceTitle = "**Evidence:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
-
--- | The fallback's title for what an inline comment would have shown.
-detailTitle :: Text
-detailTitle = "Why and fix"
 
 {- | The text's first sentence, and the rest when there is more: it ends at
 the first @.@, @!@ or @?@ a space and more text follow. The two joined by
