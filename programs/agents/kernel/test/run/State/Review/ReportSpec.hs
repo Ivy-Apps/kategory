@@ -25,8 +25,10 @@ import State.Review.Finding (
     DropReason (..),
     Finding (..),
     Location (..),
+    Progress (..),
     Severity (..),
     Shortfall (..),
+    Stage (..),
     atLine,
     categoryCaseText,
     confidenceText,
@@ -60,6 +62,7 @@ import State.Review.Render (
 import State.Review.Report (
     BaselineState (..),
     Format (..),
+    Latest (..),
     Level (..),
     Outcome (..),
     Reported (..),
@@ -67,9 +70,11 @@ import State.Review.Report (
     Shown (..),
     level,
     printed,
+    progressOf,
     reported,
     runFacts,
  )
+import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Verification (
@@ -431,6 +436,16 @@ spec = describe "State.Review.Report" $ do
             json
                 `shouldSatisfy` Text.isInfixOf "\"line\":4,\"path\":\"src/a.ts\",\"startLine\":3}"
             json `shouldSatisfy` Text.isInfixOf "\"line\":8,\"path\":\"src/a.ts\"}"
+
+    describe "progressOf" $
+        it "is complete once the run finished, else at the stage it reached" $ do
+            progressOf (Finished hunks (finished [])) `shouldBe` Complete
+            [ progressOf (Unfinished unfinished (Latest stage hunks (finished [])))
+              | unfinished <- [Report.Going, Report.Stopped]
+              , stage <- [Untriaged, Triaged, Verified]
+              ]
+                `shouldBe` concat
+                    (replicate 2 [InProgress Untriaged, InProgress Triaged, InProgress Verified])
 
     describe "the verdict" $ do
         it

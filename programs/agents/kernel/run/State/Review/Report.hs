@@ -8,9 +8,12 @@ module State.Review.Report (
     ReviewReport (..),
     Outcome (..),
     Unfinished (..),
+    Latest (..),
     reviewReport,
     runFacts,
     statusOf,
+    progressOf,
+    postPlan,
     Format (..),
     printed,
     BaselineState (..),
@@ -28,11 +31,13 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
+import State.Category.Fuel (Fuel)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
     Category (..),
@@ -48,9 +53,11 @@ import State.Review.Finding (
     MergeVerdict (..),
     Origin (..),
     Path,
+    Progress (..),
     Round,
     Severity (..),
     Shortfall (..),
+    Stage,
     Verdict (..),
     categoryCase,
     categoryCaseText,
@@ -73,13 +80,23 @@ import State.Review.Finding (
     severityName,
  )
 import State.Review.Log qualified as Log
-import State.Review.Post (linesPairs)
+import State.Review.Post (
+    PartFile (..),
+    PartInline (..),
+    PostPart,
+    PostPlan (..),
+    linesPairs,
+    parseBody,
+    postPart,
+ )
 import State.Review.Render (
+    FileComment (..),
     Hunks,
     InlineComment (..),
     Placement (..),
     Posting (..),
     RenderedReview (..),
+    ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
@@ -87,11 +104,12 @@ import State.Review.Render (
     markdownText,
     placement,
     render,
+    reviewParts,
     verdictOf,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (GroupStanding, Verification)
+import State.Review.Verification (GroupStanding, Verification, stageOf)
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -132,13 +150,19 @@ data ReviewReport = ReviewReport
     deriving stock (Eq, Show)
 
 {- | A review is final once its run finished: then the review it posts, from
-the diff's hunks and the view.
+the diff's hunks and the view. Until then, the review as far as it got.
 -}
-data Outcome = Unfinished Unfinished | Finished Hunks ReviewView
+data Outcome = Unfinished Unfinished Latest | Finished Hunks ReviewView
     deriving stock (Eq, Show)
 
 -- | A run that has not finished: it goes on, or a stop ended it.
 data Unfinished = Going | Stopped
+    deriving stock (Eq, Show)
+
+{- | An unfinished run's review at the stage it reached: the decided
+findings alone ('Log.latestView'), on the diff's hunks.
+-}
+data Latest = Latest {stage :: Stage, hunks :: Hunks, view :: ReviewView}
     deriving stock (Eq, Show)
 
 {- | The report of the run, on this PR. Refused, as 'Log.reviewView' is,
@@ -155,25 +179,50 @@ reviewReport pr events state =
         ((.headSha) =<< Log.diffOf state.review)
         (Log.currentRound state.review)
         <$> case standingOf state of
-            RunActive -> Right (Unfinished Going)
-            RunStopped _ -> Right (Unfinished Stopped)
+            RunActive -> Right (Unfinished Going latest)
+            RunStopped _ -> Right (Unfinished Stopped latest)
             RunFinished ->
-                Finished (Log.hunks state.review)
-                    <$> Log.reviewView
-                        pr
-                        (fuelOf state)
-                        (runFacts events)
-                        state.assessment
-                        verdicts
-                        Log.Staffing
-                            { tiered = state.tiered
-                            , live =
-                                [ (slot, standing slot)
-                                | slot <- Reviewer.liveSlots state.reviewers
-                                ]
-                            }
-                        state.review
+                Finished hunks <$> viewWith Log.reviewView
   where
+    hunks = Log.hunks state.review
+    viewWith ::
+        ( Url ->
+          Fuel ->
+          RunFacts ->
+          Maybe NonBlank ->
+          Map RequirementId Judgement ->
+          Log.Staffing ->
+          Log.ReviewLog ->
+          view
+        ) ->
+        view
+    viewWith build =
+        build
+            pr
+            (fuelOf state)
+            (runFacts events)
+            state.assessment
+            verdicts
+            Log.Staffing
+                { tiered = state.tiered
+                , live =
+                    [ (slot, standing slot)
+                    | slot <- Reviewer.liveSlots state.reviewers
+                    ]
+                }
+            state.review
+    latest =
+        let view = viewWith Log.latestView
+         in Latest
+                { stage =
+                    stageOf
+                        state.judgement
+                        view.standings
+                        view.verifications
+                        [finding.id | (finding, Kept _ _) <- view.findings]
+                , hunks
+                , view
+                }
     standing slot
         | Reviewer.failed (fuelOf state) state.reviewers slot = Log.LiveFailed
         | slot `elem` Reviewer.unsettled (fuelOf state) state.reviewers =
@@ -233,9 +282,60 @@ runFacts events =
 -- | The run's status, as the store's @run_states.status@ spells it.
 statusOf :: Outcome -> StatusCase
 statusOf = \case
-    Unfinished Going -> ActiveCase
-    Unfinished Stopped -> StoppedCase
+    Unfinished Going _ -> ActiveCase
+    Unfinished Stopped _ -> StoppedCase
     Finished _ _ -> FinishedCase
+
+-- | How far the review got: complete once its run finished, else at the stage it reached.
+progressOf :: Outcome -> Progress
+progressOf = \case
+    Unfinished _ latest -> InProgress latest.stage
+    Finished _ _ -> Complete
+
+{- | The review as v3 posts it on this head, one GitHub review a part: the
+latest stage's, so an unfinished run posts what it decided so far. The head
+is the caller's to give, so a report with none has no plan. Here alone a
+review short of 'Complete' gets its 'NotTerminal' shortfall, from
+'progressOf', so its verdict is incomplete.
+-}
+postPlan :: Sha -> ReviewReport -> PostPlan
+postPlan headSha report =
+    PostPlan
+        { headSha
+        , round = report.round
+        , progress
+        , parts = postedPart <$> reviewParts hunks (halted view)
+        }
+  where
+    progress = progressOf report.outcome
+    (hunks, view) = case report.outcome of
+        Unfinished _ latest -> (latest.hunks, latest.view)
+        Finished hunks' view' -> (hunks', view')
+    halted view' = case progress of
+        Complete -> view'
+        InProgress stage -> view' {shortfalls = NotTerminal stage : view'.shortfalls}
+
+{- | A rendered part as the poster takes it. 'reviewParts' fits each body
+within 'bodyLimit', each with text, and each part within
+'commentsPerReview' inline comments, so neither refusal can happen.
+-}
+postedPart :: ReviewPart -> PostPart
+postedPart part =
+    fromMaybe
+        (error "postedPart: reviewParts keeps a part within commentsPerReview")
+        ( postPart
+            (posted part.body)
+            [ PartInline {path, lines = lines', body = posted body}
+            | InlineComment path lines' body <- part.inline
+            ]
+            [PartFile {path, body = posted body} | FileComment path body <- part.fileLevel]
+        )
+  where
+    posted =
+        fromMaybe
+            (error "postedPart: reviewParts keeps every body within bodyLimit, with text")
+            . parseBody
+            . markdownText
 
 {- | How the report prints: a few lines for people, the versioned JSON, or
 the summary the review posts, which an unfinished run has none of.
@@ -248,7 +348,7 @@ printed = \case
     PlainText -> plainText
     Json -> (<> "\n") . jsonText . json
     MarkdownSummary -> \report -> case report.outcome of
-        Unfinished _ -> ""
+        Unfinished _ _ -> ""
         Finished hunks view -> markdownText (render hunks view).summary <> "\n"
 
 plainText :: ReviewReport -> Text
@@ -263,7 +363,7 @@ plainText report =
         , "round: " <> roundText report.round
         ]
             <> case report.outcome of
-                Unfinished _ -> []
+                Unfinished _ _ -> []
                 Finished _ view ->
                     [ "verdict: " <> verdictName (verdictOf view)
                     , "findings: "
@@ -301,7 +401,7 @@ json report =
         , "round" .= roundNumber report.round
         ]
             <> case report.outcome of
-                Unfinished _ -> []
+                Unfinished _ _ -> []
                 Finished hunks view -> reviewJson hunks view
 
 reviewJson :: Hunks -> ReviewView -> [(Aeson.Key, Value)]

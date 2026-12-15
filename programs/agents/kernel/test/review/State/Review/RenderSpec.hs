@@ -83,6 +83,7 @@ import State.Review.Fixtures (
 import State.Review.Handback (Concern (..))
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
+    Comment (..),
     Fold (..),
     Hunk (..),
     Hunks,
@@ -1354,7 +1355,7 @@ genPartsWith genItemText itemsPerSection =
   where
     genItem = Item <$> genItemText <*> Gen.list (Range.linear 0 12) (pure aComment)
     aComment = case (render limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
-        comment : _ -> comment
+        comment : _ -> OnLines comment
         [] -> error "genParts: the fixture posts one inline comment"
 
 genShortText :: Gen Text

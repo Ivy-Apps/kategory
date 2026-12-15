@@ -13,6 +13,8 @@ module State.Review.Render (
     Tokens (..),
     RenderedReview (..),
     InlineComment (..),
+    FileComment (..),
+    Comment (..),
     Markdown,
     markdownText,
     render,
@@ -228,6 +230,14 @@ all: GitHub's @start_line@ and @line@.
 data InlineComment = InlineComment {path :: Path, lines :: Lines, body :: Markdown}
     deriving stock (Eq, Show)
 
+-- | A comment on a whole file of the diff: GitHub's @subject_type: file@.
+data FileComment = FileComment {path :: Path, body :: Markdown}
+    deriving stock (Eq, Show)
+
+-- | A finding's comment, on its lines or on its whole file.
+data Comment = OnLines InlineComment | OnFile FileComment
+    deriving stock (Eq, Show)
+
 -- | Text to post as GitHub Markdown, built here alone.
 newtype Markdown = Markdown Text
     deriving stock (Eq, Show)
@@ -272,9 +282,10 @@ render hunks view =
         CollapsedAs _ -> Nothing
 
 {- | One posted review of a round's: its summary, never a marker, and the
-inline comments of its bullets.
+comments of its bullets, on lines and on whole files.
 -}
-data ReviewPart = ReviewPart {body :: Markdown, inline :: [InlineComment]}
+data ReviewPart = ReviewPart
+    {body :: Markdown, inline :: [InlineComment], fileLevel :: [FileComment]}
     deriving stock (Eq, Show)
 
 {- | The review in as many parts as 'fitParts' spills it into: the first
@@ -282,16 +293,22 @@ opens with the verdict, and no bullet nor comment is lost.
 -}
 reviewParts :: Hunks -> ReviewView -> NonEmpty ReviewPart
 reviewParts hunks view =
-    (\part -> ReviewPart (Markdown (partsText part)) (partComments part))
+    ( \part ->
+        ReviewPart
+            { body = Markdown (partsText part)
+            , inline = partInline part
+            , fileLevel = [comment | OnFile comment <- partComments part]
+            }
+    )
         <$> spilled hunks view
 
--- | The summary's parts fitted, each bullet carrying its inline comment.
+-- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
 spilled hunks view =
     fitted
         view.round
         ( summaryParts
-            (toList . inlineComment hunks view.round (reviewStage view))
+            (toList . findingComment hunks view.round (reviewStage view))
             (const Nothing)
             view
         )
@@ -321,20 +338,24 @@ v2Tail round' spilledItems =
 
 -- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
 inlineComment :: Hunks -> Round -> Stage -> Kept -> Maybe InlineComment
-inlineComment hunks current stage kept = case placement hunks current kept of
-    Posts (Inline path lines') ->
-        Just
-            InlineComment
-                { path
-                , lines = lines'
-                , body = Markdown (inlineBody current stage kept)
-                }
-    Posts (FileLevel _) -> Nothing
+inlineComment hunks current stage kept = case findingComment hunks current stage kept of
+    Just (OnLines comment) -> Just comment
+    Just (OnFile _) -> Nothing
+    Nothing -> Nothing
+
+-- | The comment a finding posts where 'placement' puts it, in the inline body's shape: none in the summary alone.
+findingComment :: Hunks -> Round -> Stage -> Kept -> Maybe Comment
+findingComment hunks current stage kept = case placement hunks current kept of
+    Posts (Inline path lines') -> Just (OnLines InlineComment {path, lines = lines', body})
+    Posts (FileLevel path) -> Just (OnFile FileComment {path, body})
     Posts Summary -> Nothing
     CollapsedAs _ -> Nothing
+  where
+    body = Markdown (inlineBody current stage kept)
 
-{- | How far the review got, which the labels read. A view exists only once
-the lead judged the findings ('settled'), so it is never 'Untriaged'.
+{- | How far the review got, which the labels read. The labels are only on
+kept findings, each of which the lead triaged, so the judgement is taken as
+given: whether an unfinished run's judgement exists is the report's to read.
 -}
 reviewStage :: ReviewView -> Stage
 reviewStage view =
@@ -467,7 +488,7 @@ visibleBullets = 5
 Each bullet ends with its finding's detail, if it has one.
 -}
 summaryParts ::
-    (Kept -> [InlineComment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
+    (Kept -> [Comment]) -> (Kept -> Maybe Text) -> ReviewView -> [Part]
 summaryParts commentsOf detailOf view =
     [ Stays (verdictHeading verdict)
     , Stays
@@ -953,15 +974,19 @@ data Part
     | Section {fold :: Fold, items :: [Item]}
     deriving stock (Eq, Show)
 
--- | One summary item and the inline comments posted with it, which 'fitParts' moves as one.
-data Item = Item {text :: Text, comments :: [InlineComment]}
+-- | One summary item and the comments posted with it, which 'fitParts' moves as one.
+data Item = Item {text :: Text, comments :: [Comment]}
     deriving stock (Eq, Show)
 
 partItems :: [Part] -> [Item]
 partItems parts = concat [items | Section {items} <- parts]
 
-partComments :: [Part] -> [InlineComment]
+partComments :: [Part] -> [Comment]
 partComments = concatMap (.comments) . partItems
+
+-- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
+partInline :: [Part] -> [InlineComment]
+partInline parts = [comment | OnLines comment <- partComments parts]
 
 -- | A section shown open under its heading, or collapsed under its title.
 data Fold = Open Text | Collapsed Text
@@ -1017,7 +1042,7 @@ fitParts limit parts =
         cut = cutTo (limit - bodyBytes (partsText (fresh item {text = ""}))) item
     fits part =
         bodyBytes (partsText part) <= limit
-            && length (partComments part) <= commentsPerReview
+            && length (partInline part) <= commentsPerReview
     into at item = snd . mapAccumL (add at item) 0
     add at item k = \case
         Stays text -> (k, Stays text)
