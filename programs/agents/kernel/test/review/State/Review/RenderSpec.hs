@@ -710,7 +710,8 @@ spec = describe "State.Review.Render" $ do
             "law: spilling loses no item, keeps its order and section, and every fixed part in part 1"
             $ hedgehog
             $ do
-                (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
+                parts <- forAll genParts
+                limit <- forAll (genLimit parts)
                 let first :| later = fitParts limit parts
                     sectionsOf part = [(fold, items) | Section fold items <- part]
                     byPosition ps = map (concatMap snd) (List.transpose (map sectionsOf ps))
@@ -722,15 +723,25 @@ spec = describe "State.Review.Render" $ do
                 byPosition (first : later) === map snd (sectionsOf parts)
 
         it
-            "law: each part fits, or holds one item too big alone; the next item never fit the part before"
+            "law: each part fits, an item too big alone left out by a line; the next item never fit the part before"
             $ hedgehog
             $ do
-                (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
+                parts <- forAll (genPartsWith genLongText (Range.linear 0 30))
+                limit <- forAll (genLimit parts)
                 let fitted = toList (fitParts limit parts)
                     fits part =
                         bodyBytes (partsText part) <= limit
                             && length (concatMap (.comments) (itemsOf part)) <= commentsPerReview
-                for_ fitted $ \part -> assert (fits part || length (itemsOf part) <= 1)
+                    sectionItems = [length items | Section _ items <- parts]
+                cover 5 "an item too big for a part alone" $
+                    any ((> limit) . bodyBytes . (.text)) (itemsOf parts)
+                cover 5 "a section split across parts" $
+                    any (\n -> n > 0 && n < sum sectionItems) [length (itemsOf p) | p <- fitted]
+                        && length fitted > 1
+                for_ fitted $ \part -> assert (fits part)
+                length (itemsOf (concat fitted)) === length (itemsOf parts)
+                concatMap (.comments) (itemsOf (concat fitted))
+                    === concatMap (.comments) (itemsOf parts)
                 for_ (zip fitted (drop 1 fitted)) $ \(before, after) ->
                     case firstItem after of
                         Just (at, item) -> assert (not (fits (addAt at item before)))
@@ -1185,26 +1196,43 @@ genBigView = do
                     ]
                 )
 
-genLimit :: Gen Int
-genLimit = Gen.int (Range.linear 0 400)
+{- | A limit that holds what stays and leaves room for an empty later part
+with one short item: the floor below which no fitting can hold.
+-}
+genLimit :: [Part] -> Gen Int
+genLimit parts =
+    (bodyBytes (partsText [p | p@(Stays _) <- parts]) +)
+        <$> Gen.int (Range.linear 400 1500)
 
 genParts :: Gen [Part]
-genParts =
+genParts = genPartsWith genShortText (Range.linear 0 8)
+
+-- | Parts with item texts so generated, so many in each section.
+genPartsWith :: Gen Text -> Range.Range Int -> Gen [Part]
+genPartsWith genItemText itemsPerSection =
     Gen.list
         (Range.linear 0 6)
         ( Gen.choice
-            [ Stays <$> genText
+            [ Stays <$> genShortText
             , Section
-                <$> Gen.choice [pure Open, Collapsed <$> genText]
-                <*> Gen.list (Range.linear 0 8) genItem
+                <$> Gen.choice [pure Open, Collapsed <$> genShortText]
+                <*> Gen.list itemsPerSection genItem
             ]
         )
   where
-    genText = Gen.text (Range.linear 1 40) Gen.unicode
-    genItem = Item <$> genText <*> Gen.list (Range.linear 0 12) (pure aComment)
+    genItem = Item <$> genItemText <*> Gen.list (Range.linear 0 12) (pure aComment)
     aComment = case (render limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
         comment : _ -> comment
         [] -> error "genParts: the fixture posts one inline comment"
+
+genShortText :: Gen Text
+genShortText = Gen.text (Range.linear 1 40) Gen.unicode
+
+-- | Mostly short, now and then far past any limit 'genLimit' gives.
+genLongText :: Gen Text
+genLongText =
+    Gen.frequency
+        [(6, genShortText), (1, Gen.text (Range.linear 100 4000) Gen.alphaNum)]
 
 itemsOf :: [Part] -> [Item]
 itemsOf part = concat [items | Section _ items <- part]

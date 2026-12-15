@@ -917,10 +917,12 @@ partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
 {- | The parts spilled, in order, into as many as it takes, each within the
 limit of bytes and 'commentsPerReview' comments. Each item goes into its
 section in the current part when it fits, else into the next part, which
-opens with 'continued' and every section again, empty. Text is never cut,
-so no block, comment or fence is left open, and no item is lost or parted
-from its comments. Part 1 keeps every part that 'Stays'. A part over the
-limit holds one item too big alone, or none when what stays is.
+opens with 'continued' and every section again, empty, so a section split
+across parts goes on under its heading. Text is never cut, so no block,
+comment or fence is left open, and no item is lost or parted from its
+comments. An item too big for an empty part alone is replaced by a line
+saying so ('tooLong'), so every part fits whenever what 'Stays' does and
+the limit holds that line. Part 1 keeps every part that 'Stays'.
 -}
 fitParts :: Int -> [Part] -> NonEmpty [Part]
 fitParts limit parts =
@@ -935,10 +937,14 @@ fitParts limit parts =
         Stays text -> Stays text
         Section {fold} -> Section {fold, items = []}
     place (current :| done) (at, item)
-        | fits grown || null (partItems current) = grown :| done
-        | otherwise = into at item next :| current : done
+        | fits (grown item) = grown item :| done
+        | fits (fresh item) = fresh item :| current : done
+        | fits (grown cut) || null (partItems current) = grown cut :| done
+        | otherwise = fresh cut :| current : done
       where
-        grown = into at item current
+        grown it = into at it current
+        fresh it = into at it next
+        cut = tooLong item
     fits part =
         bodyBytes (partsText part) <= limit
             && length (partComments part) <= commentsPerReview
@@ -947,6 +953,19 @@ fitParts limit parts =
         Stays text -> (k, Stays text)
         Section {fold, items} ->
             (k + 1, Section {fold, items = items <> [item | k == at]})
+
+{- | An item too big for any part, as a line saying how big it was. A
+finding's bullet never is one: the text cap keeps it and its comment within
+an empty part, so it keeps its comments only to lose none.
+-}
+tooLong :: Item -> Item
+tooLong item =
+    item
+        { text =
+            "- *An item of "
+                <> tshow (bodyBytes item.text)
+                <> " bytes is left out: it is too long to post.*"
+        }
 
 -- | The line a later part opens with: its place shows in its marker, never here.
 continued :: Text

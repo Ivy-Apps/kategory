@@ -72,6 +72,12 @@ import State.Review.Report (
  )
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
+import State.Review.Verification (
+    Evidence (..),
+    Quote (..),
+    Reason (..),
+    Verification (..),
+ )
 import State.Run.Event (
     AgentRole (..),
     Checkout (..),
@@ -121,6 +127,20 @@ spec = describe "State.Review.Report" $ do
             $ placementsOf
                 (finished [findingAt "2.blockers.1" (InFile (path "src/a.ts")) Major])
                 `shouldBe` Just [Aeson.String "summary"]
+
+        it "names a finding its verifier disproved unposted in v2" $ do
+            let disproved = findingAt "2.blockers.1" inHunk Major
+            placementsOf
+                (finished [disproved])
+                    { verifications =
+                        Map.singleton
+                            disproved.id
+                            ( Disproven
+                                (Reason (text "It holds."))
+                                (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            )
+                    }
+                `shouldBe` Just [Aeson.String "unposted"]
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
