@@ -261,6 +261,7 @@ import State.Protocol.Hook (
     Call (..),
     Called (..),
     Delivery (..),
+    Earlier (..),
     End (..),
     Gate (..),
     HandbackVerdict (..),
@@ -819,7 +820,7 @@ spawnUnadmitted run toolCall =
 -- | The call of a lead's spawn, when it names one: the spawn hook may deny it.
 spawnCallOf :: Want -> Maybe ToolCallId
 spawnCallOf = \case
-    SpawnRole _ spawn _ -> (.toolCall) <$> spawn
+    SpawnRole _ spawn _ _ -> (.toolCall) <$> spawn
     ResumeRun _ -> Nothing
     StartsSpan _ -> Nothing
     Hook.HandedBack {} -> Nothing
@@ -1118,7 +1119,7 @@ wantAt steps name call want bound linked = case want of
             <$> stashModel name call opened.model
             <*> atRun steps name call want bound
     -- The route hook denies an unbound lead's spawn: no agent runs, so its run records none.
-    SpawnRole role spawn _ -> case bound of
+    SpawnRole role spawn _ _ -> case bound of
         Just _ -> atRun steps name call want bound
         Nothing ->
             slotFor call.session (keyOf call.agent)
@@ -1836,7 +1837,7 @@ runAnswer steps call found want = case want of
                             <> showRun steps after.g after.state (keptLines after)
                             <> out.text
                         )
-    SpawnRole spawned spawn origin -> do
+    SpawnRole spawned spawn origin earlier -> do
         parent <- callerSpan call
         (facts, told) <- readFacts
         tool <- spawnerTool
@@ -1921,7 +1922,11 @@ runAnswer steps call found want = case want of
                             | let refusal = SpawnRefused spawned why
                             ]
                         )
-                Nothing -> spawnLogged stamp run
+                {- No agent runs a call an earlier hook denied, and no event tells of it
+                again: a span or step logged for it would stay open for good. -}
+                Nothing -> case earlier of
+                    EarlierAllowed -> spawnLogged stamp run
+                    EarlierDenied -> ([], "")
     StartsSpan spawn -> do
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn

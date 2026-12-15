@@ -14,10 +14,13 @@ in
       on = "sessionStart";
       command = command "resume";
     };
+    # After the guards (wait-guard is 3), so it knows a call one of them
+    # denied (`denied`) and logs no span for an agent that never runs.
     state-spawn = {
       on = "beforeTool";
       tools = [ "delegate" ];
       command = command "spawn";
+      order = 4;
     };
     state-handback = {
       on = "beforeTool";

@@ -1589,6 +1589,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             counted "span_started" . drop (length planned) <$> loggedEvents world
                 `shouldReturn` 1
 
+        it
+            "logs nothing of a listed reviewer's start an earlier hook denied, still logging its own refusal"
+            $ \world -> do
+                spawnerHarness world
+                grouped world
+                planned <- loggedEvents world
+                denied <- hook world "spawn" (deniedEarlier (bySpawner houseRules))
+                own <- hook world "spawn" (deniedEarlier houseRules)
+                events <- drop (length planned) <$> loggedEvents world
+
+                map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [denied, own]
+                    `shouldBe` [Nothing, Just True]
+                events `shouldBe` ["spawn_refused"]
+
         it "denies the spawner a role its ready list does not name" $ \world -> do
             spawnerHarness world
             grouped world

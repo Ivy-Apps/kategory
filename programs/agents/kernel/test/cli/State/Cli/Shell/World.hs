@@ -112,6 +112,7 @@ module State.Cli.Shell.World (
     handedBackBy,
     spawnedWith,
     bySpawner,
+    deniedEarlier,
     spawned,
     spawnedAs,
     spawnedSlice,
@@ -1382,6 +1383,10 @@ harnessSpawn world event = do
 -- | A spawn as the harness's spawner tool sends it: the event names the spawner its origin.
 bySpawner :: LBS.ByteString -> LBS.ByteString
 bySpawner = editedEvent (KeyMap.insert "origin" (String "spawner"))
+
+-- | A call a hook before this one denied, as the dispatcher tells each later hook.
+deniedEarlier :: LBS.ByteString -> LBS.ByteString
+deniedEarlier = editedEvent (KeyMap.insert "denied" (Bool True))
 
 {- | The tool call that spawns this agent: its spawn and its result share it.
 Named by the agent, which the harness tells only in the result, so a test

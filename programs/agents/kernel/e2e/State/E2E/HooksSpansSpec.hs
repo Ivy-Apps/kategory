@@ -115,6 +115,24 @@ spec = stateSpec $ \bin hookBin -> do
                                , [Just (Number 3), Just "error", Just "no_handback", Nothing, Nothing]
                                ]
 
+            it "log nothing of a spawn an earlier hook denied, the lead's or a subagent's" $ \repo -> do
+                run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                _ <-
+                    succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" "e1")
+                _ <-
+                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" "e1")
+                before <- logLines bin repo
+                denied <-
+                    traverse
+                        (succeeded <=< hook hookBin repo "spawn")
+                        [ spawnedDenied repo Null "Explore" "e2"
+                        , spawnedDenied repo (worker "e1" "Explore") "Explore" "e3"
+                        ]
+                after <- logLines bin repo
+
+                (denied, after) `shouldBe` ([[], []], before)
+                map fst <$> spanEvents repo run `shouldReturn` ["span_started"]
+
             it
                 "ends a span on the closing message its agent stops with, which its real hand-back replaces"
                 $ \repo -> do

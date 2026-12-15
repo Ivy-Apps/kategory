@@ -212,6 +212,7 @@ events: st.SearchStrategy[Event] = st.one_of(
             usage=usages,
             response_model=response_models,
             origin=st.sampled_from(Origin),
+            denied=st.booleans(),
         ),
         st.none() | models,
     ),
@@ -547,6 +548,7 @@ def without(wire: dict[str, Json], key: str) -> Json:
         ),
         pytest.param(BEFORE_SHELL | {"origin": "plugin"}, id="an unknown origin"),
         pytest.param(BEFORE_SHELL | {"origin": 7}, id="origin not a string"),
+        pytest.param(BEFORE_SHELL | {"denied": "yes"}, id="denied not a boolean"),
     ],
 )
 def test_an_event_outside_the_contract_is_an_error(wire: Json) -> None:
@@ -602,6 +604,22 @@ def test_a_stop_from_an_adapter_older_than_the_response_model_reads_none() -> No
 
     assert isinstance(stop, AgentStop)
     assert stop.response_model is None
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        pytest.param(BEFORE_SHELL, id="left out"),
+        pytest.param(BEFORE_SHELL | {"denied": None}, id="null"),
+    ],
+)
+def test_a_tool_call_from_an_adapter_older_than_denied_reads_not_denied(
+    wire: Json,
+) -> None:
+    call = parse_event(json.dumps(wire))
+
+    assert isinstance(call, BeforeTool)
+    assert call.denied is False
 
 
 def test_a_count_left_out_is_left_out_on_the_wire_never_zero() -> None:
@@ -1044,6 +1062,47 @@ def test_a_hook_after_a_deny_sees_the_input_the_allowing_hooks_rewrote() -> None
     result = dispatch_verdict(hooks, SPAWN, run)
 
     assert result == Deny("no", "rewritten")
+
+
+def told_denied(hook: Hook, event: BeforeTool) -> Verdict:
+    """A hook that tells whether the call reached it denied; a guard denies."""
+    told = f"{hook.name} {event.denied}"
+    return Deny(hook.name, told) if hook.name.startswith("guard") else Allow(told)
+
+
+def test_a_hook_after_a_deny_sees_the_call_denied_and_one_before_it_does_not() -> None:
+    hooks = [hook("a"), hook("guard"), hook("b")]
+
+    result = dispatch_verdict(hooks, SPAWN, told_denied)
+
+    assert result == Deny("guard", "a False\n\nguard False\n\nb True")
+
+
+@given(st.lists(st.tuples(st.booleans(), st.booleans()), max_size=6))
+def test_a_hook_sees_the_call_denied_iff_an_earlier_matching_hook_denied(
+    shapes: list[tuple[bool, bool]],
+) -> None:
+    # Each hook: whether it names the call's tool, and whether it denies.
+    hooks = [
+        hook(
+            f"{'guard' if denies else 'hook'}-{index}",
+            EVERY_TOOL if named else frozenset({Tool.SHELL}),
+        )
+        for index, (named, denies) in enumerate(shapes)
+    ]
+    ran = [
+        (h.name, denies)
+        for h, (named, denies) in zip(hooks, shapes, strict=True)
+        if named
+    ]
+
+    result = dispatch_verdict(hooks, SPAWN, told_denied)
+
+    told = [
+        f"{name} {any(denied for _, denied in ran[:index])}"
+        for index, (name, _) in enumerate(ran)
+    ]
+    assert result.context == ("\n\n".join(told) or None)
 
 
 @pytest.mark.parametrize(

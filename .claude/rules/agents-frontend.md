@@ -163,7 +163,8 @@ order; }`, with the module system: every option `uniq`, events and tools from
 eval error. A profile's `hooks` lists module files; `fold` turns them into each
 event's hooks in order. `agent_hook.py` is the neutral contract and the
 dispatcher a backend's adapter calls once per event: deny wins, contexts join,
-rewritten input reaches the next hook. A hook fails open and tells. A backend
+rewritten input reaches the next hook, and so does `denied`, whether a hook
+before it denied the call. A hook fails open and tells. A backend
 fills `history`, `context`, a subagent's `usage` and `response_model` (the
 model that answered, `gen_ai.response.model`; null when only the requested
 one is known), a stop's `final_message`
