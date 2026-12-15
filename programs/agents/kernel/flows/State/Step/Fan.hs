@@ -23,6 +23,7 @@ module State.Step.Fan (
     fixer,
     reviewAgents,
     reviewer,
+    verifier,
     reviewLead,
     researcher,
     skeptic,
@@ -182,6 +183,10 @@ reviewAgents = "review_agents"
 -- | The role of each of 'reviewAgents': the worker of a reviewer.
 reviewer :: AgentRole
 reviewer = AgentRole "reviewer"
+
+-- | The worker of a pr-review run's verifier group: it checks the group's kept findings.
+verifier :: AgentRole
+verifier = AgentRole "verifier"
 
 -- | The lead of a review run, and the role of each of the architect's group of reviewers.
 reviewLead :: AgentRole

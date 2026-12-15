@@ -2221,6 +2221,12 @@ eventGoldens =
                     (Review.quoted "src/Main.hs" 12 "checkToken req")
                 )
            ]
+    , VerifierPlanted
+        (Verification.VerifierGroup 1)
+        (Review.findingId "1.blockers.1" :| [Review.findingId "1.blockers.2"])
+        :| []
+    , VerifiersPastCap (Review.findingId "2.blockers.3" :| [])
+        :| []
     , ConcernDropped
         (Review.concernId "1.blockers.c1")
         ( Review.Discard

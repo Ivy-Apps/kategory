@@ -2627,6 +2627,8 @@ eventHatch = \case
     Event.FindingRaised {} -> Nothing
     Event.FindingTriaged {} -> Nothing
     Event.FindingVerified {} -> Nothing
+    Event.VerifierPlanted {} -> Nothing
+    Event.VerifiersPastCap {} -> Nothing
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing

@@ -310,6 +310,8 @@ import State.Run.Work (Breakdown (..), Stamp (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice (SliceWork)
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
@@ -408,6 +410,8 @@ data RunState = RunState
     -- ^ What the run's work must meet, by id, the dropped ones' tombstones among them.
     , reviewers :: ReviewerWork
     -- ^ A review run's reviewers and their workers: none before the first is planted.
+    , verifiers :: VerifierWork
+    -- ^ A pr-review run's verifier groups and their workers: none before triage is done.
     , grouping :: [Either Lane (NonEmpty RequirementId)]
     {- ^ What the reviewers the last @review_plan.done@ plants ('planting') stand
     for ('seatOf'): the reviewers' await holds until each is planted. This
@@ -865,6 +869,7 @@ begin g envelope = case runStart envelope.event of
                 , slices = Work.empty
                 , requirements = Requirement.empty
                 , reviewers = Work.empty
+                , verifiers = Work.empty
                 , grouping = []
                 , tiered = Nothing
                 , judgement = Nothing
@@ -955,6 +960,8 @@ runStart = \case
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
     FindingVerified _ _ -> Nothing
+    VerifierPlanted _ _ -> Nothing
+    VerifiersPastCap _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1032,6 +1039,8 @@ outcomeOf = \case
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
     FindingVerified _ _ -> Nothing
+    VerifierPlanted _ _ -> Nothing
+    VerifiersPastCap _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1216,6 +1225,7 @@ applyArm g state n = \case
                     { fans = Map.map Work.restarted state.fans
                     , slices = Work.restarted state.slices
                     , reviewers = Work.restarted state.reviewers
+                    , verifiers = Work.restarted state.verifiers
                     , workers = []
                     , endedNoHandback = []
                     }
@@ -1369,6 +1379,11 @@ applyArm g state n = \case
     FindingRaised raise finding -> going (inReview (Log.raisedBy raise finding))
     FindingTriaged fid decision -> going (inReview (Log.triaged fid decision))
     FindingVerified fid verification -> going (inReview (Log.verified fid verification))
+    -- The kernel alone plants verifiers, as triage is done.
+    VerifierPlanted group findings ->
+        going (Right state {verifiers = Verifier.planted n group findings state.verifiers})
+    VerifiersPastCap findings ->
+        going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
     ConcernDropped cid reason -> going (inReview (Log.concernDropped cid reason))
     RequirementJudged slot rid judgement reason ->
         going (inReview (Log.judged slot rid judgement reason))
@@ -2813,6 +2828,8 @@ reviewerRefused state = \case
     FindingRaised _ _ -> Right ()
     FindingTriaged _ _ -> Right ()
     FindingVerified _ _ -> Right ()
+    VerifierPlanted _ _ -> Right ()
+    VerifiersPastCap _ -> Right ()
     ConcernDropped _ _ -> Right ()
     RequirementJudged {} -> Right ()
     Observed _ -> Right ()

@@ -46,6 +46,7 @@ import Data.Field qualified as Field
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -646,6 +647,9 @@ eventData = \case
                     "severity" .= Review.severityName severity <> categoryData category
                 Review.Dropped reason -> dropReasonData reason
     FindingVerified fid verification -> findingIdData fid <> verificationData verification
+    VerifierPlanted (Verification.VerifierGroup n) findings ->
+        "group" .= n <> findingIdsData findings
+    VerifiersPastCap findings -> findingIdsData findings
     ConcernDropped cid discard ->
         "concern" .= Review.concernIdText cid
             <> dropReasonData (Review.Discarded discard)
@@ -1110,6 +1114,11 @@ eventDecoders =
                     )
         )
     , ("verified", \obj -> FindingVerified <$> findingIdAt obj <*> verificationAt obj)
+    ,
+        ( "verifier_planted"
+        , \obj -> VerifierPlanted . Verification.VerifierGroup <$> obj .: "group" <*> findingIdsAt obj
+        )
+    , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
     ,
         ( "requirement_judged"
         , \obj ->
@@ -1587,6 +1596,13 @@ findingIdData fid = "finding" .= Review.findingIdText fid
 
 findingIdAt :: Object -> Parser Review.FindingId
 findingIdAt obj = obj .: "finding" >>= findingIdNamed
+
+-- | A verifier group's findings, one at least, under @findings@.
+findingIdsData :: NonEmpty Review.FindingId -> Series
+findingIdsData findings = "findings" .= fmap Review.findingIdText findings
+
+findingIdsAt :: Object -> Parser (NonEmpty Review.FindingId)
+findingIdsAt obj = obj .: "findings" >>= traverse findingIdNamed
 
 findingIdNamed :: Text -> Parser Review.FindingId
 findingIdNamed = named "finding id, <round>.<reviewer>.<n>" Review.parseFindingId

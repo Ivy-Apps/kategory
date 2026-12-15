@@ -99,6 +99,7 @@ import State.Run.Gap (
  )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Show (tshow)
@@ -304,11 +305,14 @@ varies :: (Eq a) => PerFuel a -> Bool
 varies values = length (nub (toList values)) > 1
 
 {- | Every work kind's caps per Fuel, each named as its row: the engineer's
-slices, a review's reviewers, then the 10x's tasks.
+slices, a review's reviewers, a pr-review's verifiers, then the 10x's tasks.
 -}
 workCaps :: [Work.Cap]
 workCaps =
-    Work.spanCaps Slice.kind <> Work.spanCaps Reviewer.kind <> Work.caps Task.kind
+    Work.spanCaps Slice.kind
+        <> Work.spanCaps Reviewer.kind
+        <> Work.spanCaps Verifier.kind
+        <> Work.caps Task.kind
 
 {- | How many requirement groups a review draws at each level, in words for
 any count: 'Requirement.requirementGroups' is the rule.
