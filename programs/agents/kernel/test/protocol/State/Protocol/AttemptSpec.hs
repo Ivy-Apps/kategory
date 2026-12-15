@@ -228,28 +228,34 @@ spec = describe "State.Protocol.Attempt" $ do
                 `shouldBe` [[truncates], []]
 
     describe "a verifier group's verdicts" $ do
-        it "settle READY once each finding has one, logged before or passed here, logging only the new" $
-            settleVerdicts
+        it
+            "settle READY once each finding has one, logged before or passed here, logging only the new"
+            $ settleVerdicts
                 (first :| [second])
                 (Map.singleton first unproven)
                 "READY\n"
                 (Checked [(second, Right proven)])
                 `shouldBe` ([FindingVerified second proven], Told ReadyWord)
 
-        it "keep a mixed batch's passed verdicts, rejecting it with each finding left and why" $
-            settleVerdicts
+        it
+            "keep a mixed batch's passed verdicts, rejecting it with each finding left and why"
+            $ settleVerdicts
                 (first :| [second, third, fourth])
                 Map.empty
                 "READY\n2.blockers.3 proven sorta\n"
                 (Checked [(first, Right proven), (second, Left (QuoteNotAt quoted))])
                 `shouldBe` ( [FindingVerified first proven]
                            , Rejected
-                                (text "2.blockers.2: the quote `x = 1` is not on src/Api.hs:3; 2.blockers.3: its line does not fit the grammar: 2.blockers.3 proven sorta; 2.blockers.4: no verdict")
+                                ( text
+                                    "2.blockers.2: the quote `x = 1` is not on src/Api.hs:3; 2.blockers.3: its line does not fit the grammar: 2.blockers.3 proven sorta; 2.blockers.4: no verdict"
+                                )
                            )
 
         it "reject a head that did not fetch, logging nothing" $
             settleVerdicts (first :| []) Map.empty "READY\n" (Unread "no such commit")
-                `shouldBe` ([], Rejected (text "the head did not fetch to check the verdicts: no such commit"))
+                `shouldBe` ( []
+                           , Rejected (text "the head did not fetch to check the verdicts: no such commit")
+                           )
   where
     taken = const Nothing
     settle ctx refusal = snd . settleAttempt ctx here reviewer refusal
@@ -279,7 +285,8 @@ fourth = findingId "2.blockers.4"
 
 -- | A line of src/Api.hs, quoted.
 quoted :: Evidence
-quoted = Evidence {path = path "src/Api.hs", line = line 3, quote = Quote (text "x = 1")}
+quoted =
+    Evidence {path = path "src/Api.hs", line = line 3, quote = Quote (text "x = 1")}
 
 proven, unproven :: Verification
 proven = Proven Minor quoted Nothing FixKept

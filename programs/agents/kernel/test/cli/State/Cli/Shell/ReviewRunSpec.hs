@@ -1477,24 +1477,27 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             owned.code `shouldBe` 0
 
     describe "a pr-review's verifiers" $ do
-        it "plants a group per Blocker and Major at triage.done, past the cap at Fuel low" $ \world -> do
-            atVerifiable "low" majors world
-            _ <- succeeded =<< state world (triagedKeeping majors)
-            rows <- logRows world
-            spawns <- spawnsAdvised world
+        it
+            "plants a group per Blocker and Major at triage.done, past the cap at Fuel low"
+            $ \world -> do
+                atVerifiable "low" majors world
+                _ <- succeeded =<< state world (triagedKeeping majors)
+                rows <- logRows world
+                spawns <- spawnsAdvised world
 
-            map (payloadAt "findings") (ofType "verifier_planted" rows)
-                `shouldBe` [Just (Aeson.toJSON [findingIdText f.id]) | f <- take 8 majors]
-            map (payloadAt "findings") (ofType "verifiers_past_cap" rows)
-                `shouldBe` [Just (Aeson.toJSON (map (findingIdText . (.id)) (drop 8 majors)))]
-            spawns
-                `shouldBe` [ "SPAWN verifier --verifier " <> Text.pack (show n) <> " background: no"
-                           | n <- [1 .. 8 :: Int]
-                           ]
+                map (payloadAt "findings") (ofType "verifier_planted" rows)
+                    `shouldBe` [Just (Aeson.toJSON [findingIdText f.id]) | f <- take 8 majors]
+                map (payloadAt "findings") (ofType "verifiers_past_cap" rows)
+                    `shouldBe` [Just (Aeson.toJSON (map (findingIdText . (.id)) (drop 8 majors)))]
+                spawns
+                    `shouldBe` [ "SPAWN verifier --verifier " <> Text.pack (show n) <> " background: no"
+                               | n <- [1 .. 8 :: Int]
+                               ]
 
         it "plants no group at a review's triage.done" $ \world -> do
             atTriage world
-            _ <- succeeded =<< state world (["record", "triage.done"] <> decisions <> verdicts)
+            _ <-
+                succeeded =<< state world (["record", "triage.done"] <> decisions <> verdicts)
             rows <- logRows world
 
             ofType "verifier_planted" rows <> ofType "verifiers_past_cap" rows `shouldBe` []
@@ -1522,25 +1525,31 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
             take 1 advised `shouldBe` [handbackAdvice]
 
-        it "retries a bad quote's group with its reason, then leaves it unverified once spent" $ \world -> do
-            atVerifying [major] world
-            verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
-            retried <- spawnsAdvised world
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
-            verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
-            advised <- succeeded =<< state world ["next"]
-            count' <- count "verified" world
+        it
+            "retries a bad quote's group with its reason, then leaves it unverified once spent"
+            $ \world -> do
+                atVerifying [major] world
+                verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
+                retried <- spawnsAdvised world
+                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
+                advised <- succeeded =<< state world ["next"]
+                count' <- count "verified" world
 
-            retried `shouldBe` ["SPAWN verifier --verifier 1 background: no"]
-            brief
-                `shouldContain` [ "The last hand-back was rejected: 1.blockers.1: the quote `tail xs` is not on src/Api.hs:2"
-                                ]
-            take 1 advised `shouldBe` [handbackAdvice]
-            count' `shouldBe` 0
+                retried `shouldBe` ["SPAWN verifier --verifier 1 background: no"]
+                brief
+                    `shouldContain` [ "The last hand-back was rejected: 1.blockers.1: the quote `tail xs` is not on src/Api.hs:2"
+                                    ]
+                take 1 advised `shouldBe` [handbackAdvice]
+                count' `shouldBe` 0
 
         it "keeps a mixed batch's good verdicts, its retry listing only the rest" $ \world -> do
             atVerifying [minor 1, minor 2] world
-            verifierHandsBack world "v1" "1" (verdictsOf [proven (minor 1), misquoted (minor 2)])
+            verifierHandsBack
+                world
+                "v1"
+                "1"
+                (verdictsOf [proven (minor 1), misquoted (minor 2)])
             rows <- logRows world
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
@@ -1575,7 +1584,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atVerifying [major] world
             verifierHandsBack world "v1" "1" (verdictsOf [proven major])
             once <- logRows world
-            again <- hook world "handback" (handedBackBy "verifier" "v1" (verdictsOf [proven major]))
+            again <-
+                hook world "handback" (handedBackBy "verifier" "v1" (verdictsOf [proven major]))
             twice <- logRows world
 
             again.code `shouldBe` 0
@@ -2784,14 +2794,23 @@ atVerifiable fuel raised world = do
         $ succeeded <=< state world
     for_ groupedReviewers (uncurry (handsBackReady world))
     for_ raised $ \finding ->
-        editLog world (appendEvent (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding))
+        editLog
+            world
+            ( appendEvent
+                (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding)
+            )
 
 -- | The triage keeping each of these findings at its severity, R1 met and R2 not.
 triagedKeeping :: [Finding FindingId] -> [Text]
 triagedKeeping kept =
     ["record", "triage.done"]
         <> concat
-            [ ["--decide", findingIdText finding.id <> "=kept:" <> severityText finding.severity <> ":other"]
+            [ [ "--decide"
+              , findingIdText finding.id
+                    <> "=kept:"
+                    <> severityText finding.severity
+                    <> ":other"
+              ]
             | finding <- kept
             ]
         <> verdicts
@@ -2799,7 +2818,10 @@ triagedKeeping kept =
 -- | Ten Major findings, two more than Fuel low's cap of verifier groups.
 majors :: [Finding FindingId]
 majors =
-    [ Review.findingAt ("1.blockers." <> Text.pack (show n)) (InFile (Review.path "src/Api.hs")) Major
+    [ Review.findingAt
+        ("1.blockers." <> Text.pack (show n))
+        (InFile (Review.path "src/Api.hs"))
+        Major
     | n <- [1 .. 10 :: Int]
     ]
 
@@ -2814,14 +2836,23 @@ atVerifying raised world = do
 -- | The reviewed head holding src/Api.hs, the file each verdict quotes.
 putApiAtHead :: IORef World -> IO ()
 putApiAtHead world =
-    modifyIORef' world (\w -> w {committed = [((prHead, "src/Api.hs"), "module Api where\nparse xs = head xs\n")]})
+    modifyIORef'
+        world
+        ( \w ->
+            w
+                { committed = [((prHead, "src/Api.hs"), "module Api where\nparse xs = head xs\n")]
+                }
+        )
 
 -- | The lead spawns verifier @agent@ on this group, its spawner's hook binding it.
 spawnVerifier :: IORef World -> Text -> Text -> IO ()
 spawnVerifier world agent group = do
     _ <-
         succeeded
-            =<< hook world "spawn" (spawnedWith "verifier" agent ("Verifier: " <> group <> "\nCheck it.\n"))
+            =<< hook
+                world
+                "spawn"
+                (spawnedWith "verifier" agent ("Verifier: " <> group <> "\nCheck it.\n"))
     _ <- succeeded =<< hook world "bind" (spawnResultOf "verifier" agent)
     pure ()
 
@@ -2859,7 +2890,11 @@ major = Review.findingAt "1.blockers.1" (InFile (Review.path "src/Api.hs")) Majo
 
 -- | A Minor finding, 1.blockers.<n>.
 minor :: Int -> Finding FindingId
-minor n = Review.findingAt ("1.blockers." <> Text.pack (show n)) (InFile (Review.path "src/Api.hs")) Minor
+minor n =
+    Review.findingAt
+        ("1.blockers." <> Text.pack (show n))
+        (InFile (Review.path "src/Api.hs"))
+        Minor
 
 -- | A finding's title, why and fix in a verifier's brief, fenced as data.
 fenced :: [Text]

@@ -1969,7 +1969,7 @@ runAnswer steps call found want = case want of
             maybe
                 (pure Nothing)
                 ( \link ->
-                    either (const Nothing) id
+                    fromRight Nothing
                         <$> verdictsChecked
                             link.run
                             ( \state -> case Fold.spanNode state link.spanId of
