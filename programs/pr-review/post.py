@@ -178,9 +178,7 @@ def stage(source: Path, target: Path) -> None:
     if source.is_symlink():
         return
     if source.is_dir():
-        _ = shutil.copytree(
-            source, target, symlinks=True, ignore=links, copy_function=copy_file
-        )
+        _ = shutil.copytree(source, target, ignore=links, copy_function=copy_file)
     else:
         _ = copy_file(source, target)
 
