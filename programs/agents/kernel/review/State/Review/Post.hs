@@ -40,10 +40,12 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
 import Data.Foldable (toList)
+import Data.List (genericLength, nub)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Traversable (mapAccumL)
 import State.Review.Finding (
     Lines,
     Marker (..),
@@ -202,25 +204,33 @@ data PartFile = PartFile {path :: Path, body :: Body}
     deriving stock (Eq, Show)
 
 {- | Each part with its marker: part @i@ of @n@, by its place in the plan,
-with how many of its comments end with a finding's marker of the plan's
-round.
+with how many distinct findings of the plan's round its comments' markers
+name that no earlier part names. So the parts' counts sum to the plan's
+distinct finding markers, which the ledger's 'posted' check counts: two
+comments of one finding, in one part or in two, count once.
 -}
 partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
-partMarkers plan = marked <$> partIndices plan.parts
+partMarkers plan = snd (mapAccumL marked [] (partIndices plan.parts))
   where
-    marked (index, part) =
-        ( PartMarker plan.headSha plan.round plan.progress index (Counted (marks part))
-        , part
-        )
-    marks part =
-        fromIntegral
-            ( length
-                [ ()
-                | comment <- map (.body) part.inline <> map (.body) part.fileLevel
-                , Just (FindingMarker _ posted) <- [parseMarker (bodyText comment)]
-                , posted == plan.round
-                ]
+    marked seen (index, part) =
+        let new = filter (`notElem` seen) (nub (findings part))
+         in ( seen <> new
+            ,
+                ( PartMarker
+                    plan.headSha
+                    plan.round
+                    plan.progress
+                    index
+                    (Counted (genericLength new))
+                , part
+                )
             )
+    findings part =
+        [ fid
+        | comment <- map (.body) part.inline <> map (.body) part.fileLevel
+        , Just (FindingMarker fid posted) <- [parseMarker (bodyText comment)]
+        , posted == plan.round
+        ]
 
 -- | The wire format's version, in its own schema file.
 reportVersion3 :: Int
