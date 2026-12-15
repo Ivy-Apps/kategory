@@ -13,7 +13,7 @@ import State.Cli.Poster.Fixtures (
     aSha,
     body,
     bot,
-    capped,
+    partComments,
     partMarker,
     partReviews,
  )
@@ -58,10 +58,8 @@ import State.Review.Post (
     PartInline (..),
     PostPart,
     PostPlan (..),
-    bodyText,
     commentsPerReview,
     partFileLevel,
-    partInline,
     postPart,
  )
 import State.Step.Artifact (Sha, nonBlankText, parseSha)
@@ -110,38 +108,38 @@ spec = do
             Hedgehog.assert (length kept <= partsCap)
             Hedgehog.assert
                 (all (\part -> length (partFileLevel part) <= commentsPerReview) kept)
-            sum (map (length . comments) (toList kept))
+            sum (map (length . partComments) (toList kept))
                 + (cappedNotPosted capped').droppedComments
-                === sum (map (length . comments) (toList plan.parts))
+                === sum (map (length . partComments) (toList plan.parts))
 
     describe "missing" $ do
         it "is every part and every comment when nothing is posted" $
-            map counts (missing (capped twoParts) nothing) `shouldBe` [(1, 1), (0, 1)]
+            map counts (missing (capPlan twoParts) nothing) `shouldBe` [(1, 1), (0, 1)]
         it "keeps a part whose review is listed while a comment of it is not" $
             map
                 (\work -> (work.marker, work.review, counts work))
                 ( missing
-                    (capped twoParts)
+                    (capPlan twoParts)
                     (reviewsOnly [bot (partReview 1)]) {comments = [bot inlineBody]}
                 )
                 `shouldBe` [ (partMarker twoParts 1, Reviewed, (1, 0))
                            , (partMarker twoParts 2, Unreviewed "Part 2 of 2.", (0, 1))
                            ]
         it "drops a comment the bot posted on the head" $
-            map counts (missing (capped twoParts) nothing {comments = [bot inlineBody]})
+            map counts (missing (capPlan twoParts) nothing {comments = [bot inlineBody]})
                 `shouldBe` [(1, 0), (0, 1)]
         it "drops a file-level comment the bot posted as a review of its own" $
-            map counts (missing (capped twoParts) (reviewsOnly [bot fileBody]))
+            map counts (missing (capPlan twoParts) (reviewsOnly [bot fileBody]))
                 `shouldBe` [(0, 1), (0, 1)]
         it "keeps a comment with no marker until its part's review is listed" $ do
             map
                 counts
-                (missing (capped twoParts) nothing {comments = [bot "An unused import."]})
+                (missing (capPlan twoParts) nothing {comments = [bot "An unused import."]})
                 `shouldBe` [(1, 1), (0, 1)]
-            map (.marker) (missing (capped twoParts) (reviewsOnly [bot (partReview 2)]))
+            map (.marker) (missing (capPlan twoParts) (reviewsOnly [bot (partReview 2)]))
                 `shouldBe` [partMarker twoParts 1]
         it "is nothing once every review and every comment is listed" $
-            missing (capped twoParts) (allPosts twoParts) `shouldBe` []
+            missing (capPlan twoParts) (allPosts twoParts) `shouldBe` []
         it "ends part 1's summary alone with what the caps did not post" $ do
             let cut = capPlan (withParts (partsCap + 1))
             map (.review) (take 2 (missing cut nothing))
@@ -175,7 +173,7 @@ spec = do
             $ do
                 plan <- forAll genPlan
                 let observed = allPosts plan
-                missing (capped plan) observed === []
+                missing (capPlan plan) observed === []
                 posted plan.headSha observed === (plan.progress == Complete)
         it "posted stays true as more is listed" $ hedgehog $ do
             plan <- forAll genPlan
@@ -188,8 +186,8 @@ spec = do
             plan <- forAll genPlan
             seen <- forAll (genObserved plan)
             more <- forAll (genObserved plan)
-            let before = missing (capped plan) seen
-                after = missing (capped plan) (seen <+> more)
+            let before = missing (capPlan plan) seen
+                after = missing (capPlan plan) (seen <+> more)
             Hedgehog.cover 10 "shrinks" (after /= before)
             Hedgehog.assert (all (`within` before) after)
         it "a marker another author or another commit posts never counts" $ hedgehog $ do
@@ -197,7 +195,7 @@ spec = do
             seen <- forAll (genObserved plan)
             forged <- forAll (genObserved plan >>= forge plan.headSha)
             let both = seen <+> forged
-            missing (capped plan) both === missing (capped plan) seen
+            missing (capPlan plan) both === missing (capPlan plan) seen
             posted plan.headSha both === posted plan.headSha seen
 
 -- | The part's work is a part of the same part's earlier work.
@@ -232,15 +230,10 @@ allPosts plan =
     Observed
         { reviews = map ours (partReviews plan)
         , comments =
-            map ours (concatMap comments plan.parts)
+            map ours (concatMap partComments plan.parts)
         }
   where
     ours = Posted botLogin plan.headSha
-
-comments :: PostPart -> [Text]
-comments part =
-    map (\file -> bodyText file.body) (partFileLevel part)
-        <> map (\comment -> bodyText comment.body) (partInline part)
 
 {- | Some of what the plan posts, file-level comments posted as their own
 reviews among it, and bot posts of other markers.
@@ -350,7 +343,7 @@ withParts count =
 summaryOnly :: Text -> PostPart
 summaryOnly summary = known (postPart (body summary) [] [])
 
--- | The plan as capped, with what the caps cut.
+-- | A capping 'capping' should give: this plan, this many parts and comments cut.
 within' :: PostPlan -> Int -> Int -> (PostPlan, NotPosted)
 within' plan droppedParts droppedComments = (plan, NotPosted {droppedParts, droppedComments})
 

@@ -56,7 +56,7 @@ import State.Review.Post (
     PostPlan (..),
     bodyText,
  )
-import State.Show (tshow)
+import State.Show (counted)
 
 -- | The poster's next move. Each continuation takes the time its result came.
 data Action
@@ -281,7 +281,7 @@ giveUp at poster parts why = case parts of
         paced at poster.lastWrite $
             Write
                 (Review (stoppedLine (sum (fmap taskComments tasks)) (length rest)) [])
-                (\_ _ _ -> GaveUp why)
+                gaveUp
     PartPlan {next = Reviewing summary inline after} : rest ->
         let try' comments =
                 Review
@@ -292,9 +292,9 @@ giveUp at poster parts why = case parts of
                             (length rest)
                     )
                     comments
-            alone wroteAt = paced wroteAt (Just wroteAt) (Write (try' []) (\_ _ _ -> GaveUp why))
+            alone wroteAt = paced wroteAt (Just wroteAt) (Write (try' []) gaveUp)
          in paced at poster.lastWrite $ case inline of
-                [] -> Write (try' []) (\_ _ _ -> GaveUp why)
+                [] -> Write (try' []) gaveUp
                 _ -> Write (try' inline) $ \wroteAt _ result -> case classify result of
                     Ok _ -> GaveUp why
                     -- It may have landed: a second try could post the summary twice.
@@ -303,6 +303,9 @@ giveUp at poster parts why = case parts of
                     Unresolvable _ -> alone wroteAt
                     Failed _ -> alone wroteAt
     [] -> GaveUp why
+  where
+    -- A last try ends the post, whatever it got.
+    gaveUp _ _ _ = GaveUp why
 
 -- | The comments a write after a review posts.
 taskComments :: Task -> Int
@@ -315,9 +318,7 @@ taskComments = \case
 stoppedLine :: Int -> Int -> Text
 stoppedLine comments parts =
     "**Posting stopped early:** "
-        <> tshow comments
-        <> (if comments == 1 then " comment" else " comments")
+        <> counted comments "comment" "comments"
         <> " of this part and "
-        <> tshow parts
-        <> (if parts == 1 then " later part are" else " later parts are")
-        <> " not posted yet. A rerun of the post job posts them."
+        <> counted parts "later part" "later parts"
+        <> " are not posted yet. A rerun of the post job posts them."

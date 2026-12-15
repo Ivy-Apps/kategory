@@ -134,7 +134,7 @@ import State.Review.Verification (
     treatment,
  )
 import State.Review.Verification qualified as Treatment (Treatment (..))
-import State.Show (tshow)
+import State.Show (counted, tshow)
 import State.Step.Artifact (
     Judgement (..),
     NonBlank,
@@ -889,9 +889,6 @@ durationText span' =
 -- | Each value that occurs, in its order, with how often it occurs.
 tally :: (Ord a) => [a] -> [(a, Int)]
 tally = Map.toList . Map.fromListWith (+) . map (,1)
-
-counted :: Int -> Text -> Text -> Text
-counted n one many = tshow n <> " " <> if n == 1 then one else many
 
 -- * Fitting
 

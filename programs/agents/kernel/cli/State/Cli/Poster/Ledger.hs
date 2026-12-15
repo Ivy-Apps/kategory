@@ -58,7 +58,7 @@ import State.Review.Post (
     topUp,
     trimFileLevel,
  )
-import State.Show (parsePositive, tshow)
+import State.Show (counted, parsePositive, tshow)
 import State.Step.Artifact (Sha)
 
 -- | A pull request's number in its repository, from 1.
@@ -151,8 +151,6 @@ notPostedLine = \case
                 <> tshow commentsPerReview
                 <> " comments of a kind a part."
             )
-  where
-    counted n one many = tshow n <> " " <> if n == 1 then one else many
 
 {- | One part still to post: its marker, whether its review is on the pull
 request, and those of its comments not on it yet.

@@ -7,7 +7,7 @@ module State.Cli.Poster.Fixtures (
     stoppedNotes,
     notPostedCounts,
     planOf,
-    capped,
+    partComments,
     partReviews,
     partMarker,
     genPlan,
@@ -45,11 +45,9 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Cli.Poster.Ledger (
-    CappedPlan,
     Posted (..),
     PrNumber,
     botLogin,
-    capPlan,
     parsePrNumber,
     partsCap,
  )
@@ -70,6 +68,7 @@ import State.Review.Post (
     Body,
     PartFile (..),
     PartInline (..),
+    PostPart,
     PostPlan (..),
     bodyText,
     commentsPerReview,
@@ -144,13 +143,13 @@ countsOn prefix (first, second) pr =
 planMarkers :: PostPlan -> [Marker]
 planMarkers plan =
     map fst (toList (partMarkers plan))
-        <> [ m
-           | part <- toList plan.parts
-           , text <-
-                map (bodyText . (.body)) (partInline part)
-                    <> map (bodyText . (.body)) (partFileLevel part)
-           , Just m <- [parseMarker text]
-           ]
+        <> [m | part <- toList plan.parts, Just m <- map parseMarker (partComments part)]
+
+-- | The part's comment bodies: its line comments, then its file-level ones.
+partComments :: PostPart -> [Text]
+partComments part =
+    map (bodyText . (.body)) (partInline part)
+        <> map (bodyText . (.body)) (partFileLevel part)
 
 -- * Plans
 
@@ -173,10 +172,6 @@ planOf firstPart later =
          in ( (n + 1, next + fromIntegral (length files))
             , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
             )
-
--- | The plan within the poster's caps.
-capped :: PostPlan -> CappedPlan
-capped = capPlan
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]

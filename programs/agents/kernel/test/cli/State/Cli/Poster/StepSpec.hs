@@ -30,7 +30,6 @@ import State.Cli.Poster.Fixtures (
     Place (..),
     aSha,
     bot,
-    capped,
     deadline,
     fileAt,
     findingBody,
@@ -41,6 +40,7 @@ import State.Cli.Poster.Fixtures (
     midnight,
     notPostedCounts,
     number,
+    partComments,
     partMarker,
     partReviews,
     placed,
@@ -62,6 +62,7 @@ import State.Cli.Poster.Ledger (
     NotPosted (..),
     Observed (..),
     Posted,
+    capPlan,
     cappedNotPosted,
     cappedPlan,
     partsCap,
@@ -73,12 +74,8 @@ import State.Cli.Rest qualified as Rest
 import State.Review.Finding (oneLine, renderMarker)
 import State.Review.Fixtures (known, line)
 import State.Review.Post (
-    PartFile (..),
     PartInline (..),
-    PostPart,
     PostPlan (..),
-    bodyText,
-    partFileLevel,
     partInline,
  )
 import State.Run.Observation (parseHttpStatus)
@@ -222,7 +219,7 @@ spec = do
                 let plan = planOf ([], []) [([], [])]
                     part1 = partMarker plan 1
                     observed = Observed [bot ("Summary 1\n\n" <> renderMarker part1)] []
-                case post deadline (capped plan) of
+                case post deadline (capPlan plan) of
                     List continue -> case continue midnight observed of
                         Write write refuse -> do
                             write `shouldBe` partReview plan 2 []
@@ -270,11 +267,11 @@ spec = do
                 -- Minutes away, so a first backoff gives up, or hours.
                 by <- forAll (Gen.element [90, 300, 36000])
                 let run = postingBy (Deadline (addUTCTime by midnight)) faults start plan
-                    kept = cappedPlan (capped plan)
-                    cut = (cappedNotPosted (capped plan)).droppedComments
+                    kept = cappedPlan (capPlan plan)
+                    cut = (cappedNotPosted (capPlan plan)).droppedComments
                     unposted = length [() | text <- commentBodies plan, isNothing (placed run.pr text)]
                     laterComments parts =
-                        sum (map (length . commentsOf) (lastN parts (toList kept.parts)))
+                        sum (map (length . partComments) (lastN parts (toList kept.parts)))
                 annotateShow run.events
                 case (writes run, run.end) of
                     (Review body _ : _, _) -> assert ("Summary 1\n\n" `Text.isPrefixOf` body)
@@ -322,7 +319,7 @@ postingBy :: Deadline -> Map Natural Fault -> PullRequest -> PostPlan -> Run
 postingBy deadline' faults before plan =
     let ((outcome, after), _) =
             runPureEff . runClockFake midnight . runGitHubFake faults before $
-                drive (post deadline' (capped plan))
+                drive (post deadline' (capPlan plan))
      in case outcome of
             Right (events, end) -> Run {events, end, pr = after}
             Left crashed -> error (show crashed)
@@ -398,12 +395,7 @@ lastIsNote run = case reverse (writes run) of
 
 -- | Each comment's body in the plan, first to last.
 commentBodies :: PostPlan -> [Text]
-commentBodies plan = concatMap commentsOf plan.parts
-
-commentsOf :: PostPart -> [Text]
-commentsOf part =
-    map (\c -> bodyText c.body) (partInline part)
-        <> map (\c -> bodyText c.body) (partFileLevel part)
+commentBodies plan = concatMap partComments plan.parts
 
 lastN :: Int -> [a] -> [a]
 lastN n items = drop (length items - n) items
