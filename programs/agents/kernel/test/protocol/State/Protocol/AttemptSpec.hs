@@ -1,12 +1,19 @@
 module State.Protocol.AttemptSpec (spec) where
 
-import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Protocol.Attempt (AttemptCtx (..), Settled (..), settleAttempt)
+import State.Protocol.Attempt (
+    AttemptCtx (..),
+    Checked (..),
+    Settled (..),
+    settleAttempt,
+    settleVerdicts,
+ )
 import State.Review.Finding (
     Finding (..),
     FindingId,
@@ -26,11 +33,20 @@ import State.Review.Handback (
 import State.Review.Log (Raise (..), RaisedIn (..), Remaining (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Quote (..),
+    Reason (..),
+    Verification (..),
+    VerifyRefusal (..),
+ )
 import State.Run.Ask (flattened)
 import State.Run.Event (
     AgentRole (..),
-    Event (FileReviewed, FindingRaised, Gapped, RequirementJudged),
+    Event (FileReviewed, FindingRaised, FindingVerified, Gapped, RequirementJudged),
     TokenWord (..),
+    Told (..),
  )
 import State.Run.EventGen (shardId)
 import State.Run.Gap (
@@ -210,6 +226,30 @@ spec = describe "State.Protocol.Attempt" $ do
         it "log however its trailers read, and none from a hand-back with none" $
             map (gapsOf taken) [clean <> gapLine <> "Run: no:run\n", clean]
                 `shouldBe` [[truncates], []]
+
+    describe "a verifier group's verdicts" $ do
+        it "settle READY once each finding has one, logged before or passed here, logging only the new" $
+            settleVerdicts
+                (first :| [second])
+                (Map.singleton first unproven)
+                "READY\n"
+                (Checked [(second, Right proven)])
+                `shouldBe` ([FindingVerified second proven], Told ReadyWord)
+
+        it "keep a mixed batch's passed verdicts, rejecting it with each finding left and why" $
+            settleVerdicts
+                (first :| [second, third, fourth])
+                Map.empty
+                "READY\n2.blockers.3 proven sorta\n"
+                (Checked [(first, Right proven), (second, Left (QuoteNotAt quoted))])
+                `shouldBe` ( [FindingVerified first proven]
+                           , Rejected
+                                (text "2.blockers.2: the quote `x = 1` is not on src/Api.hs:3; 2.blockers.3: its line does not fit the grammar: 2.blockers.3 proven sorta; 2.blockers.4: no verdict")
+                           )
+
+        it "reject a head that did not fetch, logging nothing" $
+            settleVerdicts (first :| []) Map.empty "READY\n" (Unread "no such commit")
+                `shouldBe` ([], Rejected (text "the head did not fetch to check the verdicts: no such commit"))
   where
     taken = const Nothing
     settle ctx refusal = snd . settleAttempt ctx here reviewer refusal
@@ -229,6 +269,21 @@ spec = describe "State.Protocol.Attempt" $ do
                 , reporter = reviewer
                 , evidence = []
                 }
+
+-- | The findings of a verifier group, by id.
+first, second, third, fourth :: FindingId
+first = findingId "2.blockers.1"
+second = findingId "2.blockers.2"
+third = findingId "2.blockers.3"
+fourth = findingId "2.blockers.4"
+
+-- | A line of src/Api.hs, quoted.
+quoted :: Evidence
+quoted = Evidence {path = path "src/Api.hs", line = line 3, quote = Quote (text "x = 1")}
+
+proven, unproven :: Verification
+proven = Proven Minor quoted Nothing FixKept
+unproven = Unproven (Reason (text "no caller reaches it"))
 
 here :: GapArea
 here = GapArea (flattened "review_agents")
