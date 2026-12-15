@@ -141,6 +141,7 @@ import State.Review.Reviewer (
     reviewerIdText,
     ruleText,
  )
+import State.Review.Slot (Slot)
 import State.Show (parsePositive, tshow)
 import State.Step.Artifact (
     Judgement (..),
@@ -758,9 +759,9 @@ data Shortfall
     = -- | No plan step ran: an override went past it.
       NoPlan
     | -- | A reviewer's slot whose retries or successors are spent: its files stay unread.
-      SlotFailed ReviewerId
+      SlotFailed Slot
     | -- | A reviewer's slot no worker settled.
-      SlotUnsettled ReviewerId
+      SlotUnsettled Slot
     | -- | No diff was gathered: an override went past gather, so no file counts.
       NoDiff
     | -- | The reviewers read too few of the files to review.

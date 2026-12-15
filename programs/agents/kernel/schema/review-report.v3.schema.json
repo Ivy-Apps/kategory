@@ -221,6 +221,7 @@
           "properties": { "text": { "type": "string", "minLength": 1 } }
         },
         "locations": {
+          "description": "Where the review shows the finding: the verifier's location when it moved the finding, which may be another file. `partialFingerprints` hashes the reviewer's path, so the two may name different files.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -440,8 +441,13 @@
       "type": "string",
       "minLength": 1
     },
+    "slotShard": {
+      "description": "The shard id a reviewer's slot read, or null when it read the whole diff. Absent only when an older kernel wrote the report.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
     "shortfall": {
-      "description": "A shortfall, tagged by its `kind`; a slot's names its reviewer's id.",
+      "description": "A shortfall, tagged by its `kind`; a slot's names its reviewer's id and its `shard`.",
       "oneOf": [
         {
           "type": "object",
@@ -453,7 +459,8 @@
           "required": ["kind", "reviewer"],
           "properties": {
             "kind": { "const": "slot_failed" },
-            "reviewer": { "$ref": "#/$defs/reviewer" }
+            "reviewer": { "$ref": "#/$defs/reviewer" },
+            "shard": { "$ref": "#/$defs/slotShard" }
           }
         },
         {
@@ -461,7 +468,8 @@
           "required": ["kind", "reviewer"],
           "properties": {
             "kind": { "const": "slot_unsettled" },
-            "reviewer": { "$ref": "#/$defs/reviewer" }
+            "reviewer": { "$ref": "#/$defs/reviewer" },
+            "shard": { "$ref": "#/$defs/slotShard" }
           }
         },
         {

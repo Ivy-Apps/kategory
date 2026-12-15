@@ -25,6 +25,8 @@ module State.Review.Report (
     schemaName,
 ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (toList)
@@ -37,6 +39,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
+import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
@@ -98,6 +101,7 @@ import State.Review.Render (
     ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
     keptFinding,
     markdownText,
@@ -107,7 +111,7 @@ import State.Review.Render (
     viewStage,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
-import State.Review.Slot (Slot (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Dropped (..),
     GroupStanding,
@@ -124,7 +128,7 @@ import State.Run.Event (
     spansOf,
  )
 import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
-import State.Run.Id (RunId, runIdText)
+import State.Run.Id (RunId, runIdText, shardIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Verifier qualified as Verifier
@@ -142,6 +146,7 @@ import State.Step.Artifact (
     shaText,
     urlText,
  )
+import State.Step.Fan (skeptic)
 
 data ReviewReport = ReviewReport
     { run :: RunId
@@ -236,9 +241,9 @@ reviewReport pr events state =
             ]
 
 {- | How the run went, from its whole log. A reviewer span is one whose
-brief names a slot ('Reviewer.briefSlot'). Its tokens are known when its
-end reported both counts; the sum is known when every reviewer span's is,
-and there is one. Its cached part likewise, when every end reported it.
+brief names a slot ('Reviewer.briefSlot'); 'spenderOf' says whose tokens
+each span spent. A spender's tokens sum the spans whose end reported both
+counts: a span that reported none, as a failed one, adds nothing.
 -}
 runFacts :: NonEmpty Envelope -> RunFacts
 runFacts events =
@@ -246,29 +251,22 @@ runFacts events =
         { reviewers =
             Map.fromListWith
                 Set.union
-                [ (slot.reviewer, foldMap Set.singleton (modelName =<< start.model))
-                | (_, start, slot) <- spans
+                [ (slot, foldMap Set.singleton (modelName =<< start.model))
+                | (_, start) <- spans
+                , Just slot <- [Reviewer.briefSlot start.family start.brief]
                 ]
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
-        , reviewerTokens =
-            traverse (\(span', _, _) -> Map.lookup span' usages) spans >>= \case
-                [] -> Nothing
-                used -> do
-                    inputs <- traverse (.inputTokens) used
-                    outputs <- traverse (.outputTokens) used
-                    pure
-                        ( Tokens
-                            (sum inputs)
-                            (sum <$> traverse (.cacheReadTokens) used)
-                            (sum outputs)
-                        )
+        , tokens =
+            Map.fromListWith
+                (<>)
+                [ (spender, used)
+                | (span', start) <- spans
+                , Just spender <- [spenderOf start.family start.brief]
+                , Just used <- [tokensOf =<< Map.lookup span' usages]
+                ]
         }
   where
-    spans =
-        [ (span', start, slot)
-        | (span', start) <- spansOf events
-        , Just slot <- [Reviewer.briefSlot start.family start.brief]
-        ]
+    spans = spansOf events
     usages =
         Map.fromList
             [ (ended, response.usage)
@@ -278,6 +276,21 @@ runFacts events =
     -- Free text a spawn named: its line breaks as spaces, and a blank one names none.
     modelName model =
         parseNonBlank (Text.map (\c -> if breaksLine c then ' ' else c) model.name)
+
+-- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none for any other span.
+spenderOf :: AgentRole -> Text -> Maybe Spender
+spenderOf family brief =
+    Reviewers <$ Reviewer.briefSlot family brief
+        <|> Verifiers <$ Verifier.briefGroup family brief
+        <|> Skeptic <$ guard (family == skeptic)
+
+-- | A span's usage as tokens, when it reported both counts.
+tokensOf :: Usage -> Maybe Tokens
+tokensOf usage =
+    Tokens
+        <$> usage.inputTokens
+        <*> pure usage.cacheReadTokens
+        <*> usage.outputTokens
 
 -- | The run's status, as the store's @run_states.status@ spells it.
 statusOf :: Outcome -> StatusCase
@@ -424,14 +437,19 @@ uncoveredJson :: Map ReviewerId (Set Path) -> Map Text [Text]
 uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
 
--- | A SARIF @result@, by its names; what SARIF has no name for is a property.
+{- | A SARIF @result@, by its names; what SARIF has no name for is a property.
+Its @locations@ are where the review shows it: the verifier's, when it
+moved the finding, even to another file. Its fingerprint hashes the
+reviewer's path, so a verifier's move never changes it, and the
+two may name different files.
+-}
 findingJson :: Finding FindingId -> Reported -> Value
 findingJson finding stated =
     object $
         [ "ruleId" .= ruleText (lane finding)
         , "level" .= levelName (level stated.severity)
         , "message" .= object ["text" .= nonBlankText finding.title]
-        , "locations" .= [locationJson finding.location]
+        , "locations" .= [locationJson stated.location]
         , "partialFingerprints"
             .= object ["reviewFinding/v1" .= fingerprintText (fingerprint finding)]
         , "baselineState" .= baselineName stated.baseline
@@ -572,21 +590,29 @@ verdictName = \case
     Judged DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
-{- | A shortfall by its @kind@, with the id of the reviewer whose slot it
-names. @not_terminal@ carries no stage: the plan's @progress.stage@ states
-it once, so the two cannot disagree.
+{- | A shortfall by its @kind@, with the slot it names: its reviewer's id
+and its shard's, null for the whole diff, so a reviewer on two shards
+shows twice and each record names its own.
+@not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
+so the two cannot disagree.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
     NoPlan -> object ["kind" .= ("no_plan" :: Text)]
-    SlotFailed reviewer -> slotJson "slot_failed" reviewer
-    SlotUnsettled reviewer -> slotJson "slot_unsettled" reviewer
+    SlotFailed slot -> slotJson "slot_failed" slot
+    SlotUnsettled slot -> slotJson "slot_unsettled" slot
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
     NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
   where
-    slotJson kind reviewer =
-        object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]
+    slotJson kind slot =
+        object
+            [ "kind" .= (kind :: Text)
+            , "reviewer" .= reviewerIdText slot.reviewer
+            , "shard" .= case slot.shard of
+                WholeDiff -> Nothing
+                Planned shard -> Just (shardIdText shard)
+            ]
 
 baselineName :: BaselineState -> Text
 baselineName = \case
@@ -628,9 +654,16 @@ data Shown = Posted Category Posting | Suppressed DropReason
 
 {- | A finding as the report states it. The severity is the one its level
 derives from: a kept one's as its 'Treatment' shows it, so the verifier's
-when it proved another, else the one it was raised or posted at.
+when it proved another, else the one it was raised or posted at. The
+location is where the review shows it: a kept one's as 'keptFinding' moves
+it, else the reviewer's.
 -}
-data Reported = Reported {baseline :: BaselineState, severity :: Severity, shown :: Shown}
+data Reported = Reported
+    { baseline :: BaselineState
+    , severity :: Severity
+    , location :: Location
+    , shown :: Shown
+    }
     deriving stock (Eq, Show)
 
 reported ::
@@ -642,20 +675,22 @@ reported ::
     Reported
 reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
     (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
-    (ThisRound, Dropped reason) -> Reported New finding.severity (Suppressed reason)
+    (ThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
         let held = keptAs kept category
          in shownAs
                 (if shownSeverity held.treatment == finding.severity then Unchanged else Updated)
                 held
-    (Earlier _, Dropped Fixed) -> Reported Absent finding.severity (Suppressed Fixed)
-    (Earlier _, Dropped Refuted) -> Reported Unchanged finding.severity (Suppressed Refuted)
-    (Earlier _, Dropped reason@(Discarded _)) ->
-        Reported Unchanged finding.severity (Suppressed reason)
+    (Earlier _, Dropped Fixed) -> suppressedAs Absent Fixed
+    (Earlier _, Dropped Refuted) -> suppressedAs Unchanged Refuted
+    (Earlier _, Dropped reason@(Discarded _)) -> suppressedAs Unchanged reason
   where
     keptAs = keptFinding verdicts standings finding
     shownAs baseline held =
         Reported
             baseline
             (shownSeverity held.treatment)
+            held.finding.location
             (Posted held.category (placement hunks current held))
+    suppressedAs baseline reason =
+        Reported baseline finding.severity finding.location (Suppressed reason)

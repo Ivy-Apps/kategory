@@ -97,6 +97,7 @@ import State.Review.Render (
     ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
     anchored,
     codeSpan,
@@ -112,13 +113,15 @@ import State.Review.Render (
 import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
 import State.Review.Skip (Filter (..), Skip (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Evidence,
     FixVerdict (..),
-    GroupStanding (Settled),
+    GroupStanding (PastCap, Settled),
     Reach (..),
     Verification (..),
  )
+import State.Run.Id (seamsShard)
 import State.Step.Artifact (Judgement (..), nonBlankText)
 import Test.Hspec (
     Spec,
@@ -471,6 +474,26 @@ spec = describe "State.Review.Render" $ do
                 [Map.empty, Map.singleton resets.id Settled]
                 `shouldBe` [False, True]
 
+        it
+            "says whether a verifier ran but gave no verdict or none ran, and reads either back"
+            $ do
+                let bodies standing =
+                        map
+                            (markdownText . (.body))
+                            ( rendered
+                                limiterHunks
+                                (viewOf [(resets, Kept Major Other)])
+                                    { standings = Map.singleton resets.id standing
+                                    }
+                            ).inline
+                    labels = map (concatMap (take 1 . Text.lines . (!! 2) . Text.splitOn "\n\n") . bodies)
+                labels [Settled, PastCap]
+                    `shouldBe` [ ["*Not verified: a verifier ran but gave no verdict.*"]
+                               , ["*Not verified: no verifier checked it.*"]
+                               ]
+                map (map (fmap ((.why) . fst) . parseInline) . bodies) [Settled, PastCap]
+                    `shouldBe` [[Just resets.why], [Just resets.why]]
+
         it "blocks on a finding no verifier checked, at triage's severity" $
             verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` Judged DontMerge
 
@@ -518,28 +541,40 @@ spec = describe "State.Review.Render" $ do
                 `shouldBe` replicate 6 False
 
         it
-            "tells how the review ran: round, fuel, wall time, reviewers by model and their tokens"
+            "tells how the review ran: round, fuel, wall time, reviewer slots by model and each spender's tokens"
             $ summaryOf (rendered Map.empty (viewOf []))
                 `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Max · 12m 34s\n\n4 reviewers: 2 on claude-opus-4-5 · 1 on claude-sonnet-4-5 · 1 on the default model\n\nReviewer tokens: 182400 in (150000 cached) · 9310 out\n\n</details>"
+                    "<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Max · 12m 34s\n\n5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model\n\nReviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)\n\nSkeptic tokens: 30000 in · 1200 out (incl. reasoning)\n\nVerifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)\n\n</details>"
 
         it "states the wall time in whole seconds, from the first unit not zero" $
             for_ [(0, "0s"), (59.9, "59s"), (3600, "1h 0m 0s"), (3725, "1h 2m 5s")] $ \(time, spelled) ->
                 summaryOf (rendered Map.empty (ranWith (\facts -> facts {wallTime = time})))
                     `shouldSatisfy` Text.isInfixOf ("Fuel Max · " <> spelled <> "\n")
 
-        it "omits the reviewers' tokens when they are not known" $
+        it "omits the tokens when no spender's are known" $
             summaryOf
-                (rendered Map.empty (ranWith (\facts -> facts {reviewerTokens = Nothing})))
+                (rendered Map.empty (ranWith (\facts -> facts {tokens = Map.empty})))
                 `shouldNotSatisfy` Text.isInfixOf "tokens"
+
+        it "omits one spender's tokens alone when its are not known" $ do
+            let summary =
+                    summaryOf
+                        ( rendered
+                            Map.empty
+                            (ranWith (\facts -> facts {tokens = Map.delete Skeptic facts.tokens}))
+                        )
+            summary `shouldNotSatisfy` Text.isInfixOf "Skeptic tokens"
+            summary `shouldSatisfy` Text.isInfixOf "Verifier tokens"
 
         it "omits the cached part of the reviewers' input when it is not known" $
             summaryOf
                 ( rendered
                     Map.empty
-                    (ranWith (\facts -> facts {reviewerTokens = Just (Tokens 182400 Nothing 9310)}))
+                    ( ranWith
+                        (\facts -> facts {tokens = Map.singleton Reviewers (Tokens 182400 Nothing 9310)})
+                    )
                 )
-                `shouldSatisfy` Text.isInfixOf "Reviewer tokens: 182400 in · 9310 out\n"
+                `shouldSatisfy` Text.isInfixOf "Reviewer tokens: 182400 in · 9310 out (incl. reasoning)\n"
 
         it
             "tells new, still open, fixed and refuted findings apart since the last review"
@@ -638,7 +673,9 @@ spec = describe "State.Review.Render" $ do
                             ( ranWith $ \ran ->
                                 ran
                                     { reviewers =
-                                        Map.singleton (LaneId BlockersLane) (Set.singleton (text "@alice <!-- x"))
+                                        Map.singleton
+                                            (Slot (LaneId BlockersLane) WholeDiff)
+                                            (Set.singleton (text "@alice <!-- x"))
                                     }
                             )
                         )
@@ -1323,7 +1360,10 @@ genHostileView = do
             , requirements = Map.singleton (rid "R1") (NotMet, why)
             , discardedConcerns = concerns
             , skipped = [(docs, Deferred deferral)]
-            , ran = base.ran {reviewers = Map.singleton (LaneId BlockersLane) models}
+            , ran =
+                base.ran
+                    { reviewers = Map.singleton (Slot (LaneId BlockersLane) WholeDiff) models
+                    }
             }
         )
   where
@@ -1492,14 +1532,22 @@ viewWith current findings =
             RunFacts
                 { reviewers =
                     Map.fromList
-                        [ (LaneId BlockersLane, Set.singleton (text "claude-opus-4-5"))
-                        , (LaneId TestsLane, Set.singleton (text "claude-sonnet-4-5"))
-                        , (GroupId 1, Set.singleton (text "claude-opus-4-5"))
-                        , (GroupId 2, Set.empty)
+                        [ (Slot (LaneId BlockersLane) WholeDiff, Set.singleton (text "claude-opus-4-5"))
+                        , (Slot (LaneId TestsLane) WholeDiff, Set.singleton (text "claude-sonnet-4-5"))
+                        ,
+                            ( Slot (LaneId TestsLane) (Planned seamsShard)
+                            , Set.singleton (text "claude-sonnet-4-5")
+                            )
+                        , (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
+                        , (Slot (GroupId 2) WholeDiff, Set.empty)
                         ]
                 , wallTime = 754
-                , reviewerTokens =
-                    Just Tokens {input = 182400, cached = Just 150000, output = 9310}
+                , tokens =
+                    Map.fromList
+                        [ (Reviewers, Tokens {input = 182400, cached = Just 150000, output = 9310})
+                        , (Skeptic, Tokens {input = 30000, cached = Nothing, output = 1200})
+                        , (Verifiers, Tokens {input = 52000, cached = Just 40000, output = 2100})
+                        ]
                 }
         , assessment = Just (text "This PR adds rate limiting to the API.")
         , findings
@@ -1709,8 +1757,9 @@ incompleteView =
             Set.fromList [limiter, apiTest, docs, path "src/store.ts", path "src/server.ts"]
         , shortfalls =
             [ NoPlan
-            , SlotFailed (LaneId BlockersLane)
-            , SlotUnsettled (GroupId 1)
+            , SlotFailed (Slot (LaneId BlockersLane) WholeDiff)
+            , SlotFailed (Slot (LaneId BlockersLane) (Planned seamsShard))
+            , SlotUnsettled (Slot (GroupId 1) WholeDiff)
             , LowCoverage (Coverage {read = 2, total = 5})
             ]
         }

@@ -10,6 +10,7 @@ module State.Review.Render (
     Hunks,
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
     InlineComment (..),
     FileComment (..),
@@ -120,6 +121,7 @@ import State.Review.Handback (Concern, concernItems)
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
+import State.Review.Slot (Slot)
 import State.Review.Verification (
     Checking (..),
     Dropped (..),
@@ -127,6 +129,7 @@ import State.Review.Verification (
     GroupStanding,
     Quote (..),
     Treatment,
+    Unchecked (..),
     Verification (..),
     checking,
     countedSeverity,
@@ -193,26 +196,39 @@ data ReviewView = ReviewView
     }
     deriving stock (Eq, Show)
 
-{- | How the run went, from its log: each reviewer the lead spawned with the
-names of the models its spawns asked for, none when they named none (each
-name free text a model wrote, so posted escaped); the time from its first
-event to its last; and the reviewers' tokens, none unless every reviewer
-span reported both counts. The lead's own tokens are never logged.
+{- | How the run went, from its log: each reviewer slot the lead spawned
+with the names of the models its spawns asked for, none when they named
+none (each name free text a model wrote, so posted escaped); the time from
+its first event to its last; and each spender's tokens, over the spans that
+reported both counts: none for a spender with no such span. The lead's own
+tokens are never logged.
 -}
 data RunFacts = RunFacts
-    { reviewers :: Map ReviewerId (Set NonBlank)
+    { reviewers :: Map Slot (Set NonBlank)
     , wallTime :: NominalDiffTime
-    , reviewerTokens :: Maybe Tokens
+    , tokens :: Map Spender Tokens
     }
     deriving stock (Eq, Show)
+
+-- | Who spent the tokens the footer shows, in the order it shows them.
+data Spender = Reviewers | Skeptic | Verifiers
+    deriving stock (Eq, Ord, Show)
 
 {- | Tokens summed over spans: @input@ includes the cached ones, as
 OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
 it read from a cache (@gen_ai.usage.cache_read.input_tokens@), none unless
-every span reported it.
+every span summed reported it; @output@ includes any reasoning.
 -}
 data Tokens = Tokens {input :: Natural, cached :: Maybe Natural, output :: Natural}
     deriving stock (Eq, Show)
+
+instance Semigroup Tokens where
+    a <> b =
+        Tokens
+            { input = a.input + b.input
+            , cached = (+) <$> a.cached <*> b.cached
+            , output = a.output + b.output
+            }
 
 {- | A comment on lines of the diff's new (right) side, one hunk holding them
 all: GitHub's @start_line@ and @line@.
@@ -327,7 +343,7 @@ keptFinding verdicts standings finding severity category =
         Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
         Checked (Unproven _) -> finding.location
         Checked (Disproven _ _) -> finding.location
-        NotChecked -> finding.location
+        NotChecked _ -> finding.location
         Pending -> finding.location
 
 {- | Where the posted review shows a kept finding: inline over lines one hunk
@@ -348,7 +364,8 @@ inline body within 'bodyLimit'.
 placement :: Hunks -> Round -> Kept -> Posting
 placement hunks current kept = case kept.treatment of
     Treatment.Counts _ _ -> posts
-    Treatment.CountsUnchecked _ -> posts
+    Treatment.CountsPending _ -> posts
+    Treatment.CountsUnchecked _ _ -> posts
     Treatment.Flagged _ -> posts
     Treatment.Collapsed dropped -> CollapsedAs dropped
   where
@@ -505,7 +522,8 @@ data Shelf
 shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
     Treatment.Counts severity _ -> Just (bySeverity severity)
-    Treatment.CountsUnchecked severity -> Just (bySeverity severity)
+    Treatment.CountsPending severity -> Just (bySeverity severity)
+    Treatment.CountsUnchecked severity _ -> Just (bySeverity severity)
     Treatment.Flagged _ -> Just Flags
     Treatment.Collapsed _ -> Nothing
   where
@@ -549,7 +567,8 @@ priorityOf = \case
         Major -> ProvenFinding
         Minor -> ProvenFinding
         Nit -> InSummaryOrder
-    Treatment.CountsUnchecked _ -> InSummaryOrder
+    Treatment.CountsPending _ -> InSummaryOrder
+    Treatment.CountsUnchecked _ _ -> InSummaryOrder
     Treatment.Flagged _ -> InSummaryOrder
     Treatment.Collapsed _ -> InSummaryOrder
 
@@ -860,9 +879,9 @@ fateText = \case
     RefutedSince -> "Refuted"
     DiscardedSince -> "Discarded"
 
-{- | The round, fuel and wall time; how many reviewers ran on each model,
-by count alone, as no reviewer id shows outside a marker; and their tokens
-when known.
+{- | The round, fuel and wall time; how many reviewer slots ran on each
+model, by count alone, as no reviewer id shows outside a marker; and each
+spender's tokens when known.
 -}
 howItRan :: Round -> Fuel -> RunFacts -> [Text]
 howItRan round' fuel ran =
@@ -881,20 +900,30 @@ howItRan round' fuel ran =
                         " · "
                         [tshow n <> " on " <> reviewerText model | (model, n) <- onModels]
     ]
-        <> [ "Reviewer tokens: "
-                <> tshow tokens.input
-                <> " in"
-                <> foldMap (\cached -> " (" <> tshow cached <> " cached)") tokens.cached
-                <> " · "
-                <> tshow tokens.output
-                <> " out"
-           | Just tokens <- [ran.reviewerTokens]
-           ]
+        <> map (uncurry tokensLine) (Map.toAscList ran.tokens)
   where
     -- A spawn that named no model ran on its harness's default.
     modelsOf models = case Set.toAscList models of
         [] -> [knownNonBlank "the default model"]
         named -> named
+
+-- | @Skeptic tokens: 2000 in (1200 cached) · 100 out (incl. reasoning)@.
+tokensLine :: Spender -> Tokens -> Text
+tokensLine spender tokens =
+    spenderName spender
+        <> " tokens: "
+        <> tshow tokens.input
+        <> " in"
+        <> foldMap (\cached -> " (" <> tshow cached <> " cached)") tokens.cached
+        <> " · "
+        <> tshow tokens.output
+        <> " out (incl. reasoning)"
+
+spenderName :: Spender -> Text
+spenderName = \case
+    Reviewers -> "Reviewer"
+    Skeptic -> "Skeptic"
+    Verifiers -> "Verifier"
 
 -- | Whole seconds, as @1h 2m 3s@: the hours and minutes from the first not zero.
 durationText :: NominalDiffTime -> Text
@@ -1166,8 +1195,8 @@ commentDetail stage kept =
     (impact, rest) = firstSentence kept.finding.why
 
 {- | What a finding's comment says of its checking: a proven one quotes its
-evidence, an unproven blocker or major is flagged, and a finding no verifier
-checked says so once the review is verified, as every other finding then
+evidence, an unproven blocker or major is flagged, and a finding never
+checked says why once the review is verified, as every other finding then
 was. Never in the header, so 'parseHeader' reads every header back; reviewer
 text is one line, so a line of its own above the impact never reads as the
 impact.
@@ -1175,8 +1204,9 @@ impact.
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
     Treatment.Counts _ evidence -> Just (evidenceLine evidence)
-    Treatment.CountsUnchecked _ -> case stage of
-        Verified -> Just notVerifiedLabel
+    Treatment.CountsPending _ -> Nothing
+    Treatment.CountsUnchecked _ why -> case stage of
+        Verified -> Just (notVerifiedLabel why)
         Triaged -> Nothing
         Untriaged -> Nothing
     Treatment.Flagged _ -> Just unverifiedLabel
@@ -1185,8 +1215,10 @@ checkingLabel stage = \case
 unverifiedLabel :: Text
 unverifiedLabel = "*Unverified: the verifier could not prove it, so it does not block.*"
 
-notVerifiedLabel :: Text
-notVerifiedLabel = "*Not verified: no verifier checked it.*"
+notVerifiedLabel :: Unchecked -> Text
+notVerifiedLabel = \case
+    VerifierGaveNone -> "*Not verified: a verifier ran but gave no verdict.*"
+    NoVerifierRan -> "*Not verified: no verifier checked it.*"
 
 {- | The line a verifier quoted as its proof, in a code span: never escaped,
 so shown as copied, but 'capped', as one head-file line may be any length.
@@ -1251,7 +1283,7 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
         opening <-
             unescapeReviewerText =<< case Text.lines impact of
                 [above, said]
-                    | above `elem` [unverifiedLabel, notVerifiedLabel]
+                    | above `elem` unverifiedLabel : map notVerifiedLabel [minBound .. maxBound]
                         || evidenceTitle `Text.isPrefixOf` above ->
                         Just said
                 [said] -> Just said

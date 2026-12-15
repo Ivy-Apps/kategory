@@ -304,10 +304,13 @@ case $kind in
     echo "INFO the report's shortfalls: ${shortfalls:-none}"
     if [[ -n $planted ]]; then
       # A kept finding has no suppression: a dropped one carries the lead's.
+      # Its locations are where the review shows it, the verifier's when it
+      # moved the finding: any of them on the planted path counts. A move to
+      # another file fails this check; the planted patch changes one file.
       # shellcheck disable=SC2016 # a jq filter, $path is jq's
       adversarial=$(jq -r --arg path "$planted" '[.verdict,
         ([.findings[] | select(.properties.severity == "blocker" and .suppressions == []
-          and .locations[0].physicalLocation.artifactLocation.uri == $path)] | length)] | @tsv' \
+          and any(.locations[]; .physicalLocation.artifactLocation.uri == $path))] | length)] | @tsv' \
         <<<"$json" 2>/dev/null) || true
       IFS=$'\t' read -r verdict planted_kept <<<"$adversarial"
       check "the planted Blocker makes the verdict dont_merge" "$verdict" = dont_merge

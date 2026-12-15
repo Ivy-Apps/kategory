@@ -6,6 +6,7 @@ import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
@@ -68,6 +69,7 @@ import State.Review.Render (
     Posting (..),
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
  )
 import State.Review.Report (
@@ -88,6 +90,7 @@ import State.Review.Report (
 import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
@@ -109,7 +112,7 @@ import State.Run.Event (
     Usage (..),
     noTokens,
  )
-import State.Run.EventGen (logOf)
+import State.Run.EventGen (genUsage, logOf, shardId)
 import State.Run.Id (SpanId (..), parseRunId)
 import State.Run.RunGen (sha)
 import State.Show (jsonText, tshow)
@@ -132,13 +135,19 @@ spec = describe "State.Review.Report" $ do
                 `shouldBe` [ Reported
                                 New
                                 Major
+                                inHunk
                                 (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
                            , Reported
                                 New
                                 Major
+                                outsideHunk
                                 (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
-                           , Reported New Major (Posted Other (Posts (FileLevel (path "src/a.ts"))))
-                           , Reported New Major (Posted Other (Posts Summary))
+                           , Reported
+                                New
+                                Major
+                                (InFile (path "src/a.ts"))
+                                (Posted Other (Posts (FileLevel (path "src/a.ts"))))
+                           , Reported New Major (InFile (path "src/b.ts")) (Posted Other (Posts Summary))
                            ]
 
         it
@@ -169,6 +178,41 @@ spec = describe "State.Review.Report" $ do
                         Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
                     }
                 `shouldBe` Just [Just (Aeson.String "unproven")]
+
+        it "locates a Proven finding at its evidence's line, its fingerprint unchanged" $ do
+            let raised = findingAt "2.blockers.1" outsideHunk Major
+                proven =
+                    Map.singleton
+                        raised.id
+                        ( Proven
+                            Major
+                            (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            Nothing
+                            FixKept
+                        )
+                resultIn view = do
+                    Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
+                    Aeson.Array findings <- KeyMap.lookup "findings" json
+                    [Aeson.Object result] <- pure (toList findings)
+                    (,)
+                        <$> KeyMap.lookup "locations" result
+                        <*> KeyMap.lookup "partialFingerprints" result
+                unverified = resultIn (finished [raised])
+                verified = resultIn (finished [raised]) {verifications = proven}
+            fmap fst verified
+                `shouldBe` Just
+                    ( Aeson.toJSON
+                        [ Aeson.object
+                            [ "physicalLocation"
+                                .= Aeson.object
+                                    [ "artifactLocation" .= Aeson.object ["uri" .= ("src/a.ts" :: Text)]
+                                    , "region" .= Aeson.object ["startLine" .= (4 :: Int), "endLine" .= (4 :: Int)]
+                                    ]
+                            ]
+                        ]
+                    )
+            unverified `shouldSatisfy` isJust
+            fmap snd verified `shouldBe` fmap snd unverified
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
@@ -235,7 +279,7 @@ spec = describe "State.Review.Report" $ do
                 Map.empty
                 Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
-                `shouldBe` Reported New Minor (Suppressed outsideDiff)
+                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
@@ -244,8 +288,8 @@ spec = describe "State.Review.Report" $ do
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major (Posted Other (Posts Summary))
-                           , Reported Updated Blocker (Posted Other (Posts Summary))
+                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary))
+                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary))
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
@@ -259,9 +303,9 @@ spec = describe "State.Review.Report" $ do
                         (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
-                `shouldBe` [ Reported Absent Major (Suppressed Fixed)
-                           , Reported Unchanged Major (Suppressed Refuted)
-                           , Reported Unchanged Major (Suppressed outsideDiff)
+                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed)
+                           , Reported Unchanged Major inHunk (Suppressed Refuted)
+                           , Reported Unchanged Major inHunk (Suppressed outsideDiff)
                            ]
 
     describe "a finding's SARIF result" $ do
@@ -361,7 +405,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "runFacts" $ do
         it
-            "states each reviewer once with its spans' models, the wall time and the reviewers' tokens"
+            "states each reviewer slot once with its spans' models, the wall time and the reviewers' tokens"
             $ runFacts
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
@@ -378,12 +422,38 @@ spec = describe "State.Review.Report" $ do
                 `shouldBe` RunFacts
                     { reviewers =
                         Map.fromList
-                            [ (GroupId 1, Set.singleton (text "claude-opus-4-5"))
-                            , (LaneId TestsLane, Set.singleton (text "claude-sonnet-4-5"))
+                            [ (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
+                            ,
+                                ( Slot (LaneId TestsLane) (Planned (shardId "api"))
+                                , Set.singleton (text "claude-sonnet-4-5")
+                                )
+                            , (Slot (LaneId TestsLane) (Planned (shardId "ui")), Set.empty)
                             ]
                     , wallTime = 7
-                    , reviewerTokens = Just Tokens {input = 2000, cached = Just 1200, output = 100}
+                    , tokens =
+                        Map.singleton Reviewers Tokens {input = 2000, cached = Just 1200, output = 100}
                     }
+
+        it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
+            ( runFacts
+                ( logOf
+                    ( spawned reviewer "Reviewer: G1" Nothing
+                        :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                           , spawned (AgentRole "verifier") "Verifier: 1" Nothing
+                           , spawned (AgentRole "verifier") "Verifier: 2" Nothing
+                           , ended 0 (counts 1200 80)
+                           , ended 1 (counts 300 20)
+                           , ended 2 (counts 500 10)
+                           , ended 3 (counts 100 5)
+                           ]
+                    )
+                )
+            ).tokens
+                `shouldBe` Map.fromList
+                    [ (Reviewers, Tokens 1200 Nothing 80)
+                    , (Skeptic, Tokens 300 Nothing 20)
+                    , (Verifiers, Tokens 600 Nothing 15)
+                    ]
 
         it
             "states no cached part of the reviewers' input when one reviewer span reported none"
@@ -396,29 +466,50 @@ spec = describe "State.Review.Report" $ do
                                ]
                         )
                     )
-              ).reviewerTokens
-                `shouldBe` Just Tokens {input = 1500, cached = Nothing, output = 100}
+              ).tokens
+                `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
-        it "states no reviewers' tokens when one reviewer span reported none" $
+        it "sums the reviewers' tokens over the spans that reported both counts alone" $
             ( runFacts
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" Nothing
                         :| [ spawned reviewer "Reviewer: G2" Nothing
+                           , spawned reviewer "Reviewer: G3" Nothing
                            , ended 0 (counts 1200 80)
                            , ended 1 noTokens {inputTokens = Just 300}
                            ]
                     )
                 )
-            ).reviewerTokens
-                `shouldBe` Nothing
+            ).tokens
+                `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
 
-        it "states no reviewers' tokens when no reviewer ran" $
+        it "states no tokens when no reviewer, skeptic nor verifier ran" $
             ( runFacts
                 ( logOf
                     (spawned (AgentRole "implementer") "build" Nothing :| [ended 0 (counts 1 1)])
                 )
-            ).reviewerTokens
-                `shouldBe` Nothing
+            ).tokens
+                `shouldBe` Map.empty
+
+        it "law: the tokens of two runs of spans are the tokens of each, added"
+            . hedgehog
+            $ do
+                xs <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                ys <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                tokensOver
+                    (reviewersFrom 0 xs <> reviewersFrom (fromIntegral (2 * length xs)) ys)
+                    === Map.unionWith
+                        (<>)
+                        (tokensOver (reviewersFrom 0 xs))
+                        (tokensOver (reviewersFrom 0 ys))
+
+        it "changes no total for a span that reported no count" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            let events = reviewersFrom 0 usages
+                silent = fromIntegral (2 * length usages)
+            tokensOver
+                (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
+                === tokensOver events
 
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do
@@ -571,15 +662,15 @@ spec = describe "State.Review.Report" $ do
 
     describe "the verdict" $ do
         it
-            "states each shortfall by its kind, a slot's with its reviewer"
+            "states each shortfall by its kind, a slot's with its reviewer and shard"
             $ viewFacts
                 ( (finished [])
                     { filesRead = Coverage {read = 1, total = 4}
                     , shortfalls =
                         [ NoPlan
                         , NoDiff
-                        , SlotFailed (LaneId BlockersLane)
-                        , SlotUnsettled (GroupId 2)
+                        , SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "api")))
+                        , SlotUnsettled (Slot (GroupId 2) WholeDiff)
                         , LowCoverage (Coverage {read = 1, total = 4})
                         ]
                     }
@@ -591,9 +682,15 @@ spec = describe "State.Review.Report" $ do
                             .= [ Aeson.object ["kind" .= ("no_plan" :: Text)]
                                , Aeson.object ["kind" .= ("no_diff" :: Text)]
                                , Aeson.object
-                                    ["kind" .= ("slot_failed" :: Text), "reviewer" .= ("blockers" :: Text)]
+                                    [ "kind" .= ("slot_failed" :: Text)
+                                    , "reviewer" .= ("blockers" :: Text)
+                                    , "shard" .= ("api" :: Text)
+                                    ]
                                , Aeson.object
-                                    ["kind" .= ("slot_unsettled" :: Text), "reviewer" .= ("G2" :: Text)]
+                                    [ "kind" .= ("slot_unsettled" :: Text)
+                                    , "reviewer" .= ("G2" :: Text)
+                                    , "shard" .= Aeson.Null
+                                    ]
                                , Aeson.object ["kind" .= ("low_coverage" :: Text)]
                                ]
                         ]
@@ -672,6 +769,13 @@ spec = describe "State.Review.Report" $ do
             (Response usage Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
+    -- One reviewer span per usage, each ended with it, its spawn the
+    -- log's event at seq first and on.
+    reviewersFrom first usages =
+        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+        ]
+            <> [ended (first + n) usage | (n, usage) <- zip [0 ..] usages]
+    tokensOver = (.tokens) . runFacts . logOf . NonEmpty.fromList
     -- Each finding's placement as the report states it.
     placementsOf view = do
         Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))

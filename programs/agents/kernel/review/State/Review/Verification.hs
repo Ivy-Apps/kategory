@@ -19,6 +19,7 @@ module State.Review.Verification (
     VerifierGroup (..),
     GroupStanding (..),
     Checking (..),
+    Unchecked (..),
     checking,
     stageOf,
     Treatment (..),
@@ -140,9 +141,15 @@ newtype VerifierGroup = VerifierGroup Natural
 data GroupStanding = Open | Settled | PastCap
     deriving stock (Eq, Show, Enum, Bounded)
 
--- | Whether a finding has a verdict, will get one, or never will.
-data Checking = Pending | NotChecked | Checked Verification
+-- | Whether a finding has a verdict, will get one, or never will, and why.
+data Checking = Pending | NotChecked Unchecked | Checked Verification
     deriving stock (Eq, Show)
+
+{- | Why a finding never gets a verdict: its group's verifier settled with
+none for it, or the cap was spent before any verifier ran on it.
+-}
+data Unchecked = VerifierGaveNone | NoVerifierRan
+    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | A finding's checking, from the latest verdict per finding and the
 standing of the one verifier group each grouped finding sits in. A verdict
@@ -160,8 +167,8 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
   where
     unverified = \case
         Open -> Pending
-        Settled -> NotChecked
-        PastCap -> NotChecked
+        Settled -> NotChecked VerifierGaveNone
+        PastCap -> NotChecked NoVerifierRan
 
 {- | How far a review got: untriaged without the lead's judgement, verified
 once no kept finding is still 'Pending' ('checking'), else triaged. A
@@ -188,8 +195,10 @@ counted cases reach the merge verdict.
 data Treatment
     = -- | Proven, at the verifier's severity, by its evidence.
       Counts Severity Evidence
-    | -- | Not checked, or not yet, at triage's severity.
-      CountsUnchecked Severity
+    | -- | Not checked yet, at triage's severity.
+      CountsPending Severity
+    | -- | Never checked, at triage's severity, and why.
+      CountsUnchecked Severity Unchecked
     | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
       Flagged Blocking
     | -- | Disproven, or an Unproven Minor or Nit: out of the findings the review posts.
@@ -220,14 +229,15 @@ treatment triaged = \case
         Minor -> Collapsed (DroppedUnproven NonBlockingMinor)
         Nit -> Collapsed (DroppedUnproven NonBlockingNit)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
-    NotChecked -> CountsUnchecked triaged
-    Pending -> CountsUnchecked triaged
+    NotChecked why -> CountsUnchecked triaged why
+    Pending -> CountsPending triaged
 
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
 countedSeverity = \case
     Counts severity _ -> Just severity
-    CountsUnchecked severity -> Just severity
+    CountsPending severity -> Just severity
+    CountsUnchecked severity _ -> Just severity
     Flagged _ -> Nothing
     Collapsed _ -> Nothing
 
@@ -235,7 +245,8 @@ countedSeverity = \case
 shownSeverity :: Treatment -> Severity
 shownSeverity = \case
     Counts severity _ -> severity
-    CountsUnchecked severity -> severity
+    CountsPending severity -> severity
+    CountsUnchecked severity _ -> severity
     Flagged BlockingBlocker -> Blocker
     Flagged BlockingMajor -> Major
     Collapsed (DroppedUnproven NonBlockingMinor) -> Minor
@@ -278,13 +289,30 @@ reachRefusal = \case
 {- | Refused unless the quote, trimmed, is part of the evidence's line among
 the file's lines. One line only; a line past the end holds no quote. A
 CRLF file's line keeps its carriage return, which no quote can hold, so it
-never stands in the way and needs no stripping.
+never stands in the way and needs no stripping. A quote a verifier escaped
+as a JSON string body, a @"@ written @\\"@, is also taken when its unescaped
+text is on the line.
 -}
 quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
 quoteRefusal evidence fileLines
-    | any (quoteText evidence.quote `Text.isInfixOf`) (lineAt evidence.line fileLines) =
-        Nothing
+    | any onLine [quote, unescapeJsonQuotes quote] = Nothing
     | otherwise = Just (QuoteNotAt evidence)
+  where
+    quote = quoteText evidence.quote
+    onLine text = any (text `Text.isInfixOf`) (lineAt evidence.line fileLines)
+
+{- | Undoes the two escapes of a JSON string body (RFC 8259 section 7) a
+verifier writes around a quote, @\\\\@ and @\\"@, in one left-to-right pass.
+Every other backslash stays, so a line's own @\\n@ still matches.
+-}
+unescapeJsonQuotes :: Text -> Text
+unescapeJsonQuotes = Text.pack . go . Text.unpack
+  where
+    go = \case
+        '\\' : '\\' : rest -> '\\' : go rest
+        '\\' : '"' : rest -> '"' : go rest
+        char : rest -> char : go rest
+        [] -> []
 
 -- | The quote with its outer spaces trimmed, as it is matched.
 quoteText :: Quote -> Text

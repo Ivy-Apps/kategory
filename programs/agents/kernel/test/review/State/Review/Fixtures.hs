@@ -50,7 +50,7 @@ prUrl = Url "https://github.com/o/r/pull/1"
 
 -- | A run's facts with no reviewer span, no time passed and no tokens known.
 bareRun :: RunFacts
-bareRun = RunFacts {reviewers = Map.empty, wallTime = 0, reviewerTokens = Nothing}
+bareRun = RunFacts {reviewers = Map.empty, wallTime = 0, tokens = Map.empty}
 
 path :: Text -> Path
 path = known . parsePath

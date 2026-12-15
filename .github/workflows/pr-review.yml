@@ -328,8 +328,11 @@ jobs:
           nix build --no-link "$tool#review"
           state="$(nix build --no-link --print-out-paths "$tool#review-state")/bin/state"
           loop="$(nix build --no-link --print-out-paths "$tool#review-loop")/bin/review-loop"
-          deadline=$((START + (BUDGET - RESERVE_MINUTES) * 60))
-          minutes=$(((deadline - $(date +%s)) / 60))
+          now="$(date +%s)"
+          minutes=$(((START + (BUDGET - RESERVE_MINUTES) * 60 - now) / 60))
+          # The step's timeout is whole minutes from a start after now, so
+          # the kernel's deadline is at or before the step's kill.
+          deadline=$((now + minutes * 60))
           if [ "$minutes" -le 0 ]; then
             echo "::error::The build left no time for the review within budget-minutes $BUDGET."
             exit 1
@@ -363,8 +366,8 @@ jobs:
           TOOL_REPO: ${{ needs.gate.outputs.repo }}
           TOOL_SHA: ${{ needs.gate.outputs.sha }}
           LOOP: ${{ steps.build.outputs.loop }}
-          # When the step times out, in seconds since the epoch, so the
-          # kernel can end its run first.
+          # When the step times out at the earliest, in seconds since the
+          # epoch, so the kernel can end its run first.
           REVIEW_DEADLINE: ${{ steps.build.outputs.deadline }}
         run: |
           # Both checkouts drop their credentials, so git fetches by the
@@ -449,21 +452,111 @@ jobs:
       # GITHUB_* file to write. The runner's sqlite3 runs with no init file,
       # and -safe denies it writefile() and shell commands. Opened read-write,
       # it checkpoints the WAL into the db the debug artifact uploads.
-      - name: Query the models of the agents
-        if: always() && inputs.debug && steps.review.outcome != 'skipped'
+      #
+      # Every run, the step summary gets the cost per agent, the time per
+      # step and the spans per role. The summary is public and opencode.db
+      # and the run store are agent-writable, so only the outer shell writes
+      # it, through `table`: a name not on the trusted `state`'s lists shows
+      # as `other`, and a cell that is not a number shows empty. The queries'
+      # errors go to the debug dir, which only debug uploads, redacted.
+      - name: Query the cost and steps of the agents
+        if: always() && steps.review.outcome != 'skipped'
         continue-on-error: true
+        env:
+          STATE: ${{ steps.build.outputs.state }}
         run: |
           debug="$RUNNER_TEMP/pr-review-debug"
           mkdir -p "$debug"
+          # sealed [NAME=VALUE...] <command> [arg...]: with no GITHUB_* file to write.
+          sealed() {
+            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY "$@"
+          }
+          # sqlite <select> [option...]
+          sqlite() {
+            local select="$1"
+            shift
+            sealed /usr/bin/sqlite3 -init /dev/null -safe -batch -bail -separator "$(printf '\t')" "$@" \
+              "$HOME/.opencode-kategory-review/data/opencode/opencode.db" "$select" \
+              </dev/null 2>>"$debug/models.log"
+          }
+          state() {
+            sealed XDG_STATE_HOME="$HOME/.opencode-kategory-review/state" \
+              "$STATE" "$@" </dev/null 2>>"$debug/summary.log"
+          }
+          # TSV rows on stdin, with no header, to a Markdown table with the
+          # columns $2 names, split by `|`. Each column after the first is
+          # a number, a fraction rounded to $3 places.
+          table() {
+            /usr/bin/awk -F '\t' -v names="$1" -v head="$2" -v places="$3" '
+              BEGIN {
+                while ((getline name <names) > 0) known[name] = 1
+                cells = split(head, column, "|")
+                line = "|"
+                rule = "|---|"
+                for (i = 1; i <= cells; i++) line = line " " column[i] " |"
+                for (i = 2; i <= cells; i++) rule = rule "---:|"
+                print line
+                print rule
+              }
+              NF == cells {
+                line = "| " (($1 in known) ? $1 : "other") " |"
+                for (i = 2; i <= NF; i++) {
+                  cell = ""
+                  if ($i ~ /^[0-9]+$/) cell = $i
+                  else if ($i ~ /^[0-9]+\.[0-9]+$/) cell = sprintf("%." places "f", $i)
+                  line = line " " cell " |"
+                }
+                print line
+              }'
+          }
+          # section <title> <table>
+          section() {
+            printf '### %s\n\n%s\n\n' "$1" "$2" >>"$GITHUB_STEP_SUMMARY"
+          }
+          failed=0
           # Its output stays out of the public log, as the review's does.
-          env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-            /usr/bin/sqlite3 -init /dev/null -safe -batch -bail -header -separator "$(printf '\t')" \
-            "$HOME/.opencode-kategory-review/data/opencode/opencode.db" \
-            'SELECT id, parent_id, agent, model, tokens_input, tokens_output, tokens_reasoning,
+          sqlite 'SELECT id, parent_id, agent, model, tokens_input, tokens_output, tokens_reasoning,
               tokens_cache_read, tokens_cache_write, cost, time_created, time_updated
-            FROM session ORDER BY time_created' \
-            </dev/null >"$debug/models.tsv" 2>"$debug/models.log" ||
-            { echo '::error::The models.tsv query on opencode.db failed.'; exit 1; }
+            FROM session ORDER BY time_created' -header >"$debug/models.tsv" ||
+            failed=1
+
+          roles="$debug/roles.txt"
+          steps="$debug/steps.txt"
+          state roles | /usr/bin/awk '{ print $1 }' >"$roles"
+          # `out` is the place a finished run rests at: the flow lists no
+          # step for it.
+          {
+            state render states --flow pr-review | /usr/bin/awk -F ' *[|] *' 'NR > 2 { print $2 }'
+            echo out
+          } >"$steps"
+
+          # The lead included. OpenCode counts cached tokens apart from its
+          # input, so `in` adds them back, as the GenAI usage attributes do.
+          if cost="$(
+            sqlite "SELECT agent, COUNT(*),
+                SUM(tokens_input + tokens_cache_read + tokens_cache_write), SUM(tokens_cache_read),
+                SUM(tokens_output + tokens_reasoning), printf('%.6f', SUM(cost))
+              FROM session GROUP BY agent ORDER BY SUM(cost) DESC" |
+              table "$roles" 'role|sessions|in|cached|out (incl. reasoning)|$' 3
+          )"; then section 'Cost per agent' "$cost"; else failed=1; fi
+          if waits="$(
+            state report waits | /usr/bin/tail -n +2 | /usr/bin/cut -f 2- |
+              table "$steps" 'step|visits|time (s)|agent time (s)|idle (s)' 0
+          )"; then section 'Time per step' "$waits"; else failed=1; fi
+          # error: the agent ended with no hand-back. running: no end was
+          # seen, as at the step's timeout. not ready: it handed back, but
+          # not READY.
+          if spans="$(
+            state sql "SELECT agent_role, COUNT(*), SUM(status_code IS 'error'), SUM(status_code IS NULL),
+                SUM(COALESCE(handback_token <> 'ready', 0))
+              FROM spans GROUP BY agent_role ORDER BY agent_role" |
+              /usr/bin/tail -n +2 |
+              table "$roles" 'role|spans|error|running|not ready' 0
+          )"; then section 'Spans per role' "$spans"; else failed=1; fi
+          if [ "$failed" = 1 ]; then
+            echo '::error::A query of this step failed: the debug artifact holds its error.'
+            exit 1
+          fi
 
       # A fresh post.py: the agents could write to any file they reach, the
       # workspace included. It replaces the pull request's checkout. No step
@@ -530,7 +623,8 @@ jobs:
           debug="$RUNNER_TEMP/pr-review-debug"
           found=()
           for path in "$home/data/opencode/opencode.db" "$home/data/opencode/log" \
-            "$home/state/state/bindings" "$debug/models.tsv" "$debug/models.log"; do
+            "$home/state/state/bindings" "$debug/models.tsv" "$debug/models.log" \
+            "$debug/summary.log"; do
             if [ -e "$path" ]; then
               found+=("$path")
             fi

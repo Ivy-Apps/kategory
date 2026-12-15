@@ -3,7 +3,7 @@
 This review gives no verdict: it lacks the data one needs.
 
 - The review skipped its plan step.
-- 1 reviewer failed, so its files stay unread.
+- 2 reviewers failed, so their files stay unread.
 - 1 reviewer never handed back.
 - Read 2 of 5 files to review: a verdict needs 70%.
 
@@ -54,9 +54,13 @@ The limiter resets on restart; the review read too little.
 
 Round 1 · Fuel Max · 12m 34s
 
-4 reviewers: 2 on claude-opus-4-5 · 1 on claude-sonnet-4-5 · 1 on the default model
+5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out
+Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+
+Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+
+Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
 
 </details>
 
