@@ -653,6 +653,8 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Doubles.GitHubFake
+    Doubles.GitHubFakeSpec
     Effects.CtxFolderSpec
     Effects.GhRestSpec
     State.Category.LawsSpec
