@@ -107,7 +107,7 @@ import State.Artifact (
 import State.Category.Flow (ScopePath)
 import State.Category.Fuel (Area, Fuel, unrecorded)
 import State.Category.Graph (Node (..), OpenGraph (..), Place (..), atStepOf)
-import State.Category.Step (StateName, stateNameText, stepName)
+import State.Category.Step (EventName, StateName, stateNameText, stepName)
 import State.Cli.Command (
     Block (..),
     BriefPart (..),
@@ -321,6 +321,7 @@ import State.Protocol.Record (
     concernRaiseCommand,
     failedHandback,
     failedPipe,
+    ownersDone,
     recordGapCommand,
     recordGone,
     reviewPlanDone,
@@ -4171,19 +4172,34 @@ planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
             ( (`ReviewersPastCap` plants.shardsFit)
                 <$> Reviewer.pastCap (Fold.fuelOf state) plants.events state.reviewers
             )
-                <|> ( UnownedCauses
-                        <$> nonEmpty
-                            ( Cause.unownedCauses
-                                (Cause.causes state.review.causes)
-                                state.review.owners
-                                planted
-                            )
-                    )
+                <|> unownedAt reviewPlanDone state planted
   where
     planted =
         Set.fromList
             ( Reviewer.liveSlots state.reviewers
                 <> [Review.placedSlot placed | ReviewerPlanted placed <- plants.events]
+            )
+
+{- | Why a pr-review's @owners.done@ is refused: a skeptic's cause, listed
+at the risk notes after the plan, has no owner among the slots the plan
+planted.
+-}
+ownersRefusal :: RunState -> Event -> Maybe CommandRefusal
+ownersRefusal state = \case
+    Took scope took
+        | Event.tookEvent scope took == ownersDone ->
+            unownedAt ownersDone state (Set.fromList (Reviewer.liveSlots state.reviewers))
+    _ -> Nothing
+
+-- | The causes the step's end @done@ leaves with no owner among @planted@.
+unownedAt :: EventName -> RunState -> Set Review.Slot -> Maybe CommandRefusal
+unownedAt done state planted =
+    UnownedCauses done
+        <$> nonEmpty
+            ( Cause.unownedCauses
+                (Cause.causes state.review.causes)
+                state.review.owners
+                planted
             )
 
 -- | A slice's move as @state slice@ spells it, its version after a spawn.
@@ -4243,9 +4259,10 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
         | ParentLog _ <- reviewing -> Left (Told parentsRequirements)
     Record (Plain (RequirementDropped _))
         | ParentLog _ <- reviewing -> Left (Told parentsRequirements)
-    -- A cause's owner is named at the plan step, whose end checks it against the plants.
+    -- A cause's owner is named at the plan step, or a pr-review's owners, whose end checks it against the plants.
     Record (Plain (CauseOwned _ _))
-        | not (atStepOf reviewPlanDone state.at) -> Left (Refusing OwnerOutsidePlan)
+        | not (atStepOf reviewPlanDone state.at || atStepOf ownersDone state.at) ->
+            Left (Refusing OwnerOutsidePlan)
     -- A review's shards are planned at its plan step, before their reviewers are planted.
     Record (Plain (ShardPlanned _))
         | not (atStepOf reviewPlanDone state.at) -> Left (Refusing ShardOutsidePlan)
@@ -4357,6 +4374,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             planted = maybe [] (.events) plants
         -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
         maybe (Right ()) (Left . Refusing) (planRefusal reviewing state =<< plants)
+        maybe (Right ()) (Left . Refusing) (ownersRefusal state event)
         {- The file registered first, then the reviewers the outcome plants,
         then the outcome that names the file: the reviewers' await it leads
         to finds them, or it would pass at once. Only @review_plan.done@

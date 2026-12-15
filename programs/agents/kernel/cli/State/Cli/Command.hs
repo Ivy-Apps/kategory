@@ -2410,11 +2410,12 @@ data CommandRefusal
       today's cap still replays.
       -}
       ReviewersPastCap Reviewer.PastCap Natural
-    | {- | A @review_plan.done@ that leaves these skeptics' causes with no
-      reviewer to answer for them ('Cause.unownedCauses'). The fold takes
-      it, so a log older than owners still replays.
+    | {- | The step's end, a review's @review_plan.done@ or a pr-review's
+      @owners.done@, that leaves these skeptics' causes with no reviewer
+      to answer for them ('Cause.unownedCauses'). The fold takes it, so a
+      log older than owners still replays.
       -}
-      UnownedCauses (NonEmpty Cause.Unowned)
+      UnownedCauses EventName (NonEmpty Cause.Unowned)
     | {- | A shard added or dropped, or a path deferred, away from
       @review_plan@: its reviewers are planted as that step ends, so a plan
       changed later has none.
@@ -2755,20 +2756,23 @@ explainRefusal g strict fuel at = \case
                         `commented` "fewer shards, as each takes every lane; then record review_plan.done again"
                    ]
             )
-    UnownedCauses unowned ->
+    UnownedCauses ending unowned ->
         Failure
             BadInput
-            "review_plan.done"
+            (eventText ending)
             ( "each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: "
                 <> Text.intercalate ", " (map unownedText (toList unowned))
             )
             ( unowned >>= \cause ->
                 let cid = Cause.causeIdText (unownedId cause)
                  in ( causeOwnerCommand cid
-                        `commented` "a lane state show lists, @shard after it on a planned shard; then record review_plan.done again"
+                        `commented` ( "a lane state show lists, @shard after it on a planned shard; then record "
+                                        <> eventText ending
+                                        <> " again"
+                                    )
                     )
                         :| [ causeSettledCommand cid
-                                `commented` "when no lane answers for it; then record review_plan.done again"
+                                `commented` ("when no lane answers for it; then record " <> eventText ending <> " again")
                            ]
             )
     ShardOutsidePlan ->
@@ -2781,7 +2785,7 @@ explainRefusal g strict fuel at = \case
         Failure
             BadInput
             "a cause's owner"
-            "a review names each cause's owner at review_plan, where review_plan.done checks it against the planted reviewers"
+            "a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
             (pure (goOn `commented` "an owner named later is never checked"))
     UnreadyResearch loop ->
         Failure

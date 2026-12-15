@@ -17,6 +17,8 @@ module State.Flow.Block (
     ReviewRunS,
     reviewCore,
     ReviewCoreS,
+    prReview,
+    PrReviewS,
     researchLoop,
     ResearchLoopS,
     discuss,
@@ -187,6 +189,49 @@ reviewRun =
 type ReviewRunS =
     HandleS PickE (DoS Fuel :>> DoS GatherSources :>> RiskS '[] '[] :>> ReviewCoreS)
 
+{- | The pr-review flow, led by the review-lead. One skeptic forks in the
+risk scope as the run starts and works while the lead plans: its spawn is
+the risk research's, so the skeptic comes first ("State.Protocol.Ready").
+Each regroup round awaits it, so its hand-back lists the causes at the risk
+notes, then the @owners@ step names each cause's owner reviewer before the
+reviewers spawn. On a later round the await passes at once.
+-}
+prReview :: Flow PrReviewS 'Ctx 'Nothing 'Findings
+prReview =
+    Handle PickHandler $
+        Do Fuel
+            :> Do GatherSources
+            -- Outside the loop, so the skeptic's hand-back routes to this fork.
+            :> Scope riskLoop (upTo 1 Stop (ForkOf researchers DeriskResearch))
+            :> Loop
+                "regroup"
+                ( Do ReviewPlanS
+                    :> Scope riskLoop (Await researchers :> Do Notes)
+                    :> Do Owners
+                    :> parallel reviewers (Do ReviewGroup)
+                    -- Stop, as 'reviewCore' says.
+                    :> Capped (upToByFuel 1 2 3) Stop (Step TriageS)
+                )
+            :> Do HandBack
+  where
+    reviewers = Group Fan.reviewAgents (Agents Fan.reviewer)
+
+type PrReviewS =
+    HandleS
+        PickE
+        ( DoS Fuel
+            :>> DoS GatherSources
+            :>> ResearchersS DeriskResearch
+            :>> LoopS
+                    ( DoS ReviewPlanS
+                        :>> MergedS
+                        :>> DoS Owners
+                        :>> ParallelS (DoS ReviewGroup)
+                        :>> CappedS (DoS TriageS)
+                    )
+            :>> DoS HandBack
+        )
+
 {- | A review once its sources are gathered: the lead plans it (the diff's
 tier and facts, and the requirement groups, which seed the locked
 reviewers, "State.Review.Seed"), a reviewer forks per locked lane and per
@@ -285,9 +330,14 @@ researchLoop name research cap atCap actions =
     researchersOf = Scope name (Capped cap atCap (ForkOf researchers research))
     -- Every researcher's hand-back, awaited, then merged into the notes: a choice's @enough@.
     merged = Scope name (Await researchers :> Do Notes)
-    -- The researchers a choice spawns, each handing back its facts: the group's state is its 'Await'.
-    -- Run by @flows/steps.nix@'s runner of @research@, which "State.Table" checks.
-    researchers = Group "researchers" (Agents Fan.researcher)
+
+{- | The researchers a choice spawns, each handing back its facts: the
+group's state is its 'Await'. Run by @flows/steps.nix@'s runner of
+@research@, which "State.Table" checks. A skeptic is one too: its family is
+researcher, so an await on this group holds for it.
+-}
+researchers :: Group 'Ctx
+researchers = Group "researchers" (Agents Fan.researcher)
 
 type ResearchLoopS :: GatherStep -> [(Symbol, Ty)] -> [Shape] -> Shape
 type ResearchLoopS r ss bs =

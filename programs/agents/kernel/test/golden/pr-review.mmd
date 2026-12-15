@@ -1,0 +1,23 @@
+stateDiagram-v2
+  direction TB
+  state "risk/derisk_research" as risk__derisk_research
+  state "risk/researchers" as risk__researchers
+  state "risk/notes" as risk__notes
+  [*] --> fuel
+  fuel --> gather: set
+  gather --> risk__derisk_research: done
+  risk__derisk_research --> review_plan: spawned
+  review_plan --> risk__researchers: done
+  risk__researchers --> risk__notes: done
+  risk__researchers --> risk__researchers: handed_back
+  risk__notes --> owners: done
+  owners --> review_group: done
+  review_group --> review_agents: each_done
+  review_group --> review_group: spawned
+  review_agents --> triage: done
+  review_agents --> review_agents: handed_back
+  triage --> handback: done
+  triage --> review_plan: regroup
+  handback --> [*]: done
+  classDef scheduler fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+  class review_group,review_agents scheduler

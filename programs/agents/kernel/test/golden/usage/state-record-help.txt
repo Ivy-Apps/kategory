@@ -23,6 +23,7 @@ Available commands:
   derisk_interview.asked   no arguments
   discuss.asked            no arguments
   notes.done               no arguments
+  owners.done              no arguments
   detect.done              no arguments
   fuel.set                 <fuel>
   extend                   <why>

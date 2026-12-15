@@ -2130,6 +2130,7 @@ reviewingBy :: Outcome (s :: ReviewRunStep) l -> Maybe Reviewing
 reviewingBy = \case
     GatherSourcesDone -> Nothing
     ReviewPlanDone tiered groups -> Just (Partitions tiered groups)
+    OwnersDone -> Nothing
     ReviewGroupDone -> Nothing
     TriageDone _ -> Just StillPartitions
     TriageRegroup -> Nothing
@@ -2143,6 +2144,7 @@ settlingBy = \case
     HandBackDone assessment -> Just (HandingBack assessment)
     GatherSourcesDone -> Nothing
     ReviewPlanDone _ _ -> Nothing
+    OwnersDone -> Nothing
     ReviewGroupDone -> Nothing
 
 -- | What a triage's verdicts judge.

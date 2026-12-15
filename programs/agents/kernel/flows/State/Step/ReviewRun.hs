@@ -44,13 +44,20 @@ import State.Step.Artifact (
     verdictsOf,
  )
 
-type data ReviewRunStep = GatherSources | ReviewPlanS | ReviewGroup | TriageS | HandBack
+type data ReviewRunStep
+    = GatherSources
+    | ReviewPlanS
+    | Owners
+    | ReviewGroup
+    | TriageS
+    | HandBack
 
 instance StepSet ReviewRunStep where
     type Raises s = '[]
 
     type Sig GatherSources = '( 'Ctx, 'Nothing, 'Ctx)
     type Sig ReviewPlanS = '( 'Ctx, 'Nothing, 'List 'Diff)
+    type Sig Owners = '( 'Ctx, 'Nothing, 'List 'Diff)
     type Sig ReviewGroup = '( 'Diff, 'Nothing, 'Findings)
     type Sig TriageS = '( 'List 'Findings, 'Just 'Findings, 'Ctx)
     type Sig HandBack = '( 'Findings, 'Nothing, 'Findings)
@@ -58,6 +65,7 @@ instance StepSet ReviewRunStep where
     data Sing s where
         GatherSources :: Sing GatherSources
         ReviewPlanS :: Sing ReviewPlanS
+        Owners :: Sing Owners
         ReviewGroup :: Sing ReviewGroup
         TriageS :: Sing TriageS
         HandBack :: Sing HandBack
@@ -74,6 +82,8 @@ instance StepSet ReviewRunStep where
         -}
         ReviewPlanDone ::
             Tiered -> [NonEmpty RequirementId] -> Outcome ReviewPlanS 'Continued
+        -- \| Each skeptic's cause has an owner reviewer among the planted slots.
+        OwnersDone :: Outcome Owners 'Continued
         -- \| A reviewer handed back its findings: the forked child's own done, which no parent records.
         ReviewGroupDone :: Outcome ReviewGroup 'Continued
         {- \| Every finding decided, by the @triaged@ events logged in the same
@@ -89,6 +99,7 @@ instance StepSet ReviewRunStep where
     layerSteps =
         [ SomeStep GatherSources
         , SomeStep ReviewPlanS
+        , SomeStep Owners
         , SomeStep ReviewGroup
         , SomeStep TriageS
         , SomeStep HandBack
@@ -98,6 +109,7 @@ instance StepSet ReviewRunStep where
         _listsEvery = \case
             GatherSources -> ()
             ReviewPlanS -> ()
+            Owners -> ()
             ReviewGroup -> ()
             TriageS -> ()
             HandBack -> ()
@@ -107,6 +119,7 @@ instance StepSet ReviewRunStep where
             GatherSources -> "gather"
             -- Not @plan@, the engineer's step, nor @review@, the engineer's historical one.
             ReviewPlanS -> "review_plan"
+            Owners -> "owners"
             ReviewGroup -> "review_group"
             TriageS -> "triage"
             HandBack -> "handback"
@@ -114,6 +127,7 @@ instance StepSet ReviewRunStep where
     outcomes = \case
         GatherSources -> Continues (OutcomeName "done")
         ReviewPlanS -> Continues (OutcomeName "done")
+        Owners -> Continues (OutcomeName "done")
         ReviewGroup -> ChildDone (OutcomeName "done")
         TriageS -> ExitsOr (OutcomeName "done") (OutcomeName "regroup")
         HandBack -> Continues (OutcomeName "done")
@@ -121,6 +135,7 @@ instance StepSet ReviewRunStep where
     pack = \case
         o@GatherSourcesDone -> packed GatherSources o
         o@(ReviewPlanDone _ _) -> packed ReviewPlanS o
+        o@OwnersDone -> packed Owners o
         o@ReviewGroupDone -> packed ReviewGroup o
         o@(TriageDone _) -> packed TriageS o
         o@TriageRegroup -> packed TriageS o
@@ -135,6 +150,7 @@ instance StepSet ReviewRunStep where
                 <> "sweep_hit" .= (sweepOf tier == SweepHit)
                 <> "trivial" .= (triviality tier == Trivial)
                 <> "groups" .= map requirementGroupData groups
+        OwnersDone -> mempty
         ReviewGroupDone -> mempty
         TriageDone verdicts -> verdictsData verdicts
         TriageRegroup -> mempty
@@ -143,6 +159,7 @@ instance StepSet ReviewRunStep where
     decoders =
         [ Decoder GatherSources (const (pure GatherSourcesDone))
         , Decoder ReviewPlanS reviewPlanOf
+        , Decoder Owners (const (pure OwnersDone))
         , Decoder ReviewGroup (const (pure ReviewGroupDone))
         , Decoder TriageS (fmap TriageDone . verdictsOf)
         , Decoder TriageS (const (pure TriageRegroup))

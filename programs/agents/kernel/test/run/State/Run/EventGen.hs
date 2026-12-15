@@ -1319,6 +1319,7 @@ likeIn = \case
             ReviewPlanDone
                 <$> (Tiered <$> genTier <*> genFacts)
                 <*> Gen.list (Range.linear 0 3) (Gen.nonEmpty (Range.linear 1 3) genRequirementId)
+        OwnersDone -> pure OwnersDone
         ReviewGroupDone -> pure ReviewGroupDone
         TriageDone _ -> TriageDone <$> genVerdicts
         TriageRegroup -> pure TriageRegroup

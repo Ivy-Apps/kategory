@@ -30,6 +30,7 @@ module State.Protocol.Record (
     capFixes,
     stopOption,
     reviewPlanDone,
+    ownersDone,
     triageDone,
     decisionUsage,
     sliceAddUsage,
@@ -642,6 +643,10 @@ stopOption word =
 reviewPlanDone :: EventName
 reviewPlanDone = builtEvent ReviewPlanS (uncurry ReviewPlanDone)
 
+-- | The event that ends a pr-review's owners step.
+ownersDone :: EventName
+ownersDone = builtEvent Owners (\() -> OwnersDone)
+
 -- | The event that records the lead's decision on each finding and the verdicts.
 triageDone :: EventName
 triageDone = builtEvent TriageS TriageDone
@@ -888,6 +893,7 @@ recordables =
     , nothing DeriskInterviewAsked
     , nothing DiscussAsked
     , nothing NotesDone
+    , nothing OwnersDone
     , nothing DetectDone
     ]
         <> [ outcome

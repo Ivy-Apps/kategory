@@ -857,6 +857,7 @@ fromWorker steps g state worktreeHead next agent handback = case handback.token 
             ReviewRun.ReviewGroup -> reported (Right [])
             ReviewRun.GatherSources -> inline s
             ReviewRun.ReviewPlanS -> inline s
+            ReviewRun.Owners -> inline s
             ReviewRun.TriageS -> inline s
             ReviewRun.HandBack -> inline s
         ShipLayer -> case s of
