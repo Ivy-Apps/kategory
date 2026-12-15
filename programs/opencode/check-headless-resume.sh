@@ -50,7 +50,8 @@ start_model "$work/script.json"
 
 cd "$work/repo"
 status=0
-with_scripted_model timeout 300 "$review_loop" --store "$review_store" --pr "$pr_url" --fuel balanced \
+with_scripted_model timeout 300 "$review_loop" --store "$review_store" --pr "$pr_url" \
+  --sha "$(git rev-parse HEAD)" --fuel balanced \
   --init "$init" --log "$work/run.out" -- "$review_kategory" run --auto --agent review-lead \
   >"$work/loop.out" 2>"$work/loop.err" || status=$?
 [ "$status" = 0 ] || fail "review-loop exited $status: $(cat "$work/loop.out" "$work/loop.err") $(tail -c 3000 "$work/run.out")"

@@ -355,6 +355,7 @@ jobs:
           # Through env only, never spliced into the script: ctx reads it.
           REVIEW_NOISE: ${{ inputs.noise }}
           PR_URL: ${{ needs.gate.outputs.url }}
+          HEAD_SHA: ${{ needs.gate.outputs.head }}
           NOTES: ${{ needs.gate.outputs.notes }}
           TOOL_REPO: ${{ needs.gate.outputs.repo }}
           TOOL_SHA: ${{ needs.gate.outputs.sha }}
@@ -391,7 +392,7 @@ jobs:
           # The `review` wrapper moves OpenCode's state, and the run store
           # with it, under its own HOME dir.
           env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-            "$LOOP" --store "$HOME/.opencode-kategory-review/state" --pr "$PR_URL" --fuel "$FUEL" \
+            "$LOOP" --store "$HOME/.opencode-kategory-review/state" --pr "$PR_URL" --sha "$HEAD_SHA" --fuel "$FUEL" \
             --init "$init" --log "$log" -- \
             nix run "github:$TOOL_REPO/$TOOL_SHA#review" -- run --auto --agent review-lead
 

@@ -12,23 +12,31 @@ setup() {
   source "$BATS_TEST_DIRNAME/review-loop.sh"
   world=$BATS_TEST_TMPDIR
   # The session records its prompt, then leaves the run as the next line of
-  # $world/runs says: the report's exit code and the run's status, if any.
+  # $world/runs says: the report's exit code, the run's status if any, and
+  # `no-head` when the run stored no head yet.
   # The report reads what the last session left, from the store it was given.
+  # As the kernel's, it exits 2 for a run with no stored head unless given
+  # the head.
   stub session "set -eu
 printf '%s\n---\n' \"\$1\" >>'$world/prompts'
-read -r code status < <(sed -n \"\$(grep -c -- --- '$world/prompts')p\" '$world/runs')
+read -r code status head < <(sed -n \"\$(grep -c -- --- '$world/prompts')p\" '$world/runs')
 echo \"\$code\" >'$world/code'
+echo \"\$head\" >'$world/head'
 if [ -n \"\$status\" ]; then jq -n --arg s \"\$status\" '{run: {id: \"r-1\", status: \$s}}'; else :; fi >'$world/report'
 echo 'the session talks'"
   stub state "[ \"\$XDG_STATE_HOME\" = '$world/store' ] || exit 9
+if [ \"\$(cat '$world/head')\" = no-head ] && [[ \" \$* \" != *' --sha $head '* ]]; then exit 2; fi
 cat '$world/report'
 exit \"\$(cat '$world/code')\""
 }
 
-# Runs the loop over the sessions $@, each `<report code> [<run status>]`.
+# The PR head the loop is given.
+head=0123456789abcdef0123456789abcdef01234567
+
+# Runs the loop over the sessions $@, each `<report code> [<run status> [no-head]]`.
 loop() {
   printf '%s\n' "$@" >"$world/runs"
-  run review_loop --store "$world/store" --pr https://github.com/o/r/pull/1 --fuel balanced \
+  run review_loop --store "$world/store" --pr https://github.com/o/r/pull/1 --sha "$head" --fuel balanced \
     --init "state init --flow pr-review" --log "$world/log" -- session
 }
 
@@ -73,6 +81,13 @@ sessions() {
   grep -qF 'the session talks' "$world/log" || fail "the session's output is not in the log"
 }
 
+@test "a run that stored no head yet resumes, its report read at the given head" {
+  loop "3 active no-head" "0 finished"
+  [ "$status" = 0 ]
+  [ "$(sessions)" = 2 ]
+  [[ $output == *"the run finished in session 2"* ]]
+}
+
 @test "a run still active after four sessions ends the loop with 0, after exactly four" {
   loop "3 active" "3 active" "3 active" "3 active" "0 finished"
   [ "$status" = 0 ]
@@ -101,6 +116,11 @@ jq -n '{run: {id: \"r-1\", status: \"finished\"}}' >'$world/report'; exit 7"
 }
 
 @test "no session command is a usage error" {
-  run review_loop --store s --pr p --fuel f --init i --log l --
+  run review_loop --store s --pr p --sha h --fuel f --init i --log l --
+  [ "$status" = 2 ]
+}
+
+@test "no head is a usage error" {
+  run review_loop --store s --pr p --fuel f --init i --log l -- session
   [ "$status" = 2 ]
 }
