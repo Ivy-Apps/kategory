@@ -78,6 +78,7 @@ import State.Review.Render (
     Hunks,
     InlineComment (..),
     Placement (..),
+    Posting (..),
     RenderedReview (..),
     ReviewView (..),
     RunFacts (..),
@@ -480,10 +481,12 @@ justification reason = case reason of
 
 placementName :: Shown -> Text
 placementName = \case
-    Posted _ (Inline _ _) -> "inline"
+    Posted _ (Posts (Inline _ _)) -> "inline"
     -- v2 has no file-level comment: the finding posts as its summary bullet alone.
-    Posted _ (FileLevel _) -> "summary"
-    Posted _ Summary -> "summary"
+    Posted _ (Posts (FileLevel _)) -> "summary"
+    Posted _ (Posts Summary) -> "summary"
+    -- Listed among the findings its verifier dropped, with no marker.
+    Posted _ (CollapsedAs _) -> "unposted"
     Suppressed _ -> "unposted"
 
 verdictName :: Verdict -> Text
@@ -543,7 +546,7 @@ level = \case
 'placement' put it, or suppressed by the lead's drop, with its reason, and
 posted nowhere.
 -}
-data Shown = Posted Category Placement | Suppressed DropReason
+data Shown = Posted Category Posting | Suppressed DropReason
     deriving stock (Eq, Show)
 
 {- | A finding as the report states it. The severity is the one its level

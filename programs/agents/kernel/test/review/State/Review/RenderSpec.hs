@@ -3,8 +3,8 @@ module State.Review.RenderSpec (spec) where
 
 import Control.Monad (guard)
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit)
-import Data.Foldable (for_)
-import Data.List (isPrefixOf, sort)
+import Data.Foldable (for_, toList)
+import Data.List (sort)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -13,7 +13,7 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, annotate, assert, cover, failure, forAll, (===))
+import Hedgehog (Gen, annotate, assert, cover, failure, forAll, success, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric (readDec, readHex)
@@ -81,17 +81,19 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Handback (Concern (..))
-import State.Review.Post (bodyBytes, bodyLimit)
+import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
     Fold (..),
     Hunk (..),
     Hunks,
     InlineComment (..),
+    Item (..),
     Markdown,
     Part (..),
     Placement (..),
     PostedBullet (PostedBullet),
     RenderedReview (..),
+    ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
@@ -104,6 +106,7 @@ import State.Review.Render (
     parseInline,
     partsText,
     render,
+    reviewParts,
     verdictOf,
  )
 import State.Review.Render qualified as Posted (PostedBullet (..))
@@ -619,7 +622,7 @@ spec = describe "State.Review.Render" $ do
                     liveMentions (markdownText body) === []
 
     describe "fitting" $ do
-        it "fits an oversized review within the limit, dropping whole bullets" $ do
+        it "loses no bullet of an oversized review: each spills into a later part once" $ do
             let many =
                     [ ( resets
                             { id = FindingId (round' 2) (LaneId TestsLane) (no k)
@@ -629,56 +632,109 @@ spec = describe "State.Review.Render" $ do
                       )
                     | k <- [1 .. 200]
                     ]
-                summary = markdownText (render Map.empty (viewOf many)).summary
-            bodyBytes summary `shouldSatisfy` (<= bodyLimit)
-            summary `shouldSatisfy` Text.isInfixOf "more not shown."
-            balanced summary `shouldBe` True
-            parseMarker summary `shouldBe` Just (SummaryMarker (round' 2))
+                parts = reviewParts Map.empty (viewOf many)
+                bodies = map (markdownText . (.body)) (toList parts)
+            length parts `shouldSatisfy` (> 1)
+            [fid | part <- toList parts, FindingMarker fid _ <- markersIn part.body]
+                `shouldBe` [f.id | (f, _) <- many]
+            for_ bodies $ \body -> do
+                bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                balanced body `shouldBe` True
 
-        it "never posts an inline comment over the limit, and bullets its finding" $ do
-            let long = resets {why = text (Text.replicate 7000 "The counter lives in memory. ")}
-                review = render limiterHunks (viewOf [(long, Kept Major Other)])
-            review.inline `shouldBe` []
-            [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+        it
+            "shows part 1 alone in the v2 summary, how many more items spilled, its marker last"
+            $ do
+                let many =
+                        [ ( resets
+                                { id = FindingId (round' 2) (LaneId TestsLane) (no k)
+                                , title = text (Text.replicate 50 "The limit resets. ")
+                                }
+                          , Kept Minor Other
+                          )
+                        | k <- [1 .. 200]
+                        ]
+                    summary = markdownText (render Map.empty (viewOf many)).summary
+                bodyBytes summary `shouldSatisfy` (<= bodyLimit)
+                summary `shouldSatisfy` Text.isInfixOf "more not shown.\n\n<!-- review:summary"
+                balanced summary `shouldBe` True
+                parseMarker summary `shouldBe` Just (SummaryMarker (round' 2))
 
-        it "law: every body fits and leaves no block, comment nor fence open" $ hedgehog $ do
+        it
+            "caps an oversized why, so its comment posts within the limit, saying what it cut"
+            $ do
+                let long = resets {why = text (Text.replicate 7000 "The counter lives in memory. ")}
+                    review = render limiterHunks (viewOf [(long, Kept Major Other)])
+                    bodies = map (markdownText . (.body)) review.inline
+                length bodies `shouldBe` 1
+                for_ bodies $ \body -> do
+                    bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                    body `shouldSatisfy` Text.isInfixOf "... (truncated, "
+                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+
+        it "law: every body and part fits and leaves no block, comment nor fence open" $ hedgehog $ do
             view <- forAll genBigView
             let review = render limiterHunks view
+                parts = reviewParts limiterHunks view
                 summary = markdownText review.summary
-            cover 20 "the summary dropped items" (Text.isInfixOf "more not shown." summary)
-            for_ (summary : map markdownText (review.fallback : map (.body) review.inline)) $ \body -> do
+                bodies =
+                    map (markdownText . (.body)) (toList parts)
+                        <> map markdownText (review.summary : review.fallback : map (.body) review.inline)
+            cover 20 "spilled into 2+ parts" (length parts > 1)
+            cover 5 "a text was truncated" (any (Text.isInfixOf "(truncated, ") bodies)
+            for_ bodies $ \body -> do
                 assert (bodyBytes body <= bodyLimit)
                 assert (balanced body)
+            for_ parts $ \part -> assert (length part.inline <= commentsPerReview)
             parseMarker summary === Just (SummaryMarker view.round)
             parseMarker (markdownText review.fallback) === Just (SummaryMarker view.round)
 
-        it "law: parts within the limit come back unchanged" $ hedgehog $ do
+        it "law: no loss - the parts post each bullet once and each inline comment once" $ hedgehog $ do
+            view <- forAll genBigView
+            let review = render limiterHunks view
+                parts = toList (reviewParts limiterHunks view)
+                marked = [fid | part <- parts, FindingMarker fid _ <- markersIn part.body]
+                posted = [f.id | (f, Kept _ _) <- view.findings]
+                commented = concatMap (.inline) parts
+            sort marked === sort posted
+            length commented === length review.inline
+            for_ review.inline $ \c -> length (filter (== c) commented) === 1
+
+        it "law: parts within the limit come back as one, unchanged" $ hedgehog $ do
             parts <- forAll genParts
-            fitParts (bodyBytes (partsText parts)) parts === parts
+            let comments = length (concatMap (.comments) (itemsOf parts))
+            if comments <= commentsPerReview
+                then fitParts (bodyBytes (partsText parts)) parts === parts :| []
+                else success
 
-        it "law: fitting twice is fitting once" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            fitParts limit (fitParts limit parts) === fitParts limit parts
+        it
+            "law: spilling loses no item, keeps its order and section, and every fixed part in part 1"
+            $ hedgehog
+            $ do
+                (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
+                let first :| later = fitParts limit parts
+                    sectionsOf part = [(fold, items) | Section fold items <- part]
+                    byPosition ps = map (concatMap snd) (List.transpose (map sectionsOf ps))
+                cover 10 "spilled into 2+ parts" (not (null later))
+                [t | Stays t <- first] === [t | Stays t <- parts]
+                for_ later $ \part -> do
+                    take 1 part === [Stays "Continued review."]
+                    map fst (sectionsOf part) === map fst (sectionsOf parts)
+                byPosition (first : later) === map snd (sectionsOf parts)
 
-        it "law: fitting drops only last items, counts them, and keeps every fixed part" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            let fitted = fitParts limit parts
-            length fitted === length parts
-            for_ (zip parts fitted) $ \case
-                (Stays a, Stays b) -> a === b
-                (Section fold items hidden, Section fold' kept hidden') -> do
-                    fold' === fold
-                    assert (kept `isPrefixOf` items)
-                    hidden' === hidden + fromIntegral (length items - length kept)
-                _ -> failure
-
-        it "law: fitted parts are within the limit, or hold no item left to drop" $ hedgehog $ do
-            (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
-            let fitted = fitParts limit parts
-            assert
-                ( bodyBytes (partsText fitted) <= limit
-                    || all null [items | Section _ items _ <- fitted]
-                )
+        it
+            "law: each part fits, or holds one item too big alone; the next item never fit the part before"
+            $ hedgehog
+            $ do
+                (limit, parts) <- forAll ((,) <$> genLimit <*> genParts)
+                let fitted = toList (fitParts limit parts)
+                    fits part =
+                        bodyBytes (partsText part) <= limit
+                            && length (concatMap (.comments) (itemsOf part)) <= commentsPerReview
+                for_ fitted $ \part -> assert (fits part || length (itemsOf part) <= 1)
+                for_ (zip fitted (drop 1 fitted)) $ \(before, after) ->
+                    case firstItem after of
+                        Just (at, item) -> assert (not (fits (addAt at item before)))
+                        Nothing -> failure
 
     describe "properties" $ do
         it
@@ -1088,10 +1144,12 @@ genBigView = do
         Gen.list
             (Range.constant 0 400)
             ( (,)
-                <$> genFindingUpTo
-                    80
-                    (pure (findingId "1.blockers.1"))
-                    (Gen.element [atLine limiter (line 42), InFile apiTest])
+                <$> ( genFindingUpTo
+                        80
+                        (pure (findingId "1.blockers.1"))
+                        (Gen.element [atLine limiter (line 42), InFile apiTest])
+                        >>= huge
+                    )
                 <*> genDecision
             )
     concerns <- Gen.list (Range.linear 0 20) ((,) <$> genConcern <*> genDiscard)
@@ -1106,6 +1164,12 @@ genBigView = do
             , discardedConcerns = concerns
             }
   where
+    -- Now and then a why past the text cap, so the cap shows.
+    huge f =
+        Gen.frequency
+            [ (19, pure f)
+            , (1, pure f {why = text (Text.replicate 400 "The counter lives in memory. ")})
+            ]
     genConcern =
         fmap Concern $
             (:|)
@@ -1129,15 +1193,38 @@ genParts =
     Gen.list
         (Range.linear 0 6)
         ( Gen.choice
-            [ Stays <$> genItem
+            [ Stays <$> genText
             , Section
-                <$> Gen.choice [pure Open, Collapsed <$> genItem]
+                <$> Gen.choice [pure Open, Collapsed <$> genText]
                 <*> Gen.list (Range.linear 0 8) genItem
-                <*> Gen.integral (Range.linear 0 3)
             ]
         )
   where
-    genItem = Gen.text (Range.linear 1 40) Gen.unicode
+    genText = Gen.text (Range.linear 1 40) Gen.unicode
+    genItem = Item <$> genText <*> Gen.list (Range.linear 0 12) (pure aComment)
+    aComment = case (render limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
+        comment : _ -> comment
+        [] -> error "genParts: the fixture posts one inline comment"
+
+itemsOf :: [Part] -> [Item]
+itemsOf part = concat [items | Section _ items <- part]
+
+-- | The first item of a part and the position of its section among the sections.
+firstItem :: [Part] -> Maybe (Int, Item)
+firstItem part = case [ (at, item)
+                      | (at, items) <- zip [0 ..] [items | Section _ items <- part]
+                      , item <- take 1 items
+                      ] of
+    found : _ -> Just found
+    [] -> Nothing
+
+-- | The part with the item added last to its section at that position.
+addAt :: Int -> Item -> [Part] -> [Part]
+addAt at item = snd . List.mapAccumL add 0
+  where
+    add k = \case
+        Section fold items -> (k + 1, Section fold (items <> [item | k == at]))
+        stays -> (k, stays)
 
 -- * Fixtures
 

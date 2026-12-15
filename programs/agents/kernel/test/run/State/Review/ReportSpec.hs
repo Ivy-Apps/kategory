@@ -52,6 +52,7 @@ import State.Review.Post (bodyBytes, bodyLimit)
 import State.Review.Render (
     Hunk (..),
     Placement (..),
+    Posting (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
@@ -103,10 +104,16 @@ spec = describe "State.Review.Report" $ do
                 , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
                 , (findingAt "2.blockers.4" (InFile (path "src/b.ts")) Minor, Kept Major Other)
                 ]
-                `shouldBe` [ Reported New Major (Posted Other (Inline (path "src/a.ts") (oneLine (line 4))))
-                           , Reported New Major (Posted Other (Inline (path "src/a.ts") (oneLine (line 4))))
-                           , Reported New Major (Posted Other (FileLevel (path "src/a.ts")))
-                           , Reported New Major (Posted Other Summary)
+                `shouldBe` [ Reported
+                                New
+                                Major
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                           , Reported
+                                New
+                                Major
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                           , Reported New Major (Posted Other (Posts (FileLevel (path "src/a.ts"))))
+                           , Reported New Major (Posted Other (Posts Summary))
                            ]
 
         it
@@ -116,7 +123,7 @@ spec = describe "State.Review.Report" $ do
                 `shouldBe` Just [Aeson.String "summary"]
 
         it
-            "states a finding whose inline comment would be over the limit in the summary"
+            "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
             $ ( reported
                     hunks
                     (round' 2)
@@ -127,7 +134,7 @@ spec = describe "State.Review.Report" $ do
                     , Kept Major Other
                     )
               ).shown
-                `shouldBe` Posted Other Summary
+                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4))))
 
         it
             "states a range posted over its lines, or on the hunk line nearest its end across hunks"
@@ -141,8 +148,8 @@ spec = describe "State.Review.Report" $ do
                     ).shown
                 )
                 [lines' 3 4, lines' 4 8]
-                `shouldBe` [ Posted Other (Inline (path "src/a.ts") (spanning (line 3) (line 4)))
-                           , Posted Other (Inline (path "src/a.ts") (oneLine (line 8)))
+                `shouldBe` [ Posted Other (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
+                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8))))
                            ]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
@@ -160,8 +167,8 @@ spec = describe "State.Review.Report" $ do
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major (Posted Other Summary)
-                           , Reported Updated Blocker (Posted Other Summary)
+                `shouldBe` [ Reported Unchanged Major (Posted Other (Posts Summary))
+                           , Reported Updated Blocker (Posted Other (Posts Summary))
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
