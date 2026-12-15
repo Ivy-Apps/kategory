@@ -39,6 +39,7 @@ import State.Cli.Poster.Ledger (
     prNumberText,
  )
 import State.Review.Finding (
+    FindingId,
     Marker (..),
     PartComments (..),
     Progress (..),
@@ -204,6 +205,8 @@ spec = do
             $ do
                 plan <- forAll genPlan
                 let observed = allPosts plan
+                Hedgehog.cover 10 "a finding on several comments" (repeatsAFinding plan)
+                Hedgehog.cover 10 "one comment a finding" (not (repeatsAFinding plan))
                 missing (capPlan plan) observed === []
                 posted plan.headSha observed === (plan.progress == Complete)
         it "posted stays true as more is listed" $ hedgehog $ do
@@ -308,37 +311,43 @@ forge sha observed = do
             Login
             ["github-actions", "octocat", "github-actions[bot] ", "GitHub-Actions[bot]"]
 
-{- | A plan whose comments end with their findings' markers, as rendered:
-one comment a finding.
+{- | A plan whose comments end with their findings' markers, as rendered.
+Comments draw their findings from a small pool, so a finding often sits on
+several comments, in one part or across parts.
 -}
 genPlan :: Gen PostPlan
-genPlan = Gen.filter oneCommentEach $ do
+genPlan = do
     round'' <- genRound
+    findings <- Gen.nonEmpty (Range.linear 1 6) genFindingId
     PostPlan
         <$> genSha
         <*> pure round''
         <*> genProgress
-        <*> Gen.nonEmpty (Range.linear 1 4) (genPart round'')
-  where
-    oneCommentEach plan =
-        let markers = concatMap (mapMaybe parseMarker . partComments) plan.parts
-         in length (nub markers) == length markers
+        <*> Gen.nonEmpty (Range.linear 1 4) (genPart findings round'')
 
-genPart :: Round -> Gen PostPart
-genPart posted' =
+-- | Some finding sits on more than one of the plan's comments.
+repeatsAFinding :: PostPlan -> Bool
+repeatsAFinding plan =
+    let markers = concatMap (mapMaybe parseMarker . partComments) plan.parts
+     in length (nub markers) /= length markers
+
+genPart :: NonEmpty FindingId -> Round -> Gen PostPart
+genPart findings posted' =
     known
         <$> ( postPart . body
                 <$> genProse
                 <*> Gen.list
                     (Range.linear 0 4)
-                    (PartInline <$> genPath <*> genLines <*> genComment posted')
-                <*> Gen.list (Range.linear 0 3) (PartFile <$> genPath <*> genComment posted')
+                    (PartInline <$> genPath <*> genLines <*> comment)
+                <*> Gen.list (Range.linear 0 3) (PartFile <$> genPath <*> comment)
             )
+  where
+    comment = genComment findings posted'
 
-genComment :: Round -> Gen Body
-genComment posted' = do
+genComment :: NonEmpty FindingId -> Round -> Gen Body
+genComment findings posted' = do
     prose <- genProse
-    fid <- genFindingId
+    fid <- Gen.element (toList findings)
     pure (body (prose <> "\n\n" <> renderMarker (FindingMarker fid posted')))
 
 genMarked :: Gen Text
