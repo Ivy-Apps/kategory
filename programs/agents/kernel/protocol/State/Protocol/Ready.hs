@@ -54,8 +54,8 @@ import State.Run.Strictness (
     strictness,
  )
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
+import State.Run.Work.Verifier qualified as Verifier
 import State.Step.Fan (skeptic)
 import State.Step.Gather (Sing (DeriskResearch))
 

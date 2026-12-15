@@ -34,10 +34,10 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text.Read (decimal)
 import Data.Void (Void, absurd)
@@ -198,7 +198,9 @@ workers and none runs.
 -}
 settledAt :: Fuel -> VerifierWork -> VerifierGroup -> Bool
 settledAt fuel work group =
-    case (Work.closed kind fuel work group (Work.versionOf work group), Work.spanning work group) of
+    case ( Work.closed kind fuel work group (Work.versionOf work group)
+         , Work.spanning work group
+         ) of
         (Just VersionCompleted, _) -> True
         (Just (AttemptsSpent _), running) -> not running
         -- A group's workers are capped in all, never per version: neither is reached.
@@ -209,7 +211,10 @@ settledAt fuel work group =
 -- | The planted groups the verifiers' await waits on, in the plan's order: those not settled.
 unsettled :: Fuel -> VerifierWork -> [VerifierGroup]
 unsettled fuel work =
-    [node.group | node <- Work.nodesOf kind work, not (settledAt fuel work node.group)]
+    [ node.group
+    | node <- Work.nodesOf kind work
+    , not (settledAt fuel work node.group)
+    ]
 
 {- | The groups to send a worker to now, in the plan's order: none of its
 workers runs, none completed it, and it has not taken its cap of workers.
@@ -220,7 +225,8 @@ sendable fuel work =
     trimmed
         [ node
         | node <- Work.ready kind [] work
-        , isNothing (Work.closed kind fuel work node.group (Work.versionOf work node.group))
+        , isNothing
+            (Work.closed kind fuel work node.group (Work.versionOf work node.group))
         ]
   where
     trimmed = case kind.runsAs.inFlight of

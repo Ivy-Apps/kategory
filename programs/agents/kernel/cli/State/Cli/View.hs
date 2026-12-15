@@ -82,7 +82,6 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
-import State.Review.Log qualified as Log
 import State.Review.Finding (
     Decision (..),
     Finding (..),
@@ -90,11 +89,12 @@ import State.Review.Finding (
     locationText,
  )
 import State.Review.Finding qualified as Finding
+import State.Review.Log qualified as Log
 import State.Review.Packet (fenced, packet)
-import State.Review.Verification (VerifierGroup)
 import State.Review.Reviewer (ReviewerId (..), originText)
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
+import State.Review.Verification (VerifierGroup)
 import State.Role (leads, ledBy, runnerRole)
 import State.Run.Ask (
     ChildTask (..),
@@ -178,10 +178,10 @@ import State.Run.Strictness (Strictness, strictness)
 import State.Run.Work (Breakdown (..), ChildRun (child), Work (..), asWork)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (timeText, tshow)
 import State.Step.Artifact (
     Base (..),
@@ -559,7 +559,10 @@ verifierBrief ::
     VerifierGroup ->
     Either BriefRefusal Text
 verifierBrief steps g state agent group = do
-    found <- Bifunctor.first (const (NoGroup group)) (Work.known Verifier.kind group state.verifiers)
+    found <-
+        Bifunctor.first
+            (const (NoGroup group))
+            (Work.known Verifier.kind group state.verifiers)
     pure
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
@@ -583,7 +586,9 @@ verifierBrief steps g state agent group = do
             <> Text.lines
                 ( fenced
                     "finding"
-                    (Text.unlines [nonBlankText logged.finding.title, nonBlankText logged.finding.why])
+                    ( Text.unlines
+                        [nonBlankText logged.finding.title, nonBlankText logged.finding.why]
+                    )
                 )
     -- Only kept findings are planted: the raised severity stands for no other call.
     keptSeverity logged = case logged.triage of

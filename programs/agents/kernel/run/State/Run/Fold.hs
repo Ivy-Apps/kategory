@@ -223,6 +223,7 @@ import State.Review.Seed (
     takesNoGroup,
  )
 import State.Review.Slot (Placed (..), Slot)
+import State.Review.Verification (VerifierGroup)
 import State.Role qualified as Role
 import State.Run.Ask (
     Above,
@@ -315,7 +316,6 @@ import State.Run.Work.Slice (SliceWork)
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
-import State.Review.Verification (VerifierGroup)
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
@@ -507,7 +507,11 @@ data Worker = Worker
 a verifier group, a verifier's ('Verifier.briefGroup'), or none, any other
 worker's or a brief naming no node of the plan.
 -}
-data WorkerNode = OnSlice SliceId | OnReviewer Slot | OnVerifier VerifierGroup | OnNoNode
+data WorkerNode
+    = OnSlice SliceId
+    | OnReviewer Slot
+    | OnVerifier VerifierGroup
+    | OnNoNode
     deriving stock (Eq, Show)
 
 {- | The node a span's brief names: each kind's worker families read only
@@ -2368,12 +2372,20 @@ decisions and of each earlier triage that no group or cap took yet
 the events are recorded, never in the fold. Nothing in a @review@ run, or
 for any other event.
 -}
-verifiersBy :: RunState -> Natural -> [(Finding.FindingId, Finding.Decision)] -> Event -> Maybe ([Event], Event)
+verifiersBy ::
+    RunState ->
+    Natural ->
+    [(Finding.FindingId, Finding.Decision)] ->
+    Event ->
+    Maybe ([Event], Event)
 verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) of
     (Reviews FlowName.PrReview _, Just (scope, outcome)) -> case (effects n scope outcome).settling of
         Just (Triages _) ->
             Just
-                ( Verifier.planting (fuelOf state) (Map.fromList decisions <> earlier) state.verifiers
+                ( Verifier.planting
+                    (fuelOf state)
+                    (Map.fromList decisions <> earlier)
+                    state.verifiers
                 , Event.tookIn scope VerifyPlanDone
                 )
         Just (HandingBack _) -> Nothing

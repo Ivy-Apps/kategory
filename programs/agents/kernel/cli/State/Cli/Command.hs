@@ -329,9 +329,9 @@ import State.Run.Strictness qualified as Strictness
 import State.Run.Tier (Tier, tierChoice, tierMeaning, tierText)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,

@@ -200,6 +200,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (placedSlot, slotText)
 import State.Review.Slot qualified as Slot
+import State.Review.Verification (VerifierGroup)
 import State.Role (
     RoleDef (..),
     SkipHere (..),
@@ -303,7 +304,6 @@ import State.Run.Fold (
     upward,
     usedUp,
  )
-import State.Review.Verification (VerifierGroup)
 import State.Run.Id (seamsShard, shardIdText, sliceIdText)
 import State.Run.Strictness (
     Spawning (..),
@@ -315,8 +315,6 @@ import State.Run.Work (ChildRun (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier (VerifierWork)
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice (
     Count (..),
     Sending (..),
@@ -328,6 +326,8 @@ import State.Run.Work.Slice (
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (firstLine, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Label (..),

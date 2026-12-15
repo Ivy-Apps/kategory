@@ -424,11 +424,11 @@ import State.Run.Event (
 import State.Run.Event qualified as Event
 import State.Run.Fold (
     Append (..),
-    WorkerNode (..),
     Pending (asking, waits),
     RequirementsAt (..),
     RunState (..),
     Waits (..),
+    WorkerNode (..),
     askedAt,
     goalOf,
     replay,
@@ -474,9 +474,9 @@ import State.Run.Tier (Tier (..), tierChoice)
 import State.Run.Wake qualified as Wake
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Run.Work.Verifier qualified as Verifier
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     PlanCall (ChildConfirms, ParentDecided),
