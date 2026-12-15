@@ -1,8 +1,9 @@
-{- | What a GitHub REST call got, as plain values: "Effects.Gh" runs the
-call, and pure code such as "State.Cli.Poster.Wait" reads its result
-without naming an effect.
+{- | A GitHub REST call and what it got, as plain values: "Effects.Gh" runs
+the call, and pure code such as "State.Cli.Poster.Wait" names its path and
+reads its result without naming an effect.
 -}
 module State.Cli.Rest (
+    ApiPath (..),
     RestResult (..),
     RestResponse (..),
     Headers,
@@ -17,6 +18,12 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Run.Observation (HttpStatus)
+
+{- | A REST endpoint's path, as @gh api@ takes it: @repos/{owner}/{repo}/...@,
+with no query string.
+-}
+newtype ApiPath = ApiPath Text
+    deriving stock (Eq, Show)
 
 {- | What a REST call got: an HTTP response, any status, or none in time. A
 POST that timed out may still have landed.

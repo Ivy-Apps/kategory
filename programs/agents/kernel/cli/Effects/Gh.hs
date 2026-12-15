@@ -48,6 +48,7 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Exception (throwIO)
 import Effects.FileSystem (RoFileSystem, procHere)
 import State.Cli.Rest (
+    ApiPath (..),
     Headers,
     RestResponse (..),
     RestResult (..),
@@ -78,12 +79,6 @@ newtype GhOutage = GhOutage Text
     deriving stock (Show)
 
 instance Exception GhOutage
-
-{- | A REST endpoint's path, as @gh api@ takes it: @repos/{owner}/{repo}/...@,
-with no query string.
--}
-newtype ApiPath = ApiPath Text
-    deriving stock (Eq, Show)
 
 -- | What @gh pr view@ did for this PR.
 prView :: (Gh :> es) => PrRef -> Eff es PrView
