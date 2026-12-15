@@ -185,7 +185,9 @@ atStandard =
         <> [ ("AGENTS.md", "# Rules\n")
            , ("CLAUDE.md", "@AGENTS.md\n")
            , ("VISION.md", "# Vision\n")
+           , ("docs/adr/0000-index.md", "- [Record decisions](0001-record-decisions.md)\n")
            , ("docs/adr/0001-record-decisions.md", "# Record decisions\n")
+           , (".claude/rules/adr.md", "---\npaths:\n  - \"docs/adr/**\"\n---\n")
            , (".github/pull_request_template.md", "## Summary\n")
            ,
                ( ".github/workflows/ci.yml"

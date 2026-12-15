@@ -309,6 +309,7 @@ library upgrader
   import:          shared-properties
   hs-source-dirs:  upgrader
   exposed-modules:
+    Upgrader.Adr
     Upgrader.Detect
     Upgrader.Detect.Item
     Upgrader.Detect.Marker
@@ -321,12 +322,20 @@ library upgrader
     , aeson
     , bytestring
     , containers
+    , directory
     , filepath
     , network-uri
     , process
     , temporary
     , text
     , unix
+
+-- Check-only: the flake check `adr-refs` runs it; no profile installs it.
+executable adr-check
+  import:         shared-properties
+  hs-source-dirs: app/adr-check
+  main-is:        Main.hs
+  build-depends:  kategory:upgrader
 
 executable state
   import:         shared-properties
@@ -703,6 +712,7 @@ library upgrader-testlib
     UpgraderSpecs
 
   other-modules:
+    Upgrader.AdrSpec
     Upgrader.Detect.MarkerSpec
     Upgrader.Detect.StackSpec
     Upgrader.DetectGen
@@ -840,6 +850,7 @@ test-suite state-e2e
     State.E2E.ResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
+    Upgrader.AdrCheckSpec
     Upgrader.E2ESpec
 
   build-depends:

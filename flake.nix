@@ -155,6 +155,25 @@
                 lychee --offline --include-fragments --hidden .
                 touch "$out"
               '';
+
+          # A reference to a missing ADR, a Status, History or supersede line
+          # in an ADR, or an ADR its index lacks fails the build
+          # (kernel Upgrader.Adr).
+          adr-refs =
+            let
+              inherit
+                (import ./adapters/agents.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                })
+                state
+                ;
+            in
+            pkgs.runCommand "adr-refs" { } ''
+              cd ${self}
+              ${state.adrCheck} .
+              touch "$out"
+            '';
         }
         # claude-kategory builds and guards both logins: see
         # kategory/check.nix. Where `llm-agents` has a Claude Code.
