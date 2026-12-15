@@ -118,3 +118,17 @@ After a deploy, every client gets a fresh quota.
 
 <!-- review-location: src/limiter.ts:42 -->
 <!-- review:F2.regressions.1 round:2 -->
+
+
+<!-- inline comment on src/limiter.ts:30 -->
+
+⚪ Nit · 📐 Design
+
+**`cnt` reads better as `count`.**
+
+The house rules ask for full words.
+
+**Fix:** Rename `cnt` to `count`.
+
+<!-- review-location: src/limiter.ts:12 -->
+<!-- review:F2.house-rules.1 round:2 -->

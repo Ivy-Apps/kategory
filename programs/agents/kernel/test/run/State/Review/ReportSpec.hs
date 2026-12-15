@@ -100,10 +100,20 @@ spec = describe "State.Review.Report" $ do
                 (reported hunks (round' 2) Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
+                , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
+                , (findingAt "2.blockers.4" (InFile (path "src/b.ts")) Minor, Kept Major Other)
                 ]
                 `shouldBe` [ Reported New Major (Posted Other (Inline (path "src/a.ts") (oneLine (line 4))))
+                           , Reported New Major (Posted Other (Inline (path "src/a.ts") (oneLine (line 4))))
+                           , Reported New Major (Posted Other (FileLevel (path "src/a.ts")))
                            , Reported New Major (Posted Other Summary)
                            ]
+
+        it
+            "names a file-level finding's v2 placement summary, as v2 has no file-level comment"
+            $ placementsOf
+                (finished [findingAt "2.blockers.1" (InFile (path "src/a.ts")) Major])
+                `shouldBe` Just [Aeson.String "summary"]
 
         it
             "states a finding whose inline comment would be over the limit in the summary"
@@ -119,8 +129,9 @@ spec = describe "State.Review.Report" $ do
               ).shown
                 `shouldBe` Posted Other Summary
 
-        it "states a range posted over its lines, or on its last line across hunks" $
-            map
+        it
+            "states a range posted over its lines, or on the hunk line nearest its end across hunks"
+            $ map
                 ( \l ->
                     ( reported
                         wideHunks
@@ -131,7 +142,7 @@ spec = describe "State.Review.Report" $ do
                 )
                 [lines' 3 4, lines' 4 8]
                 `shouldBe` [ Posted Other (Inline (path "src/a.ts") (spanning (line 3) (line 4)))
-                           , Posted Other (InlineEnd (path "src/a.ts") (spanning (line 4) (line 8)))
+                           , Posted Other (Inline (path "src/a.ts") (oneLine (line 8)))
                            ]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
@@ -500,6 +511,17 @@ spec = describe "State.Review.Report" $ do
         Aeson.Object rendered <- KeyMap.lookup "rendered" json
         Aeson.String fallback <- KeyMap.lookup "fallback" rendered
         pure fallback
+    -- Each finding's placement as the report states it.
+    placementsOf view = do
+        Aeson.Object json <- Aeson.decodeStrictText (printed Json (reportOf view))
+        Aeson.Array findings <- KeyMap.lookup "findings" json
+        traverse
+            ( \finding -> do
+                Aeson.Object fields <- pure finding
+                Aeson.Object properties <- KeyMap.lookup "properties" fields
+                KeyMap.lookup "placement" properties
+            )
+            (toList findings)
     -- Round 2's report of this view, on the one hunk.
     reportOf view =
         ReviewReport

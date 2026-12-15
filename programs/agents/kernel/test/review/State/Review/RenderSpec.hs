@@ -1,6 +1,7 @@
 -- | The posted review: where each finding goes, what reviewer text cannot do, how a body fits, and the shapes.
 module State.Review.RenderSpec (spec) where
 
+import Control.Monad (guard)
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit)
 import Data.Foldable (for_)
 import Data.List (isPrefixOf, sort)
@@ -88,11 +89,14 @@ import State.Review.Render (
     InlineComment (..),
     Markdown,
     Part (..),
+    Placement (..),
     PostedBullet (PostedBullet),
     RenderedReview (..),
     ReviewView (..),
     RunFacts (..),
     Tokens (..),
+    anchored,
+    codeSpan,
     fitParts,
     markdownText,
     parseBullets,
@@ -133,14 +137,24 @@ spec = describe "State.Review.Render" $ do
                     `shouldBe` [(limiter, oneLine (line 42))]
                 [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
 
-        it "lists a finding on a line outside every hunk in the summary alone" $ do
-            let review =
-                    render
-                        limiterHunks
-                        (viewOf [(resets {location = atLine limiter (line 12)}, Kept Major Other)])
-            review.inline `shouldBe` []
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts:12 -->"
+        it
+            "posts a finding on a line outside every hunk on the hunk line nearest it, its own line in its marker"
+            $ do
+                let review =
+                        render
+                            limiterHunks
+                            (viewOf [(resets {location = atLine limiter (line 12)}, Kept Major Other)])
+                map (\c -> (c.path, c.lines)) review.inline
+                    `shouldBe` [(limiter, oneLine (line 30))]
+                map (markdownText . (.body)) review.inline
+                    `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:12 -->")
+
+        it "posts a finding halfway between two hunks on the earlier hunk's line" $
+            anchored
+                (Map.fromList [(limiter, [Hunk 10 2, Hunk 15 2])])
+                (round' 2)
+                resets {location = atLine limiter (line 13)}
+                `shouldBe` Inline limiter (oneLine (line 11))
 
         it "posts a range inside one hunk as one comment over its lines" $ do
             let review =
@@ -161,30 +175,39 @@ spec = describe "State.Review.Render" $ do
             map (markdownText . (.body)) review.inline
                 `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:32-44 -->")
 
-        it "lists a range whose last line is outside every hunk in the summary" $ do
-            let review =
-                    render
-                        limiterHunks
-                        (viewOf [(resets {location = limiterAt 44 52}, Kept Major Other)])
-            review.inline `shouldBe` []
-            summaryOf review
-                `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts:44-52 -->"
+        it
+            "posts a range whose last line is outside every hunk on the hunk line nearest that line"
+            $ do
+                let review =
+                        render
+                            limiterHunks
+                            (viewOf [(resets {location = limiterAt 44 52}, Kept Major Other)])
+                map (\c -> (c.path, c.lines)) review.inline
+                    `shouldBe` [(limiter, oneLine (line 49))]
+                map (markdownText . (.body)) review.inline
+                    `shouldSatisfy` all (Text.isInfixOf "<!-- review-location: src/limiter.ts:44-52 -->")
 
-        it "lists a finding beside a deletion-only hunk in the summary" $
-            ( render
-                (Map.fromList [(limiter, [Hunk 42 0])])
-                (viewOf [(resets, Kept Major Other)])
-            ).inline
-                `shouldBe` []
+        it
+            "places a finding beside a deletion-only hunk on its file, a summary bullet alone in v2"
+            $ do
+                let hunks = Map.fromList [(limiter, [Hunk 42 0])]
+                anchored hunks (round' 2) resets `shouldBe` FileLevel limiter
+                (render hunks (viewOf [(resets, Kept Major Other)])).inline `shouldBe` []
 
-        it "lists a finding on a whole file in the summary" $ do
+        it "places a finding on a whole file on its file, a summary bullet alone in v2" $ do
             let review =
                     render
                         limiterHunks
                         (viewOf [(resets {location = InFile limiter}, Kept Major Other)])
+            anchored limiterHunks (round' 2) resets {location = InFile limiter}
+                `shouldBe` FileLevel limiter
             review.inline `shouldBe` []
             summaryOf review
                 `shouldSatisfy` Text.isInfixOf "<!-- review-location: src/limiter.ts -->"
+
+        it "lists a finding on a file the diff does not touch in the summary alone" $
+            anchored (Map.fromList [(apiTest, [Hunk 1 40])]) (round' 2) resets
+                `shouldBe` Summary
 
         it "lists an earlier finding raised again in the summary alone, as still open" $ do
             let review =
@@ -524,6 +547,41 @@ spec = describe "State.Review.Render" $ do
                             }
                 fmap fst (parseInline (inlineBodyOf escaped)) `shouldBe` Just escaped
 
+        it
+            "fences a code span one backtick past the longest run, padded where a backtick or space edges it"
+            $ map
+                codeSpan
+                ["src/a.ts", "a ``b`` c", "`x`", " a ", "   ", "<!-- review:F1 -->"]
+                `shouldBe` [ "`src/a.ts`"
+                           , "```a ``b`` c```"
+                           , "`` `x` ``"
+                           , "`  a  `"
+                           , "`   `"
+                           , "`<\x200B!-- review:F1 -->`"
+                           ]
+
+        it
+            "law: a code span shows its one line of text as written, but for zero-width spaces, and spells no marker"
+            $ hedgehog
+            $ do
+                quote <-
+                    forAll
+                        ( Text.concat
+                            <$> Gen.list
+                                (Range.linear 1 8)
+                                (Gen.element ["`", "``", "```", " ", "<!--", "-->", "<", "@", "&", "a", "\\"])
+                        )
+                let posted = codeSpan quote
+                    visible = Text.filter (/= '\x200B')
+                cover 5 "the text starts or ends with a backtick" $
+                    any
+                        (\edge -> edge quote == Just '`')
+                        [fmap fst . Text.uncons, fmap snd . Text.unsnoc]
+                cover 5 "the text holds a comment opener" ("<!--" `Text.isInfixOf` quote)
+                annotate (Text.unpack posted)
+                fmap visible (codeSpanContent posted) === Just (visible quote)
+                assert (not ("<!--" `Text.isInfixOf` posted))
+
         it "spaces a mention in a code span too, where the space shows not" $
             inlineWhy "Call `@alice` now." `shouldSatisfy` elem "Call `@\x200B\&alice` now."
 
@@ -624,7 +682,7 @@ spec = describe "State.Review.Render" $ do
 
     describe "properties" $ do
         it
-            "bullets each kept finding once, and posts it inline only when this round's line is in a hunk"
+            "bullets each kept finding once, and posts it inline exactly when it is on lines of this round's file that has a hunk line"
             $ hedgehog
             $ do
                 (current, hunks, findings) <- forAll genReview
@@ -636,38 +694,50 @@ spec = describe "State.Review.Render" $ do
                         ]
                     summaryIds = [fid | FindingMarker fid _ <- markersIn review.summary]
                     kept = [f | (f, Kept _ _) <- findings]
-                    anchored f = case f.location of
-                        AtLines file lines'
-                            | let at = linesEnd lines' ->
-                                f.id.round == current
-                                    && any
-                                        (\h -> h.start <= lineNumber at && lineNumber at < h.start + h.count)
-                                        (Map.findWithDefault [] file hunks)
+                    onHunkLines f = case f.location of
+                        AtLines file _ ->
+                            f.id.round == current
+                                && not (null (hunkLines (Map.findWithDefault [] file hunks)))
                         InFile _ -> False
                 annotate (Text.unpack (markdownText review.summary))
-                Set.fromList inlineIds === Set.fromList [f.id | f <- kept, anchored f]
+                Set.fromList inlineIds === Set.fromList [f.id | f <- kept, onHunkLines f]
                 Set.fromList summaryIds === Set.fromList [f.id | f <- kept]
                 length summaryIds === length kept
 
         it
-            "spans each inline comment over lines one hunk holds, ending on its finding's"
+            "law: spans each inline comment over its finding's lines when one hunk holds them, else on the hunk line nearest its end, the earlier on a tie"
             $ hedgehog
             $ do
                 (current, hunks, findings) <- forAll genReview
                 let review = render hunks (viewWith current findings)
-                    ends = Map.fromList [(f.id, f.location) | (f, Kept _ _) <- findings]
-                for_ review.inline $ \c -> do
+                    locations = Map.fromList [(f.id, f.location) | (f, Kept _ _) <- findings]
+                    holds h l = h.start <= lineNumber l && lineNumber l < h.start + h.count
+                    holdsAll fileHunks lines' =
+                        any (\h -> holds h (linesStart lines') && holds h (linesEnd lines')) fileHunks
+                    placed =
+                        [ (c, file, lines')
+                        | c <- review.inline
+                        , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                        , Just (AtLines file lines') <- [Map.lookup fid locations]
+                        ]
+                cover 5 "a comment on its finding's own lines" $
+                    any (\(c, _, lines') -> c.lines == lines') placed
+                cover 5 "a comment moved to the nearest hunk line" $
+                    any (\(c, _, lines') -> c.lines /= lines') placed
+                length placed === length review.inline
+                for_ placed $ \(c, file, lines') -> do
                     annotate (Text.unpack (markdownText c.body))
-                    let holds h l = h.start <= lineNumber l && lineNumber l < h.start + h.count
-                    assert $
-                        any
-                            (\h -> holds h (linesStart c.lines) && holds h (linesEnd c.lines))
-                            (Map.findWithDefault [] c.path hunks)
-                    case parseMarker (markdownText c.body) of
-                        Just (FindingMarker fid _) -> case Map.lookup fid ends of
-                            Just (AtLines file lines'') -> (file, linesEnd lines'') === (c.path, linesEnd c.lines)
-                            _ -> failure
-                        _ -> failure
+                    let fileHunks = Map.findWithDefault [] file hunks
+                        end = lineNumber (linesEnd lines')
+                        distance n = if n >= end then n - end else end - n
+                        at = lineNumber (linesEnd c.lines)
+                    c.path === file
+                    assert (holdsAll fileHunks c.lines)
+                    if holdsAll fileHunks lines'
+                        then c.lines === lines'
+                        else do
+                            c.lines === oneLine (linesEnd c.lines)
+                            assert (all (\n -> (distance n, n) >= (distance at, at)) (hunkLines fileHunks))
 
         it "reads back each shown finding's own marker, whatever the reviewer wrote" $
             hedgehog $ do
@@ -898,6 +968,30 @@ balanced body = case outsideFences body of
             "</details>" : rest -> depth > 0 && go (depth - 1) False rest
             _ : rest -> go depth inComment rest
 
+-- | Every line the hunks hold, from 1: a hunk of count 0 holds none.
+hunkLines :: [Hunk] -> [Natural]
+hunkLines fileHunks =
+    [n | h <- fileHunks, n <- takeWhile (< h.start + h.count) [max 1 h.start ..]]
+
+{- | A CommonMark code span's content (0.31.2 §6.1), when the text is one
+whole span: the opening backtick run, then content with no run of that
+length, then the closing run; one space stripped from each side when both
+are spaces and the content is not all spaces.
+-}
+codeSpanContent :: Text -> Maybe Text
+codeSpanContent spanText = do
+    let (fence, rest) = Text.span (== '`') spanText
+    guard (not (Text.null fence) && Text.takeWhileEnd (== '`') rest == fence)
+    inner <- Text.stripSuffix fence rest
+    guard (not (Text.null inner))
+    guard (fence `notElem` filter ("`" `Text.isPrefixOf`) (Text.group inner))
+    pure $
+        if " " `Text.isPrefixOf` inner
+            && " " `Text.isSuffixOf` inner
+            && Text.any (/= ' ') inner
+            then Text.drop 1 (Text.dropEnd 1 inner)
+            else inner
+
 -- * Generators
 
 {- | A round, its hunks over a few files, and findings on lines near them, so
@@ -914,18 +1008,23 @@ genReview = do
     raw <-
         Gen.list
             (Range.linear 0 10)
-            ((,) <$> genFinding (pure placeholderId) (genNear paths) <*> genDecision)
+            ((,) <$> genFinding (pure placeholderId) (genNear paths hunks) <*> genDecision)
     findings <- traverse (identify current) (zip [1 ..] raw)
     pure (current, hunks, findings)
   where
     placeholderId = findingId "1.blockers.1"
     genHunk = Hunk <$> Gen.integral (Range.linear 0 30) <*> Gen.integral (Range.linear 0 8)
-    genNear paths =
+    genNear paths hunks =
         Gen.choice
-            [ InFile <$> Gen.element paths
-            , atLine <$> Gen.element paths <*> genLine'
-            , AtLines <$> Gen.element paths <*> (spanning <$> genLine' <*> genLine')
-            ]
+            ( [ InFile <$> Gen.element paths
+              , atLine <$> Gen.element paths <*> genLine'
+              , AtLines <$> Gen.element paths <*> (spanning <$> genLine' <*> genLine')
+              ]
+                <> [ (\(file, n) -> atLine file (line n)) <$> Gen.element spots
+                   | let spots = [(file, n) | (file, fileHunks) <- Map.toList hunks, n <- hunkLines fileHunks]
+                   , not (null spots)
+                   ]
+            )
     genLine' = line <$> Gen.integral (Range.linear 1 40)
     identify current (k, (finding, decision)) = do
         raised <- round' <$> Gen.integral (Range.linear 1 (roundNumber current))

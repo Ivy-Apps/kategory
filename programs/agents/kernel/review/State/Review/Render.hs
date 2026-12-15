@@ -21,6 +21,8 @@ module State.Review.Render (
     keptFinding,
     Placement (..),
     placement,
+    anchored,
+    codeSpan,
     PostedBullet (..),
     parseBullets,
     parseInline,
@@ -35,7 +37,7 @@ import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
 import Data.Foldable (toList)
-import Data.List (find, partition, sortOn)
+import Data.List (partition, sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -63,6 +65,7 @@ import State.Review.Finding (
     DropReason (..),
     Finding (..),
     FindingId,
+    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -83,6 +86,7 @@ import State.Review.Finding (
     dropReasonCaseLabel,
     firstRound,
     judgementVerdict,
+    lineFrom,
     lineNumber,
     lineText,
     linesEnd,
@@ -247,17 +251,17 @@ render hunks view =
     fitted detailOf = Markdown (partsText (fitParts bodyLimit (summaryParts detailOf view)))
     inlineDetail kept = case placement hunks view.round kept of
         Inline _ _ -> Just (collapsed detailTitle (commentDetail kept))
-        InlineEnd _ _ -> Just (collapsed detailTitle (commentDetail kept))
+        FileLevel _ -> Nothing
         Summary -> Nothing
 
+-- | v2 has no file-level comment, so a 'FileLevel' finding is its summary bullet alone.
 inlineComment :: Hunks -> Round -> Kept -> Maybe InlineComment
 inlineComment hunks current kept = case placement hunks current kept of
-    Inline path lines' -> Just (comment path lines')
-    InlineEnd path lines' -> Just (comment path (oneLine (linesEnd lines')))
+    Inline path lines' ->
+        Just
+            InlineComment {path, lines = lines', body = Markdown (inlineBody current kept)}
+    FileLevel _ -> Nothing
     Summary -> Nothing
-  where
-    comment path lines' =
-        InlineComment {path, lines = lines', body = Markdown (inlineBody current kept)}
 
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
@@ -289,10 +293,10 @@ keptFinding verdicts finding severity category =
         NotChecked -> finding.location
         Pending -> finding.location
 
-{- | Where the posted review shows a kept finding: over its lines, on its
-last line alone, or in the summary.
+{- | Where the posted review shows a kept finding: inline over lines one hunk
+holds, on its file as a whole, or in the summary alone.
 -}
-data Placement = Inline Path Lines | InlineEnd Path Lines | Summary
+data Placement = Inline Path Lines | FileLevel Path | Summary
     deriving stock (Eq, Show)
 
 {- | Where 'anchored' puts a kept finding, or the summary alone when its inline
@@ -305,24 +309,54 @@ placement hunks current kept = case anchored hunks current kept.finding of
         | bodyBytes (inlineBody current kept) <= bodyLimit -> onDiff
         | otherwise -> Summary
 
-{- | A finding of this round goes inline over its lines when one hunk holds
-them all, else on its last line when a hunk holds that one; every other kept
-finding is a summary bullet alone, since one bad anchor makes GitHub refuse
-the whole review. A range across hunks is never posted whole, as GitHub's
-rule for one is unconfirmed.
+{- | Where a kept finding goes, as GitHub refuses the whole review over one
+anchor off the diff:
+
+1. Inline over its lines, when one hunk holds them all.
+2. Else inline on the hunk line nearest its last line, the earlier on a tie.
+   A range across hunks is never posted whole, as GitHub's rule for one is
+   unconfirmed.
+3. On its file, when the diff has that file but no line of it, or the finding
+   is on the whole file.
+4. In the summary alone, when the diff has no such file, or the finding is
+   from an earlier round.
 -}
 anchored :: Hunks -> Round -> Finding FindingId -> Placement
-anchored hunks current finding = case (origin current finding.id, finding.location) of
-    (ThisRound, AtLines path lines') ->
-        case find (`holds` linesEnd lines') (Map.findWithDefault [] path hunks) of
-            Just hunk
-                | holds hunk (linesStart lines') -> Inline path lines'
-                | otherwise -> InlineEnd path lines'
-            Nothing -> Summary
-    (ThisRound, InFile _) -> Summary
-    (Earlier _, _) -> Summary
+anchored hunks current finding = case origin current finding.id of
+    ThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
+    Earlier _ -> Summary
   where
-    holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+    path = locationPath finding.location
+    onDiffFile location fileHunks = case location of
+        AtLines _ lines'
+            | any (`holdsLines` lines') fileHunks -> Inline path lines'
+            | otherwise ->
+                maybe
+                    (FileLevel path)
+                    (Inline path . oneLine)
+                    (nearestLine fileHunks (linesEnd lines'))
+        InFile _ -> FileLevel path
+    holdsLines hunk lines' = holds hunk (linesStart lines') && holds hunk (linesEnd lines')
+
+holds :: Hunk -> Line -> Bool
+holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+
+{- | The hunk line nearest the target, the earlier on a tie: the target itself
+when a hunk holds it. Nothing when the hunks hold no line.
+-}
+nearestLine :: [Hunk] -> Line -> Maybe Line
+nearestLine fileHunks target =
+    snd . minimum <$> NonEmpty.nonEmpty [(distance line, line) | line <- closest]
+  where
+    t = lineNumber target
+    -- A hunk's line nearest the target; 'lineFrom' drops a line 0 no diff holds.
+    closest =
+        [ line
+        | hunk <- fileHunks
+        , hunk.count > 0
+        , Just line <- [lineFrom (max hunk.start (min t (hunk.start + hunk.count - 1)))]
+        ]
+    distance line = let n = lineNumber line in if n >= t then n - t else t - n
 
 -- * The summary
 
@@ -647,9 +681,12 @@ fenced body =
     Text.intercalate "\n" ([fence] <> lines' <> [fence])
   where
     lines' = Text.lines (Text.replace "\r" "\n" (Text.replace "\r\n" "\n" body))
-    fence = Text.replicate (max 3 (longestRun + 1)) "`"
-    longestRun =
-        maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group body)))
+    fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
+
+-- | The length of the longest run of backticks in the text, 0 for none.
+longestBacktickRun :: Text -> Int
+longestBacktickRun text =
+    maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group text)))
 
 -- | The fate of each finding since the last round: new, still open, fixed or refuted.
 sinceLastReview :: Round -> [(Finding FindingId, Decision)] -> [Text]
@@ -1076,11 +1113,29 @@ skipShown = \case
     Filtered kind -> filterName kind
     Deferred why -> "deferred: " <> reviewerText why
 
-{- | A path in a code span, safe to post ('pingless'): none holds a backtick
-to end the span early, as 'parsePath' refuses one.
+{- | One line of text in a code span, shown as written (CommonMark 0.31.2
+§6.1): a path, or a quote of any line. The fence is one backtick longer than
+the longest backtick run inside, so none ends the span early. A space pads
+both sides when the text starts or ends with a backtick, which would join the
+fence, or starts and ends with a space, which the span strips; an all-space
+text is never stripped, so it gets none. A backslash escape shows literally
+in a span, so the text gets none. It pings no one ('pingless'), and a @<!--@
+gets a zero-width space, so it never spells a marker to a reader of the raw
+body. A path holds no backtick ('parsePath'), so its span is one backtick
+each side.
 -}
 codeSpan :: Text -> Text
-codeSpan text = "`" <> pingless text <> "`"
+codeSpan text = fence <> pad <> markerless (pingless text) <> pad <> fence
+  where
+    fence = Text.replicate (longestBacktickRun text + 1) "`"
+    pad
+        | "`" `Text.isPrefixOf` text || "`" `Text.isSuffixOf` text = " "
+        | " " `Text.isPrefixOf` text
+            && " " `Text.isSuffixOf` text
+            && Text.any (/= ' ') text =
+            " "
+        | otherwise = ""
+    markerless = Text.replace "<!--" (Text.pack ['<', zeroWidthSpace, '!', '-', '-'])
 
 {- | Reviewer or lead text, made safe to post: it pings no one ('pingless'),
 it can neither open a comment nor close one, so it cannot forge or hide a
