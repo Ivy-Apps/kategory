@@ -91,6 +91,9 @@ spec = describe "State.Review.Post" $ do
             "counts each part's comments that end with a finding's marker of the plan's round"
             $ map partCount (toList (partMarkers countedPlan))
                 `shouldBe` [Just (Counted 2), Just (Counted 0)]
+        it "counts a finding once, on the first part that names it" $
+            map partCount (toList (partMarkers repeatedPlan))
+                `shouldBe` [Just (Counted 1), Just (Counted 1)]
         it "counts no comment whose marker names another round" $
             map partCount (toList (partMarkers countedPlan {round = round' 3}))
                 `shouldBe` [Just (Counted 0), Just (Counted 0)]
@@ -207,7 +210,8 @@ document plan = jsonText (postPlanJson plan) <> "\n"
 partCount :: (Marker, PostPart) -> Maybe PartComments
 partCount = \case
     (PartMarker _ _ _ _ comments, _) -> Just comments
-    _ -> Nothing
+    (FindingMarker _ _, _) -> Nothing
+    (SummaryMarker _, _) -> Nothing
 
 {- | Round 2's plan of two parts: two comments with a finding's marker,
 then one with none.
@@ -226,6 +230,26 @@ countedPlan =
         }
   where
     marked n = body ("x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->")
+
+{- | Round 2's plan of two parts: finding 1 on two comments of part 1 and
+one of part 2, then finding 2 on part 2.
+-}
+repeatedPlan :: PostPlan
+repeatedPlan =
+    completePlan
+        { parts =
+            known (postPart (body "s") [onFinding "1", onFinding "1"] [])
+                :| [known (postPart (body "t") [onFinding "1"] [onFile "2"])]
+        }
+  where
+    marker n = "x\n\n<!-- review:F2.blockers." <> n <> " round:2 -->"
+    onFinding n =
+        PartInline
+            { path = path "a.hs"
+            , lines = oneLine (line 1)
+            , body = body (marker n)
+            }
+    onFile n = PartFile {path = path "flake.nix", body = body (marker n)}
 
 completePlan :: PostPlan
 completePlan =

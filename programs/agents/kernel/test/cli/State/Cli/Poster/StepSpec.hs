@@ -403,11 +403,14 @@ writesWithLines run = length [() | write <- writes run, carries write]
 
 -- | Whether GitHub refused the run's last write.
 lastRefused :: Run -> Bool
-lastRefused run = case reverse (wrotes run) of
-    Wrote {result} : _ -> case classify result of
+lastRefused run = case reverse [result | Wrote {result} <- run.events] of
+    [] -> False
+    result : _ -> case classify result of
         Ok _ -> False
-        _ -> True
-    _ -> False
+        RateLimited _ -> True
+        Unresolvable _ -> True
+        Unknown _ -> True
+        Failed _ -> True
 
 -- | Whether the run's last write is a review naming what is not posted.
 lastIsNote :: Run -> Bool

@@ -167,6 +167,18 @@ spec = do
             -- As the poster posted parts before their markers counted comments.
             posted aSha (reviewsOnly (map bot (uncountedReviews twoParts)))
                 `shouldBe` True
+        it "is true when one finding's comments span a part and the next" $ do
+            let again =
+                    PartInline
+                        { path = path "src/Parser.hs"
+                        , lines = oneLine (line 11)
+                        , body = body inlineBody
+                        }
+                spread =
+                    with
+                        (onePart (known (postPart (body "s") [anInline, again] [aFile])))
+                        [known (postPart (body "t") [anInline] [])]
+            posted aSha (allPosts spread) `shouldBe` True
         it "is false with a part missing" $
             posted aSha (reviewsOnly [bot (partReview 2)]) `shouldBe` False
         it "is false while a comment of a listed part is not listed" $
@@ -252,7 +264,8 @@ uncountedReviews plan =
   where
     uncount = \case
         PartMarker sha posted' progress index _ -> PartMarker sha posted' progress index Uncounted
-        other -> other
+        finding@(FindingMarker _ _) -> finding
+        summary@(SummaryMarker _) -> summary
 
 -- | Everything the plan posts, as the bot on its head, all parts last.
 allPosts :: PostPlan -> Observed
