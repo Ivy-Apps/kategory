@@ -7,7 +7,7 @@ import State.Category.Flow (Flow (..), Group (..), Runner (..))
 import State.Category.Graph (graph)
 import State.Category.Ty (NotSum)
 import State.Cli.Render.Mermaid (mermaid)
-import State.Flow.Block (reviewRun)
+import State.Flow.Block (prReview, reviewRun)
 import State.Flow.Combinator (parallel)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
@@ -37,6 +37,9 @@ spec = describe "State.Cli.Render.Mermaid" $ do
 
     it "draws the review flow" $
         golden "review.mmd" (render reviewRun)
+
+    it "draws the pr-review flow" $
+        golden "pr-review.mmd" (render prReview)
 
     it "draws a flow that branches, one edge per summand" $
         golden "triage.mmd" (render triaged)

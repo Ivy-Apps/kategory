@@ -23,6 +23,11 @@ module State.Role (
     roles,
     leads,
     ledBy,
+    LeadRole,
+    leadOf,
+    leadRoles,
+    leadName,
+    leadFlows,
     runnerRole,
     roleText,
     drawnSteps,
@@ -34,11 +39,10 @@ module State.Role (
     isPick,
 ) where
 
-import Control.Monad (mfilter)
 import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
 import Data.Function (on)
-import Data.List (find, nubBy)
+import Data.List (find, nub, nubBy)
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
 import State.Category.Flow (
@@ -62,7 +66,7 @@ import State.Category.Step (
     StepSet (stepName),
  )
 import State.Category.Ty (KnownTy (..), NotSum, TyOf (..), TyVal)
-import State.Flow.Block (reviewRun)
+import State.Flow.Block (prReview, reviewRun)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
 import State.Flow.Role.TenX (tenX)
@@ -142,6 +146,11 @@ role flowName = case flowName of
             Fan.reviewLead
             (SomeFlow (Handle AskHandler (Handle AwaitHandler reviewRun)))
             ReviewLead
+    PrReviewFlow ->
+        RoleDef
+            Fan.reviewLead
+            (SomeFlow (Handle AskHandler (Handle AwaitHandler prReview)))
+            ReviewLead
 
 roles :: [RoleDef]
 roles = map role [minBound .. maxBound]
@@ -152,11 +161,34 @@ review run only by its own @state init --flow review@, or at a fork whose
 group it runs, which its fork names, not its role.
 -}
 leads :: AgentRole -> Maybe FlowName
-leads agent = mfilter (isJust . ledOf) (ledBy agent)
+leads agent = find (isJust . ledOf) (ledBy agent)
 
--- | The flow whose runs this role leads, spawned or not; a worker's role leads none.
-ledBy :: AgentRole -> Maybe FlowName
-ledBy agent = find ((== agent) . (.name) . role) [minBound .. maxBound]
+{- | The flows whose runs this role leads, spawned or not, in 'FlowName'
+order: the review-lead leads two, a worker's role none.
+-}
+ledBy :: AgentRole -> [FlowName]
+ledBy agent = filter ((== agent) . (.name) . role) [minBound .. maxBound]
+
+{- | A role that leads one flow or more. Its constructor stays here: only
+'leadOf' builds one, from a flow, so a worker's role is never one.
+-}
+newtype LeadRole = LeadRole AgentRole
+    deriving stock (Eq, Show)
+
+-- | The role that leads this flow.
+leadOf :: FlowName -> LeadRole
+leadOf flowName = LeadRole (role flowName).name
+
+-- | Every role that leads a flow, once each, in the order of its first flow.
+leadRoles :: [LeadRole]
+leadRoles = nub (map leadOf [minBound .. maxBound])
+
+leadName :: LeadRole -> AgentRole
+leadName (LeadRole agent) = agent
+
+-- | The flows this role leads, in 'FlowName' order: never none ('ledBy').
+leadFlows :: LeadRole -> [FlowName]
+leadFlows (LeadRole agent) = ledBy agent
 
 {- | The role of a group's children: the agents', or the role that leads
 each child run's flow.

@@ -139,7 +139,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     [ run
                     | (run, rows) <- rowsOf store
                     , Just (Right Envelope {event = Started start}) <- [firstOf upcasts rows]
-                    , start.flow == Reviews (ReviewsPr pr)
+                    , Reviews _ (ReviewsPr reviewed) <- [start.flow]
+                    , reviewed == pr
                     ]
                 )
     OpenGaps ->

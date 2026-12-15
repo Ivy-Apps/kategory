@@ -116,6 +116,7 @@ import State.Artifact (
 import State.Artifact qualified as Artifact
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Step (StateName (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.LineCounts (LineCounts (LineCounts), Lines (..))
 import State.Review.Finding qualified as Review
@@ -593,7 +594,7 @@ spec = describe "Effects.Store.Projection" $ do
                     appendedAll
                         store
                         ( numbered
-                            ( Started start {Started.flow = Event.Reviews target}
+                            ( Started start {Started.flow = Event.Reviews Review target}
                                 :| [ ReviewGathered
                                         Log.Gathered
                                         (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))

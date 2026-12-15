@@ -152,6 +152,7 @@ library run
     State.Run.Work.Reviewer
     State.Run.Work.Slice
     State.Run.Work.Task
+    State.Run.Work.Verifier
 
   build-depends:
     , aeson
@@ -493,6 +494,7 @@ library run-testlib
     State.Run.WakeSpec
     State.Run.Work.ReviewerSpec
     State.Run.Work.SliceSpec
+    State.Run.Work.VerifierSpec
     State.Run.WorkSpec
     State.TableSpec
 

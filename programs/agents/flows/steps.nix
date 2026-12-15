@@ -251,7 +251,10 @@ let
           skills = [ ];
           prose = reviewLeadProse;
           ops = [ ];
-          flows = [ "review" ];
+          flows = [
+            "review"
+            "pr-review"
+          ];
         }
         // step;
     in
@@ -263,6 +266,11 @@ let
       review_plan = reviewStep {
         task = "Review: plan the review as your role's review_plan says. Add each requirement with `state requirement add --source <plan|pr_body|linked_issue> \"<text>\"`, by where it comes from, `plan` for one in your prompt (under `--parent`, none: the parent's are the run's). Then run `state requirements > <requirements>`: the requirement reviewers read that file. For a large diff, split it into shards by context with `state shard add`, as `state next` shows it (`state shard drop <id>` to redo one): every file in some shard, every assigned path covering a file (Partition), at most your Files per shard each, and two or more shards hold shard `seams`. Name with `--port` each path whose code a shard moves or rewrites. Leave out files no reviewer needs with `state shard defer <path> --why \"<why>\"`: they still count as unread. Bug lanes review each shard but a `--tests` one, house-rules and tests two adjacent ones, requirement groups `seams` alone, within your Reviewers per plan cap. Run `state record review_plan.done <docs-only|code|sensitive> <R<number>,...>` with the facts that hold (`--changes-model`, `--changes-tests`, `--sweep-hit`, `--trivial`), one `R<number>,...` argument per group and none for no group. The kernel seeds the locked reviewers from the tier and facts, house-rules always: never drop one.";
       };
+      # Only the pr-review's skeptic names causes for the lead to own.
+      owners = reviewStep {
+        flows = [ "pr-review" ];
+        task = "Review: the skeptic's causes are in now. Give each one a planted lane's reviewer as its owner with `state cause <id> --owner <lane>`, or settle it with `state cause <id> --settled --why \"<why>\"` when no lane answers for it. Then run `state record owners.done`.";
+      };
       # Forked: each reviewer runs it while the run awaits the group of reviewers.
       review_group = reviewStep {
         runner = "reviewer";
@@ -272,6 +280,24 @@ let
       };
       triage = reviewStep {
         task = "Review: triage the reviewers' findings and settle each requirement as your role's triage says. Then run `state record triage.done` with: one `--decide` for each finding the run logged, by the id `state next` lists, a reviewer's or an earlier review's on the PR; and one `--verdict` for each live requirement. The kept findings are the rows. `state next` lists every form a decision takes. A dispute's why goes in `dropped:disputed:<why>`; `--note <finding-id>=<why>` adds an optional note to any discard. Only an earlier round's finding is dropped as fixed or refuted. Settle each reviewer's concern `state next` lists first: `state concern raise` its findings, or drop it with `--decide <concern-id>=dropped:<reason>`. A refusal names each logged finding and concern still undecided.";
+      };
+      # Taken by the kernel in triage.done's write, which plants the verifier groups.
+      verify_plan = reviewStep {
+        flows = [ "pr-review" ];
+        task = "Review: the kernel planted a verifier group for the kept findings as triage was done; nothing to record.";
+      };
+      # Forked: each verifier runs it while the run awaits the group of verifiers.
+      verify = reviewStep {
+        runner = "verifier";
+        prose = reviewProse [ ];
+        flows = [ "pr-review" ];
+        lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the output of `state brief verifier --verifier <group>`. The await moves on by itself once each group is settled. Each verifier's task:";
+        task = "Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.";
+      };
+      verified = reviewStep {
+        flows = [ "pr-review" ];
+        tools = [ ];
+        task = "Review: every verifier group is settled; nothing to record.";
       };
       handback = reviewStep {
         task = "Review: run `state record handback.done --assessment \"<text>\"` with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.";
@@ -325,7 +351,10 @@ in
       skills = [ ];
       prose = researchProse;
       ops = [ ];
-      flows = planningFlows ++ [ "review" ];
+      flows = planningFlows ++ [
+        "review"
+        "pr-review"
+      ];
     };
     derisk_interview = {
       runner = "inline";

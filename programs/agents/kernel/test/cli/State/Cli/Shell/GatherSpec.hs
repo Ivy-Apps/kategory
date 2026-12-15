@@ -23,6 +23,7 @@ import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World (World (..), headOf, inWorld, newWorld, onGitHub)
 import State.Cli.Shell.World qualified as World
 import State.Flow.Block qualified as Block
+import State.FlowName (ReviewedFlow (..))
 import State.LineCounts (Lines (..))
 import State.Protocol.Advice (Readiness (IsReady))
 import State.Review.Finding (Finding (..), findingIdText)
@@ -252,7 +253,7 @@ spec = describe "State.Cli.Shell gather" $ do
         let targetAfter first' events =
                 fmap (.target) . Shell.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
-            review = Started start {flow = Reviews (ReviewsPr pr)}
+            review = Started start {flow = Reviews Review (ReviewsPr pr)}
         fmap
             ( \(events, _) ->
                 ( targetAfter review []

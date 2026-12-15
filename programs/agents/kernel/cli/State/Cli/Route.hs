@@ -37,7 +37,7 @@ module State.Cli.Route (
 import Control.Monad (guard)
 import Data.Char (isDigit, isSpace)
 import Data.List (inits, isInfixOf, tails)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -299,7 +299,7 @@ data Lead
     | -- | A role that leads a flow, spawned: its prompt holds its init line.
       RoleLead
     | -- | The root session, started as the role that leads this flow: its init is the flow's own.
-      RootLead FlowName
+      RootLead (NonEmpty FlowName)
     deriving stock (Eq, Show)
 
 {- | A caller by its role and the lead skill it began, if any. A spawned role
@@ -314,7 +314,7 @@ leadOf caller began = case (byRole, began) of
   where
     byRole = case caller of
         SpawnedAgent agent -> RoleLead <$ (leads =<< agent.role)
-        Root role -> RootLead <$> (ledBy =<< role)
+        Root role -> RootLead <$> (nonEmpty . ledBy =<< role)
 
 {- | Why an unbound agent's call is denied: a lead edits, writes, commits,
 pushes, opens or merges a PR and spawns only once its run exists. Reads,
@@ -325,7 +325,8 @@ sandbox.
 A skill lead in a worktree whose live run binds no session, as a session
 taking a run over, is told the init that takes that run over and binds it
 first, then its skill's init for a new run. A spawned lead's prompt names
-its init, which resumes its run too. A root lead is told its flow's init.
+its init, which resumes its run too. A root lead is told each init of the
+flows its role leads.
 -}
 gate :: Lead -> Maybe RunId -> Gate -> Maybe Text
 gate lead resumable call = case lead of
@@ -336,7 +337,7 @@ gate lead resumable call = case lead of
     RoleLead ->
         denial (pure "run the `state init` line in your prompt, as written")
             <$> writeOf call
-    RootLead flow -> denial (pure (initLineOf flow)) <$> writeOf call
+    RootLead flows -> denial (fmap initLineOf flows) <$> writeOf call
   where
     denial fixes act =
         failureText

@@ -152,7 +152,7 @@ import State.Review.Handback (Concern)
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Slot (Placed, Slot)
-import State.Review.Verification (Verification)
+import State.Review.Verification (Verification, VerifierGroup)
 import State.Role (AgentRole (..), FlowName (..), roleText)
 import State.Run.Ask (
     Above,
@@ -480,6 +480,12 @@ data Event
       is logged.
       -}
       FindingVerified Review.FindingId Verification
+    | {- | A verifier group joins the run on these kept findings: the kernel
+      plants it as triage is done, within the cap at the run's Fuel.
+      -}
+      VerifierPlanted VerifierGroup (NonEmpty Review.FindingId)
+    | -- | Kept findings no verifier group took, as the cap was spent: they stay not checked.
+      VerifiersPastCap (NonEmpty Review.FindingId)
     | -- | The lead discarded an open concern at the triage, for this reason, which settles it.
       ConcernDropped Review.ConcernId Review.Discard
     | {- | A reviewer's judgement of a requirement in its slot, and its
@@ -977,6 +983,8 @@ labelsOf = \case
     FindingRaised {} -> mempty
     FindingTriaged {} -> mempty
     FindingVerified {} -> mempty
+    VerifierPlanted {} -> mempty
+    VerifiersPastCap {} -> mempty
     ConcernDropped {} -> mempty
     RequirementJudged {} -> mempty
     Observed _ -> mempty
@@ -1055,6 +1063,8 @@ isObservation = \case
     FindingRaised {} -> False
     FindingTriaged {} -> False
     FindingVerified {} -> False
+    VerifierPlanted {} -> False
+    VerifiersPastCap {} -> False
     ConcernDropped {} -> False
     RequirementJudged {} -> False
     SelfResumed {} -> False

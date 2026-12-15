@@ -30,6 +30,7 @@ module State.Protocol.Record (
     capFixes,
     stopOption,
     reviewPlanDone,
+    ownersDone,
     triageDone,
     decisionUsage,
     sliceAddUsage,
@@ -397,6 +398,7 @@ spawnChildOption lead child =
         EngineerFlow -> "an engineer" <> orTenX
         TenXFlow -> "a 10x"
         ReviewFlow -> "a review-lead"
+        PrReviewFlow -> "a review-lead"
         ArchitectFlow -> "an architect"
         UpgraderFlow -> "an upgrader"
     -- Only the 10x hands a task to a 10x child: the architect's delegates are engineers.
@@ -406,6 +408,7 @@ spawnChildOption lead child =
         ArchitectFlow -> ""
         UpgraderFlow -> ""
         ReviewFlow -> ""
+        PrReviewFlow -> ""
 
 {- | A value a fix line names that only the agent knows: the kernel fills
 every other one (a run, a qid, a task, a seq). Placeholders follow git's
@@ -641,6 +644,10 @@ stopOption word =
 -- | The event that records a review's tier and requirement groups.
 reviewPlanDone :: EventName
 reviewPlanDone = builtEvent ReviewPlanS (uncurry ReviewPlanDone)
+
+-- | The event that ends a pr-review's owners step.
+ownersDone :: EventName
+ownersDone = builtEvent Owners (\() -> OwnersDone)
 
 -- | The event that records the lead's decision on each finding and the verdicts.
 triageDone :: EventName
@@ -888,6 +895,7 @@ recordables =
     , nothing DeriskInterviewAsked
     , nothing DiscussAsked
     , nothing NotesDone
+    , nothing OwnersDone
     , nothing DetectDone
     ]
         <> [ outcome

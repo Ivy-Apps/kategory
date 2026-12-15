@@ -48,6 +48,7 @@ import State.Cli.Command (
     unknownEvent,
  )
 import State.Cli.Render (fuelRoleName, fuelRoles)
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Protocol.Record (
     Recordable (..),
@@ -1332,8 +1333,9 @@ spec = describe "State.Cli.Command" $ do
             map
                 (fmap flowOf . parse . (["init", "--notes", "/n", "--flow", "review"] <>))
                 [["--pr", "https://github.com/o/r/pull/5"], ["--base", "main"]]
-                `shouldBe` [ Right (Just (Just (Reviews (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
-                           , Right (Just (Just (Reviews (ReviewsFrom (Branch "main")))))
+                `shouldBe` [ Right
+                                (Just (Just (Reviews Review (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
+                           , Right (Just (Just (Reviews Review (ReviewsFrom (Branch "main")))))
                            ]
 
         it "keeps a review run's PR as its target, not a round on it" $
