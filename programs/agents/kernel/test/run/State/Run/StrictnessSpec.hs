@@ -2,6 +2,7 @@
 module State.Run.StrictnessSpec (spec) where
 
 import Data.Set qualified as Set
+import State.FlowName (ReviewedFlow (..))
 import State.FlowName (LedFlow (..))
 import State.Run.Ask (Link (..), Op (..), Parent (..), Principal (..))
 import State.Run.Event (Start (..))
@@ -34,7 +35,7 @@ spec = describe "State.Run.Strictness" $
             $ spawning (started (Leads Engineer) (ByUser OwnPr) [Spawner])
                 `shouldBe` LeadSpawns
   where
-    review = started (Reviews (ReviewsFrom (Branch "main")))
+    review = started (Reviews Review (ReviewsFrom (Branch "main")))
     child = ByRole (Parent (runId "r7f2") Direct) OwnPr ChildConfirms
 
 started :: RunFlow -> Principal -> [Op] -> Start

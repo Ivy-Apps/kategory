@@ -140,7 +140,7 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
-import State.FlowName (flowText, ledOf, namedFlowText)
+import State.FlowName (ReviewedFlow (..), flowKind, flowText, namedFlowText, reviewedFlow)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -646,11 +646,12 @@ quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 tenXInitFix :: Text
 tenXInitFix = "state init --notes \"$PWD\" --flow 10x"
 
-{- | The review-lead's @state init@ line: a review of a PR, or of the diff
-from a base with @--base <ref>@.
+{- | The review-lead's @state init@ line of a review flow: a review of a PR,
+or of the diff from a base with @--base <ref>@.
 -}
-reviewInitFix :: Text
-reviewInitFix = notesInit "review" <> " --flow review --pr " <> slot PrSlot
+reviewInitFix :: ReviewedFlow -> Text
+reviewInitFix reviewed =
+    notesInit "review" <> " --flow " <> flowText (reviewedFlow reviewed) <> " --pr " <> slot PrSlot
 
 -- | The @state init@ line that starts a new run of this flow, as its lead names it.
 initLineOf :: FlowName -> Text
@@ -659,16 +660,17 @@ initLineOf = \case
     TenXFlow -> tenXInitFix
     ArchitectFlow -> notesFlowInit ArchitectFlow
     UpgraderFlow -> notesFlowInit UpgraderFlow
-    ReviewFlow -> reviewInitFix
+    ReviewFlow -> reviewInitFix Review
+    PrReviewFlow -> reviewInitFix PrReview
 
 -- | A review run's @state init@ that names nothing to review.
-untargetedReview :: Failure
-untargetedReview =
+untargetedReview :: ReviewedFlow -> Failure
+untargetedReview reviewed =
     Failure
         BadInput
-        "--flow review"
+        ("--flow " <> flowText (reviewedFlow reviewed))
         "a review run reviews a PR or a diff: name --pr <url> or --base <ref>"
-        (pure reviewInitFix)
+        (pure (reviewInitFix reviewed))
 
 {- | Help asked for, or argv the grammar rejects: optparse's verdict. Its
 exit code tells the two apart, so the shell, which owns exit codes, renders it.
@@ -2038,23 +2040,25 @@ initArgs =
                 )
                 goalRaw
         flowName <- traverse flowNamed flowRaw
-        flow <- case (ledOf <$> flowName, prRaw, baseRaw) of
-            (Just Nothing, Just pr, Nothing) -> Just . Reviews . ReviewsPr <$> roundPr pr
-            (Just Nothing, Nothing, Just base) -> Right (Just (Reviews (ReviewsFrom (Branch base))))
-            (Just Nothing, Just _, Just _) ->
+        flow <- case (flowKind <$> flowName, prRaw, baseRaw) of
+            (Just (Left reviewed), Just pr, Nothing) -> Just . Reviews reviewed . ReviewsPr <$> roundPr pr
+            (Just (Left reviewed), Nothing, Just base) ->
+                Right (Just (Reviews reviewed (ReviewsFrom (Branch base))))
+            (Just (Left _), Just _, Just _) ->
                 Left
                     ( usage
                         "--pr with --base"
                         "a review run reviews a PR or the diff from a base, not both"
                     )
-            (Just Nothing, Nothing, Nothing) -> Left untargetedReview
-            (_, _, Just _) -> Left (usage "--base" "only a review run, --flow review, takes a base")
-            (Just (Just led), _, Nothing) -> Right (Just (Leads led))
+            (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
+            (_, _, Just _) ->
+                Left (usage "--base" "only a review run, --flow review or pr-review, takes a base")
+            (Just (Right led), _, Nothing) -> Right (Just (Leads led))
             (Nothing, _, Nothing) -> Right Nothing
         let mine = if child then FromCaller else FromUser
             -- A review run's PR is what it reviews, not one it takes a round on.
             roundOn = case flow of
-                Just (Reviews _) -> Nothing
+                Just (Reviews _ _) -> Nothing
                 Just (Leads _) -> prRaw
                 Nothing -> prRaw
         origin <- case (roundOn, parentRaw, taskRaw) of

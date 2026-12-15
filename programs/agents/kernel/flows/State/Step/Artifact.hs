@@ -145,11 +145,13 @@ import Data.Text.Lazy.Encoding qualified as Lazy
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Area (..), Fuel, fuelName, parseByName, parseFuel)
 import State.FlowName (
-    FlowName (ReviewFlow),
+    FlowName,
     LedFlow,
+    ReviewedFlow,
     defaultFlow,
     flowText,
     ledFlow,
+    reviewedFlow,
     namedFlowText,
  )
 import State.Requirement.Id (
@@ -508,16 +510,16 @@ ref, a branch or a sha.
 data ReviewTarget = ReviewsPr Url | ReviewsFrom Branch
     deriving stock (Eq, Show)
 
-{- | The flow a run follows: one its role leads, or the review flow with what
+{- | The flow a run follows: one its role leads, or a review flow with what
 it reviews, so a review run always has a target and no other run has one.
 -}
-data RunFlow = Leads LedFlow | Reviews ReviewTarget
+data RunFlow = Leads LedFlow | Reviews ReviewedFlow ReviewTarget
     deriving stock (Eq, Show)
 
 runFlowName :: RunFlow -> FlowName
 runFlowName = \case
     Leads led -> ledFlow led
-    Reviews _ -> ReviewFlow
+    Reviews reviewed _ -> reviewedFlow reviewed
 
 {- | Who settles the task's plan: its child confirms it with its parent, or
 the parent decided it already, so the child refines it but neither presents

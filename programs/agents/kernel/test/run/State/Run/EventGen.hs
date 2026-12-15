@@ -1163,7 +1163,8 @@ genRunFlow =
     Gen.choice
         [ Leads <$> Gen.enumBounded
         , Reviews
-            <$> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
+            <$> Gen.enumBounded
+            <*> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
         ]
 
 -- | An outcome taking this edge, if the edge is one of the engineer flow's.

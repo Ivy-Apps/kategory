@@ -109,6 +109,7 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.FlowName (ReviewedFlow (..))
 import State.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -593,7 +594,7 @@ spec = describe "Effects.Store.Projection" $ do
                     appendedAll
                         store
                         ( numbered
-                            ( Started start {Started.flow = Event.Reviews target}
+                            ( Started start {Started.flow = Event.Reviews Review target}
                                 :| [ ReviewGathered
                                         Log.Gathered
                                         (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))

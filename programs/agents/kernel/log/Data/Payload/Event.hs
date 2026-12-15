@@ -85,7 +85,7 @@ import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (roleText, unqualify)
 import State.Category.Fuel (Area, parseByName)
 import State.Category.Step (eventText)
-import State.FlowName (ledOf)
+import State.FlowName (flowKind)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -2075,20 +2075,22 @@ nesting.
 reviewsData :: RunFlow -> Series
 reviewsData = \case
     Leads _ -> mempty
-    Reviews (ReviewsPr (Url url)) -> "review_pr" .= url
-    Reviews (ReviewsFrom (Branch base)) -> "review_base" .= base
+    Reviews _ (ReviewsPr (Url url)) -> "review_pr" .= url
+    Reviews _ (ReviewsFrom (Branch base)) -> "review_base" .= base
 
--- | A review run's one target; any other run has none.
+{- | A review run's one target; any other run has none. Which review flow
+it is comes from @flow@ itself, so an old @"review"@ start reads as one.
+-}
 runFlowOf :: Object -> FlowName -> Parser RunFlow
 runFlowOf obj name = do
     pr <- obj .:? "review_pr"
     base <- obj .:? "review_base"
-    case (ledOf name, pr, base) of
-        (Nothing, Just url, Nothing) -> pure (Reviews (ReviewsPr (Url url)))
-        (Nothing, Nothing, Just ref) -> pure (Reviews (ReviewsFrom (Branch ref)))
-        (Nothing, _, _) -> fail "a review run reviews one PR or one base"
-        (Just led, Nothing, Nothing) -> pure (Leads led)
-        (Just _, _, _) -> fail "only a review run reviews a PR or a base"
+    case (flowKind name, pr, base) of
+        (Left reviewed, Just url, Nothing) -> pure (Reviews reviewed (ReviewsPr (Url url)))
+        (Left reviewed, Nothing, Just ref) -> pure (Reviews reviewed (ReviewsFrom (Branch ref)))
+        (Left _, _, _) -> fail "a review run reviews one PR or one base"
+        (Right led, Nothing, Nothing) -> pure (Leads led)
+        (Right _, _, _) -> fail "only a review run reviews a PR or a base"
 
 -- | An absolute, normalised path, as 'absPath' takes it.
 pathOf :: Text -> Parser AbsPath

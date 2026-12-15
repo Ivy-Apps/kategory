@@ -15,6 +15,7 @@ import State.Category.Fuel (
     fullReview,
     monotone,
     parseFuel,
+    skepticCalls,
     skipsAtMost,
  )
 import State.Golden (golden)
@@ -67,6 +68,9 @@ spec = describe "State.Category.Fuel" $ do
         "full_review_is_monotone: each level reviews in full at least the areas of the one below"
         $ monotone Set.isSubsetOf (fullReview <$> PerFuel Low Balanced Max)
             `shouldBe` True
+
+    it "skeptic_calls_is_monotone: each level gives the skeptic at least the calls of the one below" $
+        monotone (<=) skepticCalls `shouldBe` True
   where
     levels = [minBound .. maxBound]
     skipWhens = [Never, AtOrBelow 100, Skippable]

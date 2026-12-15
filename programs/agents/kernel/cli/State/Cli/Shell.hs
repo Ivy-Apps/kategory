@@ -192,7 +192,7 @@ import State.Cli.View (
     workerBegin,
  )
 import State.Cli.View qualified as View
-import State.FlowName (defaultLed, fixedFuel, ledOf)
+import State.FlowName (ReviewedFlow (Review), defaultLed, fixedFuel, flowKind, ledOf)
 import State.LineCounts (LineCounts (..), changed)
 import State.Protocol.Advice (
     Action (AwaitAnswer, AwaitOn, Triage),
@@ -2695,7 +2695,7 @@ childJudgement parent = do
   where
     reviews child = maybe False (isReview . (.flow)) <$> startedAs child
     isReview = \case
-        Reviews _ -> True
+        Reviews _ _ -> True
         Leads _ -> False
 
 {- | @state report review@: the report of the review run started last on
@@ -2714,7 +2714,7 @@ reportReview pr format =
                         NotStored
                         ("--pr " <> urlText pr)
                         "no review run of this PR is in the run store"
-                        (pure reviewInitFix)
+                        (pure (reviewInitFix Review))
                     )
                 )
         Just run -> (>>= reportOf run) <$> wholeLog run
@@ -6606,7 +6606,7 @@ task's names what it reviews.
 -}
 childFlow :: Maybe RunFlow -> Task -> Either Failure RunFlow
 childFlow named task = case named of
-    Nothing -> maybe (Left untargetedReview) (Right . Leads) (ledOf task.flow)
+    Nothing -> either (Left . untargetedReview) (Right . Leads) (flowKind task.flow)
     Just asked
         | runFlowName asked == task.flow -> Right asked
         | otherwise ->
@@ -6795,8 +6795,8 @@ counts from its base branch on origin.
 -}
 changedSince :: Maybe RunFlow -> PullRequest -> Git.Since
 changedSince flow pr = case flow of
-    Just (Reviews (ReviewsPr _)) -> Git.BaseCommit pr.baseOid
-    Just (Reviews (ReviewsFrom _)) -> onOrigin
+    Just (Reviews _ (ReviewsPr _)) -> Git.BaseCommit pr.baseOid
+    Just (Reviews _ (ReviewsFrom _)) -> onOrigin
     Just (Leads _) -> onOrigin
     Nothing -> onOrigin
   where
@@ -6815,7 +6815,7 @@ gatheredHere =
         Nothing -> pure (Right mempty)
         Just run ->
             startedAs run >>= \case
-                Just start@Start {flow = Reviews _} ->
+                Just start@Start {flow = Reviews _ _} ->
                     replayedRun run >>= \case
                         Right state -> case gatherAt state of
                             Nothing -> pure (Right mempty)
@@ -6848,7 +6848,7 @@ data AtGather = AtGather {target :: ReviewTarget, scope :: ScopePath}
 gatherAt :: RunState -> Maybe AtGather
 gatherAt state = case state.start.flow of
     Leads _ -> Nothing
-    Reviews target -> case state.at of
+    Reviews _ target -> case state.at of
         At place
             | place.name == stepName ReviewRun.GatherSources ->
                 Just (AtGather target place.scope)

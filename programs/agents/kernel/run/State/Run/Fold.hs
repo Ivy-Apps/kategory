@@ -2078,7 +2078,7 @@ data RequirementsAt a = OwnLog | ParentLog a
 -- | Where the run this start begins keeps its review's requirements: a review run under a parent, in the parent's log.
 requirementsAt :: Start -> RequirementsAt RunId
 requirementsAt start = case start.flow of
-    Reviews _ -> case start.principal of
+    Reviews _ _ -> case start.principal of
         ByRole parent _ _ -> ParentLog parent.run
         ByUser _ -> OwnLog
         ByCaller _ -> OwnLog
@@ -2373,7 +2373,7 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
     Just Start {flow = Leads TenX} -> ownResearch
     Just Start {flow = Leads Architect} -> ownResearch
     Just Start {flow = Leads Upgrader} -> ownResearch
-    Just Start {flow = Reviews _} -> ownResearch
+    Just Start {flow = Reviews _ _} -> ownResearch
     Nothing -> ownResearch
   where
     done = Event.tookIn scope GatherSourcesDone

@@ -16,6 +16,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effects.Ctx (CtxDiff (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Category.Flow (Branches (End), Flow (..))
 import State.Category.Graph (Node (At), OpenGraph (..), graph)
 import State.Category.Meter (AtCap (Stop))
@@ -252,7 +253,7 @@ spec = describe "State.Cli.Shell gather" $ do
         let targetAfter first' events =
                 fmap (.target) . Shell.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
-            review = Started start {flow = Reviews (ReviewsPr pr)}
+            review = Started start {flow = Reviews Review (ReviewsPr pr)}
         fmap
             ( \(events, _) ->
                 ( targetAfter review []

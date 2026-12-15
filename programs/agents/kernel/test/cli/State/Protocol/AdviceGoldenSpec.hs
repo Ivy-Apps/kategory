@@ -15,6 +15,7 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.FlowName (ReviewedFlow (..))
 import State.Category.Fuel (Fuel (..))
 import State.Category.Graph (Node (..), OpenGraph, placeName, places)
 import State.Category.Path (forkPasses, joinPasses)
@@ -224,7 +225,7 @@ spec = describe "the advice at every state" $ do
                 ( logOf
                     ( Started
                         ( Start
-                            (Reviews (ReviewsFrom (Branch "main")))
+                            (Reviews Review (ReviewsFrom (Branch "main")))
                             "notes"
                             (ByUser OwnPr)
                             Set.empty

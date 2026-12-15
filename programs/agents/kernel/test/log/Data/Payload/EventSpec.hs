@@ -52,6 +52,7 @@ import Hedgehog (
  )
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import State.FlowName (ReviewedFlow (..))
 import State.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -1643,7 +1644,7 @@ eventGoldens =
                 )
            , Started
                 ( Start
-                    (Reviews (ReviewsPr pr))
+                    (Reviews Review (ReviewsPr pr))
                     "/n"
                     (ByUser OwnPr)
                     Set.empty
@@ -1653,7 +1654,7 @@ eventGoldens =
                 )
            , Started
                 ( Start
-                    (Reviews (ReviewsFrom (Branch "main")))
+                    (Reviews Review (ReviewsFrom (Branch "main")))
                     "/n"
                     (ByRole (Parent parent Direct) OwnPr ChildConfirms)
                     Set.empty

@@ -23,6 +23,7 @@ module State.Category.Fuel (
     everyArea,
     fullReview,
     largeFixWidens,
+    skepticCalls,
 ) where
 
 import Data.Set (Set)
@@ -137,3 +138,9 @@ always, the size and file count only at the top level, like 'fullReview'.
 largeFixWidens :: PerFuel Text
 largeFixWidens =
     PerFuel "rewritten history" "rewritten history" "history, size, file count"
+
+{- | How many tool calls a pr-review's skeptic may make at this level. Only
+its brief says so: nothing counts its calls. Monotone by @<=@.
+-}
+skepticCalls :: PerFuel Natural
+skepticCalls = PerFuel 8 15 40

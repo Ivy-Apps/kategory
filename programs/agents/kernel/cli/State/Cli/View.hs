@@ -45,7 +45,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPathText, uriText)
-import State.Category.Flow (qualifyEvent)
+import State.Category.Flow (Runner (..), qualifyEvent)
 import State.Category.Fuel (fuelLabel)
 import State.Category.Graph (
     Edge (..),
@@ -605,7 +605,8 @@ records its Fuel line for it.
 -}
 untaskedBrief :: RunState -> AbsPath -> FlowName -> Text
 untaskedBrief state worktree = \case
-    ReviewFlow -> reviewBrief state worktree
+    flow@ReviewFlow -> reviewBrief state worktree flow
+    flow@PrReviewFlow -> reviewBrief state worktree flow
     flow@EngineerFlow -> requestBrief state flow
     flow@TenXFlow -> requestBrief state flow
     flow@ArchitectFlow -> requestBrief state flow
@@ -617,8 +618,8 @@ parent's requirements and hands back once. The line starts in the parent's
 worktree, which it @cd@s to first: a lead run through @cd <wt> &&@, as a
 10x's engineer, spawns its review-lead in the session's directory.
 -}
-reviewBrief :: RunState -> AbsPath -> Text
-reviewBrief state worktree =
+reviewBrief :: RunState -> AbsPath -> FlowName -> Text
+reviewBrief state worktree flow =
     Text.unlines
         [ "Fuel: " <> maybe "<low|balanced|max>" fuelLabel state.fuel
         , "It reviews the parent run's requirements (state requirements lists them) and hands back once."
@@ -626,10 +627,10 @@ reviewBrief state worktree =
         , "cd "
             <> pathWord (absPathText worktree)
             <> " && "
-            <> Text.stripEnd (initLine state ReviewFlow "<dir>" Nothing)
+            <> Text.stripEnd (initLine state flow "<dir>" Nothing)
             <> " "
             <> maybe "--base <branch>" (("--pr " <>) . urlText) (Fold.recordedPr state)
-        , fuelStep ReviewFlow
+        , fuelStep flow
         ]
 
 -- | A brief for a child engineer or 10x that takes no task.
@@ -975,10 +976,14 @@ utf16Units = Text.foldl' (\n c -> n + if fromEnum c > 0xFFFF then 2 else 1) 0
 {- | The flow the role leads, when the run is at a fork whose children it
 runs: runs of that flow, or agents of its role, as the architect's
 review-leads, each of which starts its run as the parent's direct child.
+Agents of a role that leads several flows run its first: the review-lead's
+is the review flow.
 -}
 forkedFlowOf :: OpenGraph -> Node -> AgentRole -> Maybe FlowName
 forkedFlowOf g at agent =
-    mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) *> ledBy agent
+    mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) >>= \case
+        ChildRuns flow -> Just flow
+        Agents _ -> listToMaybe (ledBy agent)
 
 {- | An epic as a row: its name, repo, branch, stage and its final PR once
 it has one, as the resume packet's @epics@ section lists it.

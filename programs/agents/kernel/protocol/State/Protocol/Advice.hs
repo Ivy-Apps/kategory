@@ -102,6 +102,7 @@ import State.Category.Fuel (
     atFuel,
     fuelLabel,
     fuelName,
+    skepticCalls,
  )
 import State.Category.Fuel qualified as Category
 import State.Category.Graph (
@@ -142,7 +143,8 @@ import State.Category.Step (
  )
 import State.Category.Ty (TyOf (..), TyVal)
 import State.Flow.Block (deriskName, gatherName)
-import State.FlowName (LedFlow (..))
+import State.FlowName (LedFlow (..), ReviewedFlow (PrReview))
+import State.Step.Gather (Sing (DeriskResearch))
 import State.Protocol.Handback (
     Need (Asks),
     Token (NeedsDecision),
@@ -492,8 +494,8 @@ branch's PR, or its round's.
 -}
 prRef :: RunFlow -> Shape -> PrRef
 prRef flow runShape = case flow of
-    Reviews (ReviewsPr url) -> PrAt url
-    Reviews (ReviewsFrom _) -> byShape
+    Reviews _ (ReviewsPr url) -> PrAt url
+    Reviews _ (ReviewsFrom _) -> byShape
     Leads _ -> byShape
   where
     byShape = case runShape of
@@ -1649,7 +1651,7 @@ endOf facts state = case state.start.flow of
     Leads Upgrader -> notesEnd
     Leads Engineer -> output
     Leads TenX -> output
-    Reviews _ -> ReviewEnd state.judgement
+    Reviews _ _ -> ReviewEnd state.judgement
   where
     notesEnd =
         ArchitectEnd
@@ -2550,6 +2552,9 @@ atLine steps g state action more = case state.at of
                     <> causesLines state.review.causes state.review.owners
                 )
         | place.name == stepName TriageS -> stepLines place (triageLines state.review)
+        | place.name == stepName DeriskResearch
+        , Reviews PrReview _ <- state.start.flow ->
+            stepLines place [skepticBudgetLine (fuelOf state)]
         | place.name == reviewersAwait ->
             ( atPlace
                 place
@@ -2679,11 +2684,20 @@ sliceWorkersRunning :: RunState -> Int
 sliceWorkersRunning state =
     length (filter ((`Set.member` Slice.kind.workers) . (.family)) state.workers)
 
+{- | A pr-review skeptic's call budget at this level, as its brief states it:
+nothing counts its calls, so the line is all that bounds it.
+-}
+skepticBudgetLine :: Fuel -> Text
+skepticBudgetLine fuel =
+    "put this line in the skeptic's brief: Call budget: up to "
+        <> tshow (atFuel fuel skepticCalls)
+        <> " tool calls"
+
 -- | What a review run reviews, in words.
 reviewsLines :: RunFlow -> [Text]
 reviewsLines = \case
-    Reviews (ReviewsPr pr) -> ["it reviews the PR " <> urlText pr]
-    Reviews (ReviewsFrom (Branch base)) -> ["it reviews the diff from " <> base <> " to HEAD"]
+    Reviews _ (ReviewsPr pr) -> ["it reviews the PR " <> urlText pr]
+    Reviews _ (ReviewsFrom (Branch base)) -> ["it reviews the diff from " <> base <> " to HEAD"]
     Leads _ -> []
 
 {- | The locked reviewers the kernel seeds at @review_plan@, by its one rule

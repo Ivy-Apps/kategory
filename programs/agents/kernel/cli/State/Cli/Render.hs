@@ -10,8 +10,9 @@ module State.Cli.Render (
     fuelRoles,
     fuelRoleName,
     FuelRow (..),
+    FuelTable (..),
     fuel,
-    fuelRows,
+    fuelTables,
     workCaps,
     table,
     kinds,
@@ -41,6 +42,7 @@ import State.Category.Fuel (
     fuelLabel,
     fullReview,
     largeFixWidens,
+    skepticCalls,
  )
 import State.Category.Graph (
     Cap (..),
@@ -71,12 +73,15 @@ import State.Protocol.Handback (
 import State.Requirement qualified as Requirement
 import State.Review.Log qualified as ReviewLog
 import State.Review.Seed (reviewAgents)
+import State.FlowName (flowText)
 import State.Role (
+    AgentRole,
     FlowName (..),
     RoleDef (..),
     Rung (Orchestrator, ReviewLead, User, Worker),
     SomeFlow (..),
     graphOf,
+    ledBy,
     role,
     roleText,
  )
@@ -137,22 +142,22 @@ states g steps =
         Out -> "end"
         Exit -> "exit"
 
-{- | Whose Fuel rows a block holds: a lead's, by the flow it leads, or a
-worker's that reads how deep it goes. A lead's rows say how many and
-whether; a worker's say how deep, so each fact shows once. A reviewer
+{- | Whose Fuel rows a block holds: a lead's, by the role that leads its
+flows, or a worker's that reads how deep it goes. A lead's rows say how many
+and whether; a worker's say how deep, so each fact shows once. A reviewer
 reads none.
 -}
-data FuelRole = Lead FlowName | Researcher | Refactorer
+data FuelRole = Lead AgentRole | Researcher | Refactorer
     deriving stock (Eq, Show)
 
--- | Every role that reads Fuel rows, in the order @--role@ offers them.
+-- | Every role that reads Fuel rows, in the order @--role@ offers them: a lead once, by its first flow.
 fuelRoles :: [FuelRole]
-fuelRoles = map Lead [minBound .. maxBound] <> [Researcher, Refactorer]
+fuelRoles = map Lead (nub [(role flow).name | flow <- [minBound .. maxBound]]) <> [Researcher, Refactorer]
 
 -- | As @--role@ takes it: a lead by its role's name, so no name is spelled twice.
 fuelRoleName :: FuelRole -> Text
 fuelRoleName = \case
-    Lead flow -> roleText (role flow).name
+    Lead agent -> roleText agent
     Researcher -> "researcher"
     Refactorer -> "refactorer"
 
@@ -160,21 +165,43 @@ fuelRoleName = \case
 data FuelRow = FuelRow {name :: Text, cells :: PerFuel Text}
     deriving stock (Eq, Show)
 
--- | The role's Fuel rows under the table's header, as its skill pastes them.
+{- | One table of a role's Fuel rows: a lead's holds one flow's, a worker's
+holds its depth, alike in every flow.
+-}
+data FuelTable = FuelTable {flow :: Maybe FlowName, rows :: [FuelRow]}
+    deriving stock (Eq, Show)
+
+{- | The role's Fuel tables under the table's header, as its skill pastes
+them. A lead of several flows reads one per flow, each captioned by its
+flow's name.
+-}
 fuel :: FuelRole -> Text
-fuel fuelRole =
-    table
-        ("Step" : map fuelLabel [minBound .. maxBound])
-        [r.name : toList r.cells | r <- fuelRows fuelRole]
+fuel fuelRole = case fuelTables fuelRole of
+    [one] -> fuelTable one.rows
+    several -> Text.intercalate "\n" (map captioned several)
+  where
+    fuelTable shown =
+        table
+            ("Step" : map fuelLabel [minBound .. maxBound])
+            [r.name : toList r.cells | r <- shown]
+    captioned one =
+        foldMap (\flow -> "In the `" <> flowText flow <> "` flow:\n\n") one.flow
+            <> fuelTable one.rows
 
 {- | The rows a role reads, each from the one place that owns it. A lead
-reads its flow's meters, its skips, then the caps of the work it spawns.
+reads, per flow it leads, its meters, its skips, then the caps of the work
+it spawns.
 -}
-fuelRows :: FuelRole -> [FuelRow]
-fuelRows = \case
-    Lead flow -> meterRows (graphOf flow) <> skipRows (flowSkips flow) <> spawnRows flow
-    Researcher -> [FuelRow "Research depth" (byLevel researchDepth)]
-    Refactorer -> [FuelRow "Refactor depth" (byLevel refactorDepth)]
+fuelTables :: FuelRole -> [FuelTable]
+fuelTables = \case
+    Lead agent ->
+        [ FuelTable
+            (Just flow)
+            (meterRows (graphOf flow) <> skipRows (flowSkips flow) <> spawnRows flow)
+        | flow <- ledBy agent
+        ]
+    Researcher -> [FuelTable Nothing [FuelRow "Research depth" (byLevel researchDepth)]]
+    Refactorer -> [FuelTable Nothing [FuelRow "Refactor depth" (byLevel refactorDepth)]]
 
 {- | The meters a level caps differently, read off the flow's graph, which
 carries its term's budgets: a meter is a row by its name, in the flow's
@@ -227,16 +254,23 @@ spawnRows = \case
     ArchitectFlow -> []
     UpgraderFlow -> []
     ReviewFlow ->
+        reviewerRows
+            <> [ fullReviewRow
+               , FuelRow "Large fix widens on" largeFixWidens
+               ]
+    -- A pr-review reviews a PR once, never a fix, so no fix row.
+    PrReviewFlow ->
+        reviewerRows
+            <> [FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)]
+  where
+    reviewerRows =
         capRows (Work.spanCaps Reviewer.kind)
             <> [ FuelRow
                     "Files per shard"
                     (byLevel (const ("up to " <> tshow ReviewLog.maxShardFiles)))
                , FuelRow "Requirement groups" groupsCells
                , FuelRow "Review agents" reviewAgents
-               , fullReviewRow
-               , FuelRow "Large fix widens on" largeFixWidens
                ]
-  where
     fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
     areasText areas =
         Text.intercalate

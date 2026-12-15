@@ -12,7 +12,8 @@ import State.Category.Fuel (Fuel (..), atFuel)
 import State.Category.Graph (Cap (..), OpenGraph (..), places)
 import State.Category.Meter (someMeterName)
 import State.Cli.Render
-import State.Role (FlowName (..), graphOf)
+import State.FlowName (flowText)
+import State.Role (AgentRole (..), graphOf)
 import State.Run.RunGen (g, loadSteps)
 import State.Run.Work qualified as Work
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldContain)
@@ -48,8 +49,11 @@ spec = describe "State.Cli.Render" $ do
 
     describe "fuel" $ do
         it
-            "gives each role only its own rows: a lead its flow's meters, skips and spawned work, a worker its depth"
-            $ [(fuelRoleName r, map (.name) (fuelRows r)) | r <- fuelRoles]
+            "gives each role only its own rows: a lead per flow it leads its meters, skips and spawned work, a worker its depth"
+            $ [ (maybe (fuelRoleName r) flowText t.flow, map (.name) t.rows)
+              | r <- fuelRoles
+              , t <- fuelTables r
+              ]
                 `shouldBe` [
                                ( "engineer"
                                ,
@@ -108,7 +112,7 @@ spec = describe "State.Cli.Render" $ do
                                    ]
                                )
                            ,
-                               ( "review-lead"
+                               ( "review"
                                ,
                                    [ "Derisk researchers"
                                    , "Regroups"
@@ -128,7 +132,7 @@ spec = describe "State.Cli.Render" $ do
 
         it
             "renders a lead's rows under the header, how many and whether, with no worker's depth"
-            $ fuel (Lead EngineerFlow)
+            $ fuel (Lead (AgentRole "engineer"))
                 `shouldBe` Text.unlines
                     [ "| Step | Low | Balanced | Max |"
                     , "|---|---|---|---|"
@@ -158,7 +162,7 @@ spec = describe "State.Cli.Render" $ do
 
         it
             "gives every cap a level sets differently, of every flow's meters and the work graph, to some role's rows"
-            $ let shown = Set.fromList [r.name | fuelRole <- fuelRoles, r <- fuelRows fuelRole]
+            $ let shown = Set.fromList [r.name | fuelRole <- fuelRoles, t <- fuelTables fuelRole, r <- t.rows]
                   varying limit = atFuel Low limit /= atFuel Max limit
                   enforced =
                     [ someMeterName cap.meter
