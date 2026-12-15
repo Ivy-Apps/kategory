@@ -1,5 +1,6 @@
 module State.Review.PostSpec (spec) where
 
+import Control.Monad ((>=>))
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Parser, parseEither)
@@ -22,6 +23,7 @@ import State.Review.Finding (
     partNumber,
     partTotal,
     spanning,
+    stageName,
  )
 import State.Review.FindingGen (
     genLines,
@@ -141,12 +143,17 @@ spec = describe "State.Review.Post" $ do
                 )
                 `shouldSatisfy` isLeft
 
-    describe "review-report.v3.schema.json" $
+    describe "review-report.v3.schema.json" $ do
         it "holds the kernel's version and inline comments per review" $
             do
                 schema <- Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
                 (schema >>= parseEither versionAndInlineLimit)
                     `shouldBe` Right (reportVersion3, commentsPerReview)
+
+        it "holds the kernel's stage names" $ do
+            schema <- Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
+            (schema >>= parseEither stageEnum)
+                `shouldBe` Right (map stageName [minBound .. maxBound])
   where
     decoded = parseEither postPlanOf
     overLimit = Text.replicate (bodyLimit + 1) "x"
@@ -162,6 +169,18 @@ versionAndInlineLimit = withObject "schema" $ \schema -> do
             >>= (.: "inline")
             >>= (.: "maxItems")
     pure (version, inlineLimit)
+
+-- | The schema's `stage` enum, in the in-progress case of `progress`.
+stageEnum :: Value -> Parser [Text]
+stageEnum = withObject "schema" $ \schema -> do
+    cases <- schema .: "$defs" >>= (.: "progress") >>= (.: "oneOf")
+    case cases of
+        [inProgress, _complete] ->
+            withObject
+                "in_progress"
+                ((.: "properties") >=> (.: "stage") >=> (.: "enum"))
+                inProgress
+        _ -> fail "progress has not two cases"
 
 -- | The golden's text: the JSON on one line, as the report writes it.
 document :: PostPlan -> Text

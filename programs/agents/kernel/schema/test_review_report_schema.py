@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import cast
 
+import pytest
 from jsonschema import Draft202012Validator
 
 type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
@@ -60,6 +61,27 @@ def test_a_v3_report_of_a_short_sha_is_invalid() -> None:
     report["headSha"] = "0123456"
 
     assert not valid_v3(report)
+
+
+def with_inline_path(path: str) -> dict[str, Json]:
+    """The complete v3 golden, its first inline comment on this path."""
+    report = golden_v3("review-report.v3.json")
+    part = cast("list[dict[str, Json]]", report["parts"])[0]
+    cast("list[dict[str, Json]]", part["inline"])[0]["path"] = path
+    return report
+
+
+def test_a_v3_path_the_kernel_takes_validates() -> None:
+    assert valid_v3(with_inline_path("src/Ünï-cöde_1.hs"))
+
+
+# Each breaks the kernel's parsePath once: a space, a Zs space, a line break
+# Haskell's isSpace misses, each of its three refused characters, and nothing.
+@pytest.mark.parametrize(
+    "path", ["a b.hs", "a\u00a0b.hs", "a\u2028b.hs", "a:b.hs", "a`b.hs", "a<b.hs", ""]
+)
+def test_a_v3_path_the_kernel_refuses_is_invalid(path: str) -> None:
+    assert not valid_v3(with_inline_path(path))
 
 
 def test_a_v3_report_without_its_parts_is_invalid() -> None:

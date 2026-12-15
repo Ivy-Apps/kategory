@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/Ivy-Apps/kategory/main/programs/agents/kernel/schema/review-report.v3.schema.json",
   "title": "Review report, version 3",
   "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read. Version policy: a new optional field keeps `version` 3; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none.",
-  "$comment": "Written by State.Review.Post in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. GitHub's body limit counts UTF-8 bytes, which a schema cannot, so the kernel alone holds it.",
+  "$comment": "Written by State.Review.Post in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. PostSpec also holds the `stage` enum to the kernel's stage names. The kernel alone holds two rules a schema cannot: GitHub's body limit, which counts UTF-8 bytes, and an inline comment's `startLine` before its `line`.",
   "type": "object",
   "required": ["version", "headSha", "round", "progress", "parts"],
   "properties": {
@@ -84,9 +84,10 @@
       }
     },
     "path": {
-      "description": "A file's path in the repository.",
+      "description": "A file's path in the repository: no space, line break, `:`, backtick or `<`.",
+      "$comment": "The kernel's parsePath: Haskell's isSpace (tab to carriage return and the Zs spaces) and the line breaks U+0085, U+2028 and U+2029, spelled out since `\\s` differs between regex engines.",
       "type": "string",
-      "minLength": 1
+      "pattern": "^[^\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000:`<]+$"
     },
     "body": {
       "description": "GitHub Markdown with at least one non-space character; line breaks allowed.",

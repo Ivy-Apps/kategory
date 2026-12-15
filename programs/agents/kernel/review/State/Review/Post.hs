@@ -12,8 +12,11 @@ module State.Review.Post (
     parseBody,
     bodyText,
     PostPlan (..),
-    PostPart (summary, inline, fileLevel),
+    PostPart,
     postPart,
+    partSummary,
+    partInline,
+    partFileLevel,
     PartInline (..),
     PartFile (..),
     partMarkers,
@@ -110,7 +113,9 @@ data PostPlan = PostPlan
 
 {- | One posted review: its summary, its comments anchored on lines of the
 diff, at most 'commentsPerReview', and the comments on a whole file the
-poster posts after it. Built by 'postPart' alone.
+poster posts after it. Built by 'postPart' alone and exported abstract, so
+no record update skips its cap; read it with 'partSummary', 'partInline' and
+'partFileLevel'.
 -}
 data PostPart = PostPart
     { summary :: Body
@@ -124,6 +129,15 @@ postPart :: Body -> [PartInline] -> [PartFile] -> Maybe PostPart
 postPart summary inline fileLevel
     | length inline > commentsPerReview = Nothing
     | otherwise = Just (PostPart {summary, inline, fileLevel})
+
+partSummary :: PostPart -> Body
+partSummary part = part.summary
+
+partInline :: PostPart -> [PartInline]
+partInline part = part.inline
+
+partFileLevel :: PostPart -> [PartFile]
+partFileLevel part = part.fileLevel
 
 -- | A comment on lines of a file's new side.
 data PartInline = PartInline {path :: Path, lines :: Lines, body :: Body}
