@@ -102,6 +102,7 @@ import State.Category.Fuel (
     atFuel,
     fuelLabel,
     fuelName,
+    skepticCalls,
  )
 import State.Category.Fuel qualified as Category
 import State.Category.Graph (
@@ -142,7 +143,7 @@ import State.Category.Step (
  )
 import State.Category.Ty (TyOf (..), TyVal)
 import State.Flow.Block (deriskName, gatherName)
-import State.FlowName (LedFlow (..))
+import State.FlowName (LedFlow (..), ReviewedFlow (PrReview))
 import State.Protocol.Handback (
     Need (Asks),
     Token (NeedsDecision),
@@ -163,6 +164,7 @@ import State.Protocol.Record (
     commandOption,
     concernDropFlag,
     concernRaiseCommand,
+    decisionUsage,
     extendOption,
     failedCommand,
     failedHandback,
@@ -184,7 +186,7 @@ import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
-import State.Review.BodyKind (Reader (PlanLead), readBy)
+import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
@@ -198,6 +200,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (placedSlot, slotText)
 import State.Review.Slot qualified as Slot
+import State.Review.Verification (VerifierGroup)
 import State.Role (
     RoleDef (..),
     SkipHere (..),
@@ -323,6 +326,8 @@ import State.Run.Work.Slice (
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (firstLine, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Label (..),
@@ -341,6 +346,7 @@ import State.Step.Catalog qualified as Catalog
 import State.Step.Fan (fanNamed, reviewAgents)
 import State.Step.Fan qualified as Fan
 import State.Step.Fuel (Sing (Fuel))
+import State.Step.Gather (Sing (DeriskResearch))
 import State.Step.Plan (
     Outcome (..),
     Sing (Adopt, Confirm, PlanS, Present),
@@ -348,7 +354,7 @@ import State.Step.Plan (
  )
 import State.Step.Review (Sing (ReReview))
 import State.Step.ReviewRun (
-    Sing (ReviewGroup, ReviewPlanS, TriageS),
+    Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
  )
 import State.Step.Ship (Outcome (..), Sing (Ready))
 import State.Table (
@@ -491,8 +497,8 @@ branch's PR, or its round's.
 -}
 prRef :: RunFlow -> Shape -> PrRef
 prRef flow runShape = case flow of
-    Reviews (ReviewsPr url) -> PrAt url
-    Reviews (ReviewsFrom _) -> byShape
+    Reviews _ (ReviewsPr url) -> PrAt url
+    Reviews _ (ReviewsFrom _) -> byShape
     Leads _ -> byShape
   where
     byShape = case runShape of
@@ -622,7 +628,11 @@ ciWaitCommand :: Text
 ciWaitCommand = "pr-ci-wait"
 
 -- | What a spawned worker takes: a task of the 10x's breakdown, or a slice of the engineer's plan.
-data Assignment = ForTask TaskId | ForSlice SliceId | ForReviewer Slot.Slot
+data Assignment
+    = ForTask TaskId
+    | ForSlice SliceId
+    | ForReviewer Slot.Slot
+    | ForVerifier VerifierGroup
     deriving stock (Eq, Show)
 
 -- | What a run names at its end, by its flow: 'endRefs' renders it.
@@ -766,6 +776,8 @@ advise steps g facts state =
                     (slicesAtOnce (fuelOf state) askedKinds state.endedUnreported state.slices)
             | place.name == reviewersAwait ->
                 filter (/= action) (reviewersAtOnce (fuelOf state) state.reviewers)
+            | place.name == verifiersAwait ->
+                filter (/= action) (verifiersAtOnce (fuelOf state) state.verifiers)
         (Nothing, Nothing, _) -> []
         (Just _, _, _) -> []
     -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
@@ -868,6 +880,9 @@ advise steps g facts state =
                 ( atReviewers (fuelOf state) state.reviewers
                 , promptOf (row steps ReviewGroup)
                 )
+        (At place, _)
+            | place.name == verifiersAwait ->
+                (atVerifiers (fuelOf state) state.verifiers, promptOf (row steps Verify))
         (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
         (At place, _)
             | place.name == stepName Fuel ->
@@ -1496,6 +1511,31 @@ reviewersAtOnce fuel work =
     | slot <- map placedSlot (Reviewer.sendable fuel work)
     ]
 
+-- | The verifiers' await: the state of a pr-review run's group of verifiers.
+verifiersAwait :: StateName
+verifiersAwait = namedState Fan.verifiers
+
+{- | At @verifiers@, the verifiers' await: send a worker to each group that
+takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
+spent group settles ('Verifier.unsettled'), so the await never waits on it.
+-}
+atVerifiers :: Category.Fuel -> VerifierWork -> Action
+atVerifiers fuel work = case verifiersAtOnce fuel work of
+    first : _ -> first
+    [] ->
+        Run
+            ( one
+                "wait for each verifier"
+                "you spawned them in the foreground: each hand-back is recorded as it returns, then state next"
+            )
+
+-- | A spawn of each verifier group that takes a worker now, in the plan's order: parallel spans.
+verifiersAtOnce :: Category.Fuel -> VerifierWork -> [Action]
+verifiersAtOnce fuel work =
+    [ Spawn Fan.verifier (Just (ForVerifier node.group))
+    | node <- Verifier.sendable fuel work
+    ]
+
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
 in the hand-back of each slice whose worker ended with none recorded
 (@unreported@, 'State.Run.Fold.endedUnreported'), merge each finished
@@ -1648,7 +1688,7 @@ endOf facts state = case state.start.flow of
     Leads Upgrader -> notesEnd
     Leads Engineer -> output
     Leads TenX -> output
-    Reviews _ -> ReviewEnd state.judgement
+    Reviews _ _ -> ReviewEnd state.judgement
   where
     notesEnd =
         ArchitectEnd
@@ -2080,21 +2120,24 @@ assignmentKind = \case
     ForTask _ -> "task"
     ForSlice _ -> "slice"
     ForReviewer _ -> "reviewer"
+    ForVerifier _ -> "verifier"
 
--- | The id of the task, slice or reviewer a spawn takes.
+-- | The id of the task, slice, reviewer or verifier group a spawn takes.
 assignmentId :: Assignment -> Text
 assignmentId = \case
     ForTask task -> taskIdText task
     ForSlice slice -> sliceIdText slice
     ForReviewer slot -> slotText slot
+    ForVerifier group -> Verifier.groupText group
 
 {- | Whether a spawn may run in the background where the interface can. A
-reviewer runs in the foreground: its review-lead is often a subagent, and a
-subagent's background children die at its hand-back.
+reviewer or verifier runs in the foreground: its lead is often a subagent,
+and a subagent's background children die at its hand-back.
 -}
 inBackground :: Maybe Assignment -> Bool
 inBackground = \case
     Just (ForReviewer _) -> False
+    Just (ForVerifier _) -> False
     Just (ForTask _) -> True
     Just (ForSlice _) -> True
     Nothing -> True
@@ -2115,6 +2158,7 @@ handbackCommand role node =
     "state handback " <> roleText role <> case node of
         OnSlice slice -> " --slice " <> sliceIdText slice
         OnReviewer slot -> " --reviewer " <> slotText slot
+        OnVerifier group -> " --verifier " <> Verifier.groupText group
         OnNoNode -> ""
 
 -- | A worker as the advice names it: its role, then 'workerName'.
@@ -2129,6 +2173,7 @@ workerName :: Worker -> Text
 workerName worker = case worker.node of
     OnSlice slice -> "on slice " <> sliceIdText slice
     OnReviewer slot -> "for reviewer " <> slotText slot
+    OnVerifier group -> "for group " <> Verifier.groupText group
     OnNoNode -> "(spawned at event " <> tshow worker.spawnedAt <> ")"
 
 {- | The tool a harness's spawner runs as, by the name @STATE_SPAWNER@ gives
@@ -2549,6 +2594,9 @@ atLine steps g state action more = case state.at of
                     <> causesLines state.review.causes state.review.owners
                 )
         | place.name == stepName TriageS -> stepLines place (triageLines state.review)
+        | place.name == stepName DeriskResearch
+        , Reviews PrReview _ <- state.start.flow ->
+            stepLines place [skepticBudgetLine (fuelOf state)]
         | place.name == reviewersAwait ->
             ( atPlace
                 place
@@ -2573,6 +2621,27 @@ atLine steps g state action more = case state.at of
                     (Just (spawnedId "state reviewer spawned "))
                     (spawnedRole <> " --reviewer " <> spawnedId "")
                 )
+            )
+        | place.name == verifiersAwait ->
+            ( atPlace
+                place
+                ( tshow
+                    (length groups - length (Verifier.unsettled (fuelOf state) state.verifiers))
+                    <> " of "
+                    <> tshow (length groups)
+                    <> " verifier groups done"
+                )
+                :| ( "next: the await ends by itself once every verifier group is done"
+                        : batchLines Verifier.kind.noun
+                            <> [ "each verifier's brief holds the line "
+                                    <> Verifier.briefPrefix
+                                    <> " "
+                                    <> slotName IdSlot
+                                    <> ", the group SPAWN names: its spawn and hand-back move that group"
+                               ]
+                   )
+            , -- The spawn hook alone records a verifier's span: no command records it by hand.
+              Just (missedHook id Nothing (spawnedRole <> " --verifier " <> spawnedId ""))
             )
     At place -> stepLines place []
     Out -> ("at the end: the flow is done" :| [], Nothing)
@@ -2638,6 +2707,7 @@ atLine steps g state action more = case state.at of
         1 -> ", 1 slice worker still running"
         n -> ", " <> tshow n <> " slice workers still running"
     reviewers = Work.nodesOf Reviewer.kind state.reviewers
+    groups = Work.nodesOf Verifier.kind state.verifiers
     -- A slice's merge is the status that frees the slices waiting on it.
     merged slice = Work.enabled Slice.kind state.slices slice.id
 
@@ -2678,11 +2748,20 @@ sliceWorkersRunning :: RunState -> Int
 sliceWorkersRunning state =
     length (filter ((`Set.member` Slice.kind.workers) . (.family)) state.workers)
 
+{- | A pr-review skeptic's call budget at this level, as its brief states it:
+nothing counts its calls, so the line is all that bounds it.
+-}
+skepticBudgetLine :: Fuel -> Text
+skepticBudgetLine fuel =
+    "put this line in the skeptic's brief: Call budget: up to "
+        <> tshow (atFuel fuel skepticCalls)
+        <> " tool calls"
+
 -- | What a review run reviews, in words.
 reviewsLines :: RunFlow -> [Text]
 reviewsLines = \case
-    Reviews (ReviewsPr pr) -> ["it reviews the PR " <> urlText pr]
-    Reviews (ReviewsFrom (Branch base)) -> ["it reviews the diff from " <> base <> " to HEAD"]
+    Reviews _ (ReviewsPr pr) -> ["it reviews the PR " <> urlText pr]
+    Reviews _ (ReviewsFrom (Branch base)) -> ["it reviews the diff from " <> base <> " to HEAD"]
     Leads _ -> []
 
 {- | The locked reviewers the kernel seeds at @review_plan@, by its one rule
@@ -2705,9 +2784,9 @@ groupsCapLine fuel live =
         <> tshow live
         <> " live requirements"
 
-{- | The findings the triage still decides, each by the id its @--decide@
-names; the reviewers' hand-backs logged them ('Log.raised'). Then the
-concerns it still settles, each with what its hand-back said that the
+{- | Every form a decision takes ('decisionUsage'), then the findings the
+triage still decides, each by the id its @--decide@ names; the reviewers'
+hand-backs logged them ('Log.raised'). Then the concerns it still settles, each with what its hand-back said that the
 kernel did not read ('Log.concerned').
 -}
 triageLines :: ReviewLog -> [Text]
@@ -2727,7 +2806,8 @@ triageLines review =
         [] -> ["no finding is left to decide"]
         findings ->
             "decide each finding below with --decide <finding-id>=<decision>"
-                : concatMap (renderFinding findingIdText) findings
+                : decisionUsage
+                    <> concatMap (renderFinding findingIdText) findings
     concernLines (cid, logged) =
         (concernIdText cid <> " from " <> slotText logged.slot <> ":")
             : map ("  " <>) (toList (concernItems logged.concern))
@@ -2808,7 +2888,7 @@ planSources state = case (state.stopped, state.at) of
                         [] -> []
                         kinds ->
                             [ ""
-                            , Text.intercalate ", " (map Log.sourceKindText kinds)
+                            , Text.intercalate ", " (map bodyKindText kinds)
                                 <> " cut to fit, whole in: "
                                 <> gatheredLoad state.run kinds
                             ]
@@ -2817,18 +2897,18 @@ planSources state = case (state.stopped, state.at) of
     shown =
         framedSources
             planSourcesCap
-            (map Log.BodyOf (readBy PlanLead))
+            (readBy PlanLead)
             state.review
 
 -- | The @state sql@ that prints the run's gathered sources of these kinds whole.
-gatheredLoad :: RunId -> [Log.SourceKind] -> Text
+gatheredLoad :: RunId -> [BodyKind] -> Text
 gatheredLoad run kinds =
     sqlLoad
         ( "select data ->> '$.source' as source, data ->> '$.body' as body"
             <> " from events where run_id = "
             <> sqlText (runIdText run)
             <> " and type = 'gathered' and data ->> '$.source' in ("
-            <> Text.intercalate ", " (map (sqlText . Log.sourceKindText) kinds)
+            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
             <> ") order by seq"
         )
 

@@ -82,7 +82,7 @@ import State.Step.Gather (GatherStep)
 import State.Step.Pick (PickStep, Sing (Pick), pickOutcomes)
 import State.Step.Plan (PlanStep)
 import State.Step.Review (ReviewStep, Sing (Review))
-import State.Step.ReviewRun (ReviewRunStep, Sing (GatherSources))
+import State.Step.ReviewRun (ReviewRunStep, Sing (GatherSources, VerifyPlan))
 import State.Step.Ship (ShipStep)
 import State.Step.Ticket (TicketStep)
 
@@ -221,8 +221,10 @@ historicalSteps =
     ]
 
 {- | The step outcomes no lead records: a forked child's done, which its
-worker's hand-back carries, a pure join's, which passes at once, and a
-review's gather's, which @state next@ logs with the sources it reads.
+worker's hand-back carries, a pure join's, which passes at once, a
+review's gather's, which @state next@ logs with the sources it reads, and
+a pr-review's verify_plan's, which triage.done's write logs with the
+groups it plants.
 -}
 unrecordedEvents :: [EventName]
 unrecordedEvents =
@@ -232,6 +234,9 @@ unrecordedEvents =
     ]
         <> [ EventName (stepName GatherSources) name
            | name <- Step.outcomeNames (outcomes GatherSources)
+           ]
+        <> [ EventName (stepName VerifyPlan) name
+           | name <- Step.outcomeNames (outcomes VerifyPlan)
            ]
   where
     unrecorded :: Step.Outcomes e o -> [Step.OutcomeName]

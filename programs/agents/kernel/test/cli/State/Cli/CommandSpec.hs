@@ -48,6 +48,7 @@ import State.Cli.Command (
     unknownEvent,
  )
 import State.Cli.Render (fuelRoleName, fuelRoles)
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Protocol.Record (
     Recordable (..),
@@ -460,6 +461,17 @@ spec = describe "State.Cli.Command" $ do
                     (\(_, reason) -> Right [(Review.findingId "1.G1.1", Review.Dropped reason)])
                     reasons
 
+        it "reads the proof word in any case, as the bar spells it" $
+            map
+                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=kept:major:" <>))
+                ["bug:Potential", "security:CONFIRMED:CWE-79"]
+                `shouldBe` map
+                    ( \category -> Right [(Review.findingId "1.G1.1", Review.Kept Review.Major category)]
+                    )
+                    [ Review.Bug Review.Potential
+                    , Review.Security Review.Confirmed (Review.cweIdFrom 79)
+                    ]
+
         it
             "refuses a keep with no category, a category or reason missing its data or given data it takes none of, and an unknown word"
             $ map
@@ -475,7 +487,8 @@ spec = describe "State.Cli.Command" $ do
                         all
                             (`Text.isInfixOf` why)
                             [ "kept:<nit|minor|major|blocker>:<category>|dropped:<reason>"
-                            , "security:<confirmed|potential>[:CWE-<n>]"
+                            , "security:<proof>[:CWE-<number>]"
+                            , "<proof>: confirmed|potential"
                             , "rule:<path>"
                             , "false_positive:<path>:<line>"
                             , "disputed:<text>"
@@ -1320,8 +1333,9 @@ spec = describe "State.Cli.Command" $ do
             map
                 (fmap flowOf . parse . (["init", "--notes", "/n", "--flow", "review"] <>))
                 [["--pr", "https://github.com/o/r/pull/5"], ["--base", "main"]]
-                `shouldBe` [ Right (Just (Just (Reviews (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
-                           , Right (Just (Just (Reviews (ReviewsFrom (Branch "main")))))
+                `shouldBe` [ Right
+                                (Just (Just (Reviews Review (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
+                           , Right (Just (Just (Reviews Review (ReviewsFrom (Branch "main")))))
                            ]
 
         it "keeps a review run's PR as its target, not a round on it" $

@@ -2,6 +2,7 @@
 module State.Run.EventGen (
     genEnvelope,
     genEvent,
+    genDiffFile,
     genAgentGone,
     genStop,
     genStanding,
@@ -178,6 +179,7 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification (VerifierGroup (..))
 import State.Role (drawnOutcomes)
 import State.Run.Ask (
     Above (..),
@@ -243,6 +245,7 @@ import State.Step.Artifact (
     parseEpicName,
     shellPath,
  )
+import State.Step.ArtifactGen (genHex, genSha)
 import State.Step.Build (Outcome (..))
 import State.Step.Catalog (AnyOutcome (..), Layer (..), outcome, outcomeEvent)
 import State.Step.Fan (Outcome (..), fanOuts)
@@ -401,6 +404,11 @@ genEvent =
             <$> genRaise
             <*> Review.genFinding Review.genFindingId Review.genLocation
         , FindingTriaged <$> Review.genFindingId <*> Review.genDecision
+        , FindingVerified <$> Review.genFindingId <*> Review.genVerification
+        , VerifierPlanted . VerifierGroup
+            <$> Gen.integral (Range.linear 1 60)
+            <*> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
+        , VerifiersPastCap <$> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
         , ConcernDropped <$> Review.genConcernId <*> Review.genDiscard
         , RequirementJudged
             <$> genSlot
@@ -1160,7 +1168,8 @@ genRunFlow =
     Gen.choice
         [ Leads <$> Gen.enumBounded
         , Reviews
-            <$> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
+            <$> Gen.enumBounded
+            <*> Gen.choice [ReviewsPr . Url <$> genText, ReviewsFrom . Branch <$> genText]
         ]
 
 -- | An outcome taking this edge, if the edge is one of the engineer flow's.
@@ -1316,9 +1325,13 @@ likeIn = \case
             ReviewPlanDone
                 <$> (Tiered <$> genTier <*> genFacts)
                 <*> Gen.list (Range.linear 0 3) (Gen.nonEmpty (Range.linear 1 3) genRequirementId)
+        OwnersDone -> pure OwnersDone
         ReviewGroupDone -> pure ReviewGroupDone
         TriageDone _ -> TriageDone <$> genVerdicts
         TriageRegroup -> pure TriageRegroup
+        VerifyPlanDone -> pure VerifyPlanDone
+        VerifyDone -> pure VerifyDone
+        VerifiedDone -> pure VerifiedDone
         HandBackDone _ -> HandBackDone <$> Gen.maybe genNonBlank
     ShipLayer -> \case
         DescribeDone _ -> DescribeDone <$> genSha
@@ -1375,16 +1388,9 @@ genVerdictKey =
 genCommit :: Gen Commit
 genCommit = Commit <$> genSha <*> genSet Gen.enumBounded
 
--- | A git object id: SHA-1's 40 or SHA-256's 64 lowercase hex.
-genSha :: Gen Sha
-genSha = Sha <$> (Gen.element [40, 64] >>= genHex)
-
 -- | A hook record's digest: FNV-1a 64's 16 lowercase hex.
 genDigest :: Gen Digest
 genDigest = Digest <$> genHex 16
-
-genHex :: Int -> Gen Text
-genHex n = Gen.text (Range.singleton n) (Gen.element ("0123456789abcdef" :: String))
 
 -- | Why a child's agent is gone: its own handover, or the lead's release.
 genAgentGone :: Gen AgentGone

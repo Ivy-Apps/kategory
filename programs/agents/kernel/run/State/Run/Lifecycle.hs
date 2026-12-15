@@ -136,6 +136,9 @@ effectOf = \case
     FileReviewed {} -> Works
     FindingRaised {} -> Works
     FindingTriaged _ _ -> Works
+    FindingVerified _ _ -> Works
+    VerifierPlanted _ _ -> Works
+    VerifiersPastCap _ -> Works
     ConcernDropped _ _ -> Works
     RequirementJudged {} -> Works
 

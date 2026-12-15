@@ -1,5 +1,6 @@
 module State.Cli.RouteSpec (spec) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -375,12 +376,15 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
                     ("fix: run the `state init` line in your prompt, as written\n" `Text.isSuffixOf`)
                 )
 
-    it "points a root session started as review-lead at the review flow's init" $
-        denied (RootLead ReviewFlow) writes
+    it "points a root session started as review-lead at each review flow's init" $
+        denied (RootLead (ReviewFlow :| [PrReviewFlow])) writes
             `shouldSatisfy` all
                 ( maybe
                     False
-                    ( "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\"\n"
+                    ( Text.unlines
+                        [ "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\""
+                        , "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow pr-review --pr \"<pr-url>\""
+                        ]
                         `Text.isSuffixOf`
                     )
                 )
@@ -424,8 +428,8 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
         , leadOf (root "build") (Just ArchitectSkill)
         , leadOf (spawned "review-lead") Nothing
         ]
-            `shouldBe` [ RootLead ReviewFlow
-                       , RootLead EngineerFlow
+            `shouldBe` [ RootLead (ReviewFlow :| [PrReviewFlow])
+                       , RootLead (pure EngineerFlow)
                        , NotLead
                        , SkillLead ArchitectSkill
                        , NotLead

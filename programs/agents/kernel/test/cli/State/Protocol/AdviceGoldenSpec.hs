@@ -20,7 +20,12 @@ import State.Category.Graph (Node (..), OpenGraph, placeName, places)
 import State.Category.Path (forkPasses, joinPasses)
 import State.Category.Step (StateName (..), stateNameText)
 import State.Cli.View (WorkerBegin (..), beginExpected, beginText)
-import State.FlowName (flowText, ledFlow)
+import State.FlowName (
+    FlowName (PrReviewFlow),
+    ReviewedFlow (..),
+    flowText,
+    ledFlow,
+ )
 import State.Golden (golden)
 import State.Protocol.Advice (
     Action (..),
@@ -43,11 +48,15 @@ import State.Protocol.Hook (Begin (..), flowSkill, leadSkillName)
 import State.Protocol.Printed (printed)
 import State.Protocol.Record (commandOption)
 import State.Protocol.Relay (Crossing (..), crossingText)
+import State.Review.Finding (Severity (Major), atLine)
+import State.Review.Fixtures (findingAt, line, path)
 import State.Review.Log (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
+    RaisedIn (ThisRound),
     Source (Body),
     SourceOrigin (Gathered),
  )
+import State.Review.Log qualified as Log (Raise (At))
 import State.Review.Reviewer (Depth (..), LockedReviewer (..), Reviewer (..))
 import State.Review.Seed (
     DiffFacts (..),
@@ -55,7 +64,7 @@ import State.Review.Seed (
     Tiered (..),
     Triviality (..),
  )
-import State.Review.Slot (wholeDiff)
+import State.Review.Slot (ShardRef (WholeDiff), wholeDiff)
 import State.Run.Ask (Kind (..), Op (Spawner), QId (..), Question (..))
 import State.Run.Event (
     AgentRole (..),
@@ -149,7 +158,7 @@ spec = describe "the advice at every state" $ do
     it "of the engineer's slices, at slice and their await, is as pinned" $
         golden "advice/slices.txt" (Text.unlines (map block slices))
     it
-        "of a review run, its house-rules, blockers and one group planted, none sent, is as pinned"
+        "of a review run, its house-rules, blockers and one group planted, none sent, one finding raised, is as pinned"
         $ golden "advice/review.txt" (blocks review)
     it "of the architect, at each Fuel, is as main printed it" $
         golden "advice/architect.txt" (Text.unlines (map blocks architect))
@@ -167,6 +176,19 @@ spec = describe "the advice at every state" $ do
         , violation <- lint run advice (printed run advice)
         ]
             `shouldBe` []
+    it
+        "of a pr-review's derisk_research names the skeptic's call budget at each Fuel"
+        $ map
+            (budgetLines . everyState steps (RunGen.flowGraph PrReviewFlow) . prReviewAt)
+            [Low, Balanced, Max]
+            `shouldBe` [ [ "put this line in the skeptic's brief: Call budget: up to "
+                            <> calls
+                            <> " tool calls"
+                         ]
+                       | calls <- ["8", "15", "40"]
+                       ]
+    it "of an engineer's or a review's states names no call budget" $
+        budgetLines (concat engineer <> review) `shouldBe` []
     it
         "of each action's first line, as a user's lead and a child's deliver it, breaks no advice lint rule"
         $ [ (action, problem)
@@ -210,7 +232,35 @@ spec = describe "the advice at every state" $ do
           ]
             `shouldBe` []
   where
-    -- A Balanced review of a diff from main, planned at code: house-rules, blockers and a group of R1 planted.
+    budgetLines printouts =
+        [ Text.strip printedLine
+        | Printout _ run advice <- printouts
+        , printedLine <- Text.lines (printed run advice)
+        , "Call budget" `Text.isInfixOf` printedLine
+        ]
+    -- A fresh pr-review of a diff from main, past its Fuel step.
+    prReviewAt fuel =
+        either
+            (error . show)
+            id
+            ( replay
+                (RunGen.flowGraph PrReviewFlow)
+                ( logOf
+                    ( Started
+                        ( Start
+                            (Reviews PrReview (ReviewsFrom (Branch "main")))
+                            "notes"
+                            (ByUser OwnPr)
+                            Set.empty
+                            (absolutePath "/work")
+                            Nothing
+                            Nothing
+                        )
+                        :| [fuelSet fuel]
+                    )
+                )
+            )
+    -- A Balanced review of a diff from main, planned at code: house-rules, blockers and a group of R1 planted, blockers' finding raised.
     reviewAt =
         either
             (error . show)
@@ -220,7 +270,7 @@ spec = describe "the advice at every state" $ do
                 ( logOf
                     ( Started
                         ( Start
-                            (Reviews (ReviewsFrom (Branch "main")))
+                            (Reviews Review (ReviewsFrom (Branch "main")))
                             "notes"
                             (ByUser OwnPr)
                             Set.empty
@@ -247,6 +297,10 @@ spec = describe "the advice at every state" $ do
                                 ( outcome
                                     (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
                                 )
+                           , -- Untriaged, so triage's advice lists every decision's form.
+                             FindingRaised
+                                (Log.At (ThisRound WholeDiff Nothing))
+                                (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (line 3)) Major)
                            ]
                     )
                 )

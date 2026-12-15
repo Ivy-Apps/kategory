@@ -1,6 +1,6 @@
 {- | A worktree as git reports it: its git dir, HEAD, branch, the
 @--numstat@ of each commit against each base the repo has, the commits it
-has and origin can send, and the files at its commits. Or no git on the
+has and origin can send, the files at its commits and their merge bases. Or no git on the
 @PATH@ at all. A directory in one of the other worktrees ('OtherTops') is
 in that one; a worktree added or removed joins or leaves them, its
 directories on the disk with it. Every worktree shares HEAD and branch.
@@ -17,7 +17,6 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Doubles.FileSystem (Disk (..), absolute, ancestors)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
@@ -28,7 +27,6 @@ import Effects.Git (
     Git (..),
     Since,
     fetchRef,
-    lineCount,
     numstatRange,
  )
 import Numeric.Natural (Natural)
@@ -54,6 +52,8 @@ data Worktree = Worktree
     -- ^ Origin's @pull/<n>/head@ refs, each at its PR's head.
     , committed :: [((Sha, Text), Text)]
     -- ^ Each file's text at a commit, by its path from the top: the repo has each such commit.
+    , mergeBases :: [((Sha, Branch), Sha)]
+    -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
     }
 
 -- | The other worktrees' tops, each with its git dir at its top's @.git@.
@@ -184,12 +184,19 @@ runGitScripted worktree = interpret $ \_ -> \case
             pure
                 ( maybe
                     Absent
-                    (Present . lineCount . encodeUtf8)
+                    (Present . Text.lines)
                     (lookup (sha, pathText path) worktree.committed)
                 )
         | otherwise ->
             throwIO
                 (userError ("git ls-tree: fatal: not a tree object " <> Text.unpack text))
+    MergeBase sha@(Sha text) base
+        | hasCommit worktree sha -> pure (lookup (sha, base) worktree.mergeBases)
+        | otherwise ->
+            throwIO
+                ( userError
+                    ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
+                )
 
 -- | Whether the repo holds the commit: its HEAD, one in its history, or one a file was committed at.
 hasCommit :: Worktree -> Sha -> Bool

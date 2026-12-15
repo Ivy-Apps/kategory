@@ -1,10 +1,6 @@
-"""post.py: the review it posts, its 422 fallback, the provider table, redaction
-and the already-posted check, in process; then whole posts against the fake gh.
+"""post.py's provider table and redaction, in process; then a review run of
+the real kernel driven through OpenCode's envelopes against the fake gh."""
 
-The kernel's golden report is the fixture, so a change to its summary format
-turns these red."""
-
-import json
 import os
 import re
 import shlex
@@ -24,310 +20,7 @@ from agent_hook import JsonObject
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from plugin_envelopes import LEAD, after, answer, before, task_output
-from post import (
-    BOT,
-    SUMMARY_MARKER,
-    Comment,
-    GhError,
-    Json,
-    MarkedBody,
-    Report,
-    Sha,
-    UsageError,
-    already_posted,
-    diff_lines,
-    fallback_payload,
-    last_lines,
-    main,
-    on_diff,
-    parse_report,
-    post,
-    provider_key,
-    read_report,
-    redact,
-    review_payload,
-    reviews,
-    secrets,
-)
-
-POST = Path(__file__).with_name("post.py")
-GOLDEN_DIR = Path("programs/agents/kernel/test/golden/report")
-
-
-def kernel_golden(name: str) -> str:
-    """A kernel golden, found from the repository root or from the mutation
-    scratch copy inside it."""
-    relative = GOLDEN_DIR / name
-    root = next(
-        root for root in Path(__file__).resolve().parents if (root / relative).is_file()
-    )
-    return (root / relative).read_text(encoding="utf-8")
-
-
-GOLDEN_TEXT = kernel_golden("review-report.json")
-HEAD = Sha("0123456789abcdef0123456789abcdef01234567")
-
-
-def golden() -> Report:
-    """Parsed in each test that needs it, so a mutant of the parser meets it."""
-    return parse_report(GOLDEN_TEXT)
-
-
-def golden_json() -> dict[str, object]:
-    return cast("dict[str, object]", json.loads(GOLDEN_TEXT))
-
-
-def report_json(
-    summary: str, inline: list[dict[str, object]], fallback: object = None
-) -> str:
-    """The golden report with its rendered bodies and inline comments replaced,
-    the fallback by MARKER alone unless given."""
-    rendered = {
-        "summary": summary,
-        "fallback": MARKER if fallback is None else fallback,
-        "inline": inline,
-    }
-    return json.dumps({**golden_json(), "rendered": rendered})
-
-
-def marker(round_: int) -> str:
-    return f"<!-- review:summary round:{round_} -->"
-
-
-MARKER = MarkedBody(marker(1))
-
-
-# The kernel's format
-
-
-def test_the_marker_constant_matches_the_kernels_summary() -> None:
-    summary = kernel_golden("review-summary.md")
-
-    assert summary.rstrip().splitlines()[-1].startswith(SUMMARY_MARKER)
-
-
-def test_the_golden_report_parses_to_its_head_bodies_and_inline_comment() -> None:
-    rendered = cast("dict[str, str]", golden_json()["rendered"])
-
-    assert golden().head_sha == HEAD
-    assert golden().summary == kernel_golden("review-summary.md").rstrip("\n")
-    assert golden().fallback == rendered["fallback"]
-    assert [(c.path, c.line) for c in golden().inline] == [("src/Api.hs", 12)]
-
-
-# The review it posts
-
-
-def test_the_payload_comments_on_the_head_with_the_summary_and_right_side_comments() -> (
-    None
-):
-    payload = review_payload(golden())
-
-    assert payload == {
-        "commit_id": HEAD,
-        "event": "COMMENT",
-        "body": golden().summary,
-        "comments": [
-            {
-                "path": "src/Api.hs",
-                "line": 12,
-                "side": "RIGHT",
-                "body": golden().inline[0].body,
-            }
-        ],
-    }
-
-
-def test_a_comment_over_lines_is_sent_from_its_start_line_on_the_new_side() -> None:
-    report = Report(HEAD, MARKER, MARKER, (Comment("a.py", 9, "b", 3),))
-
-    assert review_payload(report)["comments"] == [
-        {
-            "path": "a.py",
-            "start_line": 3,
-            "start_side": "RIGHT",
-            "line": 9,
-            "side": "RIGHT",
-            "body": "b",
-        }
-    ]
-
-
-def test_the_retry_after_a_422_sends_each_comment_on_its_last_line_alone() -> None:
-    report = Report(
-        HEAD,
-        MARKER,
-        MARKER,
-        (Comment("a.py", 9, "b", 3), Comment("b.py", 4, "c")),
-    )
-
-    assert last_lines(report) == Report(
-        HEAD,
-        MARKER,
-        MARKER,
-        (Comment("a.py", 9, "b"), Comment("b.py", 4, "c")),
-    )
-
-
-PATCH = "@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n d\n@@ -10,2 +11,2 @@\n x\n-y\n+Y\n\\ No newline at end of file"
-
-
-def test_a_comment_anchors_on_the_added_and_context_lines_of_a_patch_only() -> None:
-    lines = diff_lines([{"filename": "a.py", "patch": PATCH}])
-
-    assert lines == {"a.py": frozenset({1, 2, 3, 4, 11, 12})}
-
-
-def test_comments_off_githubs_diff_are_left_out_and_returned() -> None:
-    files: list[Json] = [
-        {"filename": "a.py", "patch": PATCH},
-        # GitHub lists a file past its diff limits with no patch.
-        {"filename": "big.rs", "status": "added", "changes": 0},
-    ]
-    on = Comment("a.py", 4, "on the diff")
-    over = Comment("a.py", 12, "over the diff", 11)
-    removed = Comment("a.py", 5, "below the hunk")
-    straddles = Comment("a.py", 11, "from outside the hunk", 9)
-    unshown = Comment("big.rs", 1, "in a file GitHub shows no diff of")
-    absent = Comment("c.py", 1, "in a file not in the PR")
-    report = Report(
-        HEAD, MARKER, MARKER, (on, removed, over, straddles, unshown, absent)
-    )
-
-    kept, dropped = on_diff(report, diff_lines(files))
-
-    assert kept == Report(HEAD, MARKER, MARKER, (on, over))
-    assert dropped == (removed, straddles, unshown, absent)
-
-
-def test_a_comment_with_a_start_line_below_its_line_parses() -> None:
-    report = report_json(
-        MARKER, [{"path": "a.py", "line": 9, "startLine": 3, "body": "b"}]
-    )
-
-    assert parse_report(report).inline == (Comment("a.py", 9, "b", 3),)
-
-
-@pytest.mark.parametrize("start", [9, 10, 0, True, "3"])
-def test_a_start_line_not_below_its_line_is_malformed(start: object) -> None:
-    report = report_json(
-        MARKER, [{"path": "a.py", "line": 9, "startLine": start, "body": "b"}]
-    )
-
-    with pytest.raises(UsageError):
-        _ = parse_report(report)
-
-
-FALLBACK = f"## Fallback\n\n- 🟠 a finding\n\n{MARKER}"
-
-
-def test_the_422_fallback_posts_the_reports_fallback_verbatim_without_comments() -> (
-    None
-):
-    report = parse_report(
-        report_json(
-            f"## Summary\n\n{MARKER}",
-            [{"path": "a.py", "line": 9, "body": "b"}],
-            FALLBACK,
-        )
-    )
-
-    assert fallback_payload(report) == {
-        "commit_id": HEAD,
-        "event": "COMMENT",
-        "body": FALLBACK,
-        "comments": [],
-    }
-
-
-def test_an_inline_comment_on_the_first_line_parses() -> None:
-    report = report_json(MARKER, [{"path": "a.py", "line": 1, "body": "b"}])
-
-    assert parse_report(report).inline == (Comment("a.py", 1, "b"),)
-
-
-def test_a_body_ending_in_a_newline_after_its_marker_parses_unchanged() -> None:
-    report = report_json(f"text\n{MARKER}\n", [], f"bullets\n{MARKER}\n")
-
-    parsed = parse_report(report)
-
-    assert (parsed.summary, parsed.fallback) == (
-        f"text\n{MARKER}\n",
-        f"bullets\n{MARKER}\n",
-    )
-
-
-@pytest.mark.parametrize(
-    "report",
-    [
-        "not json",
-        "[]",
-        json.dumps({**golden_json(), "headSha": None}),
-        json.dumps({**golden_json(), "headSha": "abc"}),
-        json.dumps({**golden_json(), "headSha": HEAD.upper()}),
-        json.dumps({k: v for k, v in golden_json().items() if k != "rendered"}),
-        report_json("no marker", []),
-        report_json(f"{MARKER}\ntext", []),
-        report_json(MARKER, [], "no marker"),
-        report_json(MARKER, [], 0),
-        report_json(MARKER, [{"path": "a", "line": True, "body": "b"}]),
-        report_json(MARKER, [{"path": "a", "line": 0, "body": "b"}]),
-    ],
-    ids=[
-        "not-json",
-        "array",
-        "null-head",
-        "short-head",
-        "upper-case-head",
-        "no-rendered",
-        "no-marker",
-        "marker-not-last",
-        "fallback-without-marker",
-        "fallback-not-text",
-        "bool-line",
-        "line-0",
-    ],
-)
-def test_a_malformed_report_exits_2_before_any_gh_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: str
-) -> None:
-    # No gh on PATH: a call would fail with another code.
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("GH_REPO", "o/r")
-    path = tmp_path / "review.json"
-    _ = path.write_text(report)
-
-    assert main(["post", "--pr", "1", "--report", str(path)]) == 2
-
-
-@pytest.mark.parametrize(
-    ("summary", "fallback", "field"),
-    [("no marker", MARKER, "summary"), (MARKER, "no marker", "fallback")],
-)
-def test_a_body_without_its_marker_is_named_in_the_error(
-    summary: str, fallback: str, field: str
-) -> None:
-    with pytest.raises(UsageError, match=rf"rendered\.{field} "):
-        _ = parse_report(report_json(summary, [], fallback))
-
-
-@pytest.mark.parametrize("sha", ["abc", HEAD.upper(), HEAD + "0", ""])
-def test_posted_with_a_bad_sha_exits_2_before_any_gh_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sha: str
-) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("GH_REPO", "o/r")
-
-    assert main(["posted", "--pr", "1", "--sha", sha]) == 2
-
-
-def test_a_missing_report_exits_2(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GH_REPO", "o/r")
-
-    assert main(["post", "--pr", "1", "--report", str(tmp_path / "none.json")]) == 2
-
+from post import UsageError, main, provider_key, redact, secrets
 
 # The provider table
 
@@ -377,58 +70,6 @@ def test_provider_env_prints_only_the_variable(
     assert capsys.readouterr().out == "OPENAI_API_KEY\n"
 
 
-# Already posted
-
-
-def rest_review(login: str, commit: str, body: str) -> dict[str, object]:
-    return {
-        "id": 1,
-        "user": {"login": login},
-        "body": body,
-        "state": "COMMENTED",
-        "commit_id": commit,
-    }
-
-
-@pytest.mark.parametrize(
-    ("review", "expected"),
-    [
-        (rest_review(BOT, HEAD, golden().summary), True),
-        (rest_review("someone", HEAD, golden().summary), False),
-        (rest_review(BOT, "f" * 40, golden().summary), False),
-        (rest_review(BOT, HEAD, "a comment of another workflow"), False),
-        (
-            {"id": 1, "user": None, "body": golden().summary, "commit_id": HEAD},
-            False,
-        ),
-    ],
-    ids=["ours", "not-the-bot", "other-sha", "no-marker", "ghost-user"],
-)
-def test_posted_holds_only_for_the_bots_summary_on_the_sha(
-    review: dict[str, object], *, expected: bool
-) -> None:
-    listed = reviews(json.dumps([review]))
-
-    assert already_posted(listed, HEAD) is expected
-
-
-def test_reviews_refuse_an_answer_that_is_no_list() -> None:
-    with pytest.raises(GhError):
-        _ = reviews('{"message": "Bad credentials"}')
-
-
-def test_reviews_reads_every_page_gh_paginate_prints() -> None:
-    first, second = (
-        rest_review("a", HEAD, ""),
-        rest_review(BOT, HEAD, golden().summary),
-    )
-
-    listed = reviews(json.dumps([first]) + "\n" + json.dumps([second]) + "\n")
-
-    assert len(listed) == 2
-    assert already_posted(listed, HEAD)
-
-
 # Redaction
 
 KEY = "sk-live-0123456789abcdef"
@@ -462,6 +103,27 @@ def test_redact_copies_a_directory_whole_under_its_name(tmp_path: Path) -> None:
     assert (
         tmp_path / "out" / "review-o-r-1-abc" / "sub" / "deep.md"
     ).read_text() == "*" * len(KEY)
+
+
+def test_redact_drops_every_link_and_never_reads_through_one(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    (outside / "dir").mkdir(parents=True)
+    _ = (outside / "file.md").write_text("unlisted")
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    _ = (notes / "plan.md").write_text("plain")
+    (notes / "file-link").symlink_to(outside / "file.md")
+    (notes / "dir-link").symlink_to(outside / "dir")
+    (notes / "dangling").symlink_to(tmp_path / "gone")
+    (tmp_path / "top-link").symlink_to(outside / "file.md")
+
+    leaked = redact([notes, tmp_path / "top-link"], [KEY], tmp_path / "out")
+
+    assert leaked == []
+    assert sorted(
+        str(path.relative_to(tmp_path / "out"))
+        for path in (tmp_path / "out").rglob("*")
+    ) == ["notes", "notes/plan.md"]
 
 
 @contextmanager
@@ -600,58 +262,6 @@ def test_secrets_refuse_an_unset_name() -> None:
 
 # Properties
 
-comments = st.integers(min_value=1, max_value=10**6).flatmap(
-    lambda line: st.builds(
-        Comment,
-        path=st.text(min_size=1, max_size=40),
-        line=st.just(line),
-        body=st.text(max_size=200),
-        start_line=st.none()
-        if line == 1
-        else st.none() | st.integers(min_value=1, max_value=line - 1),
-    )
-)
-
-
-def body(text: str, marker: str, end: str) -> MarkedBody:
-    """A body as the kernel lays it out: any text, then the marker line last."""
-    return MarkedBody(f"{text}\n{marker}{end}")
-
-
-markers = st.integers(min_value=1, max_value=999).map(marker)
-bodies = st.builds(body, st.text(max_size=300), markers, st.sampled_from(["", "\n"]))
-reports = st.builds(
-    Report,
-    head_sha=st.just(HEAD),
-    summary=bodies,
-    fallback=bodies,
-    inline=st.lists(comments, max_size=5).map(tuple),
-)
-
-
-@given(bodies, bodies)
-def test_both_bodies_post_as_the_report_gives_them(summary: str, fallback: str) -> None:
-    report = parse_report(report_json(summary, [], fallback))
-
-    assert review_payload(report)["body"] == summary
-    assert fallback_payload(report)["body"] == fallback
-
-
-@given(reports)
-def test_the_payload_keeps_each_comment_in_order_on_the_new_side_of_the_head(
-    report: Report,
-) -> None:
-    payload = review_payload(report)
-    sent = cast("list[dict[str, object]]", payload["comments"])
-
-    assert payload["commit_id"] == report.head_sha
-    assert [c["body"] for c in sent] == [c.body for c in report.inline]
-    assert all(c["side"] == "RIGHT" for c in sent)
-    assert [(c.get("start_line"), c.get("start_side")) for c in sent] == [
-        (c.start_line, None if c.start_line is None else "RIGHT") for c in report.inline
-    ]
-
-
 key_like = st.text(
     alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
     min_size=8,
@@ -696,7 +306,7 @@ def test_a_redacted_store_never_holds_the_secret(
         assert len(payloads(copy)) == len(rows)
 
 
-# End to end: post.py on the runner's python3, the fake gh on PATH
+# End to end: the fake gh on PATH
 
 FAKE_GH = os.environ.get("FAKE_GH")
 needs_fake_gh = pytest.mark.skipif(
@@ -707,7 +317,7 @@ needs_fake_gh = pytest.mark.skipif(
 
 @pytest.fixture
 def github(tmp_path: Path) -> Iterator[dict[str, str]]:
-    """The env of a post step against PR #1 of the fake GitHub: `feat`
+    """The env of a review of PR #1 on the fake GitHub: `feat`
     changes three files of `main`, both pushed to its origin, as gh.bats sets
     it up. The repo is `tmp_path / "repo"`, on `feat`."""
     assert FAKE_GH is not None
@@ -755,7 +365,6 @@ def github(tmp_path: Path) -> Iterator[dict[str, str]]:
     yield env
 
 
-# src/a.py has two lines, so a comment over both lands on the diff.
 BASE_FILES = {"src/a.py": "a = 1\nb = 2\n", "src/b.py": "b = 1\n", "README.md": "hi\n"}
 
 
@@ -765,248 +374,7 @@ def write_files(repo: Path, files: dict[str, str]) -> None:
         _ = (repo / path).write_text(text)
 
 
-def head_of(env: dict[str, str]) -> str:
-    return gh_json(env, ["pr", "view", "1", "--json", "headRefOid"])["headRefOid"]
-
-
-def gh_json(env: dict[str, str], args: list[str]) -> dict[str, str]:
-    out = subprocess.run(
-        ["gh", *args], env=env, check=True, capture_output=True, encoding="utf-8"
-    ).stdout
-    return cast("dict[str, str]", json.loads(out))
-
-
-def run_post(
-    env: dict[str, str], tmp_path: Path, rendered: dict[str, object] | None = None
-) -> subprocess.CompletedProcess[str]:
-    """Posts the golden report on the PR's head, the rendered fields given
-    replaced."""
-    report = write_report(env, tmp_path, rendered)
-    return post_py(env, ["post", "--pr", "1", "--report", str(report)])
-
-
-def post_in_process(
-    env: dict[str, str],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    rendered: dict[str, object] | None = None,
-) -> list[float]:
-    """Posts as run_post does, inside this process with a fake clock: the
-    seconds it slept, in order."""
-    for name in ("PATH", "HARNESS_DRY_RUN_GH_STATE", "GH_REPO"):
-        monkeypatch.setenv(name, env[name])
-    slept: list[float] = []
-    post("o/r", 1, read_report(write_report(env, tmp_path, rendered)), slept.append)
-    return slept
-
-
-def write_report(
-    env: dict[str, str], tmp_path: Path, rendered: dict[str, object] | None
-) -> Path:
-    golden_report = golden_json()
-    golden_rendered = cast("dict[str, object]", golden_report["rendered"])
-    report = tmp_path / "review.json"
-    _ = report.write_text(
-        json.dumps(
-            {
-                **golden_report,
-                "headSha": head_of(env),
-                "rendered": {**golden_rendered, **(rendered or {})},
-            }
-        )
-    )
-    return report
-
-
-def post_py(env: dict[str, str], args: list[str]) -> subprocess.CompletedProcess[str]:
-    """post.py as the workflow runs it: the runner's python3, isolated."""
-    return subprocess.run(
-        [os.environ["STDLIB_PYTHON"], "-I", str(POST), *args],
-        env=env,
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-
-def stored_pr(env: dict[str, str]) -> dict[str, list[dict[str, object]]]:
-    text = (Path(env["HARNESS_DRY_RUN_GH_STATE"]) / "prs" / "1.json").read_text()
-    return cast("dict[str, list[dict[str, object]]]", json.loads(text))
-
-
-def create_calls(env: dict[str, str]) -> int:
-    log = (Path(env["HARNESS_DRY_RUN_GH_STATE"]) / "calls.log").read_text()
-    return sum("--method POST" in line for line in log.splitlines())
-
-
-ON_DIFF: list[dict[str, object]] = [{"path": "src/a.py", "line": 2, "body": "on b\n"}]
-
-
-@needs_fake_gh
-def test_a_post_creates_one_review_with_the_summary_and_inline_comment(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    result = run_post(github, tmp_path, {"inline": ON_DIFF})
-
-    assert result.returncode == 0, result.stderr
-    pr = stored_pr(github)
-    assert [
-        (r["author"], r["body"], r["commit"], r["state"]) for r in pr["reviews"]
-    ] == [
-        (
-            {"login": BOT},
-            golden().summary,
-            {"oid": head_of(github)},
-            "COMMENTED",
-        )
-    ]
-    threads = pr["reviewThreads"]
-    assert [(t["path"], t["line"], t["diffSide"]) for t in threads] == [
-        ("src/a.py", 2, "RIGHT")
-    ]
-    assert create_calls(github) == 1
-
-
-@needs_fake_gh
-def test_a_comment_off_the_diff_github_serves_is_left_out_of_the_review(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    off_diff = {"path": "src/Api.hs", "line": 12, "body": "not in this PR\n"}
-
-    result = run_post(github, tmp_path, {"inline": [*ON_DIFF, off_diff]})
-
-    assert result.returncode == 0, result.stderr
-    pr = stored_pr(github)
-    assert [r["body"] for r in pr["reviews"]] == [golden().summary]
-    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 2)]
-    assert "src/Api.hs:12" in result.stderr
-    assert create_calls(github) == 1
-
-
-@needs_fake_gh
-def test_a_second_post_on_the_same_head_posts_nothing(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    _ = run_post(github, tmp_path)
-
-    result = run_post(github, tmp_path)
-
-    assert result.returncode == 0, result.stderr
-    assert len(stored_pr(github)["reviews"]) == 1
-    assert create_calls(github) == 1
-
-
-@needs_fake_gh
-def test_posted_finds_the_review_a_post_made(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    _ = run_post(github, tmp_path)
-
-    def posted(sha: str) -> str:
-        result = post_py(github, ["posted", "--pr", "1", "--sha", sha])
-        assert result.returncode == 0, result.stderr
-        return result.stdout
-
-    assert posted(head_of(github)) == "true\n"
-    assert posted("f" * 40) == "false\n"
-
-
-@needs_fake_gh
-def test_after_a_422_one_retry_posts_the_reports_fallback_alone(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    (Path(github["HARNESS_DRY_RUN_GH_STATE"]) / "review-422").touch()
-
-    result = run_post(github, tmp_path, {"fallback": FALLBACK})
-
-    assert result.returncode == 0, result.stderr
-    pr = stored_pr(github)
-    assert [r["body"] for r in pr["reviews"]] == [FALLBACK]
-    assert pr.get("reviewThreads", []) == []
-    assert create_calls(github) == 2
-
-
-RANGED: list[dict[str, object]] = [
-    {"path": "src/a.py", "startLine": 1, "line": 2, "body": "over two lines\n"}
-]
-
-
-@needs_fake_gh
-def test_a_post_puts_a_comment_over_lines_on_one_thread_from_its_start_line(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    result = run_post(github, tmp_path, {"inline": RANGED})
-
-    assert result.returncode == 0, result.stderr
-    threads = stored_pr(github)["reviewThreads"]
-    assert [(t["path"], t.get("startLine"), t["line"]) for t in threads] == [
-        ("src/a.py", 1, 2)
-    ]
-    assert create_calls(github) == 1
-
-
-@needs_fake_gh
-def test_after_a_422_a_comment_over_lines_is_posted_on_its_last_line_first(
-    github: dict[str, str], tmp_path: Path
-) -> None:
-    (Path(github["HARNESS_DRY_RUN_GH_STATE"]) / "review-422").touch()
-
-    result = run_post(github, tmp_path, {"inline": RANGED, "fallback": FALLBACK})
-
-    assert result.returncode == 0, result.stderr
-    pr = stored_pr(github)
-    assert [r["body"] for r in pr["reviews"]] == [golden().summary]
-    assert [
-        (t["path"], t.get("startLine"), t["line"]) for t in pr["reviewThreads"]
-    ] == [("src/a.py", None, 2)]
-    assert create_calls(github) == 2
-
-
-def seed(env: dict[str, str], name: str, text: str = "") -> None:
-    _ = (Path(env["HARNESS_DRY_RUN_GH_STATE"]) / name).write_text(text)
-
-
-@needs_fake_gh
-def test_a_create_after_a_refused_one_waits_a_second_first(
-    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seed(github, "review-422")
-
-    slept = post_in_process(github, tmp_path, monkeypatch, {"fallback": FALLBACK})
-
-    assert [r["body"] for r in stored_pr(github)["reviews"]] == [FALLBACK]
-    assert slept == [1.0]
-
-
-@needs_fake_gh
-def test_a_secondary_rate_limit_waits_a_minute_then_creates_the_review(
-    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seed(github, "review-403", "2")
-
-    slept = post_in_process(github, tmp_path, monkeypatch, {"inline": ON_DIFF})
-
-    pr = stored_pr(github)
-    assert [r["body"] for r in pr["reviews"]] == [golden().summary]
-    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 2)]
-    assert slept == [60.0, 60.0]
-    assert create_calls(github) == 3
-
-
-@needs_fake_gh
-def test_a_rate_limit_past_three_waits_fails_the_post(
-    github: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seed(github, "review-403", "4")
-
-    with pytest.raises(GhError, match="secondary rate limit"):
-        _ = post_in_process(github, tmp_path, monkeypatch)
-
-    assert stored_pr(github).get("reviews", []) == []
-    assert create_calls(github) == 4
-
-
-# A whole review run, then its post: the review flow driven as the pipeline's
+# A whole review run: the review flow driven as the pipeline's
 # OpenCode drives it, the plugin's envelopes through the built adapter into the
 # real kernel, offline against the fake gh. Its laws have their own unit and
 # property tests in the kernel; this holds the pieces together.
@@ -1037,8 +405,6 @@ class ReviewRun:
     # The reviewers the first `state next` of review_group told the lead to
     # spawn, slot to role.
     batch: dict[str, str]
-    # `state report review --json`, as the workflow writes it.
-    report: Path
 
 
 @pytest.fixture
@@ -1107,9 +473,7 @@ def review_run(
         "R1=met",
     )
     step("handback.done", "--assessment", "a changed its value")
-    report = tmp_path / "review.json"
-    _ = report.write_text(state("report", "review", "--pr", PR_URL, "--json"))
-    return ReviewRun(env, batch, report)
+    return ReviewRun(env, batch)
 
 
 def research(repo: Path, role: str) -> None:
@@ -1159,27 +523,6 @@ def handback(slot: str) -> str:
     settled = "\n## Requirements\nR1 Met a is 2" if slot.startswith("G") else ""
     coverage = "\n".join(covered)
     return f"READY\n## Coverage\n{coverage}\n## Findings\n{found}{settled}"
-
-
-@needs_fake_gh
-def test_a_review_run_posts_its_kept_finding_on_the_prs_head(
-    review_run: ReviewRun,
-) -> None:
-    report = cast("dict[str, object]", json.loads(review_run.report.read_text()))
-
-    result = post_py(
-        review_run.env, ["post", "--pr", "1", "--report", str(review_run.report)]
-    )
-
-    assert result.returncode == 0, result.stderr
-    findings = cast("list[dict[str, dict[str, str]]]", report["findings"])
-    assert (report["verdict"], [f["properties"]["findingId"] for f in findings]) == (
-        "changes_needed",
-        [FINDING],
-    )
-    pr = stored_pr(review_run.env)
-    assert [r["commit"] for r in pr["reviews"]] == [{"oid": head_of(review_run.env)}]
-    assert [(t["path"], t["line"]) for t in pr["reviewThreads"]] == [("src/a.py", 1)]
 
 
 @needs_fake_gh

@@ -15,6 +15,7 @@ module State.Review.Gather (
     Page (..),
     Issue (..),
     Comment (..),
+    Trusted,
     Author (..),
     Association (..),
     Thread (..),
@@ -52,13 +53,11 @@ import Data.ByteString qualified as ByteString
 import Data.Char (isOctDigit, ord)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
-import Data.List (find, isPrefixOf, sortOn)
+import Data.List (isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, mapMaybe)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -82,13 +81,13 @@ import State.Review.Finding (
     roundText,
  )
 import State.Review.Log (Change (..), DiffFile (..), Source (..))
+import State.Review.Noise (Defaults (..), attrs, classify, parseAttributes)
 import State.Review.Render (
     Hunk (..),
     PostedBullet (..),
     parseBullets,
     parseInline,
  )
-import State.Review.Skip (Filter)
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -136,8 +135,10 @@ gatherDocument =
         , "    pullRequest(number: $number) {"
         , "      title body baseRefOid headRefOid"
         , "      " <> commentsField 100
-        , "      closingIssuesReferences(first: 10) { totalCount nodes { number title body url "
+        , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
             <> "repository { nameWithOwner } "
+            <> commentFields
+            <> " "
             <> commentsField 100
             <> " } }"
         , "      reviews(first: 100) { totalCount nodes { " <> commentFields <> " } }"
@@ -286,7 +287,8 @@ data Page a = Page {total :: Natural, nodes :: [a]}
 data Issue = Issue
     { number :: Natural
     , title :: Text
-    , body :: Text
+    , opening :: Comment
+    -- ^ The issue's author and body: GitHub's issue is a comment too.
     , url :: Text
     , repository :: Repo
     -- ^ The issue's repository: a PR may close another repository's issue.
@@ -322,26 +324,29 @@ data Association
     | UnknownAssociation Text
     deriving stock (Eq, Show)
 
-{- | A comment whose text may reach a source: ours, or by the repository's
-owner, a member of its organization or a collaborator. Anyone else may open
-a PR or comment on one, so their text never reaches a model. Only 'trusted'
-makes one.
+{- | A comment or issue whose text may reach a source: ours, or by the
+repository's owner, a member of its organization or a collaborator. Anyone
+else may open an issue or a PR or comment on one, so their text never
+reaches a model. Only 'trusted' makes one.
 -}
-newtype Trusted = Trusted Comment
+newtype Trusted a = Trusted a
 
-trusted :: Comment -> Maybe Trusted
-trusted c = case c.author of
-    Viewer -> Just (Trusted c)
+-- | The value given, trusted when its opening comment's author is.
+trusted :: (a -> Comment) -> a -> Maybe (Trusted a)
+trusted opening a = case c.author of
+    Viewer -> Just (Trusted a)
     Login _ -> case c.association of
-        Owner -> Just (Trusted c)
-        Member -> Just (Trusted c)
-        Collaborator -> Just (Trusted c)
+        Owner -> Just (Trusted a)
+        Member -> Just (Trusted a)
+        Collaborator -> Just (Trusted a)
         Contributor -> Nothing
         FirstTimeContributor -> Nothing
         FirstTimer -> Nothing
         Mannequin -> Nothing
         NoAssociation -> Nothing
         UnknownAssociation _ -> Nothing
+  where
+    c = opening a
 
 data Thread = Thread
     { path :: Text
@@ -385,7 +390,7 @@ parseGather value = do
         Issue
             <$> o .: "number"
             <*> o .: "title"
-            <*> bodyOf o
+            <*> commentOf o
             <*> o .: "url"
             <*> (o .: "repository" >>= repoNamed)
             <*> commentsOf o
@@ -412,7 +417,11 @@ oldestFirst :: Page Comment -> Page Comment
 oldestFirst p = p {nodes = sortOn (.createdAt) p.nodes}
 
 comment :: Value -> Parser Comment
-comment = withObject "comment" $ \o -> do
+comment = withObject "comment" commentOf
+
+-- | A comment's fields, in a comment or in an issue, which carries them too.
+commentOf :: Object -> Parser Comment
+commentOf o = do
     viewer <- o .: "viewerDidAuthor"
     login <- o .:? "author" >>= traverse (.: "login")
     association <- associationOf <$> o .: "authorAssociation"
@@ -482,7 +491,8 @@ finding still counts. A comment that does not read back is no finding: its
 text stays in the @earlier_threads@ body for the lead to read. What else
 the 'trusted' authors wrote on the PR or its issues is data, in the
 @pr_body@ and @linked_issue@ bodies, and never a finding. Other authors'
-comments are left out of every body, and counted.
+comments are left out of every body, and counted, and so are the title and
+body of an issue another author opened.
 -}
 fromPr :: GatherReply -> FromPr
 fromPr reply =
@@ -543,6 +553,7 @@ ourMarker thread = case thread.comments.nodes of
     Comment {author = Viewer, body} : _ -> case parseMarker body of
         Just (FindingMarker fid posted) -> Just (body, (fid, posted))
         Just (SummaryMarker _) -> Nothing
+        Just (PartMarker {}) -> Nothing
         Nothing -> Nothing
     Comment {author = Login _} : _ -> Nothing
     [] -> Nothing
@@ -583,7 +594,8 @@ prBody reply others =
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
 comments as a 'timeline'. Another repository's issue is left out: anyone
-may write one, and @Fixes other/repo#1@ links it.
+may write one, and @Fixes other/repo#1@ links it. An issue 'trusted' does
+not let through keeps only its number and its trusted comments.
 -}
 issuesBody :: Repo -> Page Issue -> Text
 issuesBody repository issues =
@@ -598,16 +610,24 @@ issuesBody repository issues =
   where
     own = [i | i <- issues.nodes, i.repository == repository]
     issuePart i =
-        ( "## #"
-            <> tshow i.number
-            <> " "
-            <> i.title
-            <> "\n"
-            <> i.url
-            <> "\n\n"
-            <> capped i.body
-        )
-            : timeline i.comments [] []
+        maybe (withheld i) (pure . opened) (trusted (.opening) i)
+            <> timeline i.comments [] []
+    withheld i =
+        [ "## #" <> tshow i.number
+        , "Issue title and body " <> notTrusted <> " left out."
+        ]
+
+-- | A trusted issue's number, title, URL and body.
+opened :: Trusted Issue -> Text
+opened (Trusted i) =
+    "## #"
+        <> tshow i.number
+        <> " "
+        <> i.title
+        <> "\n"
+        <> i.url
+        <> "\n\n"
+        <> capped i.opening.body
 
 {- | Each of our threads with every reply, and the summary bullets that did
 not read back. Resolved and outdated threads are marked: the lead decides
@@ -686,19 +706,23 @@ threadMarks thread =
 {- | The comments 'trusted' lets through, each with its label, and a line
 counting the ones it left out.
 -}
-keepTrusted :: [(label, Comment)] -> ([(label, Trusted)], [Text])
+keepTrusted :: [(label, Comment)] -> ([(label, Trusted Comment)], [Text])
 keepTrusted given =
     ( kept
     , leftOutLine
         (length given - length kept)
-        "comment not by us or an owner, member or collaborator"
-        "comments not by us or an owner, member or collaborator"
+        ("comment " <> notTrusted)
+        ("comments " <> notTrusted)
     )
   where
-    kept = [(label, t) | (label, c) <- given, Just t <- [trusted c]]
+    kept = [(label, t) | (label, c) <- given, Just t <- [trusted id c]]
+
+-- | Why the gather left a text out: 'trusted' did not let its author through.
+notTrusted :: Text
+notTrusted = "not by us or an owner, member or collaborator"
 
 -- | A comment by its author, stamped in ISO 8601 and followed by the labels given.
-stampedText :: [Text] -> Trusted -> Text
+stampedText :: [Text] -> Trusted Comment -> Text
 stampedText labels (Trusted c) =
     "**"
         <> authorText
@@ -837,21 +861,22 @@ commitLine c = "- `" <> Text.take 7 (shaText c.sha) <> "` " <> c.subject
 
 -- * The diff index
 
-{- | The files of a @ctx diff@ folder the diff index reads: each filter's
-paths, one per line, under its 'filterName'.
+{- | The files of a @ctx diff@ folder the diff index reads. @attributes@ is
+@git check-attr -a -z@ on the changed paths, as 'parseAttributes' reads it.
 -}
 data DiffFolder = DiffFolder
     { index :: Text
     , status :: Text
     , diff :: Text
-    , filtered :: Map Filter Text
+    , attributes :: Text
     }
     deriving stock (Eq, Show)
 
 {- | The diff's files: paths from @index@ (from @--name-only -z@, so never
 quoted), each change from @status@, row for row in the same order, and the
-hunks from the @\@\@@ headers inside each file's range of @diff@. A folder
-whose files disagree is a bug: 'Left'.
+hunks from the @\@\@@ headers inside each file's range of @diff@. Its filter
+is the one 'classify' gives from its attributes and its change's 'Defaults'.
+A folder whose files disagree is a bug: 'Left'.
 
 A path 'parsePath' refuses, with a space or a colon, is left out: no finding
 can name it, and the reviewers still read it in the diff.
@@ -867,22 +892,39 @@ diffIndex folder = do
                 <> show (length changes)
                 <> " status rows"
             )
-    catMaybes <$> zipWithM file rows changes
+    byPath <- parseAttributes folder.attributes
+    catMaybes <$> zipWithM (file byPath) rows changes
   where
-    file (raw, first, final) change = do
-        hunks <- traverse hunkOf (filter (Text.isPrefixOf "@@ ") (slice first final))
-        pure
-            ( DiffFile
-                <$> parsePath raw
-                <*> change
-                <*> pure (find (Set.member raw . marked) [minBound .. maxBound])
-                <*> pure hunks
-            )
+    file byPath (raw, first, final) change = do
+        let section = slice first final
+        hunks <- traverse hunkOf (filter (Text.isPrefixOf "@@ ") section)
+        pure $ do
+            path <- parsePath raw
+            change' <- change
+            let given = Map.findWithDefault (attrs []) path byPath
+            pure
+                (DiffFile path change' (classify given path (defaultsOf change' section)) hunks)
     diffLines = Text.lines folder.diff
     slice first final = take (final - first + 1) (drop (first - 1) diffLines)
-    -- The first filter in order wins: ctx lists a file under each it matches.
-    marked kind = Map.findWithDefault Set.empty kind byFilter
-    byFilter = Set.fromList . Text.lines <$> folder.filtered
+
+{- | What the default rules may read of a file with this change and diff
+section. An added file's header is its first 40 lines, the @+@ lines of its one
+hunk. A renamed or copied file gets no default: a PR that moves an edited file
+into vendor\/ must not hide its edits, as git shows no deletion beside it.
+-}
+defaultsOf :: Change -> [Text] -> Defaults
+defaultsOf = \case
+    Added ->
+        PathAndHeader
+            . take 40
+            . mapMaybe (Text.stripPrefix "+")
+            . drop 1
+            . dropWhile (not . Text.isPrefixOf "@@ ")
+    Modified -> const PathRules
+    Deleted -> const PathRules
+    TypeChanged -> const PathRules
+    Renamed _ -> const NoDefaults
+    Copied _ -> const NoDefaults
 
 -- | @<path> <first> <last>@, read from the right: the path may hold spaces.
 indexRow :: Text -> Either String (Text, Int, Int)

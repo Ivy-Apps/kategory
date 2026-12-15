@@ -4,10 +4,26 @@
 
 **2 findings** · 1 nit · read 9 of 10 files
 
+### Blocking (1)
+
 - 🟠 Major · 🐛 Bug · Confirmed
   [The limit resets when the server restarts.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR42) · New
   <!-- review-location: src/limiter.ts:42 -->
   <!-- review:F2.regressions.1 round:2 -->
+
+<details><summary>Skipped noise files (1)</summary>
+
+- `package-lock.json` (generated)
+
+</details>
+
+<details><summary>Deferred files (1)</summary>
+
+- `docs/guide.md` (prose only &lt;!-- no code)
+
+</details>
+
+### Not blocking (1)
 
 - 🟡 Minor · 🧪 Tests
   [No test covers the 429 reply.](https://github.com/o/r/pull/1/files#diff-7859a5148ded19af212367ec9a3558864109c5515dea657bc8f11ee238765dc7) · Still open
@@ -38,15 +54,7 @@ This PR adds rate limiting to the API. One problem: the limit resets when the se
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 90% of its files.
-
-</details>
-
-<details><summary>Files not read (2)</summary>
-
-- `package-lock.json` (generated)
-
-- `docs/guide.md` (deferred: prose only &lt;!-- no code)
+- No verdict while a reviewer failed or the review read under 70% of its files.
 
 </details>
 
@@ -91,13 +99,15 @@ This PR adds rate limiting to the API. One problem: the limit resets when the se
 
 Round 2 · Fuel Max · 12m 34s
 
-4 reviewers: 2 on claude-opus-4-5 · 1 on claude-sonnet-4-5 · 1 on the default model
+5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out
+Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+
+Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+
+Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
 
 </details>
-
-<!-- review:summary round:2 -->
 
 
 <!-- inline comment on src/limiter.ts:42 -->
@@ -118,3 +128,17 @@ After a deploy, every client gets a fresh quota.
 
 <!-- review-location: src/limiter.ts:42 -->
 <!-- review:F2.regressions.1 round:2 -->
+
+
+<!-- inline comment on src/limiter.ts:30 -->
+
+⚪ Nit · 📐 Design
+
+**`cnt` reads better as `count`.**
+
+The house rules ask for full words.
+
+**Fix:** Rename `cnt` to `count`.
+
+<!-- review-location: src/limiter.ts:12 -->
+<!-- review:F2.house-rules.1 round:2 -->

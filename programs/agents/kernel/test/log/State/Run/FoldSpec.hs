@@ -7,7 +7,7 @@ import Data.List (find, genericLength, inits, intercalate)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -85,10 +85,17 @@ import State.Review.FindingGen (
     genFinding,
     genFindingId,
     genLocation,
+    genVerification,
  )
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (Reviewer (Grouped), ReviewerId (GroupId))
+import State.Review.Seed (
+    DiffFacts (..),
+    Tier (Code),
+    Tiered (..),
+    Triviality (NotTrivial),
+ )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..), wholeDiff)
 import State.Role (drawnOutcomes, fuelTakes)
 import State.Role qualified as Role
@@ -227,7 +234,7 @@ import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..), Sing (PlanS))
 import State.Step.Review (Outcome (..))
 import State.Step.ReviewRun (
-    Outcome (HandBackDone),
+    Outcome (HandBackDone, OwnersDone, ReviewPlanDone, TriageRegroup),
     Sing (HandBack),
  )
 import State.Step.Ship (Outcome (..), Sing (SimplifyPR))
@@ -317,6 +324,16 @@ spec = describe "State.Run.Fold" $ do
             reviewed
                 [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other), raised]
                 `shouldBe` reviewed [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other)]
+        it "refuses a verdict on a finding the review never raised" . hedgehog $ do
+            verification <- forAll genVerification
+            reviewed [FindingVerified fid verification]
+                === Left (ReviewRefused (Log.UnknownFinding fid))
+        it "keeps the latest verdict on each raised finding" . hedgehog $ do
+            verdicts <- forAll (Gen.nonEmpty (Range.linear 1 5) genVerification)
+            ( Map.lookup fid . (.verifications)
+                    <$> reviewed (raised : map (FindingVerified fid) (toList verdicts))
+                )
+                === Right (Just (NonEmpty.last verdicts))
         let api = shardId "api"
             plannedFor file =
                 ShardPlanned
@@ -565,6 +582,92 @@ spec = describe "State.Run.Fold" $ do
                     )
                 )
                     <$> replayed events
+            -- The pr-review graph, each write as the shell logs it.
+            prGraph = either (error . show) id (graph Block.prReview)
+            prWritten =
+                foldl
+                    ( \logged event ->
+                        let soFar = logOf (started :| logged)
+                         in logged
+                                <> Fold.gatheredBy
+                                    (either (error . show) (.review.sources) (replay prGraph soFar))
+                                    (toList soFar)
+                                    (genericLength logged + 1)
+                                    event
+                                <> [event]
+                    )
+                    [fuelSet Balanced]
+            prReplayed events = replay prGraph (logOf (started :| prWritten events))
+            skepticSpawn = tookIn (scopePath "risk") DeriskResearchSpawned
+            -- The skeptic spawned at seq 10, its span 11, handing back after the plan or before it.
+            -- As the shell logs it: the skeptic joins the researchers' family.
+            skepticRun =
+                [ skepticSpawn
+                , SpanStarted
+                    ( SpanStart
+                        skeptic
+                        researcher
+                        (Harness "claude-code")
+                        "Read it."
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                    )
+                , SpanEnded
+                    (SpanId 11)
+                    (WithHandback (Told ReadyWord) "READY\nC1. a lock is taken twice")
+                    unreported
+                    Nothing
+                ]
+            plan =
+                tookIn
+                    mempty
+                    (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
+            prNotes = tookIn (scopePath "risk") NotesDone
+            prCauses st = [Cause.causeIdText c.id | c <- Cause.causes st.review.causes]
+            owned = tookIn mempty OwnersDone
+            regroup = tookIn mempty TriageRegroup
+            -- One reviewer planted by the plan, sent and handed back.
+            reviewedRound =
+                [ ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
+                , plan
+                , prNotes
+                , owned
+                , ReviewerMoved (Slot (GroupId 1) WholeDiff) ReviewerSent
+                , ReviewerMoved
+                    (Slot (GroupId 1) WholeDiff)
+                    (ReviewerHandedBack (Told ReadyWord) Nothing)
+                ]
+            -- How many times the writes log the risk.
+            prRisks events = length [() | ReviewGathered _ (Log.Body Log.Risk _) <- prWritten events]
+        it "pr-review: the lead plans while the skeptic works, then awaits it" $
+            atName <$> prReplayed (ownWrite <> take 2 skepticRun <> [plan])
+                `shouldBe` Right (Just (StateName "risk/researchers"))
+        it
+            "pr-review: the skeptic's hand-back during the plan lands on its fork, its causes listed at notes"
+            $ ( (\st -> (atName st, prCauses st))
+                    <$> prReplayed (ownWrite <> skepticRun <> [plan, prNotes])
+              )
+                `shouldBe` Right (Just (StateName "owners"), ["C1"])
+        it
+            "pr-review: the skeptic's hand-back after the plan lands on its fork, its causes listed at notes"
+            $ ( (\st -> (atName st, prCauses st))
+                    <$> prReplayed
+                        (ownWrite <> take 2 skepticRun <> [plan] <> drop 2 skepticRun <> [prNotes])
+              )
+                `shouldBe` Right (Just (StateName "owners"), ["C1"])
+        it
+            "pr-review: a regroup round passes the skeptic's await at once, its risk logged once"
+            $ let regrouped = ownWrite <> skepticRun <> reviewedRound <> [regroup, plan]
+               in ( atName <$> prReplayed regrouped
+                  , (\st -> (atName st, prCauses st)) <$> prReplayed (regrouped <> [prNotes])
+                  , prRisks (regrouped <> [prNotes])
+                  )
+                    `shouldBe` ( Right (Just (StateName "risk/notes"))
+                               , Right (Just (StateName "owners"), ["C1"])
+                               , 1
+                               )
         it
             "logs the risk loop's hand-backs as its risk at its notes, and ends with every kind"
             $ fmap
@@ -1219,6 +1322,20 @@ spec = describe "State.Run.Fold" $ do
             closed n =
                 SpanEnded (SpanId n) (NoHandback (Just "Done, all green.")) unreported Nothing
             bare n = SpanEnded (SpanId n) (NoHandback Nothing) unreported Nothing
+            reviewer = AgentRole "reviewer"
+            reviewing slot =
+                SpanStarted
+                    ( SpanStart
+                        reviewer
+                        reviewer
+                        (Harness "claude-code")
+                        ("Reviewer: " <> slot <> "\nReview it.\n")
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                    )
+            groupSlot n = Slot (GroupId n) WholeDiff
             afterLog events = replay g (logOf (Started (startOf Engineer (ByUser OwnPr)) :| events))
             open events =
                 map (\worker -> (worker.role, worker.spawnedAt)) . (.workers)
@@ -1262,10 +1379,54 @@ spec = describe "State.Run.Fold" $ do
                             NoRepo
                         )
              in ( \state ->
-                    returnOf state implementer Nothing (Just (sliceId "s2")) (NoHandback Nothing)
+                    returnOf
+                        state
+                        implementer
+                        Nothing
+                        (Just (OnSlice (sliceId "s2")))
+                        (NoHandback Nothing)
                 )
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it
+            "ends the span of the reviewer a hand-back by hand names, not an older slot's"
+            $ ( \state ->
+                    returnOf
+                        state
+                        reviewer
+                        Nothing
+                        (Just (OnReviewer (groupSlot 2)))
+                        (NoHandback Nothing)
+              )
+                <$> afterLog [reviewing "G1", reviewing "G2"]
+                `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it
+            "ends the newest span of a reviewer slot two spans hold, its live respawn's"
+            $ ( \state ->
+                    returnOf
+                        state
+                        reviewer
+                        Nothing
+                        (Just (OnReviewer (groupSlot 2)))
+                        (NoHandback Nothing)
+              )
+                <$> afterLog [reviewing "G2", reviewing "G2"]
+                `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it "a_reviewer_span_ends_once_whoever_ends_it_and_however_often" . hedgehog $ do
+            enders <- forAll (Gen.list (Range.linear 1 6) Gen.enumBounded)
+            let told = WithHandback (Told ReadyWord) "READY reviewed"
+                -- What each writer of the end logs, from the run as it reads it.
+                endBy state = \case
+                    ByLead -> returnOf state reviewer Nothing (Just (OnReviewer (groupSlot 2))) told
+                    ByHook -> endSpan state (SpanId 2) told unreported Nothing
+                step events ender =
+                    (\state -> events <> maybeToList (endBy state ender)) <$> afterLog events
+            events <- evalEither (foldM step [reviewing "G1", reviewing "G2"] enders)
+            cover 20 "the lead ended it first" (take 1 enders == [ByLead])
+            cover 20 "the hook ended it first" (take 1 enders == [ByHook])
+            cover 20 "ended again" (length enders > 1)
+            -- A second end of the span would fail the replay ('SpanNotOpen').
+            open events === Right [(reviewer, 1)]
         it "ends no span for a role not at work" $
             (\state -> returnOf state explorer Nothing Nothing (NoHandback Nothing))
                 <$> afterLog [started' fixer]
@@ -3885,6 +4046,10 @@ facts fan =
     , fan.notes.held
     , map (.child.run) fan.children
     )
+
+-- | Who ends a reviewer's span: the lead piping its hand-back in, or the hook seeing it.
+data Ender = ByLead | ByHook
+    deriving stock (Eq, Show, Enum, Bounded)
 
 -- | The state a run is at, if it is at one.
 atName :: RunState -> Maybe StateName

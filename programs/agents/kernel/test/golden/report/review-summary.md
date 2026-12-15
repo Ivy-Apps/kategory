@@ -4,6 +4,8 @@
 
 **3 findings** · 1 nit · read 1 of 1 file
 
+### Blocking (2)
+
 - 🔴 Blocker · 💬 Other
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9fR12) · New
   <!-- review-location: src/Api.hs:12 -->
@@ -13,6 +15,8 @@
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · Still open
   <!-- review-location: src/Api.hs -->
   <!-- review:F1.tests.2 round:2 -->
+
+### Not blocking (1)
 
 - 🟡 Minor · 💬 Other
   [the limiter resets on restart](https://github.com/o/r/pull/1/files#diff-9ea1897fe45563df6a21f1146d82702f41801ce6f21277a0799e68428d30be9f) · New
@@ -43,7 +47,7 @@ Fix the parser first.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 90% of its files.
+- No verdict while a reviewer failed or the review read under 70% of its files.
 
 </details>
 
@@ -81,5 +85,3 @@ Round 2 · Fuel Balanced · 0s
 3 reviewers: 3 on the default model
 
 </details>
-
-<!-- review:summary round:2 -->

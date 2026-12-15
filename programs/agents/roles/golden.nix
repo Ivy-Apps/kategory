@@ -214,6 +214,20 @@
       "topics/glossary.md"
     ];
   };
+  verifier = {
+    capabilities = [
+      "read"
+      "shell"
+    ];
+    skills = [ ];
+    operations = [ ];
+    prose = [
+      "shared/bar.md"
+      "topics/engineering.md"
+      "topics/fuel.md"
+      "topics/glossary.md"
+    ];
+  };
   requirement-reviewer = {
     capabilities = [
       "read"
@@ -351,6 +365,7 @@
     operations = [
       "spawn:researcher"
       "spawn:reviewer"
+      "spawn:verifier"
     ];
     prose = [
       "shared/bar.md"

@@ -30,7 +30,9 @@ module State.Protocol.Record (
     capFixes,
     stopOption,
     reviewPlanDone,
+    ownersDone,
     triageDone,
+    decisionUsage,
     sliceAddUsage,
     fixSliceAddUsage,
     shardAddUsage,
@@ -115,6 +117,7 @@ import State.Review.Finding (
     decisionCaseText,
     discarding,
     dropReasonCaseText,
+    parseConfidence,
     parseSeverity,
     parseUndecided,
     severityName,
@@ -395,6 +398,7 @@ spawnChildOption lead child =
         EngineerFlow -> "an engineer" <> orTenX
         TenXFlow -> "a 10x"
         ReviewFlow -> "a review-lead"
+        PrReviewFlow -> "a review-lead"
         ArchitectFlow -> "an architect"
         UpgraderFlow -> "an upgrader"
     -- Only the 10x hands a task to a 10x child: the architect's delegates are engineers.
@@ -404,6 +408,7 @@ spawnChildOption lead child =
         ArchitectFlow -> ""
         UpgraderFlow -> ""
         ReviewFlow -> ""
+        PrReviewFlow -> ""
 
 {- | A value a fix line names that only the agent knows: the kernel fills
 every other one (a run, a qid, a task, a seq). Placeholders follow git's
@@ -640,39 +645,45 @@ stopOption word =
 reviewPlanDone :: EventName
 reviewPlanDone = builtEvent ReviewPlanS (uncurry ReviewPlanDone)
 
+-- | The event that ends a pr-review's owners step.
+ownersDone :: EventName
+ownersDone = builtEvent Owners (\() -> OwnersDone)
+
 -- | The event that records the lead's decision on each finding and the verdicts.
 triageDone :: EventName
 triageDone = builtEvent TriageS TriageDone
 
-{- | A decision as @--decide@ takes it after the @=@, every form:
-@kept:<severity>:<category>@ or @dropped:<reason>@, then each category's
-and each reason's.
+{- | A decision as @--decide@ takes it after the @=@, every form, one part a
+line so each fits an advice line: @<decision>@, then each category's, the
+proof word's and each reason's. The triage advice lists them and a refusal
+spells them.
 -}
-decisionUsage :: Text
+decisionUsage :: [Text]
 decisionUsage =
-    Text.intercalate "|" (map decisionForm [minBound .. maxBound])
-        <> "; <category>: "
-        <> Text.intercalate "|" (map categoryForm [minBound .. maxBound])
-        <> "; <reason>: "
+    [ "<decision>: " <> Text.intercalate "|" (map decisionForm [minBound .. maxBound])
+    , "<category>: " <> Text.intercalate "|" (map categoryForm [minBound .. maxBound])
+    , "<proof>: " <> choices confidenceText
+    , "<reason>: "
         <> Text.intercalate "|" (map dropForm [minBound .. maxBound])
         <> ", "
         <> Text.intercalate
             " and "
             [dropReasonCaseText r | r <- [minBound .. maxBound], not (discarding r)]
         <> " only on an earlier round's finding"
+    ]
   where
     decisionForm decision =
         decisionCaseText decision <> ":" <> case decision of
             KeptCase -> "<" <> choices severityName <> ">:<category>"
             DroppedCase -> "<reason>"
 
--- | A category as a keep takes it after its severity: @bug:<confirmed|potential>@.
+-- | A category as a keep takes it after its severity: @bug:<proof>@.
 categoryForm :: CategoryCase -> Text
 categoryForm category =
     categoryCaseText category <> case category of
-        BugCase -> confidence
-        SecurityCase -> confidence <> "[:CWE-<n>]"
-        DataIntegrityCase -> confidence
+        BugCase -> proof
+        SecurityCase -> proof <> "[:CWE-<number>]"
+        DataIntegrityCase -> proof
         RequirementCase -> ":R<number>"
         PerformanceCase -> ""
         DesignCase -> ""
@@ -680,7 +691,7 @@ categoryForm category =
         TestsCase -> ""
         OtherCase -> ""
   where
-    confidence = ":<" <> choices confidenceText <> ">"
+    proof = ":<proof>"
 
 -- | A drop reason as a drop takes it after @dropped:@: @false_positive:<path>:<line>@.
 dropForm :: DropReasonCase -> Text
@@ -710,16 +721,16 @@ parseDecision raw =
 parseCategory :: Text -> Maybe Finding.Category
 parseCategory raw =
     caseNamed categoryCaseText raw >>= \(category, rest) -> case category of
-        BugCase -> Finding.Bug <$> (confidence =<< Text.stripPrefix ":" rest)
+        BugCase -> Finding.Bug <$> (parseConfidence =<< Text.stripPrefix ":" rest)
         SecurityCase -> do
             (level, cwe) <- Text.breakOn ":" <$> Text.stripPrefix ":" rest
             Finding.Security
-                <$> confidence level
+                <$> parseConfidence level
                 <*> if Text.null cwe
                     then Just Nothing
                     else Just <$> (Text.stripPrefix ":" cwe >>= Finding.parseCweId)
         DataIntegrityCase ->
-            Finding.DataIntegrity <$> (confidence =<< Text.stripPrefix ":" rest)
+            Finding.DataIntegrity <$> (parseConfidence =<< Text.stripPrefix ":" rest)
         RequirementCase ->
             Finding.Requirement
                 <$> (Requirement.parseRequirementId =<< Text.stripPrefix ":" rest)
@@ -728,8 +739,6 @@ parseCategory raw =
         RuleCase -> Finding.Rule <$> (Finding.parsePath =<< Text.stripPrefix ":" rest)
         TestsCase -> Finding.Tests <$ noData rest
         OtherCase -> Finding.Other <$ noData rest
-  where
-    confidence = parseByName confidenceText
 
 -- | A drop reason as it follows @dropped:@.
 parseDropReason :: Text -> Maybe DropReason
@@ -886,6 +895,7 @@ recordables =
     , nothing DeriskInterviewAsked
     , nothing DiscussAsked
     , nothing NotesDone
+    , nothing OwnersDone
     , nothing DetectDone
     ]
         <> [ outcome
@@ -1111,7 +1121,7 @@ recordables =
             triageDone
             ""
             []
-            [ -- The decision's forms are too long for the usage line: a refusal spells them.
+            [ -- The decision's forms are too long for the usage line: the triage advice lists them ('decisionUsage').
               Flag "decide" "<finding-id>=<decision>" Repeated
             , Flag "note" "<finding-id>=<why>" Repeated
             , Flag "verdict" ("R<number>=<" <> choices judgementText <> ">") Repeated
@@ -1139,13 +1149,13 @@ recordables =
             , Just j <- Text.stripPrefix "=" judgement ->
                 (rid,) <$> known "verdict" (parseByName judgementText) j
         _ -> Left (raw <> " is not R<number>=<verdict>")
-    -- A finding's or a concern's decision. Any wrong one is refused with every form, as the step's task text names none.
+    -- A finding's or a concern's decision. A wrong one is refused with every form, the lines the triage advice lists.
     decide raw = case Text.breakOn "=" raw of
         (undecided, decision)
             | Just target <- parseUndecided undecided
             , Just call <- Text.stripPrefix "=" decision ->
                 maybe
-                    (Left (call <> " is not " <> decisionUsage))
+                    (Left (Text.intercalate "; " ((call <> " is not a <decision>") : decisionUsage)))
                     (Right . (target,))
                     (parseDecision call)
         _ -> Left (raw <> " is not <finding-id>=<decision>")

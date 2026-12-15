@@ -46,6 +46,7 @@ import Data.Field qualified as Field
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -85,7 +86,7 @@ import State.Artifact qualified as Registry (Artifact (Url))
 import State.Category.Flow (roleText, unqualify)
 import State.Category.Fuel (Area, parseByName)
 import State.Category.Step (eventText)
-import State.FlowName (ledOf)
+import State.FlowName (flowKind)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -122,6 +123,7 @@ import State.Review.Reviewer (
  )
 import State.Review.Skip (filterName)
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.Verification qualified as Verification
 import State.Role (FlowName, drawnDecoders, flowText)
 import State.Run.Ask (
     Above (..),
@@ -644,6 +646,10 @@ eventData = \case
                 Review.Kept severity category ->
                     "severity" .= Review.severityName severity <> categoryData category
                 Review.Dropped reason -> dropReasonData reason
+    FindingVerified fid verification -> findingIdData fid <> verificationData verification
+    VerifierPlanted (Verification.VerifierGroup n) findings ->
+        "group" .= n <> findingIdsData findings
+    VerifiersPastCap findings -> findingIdsData findings
     ConcernDropped cid discard ->
         "concern" .= Review.concernIdText cid
             <> dropReasonData (Review.Discarded discard)
@@ -1107,6 +1113,15 @@ eventDecoders =
                         Review.DroppedCase -> Review.Dropped <$> dropReasonAt obj
                     )
         )
+    , ("verified", \obj -> FindingVerified <$> findingIdAt obj <*> verificationAt obj)
+    ,
+        ( "verifier_planted"
+        , \obj ->
+            VerifierPlanted
+                <$> (obj .: "group" >>= verifierGroupOf)
+                <*> findingIdsAt obj
+        )
+    , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
     ,
         ( "requirement_judged"
         , \obj ->
@@ -1585,6 +1600,13 @@ findingIdData fid = "finding" .= Review.findingIdText fid
 findingIdAt :: Object -> Parser Review.FindingId
 findingIdAt obj = obj .: "finding" >>= findingIdNamed
 
+-- | A verifier group's findings, one at least, under @findings@.
+findingIdsData :: NonEmpty Review.FindingId -> Series
+findingIdsData findings = "findings" .= fmap Review.findingIdText findings
+
+findingIdsAt :: Object -> Parser (NonEmpty Review.FindingId)
+findingIdsAt obj = obj .: "findings" >>= traverse findingIdNamed
+
 findingIdNamed :: Text -> Parser Review.FindingId
 findingIdNamed = named "finding id, <round>.<reviewer>.<n>" Review.parseFindingId
 
@@ -1664,9 +1686,7 @@ dropReasonAt obj =
             discarded
                 ( Review.FalsePositive
                     <$> (obj .: "path" >>= pathNamed)
-                    <*> ( obj .: "line"
-                            >>= maybe (fail "\"line\" is a line from 1") pure . Review.lineFrom
-                        )
+                    <*> lineKeyAt obj
                 )
         Review.OutsideDiffCase -> discarded (pure Review.OutsideDiff)
         Review.DisputedCase ->
@@ -1683,6 +1703,76 @@ dropReasonAt obj =
                     <$> reason
                     <*> (obj .:? "note" >>= traverse (named "non-blank line" Artifact.parseNonBlank))
                 )
+
+{- | A verifier's verdict, flat: its case under @verification@, beside it a
+proven one's @severity@, evidence, optional @reach@ and fix verdict; an
+unproven one's @reason@; a disproven one's @reason@ and evidence.
+-}
+verificationData :: Verification.Verification -> Series
+verificationData verification =
+    "verification"
+        .= Verification.verificationCaseText (Verification.verificationCase verification)
+        <> case verification of
+            Verification.Proven severity evidence reach fix ->
+                "severity" .= Review.severityName severity
+                    <> verdictEvidenceData evidence
+                    <> foldMap reachData reach
+                    <> fixVerdictData fix
+            Verification.Unproven reason -> reasonData "reason" reason
+            Verification.Disproven reason evidence ->
+                reasonData "reason" reason <> verdictEvidenceData evidence
+  where
+    reachData (Verification.Reach locations) =
+        pair "reach" (list (pairs . locationData) (toList locations))
+    fixVerdictData fix =
+        "fix" .= Verification.fixVerdictCaseText (Verification.fixVerdictCase fix) <> case fix of
+            Verification.FixKept -> mempty
+            Verification.FixImproved better -> "improved_fix" .= Artifact.nonBlankText better
+            Verification.FixDropped reason -> reasonData "fix_reason" reason
+    reasonData key (Verification.Reason reason) = key .= Artifact.nonBlankText reason
+
+verificationAt :: Object -> Parser Verification.Verification
+verificationAt obj =
+    obj .: "verification"
+        >>= named "verification" (parseByName Verification.verificationCaseText)
+        >>= \case
+            Verification.ProvenCase ->
+                Verification.Proven
+                    <$> findingSeverityAt obj
+                    <*> verdictEvidenceAt obj
+                    <*> (obj .:? "reach" >>= traverse reachOf)
+                    <*> fixVerdictAt
+            Verification.UnprovenCase -> Verification.Unproven <$> reasonAt "reason"
+            Verification.DisprovenCase ->
+                Verification.Disproven <$> reasonAt "reason" <*> verdictEvidenceAt obj
+  where
+    reachOf = fmap Verification.Reach . traverse (withObject "reach location" locationAt)
+    fixVerdictAt =
+        obj .: "fix" >>= named "fix verdict" (parseByName Verification.fixVerdictCaseText) >>= \case
+            Verification.FixKeptCase -> pure Verification.FixKept
+            Verification.FixImprovedCase -> Verification.FixImproved <$> nonBlankAt "improved_fix" obj
+            Verification.FixDroppedCase -> Verification.FixDropped <$> reasonAt "fix_reason"
+    reasonAt key = Verification.Reason <$> nonBlankAt key obj
+
+-- | A verdict's evidence, flat: @path@, @line@ and @quote@.
+verdictEvidenceData :: Verification.Evidence -> Series
+verdictEvidenceData (Verification.Evidence path line (Verification.Quote quote)) =
+    "path" .= Review.pathText path
+        <> "line" .= Review.lineNumber line
+        <> "quote" .= Artifact.nonBlankText quote
+
+verdictEvidenceAt :: Object -> Parser Verification.Evidence
+verdictEvidenceAt obj =
+    Verification.Evidence
+        <$> (obj .: "path" >>= pathNamed)
+        <*> lineKeyAt obj
+        <*> (Verification.Quote <$> nonBlankAt "quote" obj)
+
+-- | A line from 1 under @line@.
+lineKeyAt :: Object -> Parser Review.Line
+lineKeyAt obj =
+    obj .: "line"
+        >>= maybe (fail "\"line\" is a line from 1") pure . Review.lineFrom
 
 -- | The whole diff leaves the @shard@ key out: a review that plans no shards names none.
 shardRefData :: ShardRef -> Series
@@ -1746,6 +1836,11 @@ roundOf :: Natural -> Parser Review.Round
 roundOf n =
     ijsonNatural n
         >>= maybe (fail "a posted round counts from 1") pure . Review.roundFrom
+
+verifierGroupOf :: Natural -> Parser Verification.VerifierGroup
+verifierGroupOf n
+    | n > 0 = Verification.VerifierGroup <$> ijsonNatural n
+    | otherwise = fail "a verifier group counts from 1"
 
 shardIdNamed :: Text -> Parser ShardId
 shardIdNamed = either (fail . Text.unpack) pure . parseShardId
@@ -2004,20 +2099,22 @@ nesting.
 reviewsData :: RunFlow -> Series
 reviewsData = \case
     Leads _ -> mempty
-    Reviews (ReviewsPr (Url url)) -> "review_pr" .= url
-    Reviews (ReviewsFrom (Branch base)) -> "review_base" .= base
+    Reviews _ (ReviewsPr (Url url)) -> "review_pr" .= url
+    Reviews _ (ReviewsFrom (Branch base)) -> "review_base" .= base
 
--- | A review run's one target; any other run has none.
+{- | A review run's one target; any other run has none. Which review flow
+it is comes from @flow@ itself, so an old @"review"@ start reads as one.
+-}
 runFlowOf :: Object -> FlowName -> Parser RunFlow
 runFlowOf obj name = do
     pr <- obj .:? "review_pr"
     base <- obj .:? "review_base"
-    case (ledOf name, pr, base) of
-        (Nothing, Just url, Nothing) -> pure (Reviews (ReviewsPr (Url url)))
-        (Nothing, Nothing, Just ref) -> pure (Reviews (ReviewsFrom (Branch ref)))
-        (Nothing, _, _) -> fail "a review run reviews one PR or one base"
-        (Just led, Nothing, Nothing) -> pure (Leads led)
-        (Just _, _, _) -> fail "only a review run reviews a PR or a base"
+    case (flowKind name, pr, base) of
+        (Left reviewed, Just url, Nothing) -> pure (Reviews reviewed (ReviewsPr (Url url)))
+        (Left reviewed, Nothing, Just ref) -> pure (Reviews reviewed (ReviewsFrom (Branch ref)))
+        (Left _, _, _) -> fail "a review run reviews one PR or one base"
+        (Right led, Nothing, Nothing) -> pure (Leads led)
+        (Right _, _, _) -> fail "only a review run reviews a PR or a base"
 
 -- | An absolute, normalised path, as 'absPath' takes it.
 pathOf :: Text -> Parser AbsPath

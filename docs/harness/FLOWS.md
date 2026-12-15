@@ -2,7 +2,8 @@
 
 Which skill to run: [README, Where to start](README.md#where-to-start).
 This page draws each flow: [Engineer](#engineer), [10x](#10x),
-[Architect](#architect), [Upgrader](#upgrader) and [Review](#review).
+[Architect](#architect), [Upgrader](#upgrader), [Review](#review) and
+[PR review](#pr-review).
 
 A flow is the path one run walks: a state machine. Its states are steps
 (plan, implement, review, ...); its arrows are the outcomes a step can end
@@ -467,6 +468,61 @@ stateDiagram-v2
 
 ```
 
+## PR review
+
+The same review, built for CI on any PR, led by the review-lead. It
+differs from [Review](#review) in three places:
+
+1. The skeptic forks once, beside `review_plan`, within the call budget
+   its brief names (the review-lead's Skeptic calls row). Each regroup
+   awaits it, and `risk/notes` lists its causes.
+2. **Owners** at `owners`: the lead gives each cause a planted lane as
+   its owner, or settles it, before the reviewers spawn. The kernel
+   refuses `owners.done` while a cause has no owner.
+3. **Verify** at `verifiers`: as triage is done the kernel plants the
+   kept findings in verifier groups, up to the Fuel cap, and records
+   `verify_plan.done` itself. A verifier checks each group. The run
+   goes on once every group is settled.
+
+Source: `prReview` in [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs).
+It starts with `state init --flow pr-review --pr <url>`.
+
+```mermaid
+
+stateDiagram-v2
+  direction TB
+  state "risk/derisk_research" as risk__derisk_research
+  state "risk/researchers" as risk__researchers
+  state "risk/notes" as risk__notes
+  [*] --> fuel
+  fuel --> gather: set
+  gather --> risk__derisk_research: done
+  risk__derisk_research --> review_plan: spawned
+  review_plan --> risk__researchers: done
+  risk__researchers --> risk__notes: done
+  risk__researchers --> risk__researchers: handed_back
+  risk__notes --> owners: done
+  owners --> review_group: done
+  review_group --> review_agents: each_done
+  review_group --> review_group: spawned
+  review_agents --> triage: done
+  review_agents --> review_agents: handed_back
+  triage --> verify_plan: done
+  triage --> review_plan: regroup
+  verify_plan --> verify: done
+  verify --> verifiers: each_done
+  verify --> verify: spawned
+  verifiers --> verified: done
+  verifiers --> verifiers: handed_back
+  verified --> handback: done
+  handback --> [*]: done
+  classDef scheduler fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+  classDef join fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#451a03
+  class review_group,review_agents,verify,verifiers scheduler
+  class verified join
+
+```
+
 ## Who runs each state
 
 | Runner | States | What it does |
@@ -531,7 +587,7 @@ what happens at each cap are in
 
 ## Keeping this page true
 
-The five state diagrams above are checked, not trusted. The Nix check
+The six state diagrams above are checked, not trusted. The Nix check
 `rendered` ([`kernel/rendered.nix`](../../programs/agents/kernel/rendered.nix), part of
 `checks.<system>.agents`) runs `state render mermaid --flow <flow>` for each
 flow and fails when this page does not hold the output exactly, as a whole

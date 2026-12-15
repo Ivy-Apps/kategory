@@ -72,7 +72,8 @@ rules:
       - "programs/claude-code/relay/e2e.sh"
       - "programs/opencode/check-headless.sh"
       - "programs/opencode/check-headless-review.sh"
-      # The setup the two above source: their check runs it.
+      - "programs/opencode/check-headless-resume.sh"
+      # The setup the three above source: their check runs it.
       - "programs/opencode/headless-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"

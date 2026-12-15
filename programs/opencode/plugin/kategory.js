@@ -27,7 +27,7 @@
 // mapping to the neutral contract. This file keeps only what an envelope
 // needs from earlier calls: each session's parent and agent, whether it was created and has had
 // a message, its bash commands, its model calls' tokens and newest model,
-// each agent's configured model, the background children running, the
+// each agent's configured model, the children running, the
 // context waiting for its place and the rules each session's context holds.
 //
 // The spawner tool: in a run whose spawns the spawner starts, it starts what
@@ -121,7 +121,8 @@ export const Kategory = async ({ directory, client }) => {
   const models = new Map();
   // agent name -> its configured `provider/model`, from the config hook.
   let agentModels = {};
-  // The background children started and not yet idle.
+  // The children running: the task tool's background ones until idle, and
+  // the spawner's while their prompt runs.
   const running = new Set();
   // callID -> a before-hook's context, for the call's output.
   const held = new Map();
@@ -206,22 +207,26 @@ export const Kategory = async ({ directory, client }) => {
     const stopAll = () => stops.forEach((stop) => stop());
     const ended = [];
     let left = wanted;
+    // The roles the newest ready list lets the lead name.
+    let open = [];
     let failure;
     signal.addEventListener("abort", stopAll, { once: true });
     try {
       while (!signal.aborted) {
+        // A child may end while the kernel is asked: the list then predates
+        // its end and may still hold it. So what ran when the list was asked
+        // for stays busy, and a child's end during the ask asks again.
+        const busy = new Set([...children.keys(), ...refused]);
+        const asked = ended.length;
         const ready = await readyList(lead);
         if (ready.spawning === "lead") {
           throw new Error(
             "state next --json says this run's lead spawns its own agents: use the task tool",
           );
         }
-        const now = startsOf(
-          ready.spawns,
-          left,
-          new Set([...children.keys(), ...refused]),
-        );
+        const now = startsOf(ready.spawns, left, busy);
         left = now.left;
+        open = openRolesOf(ready.spawns);
         for (const start of now.starts) {
           const end = (outcome) => {
             children.delete(start.key);
@@ -243,10 +248,12 @@ export const Kategory = async ({ directory, client }) => {
             ),
           );
         }
-        if (children.size === 0) {
-          break;
+        if (ended.length === asked) {
+          if (children.size === 0) {
+            break;
+          }
+          await Promise.race(children.values());
         }
-        await Promise.race(children.values());
       }
     } catch (error) {
       failure = error.message;
@@ -258,10 +265,10 @@ export const Kategory = async ({ directory, client }) => {
     if (failure !== undefined) {
       // The children that ended, then the failure: the lead's agents left
       // were never asked about, so no line says the ready list refused them.
-      const report = ended.length > 0 ? [reportOf(ended, [])] : [];
+      const report = ended.length > 0 ? [reportOf(ended, [], [])] : [];
       throw new Error([...report, failure].join("\n\n"));
     }
-    return reportOf(ended, left);
+    return reportOf(ended, left, open);
   };
 
   // One child: created, its start told the hooks (and dropped if denied),
@@ -345,9 +352,11 @@ export const Kategory = async ({ directory, client }) => {
   };
 
   // The child's prompt to its end, stopped at the deadline or when stopAll
-  // runs: a stopped prompt ends with an abort error.
+  // runs: a stopped prompt ends with an abort error, which names the deadline
+  // when that stopped it. It counts as running until then.
   const prompted = async (lead, child, args, deadline, signal, stops) => {
     let repeat;
+    let late = false;
     const abort = () => {
       void client.session.abort({ path: { id: child } });
       repeat = setTimeout(abort, abortRepeatMs);
@@ -360,18 +369,26 @@ export const Kategory = async ({ directory, client }) => {
     const timer =
       deadline === null
         ? undefined
-        : setTimeout(stop, Math.max(0, deadline - Date.now()));
+        : setTimeout(
+            () => {
+              late = true;
+              stop();
+            },
+            Math.max(0, deadline - Date.now()),
+          );
     stops.add(stop);
     if (signal.aborted) {
       stop();
     }
+    running.add(child);
+    let result;
     try {
       // As the task tool does: the role's own model, else its spawner's.
       const model =
         agentModels[args.subagent_type] === undefined && models.has(lead)
           ? { model: models.get(lead) }
           : {};
-      return outcomeOf(
+      result = outcomeOf(
         await client.session.prompt({
           path: { id: child },
           body: {
@@ -382,12 +399,17 @@ export const Kategory = async ({ directory, client }) => {
         }),
       );
     } catch (error) {
-      return { state: "error", text: error.message };
+      result = { state: "error", text: error.message };
     } finally {
+      running.delete(child);
       stops.delete(stop);
       clearTimeout(timer);
       clearTimeout(repeat);
     }
+    // A prompt that completed as the deadline passed keeps its hand-back.
+    return late && result.state === "error"
+      ? { ...result, text: `child deadline passed: ${result.text}` }
+      : result;
   };
 
   return {
@@ -721,6 +743,20 @@ function startsOf(spawns, wanted, busy) {
   return { starts, left };
 }
 
+// The roles a ready list lets the lead name: each step's spawn with room
+// left. An assignment's brief is the kernel's, never the lead's to ask for.
+function openRolesOf(spawns) {
+  const roles = spawns.flatMap((spawn) => {
+    switch (spawn.kind) {
+      case "assigned":
+        return [];
+      case "step":
+        return spawn.allowed > 0 ? [spawn.role] : [];
+    }
+  });
+  return [...new Set(roles)];
+}
+
 // The prompt's reply as the task tool reads it (OpenCode tool/task.ts): an
 // error on the message or on any tool call fails the child, else its last
 // text is its hand-back.
@@ -761,8 +797,9 @@ function taskOutput(child, { state, text }) {
 }
 
 // The tool's result: each child's end as a task's, then what never started,
-// then the hooks' notes once each, an adapter's failure among them.
-function reportOf(ended, left) {
+// with the roles the ready list allows (open), then the hooks' notes once
+// each, an adapter's failure among them.
+function reportOf(ended, left, open) {
   const lines = ended.map(([start, outcome]) => {
     switch (outcome.kind) {
       case "ended":
@@ -773,9 +810,10 @@ function reportOf(ended, left) {
         return `The spawner failed on ${start.description}: ${outcome.why}`;
     }
   });
+  const allows = open.length > 0 ? `. It allows: ${open.join(", ")}.` : "";
   const unasked = left.map(
     (agent) =>
-      `Not started: ${agent.role}, ${agent.key}: the ready list allowed no more of it`,
+      `Not started: ${agent.role}, ${agent.key}: the ready list allowed no more of it${allows}`,
   );
   const notes = new Set(
     ended.flatMap(([, outcome]) =>

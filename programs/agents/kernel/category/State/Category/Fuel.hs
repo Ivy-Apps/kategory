@@ -10,6 +10,7 @@ module State.Category.Fuel (
     fuelLabel,
     parseFuel,
     parseByName,
+    parseByNameAnyCase,
     choices,
     PerFuel (..),
     atFuel,
@@ -22,6 +23,7 @@ module State.Category.Fuel (
     everyArea,
     fullReview,
     largeFixWidens,
+    skepticCalls,
 ) where
 
 import Data.Set (Set)
@@ -51,13 +53,17 @@ fuelLabel = Text.toTitle . fuelName
 
 -- | Any case, as a brief writes @Fuel: Balanced@, but a misspelled level is not silently a default.
 parseFuel :: Text -> Maybe Fuel
-parseFuel = parseByName fuelName . Text.toLower
+parseFuel = parseByNameAnyCase fuelName
 
 {- | The value whose wire name is exactly the given text, for any enum named by
 a total function, so a name and its parser cannot drift.
 -}
 parseByName :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe a
 parseByName name raw = lookup raw [(name value, value) | value <- [minBound .. maxBound]]
+
+-- | 'parseByName' in any case: the whole word still, as a person types @Major@ or @MAJOR@.
+parseByNameAnyCase :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe a
+parseByNameAnyCase name = parseByName (Text.toLower . name) . Text.toLower
 
 -- | Every wire name 'parseByName' reads, as a usage line offers them: @a|b|c@.
 choices :: (Bounded a, Enum a) => (a -> Text) -> Text
@@ -132,3 +138,9 @@ always, the size and file count only at the top level, like 'fullReview'.
 largeFixWidens :: PerFuel Text
 largeFixWidens =
     PerFuel "rewritten history" "rewritten history" "history, size, file count"
+
+{- | How many tool calls a pr-review's skeptic may make at this level. Only
+its brief says so: nothing counts its calls. Monotone by @<=@.
+-}
+skepticCalls :: PerFuel Natural
+skepticCalls = PerFuel 8 15 40

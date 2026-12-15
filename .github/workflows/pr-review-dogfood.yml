@@ -26,13 +26,17 @@ on:
           - balanced
           - max
         default: max
+      cachix-name:
+        description: A public Cachix cache to pull from, with no token. Empty uses no Cachix.
+        type: string
+        default: ""
 
 permissions: {}
 
 jobs:
   review:
     if: github.event_name == 'workflow_dispatch'
-    # What pr-review.yml's two jobs need between them.
+    # What pr-review.yml's three jobs need between them.
     permissions:
       contents: read
       pull-requests: write
@@ -49,6 +53,7 @@ jobs:
       budget-minutes: ${{ fromJSON(inputs.budget-minutes) }}
       # A choice arrives as a string, which the callee's string input takes.
       fuel: ${{ inputs.fuel }}
+      cachix-name: ${{ inputs.cachix-name }}
     # Only the one key, never `secrets: inherit`.
     secrets:
       api-key: ${{ secrets.DEEPSEEK_API_KEY }}

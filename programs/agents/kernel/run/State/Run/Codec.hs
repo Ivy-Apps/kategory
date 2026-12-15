@@ -182,6 +182,9 @@ eventType = \case
     FileReviewed {} -> "file_reviewed"
     FindingRaised {} -> "finding"
     FindingTriaged _ _ -> "triaged"
+    FindingVerified _ _ -> "verified"
+    VerifierPlanted _ _ -> "verifier_planted"
+    VerifiersPastCap _ -> "verifiers_past_cap"
     ConcernDropped _ _ -> "concern_dropped"
     RequirementJudged {} -> "requirement_judged"
     Observed observation -> observationType observation

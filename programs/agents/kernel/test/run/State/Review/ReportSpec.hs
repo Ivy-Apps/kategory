@@ -6,10 +6,13 @@ import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -25,17 +28,21 @@ import State.Review.Finding (
     DropReason (..),
     Finding (..),
     Location (..),
+    Marker (..),
+    Progress (..),
     Severity (..),
     Shortfall (..),
+    Stage (..),
     atLine,
     categoryCaseText,
     confidenceText,
     cweIdFrom,
     dropReasonCaseText,
     oneLine,
+    parseMarker,
     spanning,
  )
-import State.Review.FindingGen (genSeverity, genShortfall)
+import State.Review.FindingGen (genFinishedShortfall, genSeverity, genStage)
 import State.Review.Fixtures (
     bareRun,
     findingAt,
@@ -48,18 +55,27 @@ import State.Review.Fixtures (
     round',
     text,
  )
+import State.Review.Post (
+    PartInline (..),
+    PostPlan (..),
+    bodyText,
+    decodePostPlan,
+    partInline,
+    partSummary,
+ )
 import State.Review.Render (
     Hunk (..),
     Placement (..),
+    Posting (..),
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
-    bodyBytes,
-    bodyLimit,
  )
 import State.Review.Report (
     BaselineState (..),
     Format (..),
+    Latest (..),
     Level (..),
     Outcome (..),
     Reported (..),
@@ -67,11 +83,21 @@ import State.Review.Report (
     Shown (..),
     level,
     printed,
+    progressOf,
     reported,
     runFacts,
  )
+import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Quote (..),
+    Reason (..),
+    Verification (..),
+ )
 import State.Run.Event (
     AgentRole (..),
     Checkout (..),
@@ -86,9 +112,11 @@ import State.Run.Event (
     Usage (..),
     noTokens,
  )
-import State.Run.EventGen (logOf)
+import State.Run.EventGen (genUsage, logOf, shardId)
 import State.Run.Id (SpanId (..), parseRunId)
+import State.Run.RunGen (sha)
 import State.Show (jsonText, tshow)
+import State.Step.Artifact (parseSha)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -98,67 +126,186 @@ spec = describe "State.Review.Report" $ do
         it
             "states a new kept finding new, at its kept severity, where the review posts it"
             $ map
-                (reported hunks (round' 2))
+                (reported hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
+                , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
+                , (findingAt "2.blockers.4" (InFile (path "src/b.ts")) Minor, Kept Major Other)
                 ]
-                `shouldBe` [ Reported New Major (Posted Other (Inline (path "src/a.ts") (oneLine (line 4))))
-                           , Reported New Major (Posted Other Summary)
+                `shouldBe` [ Reported
+                                New
+                                Major
+                                inHunk
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                           , Reported
+                                New
+                                Major
+                                outsideHunk
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                           , Reported
+                                New
+                                Major
+                                (InFile (path "src/a.ts"))
+                                (Posted Other (Posts (FileLevel (path "src/a.ts"))))
+                           , Reported New Major (InFile (path "src/b.ts")) (Posted Other (Posts Summary))
                            ]
 
         it
-            "states a finding whose inline comment would be over the limit in the summary"
+            "names a file-level finding's placement file_level"
+            $ placementsOf
+                (finished [findingAt "2.blockers.1" (InFile (path "src/a.ts")) Major])
+                `shouldBe` Just [Just (Aeson.String "file_level")]
+
+        it "names a finding its verifier disproved placement disproved" $ do
+            let disproved = findingAt "2.blockers.1" inHunk Major
+            placementsOf
+                (finished [disproved])
+                    { verifications =
+                        Map.singleton
+                            disproved.id
+                            ( Disproven
+                                (Reason (text "It holds."))
+                                (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            )
+                    }
+                `shouldBe` Just [Just (Aeson.String "disproved")]
+
+        it "names a minor finding its verifier could not prove placement unproven" $ do
+            let unproven = findingAt "2.blockers.1" inHunk Minor
+            placementsOf
+                (finished [unproven])
+                    { verifications =
+                        Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
+                    }
+                `shouldBe` Just [Just (Aeson.String "unproven")]
+
+        it "locates a Proven finding at its evidence's line, its fingerprint unchanged" $ do
+            let raised = findingAt "2.blockers.1" outsideHunk Major
+                proven =
+                    Map.singleton
+                        raised.id
+                        ( Proven
+                            Major
+                            (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            Nothing
+                            FixKept
+                        )
+                resultIn view = do
+                    Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
+                    Aeson.Array findings <- KeyMap.lookup "findings" json
+                    [Aeson.Object result] <- pure (toList findings)
+                    (,)
+                        <$> KeyMap.lookup "locations" result
+                        <*> KeyMap.lookup "partialFingerprints" result
+                unverified = resultIn (finished [raised])
+                verified = resultIn (finished [raised]) {verifications = proven}
+            fmap fst verified
+                `shouldBe` Just
+                    ( Aeson.toJSON
+                        [ Aeson.object
+                            [ "physicalLocation"
+                                .= Aeson.object
+                                    [ "artifactLocation" .= Aeson.object ["uri" .= ("src/a.ts" :: Text)]
+                                    , "region" .= Aeson.object ["startLine" .= (4 :: Int), "endLine" .= (4 :: Int)]
+                                    ]
+                            ]
+                        ]
+                    )
+            unverified `shouldSatisfy` isJust
+            fmap snd verified `shouldBe` fmap snd unverified
+
+        it
+            "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
             $ ( reported
                     hunks
                     (round' 2)
+                    Map.empty
+                    Map.empty
                     ( (findingAt "2.blockers.1" inHunk Minor)
                         { why = text (Text.replicate 7000 "The counter lives in memory. ")
                         }
                     , Kept Major Other
                     )
               ).shown
-                `shouldBe` Posted Other Summary
+                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4))))
 
-        it "states a range posted over its lines, or on its last line across hunks" $
-            map
+        it
+            "states a range posted over its lines, or on the hunk line nearest its end across hunks"
+            $ map
                 ( \l ->
                     ( reported
                         wideHunks
                         (round' 2)
+                        Map.empty
+                        Map.empty
                         (findingAt "2.blockers.1" l Minor, Kept Major Other)
                     ).shown
                 )
                 [lines' 3 4, lines' 4 8]
-                `shouldBe` [ Posted Other (Inline (path "src/a.ts") (spanning (line 3) (line 4)))
-                           , Posted Other (InlineEnd (path "src/a.ts") (spanning (line 4) (line 8)))
+                `shouldBe` [ Posted Other (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
+                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8))))
                            ]
+
+        it
+            "states a kept finding at the severity its verifier proved, as the review shows it"
+            $ do
+                let raised = findingAt "1.tests.1" inHunk Major
+                    proven severity =
+                        Map.singleton
+                            raised.id
+                            ( Proven
+                                severity
+                                (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                                Nothing
+                                FixKept
+                            )
+                map
+                    ( \severity ->
+                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).severity
+                    )
+                    [Minor, Major]
+                    `shouldBe` [Minor, Major]
+                map
+                    ( \severity ->
+                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).baseline
+                    )
+                    [Minor, Major]
+                    `shouldBe` [Updated, Unchanged]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
             reported
                 hunks
                 (round' 2)
+                Map.empty
+                Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
-                `shouldBe` Reported New Minor (Suppressed outsideDiff)
+                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
             $ map
-                (reported hunks (round' 2))
+                (reported hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major (Posted Other Summary)
-                           , Reported Updated Blocker (Posted Other Summary)
+                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary))
+                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary))
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
             map
-                ( \decision -> reported hunks (round' 2) (findingAt "1.tests.1" inHunk Major, decision)
+                ( \decision ->
+                    reported
+                        hunks
+                        (round' 2)
+                        Map.empty
+                        Map.empty
+                        (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
-                `shouldBe` [ Reported Absent Major (Suppressed Fixed)
-                           , Reported Unchanged Major (Suppressed Refuted)
-                           , Reported Unchanged Major (Suppressed outsideDiff)
+                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed)
+                           , Reported Unchanged Major inHunk (Suppressed Refuted)
+                           , Reported Unchanged Major inHunk (Suppressed outsideDiff)
                            ]
 
     describe "a finding's SARIF result" $ do
@@ -258,7 +405,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "runFacts" $ do
         it
-            "states each reviewer once with its spans' models, the wall time and the reviewers' tokens"
+            "states each reviewer slot once with its spans' models, the wall time and the reviewers' tokens"
             $ runFacts
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
@@ -275,12 +422,38 @@ spec = describe "State.Review.Report" $ do
                 `shouldBe` RunFacts
                     { reviewers =
                         Map.fromList
-                            [ (GroupId 1, Set.singleton (text "claude-opus-4-5"))
-                            , (LaneId TestsLane, Set.singleton (text "claude-sonnet-4-5"))
+                            [ (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
+                            ,
+                                ( Slot (LaneId TestsLane) (Planned (shardId "api"))
+                                , Set.singleton (text "claude-sonnet-4-5")
+                                )
+                            , (Slot (LaneId TestsLane) (Planned (shardId "ui")), Set.empty)
                             ]
                     , wallTime = 7
-                    , reviewerTokens = Just Tokens {input = 2000, cached = Just 1200, output = 100}
+                    , tokens =
+                        Map.singleton Reviewers Tokens {input = 2000, cached = Just 1200, output = 100}
                     }
+
+        it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
+            ( runFacts
+                ( logOf
+                    ( spawned reviewer "Reviewer: G1" Nothing
+                        :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                           , spawned (AgentRole "verifier") "Verifier: 1" Nothing
+                           , spawned (AgentRole "verifier") "Verifier: 2" Nothing
+                           , ended 0 (counts 1200 80)
+                           , ended 1 (counts 300 20)
+                           , ended 2 (counts 500 10)
+                           , ended 3 (counts 100 5)
+                           ]
+                    )
+                )
+            ).tokens
+                `shouldBe` Map.fromList
+                    [ (Reviewers, Tokens 1200 Nothing 80)
+                    , (Skeptic, Tokens 300 Nothing 20)
+                    , (Verifiers, Tokens 600 Nothing 15)
+                    ]
 
         it
             "states no cached part of the reviewers' input when one reviewer span reported none"
@@ -293,78 +466,56 @@ spec = describe "State.Review.Report" $ do
                                ]
                         )
                     )
-              ).reviewerTokens
-                `shouldBe` Just Tokens {input = 1500, cached = Nothing, output = 100}
+              ).tokens
+                `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
-        it "states no reviewers' tokens when one reviewer span reported none" $
+        it "sums the reviewers' tokens over the spans that reported both counts alone" $
             ( runFacts
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" Nothing
                         :| [ spawned reviewer "Reviewer: G2" Nothing
+                           , spawned reviewer "Reviewer: G3" Nothing
                            , ended 0 (counts 1200 80)
                            , ended 1 noTokens {inputTokens = Just 300}
                            ]
                     )
                 )
-            ).reviewerTokens
-                `shouldBe` Nothing
+            ).tokens
+                `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
 
-        it "states no reviewers' tokens when no reviewer ran" $
+        it "states no tokens when no reviewer, skeptic nor verifier ran" $
             ( runFacts
                 ( logOf
                     (spawned (AgentRole "implementer") "build" Nothing :| [ended 0 (counts 1 1)])
                 )
-            ).reviewerTokens
-                `shouldBe` Nothing
+            ).tokens
+                `shouldBe` Map.empty
 
-    describe "the fallback" $ do
-        it "bullets every kept finding, the inline ones too, in the summary alone" $
-            fmap
-                ( \fallback ->
-                    [ fid
-                    | fid <- ["2.blockers.1", "2.blockers.2"]
-                    , Text.isInfixOf ("review:F" <> fid <> " ") fallback
-                    ]
-                )
-                ( fallbackOf
-                    ( finished
-                        [ findingAt "2.blockers.1" inHunk Major
-                        , findingAt "2.blockers.2" outsideHunk Minor
-                        ]
-                    )
-                )
-                `shouldBe` Just ["2.blockers.1", "2.blockers.2"]
+        it "law: the tokens of two runs of spans are the tokens of each, added"
+            . hedgehog
+            $ do
+                xs <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                ys <- forAll (Gen.list (Range.linear 1 8) genUsage)
+                tokensOver
+                    (reviewersFrom 0 xs <> reviewersFrom (fromIntegral (2 * length xs)) ys)
+                    === Map.unionWith
+                        (<>)
+                        (tokensOver (reviewersFrom 0 xs))
+                        (tokensOver (reviewersFrom 0 ys))
 
-        it "holds an inline finding's why and fix, which its comment no longer carries" $
-            fmap
-                ( \fallback ->
-                    map
-                        (`Text.isInfixOf` fallback)
-                        ["its count lives in memory", "**Fix:** keep the count in the store"]
-                )
-                (fallbackOf (finished [findingAt "2.blockers.1" inHunk Major]))
-                `shouldBe` Just [True, True]
-
-        it "fits an oversized review within the limit" $
-            fmap
-                ( \fallback -> (bodyBytes fallback <= bodyLimit, Text.isInfixOf "more not shown." fallback)
-                )
-                ( fallbackOf
-                    ( finished
-                        [ (findingAt ("2.tests." <> tshow k) inHunk Minor)
-                            { title = text (Text.replicate 50 "The limit resets. ")
-                            }
-                        | k <- [1 .. 200 :: Int]
-                        ]
-                    )
-                )
-                `shouldBe` Just (True, True)
+        it "changes no total for a span that reported no count" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            let events = reviewersFrom 0 usages
+                silent = fromIntegral (2 * length usages)
+            tokensOver
+                (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
+                === tokensOver events
 
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do
             let json =
                     printed
-                        Json
+                        (Json sha)
                         ReviewReport
                             { run = known (parseRunId "00010203")
                             , pr = prUrl
@@ -383,17 +534,143 @@ spec = describe "State.Review.Report" $ do
                 `shouldSatisfy` Text.isInfixOf "\"line\":4,\"path\":\"src/a.ts\",\"startLine\":3}"
             json `shouldSatisfy` Text.isInfixOf "\"line\":8,\"path\":\"src/a.ts\"}"
 
+    describe "postPlan" $ do
+        it
+            "plans an unfinished run's verifier-proven finding inline, its verdict incomplete"
+            $ do
+                let found = findingAt "2.blockers.1" inHunk Major
+                    view = (finished [found]) {verifications = Map.singleton found.id provenMajor}
+                    plan =
+                        Report.postPlan
+                            sha
+                            (reportOf view)
+                                { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                                }
+                    opening :| _ = bodyText . partSummary <$> plan.parts
+                plan.progress `shouldBe` InProgress Verified
+                opening `shouldSatisfy` Text.isInfixOf "ncomplete"
+                [(c.path, c.lines) | part <- toList plan.parts, c <- partInline part]
+                    `shouldBe` [(path "src/a.ts", oneLine (line 4))]
+        it
+            "plans a verifier-proven finding inline in part 1 when the line comments spill past one review"
+            $ do
+                let others =
+                        [ findingAt
+                            ("2.blockers." <> tshow k)
+                            (atLine (path "src/a.ts") (line 3))
+                            Minor
+                        | k <- [1 .. 40 :: Int]
+                        ]
+                    -- Posted on its evidence's line 4, after 40 findings on line 3.
+                    found = findingAt "2.blockers.41" inHunk Major
+                    plan =
+                        Report.postPlan
+                            sha
+                            ( reportOf
+                                (finished (others <> [found]))
+                                    { verifications = Map.singleton found.id provenMajor
+                                    }
+                            )
+                    part1 :| more = plan.parts
+                more `shouldSatisfy` (not . null)
+                map (.lines) (partInline part1) `shouldSatisfy` elem (oneLine (line 4))
+        it
+            "plans an unfinished run's proven Blocker, Major and Minor inline first, in part 1, ahead of every other kept finding"
+            $ do
+                let others =
+                        [ findingAt ("2.blockers." <> tshow k) (atLine (path "src/a.ts") (line 3)) Major
+                        | k <- [1 .. 40 :: Int]
+                        ]
+                    -- Listed last, the Minor first, so only the plan's order puts them ahead.
+                    proven =
+                        [ (findingAt "2.blockers.41" inHunk Minor, Minor)
+                        , (findingAt "2.blockers.42" inHunk Major, Major)
+                        , (findingAt "2.blockers.43" inHunk Blocker, Blocker)
+                        ]
+                    view =
+                        (finished (others <> map fst proven))
+                            { verifications =
+                                Map.fromList [(f.id, provenAt severity) | (f, severity) <- proven]
+                            }
+                    plan =
+                        Report.postPlan
+                            sha
+                            (reportOf view)
+                                { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                                }
+                    idsOf part =
+                        [ fid
+                        | c <- partInline part
+                        , Just (FindingMarker fid _) <- [parseMarker (bodyText c.body)]
+                        ]
+                    part1 :| more = plan.parts
+                plan.progress `shouldBe` InProgress Verified
+                more `shouldSatisfy` (not . null)
+                take 3 (idsOf part1)
+                    `shouldBe` map findingId ["2.blockers.43", "2.blockers.42", "2.blockers.41"]
+        it
+            "plans a finished run's review complete, with a judged verdict and no shortfall"
+            $ do
+                let plan =
+                        Report.postPlan
+                            sha
+                            (reportOf (finished [findingAt "2.blockers.1" inHunk Major]))
+                    opening :| _ = bodyText . partSummary <$> plan.parts
+                plan.progress `shouldBe` Complete
+                opening `shouldSatisfy` Text.isInfixOf "Changes needed"
+                opening `shouldSatisfy` (not . Text.isInfixOf "ncomplete")
+                [c.path | part <- toList plan.parts, c <- partInline part]
+                    `shouldBe` [path "src/a.ts"]
+
+    describe "the JSON"
+        $ it
+            "law: every report it prints, finished or not, decodes as the plan it posts"
+            . hedgehog
+        $ do
+            shortfalls' <- forAll (Gen.list (Range.linear 0 3) genFinishedShortfall)
+            kept <- forAll (Gen.list (Range.linear 0 3) genSeverity)
+            stage <- forAll (Gen.maybe genStage)
+            let view =
+                    ( finished
+                        [ findingAt ("2.blockers." <> tshow k) inHunk s
+                        | (k, s) <- zip [1 :: Int ..] kept
+                        ]
+                    )
+                        { shortfalls = shortfalls'
+                        }
+                report =
+                    (reportOf view)
+                        { outcome =
+                            maybe
+                                (Finished hunks view)
+                                (\at -> Unfinished Report.Going (Latest at hunks view))
+                                stage
+                        }
+            cover 10 "unfinished" (isJust stage)
+            decodePostPlan (encodeUtf8 (printed (Json fullSha) report))
+                === Right (Report.postPlan fullSha report)
+
+    describe "progressOf" $
+        it "is complete once the run finished, else at the stage it reached" $ do
+            progressOf (Finished hunks (finished [])) `shouldBe` Complete
+            [ progressOf (Unfinished unfinished (Latest stage hunks (finished [])))
+              | unfinished <- [Report.Going, Report.Stopped]
+              , stage <- [Untriaged, Triaged, Verified]
+              ]
+                `shouldBe` concat
+                    (replicate 2 [InProgress Untriaged, InProgress Triaged, InProgress Verified])
+
     describe "the verdict" $ do
         it
-            "states each shortfall by its kind, a slot's with its reviewer, and the coverage once"
+            "states each shortfall by its kind, a slot's with its reviewer and shard"
             $ viewFacts
                 ( (finished [])
                     { filesRead = Coverage {read = 1, total = 4}
                     , shortfalls =
                         [ NoPlan
                         , NoDiff
-                        , SlotFailed (LaneId BlockersLane)
-                        , SlotUnsettled (GroupId 2)
+                        , SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "api")))
+                        , SlotUnsettled (Slot (GroupId 2) WholeDiff)
                         , LowCoverage (Coverage {read = 1, total = 4})
                         ]
                     }
@@ -405,19 +682,24 @@ spec = describe "State.Review.Report" $ do
                             .= [ Aeson.object ["kind" .= ("no_plan" :: Text)]
                                , Aeson.object ["kind" .= ("no_diff" :: Text)]
                                , Aeson.object
-                                    ["kind" .= ("slot_failed" :: Text), "reviewer" .= ("blockers" :: Text)]
+                                    [ "kind" .= ("slot_failed" :: Text)
+                                    , "reviewer" .= ("blockers" :: Text)
+                                    , "shard" .= ("api" :: Text)
+                                    ]
                                , Aeson.object
-                                    ["kind" .= ("slot_unsettled" :: Text), "reviewer" .= ("G2" :: Text)]
+                                    [ "kind" .= ("slot_unsettled" :: Text)
+                                    , "reviewer" .= ("G2" :: Text)
+                                    , "shard" .= Aeson.Null
+                                    ]
                                , Aeson.object ["kind" .= ("low_coverage" :: Text)]
                                ]
-                        , "coverage" .= Aeson.object ["read" .= (1 :: Int), "total" .= (4 :: Int)]
                         ]
                     )
 
         it "law: the verdict is incomplete exactly when a shortfall is stated"
             . hedgehog
             $ do
-                shortfalls' <- forAll (Gen.list (Range.linear 0 3) genShortfall)
+                shortfalls' <- forAll (Gen.list (Range.linear 0 3) genFinishedShortfall)
                 kept <- forAll (Gen.list (Range.linear 0 3) genSeverity)
                 cover 10 "short" (not (null shortfalls'))
                 cover 10 "judged" (null shortfalls')
@@ -435,14 +717,14 @@ spec = describe "State.Review.Report" $ do
                     )
                     === Just (not (null shortfalls'), length shortfalls')
   where
-    -- The verdict, shortfalls and coverage the report's JSON states of this view.
+    -- The verdict and shortfalls the report's JSON states of this view.
     viewFacts = reviewFacts . reportOf
     -- The SARIF result the report states of one finding of this round, so decided.
     resultOf decision = do
         Aeson.Object json <-
             Aeson.decodeStrictText
                 ( printed
-                    Json
+                    (Json sha)
                     ( reportOf
                         (finished []) {findings = [(findingAt "2.blockers.1" inHunk Minor, decision)]}
                     )
@@ -487,12 +769,24 @@ spec = describe "State.Review.Report" $ do
             (Response usage Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
-    -- The summary the report states it posts when GitHub refuses the review.
-    fallbackOf view = do
-        Aeson.Object json <- Aeson.decodeStrictText (printed Json (reportOf view))
-        Aeson.Object rendered <- KeyMap.lookup "rendered" json
-        Aeson.String fallback <- KeyMap.lookup "fallback" rendered
-        pure fallback
+    -- One reviewer span per usage, each ended with it, its spawn the
+    -- log's event at seq first and on.
+    reviewersFrom first usages =
+        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+        ]
+            <> [ended (first + n) usage | (n, usage) <- zip [0 ..] usages]
+    tokensOver = (.tokens) . runFacts . logOf . NonEmpty.fromList
+    -- Each finding's placement as the report states it.
+    placementsOf view = do
+        Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
+        Aeson.Array findings <- KeyMap.lookup "findings" json
+        traverse
+            ( \finding -> do
+                Aeson.Object fields <- pure finding
+                Aeson.Object properties <- KeyMap.lookup "properties" fields
+                pure (KeyMap.lookup "placement" properties)
+            )
+            (toList findings)
     -- Round 2's report of this view, on the one hunk.
     reportOf view =
         ReviewReport
@@ -503,6 +797,15 @@ spec = describe "State.Review.Report" $ do
             , outcome = Finished hunks view
             }
     hunks = Map.fromList [(path "src/a.ts", [Hunk {start = 3, count = 2}])]
+    provenMajor = provenAt Major
+    provenAt severity =
+        Proven
+            severity
+            (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+            Nothing
+            FixKept
+    -- A head the decoder takes: 'sha' is too short for 'parseSha'.
+    fullSha = known (parseSha (Text.replicate 40 "a"))
     wideHunks =
         Map.fromList
             [(path "src/a.ts", [Hunk {start = 3, count = 2}, Hunk {start = 7, count = 2}])]
@@ -526,4 +829,6 @@ spec = describe "State.Review.Report" $ do
             , skipped = []
             , filesRead = Coverage {read = 1, total = 1}
             , shortfalls = []
+            , verifications = Map.empty
+            , standings = Map.empty
             }

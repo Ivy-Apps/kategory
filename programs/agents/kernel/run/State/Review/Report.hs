@@ -8,9 +8,12 @@ module State.Review.Report (
     ReviewReport (..),
     Outcome (..),
     Unfinished (..),
+    Latest (..),
     reviewReport,
     runFacts,
     statusOf,
+    progressOf,
+    postPlan,
     Format (..),
     printed,
     BaselineState (..),
@@ -22,21 +25,25 @@ module State.Review.Report (
     schemaName,
 ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
+import State.Category.Flow (AgentRole)
+import State.Category.Fuel (Fuel)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
     Category (..),
-    Coverage (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
@@ -48,9 +55,11 @@ import State.Review.Finding (
     MergeVerdict (..),
     Origin (..),
     Path,
+    Progress (..),
     Round,
     Severity (..),
     Shortfall (..),
+    Stage,
     Verdict (..),
     categoryCase,
     categoryCaseText,
@@ -68,28 +77,47 @@ import State.Review.Finding (
     linesStart,
     origin,
     pathText,
-    rangeEnd,
-    roundNumber,
     roundText,
     severityName,
  )
 import State.Review.Log qualified as Log
+import State.Review.Post (
+    PartFile (..),
+    PartInline (..),
+    PostPart,
+    PostPlan (..),
+    parseBody,
+    postPart,
+    postPlanPairs,
+    reportVersion3,
+ )
 import State.Review.Render (
+    FileComment (..),
     Hunks,
     InlineComment (..),
     Kept (..),
     Placement (..),
-    RenderedReview (..),
+    Posting (..),
+    ReviewPart (..),
     ReviewView (..),
     RunFacts (..),
+    Spender (..),
     Tokens (..),
+    keptFinding,
     markdownText,
     placement,
-    render,
+    reviewParts,
     verdictOf,
+    viewStage,
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
-import State.Review.Slot (Slot (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.Verification (
+    Dropped (..),
+    GroupStanding,
+    Verification,
+    shownSeverity,
+ )
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -100,9 +128,10 @@ import State.Run.Event (
     spansOf,
  )
 import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
-import State.Run.Id (RunId, runIdText)
+import State.Run.Id (RunId, runIdText, shardIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     Judgement,
@@ -112,12 +141,12 @@ import State.Step.Artifact (
     Url,
     VerdictKey (..),
     breaksLine,
-    judgementName,
     nonBlankText,
     parseNonBlank,
     shaText,
     urlText,
  )
+import State.Step.Fan (skeptic)
 
 data ReviewReport = ReviewReport
     { run :: RunId
@@ -130,13 +159,19 @@ data ReviewReport = ReviewReport
     deriving stock (Eq, Show)
 
 {- | A review is final once its run finished: then the review it posts, from
-the diff's hunks and the view.
+the diff's hunks and the view. Until then, the review as far as it got.
 -}
-data Outcome = Unfinished Unfinished | Finished Hunks ReviewView
+data Outcome = Unfinished Unfinished Latest | Finished Hunks ReviewView
     deriving stock (Eq, Show)
 
 -- | A run that has not finished: it goes on, or a stop ended it.
 data Unfinished = Going | Stopped
+    deriving stock (Eq, Show)
+
+{- | An unfinished run's review at the stage it reached: the decided
+findings alone ('Log.latestView'), on the diff's hunks.
+-}
+data Latest = Latest {stage :: Stage, hunks :: Hunks, view :: ReviewView}
     deriving stock (Eq, Show)
 
 {- | The report of the run, on this PR. Refused, as 'Log.reviewView' is,
@@ -153,25 +188,46 @@ reviewReport pr events state =
         ((.headSha) =<< Log.diffOf state.review)
         (Log.currentRound state.review)
         <$> case standingOf state of
-            RunActive -> Right (Unfinished Going)
-            RunStopped _ -> Right (Unfinished Stopped)
+            RunActive -> Right (Unfinished Going latest)
+            RunStopped _ -> Right (Unfinished Stopped latest)
             RunFinished ->
-                Finished (Log.hunks state.review)
-                    <$> Log.reviewView
-                        pr
-                        (fuelOf state)
-                        (runFacts events)
-                        state.assessment
-                        verdicts
-                        Log.Staffing
-                            { tiered = state.tiered
-                            , live =
-                                [ (slot, standing slot)
-                                | slot <- Reviewer.liveSlots state.reviewers
-                                ]
-                            }
-                        state.review
+                Finished hunks <$> viewWith Log.reviewView
   where
+    hunks = Log.hunks state.review
+    viewWith ::
+        ( Url ->
+          Fuel ->
+          RunFacts ->
+          Maybe NonBlank ->
+          Map RequirementId Judgement ->
+          Log.Staffing ->
+          Log.ReviewLog ->
+          view
+        ) ->
+        view
+    viewWith build =
+        build
+            pr
+            (fuelOf state)
+            (runFacts events)
+            state.assessment
+            verdicts
+            Log.Staffing
+                { tiered = state.tiered
+                , live =
+                    [ (slot, standing slot)
+                    | slot <- Reviewer.liveSlots state.reviewers
+                    ]
+                , standings = Verifier.standings (fuelOf state) state.verifiers
+                }
+            state.review
+    latest =
+        let view = viewWith Log.latestView
+         in Latest
+                { stage = viewStage state.judgement view
+                , hunks
+                , view
+                }
     standing slot
         | Reviewer.failed (fuelOf state) state.reviewers slot = Log.LiveFailed
         | slot `elem` Reviewer.unsettled (fuelOf state) state.reviewers =
@@ -185,9 +241,9 @@ reviewReport pr events state =
             ]
 
 {- | How the run went, from its whole log. A reviewer span is one whose
-brief names a slot ('Reviewer.briefSlot'). Its tokens are known when its
-end reported both counts; the sum is known when every reviewer span's is,
-and there is one. Its cached part likewise, when every end reported it.
+brief names a slot ('Reviewer.briefSlot'); 'spenderOf' says whose tokens
+each span spent. A spender's tokens sum the spans whose end reported both
+counts: a span that reported none, as a failed one, adds nothing.
 -}
 runFacts :: NonEmpty Envelope -> RunFacts
 runFacts events =
@@ -195,29 +251,22 @@ runFacts events =
         { reviewers =
             Map.fromListWith
                 Set.union
-                [ (slot.reviewer, foldMap Set.singleton (modelName =<< start.model))
-                | (_, start, slot) <- spans
+                [ (slot, foldMap Set.singleton (modelName =<< start.model))
+                | (_, start) <- spans
+                , Just slot <- [Reviewer.briefSlot start.family start.brief]
                 ]
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
-        , reviewerTokens =
-            traverse (\(span', _, _) -> Map.lookup span' usages) spans >>= \case
-                [] -> Nothing
-                used -> do
-                    inputs <- traverse (.inputTokens) used
-                    outputs <- traverse (.outputTokens) used
-                    pure
-                        ( Tokens
-                            (sum inputs)
-                            (sum <$> traverse (.cacheReadTokens) used)
-                            (sum outputs)
-                        )
+        , tokens =
+            Map.fromListWith
+                (<>)
+                [ (spender, used)
+                | (span', start) <- spans
+                , Just spender <- [spenderOf start.family start.brief]
+                , Just used <- [tokensOf =<< Map.lookup span' usages]
+                ]
         }
   where
-    spans =
-        [ (span', start, slot)
-        | (span', start) <- spansOf events
-        , Just slot <- [Reviewer.briefSlot start.family start.brief]
-        ]
+    spans = spansOf events
     usages =
         Map.fromList
             [ (ended, response.usage)
@@ -228,26 +277,104 @@ runFacts events =
     modelName model =
         parseNonBlank (Text.map (\c -> if breaksLine c then ' ' else c) model.name)
 
+-- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none for any other span.
+spenderOf :: AgentRole -> Text -> Maybe Spender
+spenderOf family brief =
+    Reviewers <$ Reviewer.briefSlot family brief
+        <|> Verifiers <$ Verifier.briefGroup family brief
+        <|> Skeptic <$ guard (family == skeptic)
+
+-- | A span's usage as tokens, when it reported both counts.
+tokensOf :: Usage -> Maybe Tokens
+tokensOf usage =
+    Tokens
+        <$> usage.inputTokens
+        <*> pure usage.cacheReadTokens
+        <*> usage.outputTokens
+
 -- | The run's status, as the store's @run_states.status@ spells it.
 statusOf :: Outcome -> StatusCase
 statusOf = \case
-    Unfinished Going -> ActiveCase
-    Unfinished Stopped -> StoppedCase
+    Unfinished Going _ -> ActiveCase
+    Unfinished Stopped _ -> StoppedCase
     Finished _ _ -> FinishedCase
 
-{- | How the report prints: a few lines for people, the versioned JSON, or
-the summary the review posts, which an unfinished run has none of.
--}
-data Format = PlainText | Json | MarkdownSummary
-    deriving stock (Eq, Show)
+-- | How far the review got: complete once its run finished, else at the stage it reached.
+progressOf :: Outcome -> Progress
+progressOf = \case
+    Unfinished _ latest -> InProgress latest.stage
+    Finished _ _ -> Complete
 
-printed :: Format -> ReviewReport -> Text
+{- | The review as v3 posts it on this head, one GitHub review a part: the
+latest stage's, so an unfinished run posts what it decided so far. The head
+is the caller's to give, so a report with none has no plan. A review short
+of 'Complete' posts as 'postedView' states it, so its verdict is incomplete.
+-}
+postPlan :: Sha -> ReviewReport -> PostPlan
+postPlan headSha report =
+    PostPlan
+        { headSha
+        , round = report.round
+        , progress = progressOf report.outcome
+        , parts = postedPart <$> reviewParts hunks view
+        }
+  where
+    (hunks, view) = postedView report.outcome
+
+{- | The review a plan posts, on its diff's hunks: the latest stage's, with
+its 'NotTerminal' shortfall while the run is short of 'Complete'.
+-}
+postedView :: Outcome -> (Hunks, ReviewView)
+postedView outcome = case outcome of
+    Unfinished _ latest ->
+        ( latest.hunks
+        , latest.view {shortfalls = NotTerminal latest.stage : latest.view.shortfalls}
+        )
+    Finished hunks view -> (hunks, view)
+
+{- | A rendered part as the poster takes it. 'reviewParts' fits each body
+within 'bodyLimit', each with text, and each part within
+'commentsPerReview' inline comments, so neither refusal can happen. One
+that does is a bug in that fitting, not a state to handle, so it throws.
+-}
+postedPart :: ReviewPart -> PostPart
+postedPart part =
+    fromMaybe
+        (error "postedPart: reviewParts keeps a part within commentsPerReview")
+        ( postPart
+            (posted part.body)
+            [ PartInline {path, lines = lines', body = posted body}
+            | InlineComment path lines' body <- part.inline
+            ]
+            [PartFile {path, body = posted body} | FileComment path body <- part.fileLevel]
+        )
+  where
+    posted =
+        fromMaybe
+            (error "postedPart: reviewParts keeps every body within bodyLimit, with text")
+            . parseBody
+            . markdownText
+
+{- | How the report prints: a few lines for people, the versioned JSON on
+the head it plans for, or the summary the review posts, each part's body in
+order without the markers the poster adds, which an unfinished run has
+none of. The CLI reads the head as a @Maybe Sha@ and settles it
+against the run's own before it prints.
+-}
+data Format sha = PlainText | Json sha | MarkdownSummary
+    deriving stock (Eq, Show, Functor, Foldable, Traversable)
+
+printed :: Format Sha -> ReviewReport -> Text
 printed = \case
     PlainText -> plainText
-    Json -> (<> "\n") . jsonText . json
+    Json head' -> (<> "\n") . jsonText . json head'
     MarkdownSummary -> \report -> case report.outcome of
-        Unfinished _ -> ""
-        Finished hunks view -> markdownText (render hunks view).summary <> "\n"
+        Unfinished _ _ -> ""
+        Finished hunks view ->
+            Text.intercalate
+                "\n\n"
+                (map (markdownText . (.body)) (toList (reviewParts hunks view)))
+                <> "\n"
 
 plainText :: ReviewReport -> Text
 plainText report =
@@ -261,7 +388,7 @@ plainText report =
         , "round: " <> roundText report.round
         ]
             <> case report.outcome of
-                Unfinished _ -> []
+                Unfinished _ _ -> []
                 Finished _ view ->
                     [ "verdict: " <> verdictName (verdictOf view)
                     , "findings: "
@@ -271,67 +398,37 @@ plainText report =
                         <> " dropped"
                     ]
 
--- | The JSON's version: a change of a field's meaning makes the next, in a new schema file.
-reportVersion :: Int
-reportVersion = 2
-
 -- | The schema the JSON follows, in @programs/agents/kernel/schema/@.
 schemaName :: Text
-schemaName = "review-report.v" <> tshow reportVersion <> ".schema.json"
+schemaName = "review-report.v" <> tshow reportVersion3 <> ".schema.json"
 
-{- | The report as 'schemaName' states it. A finished run adds its review:
-the verdict, or why it has none, the lead's assessment, the requirements,
-the files read and left unread, what the review posts, the summary alone
-it posts when GitHub refuses the review's anchors, each inline finding's why
-and fix in its bullet, and each finding.
+{- | The report as 'schemaName' states it: the plan it posts on this head,
+and the run's optional fields beside it - the run, its PR, and of the
+review the plan posts, the verdict, or why it has none, the files left
+unread and each finding.
 -}
-json :: ReviewReport -> Value
-json report =
+json :: Sha -> ReviewReport -> Value
+json head' report =
     object $
-        [ "version" .= reportVersion
-        , "run"
-            .= object
-                [ "id" .= runIdText report.run
-                , "status" .= statusName (statusOf report.outcome)
-                ]
-        , "pr" .= urlText report.pr
-        , "headSha" .= fmap shaText report.headSha
-        , "round" .= roundNumber report.round
-        ]
-            <> case report.outcome of
-                Unfinished _ -> []
-                Finished hunks view -> reviewJson hunks view
-
-reviewJson :: Hunks -> ReviewView -> [(Aeson.Key, Value)]
-reviewJson hunks view =
-    [ "verdict" .= verdictName (verdictOf view)
-    , "shortfalls" .= map shortfallJson view.shortfalls
-    , "coverage"
-        .= object ["read" .= view.filesRead.read, "total" .= view.filesRead.total]
-    , "assessment" .= fmap nonBlankText view.assessment
-    , "requirements" .= map requirementJson (Map.toList view.requirements)
-    , "uncovered" .= uncoveredJson view.uncovered
-    , "rendered"
-        .= object
-            [ "summary" .= markdownText rendered.summary
-            , "inline" .= map inlineJson rendered.inline
-            , "fallback" .= markdownText rendered.fallback
-            ]
-    , "findings"
-        .= [ findingJson finding (reported hunks view.round (finding, decision))
-           | (finding, decision) <- view.findings
-           ]
-    ]
+        postPlanPairs (postPlan head' report)
+            <> [ "run"
+                    .= object
+                        [ "id" .= runIdText report.run
+                        , "status" .= statusName (statusOf report.outcome)
+                        ]
+               , "pr" .= urlText report.pr
+               , "verdict" .= verdictName (verdictOf view)
+               , "shortfalls" .= map shortfallJson view.shortfalls
+               , "uncovered" .= uncoveredJson view.uncovered
+               , "findings"
+                    .= [ findingJson
+                            finding
+                            (reported hunks view.round view.verifications view.standings (finding, decision))
+                       | (finding, decision) <- view.findings
+                       ]
+               ]
   where
-    rendered = render hunks view
-
-requirementJson :: (RequirementId, (Judgement, Maybe NonBlank)) -> Value
-requirementJson (rid, (judgement, reason)) =
-    object $
-        [ "id" .= requirementIdText rid
-        , "verdict" .= judgementName judgement
-        ]
-            <> foldMap (\why -> ["reason" .= nonBlankText why]) reason
+    (hunks, view) = postedView report.outcome
 
 {- | Each aspect's unread files by its rule id, written even when none is
 left, so an absent field means only an older kernel wrote the report.
@@ -340,29 +437,19 @@ uncoveredJson :: Map ReviewerId (Set Path) -> Map Text [Text]
 uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
 
-{- | GitHub's review comment fields by their names: @line@ the last line,
-@startLine@ the first only when the comment spans more than one.
+{- | A SARIF @result@, by its names; what SARIF has no name for is a property.
+Its @locations@ are where the review shows it: the verifier's, when it
+moved the finding, even to another file. Its fingerprint hashes the
+reviewer's path, so a verifier's move never changes it, and the
+two may name different files.
 -}
-inlineJson :: InlineComment -> Value
-inlineJson comment =
-    object
-        ( [ "path" .= pathText comment.path
-          , "line" .= lineNumber (linesEnd comment.lines)
-          , "body" .= markdownText comment.body
-          ]
-            <> [ "startLine" .= lineNumber (linesStart comment.lines)
-               | Just _ <- [rangeEnd comment.lines]
-               ]
-        )
-
--- | A SARIF @result@, by its names; what SARIF has no name for is a property.
 findingJson :: Finding FindingId -> Reported -> Value
 findingJson finding stated =
     object $
         [ "ruleId" .= ruleText (lane finding)
         , "level" .= levelName (level stated.severity)
         , "message" .= object ["text" .= nonBlankText finding.title]
-        , "locations" .= [locationJson finding.location]
+        , "locations" .= [locationJson stated.location]
         , "partialFingerprints"
             .= object ["reviewFinding/v1" .= fingerprintText (fingerprint finding)]
         , "baselineState" .= baselineName stated.baseline
@@ -372,8 +459,8 @@ findingJson finding stated =
                 ( [ "findingId" .= findingIdText finding.id
                   , "severity" .= severityName stated.severity
                   , "reviewer" .= aspectText (lane finding)
-                  , "placement" .= placementName stated.shown
                   ]
+                    <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
                     <> shownProperties stated.shown
                 )
         ]
@@ -482,12 +569,19 @@ justification reason = case reason of
   where
     label = dropReasonCaseLabel (dropReasonCase reason)
 
-placementName :: Shown -> Text
+{- | Where the posted review comments on a kept finding, beside its summary
+bullet; @disproved@ for one its verifier disproved, or @unproven@ for a Minor
+or Nit it could not prove, each listed in the summary with no marker; none
+for a dropped one.
+-}
+placementName :: Shown -> Maybe Text
 placementName = \case
-    Posted _ (Inline _ _) -> "inline"
-    Posted _ (InlineEnd _ _) -> "inline"
-    Posted _ Summary -> "summary"
-    Suppressed _ -> "unposted"
+    Posted _ (Posts (Inline _ _)) -> Just "inline"
+    Posted _ (Posts (FileLevel _)) -> Just "file_level"
+    Posted _ (Posts Summary) -> Just "summary"
+    Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
+    Suppressed _ -> Nothing
 
 verdictName :: Verdict -> Text
 verdictName = \case
@@ -496,17 +590,29 @@ verdictName = \case
     Judged DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
--- | A shortfall by its @kind@, with the id of the reviewer whose slot it names.
+{- | A shortfall by its @kind@, with the slot it names: its reviewer's id
+and its shard's, null for the whole diff, so a reviewer on two shards
+shows twice and each record names its own.
+@not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
+so the two cannot disagree.
+-}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
     NoPlan -> object ["kind" .= ("no_plan" :: Text)]
-    SlotFailed reviewer -> slotJson "slot_failed" reviewer
-    SlotUnsettled reviewer -> slotJson "slot_unsettled" reviewer
+    SlotFailed slot -> slotJson "slot_failed" slot
+    SlotUnsettled slot -> slotJson "slot_unsettled" slot
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
+    NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
   where
-    slotJson kind reviewer =
-        object ["kind" .= (kind :: Text), "reviewer" .= reviewerIdText reviewer]
+    slotJson kind slot =
+        object
+            [ "kind" .= (kind :: Text)
+            , "reviewer" .= reviewerIdText slot.reviewer
+            , "shard" .= case slot.shard of
+                WholeDiff -> Nothing
+                Planned shard -> Just (shardIdText shard)
+            ]
 
 baselineName :: BaselineState -> Text
 baselineName = \case
@@ -543,26 +649,48 @@ level = \case
 'placement' put it, or suppressed by the lead's drop, with its reason, and
 posted nowhere.
 -}
-data Shown = Posted Category Placement | Suppressed DropReason
+data Shown = Posted Category Posting | Suppressed DropReason
     deriving stock (Eq, Show)
 
 {- | A finding as the report states it. The severity is the one its level
-derives from: the kept one, else the one it was raised or posted at.
+derives from: a kept one's as its 'Treatment' shows it, so the verifier's
+when it proved another, else the one it was raised or posted at. The
+location is where the review shows it: a kept one's as 'keptFinding' moves
+it, else the reviewer's.
 -}
-data Reported = Reported {baseline :: BaselineState, severity :: Severity, shown :: Shown}
+data Reported = Reported
+    { baseline :: BaselineState
+    , severity :: Severity
+    , location :: Location
+    , shown :: Shown
+    }
     deriving stock (Eq, Show)
 
-reported :: Hunks -> Round -> (Finding FindingId, Decision) -> Reported
-reported hunks current (finding, decision) = case (origin current finding.id, decision) of
-    (ThisRound, Kept kept category) -> Reported New kept (posted kept category)
-    (ThisRound, Dropped reason) -> Reported New finding.severity (Suppressed reason)
-    (Earlier _, Kept kept category)
-        | kept == finding.severity -> Reported Unchanged kept (posted kept category)
-        | otherwise -> Reported Updated kept (posted kept category)
-    (Earlier _, Dropped Fixed) -> Reported Absent finding.severity (Suppressed Fixed)
-    (Earlier _, Dropped Refuted) -> Reported Unchanged finding.severity (Suppressed Refuted)
-    (Earlier _, Dropped reason@(Discarded _)) ->
-        Reported Unchanged finding.severity (Suppressed reason)
+reported ::
+    Hunks ->
+    Round ->
+    Map FindingId Verification ->
+    Map FindingId GroupStanding ->
+    (Finding FindingId, Decision) ->
+    Reported
+reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
+    (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
+    (ThisRound, Dropped reason) -> suppressedAs New reason
+    (Earlier _, Kept kept category) ->
+        let held = keptAs kept category
+         in shownAs
+                (if shownSeverity held.treatment == finding.severity then Unchanged else Updated)
+                held
+    (Earlier _, Dropped Fixed) -> suppressedAs Absent Fixed
+    (Earlier _, Dropped Refuted) -> suppressedAs Unchanged Refuted
+    (Earlier _, Dropped reason@(Discarded _)) -> suppressedAs Unchanged reason
   where
-    posted kept category =
-        Posted category (placement hunks current (KeptFinding finding kept category))
+    keptAs = keptFinding verdicts standings finding
+    shownAs baseline held =
+        Reported
+            baseline
+            (shownSeverity held.treatment)
+            held.finding.location
+            (Posted held.category (placement hunks current held))
+    suppressedAs baseline reason =
+        Reported baseline finding.severity finding.location (Suppressed reason)

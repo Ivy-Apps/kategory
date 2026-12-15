@@ -7,6 +7,7 @@ module Effects.LogSpec (spec) where
 
 import Concurrently (bothAtOnce)
 import Control.Exception (IOException)
+import Control.Exception qualified as Exception
 import Control.Monad (replicateM_)
 import Data.ByteString (ByteString)
 import Data.Either (fromRight, isLeft)
@@ -42,7 +43,12 @@ import Effects.Log (
     shipped,
  )
 import Effects.Log qualified as Log
-import Effects.Store.Connection (Durability (Full), withStore)
+import Effects.Store.Connection (
+    Bound (..),
+    Durability (Full),
+    patience,
+    withStore,
+ )
 import Effects.Store.Events (Batch (..), Write (Append))
 import Effects.Store.Events qualified as Store
 import Effects.Store.Fixtures (atStore, atStoreWith)
@@ -50,6 +56,7 @@ import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
+import State.FlowName (ReviewedFlow (..))
 import State.Review.Log qualified as ReviewLog
 import State.Run.Ask (ChildTask (..), Link (..), Parent (..), Principal (..))
 import State.Run.Codec (eventType)
@@ -76,6 +83,7 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (EventRef (EventRef))
 import State.Run.RunGen (g)
 import System.FilePath ((</>))
+import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -96,6 +104,21 @@ spec = describe "Effects.Log" $ do
 
                 atStore dir (locked top (\logged -> ([], map (.seq) . (.events) <$> logged)))
                     `shouldReturn` Right [1 .. 1 + 2 * fromIntegral perWriter]
+
+        it "throws the store's IOError when a held write lock outlasts the retry bound" $
+            withSystemTempDirectory "state-store" $ \dir -> do
+                let path = dir </> "state" </> "kernel-v2.db"
+                    deciding store = Store.locked store (runIdText top) (const (Nothing, ()))
+                atStore dir (locked top (const ([started top], ())))
+
+                failed <- SQLite.withConnection path $ \holder -> do
+                    SQLite.execute_ holder "BEGIN IMMEDIATE"
+                    -- A zero bound gives up at the first busy wait's end.
+                    Exception.try @IOException
+                        (withStore (Bound 0) Full path (Log.projected shipped) deciding)
+
+                either (Just . ioeGetErrorString) (const Nothing) failed
+                    `shouldSatisfy` maybe False ("the run store: SQLite3 returned ErrorBusy" `isPrefixOf`)
 
         it "keeps one blobs row for the same content stored twice" $
             withSystemTempDirectory "state-store" $ \dir -> do
@@ -208,6 +231,7 @@ inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \d
     atStore dir (mapM_ (\e -> locked e.run (const ([e], ()))) seeded)
     -- Raw rows through the store's own write, past the domain's mapping.
     withStore
+        patience
         Full
         (dir </> "state" </> "kernel-v2.db")
         (Log.projected upcasts)
@@ -526,7 +550,7 @@ reviewing run url =
         1
         ( Started
             Start
-                { flow = Reviews (ReviewsPr (Url url))
+                { flow = Reviews Review (ReviewsPr (Url url))
                 , notes = "/review"
                 , principal = ByUser OwnPr
                 , interface = Set.empty

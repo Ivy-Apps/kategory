@@ -141,6 +141,7 @@ import State.Run.Event (Event (ReviewerPlanted))
 import State.Run.EventGen (
     Split (..),
     causeId,
+    genDiffFile,
     genNonBlank,
     genOwner,
     genSplitRef,
@@ -942,6 +943,8 @@ spec = describe "State.Review.Log" $ do
                         , skipped = [(lockfile, Filtered Generated)]
                         , filesRead = Coverage {read = 1, total = 1}
                         , shortfalls = []
+                        , verifications = Map.empty
+                        , standings = Map.empty
                         }
 
         it "shows a file read for context, outside the diff, as no file checked" $
@@ -1117,7 +1120,7 @@ spec = describe "State.Review.Log" $ do
                 `shouldBe` Left (Unsettled (OnFinding leaks.id :| []))
 
         it
-            "counts the files to review read, none generated or deleted, and falls short under 90%"
+            "counts the files to review read, none generated or deleted, and falls short under 70%"
             $ fmap
                 (\v -> (v.filesRead, v.shortfalls))
                 ( view
@@ -1173,12 +1176,33 @@ spec = describe "State.Review.Log" $ do
                 )
                 `shouldBe` Right []
 
+        it
+            "law: a noise file the diff adds never changes the files read, and they never pass the files to review"
+            . hedgehog
+            $ do
+                files <-
+                    forAll
+                        (nubBy (\a b -> a.path == b.path) <$> Gen.list (Range.linear 0 6) genDiffFile)
+                noise <- forAll genDiffFile
+                kind <- forAll Gen.enumBounded
+                reads' <- forAll (Gen.subsequence (map (.path) files))
+                let filesRead index =
+                        foldM
+                            (flip (reviewed (LaneId BlockersLane) WholeDiff))
+                            (empty `withIndex` index)
+                            reads'
+                            >>= fmap (.filesRead) . view
+                    noisy = [noise {filtered = Just kind} | all ((/= noise.path) . (.path)) files]
+                coverage <- either (\e -> annotateShow e >> failure) pure (filesRead files)
+                assert (coverage.read <= coverage.total)
+                filesRead (files <> noisy) === Right coverage
+
     describe "the shortfalls" $ do
         it "names no plan when an override went past the plan step" $
             shortfalls (staffed []) {tiered = Nothing} (Just (Coverage 3 3))
                 `shouldBe` [NoPlan]
 
-        it "names each failed and each unsettled reviewer once, failed first" $
+        it "names each failed and each unsettled slot once, failed first" $
             shortfalls
                 (staffed [])
                     { live =
@@ -1189,14 +1213,17 @@ spec = describe "State.Review.Log" $ do
                         ]
                     }
                 (Just (Coverage 3 3))
-                `shouldBe` [SlotFailed (LaneId BlockersLane), SlotUnsettled (GroupId 1)]
+                `shouldBe` [ SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "api")))
+                           , SlotFailed (Slot (LaneId BlockersLane) (Planned (shardId "ui")))
+                           , SlotUnsettled (Slot (GroupId 1) WholeDiff)
+                           ]
 
         it
-            "falls short under 90% of the files to review read, never at it, nor with none to read"
+            "falls short under 70% of the files to review read, never at it, nor with none to read"
             $ map
                 (shortfalls (staffed []) . Just)
-                [Coverage 8 9, Coverage 9 10, Coverage 0 0, Coverage 0 1]
-                `shouldBe` [ [LowCoverage (Coverage 8 9)]
+                [Coverage 69 100, Coverage 70 100, Coverage 0 0, Coverage 0 1]
+                `shouldBe` [ [LowCoverage (Coverage 69 100)]
                            , []
                            , []
                            , [LowCoverage (Coverage 0 1)]
@@ -1239,6 +1266,7 @@ staffed live =
     Staffing
         { tiered = Just (Tiered (Code NotTrivial) (DiffFacts False False))
         , live = map (,LiveSettled) live
+        , standings = Map.empty
         }
 
 -- | The reads, logged after the split's plan.

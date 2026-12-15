@@ -405,6 +405,7 @@ from outside it; any other starts where it runs, in the parent's worktree.
 initLineRunsIn :: FlowName -> Repo -> Repo
 initLineRunsIn child repo = case child of
     ReviewFlow -> repo {work = repo.root}
+    PrReviewFlow -> repo {work = repo.root}
     EngineerFlow -> repo
     TenXFlow -> repo
     ArchitectFlow -> repo

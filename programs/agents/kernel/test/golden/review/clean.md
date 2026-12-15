@@ -28,7 +28,7 @@ This PR adds rate limiting to the API.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 90% of its files.
+- No verdict while a reviewer failed or the review read under 70% of its files.
 
 </details>
 
@@ -48,10 +48,12 @@ This PR adds rate limiting to the API.
 
 Round 3 · Fuel Max · 12m 34s
 
-4 reviewers: 2 on claude-opus-4-5 · 1 on claude-sonnet-4-5 · 1 on the default model
+5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out
+Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+
+Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+
+Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
 
 </details>
-
-<!-- review:summary round:3 -->

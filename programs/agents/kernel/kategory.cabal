@@ -102,10 +102,13 @@ library review
     State.Review.Gather
     State.Review.Handback
     State.Review.Log
+    State.Review.Noise
     State.Review.Packet
+    State.Review.Post
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
+    State.Review.Verification
 
   build-depends:
     , aeson
@@ -149,6 +152,7 @@ library run
     State.Run.Work.Reviewer
     State.Run.Work.Slice
     State.Run.Work.Task
+    State.Run.Work.Verifier
 
   build-depends:
     , aeson
@@ -191,6 +195,7 @@ library effects
   import:          shared-properties
   hs-source-dirs:  effects
   exposed-modules:
+    Effects.Backoff
     Effects.Clock
     Effects.Console
     Effects.Environment
@@ -273,8 +278,14 @@ library cli
     Effects.Git
     State.Cli.Command
     State.Cli.Packet
+    State.Cli.Poster.Command
+    State.Cli.Poster.GitHub
+    State.Cli.Poster.Ledger
+    State.Cli.Poster.Step
+    State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Rest
     State.Cli.Resume
     State.Cli.Route
     State.Cli.Shell
@@ -349,6 +360,12 @@ executable state-hook
   main-is:        Main.hs
   build-depends:  kategory:cli
 
+executable poster
+  import:         shared-properties
+  hs-source-dirs: app/poster
+  main-is:        Main.hs
+  build-depends:  kategory:cli
+
 executable upgrader-detect
   import:         shared-properties
   hs-source-dirs: app/upgrader-detect
@@ -405,6 +422,7 @@ library flows-testlib
     State.Category.FlowGen
     State.Flow.Collect
     State.Flow.Triage
+    State.Step.ArtifactGen
 
   other-modules:
     State.Category.FlowSpec
@@ -439,16 +457,21 @@ library review-testlib
   other-modules:
     State.Review.FindingSpec
     State.Review.GatherSpec
+    State.Review.NoiseSpec
+    State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.VerificationSpec
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
     , kategory:category
     , kategory:flows
+    , kategory:flows-testlib
     , kategory:review
     , kategory:testlib
     , text
@@ -492,6 +515,7 @@ library run-testlib
     State.Run.WakeSpec
     State.Run.Work.ReviewerSpec
     State.Run.Work.SliceSpec
+    State.Run.Work.VerifierSpec
     State.Run.WorkSpec
     State.TableSpec
 
@@ -564,6 +588,8 @@ library effects-testlib
     EffectsSpecs
 
   other-modules:
+    Effects.BackoffSpec
+    Effects.ClockSpec
     Effects.FileSystemSpec
     Effects.RandomSpec
 
@@ -573,7 +599,9 @@ library effects-testlib
     , directory
     , effectful
     , filepath
+    , hedgehog
     , hspec
+    , hspec-hedgehog
     , kategory:effects
     , kategory:flows
     , kategory:testlib
@@ -645,10 +673,21 @@ library cli-testlib
 
   other-modules:
     Doubles.Gh
+    Doubles.GitHubFake
+    Doubles.GitHubFakeSpec
+    Effects.CtxFolderSpec
+    Effects.GhRestSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
     State.Cli.PacketSpec
+    State.Cli.Poster.Fixtures
+    State.Cli.Poster.GitHubSpec
+    State.Cli.Poster.LedgerSpec
+    State.Cli.Poster.PostPySpec
+    State.Cli.Poster.ShellSpec
+    State.Cli.Poster.StepSpec
+    State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
@@ -667,6 +706,7 @@ library cli-testlib
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
+    State.Cli.Shell.VerifySpec
     State.Cli.Shell.WakeSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
@@ -686,6 +726,7 @@ library cli-testlib
     , hspec-hedgehog
     , kategory:category
     , kategory:cli
+    , kategory:effects
     , kategory:effects-testlib
     , kategory:flows
     , kategory:flows-testlib
@@ -699,6 +740,7 @@ library cli-testlib
     , kategory:run-testlib
     , kategory:testlib
     , optparse-applicative
+    , temporary
     , text
     , time
 
@@ -847,6 +889,7 @@ test-suite state-e2e
     State.E2E.Harness
     State.E2E.HooksSpansSpec
     State.E2E.HooksSpec
+    State.E2E.PosterSpec
     State.E2E.ResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
@@ -879,3 +922,4 @@ test-suite state-e2e
     , sqlite-simple
     , temporary
     , text
+    , time

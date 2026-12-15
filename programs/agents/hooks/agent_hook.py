@@ -307,7 +307,10 @@ class BeforeTool:
     unknown and for every other tool. `provider` is a spawn's: that of the
     model its `input.model` names, None when the harness does not tell it,
     and for every other tool. A provider
-    with no string `input.model` is no wire's: parsing refuses it."""
+    with no string `input.model` is no wire's: parsing refuses it. `denied`
+    says a hook before this one in the dispatcher's chain denied the call, so
+    it will not run: the dispatcher sets it, and a wire leaving it out (an
+    older adapter) reads False."""
 
     session: SessionId
     cwd: Path
@@ -323,6 +326,7 @@ class BeforeTool:
     response_model: ModelId | None = field(default=None, kw_only=True)
     provider: ProviderName | None = field(default=None, kw_only=True)
     origin: Origin = field(default=Origin.AGENT, kw_only=True)
+    denied: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,16 +509,16 @@ def dispatch_verdict(
 ) -> Verdict:
     """Runs the hooks that match `event` in order and folds their verdicts.
 
-    Each hook sees the input the hooks before it rewrote. A deny does not stop
-    the chain: every hook runs, so the agent learns every reason at once
-    rather than one per retry.
+    Each hook sees the input the hooks before it rewrote, and whether one of
+    them denied the call. A deny does not stop the chain: every hook runs, so
+    the agent learns every reason at once rather than one per retry.
     """
     verdict: Verdict = Allow()
     seen = event
     for hook in hooks:
         if not matches(hook, event):
             continue
-        result = run(hook, seen)
+        result = run(hook, replace(seen, denied=isinstance(verdict, Deny)))
         verdict = combine_verdicts(verdict, result)
         seen = threaded(seen, result)
     return verdict
@@ -741,6 +745,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                     tool_input.get("model"), wire.get("provider_name")
                 ),
                 origin=parse_origin(wire.get("origin")),
+                denied=parse_denied(wire.get("denied")),
             )
         case {
             "event": "afterTool",
@@ -975,6 +980,18 @@ def parse_origin(origin: Json) -> Origin:
             raise ValueError(f"origin {origin!r} is not a string")
 
 
+def parse_denied(denied: Json) -> bool:
+    """Left out or null, as an adapter older than the field sends it, is not
+    denied."""
+    match denied:
+        case None:
+            return False
+        case bool():
+            return denied
+        case _:
+            raise ValueError(f"denied {denied!r} is not a boolean")
+
+
 def parse_spawn_provider(model: Json, provider: Json) -> ProviderName | None:
     """A spawn's provider is that of its `input.model`: one with no model is
     an error. A tool's `input.model` with no provider stays the tool's own."""
@@ -1127,6 +1144,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             response_model=response_model,
             provider=provider,
             origin=origin,
+            denied=denied,
         ):
             return json.dumps(
                 common
@@ -1139,6 +1157,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "response_model": response_model,
                     "provider_name": provider,
                     "origin": origin.value,
+                    "denied": denied,
                 }
             )
         case AfterTool(

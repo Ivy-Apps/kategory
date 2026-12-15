@@ -9,7 +9,7 @@ import Data.Payload.Upcast (shipped)
 import Data.Text qualified as Text
 import Data.Traversable (for)
 import Effects.Log (projected)
-import Effects.Store.Connection (Durability (Unsynced), withStore)
+import Effects.Store.Connection (Durability (Unsynced), patience, withStore)
 import Effects.Store.Events qualified as Store
 import State.Category.Fuel (Fuel (Low))
 import State.E2E.Drive
@@ -30,6 +30,7 @@ spec = stateSpec $ \bin hookBin -> do
             child <- childRun bin w1 parent "n1" "t1"
             listed <-
                 withStore
+                    patience
                     Unsynced
                     (storeOf repo)
                     (projected shipped)
@@ -57,6 +58,7 @@ spec = stateSpec $ \bin hookBin -> do
             shownSibling <- succeeded =<< state bin w2 ["show"]
             listed <-
                 withStore
+                    patience
                     Unsynced
                     (storeOf repo)
                     (projected shipped)

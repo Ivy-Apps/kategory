@@ -31,6 +31,7 @@ import Effects.Store.Connection (
     Durability (Full, Unsynced),
     OpenRefusal,
     Store,
+    patience,
     withStore,
  )
 import Effects.Store.Events (Batch (..), Write (..))
@@ -273,7 +274,8 @@ shippedProjections = projected shipped
 -- | A store under this directory, open with these projections for one action.
 opened :: FilePath -> Projections -> (Store -> IO a) -> IO a
 opened dir ps act =
-    withStore Unsynced (dir </> "kernel-v2.db") ps act >>= either (fail . show) pure
+    withStore patience Unsynced (dir </> "kernel-v2.db") ps act
+        >>= either (fail . show) pure
 
 -- | A connection to the store's file past the kernel, as an admin opens one.
 raw :: FilePath -> (Connection -> IO a) -> IO a

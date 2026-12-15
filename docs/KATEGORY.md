@@ -224,7 +224,7 @@ jobs:
       pr: ${{ inputs.pr }}
       # Optional:
       fuel: max                   # low | balanced | max; caps reviewers, never skips a stage
-      lead-model: <model id>      # default: DeepSeek Pro
+      lead-model: <model id>      # default: DeepSeek Flash
       worker-model: <model id>    # default: DeepSeek Flash
       noise: |                    # more files to skip, gitattributes globs
         fixtures/
@@ -253,43 +253,56 @@ jobs:
   [GUARDRAILS: Fuel and caps](harness/GUARDRAILS.md#fuel-and-caps).
 - The models are `provider/model`. One key serves both, so their providers
   must match: `deepseek`, `anthropic`, `openai` or `openrouter`.
-  `lead-model` defaults to `deepseek/deepseek-v4-pro`, `worker-model` to
-  `deepseek/deepseek-flash`.
-- The workflow reads the run's end with `state report review`, as
-  [above](#review). While the run is unfinished it resumes the lead's
-  session, at most twice, then fails.
+  Both default to `deepseek/deepseek-flash`.
+- The review runs the `pr-review` flow and reads the run's end with
+  `state report review`, as [above](#review). While the run is unfinished,
+  as after a context handover, it starts a fresh session on the same run:
+  at most 4 sessions in all. A run still unfinished then posts as
+  Incomplete.
 - The review skips noise: lockfiles, snapshots, `node_modules/`, `vendor/`,
-  `*.min.js` and the like, and what your base branch's `.gitattributes`
-  marks `linguist-generated`, `linguist-vendored` or `review-noise`. A
+  `*.min.js`, SQLx query files, generated Go files the pull request adds
+  and the like, and what your base branch's `.gitattributes` marks
+  `linguist-generated`, `linguist-vendored` or `review-noise`. A
   `-linguist-generated` there keeps a default out. `noise` adds globs, one
   gitattributes pattern per line; `dir/` means the files under it. A line
   with a space or a leading `!` is refused. Files that run, such as
-  `gradlew`, are never skipped by default. Nor is a file the pull request
-  adds: only your `.gitattributes` and `noise` skip those.
+  `gradlew`, are never skipped by default. The defaults apply to files the
+  pull request adds too. They live in
+  [`Noise.hs`](../programs/agents/kernel/review/State/Review/Noise.hs).
 - The workflow checks out the pull request with its whole history and
   installs Nix itself. Your dev shell is not used.
-- Caches: `cachix-name` for a Cachix cache it pulls from, and pushes to
-  with `cachix-push: true` and a write token. A private cache needs at
+- Caches: `cachix-name` for a Cachix cache the review job pulls from, and
+  pushes to with `cachix-push: true` and a write token. A private cache needs at
   least a read token. `extra-nix-config` for other caches, read-only.
   Defaults: `cachix-name` empty (no Cachix), `cachix-push` false,
   `extra-nix-config` empty. The secret `cachix-auth-token` is optional.
+  The gate and post jobs build the tool from this repository's public
+  caches only, never from yours.
 - `runner` is the review job's runner label. Use a Linux runner, x64 or
   arm64, that is ephemeral: the agents run the pull request's code on it. The
-  post job stays on `ubuntu-24.04`. A label no runner serves leaves the job
+  gate and post jobs stay on `ubuntu-24.04`. A label no runner serves leaves the job
   queued.
-- One review of a pull request runs at a time. A second dispatch waits.
+- One run per pull request at a time: the workflow sets its own
+  `concurrency` group, `pr-review-<owner/repo>-<pr>`. A second dispatch
+  waits, and a third replaces the waiting one. Do not reuse that group in
+  your caller: the same group twice in one run deadlocks.
 - `budget-minutes` is the review job's timeout, at least 11. The build and
   the review step time out first, the review 5 minutes before the job, so
-  a stuck review fails the job and posts nothing. The review step sets
-  `REVIEW_DEADLINE`, its end in seconds since the epoch.
+  a stuck review still uploads its report, which posts as Incomplete. The
+  review step sets `REVIEW_DEADLINE`, its end in seconds since the epoch.
 - Reviewers can `git fetch` a private repository: the review job's
   read-only token serves git.
 - It posts one review on the reviewed commit: a summary with the verdict,
-  plus inline comments. It never approves. A second run on the same commit
-  posts nothing.
+  plus inline comments. It never approves. A push during the review does
+  not stop it: the findings post on the commit the run reviewed. A second
+  run on a commit already posted reviews nothing. If the gate cannot tell,
+  it warns and reviews.
+- The post job runs whenever the review job uploaded a report, whatever that
+  job's result, within 45 minutes. A post job that ran out of time fails;
+  rerun it and it goes on where it stopped.
 - Each review uploads the artifact `pr-review-<pr>-<attempt>` for 14 days,
   `<attempt>` the review job's, so a rerun of the post job alone finds it: the
-  run store, the lead's notes, `review.json`, `review.md` and `run.log`, the
+  run store, the lead's notes, `review.json` and `run.log`, the
   agents' output, kept out of the job log unless `debug` is on. The key and
   the tokens are replaced by `*` first.
 - `debug: true` shows the review lead's output live in the Review step's log.
@@ -323,9 +336,13 @@ jobs:
 >   ([#793](https://github.com/ILIYANGERMANOV/nixos/issues/793)).
 > - Never run it on `pull_request_target` with a fork's code: that runs its
 >   code with your secrets. The workflow skips forks for this reason.
-> - Anyone who can push or comment can inject instructions, and an agent's
->   shell can read the key from its process. Use a low-limit key made for
->   reviews only.
+> - Anyone who can push can inject instructions, and so can an owner,
+>   member or collaborator who comments or opens a linked issue. Other
+>   authors' comments and linked issues' titles and bodies are left out of
+>   the gathered sources. That is a filter, not a wall: the agent's `gh` can
+>   still fetch them.
+> - An agent's shell can read the key from its process. Use a low-limit key
+>   made for reviews only.
 > - The Cachix token is readable too. With a write token, an injected agent
 >   can push paths to your cache that your other builds then pull. Prefer a
 >   read token and `cachix-push: false`.
@@ -458,6 +475,13 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   set, the token sits in HOME, and every shell the agent runs can read it.
   The artifact redacts it, but the agent can still send it out. See the
   [warning](#example-review-pull-requests-in-github-actions) above.
+- **`cachix-name` drops your `extra-nix-config` caches.** The Cachix
+  action's `cachix use` rewrites `substituters` in `nix.conf` and wipes the
+  extra ones there
+  ([cachix#413](https://github.com/cachix/cachix/issues/413)). The fix,
+  [cachix#738](https://github.com/cachix/cachix/pull/738), is in no release
+  yet. The workflow's own public caches survive: it sets them in
+  `NIX_CONFIG`.
 - **The review is not yet proven in a live run:**
   - `job.workflow_sha`, which pins the tool. github.com has it; GitHub
     Enterprise Server does not, and the workflow then fails at once.

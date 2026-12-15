@@ -18,8 +18,7 @@ module State.Run.Fold (
     Open (..),
     ledger,
     returnOf,
-    spanSlice,
-    spanReviewer,
+    spanNode,
     endSpan,
     spanOpen,
     agentEndedIn,
@@ -111,6 +110,7 @@ module State.Run.Fold (
     currentFan,
     inScope,
     plantedBy,
+    verifiersBy,
     Plants (..),
     gatheredBy,
     gatherWrite,
@@ -208,6 +208,7 @@ import State.Category.Step (
 import State.Category.Ty (TyOf (..))
 import State.Flow.Block (deriskName, gatherName)
 import State.FlowName (FlowName (..), LedFlow (..))
+import State.FlowName qualified as FlowName
 import State.Requirement (RequirementId, Requirements)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -222,6 +223,7 @@ import State.Review.Seed (
     takesNoGroup,
  )
 import State.Review.Slot (Placed (..), Slot)
+import State.Review.Verification (VerifierGroup)
 import State.Role qualified as Role
 import State.Run.Ask (
     Above,
@@ -314,6 +316,8 @@ import State.Run.Work.Slice (SliceWork)
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier (VerifierWork)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
 import State.Step.Artifact (NonBlank, Sha)
 import State.Step.Build (BuildStep, Outcome (..))
@@ -408,6 +412,8 @@ data RunState = RunState
     -- ^ What the run's work must meet, by id, the dropped ones' tombstones among them.
     , reviewers :: ReviewerWork
     -- ^ A review run's reviewers and their workers: none before the first is planted.
+    , verifiers :: VerifierWork
+    -- ^ A pr-review run's verifier groups and their workers: none before triage is done.
     , grouping :: [Either Lane (NonEmpty RequirementId)]
     {- ^ What the reviewers the last @review_plan.done@ plants ('planting') stand
     for ('seatOf'): the reviewers' await holds until each is planted. This
@@ -498,32 +504,36 @@ data Worker = Worker
 
 {- | The plan node a worker's brief names: a slice, its job's worker's
 ('Slice.sliceWorked'), a reviewer, a reviewer's ('Reviewer.briefSlot'),
-or none, any other worker's or a brief naming no node of the plan.
+a verifier group, a verifier's ('Verifier.briefGroup'), or none, any other
+worker's or a brief naming no node of the plan.
 -}
-data WorkerNode = OnSlice SliceId | OnReviewer Slot | OnNoNode
+data WorkerNode
+    = OnSlice SliceId
+    | OnReviewer Slot
+    | OnVerifier VerifierGroup
+    | OnNoNode
     deriving stock (Eq, Show)
 
 {- | The node a span's brief names: each kind's worker families read only
 their own prefix, and a slice only its job's worker.
 -}
 briefedNode :: SliceWork -> AgentRole -> Text -> WorkerNode
-briefedNode slices family brief = case (Slice.sliceWorked slices family brief, Reviewer.briefSlot family brief) of
-    (Just slice, _) -> OnSlice slice
-    (Nothing, Just reviewer) -> OnReviewer reviewer
-    (Nothing, Nothing) -> OnNoNode
+briefedNode slices family brief =
+    case ( Slice.sliceWorked slices family brief
+         , Reviewer.briefSlot family brief
+         , Verifier.briefGroup family brief
+         ) of
+        (Just slice, _, _) -> OnSlice slice
+        (Nothing, Just reviewer, _) -> OnReviewer reviewer
+        (Nothing, Nothing, Just group) -> OnVerifier group
+        (Nothing, Nothing, Nothing) -> OnNoNode
 
 -- | The slice a worker works, if it works one.
 workerSlice :: Worker -> Maybe SliceId
 workerSlice worker = case worker.node of
     OnSlice slice -> Just slice
     OnReviewer _ -> Nothing
-    OnNoNode -> Nothing
-
--- | The reviewer a worker works, if it works one.
-workerReviewer :: Worker -> Maybe Slot
-workerReviewer worker = case worker.node of
-    OnReviewer reviewer -> Just reviewer
-    OnSlice _ -> Nothing
+    OnVerifier _ -> Nothing
     OnNoNode -> Nothing
 
 -- | A child of the run: a child run of its fan-out, or a span.
@@ -865,6 +875,7 @@ begin g envelope = case runStart envelope.event of
                 , slices = Work.empty
                 , requirements = Requirement.empty
                 , reviewers = Work.empty
+                , verifiers = Work.empty
                 , grouping = []
                 , tiered = Nothing
                 , judgement = Nothing
@@ -954,6 +965,9 @@ runStart = \case
     FileReviewed {} -> Nothing
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
+    FindingVerified _ _ -> Nothing
+    VerifierPlanted _ _ -> Nothing
+    VerifiersPastCap _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1030,6 +1044,9 @@ outcomeOf = \case
     FileReviewed {} -> Nothing
     FindingRaised {} -> Nothing
     FindingTriaged _ _ -> Nothing
+    FindingVerified _ _ -> Nothing
+    VerifierPlanted _ _ -> Nothing
+    VerifiersPastCap _ -> Nothing
     ConcernDropped _ _ -> Nothing
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
@@ -1214,6 +1231,7 @@ applyArm g state n = \case
                     { fans = Map.map Work.restarted state.fans
                     , slices = Work.restarted state.slices
                     , reviewers = Work.restarted state.reviewers
+                    , verifiers = Work.restarted state.verifiers
                     , workers = []
                     , endedNoHandback = []
                     }
@@ -1249,6 +1267,9 @@ applyArm g state n = \case
                         OnReviewer reviewer ->
                             Right
                                 state {reviewers = Reviewer.spanned (fuelOf state) reviewer state.reviewers}
+                        OnVerifier group ->
+                            Right
+                                state {verifiers = Verifier.spanned (fuelOf state) group state.verifiers}
                         OnNoNode -> Right state
                 )
     SpanEnded ended ending _ _ -> going $ case break (isSpan ended) state.workers of
@@ -1276,6 +1297,8 @@ applyArm g state n = \case
                             NoHandback _ -> endedWith reviewer Nothing moved
                         )
                             <$> inReviewers (Reviewer.ended reviewer ending)
+                    OnVerifier group ->
+                        Right state {verifiers = Verifier.ended group ending state.verifiers}
                     OnSlice _ -> Right state
                     OnNoNode -> Right state
         (_, []) -> case (ending, break (isSpan ended) state.endedNoHandback) of
@@ -1294,6 +1317,8 @@ applyArm g state n = \case
                                 reviewer
                                 told
                                 unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
+                        OnVerifier group ->
+                            unparked {verifiers = Verifier.replaced group told state.verifiers}
                         OnSlice _ -> unparked
                         OnNoNode -> unparked
             (WithHandback _ _, (_, [])) -> Left (SpanNotOpen ended)
@@ -1366,6 +1391,13 @@ applyArm g state n = \case
     FileReviewed reviewer shard path -> going (inReview (Log.reviewed reviewer shard path))
     FindingRaised raise finding -> going (inReview (Log.raisedBy raise finding))
     FindingTriaged fid decision -> going (inReview (Log.triaged fid decision))
+    FindingVerified fid verification -> going (inReview (Log.verified fid verification))
+    -- The kernel alone plants verifiers, as triage is done.
+    VerifierPlanted group findings ->
+        going
+            (Right state {verifiers = Verifier.planted n group findings state.verifiers})
+    VerifiersPastCap findings ->
+        going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
     ConcernDropped cid reason -> going (inReview (Log.concernDropped cid reason))
     RequirementJudged slot rid judgement reason ->
         going (inReview (Log.judged slot rid judgement reason))
@@ -1493,38 +1525,38 @@ agentEndedIn state child agent =
 
 {- | The span of a worker of this role that returned, ended so, when one is
 at work: the oldest of the role, as a hand-back piped in by hand names no
-agent id; of the slice it names, if one works it, and never another
-slice's, whose worker may still run. A hand-back by a known agent ends
-none here: the hook ends its span through its link ('endSpan'), and ending
-the oldest of its role too would end another worker's span.
+agent id; of the plan node it names (a slice, a reviewer), the newest that
+works it, and never another node's, whose worker may still run. The newest,
+as a node's older open span is a worker that died unended and was respawned:
+the live one is the one handing back. A hand-back by a
+known agent ends none here: the hook ends its span through its link
+('endSpan'), and ending the oldest of its role too would end another
+worker's span.
 -}
 returnOf ::
     RunState ->
     AgentRole ->
     Maybe AgentId ->
-    Maybe SliceId ->
+    Maybe WorkerNode ->
     SpanEnding ->
     Maybe Event
-returnOf state role agent slice ending = case agent of
+returnOf state role agent node ending = case agent of
     Just _ -> Nothing
     Nothing ->
         (\worker -> SpanEnded (SpanId worker.spawnedAt) ending unreported Nothing)
-            <$> case slice of
-                Just _ -> find (\worker -> ofRole worker && workerSlice worker == slice) state.workers
+            <$> case node of
+                Just named ->
+                    find (\worker -> ofRole worker && worker.node == named) (reverse state.workers)
                 Nothing -> find ofRole state.workers
   where
     ofRole worker = worker.role == role
 
-{- | The slice the span's worker works, if its brief names one ('Worker'):
-while the span is open, or a hand-back may still replace its end.
+{- | The plan node the span's worker works, as its brief names it
+('Worker'): while the span is open, or a hand-back may still replace its
+end. Nothing for any other span.
 -}
-spanSlice :: RunState -> SpanId -> Maybe SliceId
-spanSlice state span' = workerSlice =<< find (isSpan span') (state.workers <> state.endedNoHandback)
-
--- | The reviewer the span's worker works, if its brief names one: as 'spanSlice' finds a slice.
-spanReviewer :: RunState -> SpanId -> Maybe Slot
-spanReviewer state span' =
-    workerReviewer =<< find (isSpan span') (state.workers <> state.endedNoHandback)
+spanNode :: RunState -> SpanId -> Maybe WorkerNode
+spanNode state span' = (.node) <$> find (isSpan span') (state.workers <> state.endedNoHandback)
 
 {- | The event ending this span so, when it is open, or a real hand-back
 replacing the hand-back-less end it had (a harness may re-prompt an agent
@@ -2071,7 +2103,7 @@ data RequirementsAt a = OwnLog | ParentLog a
 -- | Where the run this start begins keeps its review's requirements: a review run under a parent, in the parent's log.
 requirementsAt :: Start -> RequirementsAt RunId
 requirementsAt start = case start.flow of
-    Reviews _ -> case start.principal of
+    Reviews _ _ -> case start.principal of
         ByRole parent _ _ -> ParentLog parent.run
         ByUser _ -> OwnLog
         ByCaller _ -> OwnLog
@@ -2123,9 +2155,13 @@ reviewingBy :: Outcome (s :: ReviewRunStep) l -> Maybe Reviewing
 reviewingBy = \case
     GatherSourcesDone -> Nothing
     ReviewPlanDone tiered groups -> Just (Partitions tiered groups)
+    OwnersDone -> Nothing
     ReviewGroupDone -> Nothing
     TriageDone _ -> Just StillPartitions
     TriageRegroup -> Nothing
+    VerifyPlanDone -> Nothing
+    VerifyDone -> Nothing
+    VerifiedDone -> Nothing
     HandBackDone _ -> Nothing
 
 -- | A review run's outcome that needs every finding decided.
@@ -2136,7 +2172,11 @@ settlingBy = \case
     HandBackDone assessment -> Just (HandingBack assessment)
     GatherSourcesDone -> Nothing
     ReviewPlanDone _ _ -> Nothing
+    OwnersDone -> Nothing
     ReviewGroupDone -> Nothing
+    VerifyPlanDone -> Nothing
+    VerifyDone -> Nothing
+    VerifiedDone -> Nothing
 
 -- | What a triage's verdicts judge.
 triageJudges :: Settling -> Maybe (Set VerdictKey)
@@ -2320,6 +2360,37 @@ plantedBy g state n event = case (outcomeOf event, applyEvent g state n event) o
     (Just _, Left _) -> Nothing
     (Nothing, _) -> Nothing
 
+{- | The verifier groups a pr-review run's @triage.done@ plants in its own
+write, after the decisions it logs and before it, then the
+@verify_plan.done@ the kernel takes after it: the groups are that step's
+list, so no lead records it. The groups hold the kept findings of these
+decisions and of each earlier triage that no group or cap took yet
+('Verifier.planting'), within the cap at the run's Fuel: checked here, as
+the events are recorded, never in the fold. Nothing in a @review@ run, or
+for any other event.
+-}
+verifiersBy ::
+    RunState ->
+    Natural ->
+    [(Finding.FindingId, Finding.Decision)] ->
+    Event ->
+    Maybe ([Event], Event)
+verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) of
+    (Reviews FlowName.PrReview _, Just (scope, outcome)) -> case (effects n scope outcome).settling of
+        Just (Triages _) ->
+            Just
+                ( Verifier.planting
+                    (fuelOf state)
+                    (Map.fromList decisions <> Log.triagedDecisions state.review)
+                    state.verifiers
+                , Event.tookIn scope VerifyPlanDone
+                )
+        Just (HandingBack _) -> Nothing
+        Nothing -> Nothing
+    (Reviews FlowName.Review _, _) -> Nothing
+    (Reviews FlowName.PrReview _, Nothing) -> Nothing
+    (Leads _, _) -> Nothing
+
 {- | The risk a review's risk loop gathers, logged in the write of the
 loop's @notes.done@, before it: its researchers' hand-backs and its
 skeptics' causes ('riskGathered'). None for any other event: the merged notes of another
@@ -2364,7 +2435,7 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
     Just Start {flow = Leads TenX} -> ownResearch
     Just Start {flow = Leads Architect} -> ownResearch
     Just Start {flow = Leads Upgrader} -> ownResearch
-    Just Start {flow = Reviews _} -> ownResearch
+    Just Start {flow = Reviews _ _} -> ownResearch
     Nothing -> ownResearch
   where
     done = Event.tookIn scope GatherSourcesDone
@@ -2803,6 +2874,9 @@ reviewerRefused state = \case
     FileReviewed {} -> Right ()
     FindingRaised _ _ -> Right ()
     FindingTriaged _ _ -> Right ()
+    FindingVerified _ _ -> Right ()
+    VerifierPlanted _ _ -> Right ()
+    VerifiersPastCap _ -> Right ()
     ConcernDropped _ _ -> Right ()
     RequirementJudged {} -> Right ()
     Observed _ -> Right ()
@@ -3070,6 +3144,10 @@ unworked state scope = \case
             [reviewer | OnReviewer reviewer <- spanNodes]
             (Reviewer.unsettled (fuelOf state) state.reviewers)
             + unplanted state
+    Verifiers ->
+        idle
+            [group | OnVerifier group <- spanNodes]
+            (Verifier.unsettled (fuelOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)

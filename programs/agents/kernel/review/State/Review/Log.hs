@@ -48,12 +48,14 @@ module State.Review.Log (
     causeOwned,
     openConcerns,
     triaged,
+    verified,
     TriageRefusal (..),
     LineAtHead (..),
     discards,
     falsePositives,
     triageRefusal,
     reviewedHead,
+    triagedDecisions,
     Settled,
     decided,
     settled,
@@ -61,6 +63,7 @@ module State.Review.Log (
     Staffing (..),
     SlotStanding (..),
     reviewView,
+    latestView,
     shortfalls,
     diffOf,
     diffFiles,
@@ -87,7 +90,7 @@ module State.Review.Log (
     changeCaseText,
 ) where
 
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Foldable (maximumBy, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -117,7 +120,7 @@ import State.Review.Finding (
     FindingId (..),
     FindingNo,
     Line,
-    LineCount,
+    LineCount (..),
     Path,
     Round,
     Shortfall (..),
@@ -126,11 +129,11 @@ import State.Review.Finding (
     findingNoPast,
     findingNosPast,
     firstRound,
+    lineAt,
     newDecision,
     nextRound,
     parseNewDecision,
     parsePath,
-    pastEnd,
     pathText,
  )
 import State.Review.Handback (Concern)
@@ -139,6 +142,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
+import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
 
@@ -155,6 +159,8 @@ data ReviewLog = ReviewLog
     , rejected :: Map Slot NonBlank
     -- ^ Why the kernel rejected each slot's latest hand-back: none once a later one is taken ('handedBack').
     , found :: Map FindingId Logged
+    , verifications :: Map FindingId Verification
+    -- ^ The latest verifier's verdict on each finding 'found' holds ('verified').
     , concerns :: Map ConcernId LoggedConcern
     -- ^ What reviewers' hand-backs said that the kernel did not read: apart from 'found', as a concern has no place nor severity.
     , judged :: Map RequirementId (Judgement, NonBlank)
@@ -175,6 +181,7 @@ empty =
         , coverage = Map.empty
         , rejected = Map.empty
         , found = Map.empty
+        , verifications = Map.empty
         , concerns = Map.empty
         , judged = Map.empty
         , causes = noListing
@@ -497,7 +504,7 @@ shardPath raw
 {- | The review's shards, each with its scope: the whole diff alone while
 the plan has none. The order is reverse id order, as the dependency sort
 the shards' retired second wave needed left it: paired lanes and the
-posted review's order (pr-review's test_post.py) rest on it.
+posted review's order rest on it.
 -}
 shardOrder :: ReviewLog -> NonEmpty OrderedShard
 shardOrder log' =
@@ -767,6 +774,20 @@ triaged fid decision log' = case Map.lookup fid log'.found of
                 ThisRound _ _ -> maybe (Left (NotNew fid)) (Right . newDecision) (parseNewDecision decision)
                 PostedIn _ -> Right decision
 
+{- | A verifier's verdict on the finding from here on: the latest wins,
+every verdict stays in the log. Whether triage kept the finding is the
+check side's to refuse, before the verdict is logged.
+-}
+verified :: FindingId -> Verification -> ReviewLog -> Either Refusal ReviewLog
+verified fid verification log'
+    | Map.member fid log'.found =
+        Right
+            log'
+                { State.Review.Log.verifications =
+                    Map.insert fid verification log'.verifications
+                }
+    | otherwise = Left (UnknownFinding fid)
+
 {- | Why a triage's decisions do not hold, checked by the command before it
 logs them: the fold takes any, so every log replays.
 -}
@@ -836,10 +857,25 @@ triageRefusal live log' findings concerns atHead =
         Dropped _ -> False
     missing checked = case checked.file of
         Absent -> Just (NoFileAtHead checked.target checked.path)
-        Present count
-            | pastEnd count checked.line ->
-                Just (PastFileEnd checked.target checked.path checked.line count)
-            | otherwise -> Nothing
+        Present ls -> case lineAt checked.line ls of
+            Just _ -> Nothing
+            Nothing ->
+                Just
+                    ( PastFileEnd
+                        checked.target
+                        checked.path
+                        checked.line
+                        (LineCount (fromIntegral (length ls)))
+                    )
+
+-- | The decision triage logged on each finding, by id: none on one not triaged yet.
+triagedDecisions :: ReviewLog -> Map FindingId Decision
+triagedDecisions log' =
+    Map.fromList
+        [ (fid, decision)
+        | (fid, logged) <- Map.toList log'.found
+        , Triaged decision <- [logged.triage]
+        ]
 
 -- | The commit the review's diff ends at, as gather read it: none before gather, or in a log an older kernel wrote.
 reviewedHead :: ReviewLog -> Maybe Sha
@@ -860,15 +896,17 @@ review decides each, its findings first.
 -}
 settled :: ReviewLog -> Either Refusal Settled
 settled log' =
-    case partitionEithers (map decision (Map.elems log'.found)) of
+    case partitionEithers (map decisionOf (Map.elems log'.found)) of
         (undecided, findings) ->
             case nonEmpty (map OnFinding undecided <> map (OnConcern . fst) (openConcerns log')) of
                 Nothing -> Right (Settled findings)
                 Just open -> Left (Unsettled open)
-  where
-    decision logged = case logged.triage of
-        Untriaged -> Left logged.finding.id
-        Triaged call -> Right (logged.finding, call)
+
+-- | A finding with the lead's decision on it, or its id while it has none.
+decisionOf :: Logged -> Either FindingId (Finding FindingId, Decision)
+decisionOf logged = case logged.triage of
+    Untriaged -> Left logged.finding.id
+    Triaged call -> Right (logged.finding, call)
 
 -- | The concerns the lead has not settled yet, by id: the ones 'settled' names after the findings.
 openConcerns :: ReviewLog -> [(ConcernId, LoggedConcern)]
@@ -904,13 +942,16 @@ loggedOnce taken compared key new entries = case Map.lookup key entries of
         | otherwise -> Left taken
 
 {- | What the run's work says of its review, which the log does not hold:
-whether the lead planned it, and how its reviewers' slots stand.
+whether the lead planned it, how its reviewers' slots stand, and how its
+verifier groups stand.
 -}
 data Staffing = Staffing
     { tiered :: Maybe Tiered
     -- ^ The plan step's tier: none when an override went past the step.
     , live :: [(Slot, SlotStanding)]
     -- ^ The slots no drop took, in the plan's order, each as it stands.
+    , standings :: Map FindingId GroupStanding
+    -- ^ The standing of the verifier group each grouped finding sits in.
     }
     deriving stock (Eq, Show)
 
@@ -942,34 +983,70 @@ reviewView ::
     ReviewLog ->
     Either Refusal ReviewView
 reviewView pr fuel ran assessment verdicts staffing log' =
-    ( \review ->
-        ReviewView
-            { round = currentRound log'
-            , pr
-            , fuel
-            , ran
-            , assessment
-            , findings = decided review
-            , discardedConcerns =
-                [ (logged.concern, discard)
-                | logged@LoggedConcern {settling = DroppedFor discard} <- Map.elems log'.concerns
-                ]
-            , requirements =
-                Map.mapWithKey (\rid j -> (j, snd <$> Map.lookup rid log'.judged)) verdicts
-            , checked
-            , uncovered = uncovered (map fst staffing.live) log'
-            , toCover = Set.fromList (toCover log')
-            , skipped =
-                [ (file.path, why)
-                | file <- diffFiles log'
-                , not (any (Set.member file.path) checked)
-                , Just why <- [skip log'.deferred file]
-                ]
-            , filesRead
-            , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
-            }
-    )
-        <$> settled log'
+    viewOf pr fuel ran assessment verdicts staffing log' . decided <$> settled log'
+
+{- | The view as far as the review got: 'reviewView''s, with the findings
+the lead decided so far alone. Never refused, so an unfinished run shows its
+latest stage; a finding raised after triage is undecided, so never shown.
+-}
+latestView ::
+    Url ->
+    Fuel ->
+    RunFacts ->
+    Maybe NonBlank ->
+    Map RequirementId Judgement ->
+    Staffing ->
+    ReviewLog ->
+    ReviewView
+latestView pr fuel ran assessment verdicts staffing log' =
+    viewOf
+        pr
+        fuel
+        ran
+        assessment
+        verdicts
+        staffing
+        log'
+        (rights (map decisionOf (Map.elems log'.found)))
+
+viewOf ::
+    Url ->
+    Fuel ->
+    RunFacts ->
+    Maybe NonBlank ->
+    Map RequirementId Judgement ->
+    Staffing ->
+    ReviewLog ->
+    [(Finding FindingId, Decision)] ->
+    ReviewView
+viewOf pr fuel ran assessment verdicts staffing log' findings =
+    ReviewView
+        { round = currentRound log'
+        , pr
+        , fuel
+        , ran
+        , assessment
+        , findings
+        , discardedConcerns =
+            [ (logged.concern, discard)
+            | logged@LoggedConcern {settling = DroppedFor discard} <- Map.elems log'.concerns
+            ]
+        , requirements =
+            Map.mapWithKey (\rid j -> (j, snd <$> Map.lookup rid log'.judged)) verdicts
+        , checked
+        , uncovered = uncovered (map fst staffing.live) log'
+        , toCover = Set.fromList (toCover log')
+        , skipped =
+            [ (file.path, why)
+            | file <- diffFiles log'
+            , not (any (Set.member file.path) checked)
+            , Just why <- [skip log'.deferred file]
+            ]
+        , filesRead
+        , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
+        , verifications = log'.verifications
+        , standings = staffing.standings
+        }
   where
     -- The diff's files alone: a file read for context is no changed file checked.
     checked =
@@ -978,7 +1055,7 @@ reviewView pr fuel ran assessment verdicts staffing log' =
     filesRead = coverageOf (Set.unions checked) log'
 
 {- | Each way the review falls short of the data a verdict needs, in order:
-no plan, each failed and each unsettled reviewer once, no diff gathered, or
+no plan, each failed and each unsettled reviewer slot once, no diff gathered, or
 too few of its files read ('enoughCoverage'). None: the kept findings and the
 requirement verdicts judge it. A gathered diff with no file to review is
 read whole; one never gathered is not.
@@ -986,17 +1063,15 @@ read whole; one never gathered is not.
 shortfalls :: Staffing -> Maybe Coverage -> [Shortfall]
 shortfalls staffing diffRead =
     [NoPlan | Nothing <- [staffing.tiered]]
-        <> map SlotFailed (reviewersOf LiveFailed)
-        <> map SlotUnsettled (reviewersOf LiveUnsettled)
+        <> map SlotFailed (slotsOf LiveFailed)
+        <> map SlotUnsettled (slotsOf LiveUnsettled)
         <> case diffRead of
             Nothing -> [NoDiff]
             Just coverage -> [LowCoverage coverage | not (enoughCoverage coverage)]
   where
-    reviewersOf standing =
+    slotsOf standing =
         Set.toAscList
-            ( Set.fromList
-                [slot.reviewer | (slot, stands) <- staffing.live, stands == standing]
-            )
+            (Set.fromList [slot | (slot, stands) <- staffing.live, stands == standing])
 
 -- | How many of the diff's files to cover ('toCover') are among those read.
 coverageOf :: Set Path -> ReviewLog -> Coverage

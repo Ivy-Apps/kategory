@@ -1,12 +1,15 @@
 -- | The review domain's laws: the merge verdict's join and the text codecs' round trips.
 module State.Review.FindingSpec (spec) where
 
+import Data.List (find)
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, forAll, tripping, (===))
+import Hedgehog (Gen, assert, cover, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Review.Finding (
+    Coverage (..),
     Finding (..),
     FindingId (..),
     Group (..),
@@ -14,16 +17,22 @@ import State.Review.Finding (
     Marker (..),
     MergeVerdict (..),
     Origin (..),
+    PartComments (..),
     Path,
+    Progress (..),
     Severity (..),
+    Stage (..),
     atLine,
     categoryLabel,
+    confidenceText,
     cweIdFrom,
     cweIdText,
+    enoughCoverage,
     findingIdText,
     fingerprint,
     fingerprintText,
     group,
+    lineAt,
     lineText,
     linesEnd,
     linesStart,
@@ -32,6 +41,7 @@ import State.Review.Finding (
     mergeVerdict,
     origin,
     parseCategoryLabel,
+    parseConfidence,
     parseCweId,
     parseFindingId,
     parseFindingNo,
@@ -41,6 +51,7 @@ import State.Review.Finding (
     parsePath,
     parseRound,
     parseSeverity,
+    partIndex,
     pathText,
     rangeEnd,
     readLocation,
@@ -73,7 +84,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Reviewer (Lane (..), ReviewerId (..), ruleText)
-import State.Step.Artifact (Judgement (..), NonBlank, nonBlankText)
+import State.Step.Artifact (Judgement (..), NonBlank, Sha (..), nonBlankText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -137,6 +148,39 @@ spec = describe "State.Review.Finding" $ do
                     <= verdict (before <> [changed] <> after)
                 )
 
+    describe "enoughCoverage" $ do
+        -- 70% of each total, rounded up by hand: 4 files need 2.8 read, so 3.
+        -- 100 and 101 tell 70% from 69% or 71%, which agree up to 10.
+        it "needs at least 70% of the files to review read, rounded up" $ do
+            let table =
+                    [(0, 0), (1, 1), (2, 2), (3, 3), (4, 3), (5, 4), (6, 5), (7, 5)]
+                        <> [(8, 6), (9, 7), (10, 7), (100, 70), (101, 71)]
+            map (leastEnoughRead . fst) table `shouldBe` map (Just . snd) table
+
+        it "law: reading one more of the same files never makes enough coverage short"
+            . hedgehog
+            $ do
+                coverage@(Coverage read' total) <- forAll genCoverage
+                cover 10 "enough" (enoughCoverage coverage)
+                assert
+                    ( not (enoughCoverage coverage)
+                        || enoughCoverage (Coverage (min total (read' + 1)) total)
+                    )
+
+        it "law: one more file read never makes enough coverage short" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "enough" (enoughCoverage coverage)
+            assert
+                ( not (enoughCoverage coverage)
+                    || enoughCoverage (Coverage (read' + 1) (total + 1))
+                )
+
+        it "law: one more file unread never makes short coverage enough" . hedgehog $ do
+            coverage@(Coverage read' total) <- forAll genCoverage
+            cover 10 "short" (not (enoughCoverage coverage))
+            assert
+                (enoughCoverage coverage || not (enoughCoverage (Coverage read' (total + 1))))
+
     describe "Category" $ do
         it "groups correctness, efficiency and evolvability by the category's case" $
             map group [minBound .. maxBound]
@@ -176,6 +220,15 @@ spec = describe "State.Review.Finding" $ do
         it "reads no severity from a part of the word" $
             parseSeverity "maj" `shouldBe` Nothing
 
+        it "reads a confidence back in any case" . hedgehog $ do
+            confidence <- forAll Gen.enumBounded
+            let word = confidenceText confidence
+            spelled <- forAll (Gen.element [word, Text.toTitle word, Text.toUpper word])
+            parseConfidence spelled === Just confidence
+
+        it "reads no confidence from a part of the word" $
+            parseConfidence "Pot" `shouldBe` Nothing
+
         it "reads a round back" . hedgehog $ do
             r <- forAll genRound
             tripping r roundText parseRound
@@ -197,6 +250,17 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads a path with no line as the whole file" $
             fmap locationText (parseLocation "src/a.ts") `shouldBe` Just "src/a.ts"
+
+        it "takes a file's line counting from 1" $
+            map (\n -> lineAt (line n) ["a", "b"]) [1, 2] `shouldBe` [Just "a", Just "b"]
+
+        it "takes no line past a file's end" $ do
+            lineAt (line 3) ["a", "b"] `shouldBe` Nothing
+            lineAt (line 1) [] `shouldBe` Nothing
+
+        it
+            "takes no line past a machine word's reach, which an Int would wrap to line 1"
+            $ lineAt (line (2 ^ (64 :: Int) + 1)) ["a", "b"] `shouldBe` Nothing
 
         it "spans the same lines whichever end comes first" . hedgehog $ do
             (a, b) <- forAll ((,) <$> genLine <*> genLine)
@@ -272,7 +336,7 @@ spec = describe "State.Review.Finding" $ do
                 `shouldBe` [Nothing, Nothing, Nothing, Nothing]
 
     describe "marker" $ do
-        it "reads a finding's or a summary's marker back" . hedgehog $ do
+        it "reads a finding's, a summary's or a part's marker back" . hedgehog $ do
             marker <- forAll genMarker
             parseMarker (renderMarker marker) === Just marker
 
@@ -283,6 +347,50 @@ spec = describe "State.Review.Finding" $ do
                 `shouldBe` [ "<!-- review:F2.blockers.1 round:2 -->"
                            , "<!-- review:summary round:2 -->"
                            ]
+
+        it "spells a part's marker with its head, progress, place and comment count" $
+            map
+                (fmap renderMarker)
+                [ (\index -> PartMarker sha round2 (InProgress Triaged) index Uncounted)
+                    <$> partIndex 1 2
+                , (\index -> PartMarker sha round2 Complete index (Counted 3)) <$> partIndex 2 2
+                ]
+                `shouldBe` [ Just
+                                ("<!-- review:part sha:" <> shaHex <> " progress:triaged part:1/2 round:2 -->")
+                           , Just
+                                ( "<!-- review:part sha:"
+                                    <> shaHex
+                                    <> " progress:complete part:2/2 comments:3 round:2 -->"
+                                )
+                           ]
+
+        it "reads no part marker whose comment count is not a number from 0" $
+            map
+                ( \count ->
+                    parseMarker
+                        ( "<!-- review:part sha:"
+                            <> shaHex
+                            <> " progress:complete part:1/1 comments:"
+                            <> count
+                            <> " round:1 -->"
+                        )
+                )
+                ["", "-1", "01", "x"]
+                `shouldBe` [Nothing, Nothing, Nothing, Nothing]
+
+        it "reads no part marker whose number is past its total or zero" $
+            map
+                ( \place ->
+                    parseMarker
+                        ( "<!-- review:part sha:"
+                            <> shaHex
+                            <> " progress:complete part:"
+                            <> place
+                            <> " round:1 -->"
+                        )
+                )
+                ["3/2", "0/1"]
+                `shouldBe` [Nothing, Nothing]
 
         it "reads only the body's trailing marker, whatever the reviewer wrote above it"
             . hedgehog
@@ -348,9 +456,24 @@ spec = describe "State.Review.Finding" $ do
   where
     round1 = round' 1
     round2 = round' 2
+    shaHex = "0123456789abcdef0123456789abcdef01234567"
+    sha = Sha shaHex
 
 genJudgements :: Gen [Judgement]
 genJudgements = Gen.list (Range.linear 0 4) Gen.enumBounded
+
+{- | The fewest of @total@ files read that make enough coverage, found by
+search: every smaller count falls short.
+-}
+leastEnoughRead :: Natural -> Maybe Natural
+leastEnoughRead total = find (\read' -> enoughCoverage (Coverage read' total)) [0 .. total]
+
+-- | Any share of up to 200 files read, the empty diff included.
+genCoverage :: Gen Coverage
+genCoverage = do
+    total <- Gen.integral (Range.linear 0 200)
+    read' <- Gen.integral (Range.constant 0 total)
+    pure (Coverage read' total)
 
 -- | Another reviewer of the same rule: the lane itself, or any group.
 sameRule :: ReviewerId -> Gen ReviewerId

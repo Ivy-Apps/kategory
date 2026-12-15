@@ -112,6 +112,7 @@ module State.Step.Artifact (
 
 import Control.Monad (foldM)
 import Data.Aeson (
+    KeyValue,
     Object,
     Value (Object, String),
     parseJSON,
@@ -144,12 +145,14 @@ import Data.Text.Lazy.Encoding qualified as Lazy
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Area (..), Fuel, fuelName, parseByName, parseFuel)
 import State.FlowName (
-    FlowName (ReviewFlow),
+    FlowName,
     LedFlow,
+    ReviewedFlow,
     defaultFlow,
     flowText,
     ledFlow,
     namedFlowText,
+    reviewedFlow,
  )
 import State.Requirement.Id (
     RequirementId,
@@ -507,16 +510,16 @@ ref, a branch or a sha.
 data ReviewTarget = ReviewsPr Url | ReviewsFrom Branch
     deriving stock (Eq, Show)
 
-{- | The flow a run follows: one its role leads, or the review flow with what
+{- | The flow a run follows: one its role leads, or a review flow with what
 it reviews, so a review run always has a target and no other run has one.
 -}
-data RunFlow = Leads LedFlow | Reviews ReviewTarget
+data RunFlow = Leads LedFlow | Reviews ReviewedFlow ReviewTarget
     deriving stock (Eq, Show)
 
 runFlowName :: RunFlow -> FlowName
 runFlowName = \case
     Leads led -> ledFlow led
-    Reviews _ -> ReviewFlow
+    Reviews reviewed _ -> reviewedFlow reviewed
 
 {- | Who settles the task's plan: its child confirms it with its parent, or
 the parent decided it already, so the child refines it but neither presents
@@ -922,8 +925,10 @@ named what parse raw = maybe (unknownCase what raw) pure (parse raw)
 unknownCase :: String -> Text -> Parser a
 unknownCase what raw = fail ("unknown " <> what <> " " <> show raw)
 
--- | A union's tag, RFC 8927's discriminator: the one key named @kind@.
-tag :: Text -> Series
+{- | A union's tag, RFC 8927's discriminator: the one key named @kind@. A
+'Series' for an encoding, a pair for a 'Value'.
+-}
+tag :: (KeyValue e kv) => Text -> kv
 tag = ("kind" .=)
 
 -- | The case of a union by its @kind@: each case reads the object's other keys.

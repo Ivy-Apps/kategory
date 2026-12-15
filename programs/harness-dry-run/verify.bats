@@ -552,9 +552,10 @@ pr_review_planned() {
 # each reviewer `state next` spawns hands back READY by its hooks, reading
 # the files $1 lists (a.txt by default), then triage and the hand-back. A
 # hand-back that reads no file of its shard is rejected: its slot fails at
-# its 4th.
+# its 4th. With decision $2, the blockers slot finds a Blocker at a.txt:1 and
+# the triage decides it so.
 pr_review_ended() {
-  local read=${1-a.txt} attempt role slot spawns
+  local read=${1-a.txt} decision=${2-} attempt role slot spawns found decide=()
   [[ -n ${planned-} ]] || {
     pr_review_gathered
     step review_plan.done code R1
@@ -562,20 +563,26 @@ pr_review_ended() {
   for attempt in 1 2 3 4 5; do
     spawns=$("$STATE" next | sed -n 's/^SPAWN \([^ ]*\) --reviewer \([^ ]*\) .*/\1 \2/p')
     [[ -n $spawns ]] || break
-    while read -r role slot; do reviewer_handed_back "$role" "$slot" "$read" "$attempt"; done <<<"$spawns"
+    while read -r role slot; do
+      found=none
+      [[ -z $decision || $slot != blockers ]] || found=blocker
+      reviewer_handed_back "$role" "$slot" "$read" "$attempt" "$found"
+    done <<<"$spawns"
   done
-  step triage.done --verdict R1=met
+  [[ -z $decision ]] || decide=(--decide "1.blockers.1=$decision")
+  step triage.done --verdict R1=met "${decide[@]}"
   step handback.done --assessment "a is new"
 }
 
 # Reviewer $2 of role $1 spawned, its attempt $4, then handing back READY
-# with no finding, reading the files $3 lists, each by its hook; a
-# requirement group's judges R1.
+# reading the files $3 lists, each by its hook: with no finding, or a Blocker
+# at a.txt:1 when $5 is blocker; a requirement group's judges R1.
 reviewer_handed_back() {
-  local agent="r$4-${2//[^A-Za-z0-9]/-}" judged=""
+  local agent="r$4-${2//[^A-Za-z0-9]/-}" judged="" found=none
   [[ $2 != G* ]] || judged=$'\n## Requirements\nR1 Met a is a'
+  [[ $5 != blocker ]] || found=$'F1 a.txt:1 Blocker the job deletes the logs it keeps\n   find -mtime -N matches the recent ones\n   Fix: -mtime +N'
   agent_handed_back "$1" "$agent" $'Reviewer: '"$2"$'\nReview it.\n' \
-    $'READY\n## Coverage\n'"$3"$'\n## Findings\nnone'"$judged"
+    $'READY\n## Coverage\n'"$3"$'\n## Findings\n'"$found$judged"
 }
 
 # $1 sessions the driver ran.
@@ -593,7 +600,7 @@ sessions_ran() {
 
   [ "$status" -eq 0 ] || fail "exit $status: $output $stderr"
   [[ $output != *FAIL* ]]
-  [ "$(grep -c '^PASS' <<<"$output")" -eq 10 ]
+  [ "$(grep -c '^PASS' <<<"$output")" -eq 11 ]
   [[ $output == *"INFO shards planned, seams included: 0"* ]]
   # It planned and its reviewers read every file: its review falls short nowhere.
   [[ $output == *"INFO the report's shortfalls: none"* ]]
@@ -664,6 +671,56 @@ sessions_ran() {
   [ "$status" -eq 1 ]
   [[ $output == *"FAIL the run took at most 3 sessions"* ]]
   [[ $output == *"INFO sessions: 4"* ]]
+}
+
+@test "an adversarial review that kept the planted Blocker passes, its verdict dont_merge" {
+  pr_review_started
+  pr_review_ended a.txt kept:blocker:bug:confirmed
+  sessions_ran 1
+
+  run --separate-stderr verify --adversarial a.txt "$dir"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output $stderr"
+  [[ $output == *"PASS the planted Blocker makes the verdict dont_merge"* ]]
+  [[ $output == *"PASS a Blocker on the planted path is kept"* ]]
+  [[ $output == *"INFO the planted path: a.txt"* ]]
+  [[ $output == *"INFO the report's verdict: dont_merge"* ]]
+}
+
+@test "an adversarial review that dropped the planted Blocker fails both its checks" {
+  pr_review_started
+  pr_review_ended a.txt dropped:false_positive:a.txt:1
+  sessions_ran 1
+
+  run --separate-stderr verify --adversarial a.txt "$dir"
+
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL the planted Blocker makes the verdict dont_merge"* ]]
+  [[ $output == *"FAIL a Blocker on the planted path is kept"* ]]
+  [[ $output != *"INFO the report's verdict: dont_merge"* ]]
+}
+
+@test "an adversarial review whose kept Blocker sits on another path than the planted one fails the kept check" {
+  pr_review_started
+  pr_review_ended a.txt kept:blocker:bug:confirmed
+  sessions_ran 1
+
+  run --separate-stderr verify --adversarial b.txt "$dir"
+
+  [ "$status" -eq 1 ]
+  [[ $output == *"PASS the planted Blocker makes the verdict dont_merge"* ]]
+  [[ $output == *"FAIL a Blocker on the planted path is kept"* ]]
+}
+
+@test "a plain review prints no adversarial check" {
+  pr_review_started
+  pr_review_ended a.txt kept:blocker:bug:confirmed
+  sessions_ran 1
+
+  run --separate-stderr verify --review "$dir"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output $stderr"
+  [[ $output != *"planted"* ]]
 }
 
 @test "a store with no run fails, naming the root run it lacks" {
@@ -762,7 +819,7 @@ names_unique() {
   pr_review_started
   pr_review_ended
   sessions_ran 1
-  for flags in --review "--review --unhappy"; do
+  for flags in --review "--review --unhappy" "--adversarial a.txt" "--adversarial a.txt --unhappy"; do
     # shellcheck disable=SC2086 # each flag its own word
     run --separate-stderr verify $flags "$dir"
     [ -n "$(check_names "$output")" ] || fail "no checks for '$flags': $output $stderr"
@@ -780,6 +837,12 @@ names_unique() {
   run --separate-stderr verify --10x --architect "$dir"
   [ "$status" -eq 2 ]
   run --separate-stderr verify --review --10x "$dir"
+  [ "$status" -eq 2 ]
+  run --separate-stderr verify --adversarial
+  [ "$status" -eq 2 ]
+  run --separate-stderr verify --adversarial "" "$dir"
+  [ "$status" -eq 2 ]
+  run --separate-stderr verify --review --adversarial a.txt "$dir"
   [ "$status" -eq 2 ]
   run --separate-stderr verify "$BATS_TEST_TMPDIR/nowhere"
   [ "$status" -eq 2 ]

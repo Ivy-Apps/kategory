@@ -8,6 +8,7 @@ module State.Review.FindingGen (
     genPath,
     genLocation,
     genReviewerId,
+    genSlot,
     genFindingId,
     genConcernId,
     genReviewText,
@@ -19,8 +20,19 @@ module State.Review.FindingGen (
     requirementId,
     genDiscard,
     genMarker,
+    genStage,
+    genProgress,
+    genPartIndex,
     genMergeVerdict,
     genShortfall,
+    genFinishedShortfall,
+    genVerification,
+    genEvidence,
+    genQuote,
+    genReason,
+    genReach,
+    genFixVerdict,
+    genGroupStanding,
 ) where
 
 import Data.Maybe (fromMaybe)
@@ -48,20 +60,37 @@ import State.Review.Finding (
     Location (..),
     Marker (..),
     MergeVerdict,
+    PartComments (..),
+    PartIndex,
     Path,
+    Progress (..),
     Round,
     Severity,
     Shortfall (..),
+    Stage,
     cweIdFrom,
     findingNoFrom,
     lineFrom,
     oneLine,
     parsePath,
+    partIndex,
     roundFrom,
     spanning,
  )
 import State.Review.Reviewer (ReviewerId (..))
+import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    GroupStanding,
+    Quote (..),
+    Reach (..),
+    Reason (..),
+    Verification (..),
+ )
+import State.Run.Id (seamsShard)
 import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.ArtifactGen (genSha)
 
 genSeverity :: Gen Severity
 genSeverity = Gen.enumBounded
@@ -70,17 +99,25 @@ genMergeVerdict :: Gen MergeVerdict
 genMergeVerdict = Gen.enumBounded
 
 genShortfall :: Gen Shortfall
-genShortfall =
+genShortfall = Gen.choice [genFinishedShortfall, NotTerminal <$> genStage]
+
+-- | A shortfall a finished run can have: never 'NotTerminal', which v2 never renders.
+genFinishedShortfall :: Gen Shortfall
+genFinishedShortfall =
     Gen.choice
         [ pure NoPlan
-        , SlotFailed <$> genReviewerId
-        , SlotUnsettled <$> genReviewerId
+        , SlotFailed <$> genSlot
+        , SlotUnsettled <$> genSlot
         , pure NoDiff
         , do
             total <- Gen.integral (Range.linear 1 50)
             read' <- Gen.integral (Range.linear 0 total)
             pure (LowCoverage (Coverage {read = read', total}))
         ]
+
+-- | A reviewer on the whole diff or on a planned shard.
+genSlot :: Gen Slot
+genSlot = Slot <$> genReviewerId <*> Gen.element [WholeDiff, Planned seamsShard]
 
 genRound :: Gen Round
 genRound = positiveOf roundFrom 1 9
@@ -221,7 +258,32 @@ genFindingUpTo most genId genAt =
 genMarker :: Gen Marker
 genMarker =
     Gen.choice
-        [FindingMarker <$> genFindingId <*> genRound, SummaryMarker <$> genRound]
+        [ FindingMarker <$> genFindingId <*> genRound
+        , SummaryMarker <$> genRound
+        , PartMarker
+            <$> genSha
+            <*> genRound
+            <*> genProgress
+            <*> genPartIndex
+            <*> genPartComments
+        ]
+
+genPartComments :: Gen PartComments
+genPartComments =
+    Gen.choice [pure Uncounted, Counted <$> Gen.integral (Range.linear 0 40)]
+
+genStage :: Gen Stage
+genStage = Gen.enumBounded
+
+genProgress :: Gen Progress
+genProgress = Gen.choice [InProgress <$> genStage, pure Complete]
+
+-- | A part of up to 12, as a long review splits into.
+genPartIndex :: Gen PartIndex
+genPartIndex = do
+    total <- Gen.integral (Range.linear 1 12)
+    number <- Gen.integral (Range.linear 1 total)
+    pure (fromMaybe (error "1 <= number <= total") (partIndex number total))
 
 genDecision :: Gen Decision
 genDecision =
@@ -266,3 +328,33 @@ genDiscard =
             , Disputed <$> genReviewText
             ]
         <*> Gen.maybe genReviewText
+
+-- | Every verdict, with a reach and without; quotes, reasons and fixes are untrusted text.
+genVerification :: Gen Verification
+genVerification =
+    Gen.choice
+        [ Proven <$> genSeverity <*> genEvidence <*> Gen.maybe genReach <*> genFixVerdict
+        , Unproven <$> genReason
+        , Disproven <$> genReason <*> genEvidence
+        ]
+
+genEvidence :: Gen Evidence
+genEvidence = Evidence <$> genPath <*> genLine <*> genQuote
+
+genQuote :: Gen Quote
+genQuote = Quote <$> genReviewText
+
+genReason :: Gen Reason
+genReason = Reason <$> genReviewText
+
+-- | One location or more, as a code flow from its entry point.
+genReach :: Gen Reach
+genReach = Reach <$> Gen.nonEmpty (Range.linear 1 4) genLocation
+
+genFixVerdict :: Gen FixVerdict
+genFixVerdict =
+    Gen.choice
+        [pure FixKept, FixImproved <$> genReviewText, FixDropped <$> genReason]
+
+genGroupStanding :: Gen GroupStanding
+genGroupStanding = Gen.enumBounded

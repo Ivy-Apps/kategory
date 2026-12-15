@@ -11,12 +11,16 @@ module State.Review.Fixtures (
     prUrl,
     bareRun,
     findingAt,
+    quoted,
+    reason,
     known,
+    attribute,
 ) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Requirement.Id (RequirementId, parseRequirementId)
 import State.Review.Finding (
@@ -37,6 +41,7 @@ import State.Review.Finding (
     roundFrom,
  )
 import State.Review.Render (RunFacts (..))
+import State.Review.Verification (Evidence (..), Quote (..), Reason (..))
 import State.Step.Artifact (NonBlank, Url (..), knownNonBlank)
 
 -- | The PR every review fixture is on.
@@ -45,7 +50,7 @@ prUrl = Url "https://github.com/o/r/pull/1"
 
 -- | A run's facts with no reviewer span, no time passed and no tokens known.
 bareRun :: RunFacts
-bareRun = RunFacts {reviewers = Map.empty, wallTime = 0, reviewerTokens = Nothing}
+bareRun = RunFacts {reviewers = Map.empty, wallTime = 0, tokens = Map.empty}
 
 path :: Text -> Path
 path = known . parsePath
@@ -84,5 +89,16 @@ findingAt fid location severity =
         (text "its count lives in memory")
         (text "keep the count in the store")
 
+-- | A verdict's evidence: the quote on this line of this file.
+quoted :: Text -> Natural -> Text -> Evidence
+quoted file n cut = Evidence {path = path file, line = line n, quote = Quote (text cut)}
+
+reason :: Text -> Reason
+reason = Reason . text
+
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")
+
+-- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
+attribute :: Text -> Text -> Text -> Text
+attribute p name value = Text.concat [p, "\0", name, "\0", value, "\0"]

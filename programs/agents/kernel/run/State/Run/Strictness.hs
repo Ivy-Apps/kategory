@@ -62,9 +62,9 @@ byHand strict outcome = case (strict, outcomeHatch outcome) of
 -- | Strict for a review run the user started; lenient for every other run.
 strictness :: Start -> Strictness
 strictness start = case (start.flow, start.principal) of
-    (Reviews _, ByUser _) -> Strict
-    (Reviews _, ByRole {}) -> Lenient
-    (Reviews _, ByCaller _) -> Lenient
+    (Reviews _ _, ByUser _) -> Strict
+    (Reviews _ _, ByRole {}) -> Lenient
+    (Reviews _ _, ByCaller _) -> Lenient
     (Leads _, _) -> Lenient
 
 {- | Who starts a run's spawns: its lead, by the harness's own spawn tool,

@@ -19,6 +19,7 @@ import Data.Set qualified as Set
 import State.Category.Flow (AgentRole)
 import State.Category.Step (StateName)
 import State.Review.Slot (Slot)
+import State.Review.Verification (VerifierGroup)
 import State.Run.Fold (Worker (..), WorkerNode (..))
 import State.Run.Id (SliceId, SpanId (..))
 import State.Step.Artifact (TaskId)
@@ -30,6 +31,7 @@ data BriefPart
     = Whole (Maybe TaskId)
     | OfSlice SliceId
     | OfReviewer Slot
+    | OfVerifier VerifierGroup
     | Section StateName
     deriving stock (Eq, Show)
 
@@ -54,6 +56,7 @@ jobsOf stepOf = map job
     job worker = Job (SpanId worker.spawnedAt) worker.role $ case worker.node of
         OnSlice slice -> Just (OfSlice slice)
         OnReviewer reviewer -> Just (OfReviewer reviewer)
+        OnVerifier group -> Just (OfVerifier group)
         OnNoNode -> Section <$> stepOf worker.role
 
 {- | The jobs an agent of this role may take at its start, other agents

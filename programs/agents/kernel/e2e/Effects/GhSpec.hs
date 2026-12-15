@@ -4,6 +4,7 @@ it records the arguments it got and answers as the test scripts it.
 module Effects.GhSpec (spec) where
 
 import Data.Aeson (Value (Null), encode, object, (.=))
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
@@ -17,9 +18,24 @@ import Effects.FileSystem (
     inDirectory,
     runFileSystemIO,
  )
-import Effects.Gh (Gh, GhOutage (..), graphql, prView, runGhWith)
+import Effects.Gh (
+    ApiPath (..),
+    Gh,
+    GhOutage (..),
+    ListResult (..),
+    RestResponse (..),
+    RestResult (..),
+    graphql,
+    header,
+    prView,
+    restList,
+    restPost,
+    runGhWith,
+ )
+import Numeric.Natural (Natural)
 import State.Protocol.Advice (PrRef (..), PrView (..))
 import State.Review.Gather (GraphQl (..), gatherQuery, similarPrsQuery)
+import State.Run.Observation (HttpStatus (statusCode))
 import State.Step.Artifact (PrAddress (..), Repo (..), Sha (..))
 import System.Directory (
     canonicalizePath,
@@ -143,12 +159,127 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
         -- pwd prints the path with symlinks resolved, as a temp dir may hold one.
         expected <- canonicalizePath work
         got `shouldBe` PrViewPrinted (Text.pack (expected <> "\n"))
+
+    it "POSTs the body on stdin only, pinned to the API version" $ \dir -> do
+        stubGh dir (keepingStdin dir <> printing created)
+
+        _ <- onStub dir (restPost reviews (object ["event" .= ("COMMENT" :: Text)]))
+
+        argv <- argvOf dir
+        sent <- readFile (dir </> "stdin")
+        (argv, sent)
+            `shouldBe` (
+                           [ "api"
+                           , "-i"
+                           , "--method"
+                           , "POST"
+                           , "-H"
+                           , "X-GitHub-Api-Version: 2022-11-28"
+                           , "repos/acme/api/pulls/42/reviews"
+                           , "--input"
+                           , "-"
+                           ]
+                       , "{\"event\":\"COMMENT\"}"
+                       )
+
+    it "returns the response gh printed for a created review" $ \dir -> do
+        stubGh dir (keepingStdin dir <> printing created)
+
+        got <- onStub dir (restPost reviews (object []))
+
+        responseOf got `shouldBe` Just (201, Nothing, "{\"id\":1}")
+
+    it "returns an HTTP error as a response, though gh exits 1 on it" $ \dir -> do
+        stubGh
+            dir
+            ( keepingStdin dir
+                <> printing throttled
+                <> "echo 'gh: You have exceeded a secondary rate limit (HTTP 403)' >&2\nexit 1\n"
+            )
+
+        got <- onStub dir (restPost reviews (object []))
+
+        responseOf got
+            `shouldBe` Just (403, Just "60", "{\"message\":\"secondary rate limit\"}")
+
+    it "fails a POST with gh's stderr when no response came" $ \dir -> do
+        stubGh
+            dir
+            (keepingStdin dir <> "echo 'error connecting to api.github.com' >&2\nexit 1\n")
+
+        got <- onStub dir (restPost reviews (object []))
+
+        got
+            `shouldBe` RestFailed
+                "gh api repos/acme/api/pulls/42/reviews: error connecting to api.github.com\n"
+
+    it "lists every page, 100 a page, as gh slurps them" $ \dir -> do
+        stubGh dir "echo '[[{\"id\":1}],[{\"id\":2}]]'\n"
+
+        got <- onStub dir (restList reviews)
+
+        argv <- argvOf dir
+        (argv, got)
+            `shouldBe` (
+                           [ "api"
+                           , "--paginate"
+                           , "--slurp"
+                           , "-H"
+                           , "X-GitHub-Api-Version: 2022-11-28"
+                           , "repos/acme/api/pulls/42/reviews?per_page=100"
+                           ]
+                       , Listed "[[{\"id\":1}],[{\"id\":2}]]\n"
+                       )
+
+    it "fails a list with gh's stderr" $ \dir -> do
+        stubGh
+            dir
+            "echo '[{\"message\":\"Not Found\"}]'\necho 'gh: Not Found (HTTP 404)' >&2\nexit 1\n"
+
+        got <- onStub dir (restList reviews)
+
+        got
+            `shouldBe` ListFailed "gh api repos/acme/api/pulls/42/reviews: gh: Not Found (HTTP 404)\n"
   where
     outageOf dir =
         either (\(GhOutage why) -> Just why) (const Nothing)
             <$> onStub
                 dir
                 (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
+
+reviews :: ApiPath
+reviews = ApiPath "repos/acme/api/pulls/42/reviews"
+
+-- | A created review as @gh api -i@ prints it: the status line ended by LF, each field by CRLF.
+created :: String
+created =
+    "HTTP/2.0 201 Created\nContent-Type: application/json; charset=utf-8\r\n\r\n{\"id\":1}"
+
+-- | A secondary rate limit as @gh api -i@ prints it, Go-canonical field names.
+throttled :: String
+throttled =
+    "HTTP/2.0 403 Forbidden\nRetry-After: 60\r\nX-Ratelimit-Remaining: 4990\r\n\r\n\
+    \{\"message\":\"secondary rate limit\"}"
+
+-- | A stub body that prints this text as it is, with no line break added.
+printing :: String -> String
+printing text = "printf '%s' '" <> text <> "'\n"
+
+-- | A stub body that writes its stdin to @stdin@ in the dir.
+keepingStdin :: FilePath -> String
+keepingStdin dir = "cat > '" <> dir </> "stdin" <> "'\n"
+
+-- | Status, Retry-After and body of a response.
+responseOf :: RestResult -> Maybe (Natural, Maybe Text, ByteString)
+responseOf = \case
+    Responded response ->
+        Just
+            ( response.status.statusCode
+            , header "retry-after" response.headers
+            , response.body
+            )
+    RestTimeout -> Nothing
+    RestFailed _ -> Nothing
 
 -- | A reply as GitHub shapes one.
 reply :: Value

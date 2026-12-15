@@ -51,6 +51,7 @@ idempotency key?
    user can answer, or a known unknown no one can settle now.
 
 Bash writes only your notes and probes, never in the repository.
+If your brief names a call budget, stay within it.
 
 ## Output
 
