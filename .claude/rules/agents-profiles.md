@@ -24,7 +24,9 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
   `factory`.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
   lead answers every question itself and never ends its turn while work
-  remains. A CI flavor adds it on top of `local`; no Claude flavor lists it.
+  remains. One exception: after a context handover it ends the turn, and
+  the workflow's `programs/pr-review/review-loop.sh` starts a fresh session
+  with `state init --resume <run>`. A CI flavor adds it on top of `local`; no Claude flavor lists it.
   The OpenCode review flavor is `base headless`, without `qa`, `tenx` or
   `local`.
 
