@@ -1,7 +1,8 @@
 {- | Whether a repository's ADRs hold only current decisions: every reference
 to an ADR names one that exists, no ADR keeps a Status line, a History
-heading or a "supersede", and each ADR directory's index, its ADR @0000@,
-names every other ADR beside it. Pure and generic: it holds no repository's
+heading or a "supersede", no two ADRs in a directory share a number, and each
+ADR directory's index, its ADR @0000@, names every other ADR beside it and a
+@Next number: NNNN@ above all of theirs. Pure and generic: it holds no repository's
 exceptions, since @upgrader-detect@ runs it on any repository and
 @adr-check@ on kategory's own tree.
 
@@ -22,8 +23,9 @@ module Upgrader.Adr (
 
 import Control.Monad (foldM)
 import Data.Char (isAlphaNum, isDigit, isSpace)
-import Data.Foldable (asum)
+import Data.Foldable (asum, toList)
 import Data.List (intercalate)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -62,20 +64,58 @@ data AdrProblem
     | StaleLine RepoPath LineNo Stale
     | -- | The ADR its directory's index does not name.
       IndexMissing RepoPath
+    | -- | An ADR, and the others in its directory with its number.
+      DuplicateNumber RepoPath (NonEmpty RepoPath)
+    | -- | An index with no @Next number: NNNN@ line.
+      NextNumberMissing RepoPath
+    | -- | An index whose next number, on that line, is not above the highest
+      -- ADR number in its directory, the one given.
+      NextNumberTaken RepoPath LineNo AdrNumber
     deriving stock (Eq, Ord, Show)
 
 {- | The problems of these files, the ADRs among them, in the ADR
 directories given. Each path once: the files are a set, so their order never
 changes the problems.
 -}
-checkAdrs :: [FilePath] -> [(RepoPath, Text)] -> [AdrProblem]
+checkAdrs :: [RepoPath] -> [(RepoPath, Text)] -> [AdrProblem]
 checkAdrs dirs files =
     Set.toAscList . Set.fromList $
-        concatMap fileProblems (Map.toList texts) <> indexProblems
+        concatMap fileProblems (Map.toList texts)
+            <> indexProblems
+            <> duplicateProblems
+            <> concatMap nextNumberProblems (Map.toList texts)
   where
     texts = Map.fromList files
     adrs =
         Map.fromList [(path, n) | path <- Map.keys texts, Just n <- [adrFile dirs path]]
+    byNumber =
+        Map.fromListWith
+            (flip (<>))
+            [((takeDirectory (toFilePath path), n), [path]) | (path, n) <- Map.toList adrs]
+    duplicateProblems =
+        [ DuplicateNumber first (second :| rest)
+        | first : second : rest <- Map.elems byNumber
+        ]
+    nextNumberProblems (index, text) = case Map.lookup index adrs of
+        Just (AdrNumber 0) ->
+            let highest =
+                    maximum
+                        ( AdrNumber 0
+                            : [ n
+                              | ((dir, n), _) <- Map.toList byNumber
+                              , dir == takeDirectory (toFilePath index)
+                              ]
+                        )
+             in case listToMaybe (mapMaybe nextNumber (zip (map LineNo [1 ..]) (Text.lines text))) of
+                    Nothing -> [NextNumberMissing index]
+                    Just (lineNo, next)
+                        | next > highest -> []
+                        | otherwise -> [NextNumberTaken index lineNo highest]
+        _ -> []
+    nextNumber (lineNo, line) =
+        let (_, match) = Text.breakOn "Next number:" line
+         in (,) lineNo . fst
+                <$> (Text.stripPrefix "Next number:" match >>= fourDigits . Text.stripStart)
     numbers = Set.fromList (Map.elems adrs)
     refsIn = refs dirs (`Map.member` adrs)
     fileProblems (path, text) =
@@ -111,7 +151,7 @@ renderProblem :: AdrProblem -> Text
 renderProblem = \case
     DanglingRef path line ref ->
         located path line <> "no such ADR: " <> case ref of
-            RefPath target -> Text.pack (toFilePath target)
+            RefPath target -> pathText target
             RefNumber n -> "ADR " <> numberText n
     StaleLine path line stale ->
         located path line
@@ -121,16 +161,26 @@ renderProblem = \case
                 Supersedes -> "a supersede"
             <> ": an ADR states only its current decision"
     IndexMissing path ->
-        Text.pack (toFilePath path) <> ": not in its directory's index, ADR 0000"
+        pathText path <> ": not in its directory's index, ADR 0000"
+    DuplicateNumber path others ->
+        pathText path
+            <> ": its number is also on "
+            <> Text.intercalate ", " (map pathText (toList others))
+    NextNumberMissing path ->
+        pathText path <> ": no \"Next number: NNNN\" line"
+    NextNumberTaken path line highest ->
+        located path line
+            <> "the next number is not above the highest ADR, "
+            <> numberText highest
   where
-    located path (LineNo line) =
-        Text.pack (toFilePath path) <> ":" <> Text.pack (show line) <> ": "
+    pathText = Text.pack . toFilePath
+    located path (LineNo line) = pathText path <> ":" <> Text.pack (show line) <> ": "
     numberText (AdrNumber n) = Text.justifyRight 4 '0' (Text.pack (show n))
 
 -- | The number of an ADR's file: @NNNN-<slug>.md@ directly in an ADR directory.
-adrFile :: [FilePath] -> RepoPath -> Maybe AdrNumber
+adrFile :: [RepoPath] -> RepoPath -> Maybe AdrNumber
 adrFile dirs path
-    | takeDirectory (toFilePath path) `elem` dirs =
+    | maybe False (`elem` dirs) (repoPath (takeDirectory (toFilePath path))) =
         adrName (Text.pack (takeFileName (toFilePath path)))
     | otherwise = Nothing
 
@@ -146,7 +196,7 @@ adrName name = do
 it reaches from the root or from the file's directory, the existing one
 first; one that reaches no ADR file name is no reference.
 -}
-refs :: [FilePath] -> (RepoPath -> Bool) -> RepoPath -> Text -> [Ref]
+refs :: [RepoPath] -> (RepoPath -> Bool) -> RepoPath -> Text -> [Ref]
 refs dirs exists from line =
     mapMaybe pathRef (pathTokens line) <> map RefNumber (numberRefs line)
   where

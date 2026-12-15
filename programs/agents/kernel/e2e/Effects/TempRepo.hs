@@ -1,8 +1,11 @@
--- | Git on a temp repo, for the specs that run the real git or ctx on one.
-module Effects.TempRepo (gitIn, commitIn, headIn) where
+-- | Files and git on a temp repo, for the specs that run a real binary on one.
+module Effects.TempRepo (gitIn, commitIn, headIn, writeIn) where
 
+import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
+import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import State.Run.Event (Sha (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory, (</>))
@@ -39,3 +42,9 @@ commitIn dir files message = do
 
 headIn :: FilePath -> IO Sha
 headIn dir = Sha . Text.strip . Text.pack <$> gitIn dir ["rev-parse", "HEAD"]
+
+-- | The file at the path below the directory, its parents made, as UTF-8.
+writeIn :: FilePath -> (FilePath, Text) -> IO ()
+writeIn dir (path, content) = do
+    createDirectoryIfMissing True (takeDirectory (dir </> path))
+    ByteString.writeFile (dir </> path) (encodeUtf8 content)

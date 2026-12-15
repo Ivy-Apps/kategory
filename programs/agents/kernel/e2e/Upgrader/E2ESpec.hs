@@ -12,6 +12,7 @@ import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Effects.TempRepo (writeIn)
 import System.Directory (
     createDirectoryIfMissing,
     getPermissions,
@@ -21,7 +22,7 @@ import System.Directory (
  )
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (
@@ -250,7 +251,7 @@ detectSpec = describe "upgrader-detect" $ do
         withSystemTempDirectory "upgrader-e2e" $ \root -> do
             (env, repo) <- trackedRepo root
             -- Untracked: the report reads git's tree, not the work tree.
-            write repo ("VISION.md", "# Vision\n")
+            writeIn repo ("VISION.md", "# Vision\n")
             result <- readCreateProcessWithExitCode (proc bin [repo]) {env = Just env} ""
             result
                 `shouldBe` (ExitSuccess, Text.unpack (rendered (detect (treeOf tracked))), "")
@@ -323,15 +324,10 @@ trackedRepo :: FilePath -> IO ([(String, String)], FilePath)
 trackedRepo root = do
     env <- isolated root
     let repo = root </> "repo"
-    traverse_ (write repo) tracked
+    traverse_ (writeIn repo) tracked
     git env repo ["init", "-q"]
     git env repo ["add", "--all"]
     pure (env, repo)
-
-write :: FilePath -> (FilePath, Text) -> IO ()
-write repo (path, content) = do
-    createDirectoryIfMissing True (takeDirectory (repo </> path))
-    ByteString.writeFile (repo </> path) (encodeUtf8 content)
 
 -- | The caller's environment without its GIT_* variables, HOME in the test's.
 isolated :: FilePath -> IO [(String, String)]
