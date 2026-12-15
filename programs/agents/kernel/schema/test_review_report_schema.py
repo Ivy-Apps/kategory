@@ -296,6 +296,20 @@ def test_a_dropped_finding_with_a_placement_is_invalid() -> None:
     assert not valid(run_report)
 
 
+def test_a_kept_finding_without_its_placement_is_invalid() -> None:
+    run_report = report()
+    del kept(run_report)["placement"]
+
+    assert not valid(run_report)
+
+
+def test_a_disproved_finding_validates() -> None:
+    run_report = report()
+    kept(run_report)["placement"] = "disproved"
+
+    assert valid(run_report)
+
+
 def test_a_file_level_finding_validates() -> None:
     run_report = report()
     kept(run_report)["placement"] = "file_level"

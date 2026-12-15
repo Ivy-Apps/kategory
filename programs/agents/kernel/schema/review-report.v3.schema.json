@@ -312,8 +312,8 @@
               "minLength": 1
             },
             "placement": {
-              "description": "Where the posted review comments on it, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. Absent for a dropped finding, and for one its verifier disproved, listed in the summary with no marker.",
-              "enum": ["inline", "file_level", "summary"]
+              "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, listed in the summary with no marker. Absent for a dropped finding.",
+              "enum": ["inline", "file_level", "summary", "disproved"]
             },
             "category": {
               "description": "A kept finding's kind of problem, as the lead set it.",
@@ -367,7 +367,7 @@
           }
         }
       },
-      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and no placement; a kept one, with none, its category.",
+      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and no placement; a kept one, with none, its category and its placement.",
       "if": {
         "properties": { "suppressions": { "minItems": 1 } }
       },
@@ -380,7 +380,7 @@
         }
       },
       "else": {
-        "properties": { "properties": { "required": ["category"] } }
+        "properties": { "properties": { "required": ["category", "placement"] } }
       }
     },
     "reviewer": {

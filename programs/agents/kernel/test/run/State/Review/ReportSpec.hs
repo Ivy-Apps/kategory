@@ -147,7 +147,7 @@ spec = describe "State.Review.Report" $ do
                 (finished [findingAt "2.blockers.1" (InFile (path "src/a.ts")) Major])
                 `shouldBe` Just [Just (Aeson.String "file_level")]
 
-        it "names no placement of a finding its verifier disproved" $ do
+        it "names a finding its verifier disproved placement disproved" $ do
             let disproved = findingAt "2.blockers.1" inHunk Major
             placementsOf
                 (finished [disproved])
@@ -159,7 +159,7 @@ spec = describe "State.Review.Report" $ do
                                 (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
                             )
                     }
-                `shouldBe` Just [Nothing]
+                `shouldBe` Just [Just (Aeson.String "disproved")]
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"

@@ -546,16 +546,16 @@ justification reason = case reason of
   where
     label = dropReasonCaseLabel (dropReasonCase reason)
 
-{- | Where the posted review comments on a finding, beside its summary
-bullet; none for a dropped one, or one its verifier disproved, listed in
-the summary with no marker.
+{- | Where the posted review comments on a kept finding, beside its summary
+bullet, or @disproved@ for one its verifier disproved, listed in the summary
+with no marker; none for a dropped one.
 -}
 placementName :: Shown -> Maybe Text
 placementName = \case
     Posted _ (Posts (Inline _ _)) -> Just "inline"
     Posted _ (Posts (FileLevel _)) -> Just "file_level"
     Posted _ (Posts Summary) -> Just "summary"
-    Posted _ (CollapsedAs _) -> Nothing
+    Posted _ (CollapsedAs _) -> Just "disproved"
     Suppressed _ -> Nothing
 
 verdictName :: Verdict -> Text
