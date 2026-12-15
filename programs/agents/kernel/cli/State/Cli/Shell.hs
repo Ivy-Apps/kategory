@@ -177,7 +177,7 @@ import State.Cli.Poster.GitHub (
     request,
     reviewsPath,
  )
-import State.Cli.Poster.Ledger (PrNumber, capErrorText, checkCaps)
+import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
 import State.Cli.Render qualified as Render
@@ -731,12 +731,10 @@ poster argv = case parsePoster argv of
             Nothing -> refused ("no plan at " <> Text.pack args.report)
             Just raw -> case decodePostPlan (encodeUtf8 raw) of
                 Left why -> refused ("the plan at " <> Text.pack args.report <> ": " <> Text.pack why)
-                Right plan -> case checkCaps plan of
-                    Left capError -> refused (capErrorText capError)
-                    Right capped ->
-                        posting repo args.pr plan.headSha (Step.post args.deadline capped) >>= \case
-                            Right () -> pure ExitSuccess
-                            Left why -> failed why
+                Right plan ->
+                    posting repo args.pr plan.headSha (Step.post args.deadline (capPlan plan)) >>= \case
+                        Right () -> pure ExitSuccess
+                        Left why -> failed why
     askPosted repo number sha =
         listPosted repo number >>= \case
             Right observed ->

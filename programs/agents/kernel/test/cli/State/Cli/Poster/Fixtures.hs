@@ -46,7 +46,7 @@ import State.Cli.Poster.Ledger (
     Posted (..),
     PrNumber,
     botLogin,
-    checkCaps,
+    capPlan,
     parsePrNumber,
  )
 import State.Cli.Poster.Wait (Deadline (..))
@@ -153,7 +153,7 @@ planOf firstPart later =
 
 -- | The plan within the poster's caps.
 capped :: PostPlan -> CappedPlan
-capped plan = either (error . show) id (checkCaps plan)
+capped = capPlan
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]

@@ -125,8 +125,9 @@ spec = describe "poster" $ do
             -- Two lists and the refused write, the wait, the write again.
             diffUTCTime ran.ended midnight `shouldBe` 3 + wait + 1
     it "gives up after the sixth try, exit 1" $ do
-        -- Two lists, six tries and part 1's summary alone: a tenth request never comes.
-        let faults = Map.fromList [(3, Throttle (SecondaryLimit Forbidden) 36000), (10, Crash)]
+        -- Two lists, six tries, then part 1's review once with its line comments
+        -- and once alone: an eleventh request never comes.
+        let faults = Map.fromList [(3, Throttle (SecondaryLimit Forbidden) 36000), (11, Crash)]
             ran = posting faults start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
         ran.stderr `shouldSatisfy` Text.isInfixOf "failed 6 times"

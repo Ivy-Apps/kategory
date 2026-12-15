@@ -17,6 +17,8 @@ module State.Review.Post (
     partSummary,
     partInline,
     partFileLevel,
+    trimFileLevel,
+    topUp,
     PartInline (..),
     PartFile (..),
     partMarkers,
@@ -139,6 +141,29 @@ partInline part = part.inline
 
 partFileLevel :: PostPart -> [PartFile]
 partFileLevel part = part.fileLevel
+
+-- | The part with at most 'commentsPerReview' file-level comments, and those past them.
+trimFileLevel :: PostPart -> (PostPart, [PartFile])
+trimFileLevel part = (part {fileLevel = kept}, over)
+  where
+    (kept, over) = splitAt commentsPerReview part.fileLevel
+
+{- | The part topped up, in order, from comments posted with no part of their
+own: inline to 'commentsPerReview', file-level to as many. Then the comments
+left.
+-}
+topUp ::
+    ([PartInline], [PartFile]) -> PostPart -> (([PartInline], [PartFile]), PostPart)
+topUp (inline, fileLevel) part =
+    ( (inlineLeft, fileLeft)
+    , part
+        { inline = part.inline <> inlineHere
+        , fileLevel = part.fileLevel <> fileHere
+        }
+    )
+  where
+    (inlineHere, inlineLeft) = splitAt (commentsPerReview - length part.inline) inline
+    (fileHere, fileLeft) = splitAt (commentsPerReview - length part.fileLevel) fileLevel
 
 -- | A comment on lines of a file's new side.
 data PartInline = PartInline {path :: Path, lines :: Lines, body :: Body}

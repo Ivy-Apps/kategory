@@ -3,13 +3,14 @@ its last write got. Pure: each 'Action' but the last two holds what follows
 once the shell has run it, so the shell is a loop that lists, writes and
 sleeps, and every choice is made here.
 
-A part is posted in this order: its file-level comments one by one, then
-one review of its summary and its line comments, the part's marker last so
-a part with its marker is whole. A write GitHub cannot place ("could not be
-resolved") is split: the line comments into two bodiless reviews of half
-each, until one comment alone is refused; that one becomes a file-level
-comment, and a refused file-level comment a review of its own. No finding is
-dropped. A part hit so shows its comments above its summary.
+A part is posted in this order: one review of its summary, its line
+comments and its marker, then its file-level comments one by one. So the
+poster's first write is the verdict with the findings on lines, which an
+author reads first. A write GitHub cannot place ("could not be resolved") is
+split: the review posts its summary alone, then its line comments go in two
+bodiless reviews of half each, until one comment alone is refused; that one
+becomes a file-level comment, and a refused file-level comment a review of
+its own. No finding is dropped.
 -}
 module State.Cli.Poster.Step (
     Action (..),
@@ -18,9 +19,11 @@ module State.Cli.Poster.Step (
 ) where
 
 import Control.Monad (guard)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (mapMaybe)
+import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Effects.Backoff (Fraction)
 import State.Cli.Poster.GitHub (Write (..))
@@ -28,9 +31,10 @@ import State.Cli.Poster.Ledger (
     CappedPlan,
     Observed,
     PartWork (..),
+    Review (..),
     cappedPlan,
     missing,
-    posted,
+    postedRounds,
  )
 import State.Cli.Poster.Wait (
     Class (..),
@@ -51,8 +55,8 @@ import State.Review.Post (
     PartInline (..),
     PostPlan (..),
     bodyText,
-    partMarkers,
  )
+import State.Show (tshow)
 
 -- | The poster's next move. Each continuation takes the time its result came.
 data Action
@@ -63,7 +67,7 @@ data Action
     | Sleep NominalDiffTime (UTCTime -> Action)
     | -- | Everything is on the pull request.
       Done
-    | -- | Stopped short: the part-1 summary try, if any, is already made.
+    | -- | Stopped short: the last tries of the current part's review, if any, are made.
       GaveUp Stopped
 
 -- | Why the poster stopped short.
@@ -80,15 +84,17 @@ bursts of content creation, and three seconds is octokit's pacing for it.
 writeGap :: NominalDiffTime
 writeGap = 3
 
-{- | Post the plan: list, and stop at once when one round's complete review is
-already posted ('posted'); else write what is missing, part by part.
+{- | Post the plan: list, and stop at once when another round's complete
+review of the head is already posted; else write what is missing, part by
+part.
 -}
 post :: Deadline -> CappedPlan -> Action
 post deadline plan = List $ \at observed ->
-    if posted (cappedPlan plan).headSha observed
+    if any (/= reviewed.round) (postedRounds reviewed.headSha observed)
         then Done
         else proceed at poster (remaining plan observed [])
   where
+    reviewed = cappedPlan plan
     poster = Poster {deadline, plan, lastWrite = Nothing, failures = Nothing}
 
 -- | What holds across the writes.
@@ -101,16 +107,16 @@ data Poster = Poster
     }
 
 -- | One part still to post.
-data PartPlan = PartPlan
-    { marker :: Marker
-    , summary :: Body
-    , comments :: [Task]
-    -- ^ The writes before the part's review, the next first.
-    , inline :: [PartInline]
-    -- ^ The line comments the part's review carries.
-    }
+data PartPlan = PartPlan {marker :: Marker, next :: Next}
 
--- | A write before a part's review.
+-- | What of a part is left.
+data Next
+    = -- | Its review, of this summary and these line comments, then these writes.
+      Reviewing Text [PartInline] [Task]
+    | -- | Its review is posted: these writes are left.
+      Commenting (NonEmpty Task)
+
+-- | A write after a part's review.
 data Task
     = -- | A bodiless review of these line comments, a half split off.
       Lines (NonEmpty PartInline)
@@ -126,25 +132,30 @@ remaining plan observed = rebuild (missing plan observed)
 
 rebuild :: [PartWork] -> [PartPlan] -> [PartPlan]
 rebuild works old = case (works, old) of
-    (work : later, part : _) | work.marker == part.marker -> prune work part : map fresh later
-    _ -> map fresh works
+    (work : later, part : _)
+        | work.marker == part.marker -> toList (prune work part) <> mapMaybe fresh later
+    _ -> mapMaybe fresh works
 
-fresh :: PartWork -> PartPlan
+fresh :: PartWork -> Maybe PartPlan
 fresh work =
-    PartPlan
-        { marker = work.marker
-        , summary = work.summary
-        , comments = map FileLevel work.fileLevel
-        , inline = work.inline
-        }
+    PartPlan work.marker <$> case work.review of
+        Unreviewed summary -> Just (Reviewing summary work.inline files)
+        Reviewed -> Commenting <$> nonEmpty (toList (Lines <$> nonEmpty work.inline) <> files)
+  where
+    files = map FileLevel work.fileLevel
 
--- | The part less its comments the list shows posted.
-prune :: PartWork -> PartPlan -> PartPlan
+{- | The part less its comments the list shows posted, or nothing when that
+leaves none and its review is posted.
+-}
+prune :: PartWork -> PartPlan -> Maybe PartPlan
 prune work part =
-    part
-        { comments = mapMaybe task part.comments
-        , inline = filter (unposted . (.body)) part.inline
-        }
+    PartPlan part.marker <$> case (work.review, part.next) of
+        (Unreviewed _, Reviewing summary inline after) ->
+            Just
+                (Reviewing summary (filter (unposted . (.body)) inline) (mapMaybe task after))
+        -- The review landed, its line comments with it.
+        (Reviewed, Reviewing _ _ after) -> Commenting <$> nonEmpty (mapMaybe task after)
+        (_, Commenting tasks) -> Commenting <$> nonEmpty (mapMaybe task (toList tasks))
   where
     task = \case
         Lines comments -> Lines <$> nonEmpty (NonEmpty.filter (unposted . (.body)) comments)
@@ -160,12 +171,12 @@ proceed at poster = \case
 
 -- | The part's next write.
 nextWrite :: PartPlan -> Write
-nextWrite part = case part.comments of
-    Lines comments : _ -> BareReview comments
-    FileLevel comment : _ -> FileComment comment
-    Own body : _ -> Review (bodyText body) []
-    [] ->
-        Review (bodyText part.summary <> "\n\n" <> renderMarker part.marker) part.inline
+nextWrite part = case part.next of
+    Reviewing summary inline _ -> Review (summary <> "\n\n" <> renderMarker part.marker) inline
+    Commenting (task :| _) -> case task of
+        Lines comments -> BareReview comments
+        FileLevel comment -> FileComment comment
+        Own body -> Review (bodyText body) []
 
 -- | The action, after a sleep that leaves 'writeGap' since the last write.
 paced :: UTCTime -> Maybe UTCTime -> Action -> Action
@@ -182,10 +193,10 @@ wrote ::
 wrote poster part rest at share result = case classify result of
     Ok _ -> proceed at settled (advance part rest)
     RateLimited hint -> retry hint (\woke again -> proceed woke again (part : rest)) stop
-    -- It may have landed: list again before the next try, or before part 1's
-    -- summary try, which must not repeat a landed part-1 review. A list that
-    -- shows it landed ends its tries: the next write starts afresh, or the
-    -- poster is done.
+    -- It may have landed: list again before the next try, or before the last
+    -- try of a review, which must not repeat a landed one. A list that shows
+    -- it landed ends its tries: the next write starts afresh, or the poster
+    -- is done.
     Unknown hint ->
         retry
             hint
@@ -219,30 +230,34 @@ wrote poster part rest at share result = case classify result of
 
 -- | The parts once the current part's next write is made.
 advance :: PartPlan -> [PartPlan] -> [PartPlan]
-advance part rest = case part.comments of
-    _ : later -> part {comments = later} : rest
-    [] -> rest
+advance part rest = maybe rest (\tasks -> part {next = Commenting tasks} : rest) (nonEmpty after)
+  where
+    after = case part.next of
+        Reviewing _ _ tasks -> tasks
+        Commenting (_ :| tasks) -> tasks
 
 {- | The part with its next write split as GitHub could not place it, or
 nothing when the write holds no anchor to split.
 -}
 split :: PartPlan -> Maybe PartPlan
-split part = case part.comments of
-    task : later -> (\tasks -> part {comments = tasks <> later}) <$> splitTask task
-    [] ->
-        (\comments -> part {comments = bisect comments, inline = []})
-            <$> nonEmpty part.inline
+split part =
+    (\next' -> part {next = next'}) <$> case part.next of
+        Reviewing summary inline after ->
+            (\comments -> Reviewing summary [] (toList (bisect comments) <> after))
+                <$> nonEmpty inline
+        Commenting (task :| later) ->
+            (\tasks -> Commenting (NonEmpty.appendList tasks later)) <$> splitTask task
   where
     splitTask = \case
         Lines comments -> Just (bisect comments)
-        FileLevel comment -> Just [Own comment.body]
+        FileLevel comment -> Just (Own comment.body :| [])
         Own _ -> Nothing
 
 -- | Two halves of the comments, or one comment alone as a file-level comment.
-bisect :: NonEmpty PartInline -> [Task]
+bisect :: NonEmpty PartInline -> NonEmpty Task
 bisect comments = case halves comments of
-    Right (front, back) -> [Lines front, Lines back]
-    Left comment -> [FileLevel (PartFile {path = comment.path, body = comment.body})]
+    Right (front, back) -> Lines front :| [Lines back]
+    Left comment -> FileLevel (PartFile {path = comment.path, body = comment.body}) :| []
 
 -- | The first and the last half, in order, of two or more; else the one.
 halves :: NonEmpty a -> Either a (NonEmpty a, NonEmpty a)
@@ -253,17 +268,50 @@ halves items@(first :| _) = case NonEmpty.splitAt (count - count `div` 2) items 
   where
     count = length items
 
-{- | Stop short. Before part 1's review is on the pull request, first try
-once to post its summary alone, so a verdict is there whatever happened.
+{- | Stop short. When the current part's review is not on the pull request,
+first try it once more, with no marker so a rerun still posts the part: with
+its line comments, and when GitHub refuses that, alone. Each try's summary
+says what it leaves unposted. So the findings found so far are there,
+inline first, whatever happened.
 -}
 giveUp :: UTCTime -> Poster -> [PartPlan] -> Stopped -> Action
 giveUp at poster parts why = case parts of
-    part : _
-        | part.marker == firstMarker ->
-            paced
-                at
-                poster.lastWrite
-                (Write (Review (bodyText part.summary) []) (\_ _ _ -> GaveUp why))
+    PartPlan {next = Reviewing summary inline after} : rest ->
+        let try' comments =
+                Review
+                    ( summary
+                        <> "\n\n"
+                        <> stoppedLine
+                            (length inline - length comments + sum (map taskComments after))
+                            (length rest)
+                    )
+                    comments
+            alone wroteAt = paced wroteAt (Just wroteAt) (Write (try' []) (\_ _ _ -> GaveUp why))
+         in paced at poster.lastWrite $ case inline of
+                [] -> Write (try' []) (\_ _ _ -> GaveUp why)
+                _ -> Write (try' inline) $ \wroteAt _ result -> case classify result of
+                    Ok _ -> GaveUp why
+                    -- It may have landed: a second try could post the summary twice.
+                    Unknown _ -> GaveUp why
+                    RateLimited _ -> alone wroteAt
+                    Unresolvable _ -> alone wroteAt
+                    Failed _ -> alone wroteAt
     _ -> GaveUp why
-  where
-    firstMarker = fst (NonEmpty.head (partMarkers (cappedPlan poster.plan)))
+
+-- | The comments a write after a review posts.
+taskComments :: Task -> Int
+taskComments = \case
+    Lines comments -> length comments
+    FileLevel _ -> 1
+    Own _ -> 1
+
+-- | The line a last try's summary ends with: what the poster could not post.
+stoppedLine :: Int -> Int -> Text
+stoppedLine comments parts =
+    "**Posting stopped early:** "
+        <> tshow comments
+        <> (if comments == 1 then " comment" else " comments")
+        <> " of this part and "
+        <> tshow parts
+        <> (if parts == 1 then " later part are" else " later parts are")
+        <> " not posted yet. A rerun of the post job posts them."

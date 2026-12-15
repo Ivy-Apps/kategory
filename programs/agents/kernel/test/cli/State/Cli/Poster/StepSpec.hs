@@ -63,20 +63,23 @@ import State.Review.Finding (oneLine, renderMarker)
 import State.Review.Fixtures (known, line)
 import State.Review.Post (PartInline, PostPlan (..), partInline)
 import State.Run.Observation (parseHttpStatus)
+import State.Show (tshow)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
     describe "post" $ do
-        it "posts file-level comments, then the part's review with its marker last" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], ["a.hs"]) []
-                run = posting Map.empty plan
-            run.end `shouldBe` Finished
-            writes run
-                `shouldBe` [ FileComment (fileAt 2 "a.hs")
-                           , partReview plan 1 [inlineAt 1 "a.hs" (oneLine (line 2))]
-                           ]
+        it
+            "posts the part's review with its line comments first, then its file-level comments"
+            $ do
+                let plan = planOf ([("a.hs", oneLine (line 2))], ["a.hs"]) []
+                    run = posting Map.empty plan
+                run.end `shouldBe` Finished
+                writes run
+                    `shouldBe` [ partReview plan 1 [inlineAt 1 "a.hs" (oneLine (line 2))]
+                               , FileComment (fileAt 2 "a.hs")
+                               ]
         it "keeps every other comment inline and posts the one off the diff file-level" $ do
             let plan =
                     planOf
@@ -115,21 +118,29 @@ spec = do
                 run = posting (Map.singleton 3 BadGateway) plan
             run.end `shouldBe` Finished
             map shape run.events `shouldBe` ["list", "write", "sleep", "list", "write"]
-        it "gives up on a server wait over 15 minutes after one try of part 1's summary" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
-                run =
-                    posting
-                        (Map.singleton 3 (Throttle (RetryAfterSeconds TooManyRequests) 1000))
-                        plan
-            run.end `shouldBe` Stopped (WaitedOut (ServerWaitTooLong 1000))
-            lastWrite run `shouldBe` Just (Review "Summary 1" [])
+        it
+            "gives up on a server wait over 15 minutes after a last try of part 1's review, inline first"
+            $ do
+                let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                    inline = [inlineAt 1 "a.hs" (oneLine (line 2))]
+                    run =
+                        posting
+                            (Map.singleton 3 (Throttle (RetryAfterSeconds TooManyRequests) 1000))
+                            plan
+                run.end `shouldBe` Stopped (WaitedOut (ServerWaitTooLong 1000))
+                -- Still throttled: the try with its line comments fails, then the summary alone.
+                drop 1 (writes run)
+                    `shouldBe` [ Review ("Summary 1\n\n" <> stoppedNote 0 0) inline
+                               , Review ("Summary 1\n\n" <> stoppedNote 1 0) []
+                               ]
         it "lists before part 1's summary try when its last write may have landed" $ do
             let plan = planOf ([], []) []
                 -- Each try is a list's two requests, then the write: writes 3, 6, ...
                 run = posting (Map.fromList [(n, BadGateway) | n <- [3, 6 .. 18]]) plan
             run.end `shouldBe` Stopped (WaitedOut OutOfTries)
             writes run
-                `shouldBe` replicate 6 (partReview plan 1 []) <> [Review "Summary 1" []]
+                `shouldBe` replicate 6 (partReview plan 1 [])
+                    <> [Review ("Summary 1\n\n" <> stoppedNote 0 0) []]
             map shape (drop (length run.events - 3) run.events)
                 `shouldBe` ["list", "sleep", "write"]
         it "is done when the list after its last try shows that write landed" $ do
@@ -143,24 +154,32 @@ spec = do
             "gives the next write all its tries once a list shows an unknown write landed"
             $ do
                 let plan = planOf ([], ["a.hs"]) []
-                    -- The file comment lands unanswered; the review fails on every try.
+                    -- The review lands unanswered; the file comment fails on every try.
                     faults = Map.fromList ((3, TimeOut) : [(n, BadGateway) | n <- [6, 9 .. 24]])
                     run = posting faults plan
                 run.end `shouldBe` Stopped (WaitedOut OutOfTries)
-                length (filter (== partReview plan 1 []) (writes run)) `shouldBe` 6
-        it "gives up with no summary try once part 1 is on the pull request" $ do
-            let plan = planOf ([], []) [([], [])]
-                part1 = partMarker plan 1
-                observed = Observed [bot ("Summary 1\n\n" <> renderMarker part1)] []
-            case post deadline (capped plan) of
-                List continue -> case continue midnight observed of
-                    Write write refuse -> do
-                        write `shouldBe` partReview plan 2 []
-                        case refuse midnight (fraction 0) (Responded notFound) of
-                            GaveUp why -> why `shouldBe` Refused notFound
-                            _ -> expectationFailure "a give-up"
-                    _ -> expectationFailure "a write of part 2"
-                _ -> expectationFailure "a list first"
+                length (filter (== FileComment (fileAt 1 "a.hs")) (writes run)) `shouldBe` 6
+        it
+            "gives up after a last try of the current part's review, once part 1 is posted"
+            $ do
+                let plan = planOf ([], []) [([], [])]
+                    part1 = partMarker plan 1
+                    observed = Observed [bot ("Summary 1\n\n" <> renderMarker part1)] []
+                case post deadline (capped plan) of
+                    List continue -> case continue midnight observed of
+                        Write write refuse -> do
+                            write `shouldBe` partReview plan 2 []
+                            case refuse midnight (fraction 0) (Responded notFound) of
+                                Sleep _ andThen -> case andThen midnight of
+                                    Write lastTry stopped -> do
+                                        lastTry `shouldBe` Review ("Summary 2\n\n" <> stoppedNote 0 0) []
+                                        case stopped midnight (fraction 0) (Responded notFound) of
+                                            GaveUp why -> why `shouldBe` Refused notFound
+                                            _ -> expectationFailure "a give-up"
+                                    _ -> expectationFailure "a last try of part 2's review"
+                                _ -> expectationFailure "a paced last try"
+                        _ -> expectationFailure "a write of part 2"
+                    _ -> expectationFailure "a list first"
         it
             "places every comment where GitHub can, each once, splitting at most 2k times"
             $ hedgehog
@@ -249,11 +268,6 @@ wrotes run = [event | event@Wrote {} <- run.events]
 writes :: Run -> [Write]
 writes run = [event.write | event <- wrotes run]
 
-lastWrite :: Run -> Maybe Write
-lastWrite run = case reverse (writes run) of
-    final : _ -> Just final
-    [] -> Nothing
-
 writesWithLines :: Run -> Int
 writesWithLines run = length [() | write <- writes run, carries write]
   where
@@ -296,6 +310,17 @@ shape = \case
 
 partReview :: PostPlan -> Int -> [PartInline] -> Write
 partReview plan n = Review (partReviews plan !! (n - 1))
+
+-- | The line a last try's summary ends with, as the poster words it.
+stoppedNote :: Int -> Int -> Text
+stoppedNote comments parts =
+    "**Posting stopped early:** "
+        <> tshow comments
+        <> (if comments == 1 then " comment" else " comments")
+        <> " of this part and "
+        <> tshow parts
+        <> (if parts == 1 then " later part are" else " later parts are")
+        <> " not posted yet. A rerun of the post job posts them."
 
 notFound :: RestResponse
 notFound =
