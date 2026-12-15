@@ -1,54 +1,44 @@
--- | Its plans and what its runs show are shared with "State.Cli.Poster.ShellSpec".
-module State.Cli.Poster.StepSpec (
-    spec,
-    Place (..),
-    placed,
-    placements,
-    markerCounts,
-    planOf,
-    genPlan,
-    findingBody,
-    start,
-    aSha,
-    midnight,
-) where
+module State.Cli.Poster.StepSpec (spec) where
 
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Time (
-    NominalDiffTime,
-    UTCTime (..),
-    addUTCTime,
-    diffUTCTime,
-    fromGregorian,
- )
-import Data.Traversable (mapAccumL)
+import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Doubles.Clock (runClockFake)
 import Doubles.GitHubFake (
-    Anchor (..),
-    Comment (anchor, body),
     Fault (..),
-    Hunk (..),
     Limited (..),
-    PullRequest (..),
+    PullRequest,
     Refusal (..),
-    Review (body),
-    pullRequest,
     runGitHubFake,
  )
 import Effectful (Eff, runPureEff, (:>))
 import Effects.Backoff (fraction)
 import Effects.Clock (Clock, now, sleep)
 import Effects.Gh (Gh, restList, restPost)
-import Hedgehog (Gen, PropertyT, annotateShow, assert, forAll, (===))
+import Hedgehog (annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Cli.Poster.Fixtures (
+    Place (..),
+    aSha,
+    deadline,
+    fileAt,
+    findingBody,
+    genPlan,
+    inlineAt,
+    markerCounts,
+    midnight,
+    number,
+    placed,
+    placements,
+    planOf,
+    repo,
+    start,
+ )
 import State.Cli.Poster.GitHub (
     Write (..),
     commentsPath,
@@ -60,41 +50,17 @@ import State.Cli.Poster.Ledger (
     CappedPlan,
     Observed (..),
     Posted (..),
-    PrNumber,
     botLogin,
     checkCaps,
-    parsePrNumber,
  )
 import State.Cli.Poster.Step (Action (..), Stopped (..), post)
-import State.Cli.Poster.Wait (Class (..), Deadline (..), Reason (..), classify)
+import State.Cli.Poster.Wait (Class (..), Reason (..), classify)
 import State.Cli.Rest (RestResponse (..), RestResult (..), headers)
-import State.Review.Finding (
-    Lines,
-    Marker (..),
-    Progress (..),
-    lineNumber,
-    linesEnd,
-    oneLine,
-    parseMarker,
-    renderMarker,
-    spanning,
- )
-import State.Review.Fixtures (findingId, known, line, path, round')
-import State.Review.Post (
-    Body,
-    PartFile (..),
-    PartInline (..),
-    PostPlan (..),
-    bodyText,
-    parseBody,
-    partFileLevel,
-    partInline,
-    partMarkers,
-    postPart,
- )
+import State.Review.Finding (Marker, oneLine, renderMarker)
+import State.Review.Fixtures (known, line)
+import State.Review.Post (PartInline, PostPlan (..), partInline, partMarkers)
 import State.Run.Observation (parseHttpStatus)
 import State.Show (tshow)
-import State.Step.Artifact (Repo (..), Sha, parseSha)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -250,55 +216,6 @@ listedPosts = \case
 
 -- * What the runs show
 
-data Place = Inline | File | OwnReview
-    deriving stock (Eq, Show)
-
--- | Where the comment with this body landed.
-placed :: PullRequest -> Text -> Maybe Place
-placed pr text = case [c.anchor | c <- pr.comments, c.body == text] of
-    OnFile : _ -> Just File
-    _ : _ -> Just Inline
-    [] | any (\r -> r.body == text) pr.reviews -> Just OwnReview
-    [] -> Nothing
-
--- | Each comment sits as close to its lines as the fake's diff lets it.
-placements :: PostPlan -> PullRequest -> PropertyT IO ()
-placements plan pr = do
-    map (\(text, _) -> placed pr text) expected === map (Just . snd) expected
-    markerCounts plan pr === map (const 1) (planMarkers plan)
-  where
-    expected =
-        [ (bodyText c.body, if resolves c then Inline else fileOr c.path)
-        | part <- toList plan.parts
-        , c <- partInline part
-        ]
-            <> [ (bodyText c.body, fileOr c.path)
-               | part <- toList plan.parts
-               , c <- partFileLevel part
-               ]
-    fileOr p = if p == path "gone.hs" then OwnReview else File
-    resolves c = c.path /= path "gone.hs" && lineNumber (linesEnd c.lines) <= 10
-
--- | How often each of the plan's markers ends a body on the pull request.
-markerCounts :: PostPlan -> PullRequest -> [Int]
-markerCounts plan pr =
-    [ length (filter (== Just marker) (map parseMarker bodies))
-    | marker <- planMarkers plan
-    ]
-  where
-    bodies = map (\r -> r.body) pr.reviews <> map (\c -> c.body) pr.comments
-
-planMarkers :: PostPlan -> [Marker]
-planMarkers plan =
-    map fst (toList (partMarkers plan))
-        <> [ m
-           | part <- toList plan.parts
-           , text <-
-                map (bodyText . (.body)) (partInline part)
-                    <> map (bodyText . (.body)) (partFileLevel part)
-           , Just m <- [parseMarker text]
-           ]
-
 wrotes :: Run -> [Event]
 wrotes run = [event | event@Wrote {} <- run.events]
 
@@ -350,40 +267,6 @@ shape = \case
 
 -- * Plans
 
--- | Parts of (line comments as path and lines, file-level comments as paths), numbered from 1.
-type Shape = ([(Text, Lines)], [Text])
-
-planOf :: Shape -> [Shape] -> PostPlan
-planOf firstPart later =
-    PostPlan
-        { headSha = aSha
-        , round = round' 2
-        , progress = Complete
-        , parts = snd (mapAccumL part (1, 1) (firstPart :| later))
-        }
-  where
-    part (n, k) (anchors, files) =
-        let inline = zipWith (\i (p, ls) -> inlineAt i p ls) [k ..] anchors
-            next = k + fromIntegral (length anchors)
-            fileLevel = zipWith fileAt [next ..] files
-         in ( (n + 1, next + fromIntegral (length files))
-            , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
-            )
-
-inlineAt :: Natural -> Text -> Lines -> PartInline
-inlineAt k p ls = PartInline (path p) ls (body (findingBody k))
-
-fileAt :: Natural -> Text -> PartFile
-fileAt k p = PartFile (path p) (body (findingBody k))
-
--- | Finding k's comment, ending with its marker.
-findingBody :: Natural -> Text
-findingBody k =
-    "Finding "
-        <> tshow k
-        <> ".\n\n"
-        <> renderMarker (FindingMarker (findingId ("2.blockers." <> tshow k)) (round' 2))
-
 partReview :: PostPlan -> Int -> [PartInline] -> Write
 partReview plan n = Review ("Summary " <> tshow n <> "\n\n" <> renderMarker (partMarker plan n))
 
@@ -393,35 +276,11 @@ partMarker plan n = case drop (n - 1) (toList (partMarkers plan)) of
     (marker, _) : _ -> marker
     [] -> error ("no part " <> show n)
 
-genPlan :: Gen PostPlan
-genPlan = planOf <$> genShape <*> Gen.list (Range.linear 0 2) genShape
-  where
-    genShape =
-        (,)
-            <$> Gen.list (Range.linear 0 8) genAnchor
-            <*> Gen.list (Range.linear 0 3) genFilePath
-    genAnchor = do
-        p <- genFilePath
-        from <- Gen.integral (Range.linear 1 12)
-        extra <- Gen.frequency [(3, pure 0), (1, Gen.integral (Range.linear 1 3))]
-        pure
-            ( p
-            , if extra == 0
-                then oneLine (line from)
-                else spanning (line from) (line (from + extra))
-            )
-    genFilePath = Gen.frequency [(4, pure "a.hs"), (4, pure "b.hs"), (1, pure "gone.hs")]
-
 capped :: PostPlan -> CappedPlan
 capped = either (error . show) id . checkCaps aSha
 
 ours :: Text -> Posted
 ours = Posted botLogin aSha
-
--- | PR 65, whose diff touches lines 1-10 of a.hs and b.hs.
-start :: PullRequest
-start =
-    pullRequest number (Map.fromList [("a.hs", [Hunk 1 10]), ("b.hs", [Hunk 1 10])])
 
 notFound :: RestResult
 notFound =
@@ -431,21 +290,3 @@ notFound =
             (headers [])
             "{\"message\": \"Not Found\"}"
         )
-
-repo :: Repo
-repo = Repo {owner = "o", name = "r"}
-
-number :: PrNumber
-number = known (parsePrNumber "65")
-
-aSha :: Sha
-aSha = known (parseSha (Text.replicate 40 "a"))
-
-midnight :: UTCTime
-midnight = UTCTime (fromGregorian 2026 12 15) 0
-
-deadline :: Deadline
-deadline = Deadline (addUTCTime (10 * 3600) midnight)
-
-body :: Text -> Body
-body = known . parseBody

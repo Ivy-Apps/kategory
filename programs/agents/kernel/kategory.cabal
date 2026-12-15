@@ -670,8 +670,10 @@ library cli-testlib
     State.Cli.CodeSpec
     State.Cli.CommandSpec
     State.Cli.PacketSpec
+    State.Cli.Poster.Fixtures
     State.Cli.Poster.GitHubSpec
     State.Cli.Poster.LedgerSpec
+    State.Cli.Poster.PostPySpec
     State.Cli.Poster.ShellSpec
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec

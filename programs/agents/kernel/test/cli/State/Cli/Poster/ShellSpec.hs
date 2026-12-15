@@ -34,7 +34,7 @@ import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Cli.Poster.StepSpec (
+import State.Cli.Poster.Fixtures (
     Place (..),
     aSha,
     findingBody,

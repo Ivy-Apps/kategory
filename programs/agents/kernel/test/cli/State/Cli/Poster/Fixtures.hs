@@ -1,0 +1,198 @@
+-- | Plans for the poster's specs, the pull request they post on and what it shows after.
+module State.Cli.Poster.Fixtures (
+    Place (..),
+    placed,
+    placements,
+    markerCounts,
+    planOf,
+    genPlan,
+    inlineAt,
+    fileAt,
+    findingBody,
+    body,
+    start,
+    repo,
+    number,
+    aSha,
+    midnight,
+    deadline,
+) where
+
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
+import Data.Traversable (mapAccumL)
+import Doubles.GitHubFake (
+    Anchor (..),
+    Comment (anchor, body),
+    Hunk (..),
+    PullRequest (..),
+    Review (body),
+    pullRequest,
+ )
+import Hedgehog (Gen, PropertyT, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import State.Cli.Poster.Ledger (PrNumber, parsePrNumber)
+import State.Cli.Poster.Wait (Deadline (..))
+import State.Review.Finding (
+    Lines,
+    Marker (..),
+    Progress (..),
+    lineNumber,
+    linesEnd,
+    oneLine,
+    parseMarker,
+    renderMarker,
+    spanning,
+ )
+import State.Review.Fixtures (findingId, known, line, path, round')
+import State.Review.Post (
+    Body,
+    PartFile (..),
+    PartInline (..),
+    PostPlan (..),
+    bodyText,
+    parseBody,
+    partFileLevel,
+    partInline,
+    partMarkers,
+    postPart,
+ )
+import State.Show (tshow)
+import State.Step.Artifact (Repo (..), Sha, parseSha)
+
+-- * What the pull request shows
+
+data Place = Inline | File | OwnReview
+    deriving stock (Eq, Show)
+
+-- | Where the comment with this body landed.
+placed :: PullRequest -> Text -> Maybe Place
+placed pr text = case [c.anchor | c <- pr.comments, c.body == text] of
+    OnFile : _ -> Just File
+    _ : _ -> Just Inline
+    [] | any (\r -> r.body == text) pr.reviews -> Just OwnReview
+    [] -> Nothing
+
+-- | Each comment sits as close to its lines as the fake's diff lets it.
+placements :: PostPlan -> PullRequest -> PropertyT IO ()
+placements plan pr = do
+    map (\(text, _) -> placed pr text) expected === map (Just . snd) expected
+    markerCounts plan pr === map (const 1) (planMarkers plan)
+  where
+    expected =
+        [ (bodyText c.body, if resolves c then Inline else fileOr c.path)
+        | part <- toList plan.parts
+        , c <- partInline part
+        ]
+            <> [ (bodyText c.body, fileOr c.path)
+               | part <- toList plan.parts
+               , c <- partFileLevel part
+               ]
+    fileOr p = if p == path "gone.hs" then OwnReview else File
+    resolves c = c.path /= path "gone.hs" && lineNumber (linesEnd c.lines) <= 10
+
+-- | How often each of the plan's markers ends a body on the pull request.
+markerCounts :: PostPlan -> PullRequest -> [Int]
+markerCounts plan pr =
+    [ length (filter (== Just marker) (map parseMarker bodies))
+    | marker <- planMarkers plan
+    ]
+  where
+    bodies = map (\r -> r.body) pr.reviews <> map (\c -> c.body) pr.comments
+
+planMarkers :: PostPlan -> [Marker]
+planMarkers plan =
+    map fst (toList (partMarkers plan))
+        <> [ m
+           | part <- toList plan.parts
+           , text <-
+                map (bodyText . (.body)) (partInline part)
+                    <> map (bodyText . (.body)) (partFileLevel part)
+           , Just m <- [parseMarker text]
+           ]
+
+-- * Plans
+
+-- | Parts of (line comments as path and lines, file-level comments as paths), numbered from 1.
+type Shape = ([(Text, Lines)], [Text])
+
+planOf :: Shape -> [Shape] -> PostPlan
+planOf firstPart later =
+    PostPlan
+        { headSha = aSha
+        , round = round' 2
+        , progress = Complete
+        , parts = snd (mapAccumL part (1, 1) (firstPart :| later))
+        }
+  where
+    part (n, k) (anchors, files) =
+        let inline = zipWith (\i (p, ls) -> inlineAt i p ls) [k ..] anchors
+            next = k + fromIntegral (length anchors)
+            fileLevel = zipWith fileAt [next ..] files
+         in ( (n + 1, next + fromIntegral (length files))
+            , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
+            )
+
+inlineAt :: Natural -> Text -> Lines -> PartInline
+inlineAt k p ls = PartInline (path p) ls (body (findingBody k))
+
+fileAt :: Natural -> Text -> PartFile
+fileAt k p = PartFile (path p) (body (findingBody k))
+
+-- | Finding k's comment, ending with its marker.
+findingBody :: Natural -> Text
+findingBody k =
+    "Finding "
+        <> tshow k
+        <> ".\n\n"
+        <> renderMarker (FindingMarker (findingId ("2.blockers." <> tshow k)) (round' 2))
+
+genPlan :: Gen PostPlan
+genPlan = planOf <$> genShape <*> Gen.list (Range.linear 0 2) genShape
+  where
+    genShape =
+        (,)
+            <$> Gen.list (Range.linear 0 8) genAnchor
+            <*> Gen.list (Range.linear 0 3) genFilePath
+    genAnchor = do
+        p <- genFilePath
+        from <- Gen.integral (Range.linear 1 12)
+        extra <- Gen.frequency [(3, pure 0), (1, Gen.integral (Range.linear 1 3))]
+        pure
+            ( p
+            , if extra == 0
+                then oneLine (line from)
+                else spanning (line from) (line (from + extra))
+            )
+    genFilePath = Gen.frequency [(4, pure "a.hs"), (4, pure "b.hs"), (1, pure "gone.hs")]
+
+body :: Text -> Body
+body = known . parseBody
+
+-- * The pull request
+
+-- | PR 65, whose diff touches lines 1-10 of a.hs and b.hs.
+start :: PullRequest
+start =
+    pullRequest number (Map.fromList [("a.hs", [Hunk 1 10]), ("b.hs", [Hunk 1 10])])
+
+repo :: Repo
+repo = Repo {owner = "o", name = "r"}
+
+number :: PrNumber
+number = known (parsePrNumber "65")
+
+aSha :: Sha
+aSha = known (parseSha (Text.replicate 40 "a"))
+
+midnight :: UTCTime
+midnight = UTCTime (fromGregorian 2026 12 15) 0
+
+deadline :: Deadline
+deadline = Deadline (addUTCTime (10 * 3600) midnight)
