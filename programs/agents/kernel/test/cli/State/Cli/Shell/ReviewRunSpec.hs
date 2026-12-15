@@ -548,6 +548,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                        ]
                                    )
 
+            it "refuses a false positive at a line past a machine word's reach" $ \world -> do
+                atHeadHolding world
+                refused <-
+                    state
+                        world
+                        (triageWith "2.G1.1=dropped:false_positive:src/Api.hs:18446744073709551617")
+
+                (refused.code, take 1 refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 18446744073709551617 is past its end"
+                                   ]
+                               )
+
             it "refuses a false positive whose file the reviewed head lacks" $ \world -> do
                 atHeadHolding world
                 refused <-

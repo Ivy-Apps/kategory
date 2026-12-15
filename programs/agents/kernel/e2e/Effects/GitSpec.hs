@@ -25,6 +25,7 @@ import Effects.Git (
     fileAt,
     headBranch,
     headSha,
+    mergeBase,
     runGitIO,
     toplevel,
     worktreeAdd,
@@ -33,7 +34,7 @@ import Effects.Git (
  )
 import Effects.TempRepo (commitIn, gitIn, headIn)
 import State.LineCounts (LineCounts (..), Lines (..))
-import State.Review.Finding (FileAt (..), LineCount (..))
+import State.Review.Finding (FileAt (..))
 import State.Review.Fixtures (path)
 import State.Run.Event (Branch (..), Sha (..))
 import State.Step.Artifact (shaText)
@@ -62,6 +63,7 @@ spec = describe "Effects.Git" $ do
     around withOrigin fetches
     around withRepo filesAt
     around withRepo counts
+    around withRepo merges
 
 filesAt :: SpecWith Repo
 filesAt = describe "fileAt" $ do
@@ -89,12 +91,13 @@ filesAt = describe "fileAt" $ do
                         , onOrigin = []
                         , pullHeads = []
                         , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
+                        , mergeBases = []
                         }
                     program
             real
-                `shouldBe` [ Present (LineCount 3)
-                           , Present (LineCount 2)
-                           , Present (LineCount 0)
+                `shouldBe` [ Present ["one", "two", "three"]
+                           , Present ["one", "two"]
+                           , Present []
                            , Absent
                            , Absent
                            , Absent
@@ -139,6 +142,54 @@ counts = describe "diffCounts" $ do
 
         real `shouldBe` inDouble program
 
+merges :: SpecWith Repo
+merges = describe "mergeBase" $ do
+    it
+        "answers as git does: a fork point by ref and by sha, an ancestor, an orphan history, a base that names no commit"
+        $ \repo -> do
+            _ <- gitIn repo.work ["branch", "trunk"]
+            feat <- commitIn repo.work [] "on feat"
+            _ <- gitIn repo.work ["switch", "--quiet", "trunk"]
+            trunk <- commitIn repo.work [] "on trunk"
+            _ <- gitIn repo.work ["switch", "--quiet", "--orphan", "lone"]
+            lone <- commitIn repo.work [] "unrelated"
+            let asked =
+                    [ (feat, Branch "trunk")
+                    , (feat, Branch (shaText trunk))
+                    , (feat, Branch (shaText repo.head))
+                    , (lone, Branch "trunk")
+                    , (feat, Branch "gone")
+                    , (feat, Branch (Text.replicate 40 "f"))
+                    ]
+                program :: (Git :> es) => Eff es [Maybe Sha]
+                program = traverse (uncurry mergeBase) asked
+
+            real <- inRepo repo program
+
+            real
+                `shouldBe` inDoubleOn
+                    Worktree
+                        { gitDir = Right "/work/.git"
+                        , head = Just lone
+                        , branch = Just (Branch "lone")
+                        , numstats = []
+                        , origin = Nothing
+                        , history = [repo.head, feat, trunk]
+                        , onOrigin = []
+                        , pullHeads = []
+                        , committed = []
+                        , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
+                        }
+                    program
+            real
+                `shouldBe` [Just repo.head, Just repo.head, Just repo.head, Nothing, Nothing, Nothing]
+
+    it "throws at a commit the repo lacks" $ \repo ->
+        inRepo
+            repo
+            (mergeBase (Sha (Text.replicate 40 "f")) (Branch (shaText repo.head)))
+            `shouldThrow` anyIOException
+
 fetches :: SpecWith Cloned
 fetches = describe "fetchCommit" $ do
     it "brings a PR's head from origin's pull ref into the repo" $ \cloned -> do
@@ -178,6 +229,7 @@ fetches = describe "fetchCommit" $ do
                         , onOrigin = [cloned.onBase]
                         , pullHeads = [(7, cloned.prHead)]
                         , committed = []
+                        , mergeBases = []
                         }
                     program
             real `shouldBe` [Done, Done, Refused, Done, Refused, Refused]
@@ -312,6 +364,7 @@ inDouble =
             , onOrigin = []
             , pullHeads = []
             , committed = []
+            , mergeBases = []
             }
 
 -- | The program on the double of this worktree, run in it at @/work@.

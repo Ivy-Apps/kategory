@@ -285,6 +285,8 @@ data World = World
     -- ^ Origin's @pull/<n>/head@ refs, each at its PR's head.
     , committed :: [((Sha, Text), Text)]
     -- ^ Each file's text at a commit the repo has, by its path from the top.
+    , mergeBases :: [((Sha, Branch), Sha)]
+    -- ^ The merge base of a commit and a base; a pair not listed shares no history.
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
     , clock :: UTCTime
@@ -321,6 +323,7 @@ newWorld = do
             , originShas = []
             , originPulls = []
             , committed = []
+            , mergeBases = []
             , ctxDiffs = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
@@ -434,6 +437,7 @@ worktreeOf w =
         , onOrigin = w.originShas
         , pullHeads = w.originPulls
         , committed = w.committed
+        , mergeBases = w.mergeBases
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.

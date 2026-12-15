@@ -107,6 +107,7 @@ library review
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
+    State.Review.Verification
 
   build-depends:
     , aeson
@@ -434,6 +435,7 @@ library review-testlib
     State.Review.GatherSpec
     State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.VerificationSpec
 
   build-depends:
     , aeson
@@ -663,6 +665,7 @@ library cli-testlib
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
+    State.Cli.Shell.VerifySpec
     State.Cli.Shell.WakeSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec

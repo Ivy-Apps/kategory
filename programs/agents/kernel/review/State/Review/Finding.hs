@@ -32,7 +32,7 @@ module State.Review.Finding (
     parsePath,
     FileAt (..),
     LineCount (..),
-    pastEnd,
+    lineAt,
     Lines,
     spanning,
     oneLine,
@@ -122,8 +122,10 @@ module State.Review.Finding (
 
 import Control.Applicative ((<|>))
 import Data.Char (isSpace)
+import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -214,8 +216,9 @@ findingNosPast taken = map FindingNo [highest ..]
 findingNoPast :: [FindingNo] -> FindingNo
 findingNoPast taken = FindingNo (1 + maximum (0 : [n | FindingNo n <- taken]))
 
-{- | A line of a file on the diff's new (right) side, from 1, as a unified
-diff's @+start@ counts it.
+{- | A line of a file, from 1, as a unified diff's @+start@ counts it. A
+finding's line is on the diff's new (right) side; a verdict's evidence may
+sit on the base side, in a file the diff deleted.
 -}
 newtype Line = Line Natural
     deriving stock (Eq, Ord, Show)
@@ -256,17 +259,22 @@ parsePath raw
   where
     unfit c = isSpace c || breaksLine c || c `elem` [':', '`', '<']
 
--- | A path at a commit as git reads it: no file there, or a file of so many lines.
-data FileAt = Absent | Present LineCount
+{- | A path at a commit as git reads it: no file there, or a file and its
+lines, as an editor numbers them: a last line with no newline counts, an
+empty file has none.
+-}
+data FileAt = Absent | Present [Text]
     deriving stock (Eq, Show)
 
 -- | How many lines a file holds: a last line with no newline counts, an empty file has none.
 newtype LineCount = LineCount Natural
     deriving stock (Eq, Ord, Show)
 
--- | Whether the line is past the end of a file of so many lines.
-pastEnd :: LineCount -> Line -> Bool
-pastEnd (LineCount n) (Line line) = line > n
+{- | The text of a line among a file's lines, or nothing past the end. It
+counts in 'Natural', as an 'Int' would wrap a line past 2^64 to a small one.
+-}
+lineAt :: Line -> [Text] -> Maybe Text
+lineAt (Line line) = listToMaybe . genericDrop (line - 1)
 
 {- | The lines from a start to an end, both in: one line when the two are the
 same, as a SARIF region and a GitHub review comment's optional @start_line@

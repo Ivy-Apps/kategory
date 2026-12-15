@@ -48,6 +48,7 @@ module State.Review.Log (
     causeOwned,
     openConcerns,
     triaged,
+    verified,
     TriageRefusal (..),
     LineAtHead (..),
     discards,
@@ -117,7 +118,7 @@ import State.Review.Finding (
     FindingId (..),
     FindingNo,
     Line,
-    LineCount,
+    LineCount (..),
     Path,
     Round,
     Shortfall (..),
@@ -126,11 +127,11 @@ import State.Review.Finding (
     findingNoPast,
     findingNosPast,
     firstRound,
+    lineAt,
     newDecision,
     nextRound,
     parseNewDecision,
     parsePath,
-    pastEnd,
     pathText,
  )
 import State.Review.Handback (Concern)
@@ -139,6 +140,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
+import State.Review.Verification (Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
 
@@ -155,6 +157,8 @@ data ReviewLog = ReviewLog
     , rejected :: Map Slot NonBlank
     -- ^ Why the kernel rejected each slot's latest hand-back: none once a later one is taken ('handedBack').
     , found :: Map FindingId Logged
+    , verifications :: Map FindingId Verification
+    -- ^ The latest verifier's verdict on each finding 'found' holds ('verified').
     , concerns :: Map ConcernId LoggedConcern
     -- ^ What reviewers' hand-backs said that the kernel did not read: apart from 'found', as a concern has no place nor severity.
     , judged :: Map RequirementId (Judgement, NonBlank)
@@ -175,6 +179,7 @@ empty =
         , coverage = Map.empty
         , rejected = Map.empty
         , found = Map.empty
+        , verifications = Map.empty
         , concerns = Map.empty
         , judged = Map.empty
         , causes = noListing
@@ -767,6 +772,16 @@ triaged fid decision log' = case Map.lookup fid log'.found of
                 ThisRound _ _ -> maybe (Left (NotNew fid)) (Right . newDecision) (parseNewDecision decision)
                 PostedIn _ -> Right decision
 
+{- | A verifier's verdict on the finding from here on: the latest wins,
+every verdict stays in the log. Whether triage kept the finding is the
+check side's to refuse, before the verdict is logged.
+-}
+verified :: FindingId -> Verification -> ReviewLog -> Either Refusal ReviewLog
+verified fid verification log'
+    | Map.member fid log'.found =
+        Right log' {verifications = Map.insert fid verification log'.verifications}
+    | otherwise = Left (UnknownFinding fid)
+
 {- | Why a triage's decisions do not hold, checked by the command before it
 logs them: the fold takes any, so every log replays.
 -}
@@ -836,10 +851,16 @@ triageRefusal live log' findings concerns atHead =
         Dropped _ -> False
     missing checked = case checked.file of
         Absent -> Just (NoFileAtHead checked.target checked.path)
-        Present count
-            | pastEnd count checked.line ->
-                Just (PastFileEnd checked.target checked.path checked.line count)
-            | otherwise -> Nothing
+        Present ls -> case lineAt checked.line ls of
+            Just _ -> Nothing
+            Nothing ->
+                Just
+                    ( PastFileEnd
+                        checked.target
+                        checked.path
+                        checked.line
+                        (LineCount (fromIntegral (length ls)))
+                    )
 
 -- | The commit the review's diff ends at, as gather read it: none before gather, or in a log an older kernel wrote.
 reviewedHead :: ReviewLog -> Maybe Sha

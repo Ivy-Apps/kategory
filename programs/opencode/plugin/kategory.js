@@ -210,17 +210,18 @@ export const Kategory = async ({ directory, client }) => {
     signal.addEventListener("abort", stopAll, { once: true });
     try {
       while (!signal.aborted) {
+        // A child may end while the kernel is asked: the list then predates
+        // its end and may still hold it. So what ran when the list was asked
+        // for stays busy, and a child's end during the ask asks again.
+        const busy = new Set([...children.keys(), ...refused]);
+        const asked = ended.length;
         const ready = await readyList(lead);
         if (ready.spawning === "lead") {
           throw new Error(
             "state next --json says this run's lead spawns its own agents: use the task tool",
           );
         }
-        const now = startsOf(
-          ready.spawns,
-          left,
-          new Set([...children.keys(), ...refused]),
-        );
+        const now = startsOf(ready.spawns, left, busy);
         left = now.left;
         for (const start of now.starts) {
           const end = (outcome) => {
@@ -243,10 +244,12 @@ export const Kategory = async ({ directory, client }) => {
             ),
           );
         }
-        if (children.size === 0) {
-          break;
+        if (ended.length === asked) {
+          if (children.size === 0) {
+            break;
+          }
+          await Promise.race(children.values());
         }
-        await Promise.race(children.values());
       }
     } catch (error) {
       failure = error.message;

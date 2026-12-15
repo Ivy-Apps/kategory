@@ -1,0 +1,205 @@
+-- | A verdict's rules: the reach a proven bad finding needs, its checking, and its quote's place.
+module State.Review.VerificationSpec (spec) where
+
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Hedgehog (Gen, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import State.Review.Finding (Decision (..), FindingId, Severity (..))
+import State.Review.FindingGen (
+    genCategory,
+    genDecision,
+    genEvidence,
+    genFindingId,
+    genFixVerdict,
+    genGroupStanding,
+    genReach,
+    genReason,
+    genSeverity,
+    genVerification,
+ )
+import State.Review.Fixtures (quoted)
+import State.Review.Verification (
+    Checking (..),
+    Evidence,
+    GroupStanding (..),
+    Verification (..),
+    VerifyRefusal (..),
+    checking,
+    quoteRefusal,
+    renderRefusal,
+    verdictRefusal,
+ )
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "State.Review.Verification" $ do
+    describe "verdictRefusal" $ do
+        it "refuses a Proven Major or Blocker with no reach" . hedgehog $ do
+            severity <- forAll (Gen.element [Major, Blocker])
+            (kept, at, fix) <- forAll ((,,) <$> genKept <*> genEvidence <*> genFixVerdict)
+            verdictRefusal (Just kept) (Proven severity at Nothing fix)
+                === Just (NoReach severity)
+
+        it "takes a Proven finding with a reach, or a Minor or Nit one without"
+            . hedgehog
+            $ do
+                kept <- forAll genKept
+                verification <-
+                    forAll
+                        ( Gen.choice
+                            [ Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
+                            , Proven
+                                <$> Gen.element [Nit, Minor]
+                                <*> genEvidence
+                                <*> pure Nothing
+                                <*> genFixVerdict
+                            ]
+                        )
+                verdictRefusal (Just kept) verification === Nothing
+
+        it "takes an Unproven or Disproven verdict on a kept finding" . hedgehog $ do
+            kept <- forAll genKept
+            verification <-
+                forAll
+                    (Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence])
+            verdictRefusal (Just kept) verification === Nothing
+
+        it "refuses any verdict on a finding triage dropped or never decided" . hedgehog $ do
+            decision <- forAll (Gen.maybe (Gen.filter dropped genDecision))
+            verification <- forAll genVerification
+            verdictRefusal decision verification === Just NotKept
+
+    describe "checking" $ do
+        it "is the finding's verdict whatever its group's standing" . hedgehog $ do
+            (findingId, verification) <- forAll ((,) <$> genFindingId <*> genVerification)
+            verdicts <- forAll (Map.insert findingId verification <$> genVerdicts)
+            standing <- forAll genGroupStanding
+            standings <- forAll (groupsWith findingId standing)
+            checking verdicts standings findingId === Checked verification
+
+        it "is NotChecked in a Settled or PastCap group with no verdict" . hedgehog $ do
+            findingId <- forAll genFindingId
+            standing <- forAll (Gen.element [Settled, PastCap])
+            verdicts <- forAll (verdictsWithout findingId)
+            standings <- forAll (groupsWith findingId standing)
+            checking verdicts standings findingId === NotChecked
+
+        it "is Pending in an Open group with no verdict" . hedgehog $ do
+            findingId <- forAll genFindingId
+            verdicts <- forAll (verdictsWithout findingId)
+            standings <- forAll (groupsWith findingId Open)
+            checking verdicts standings findingId === Pending
+
+        it "is Pending in no group with no verdict" . hedgehog $ do
+            findingId <- forAll genFindingId
+            verdicts <- forAll (verdictsWithout findingId)
+            standings <- forAll (groupsWithout findingId)
+            checking verdicts standings findingId === Pending
+
+    describe "quoteRefusal" $ do
+        it "takes a quote cut from the evidence's line, spaces around it trimmed"
+            . hedgehog
+            $ do
+                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'z']))
+                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                slice <-
+                    forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
+                (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
+                let cut = before <> slice <> after
+                quoteRefusal (evidenceAt (fromIntegral n) cut) fileLines === Nothing
+
+        it "refuses a quote not on the evidence's line" . hedgehog $ do
+            fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'm']))
+            n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+            cut <- forAll ((<> "z") <$> genLineOf ['a' .. 'z'])
+            let at = evidenceAt (fromIntegral n) cut
+            quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "refuses a line past the file's end" . hedgehog $ do
+            fileLines <- forAll (Gen.list (Range.linear 0 20) (genLineOf ['a' .. 'z']))
+            past <- forAll (Gen.int (Range.linear 1 5))
+            let at = evidenceAt (fromIntegral (length fileLines + past)) "a"
+            quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "takes a quote on a CRLF file's line" $
+            quoteRefusal (evidenceAt 1 "x = 1") ["let x = 1\r"] `shouldBe` Nothing
+
+        it "refuses a quote that stands only on another line" $ do
+            let at = evidenceAt 1 "x = 1"
+            quoteRefusal at ["let y = 2", "let x = 1"] `shouldBe` Just (QuoteNotAt at)
+
+        it "refuses a quote spanning two lines' text" $ do
+            let at = evidenceAt 1 "a b"
+            quoteRefusal at ["a", "b"] `shouldBe` Just (QuoteNotAt at)
+
+    describe "renderRefusal" $ do
+        it "names the place a quote is not at" $
+            renderRefusal (QuoteNotAt (evidenceAt 3 "  x = 1 "))
+                `shouldBe` "the quote `x = 1` is not on src/a.hs:3"
+
+        it "names the severity that needs a reach" $
+            renderRefusal (NoReach Blocker) `shouldSatisfy` Text.isInfixOf "Blocker"
+
+        it "names the file read for a missing file or base" $
+            map renderRefusal [FileAbsent (evidenceAt 3 "x"), NoBase (evidenceAt 3 "x")]
+                `shouldSatisfy` all (Text.isInfixOf "src/a.hs:3")
+
+genKept :: Gen Decision
+genKept = Kept <$> genSeverity <*> genCategory
+
+dropped :: Decision -> Bool
+dropped = \case
+    Kept _ _ -> False
+    Dropped _ -> True
+
+genVerdicts :: Gen (Map FindingId Verification)
+genVerdicts =
+    Map.fromList
+        <$> Gen.list (Range.linear 0 6) ((,) <$> genFindingId <*> genVerification)
+
+verdictsWithout :: FindingId -> Gen (Map FindingId Verification)
+verdictsWithout findingId = Map.delete findingId <$> genVerdicts
+
+-- | Each grouped finding's group standing; a finding sits in one group at most.
+genStandings :: Gen (Map FindingId GroupStanding)
+genStandings =
+    Map.fromList
+        <$> Gen.list (Range.linear 0 8) ((,) <$> genFindingId <*> genGroupStanding)
+
+-- | Standings of groups none of which holds the finding.
+groupsWithout :: FindingId -> Gen (Map FindingId GroupStanding)
+groupsWithout findingId = Map.delete findingId <$> genStandings
+
+-- | Standings of groups, one of which holds the finding, among others, at the standing given.
+groupsWith :: FindingId -> GroupStanding -> Gen (Map FindingId GroupStanding)
+groupsWith findingId standing = Map.insert findingId standing <$> genStandings
+
+-- | One line's text of these letters and spaces, at least one letter.
+genLineOf :: [Char] -> Gen Text
+genLineOf letters = do
+    letter <- Gen.element letters
+    rest <-
+        Gen.text
+            (Range.linear 0 30)
+            (Gen.frequency [(4, Gen.element letters), (1, pure ' ')])
+    pure (Text.cons letter rest)
+
+-- | A part of the text, one character or more.
+genSliceOf :: Text -> Gen Text
+genSliceOf whole = do
+    start <- Gen.int (Range.linear 0 (Text.length whole - 1))
+    size <- Gen.int (Range.linear 1 (Text.length whole - start))
+    pure (Text.take size (Text.drop start whole))
+
+genSpaces :: Gen Text
+genSpaces = Gen.text (Range.linear 0 3) (pure ' ')
+
+-- | Evidence in @src/a.hs@.
+evidenceAt :: Natural -> Text -> Evidence
+evidenceAt = quoted "src/a.hs"

@@ -402,6 +402,7 @@ genEvent =
             <$> genRaise
             <*> Review.genFinding Review.genFindingId Review.genLocation
         , FindingTriaged <$> Review.genFindingId <*> Review.genDecision
+        , FindingVerified <$> Review.genFindingId <*> Review.genVerification
         , ConcernDropped <$> Review.genConcernId <*> Review.genDiscard
         , RequirementJudged
             <$> genSlot
