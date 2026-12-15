@@ -286,7 +286,7 @@ jobs:
   `concurrency` group, `pr-review-<owner/repo>-<pr>`. A second dispatch
   waits, and a third replaces the waiting one. Do not reuse that group in
   your caller: the same group twice in one run deadlocks.
-- `budget-minutes` is the review job's timeout, at least 11. The build and
+- `budget-minutes` is the review job's timeout, at least 8. The build and
   the review step time out first, the review 5 minutes before the job, so
   a stuck review still uploads its report, which posts as Incomplete. The
   review step sets `REVIEW_DEADLINE`, its end in seconds since the epoch.
