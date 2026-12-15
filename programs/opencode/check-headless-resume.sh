@@ -56,7 +56,7 @@ with_scripted_model timeout 300 "$review_loop" --store "$review_store" --pr "$pr
 [ "$status" = 0 ] || fail "review-loop exited $status: $(cat "$work/loop.out" "$work/loop.err") $(tail -c 3000 "$work/run.out")"
 grep -qF HEADLESS-RESUME-DONE "$work/run.out" || fail "session 2 did not print its final text: $(tail -c 3000 "$work/run.out")"
 
-XDG_STATE_HOME=$review_store "$state" report review --pr "$pr_url" --json >"$work/report.json" ||
+review_report >"$work/report.json" ||
   fail "the run did not finish: $(cat "$work/report.json")"
 run=$(jq -r .run.id "$work/report.json")
 jq -e '.version == 3 and .run.status == "finished" and .progress.kind == "complete"' "$work/report.json" >/dev/null ||

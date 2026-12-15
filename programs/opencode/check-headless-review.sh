@@ -59,7 +59,7 @@ REVIEW_DEADLINE=$(($(date +%s) + 48)) \
 grep -qF HEADLESS-REVIEW-DONE "$work/run.out" || fail "run did not print the final text: $(tail -c 2000 "$work/run.out")"
 
 # The report pr-review.yml reads, from the run store the wrapper moved.
-XDG_STATE_HOME=$review_store "$state" report review --pr "$pr_url" --json >"$work/report.json" ||
+review_report >"$work/report.json" ||
   fail "no report: $(tail -c 3000 "$work/run.err")"
 jq -e --arg hung "$hung" --arg failed "$failed" \
   '.version == 3 and .progress.kind == "complete" and .verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \

@@ -126,6 +126,11 @@ spawn_turn() {
 # The run store of the review flavor: its wrapper moves XDG_STATE_HOME here.
 review_store=$HOME/.opencode-kategory-review/state
 
+# The report pr-review.yml reads of the review world's PR, from that store.
+review_report() {
+  XDG_STATE_HOME=$review_store "$state" report review --pr "$pr_url" --json
+}
+
 # The events the adapter sent the kernel's hook $1, `state-hook <hook>`.
 kernel_events() {
   jq -c --arg hook "$1" \
