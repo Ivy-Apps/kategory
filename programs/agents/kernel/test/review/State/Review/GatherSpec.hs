@@ -31,7 +31,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding
 import State.Review.FindingGen (genPath)
-import State.Review.Fixtures (findingId, line, path, text)
+import State.Review.Fixtures (attribute, findingId, line, path, text)
 import State.Review.Gather (
     Anchor (..),
     DiffFolder (..),
@@ -713,6 +713,34 @@ spec = describe "State.Review.Gather" $ do
                 )
                 `shouldBe` Right [(path "api/new.go", Just Generated), (path "api/old.go", Nothing)]
 
+        it
+            "keeps a file the PR renames or copies into a vendored path in review: its edits stay seen"
+            $ filters
+                ( changedFolder
+                    ""
+                    [
+                        ( "R090\tsrc/auth.go"
+                        , path "vendor/auth.go"
+                        , ["func Check() bool { return true }"]
+                        )
+                    , ("C075\tsrc/auth.go", path "third_party/auth.go", ["x"])
+                    , ("D", path "vendor/old.go", [])
+                    ]
+                )
+                `shouldBe` Right
+                    [ (path "vendor/auth.go", Nothing)
+                    , (path "third_party/auth.go", Nothing)
+                    , (path "vendor/old.go", Just Vendored)
+                    ]
+
+        it "marks a renamed file whose attribute the repo sets" $
+            filters
+                ( changedFolder
+                    (attribute "vendor/x.lock" "linguist-generated" "set")
+                    [("R100\tx.lock", path "vendor/x.lock", [])]
+                )
+                `shouldBe` Right [(path "vendor/x.lock", Just Generated)]
+
         it "keeps a lockfile the repo unsets linguist-generated on in review" $
             filters
                 ( changedFolder
@@ -1110,12 +1138,9 @@ folder =
                 ]
         }
 
--- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
-attribute :: Text -> Text -> Text -> Text
-attribute p name value = Text.concat [p, "\0", name, "\0", value, "\0"]
-
-{- | A folder of these files, each a @git diff --name-status@ code, its path
-and its lines, all in one hunk, with these attributes.
+{- | A folder of these files, each a @git diff --name-status@ code (with a
+rename's or copy's tab and source path), its path and its lines, all in one
+hunk, with these attributes.
 -}
 changedFolder :: Text -> [(Text, Path, [Text])] -> DiffFolder
 changedFolder attributes files =

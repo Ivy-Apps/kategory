@@ -8,9 +8,12 @@ repo that reviews one opts it back in with @-linguist-generated@ or
 @-linguist-vendored@ in its .gitattributes, as this repo does for flake.lock.
 Never a script or allowlist that runs or vets what runs (gradlew, mvnw,
 gradle\/wrapper, .yarn\/releases, .pnp.*, .secrets.baseline): no repo would
-think to opt one back in. The rules apply to added files too, but the header
-rule reads only an added file's header: a PR that prepends a generated-code
-line to an existing file must not hide its edits.
+think to opt one back in.
+
+What a change lets the defaults read is its 'Defaults': a renamed or copied
+file gets none, and only an added file's header is read. A PR that moves an
+edited file into vendor\/, or prepends a generated-code line to one, must not
+hide its edits.
 
 Paths match case-sensitively, as git matches them.
 -}
@@ -20,7 +23,7 @@ module State.Review.Noise (
     attrs,
     attributeName,
     parseAttributes,
-    Header (..),
+    Defaults (..),
     classify,
 ) where
 
@@ -58,28 +61,46 @@ with f state (Attrs states) = Attrs $ case state of
 attrState :: Filter -> Attrs -> AttrState
 attrState f (Attrs states) = Map.findWithDefault Unspecified f states
 
-{- | An added file's leading lines, at most 40. Empty means no header is known,
-as for a modified, renamed or copied file, and not only an empty file.
+{- | What the default rules may read of a changed file, by its change. The
+attributes the repo gives apply to every file alike.
 -}
-newtype Header = Header [Text]
+data Defaults
+    = -- | A renamed or copied file: no default rule.
+      NoDefaults
+    | -- | A file at its old path, modified, deleted or type-changed: the path rules.
+      PathRules
+    | -- | A file the PR adds: the path rules and its leading lines, at most 40.
+      PathAndHeader [Text]
     deriving stock (Eq, Show)
 
 {- | The first 'Filter', in its order, that the attributes set, or leave
 unspecified while its default rule matches. An unset attribute blocks its
 default.
 -}
-classify :: Attrs -> Path -> Header -> Maybe Filter
-classify given path header = find marks [minBound .. maxBound]
+classify :: Attrs -> Path -> Defaults -> Maybe Filter
+classify given path defaults = find marks [minBound .. maxBound]
   where
     marks f = case attrState f given of
         Set -> True
         Unset -> False
-        Unspecified -> defaultRule f path header
+        Unspecified -> defaultRule f path defaults
 
-defaultRule :: Filter -> Path -> Header -> Bool
-defaultRule = \case
-    Generated -> \path header -> generatedPath (segments path) || goGenerated path header
-    Vendored -> \path _ -> vendoredPath (segments path)
+defaultRule :: Filter -> Path -> Defaults -> Bool
+defaultRule f path = \case
+    NoDefaults -> False
+    PathRules -> pathRule f (segments path)
+    PathAndHeader header -> pathRule f (segments path) || headerRule f path header
+
+pathRule :: Filter -> Segments -> Bool
+pathRule = \case
+    Generated -> generatedPath
+    Vendored -> vendoredPath
+    Noise -> const False
+
+headerRule :: Filter -> Path -> [Text] -> Bool
+headerRule = \case
+    Generated -> goGenerated
+    Vendored -> \_ _ -> False
     Noise -> \_ _ -> False
 
 -- | A path's directories and its file name, the last segment.
@@ -156,8 +177,8 @@ vendoredPath (Segments dirs name) =
 line @^// Code generated .* DO NOT EDIT\.$@ before the first text that is not
 a blank line or a comment. Only @//@ comments are read here.
 -}
-goGenerated :: Path -> Header -> Bool
-goGenerated path (Header headerLines) =
+goGenerated :: Path -> [Text] -> Bool
+goGenerated path headerLines =
     ".go" `Text.isSuffixOf` pathText path
         && any marker (takeWhile leading (map stripCr headerLines))
   where

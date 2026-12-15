@@ -81,7 +81,7 @@ import State.Review.Finding (
     roundText,
  )
 import State.Review.Log (Change (..), DiffFile (..), Source (..))
-import State.Review.Noise (Header (..), attrs, classify, parseAttributes)
+import State.Review.Noise (Defaults (..), attrs, classify, parseAttributes)
 import State.Review.Render (
     Hunk (..),
     PostedBullet (..),
@@ -875,7 +875,7 @@ data DiffFolder = DiffFolder
 {- | The diff's files: paths from @index@ (from @--name-only -z@, so never
 quoted), each change from @status@, row for row in the same order, and the
 hunks from the @\@\@@ headers inside each file's range of @diff@. Its filter
-is the one 'classify' gives from its attributes, and an added file's header.
+is the one 'classify' gives from its attributes and its change's 'Defaults'.
 A folder whose files disagree is a bug: 'Left'.
 
 A path 'parsePath' refuses, with a space or a colon, is left out: no finding
@@ -903,29 +903,28 @@ diffIndex folder = do
             change' <- change
             let given = Map.findWithDefault (attrs []) path byPath
             pure
-                (DiffFile path change' (classify given path (headerOf change' section)) hunks)
+                (DiffFile path change' (classify given path (defaultsOf change' section)) hunks)
     diffLines = Text.lines folder.diff
     slice first final = take (final - first + 1) (drop (first - 1) diffLines)
 
-{- | An added file's first 40 lines, the @+@ lines of its one hunk. Any other
-change has none: a PR that prepends a generated-code line to a file it edits
-must not hide its edits.
+{- | What the default rules may read of a file with this change and diff
+section. An added file's header is its first 40 lines, the @+@ lines of its one
+hunk. A renamed or copied file gets no default: a PR that moves an edited file
+into vendor\/ must not hide its edits, as git shows no deletion beside it.
 -}
-headerOf :: Change -> [Text] -> Header
-headerOf = \case
+defaultsOf :: Change -> [Text] -> Defaults
+defaultsOf = \case
     Added ->
-        Header
+        PathAndHeader
             . take 40
             . mapMaybe (Text.stripPrefix "+")
             . drop 1
             . dropWhile (not . Text.isPrefixOf "@@ ")
-    Modified -> none
-    Deleted -> none
-    Renamed _ -> none
-    Copied _ -> none
-    TypeChanged -> none
-  where
-    none = const (Header [])
+    Modified -> const PathRules
+    Deleted -> const PathRules
+    TypeChanged -> const PathRules
+    Renamed _ -> const NoDefaults
+    Copied _ -> const NoDefaults
 
 -- | @<path> <first> <last>@, read from the right: the path may hold spaces.
 indexRow :: Text -> Either String (Text, Int, Int)
