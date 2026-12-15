@@ -317,6 +317,47 @@ def test_an_unproven_finding_validates() -> None:
     assert valid(run_report)
 
 
+CATEGORY_DATA: dict[str, dict[str, Json]] = {
+    "bug": {"confidence": "confirmed"},
+    "security": {"confidence": "potential"},
+    "data_integrity": {"confidence": "confirmed"},
+    "requirement": {"requirement": "R1"},
+    "rule": {"rulePath": ".claude/rules/haskell.md"},
+}
+
+
+@pytest.mark.parametrize("category", CATEGORY_DATA)
+def test_a_kept_finding_with_its_categorys_data_validates(category: str) -> None:
+    run_report = report()
+    kept(run_report).update({"category": category, **CATEGORY_DATA[category]})
+
+    assert valid(run_report)
+
+
+@pytest.mark.parametrize("category", CATEGORY_DATA)
+def test_a_kept_finding_without_its_categorys_data_is_invalid(category: str) -> None:
+    run_report = report()
+    kept(run_report)["category"] = category
+
+    assert not valid(run_report)
+
+
+def test_a_duplicate_with_its_kept_finding_validates() -> None:
+    run_report = report()
+    dropped(run_report).update(
+        {"discardReason": "duplicate", "duplicateOf": "1.tests.1"}
+    )
+
+    assert valid(run_report)
+
+
+def test_a_duplicate_without_its_kept_finding_is_invalid() -> None:
+    run_report = report()
+    dropped(run_report)["discardReason"] = "duplicate"
+
+    assert not valid(run_report)
+
+
 def test_a_malformed_finding_id_is_invalid() -> None:
     run_report = report()
     kept(run_report)["findingId"] = "blockers.1"
