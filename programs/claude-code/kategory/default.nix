@@ -54,7 +54,7 @@ let
     lib.filter (lib.hasInfix "~/.claude/") deny
   );
 
-  # The factory leaves force pushes to GitHub's branch protection (ADR 0007).
+  # The factory leaves force pushes to GitHub's branch protection.
   # That choice is the factory's alone: this flavor keeps denying them.
   forcePushDeny = [
     "Bash(git push --force *)"

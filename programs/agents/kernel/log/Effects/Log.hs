@@ -226,7 +226,7 @@ appendingBeside beside run = send . LockedAt beside run
 -- | The other runs a locked decision reads, under its lock.
 data Beside
     = {- | Each run 'activeAt' this worktree: two decisions over one
-      worktree never both find it free (ADR 0014).
+      worktree never both find it free (ADR 0023).
       -}
       PlacedAt FilePath
     | {- | Each run a gap's link reads, whose gap is in the run named: each

@@ -79,7 +79,7 @@ locked store run decide = lockedWith store (const (pure ())) run (const decide)
 
 {- | The rows of each run 'placedAt' this worktree with this status, read
 on this connection: under 'lockedWith', two decisions over one worktree
-never both find it free (ADR 0014).
+never both find it free (ADR 0023).
 -}
 placedRows :: Text -> Text -> Connection -> IO [(Text, [EventRow])]
 placedRows status worktree conn = runRows conn =<< placedIn conn status worktree

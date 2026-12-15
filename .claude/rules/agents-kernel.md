@@ -17,8 +17,8 @@ long-term design.**
   stored event: a void is a new event.
 - Prefer general, category-theory-aligned designs (sums, cases, Elgot
   iteration and their laws) over special-case building blocks. The model,
-  the flow core and its effects are ADRs 0018, 0020 and 0021, the event
-  store ADR 0023, the work graph ADR 0024: the ADR table in `docs/harness/ARCHITECTURE.md#the-adrs`
+  the flow core and its effects are ADRs 0018 and 0020, the event store
+  ADR 0023, the work graph ADR 0024: ADR 0, `docs/adr/0000-index.md`,
   lists them all.
 - Example: `Choice` and `Route` were once constructors, kept partly for log
   and graph compatibility. ADR 0020 dropped them for `choice` and

@@ -349,7 +349,7 @@ fold over an event log in one SQLite store),
 record; PR state comes from GitHub) and
 [ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)
 (an append-only event store with rebuilt projections). All ADRs:
-[ARCHITECTURE](ARCHITECTURE.md#the-adrs). The flows themselves are in
+[ADR 0](../adr/0000-index.md). The flows themselves are in
 [FLOWS](FLOWS.md).
 
 [due]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L360

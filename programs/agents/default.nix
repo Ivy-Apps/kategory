@@ -392,7 +392,7 @@ in
   # expects to find them, because the agents disagree on the file name and its
   # directory. Teaching this file one convention would make the shared layer
   # agent-shaped. Each agent program installs the path its own way instead. See
-  # docs/adr/0002-agent-agnostic-configuration.md.
+  # docs/adr/0011-agent-compiler.md.
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
 

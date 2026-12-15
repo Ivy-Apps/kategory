@@ -209,7 +209,7 @@ kernel checks the structure ([`Ask.hs`](../../programs/agents/kernel/run/State/R
 A forwarded question goes to whoever started the run: the user, the parent
 run, or the agent that spawned this one
 ([`deliver`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L427)). The model of these handlers is in
-[ADR 0021](../adr/0021-flow-effects.md) and [CATEGORY-THEORY](CATEGORY-THEORY.md).
+[ADR 0020](../adr/0020-flow-core-from-sums-and-elgot.md) and [CATEGORY-THEORY](CATEGORY-THEORY.md).
 
 ## Hooks
 
