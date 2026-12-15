@@ -255,15 +255,19 @@ data Kept = KeptFinding
 {- | The summary and the inline comments, each within 'bodyLimit', as v2
 posts them. Every kept finding the verifier did not collapse is a summary
 bullet, a nit in the collapsed Nits; a finding of this round 'placement'
-anchors is an inline comment too. The summary is the first of
-'reviewParts', then how many items spilled past it, then the round's
+anchors is an inline comment too. The summary is fitted on bytes alone, as
+v2 posts its inline comments apart from it: so 'commentsPerReview' cuts no
+bullet out of it. Then how many items spilled past it, then the round's
 marker, so a later round counts this one even when it kept no finding. So
 does the fallback, whose bullets read back as the summary's do.
 -}
 render :: Hunks -> ReviewView -> RenderedReview
 render hunks view =
     RenderedReview
-        { summary = v2Summary view.round (spilled hunks view)
+        { summary =
+            v2Summary
+                view.round
+                (fitted view.round (summaryParts (const []) (const Nothing) view))
         , inline =
             [ comment
             | kept <- keptFindings view
@@ -1230,9 +1234,11 @@ unverifiedLabel = "*Unverified: the verifier could not prove it, so it does not 
 notVerifiedLabel :: Text
 notVerifiedLabel = "*Not verified: no verifier checked it.*"
 
--- | The line a verifier quoted as its proof, in a code span: never escaped, so shown as copied.
+{- | The line a verifier quoted as its proof, in a code span: never escaped,
+so shown as copied, but 'capped', as one head-file line may be any length.
+-}
 evidenceLine :: Evidence -> Text
-evidenceLine evidence = evidenceTitle <> codeSpan (nonBlankText quoted)
+evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
   where
     Quote quoted = evidence.quote
 

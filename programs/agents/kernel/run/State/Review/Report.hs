@@ -93,6 +93,7 @@ import State.Review.Render (
     FileComment (..),
     Hunks,
     InlineComment (..),
+    Kept (..),
     Placement (..),
     Posting (..),
     RenderedReview (..),
@@ -110,7 +111,7 @@ import State.Review.Render (
  )
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (Slot (..))
-import State.Review.Verification (GroupStanding, Verification)
+import State.Review.Verification (GroupStanding, Verification, shownSeverity)
 import State.Run.Event (
     Envelope (..),
     Event (SpanEnded),
@@ -313,7 +314,8 @@ postPlan headSha report =
 
 {- | A rendered part as the poster takes it. 'reviewParts' fits each body
 within 'bodyLimit', each with text, and each part within
-'commentsPerReview' inline comments, so neither refusal can happen.
+'commentsPerReview' inline comments, so neither refusal can happen. One
+that does is a bug in that fitting, not a state to handle, so it throws.
 -}
 postedPart :: ReviewPart -> PostPart
 postedPart part =
@@ -592,7 +594,10 @@ verdictName = \case
     Judged DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
--- | A shortfall by its @kind@, with the id of the reviewer whose slot it names.
+{- | A shortfall by its @kind@, with the id of the reviewer whose slot it
+names. 'NotTerminal' has no v2 kind: only 'postPlan' adds it, to a v3 plan,
+and v2 renders finished runs alone, so reaching it here is a bug and throws.
+-}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
     NoPlan -> object ["kind" .= ("no_plan" :: Text)]
@@ -646,7 +651,8 @@ data Shown = Posted Category Posting | Suppressed DropReason
     deriving stock (Eq, Show)
 
 {- | A finding as the report states it. The severity is the one its level
-derives from: the kept one, else the one it was raised or posted at.
+derives from: a kept one's as its 'Treatment' shows it, so the verifier's
+when it proved another, else the one it was raised or posted at.
 -}
 data Reported = Reported {baseline :: BaselineState, severity :: Severity, shown :: Shown}
     deriving stock (Eq, Show)
@@ -659,17 +665,21 @@ reported ::
     (Finding FindingId, Decision) ->
     Reported
 reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
-    (ThisRound, Kept kept category) -> Reported New kept (posted kept category)
+    (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
     (ThisRound, Dropped reason) -> Reported New finding.severity (Suppressed reason)
-    (Earlier _, Kept kept category)
-        | kept == finding.severity -> Reported Unchanged kept (posted kept category)
-        | otherwise -> Reported Updated kept (posted kept category)
+    (Earlier _, Kept kept category) ->
+        let held = keptAs kept category
+         in shownAs
+                (if shownSeverity held.treatment == finding.severity then Unchanged else Updated)
+                held
     (Earlier _, Dropped Fixed) -> Reported Absent finding.severity (Suppressed Fixed)
     (Earlier _, Dropped Refuted) -> Reported Unchanged finding.severity (Suppressed Refuted)
     (Earlier _, Dropped reason@(Discarded _)) ->
         Reported Unchanged finding.severity (Suppressed reason)
   where
-    posted kept category =
-        Posted
-            category
-            (placement hunks current (keptFinding verdicts standings finding kept category))
+    keptAs = keptFinding verdicts standings finding
+    shownAs baseline held =
+        Reported
+            baseline
+            (shownSeverity held.treatment)
+            (Posted held.category (placement hunks current held))

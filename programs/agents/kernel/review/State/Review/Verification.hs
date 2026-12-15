@@ -22,6 +22,7 @@ module State.Review.Verification (
     stageOf,
     Treatment (..),
     Blocking (..),
+    NonBlocking (..),
     Dropped (..),
     treatment,
     countedSeverity,
@@ -191,10 +192,14 @@ data Treatment
 data Blocking = BlockingBlocker | BlockingMajor
     deriving stock (Eq, Show)
 
+-- | The severities that never block a merge.
+data NonBlocking = NonBlockingMinor | NonBlockingNit
+    deriving stock (Eq, Show)
+
 {- | Why a verdict collapses a kept finding, at triage's severity. A
 Disproven one keeps it too, so every 'Treatment' shows one ('shownSeverity').
 -}
-data Dropped = DroppedUnproven Severity | DroppedDisproven Severity
+data Dropped = DroppedUnproven NonBlocking | DroppedDisproven Severity
     deriving stock (Eq, Show)
 
 -- | A kept finding's treatment, from triage's severity and its checking.
@@ -204,8 +209,8 @@ treatment triaged = \case
     Checked (Unproven _) -> case triaged of
         Blocker -> Flagged BlockingBlocker
         Major -> Flagged BlockingMajor
-        Minor -> Collapsed (DroppedUnproven triaged)
-        Nit -> Collapsed (DroppedUnproven triaged)
+        Minor -> Collapsed (DroppedUnproven NonBlockingMinor)
+        Nit -> Collapsed (DroppedUnproven NonBlockingNit)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
     NotChecked -> CountsUnchecked triaged
     Pending -> CountsUnchecked triaged
@@ -225,7 +230,8 @@ shownSeverity = \case
     CountsUnchecked severity -> severity
     Flagged BlockingBlocker -> Blocker
     Flagged BlockingMajor -> Major
-    Collapsed (DroppedUnproven severity) -> severity
+    Collapsed (DroppedUnproven NonBlockingMinor) -> Minor
+    Collapsed (DroppedUnproven NonBlockingNit) -> Nit
     Collapsed (DroppedDisproven severity) -> severity
 
 -- | Why the kernel refuses one verdict.

@@ -1,13 +1,11 @@
 -- | A verdict's rules: the reach a proven bad finding needs, its checking, the stage, and its quote's place.
 module State.Review.VerificationSpec (spec) where
 
-import Data.List (nubBy)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, cover, forAll, (===))
+import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -127,31 +125,24 @@ spec = describe "State.Review.Verification" $ do
                 ]
                 `shouldBe` [Untriaged, Triaged, Triaged, Verified, Verified, Verified]
 
-        it "is verified once triaged and no kept finding waits on a verifier" $ hedgehog $ do
-            -- Gen.maybe leans to Just as the size grows: none half the time instead.
-            let evenly gen = Gen.choice [pure Nothing, Just <$> gen]
-            rows <-
-                forAll
-                    ( nubBy (\(a, _, _) (b, _, _) -> a == b)
-                        <$> Gen.list
-                            (Range.linear 0 4)
-                            ( (,,)
-                                <$> genFindingId
-                                <*> evenly genVerification
-                                <*> evenly genGroupStanding
-                            )
-                    )
-            let verdicts = Map.fromList [(fid, v) | (fid, Just v, _) <- rows]
-                standings = Map.fromList [(fid, s) | (fid, _, Just s) <- rows]
-                waits =
-                    any
-                        ( \(_, verdict, standing) -> isNothing verdict && standing `elem` [Nothing, Just Open]
-                        )
-                        rows
-            cover 10 "a kept finding waits" waits
-            cover 10 "none waits" (not waits)
-            stageOf (Just ()) standings verdicts (map (\(fid, _, _) -> fid) rows)
-                === if waits then Triaged else Verified
+        it
+            "is verified once triaged and every kept finding has a verdict, whatever its group's standing"
+            $ hedgehog
+            $ do
+                verdicts <- forAll genVerdicts
+                standings <- forAll genStandings
+                stageOf (Just ()) standings verdicts (Map.keys verdicts) === Verified
+
+        it
+            "stays triaged while one kept finding with no verdict waits on no group or an open one"
+            $ hedgehog
+            $ do
+                waiting <- forAll genFindingId
+                verdicts <- forAll (verdictsWithout waiting)
+                standing <- forAll (Gen.element [Nothing, Just Open])
+                others <- forAll (groupsWithout waiting)
+                let standings = maybe others (\s -> Map.insert waiting s others) standing
+                stageOf (Just ()) standings verdicts (waiting : Map.keys verdicts) === Triaged
 
     describe "quoteRefusal" $ do
         it "takes a quote cut from the evidence's line, spaces around it trimmed"

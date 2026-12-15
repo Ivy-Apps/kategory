@@ -50,7 +50,15 @@ import State.Review.Fixtures (
     round',
     text,
  )
-import State.Review.Post (bodyBytes, bodyLimit)
+import State.Review.Post (
+    PartInline (..),
+    PostPlan (..),
+    bodyBytes,
+    bodyLimit,
+    bodyText,
+    partInline,
+    partSummary,
+ )
 import State.Review.Render (
     Hunk (..),
     Placement (..),
@@ -79,6 +87,7 @@ import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Verification (
     Evidence (..),
+    FixVerdict (..),
     Quote (..),
     Reason (..),
     Verification (..),
@@ -99,6 +108,7 @@ import State.Run.Event (
  )
 import State.Run.EventGen (logOf)
 import State.Run.Id (SpanId (..), parseRunId)
+import State.Run.RunGen (sha)
 import State.Show (jsonText, tshow)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -178,6 +188,32 @@ spec = describe "State.Review.Report" $ do
                 `shouldBe` [ Posted Other (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
                            , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8))))
                            ]
+
+        it
+            "states a kept finding at the severity its verifier proved, as the review shows it"
+            $ do
+                let raised = findingAt "1.tests.1" inHunk Major
+                    proven severity =
+                        Map.singleton
+                            raised.id
+                            ( Proven
+                                severity
+                                (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                                Nothing
+                                FixKept
+                            )
+                map
+                    ( \severity ->
+                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).severity
+                    )
+                    [Minor, Major]
+                    `shouldBe` [Minor, Major]
+                map
+                    ( \severity ->
+                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).baseline
+                    )
+                    [Minor, Major]
+                    `shouldBe` [Updated, Unchanged]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
             reported
@@ -436,6 +472,21 @@ spec = describe "State.Review.Report" $ do
             json
                 `shouldSatisfy` Text.isInfixOf "\"line\":4,\"path\":\"src/a.ts\",\"startLine\":3}"
             json `shouldSatisfy` Text.isInfixOf "\"line\":8,\"path\":\"src/a.ts\"}"
+
+    describe "postPlan"
+        $ it
+            "plans a finished run's review complete, with a judged verdict and no shortfall"
+        $ do
+            let plan =
+                    Report.postPlan
+                        sha
+                        (reportOf (finished [findingAt "2.blockers.1" inHunk Major]))
+                opening :| _ = bodyText . partSummary <$> plan.parts
+            plan.progress `shouldBe` Complete
+            opening `shouldSatisfy` Text.isInfixOf "Changes needed"
+            opening `shouldSatisfy` (not . Text.isInfixOf "ncomplete")
+            [c.path | part <- toList plan.parts, c <- partInline part]
+                `shouldBe` [path "src/a.ts"]
 
     describe "progressOf" $
         it "is complete once the run finished, else at the stage it reached" $ do

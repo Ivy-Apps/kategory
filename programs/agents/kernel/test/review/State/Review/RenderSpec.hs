@@ -13,7 +13,7 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, annotate, assert, cover, failure, forAll, success, (===))
+import Hedgehog (Gen, annotate, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric (readDec, readHex)
@@ -84,6 +84,7 @@ import State.Review.Handback (Concern (..))
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
     Comment (..),
+    FileComment (..),
     Fold (..),
     Hunk (..),
     Hunks,
@@ -745,6 +746,56 @@ spec = describe "State.Review.Render" $ do
                 parseMarker summary `shouldBe` Just (SummaryMarker (round' 2))
 
         it
+            "lists every bullet in the v2 summary past commentsPerReview inline comments, a whole-file one too"
+            $ do
+                let onLine k =
+                        ( resets {id = FindingId (round' 2) (LaneId TestsLane) (no k)}
+                        , Kept Major Other
+                        )
+                    onFile =
+                        ( resets
+                            { id = FindingId (round' 2) (LaneId TestsLane) (no 99)
+                            , location = InFile limiter
+                            }
+                        , Kept Minor Other
+                        )
+                    findings = map onLine [1 .. fromIntegral commentsPerReview + 1] <> [onFile]
+                    review = render limiterHunks (viewOf findings)
+                length review.inline `shouldSatisfy` (> commentsPerReview)
+                sort [fid | FindingMarker fid _ <- markersIn review.summary]
+                    `shouldBe` sort [f.id | (f, _) <- findings]
+
+        it "posts a finding on a whole file as its part's file-level comment" $ do
+            let parts =
+                    reviewParts
+                        limiterHunks
+                        (viewOf [(resets {location = InFile limiter}, Kept Major Other)])
+            [c.path | part <- toList parts, c <- part.fileLevel] `shouldBe` [limiter]
+            concatMap (.inline) parts `shouldBe` []
+
+        it
+            "caps an oversized evidence quote, so its comment and part post within the limit"
+            $ do
+                let long = Text.replicate 7000 "minified();"
+                    view =
+                        (provenAt Major Major)
+                            { verifications =
+                                Map.singleton
+                                    resets.id
+                                    (Proven Major (quoted "src/limiter.ts" 42 long) Nothing FixKept)
+                            }
+                    bodies =
+                        map (markdownText . (.body)) (render limiterHunks view).inline
+                            <> [ markdownText c.body
+                               | part <- toList (reviewParts limiterHunks view)
+                               , c <- part.inline
+                               ]
+                length bodies `shouldBe` 2
+                for_ bodies $ \body -> do
+                    bodyBytes body `shouldSatisfy` (<= bodyLimit)
+                    body `shouldSatisfy` Text.isInfixOf "... (truncated, "
+
+        it
             "caps an oversized why, so its comment posts within the limit, saying what it cut"
             $ do
                 let long = resets {why = text (Text.replicate 7000 "The counter lives in memory. ")}
@@ -780,16 +831,23 @@ spec = describe "State.Review.Render" $ do
                 marked = [fid | part <- parts, FindingMarker fid _ <- markersIn part.body]
                 posted = [f.id | (f, Kept _ _) <- view.findings]
                 commented = concatMap (.inline) parts
+                onFiles = [c.path | part <- parts, c <- part.fileLevel]
+                onWholeFiles =
+                    [ path'
+                    | (f, Kept _ _) <- view.findings
+                    , FileLevel path' <- [anchored limiterHunks view.round f]
+                    ]
+            cover 10 "a comment on a whole file" (not (null onFiles))
             sort marked === sort posted
             length commented === length review.inline
             for_ review.inline $ \c -> length (filter (== c) commented) === 1
+            sort onFiles === sort onWholeFiles
 
         it "law: parts within the limit come back as one, unchanged" $ hedgehog $ do
-            parts <- forAll genParts
-            let comments = length (concatMap (.comments) (itemsOf parts))
-            if comments <= commentsPerReview
-                then fitParts (bodyBytes (partsText parts)) parts === parts :| []
-                else success
+            -- At most 6 sections of 2 items of 2 comments: always within commentsPerReview.
+            parts <-
+                forAll (genPartsWith genShortText (Range.linear 0 2) (Range.linear 0 2))
+            fitParts (bodyBytes (partsText parts)) parts === parts :| []
 
         it
             "law: spilling loses no item, keeps its order and section, and every fixed part in part 1"
@@ -811,7 +869,8 @@ spec = describe "State.Review.Render" $ do
             "law: each part fits, an item too big alone cut to fit, saying so; the next item never fit the part before"
             $ hedgehog
             $ do
-                parts <- forAll (genPartsWith genLongText (Range.linear 0 30))
+                parts <-
+                    forAll (genPartsWith genLongText (Range.linear 0 30) (Range.linear 0 12))
                 limit <- forAll (genLimit parts)
                 let fitted = toList (fitParts limit parts)
                     fits part =
@@ -1320,11 +1379,11 @@ genLimit parts =
         <$> Gen.int (Range.linear 400 1500)
 
 genParts :: Gen [Part]
-genParts = genPartsWith genShortText (Range.linear 0 8)
+genParts = genPartsWith genShortText (Range.linear 0 8) (Range.linear 0 12)
 
--- | Parts with item texts so generated, so many in each section.
-genPartsWith :: Gen Text -> Range.Range Int -> Gen [Part]
-genPartsWith genItemText itemsPerSection =
+-- | Parts with item texts so generated, so many in each section, so many comments to each item.
+genPartsWith :: Gen Text -> Range.Range Int -> Range.Range Int -> Gen [Part]
+genPartsWith genItemText itemsPerSection commentsPerItem =
     Gen.list
         (Range.linear 0 6)
         ( Gen.choice
@@ -1335,7 +1394,7 @@ genPartsWith genItemText itemsPerSection =
             ]
         )
   where
-    genItem = Item <$> genItemText <*> Gen.list (Range.linear 0 12) (pure aComment)
+    genItem = Item <$> genItemText <*> Gen.list commentsPerItem (pure aComment)
     aComment = case (render limiterHunks (viewOf [(resets, Kept Major Other)])).inline of
         comment : _ -> OnLines comment
         [] -> error "genParts: the fixture posts one inline comment"
