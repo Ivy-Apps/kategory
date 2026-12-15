@@ -24,13 +24,10 @@ module Effects.Store.Connection (
 ) where
 
 import Control.Exception (throwIO, try)
-import Data.Bits (shiftL, (.|.))
-import Data.ByteString qualified as ByteString
 import Data.Projection (Projections)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
-import Data.Word (Word64)
 import Database.SQLite.Simple (
     Connection,
     Error (ErrorBusy),
@@ -39,7 +36,7 @@ import Database.SQLite.Simple (
     execute_,
     withConnection,
  )
-import Effects.Backoff (Backoff (..), Fraction, delay, fraction)
+import Effects.Backoff (Backoff (..), Fraction, delay, fractionOf)
 import Effects.Clock (sleepIO)
 import Effects.Random (randomBytesIO)
 import Effects.Store.Migration (Foreign (..), OpenRefusal (..), check, migrate)
@@ -118,7 +115,7 @@ withStore bound durability path projections act = do
                 Left e -> case sqlError e of
                     ErrorBusy -> do
                         elapsed <- realToFrac . subtract start <$> getMonotonicTime
-                        jitter <- fraction . word64 <$> randomBytesIO 8
+                        jitter <- fractionOf <$> randomBytesIO 8
                         case retry bound elapsed (Attempt n) jitter of
                             Wait d -> do
                                 hPutStrLn stderr (retrying n d e)
@@ -136,7 +133,6 @@ withStore bound durability path projections act = do
             <> show d
             <> ": "
             <> show e
-    word64 = ByteString.foldl' (\w b -> w `shiftL` 8 .|. fromIntegral b) (0 :: Word64)
 
 -- | Which retry of one open this is, 0 for the first.
 newtype Attempt = Attempt Natural

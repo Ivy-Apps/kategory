@@ -1,4 +1,17 @@
-module State.Cli.Poster.StepSpec (spec) where
+-- | Its plans and what its runs show are shared with "State.Cli.Poster.ShellSpec".
+module State.Cli.Poster.StepSpec (
+    spec,
+    Place (..),
+    placed,
+    placements,
+    markerCounts,
+    planOf,
+    genPlan,
+    findingBody,
+    start,
+    aSha,
+    midnight,
+) where
 
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
