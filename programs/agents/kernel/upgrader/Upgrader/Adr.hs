@@ -68,8 +68,9 @@ data AdrProblem
       DuplicateNumber RepoPath (NonEmpty RepoPath)
     | -- | An index with no @Next number: NNNN@ line.
       NextNumberMissing RepoPath
-    | -- | An index whose next number, on that line, is not above the highest
-      -- ADR number in its directory, the one given.
+    | {- | An index whose next number, on that line, is not above the highest
+      ADR number in its directory, the one given.
+      -}
       NextNumberTaken RepoPath LineNo AdrNumber
     deriving stock (Eq, Ord, Show)
 
