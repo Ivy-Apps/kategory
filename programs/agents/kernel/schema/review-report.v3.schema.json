@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Ivy-Apps/kategory/main/programs/agents/kernel/schema/review-report.v3.schema.json",
   "title": "Review report, version 3",
-  "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read. Version policy: a new optional field keeps `version` 3; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none.",
-  "$comment": "Written by State.Review.Post in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. PostSpec also holds the `stage` enum to the kernel's stage names. The kernel alone holds two rules a schema cannot: GitHub's body limit, which counts UTF-8 bytes, and an inline comment's `startLine` before its `line`.",
+  "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read; and, as `state report review --pr <url> --json` prints it, the run beside it. Version policy: a new optional field keeps `version` 3; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none. The run fields (`run`, `pr`, `verdict`, `shortfalls`, `uncovered`, `findings`) state the review the plan posts: the latest stage's, so an unfinished run's verdict is `incomplete`. Each finding is a SARIF 2.1.0 `result` by its names: `ruleId`, `level` (never `kind`), `message`, `locations`, `partialFingerprints`, `baselineState`, `suppressions`, `taxa`, `properties`. `partialFingerprints.reviewFinding/v1` is the SHA-256 hex of the UTF-8 bytes of the path, the rule id and the title (case-folded, trimmed, inner whitespace one space), joined by NUL; a change to that recipe is `reviewFinding/v2`.",
+  "$comment": "Written by State.Review.Post (the plan) and State.Review.Report (the run fields) in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. PostSpec also holds the `stage` enum to the kernel's stage names. The kernel alone holds two rules a schema cannot: GitHub's body limit, which counts UTF-8 bytes, and an inline comment's `startLine` before its `line`.",
   "type": "object",
   "required": ["version", "headSha", "round", "progress", "parts"],
   "properties": {
@@ -20,9 +20,63 @@
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/part" }
+    },
+    "run": {
+      "description": "The review run, latest of its PR.",
+      "type": "object",
+      "required": ["id", "status"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": {
+          "description": "As the run store's run_states.status spells it.",
+          "enum": ["active", "stopped", "finished"]
+        }
+      }
+    },
+    "pr": { "type": "string", "format": "uri" },
+    "verdict": {
+      "description": "What the review says about merging. `incomplete`: the review lacks the data a verdict needs, as each of `shortfalls` says, so it gives none; as SARIF 2.1.0 Appendix I and 3.20.21 hold, the results of a run that reports such an error are not assumed complete.",
+      "enum": ["mergeable", "changes_needed", "dont_merge", "incomplete"]
+    },
+    "shortfalls": {
+      "description": "Each way the review falls short of the data a verdict needs, by its `kind`: `no_plan`, the run went past its plan step; `slot_failed`, a reviewer's slot whose retries or successors ran out; `slot_unsettled`, a reviewer's slot no worker settled; `no_diff`, the run gathered no diff; `low_coverage`, the reviewers read under 70% of the files to review; `not_terminal`, the run has not finished, and its review is the one of the `stage` it reached. Empty exactly when the verdict is judged.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/shortfall" }
+    },
+    "uncovered": {
+      "description": "The files each aspect was assigned and left unread, by its `ruleId`: repo-relative paths, as `artifactLocation.uri` holds them. An aspect with none left is absent; `{}` when every file was read.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/ruleId" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
     }
   },
+  "dependentRequired": {
+    "run": ["pr", "verdict", "shortfalls", "uncovered", "findings"]
+  },
+  "if": {
+    "$comment": "2020-12 `properties` checks only the keys present, so the `if` requires `verdict` too: a plan with no verdict never matches it.",
+    "required": ["verdict"],
+    "properties": { "verdict": { "const": "incomplete" } }
+  },
+  "then": {
+    "required": ["shortfalls"],
+    "properties": { "shortfalls": { "minItems": 1 } }
+  },
+  "else": { "properties": { "shortfalls": { "maxItems": 0 } } },
   "$defs": {
+    "stage": {
+      "description": "How far an unfinished review got: its findings untriaged, triaged, or verified.",
+      "enum": ["untriaged", "triaged", "verified"]
+    },
     "progress": {
       "description": "How far the review got, tagged by its `kind`: `in_progress` at its `stage`, or `complete`.",
       "oneOf": [
@@ -31,7 +85,7 @@
           "required": ["kind", "stage"],
           "properties": {
             "kind": { "const": "in_progress" },
-            "stage": { "enum": ["untriaged", "triaged", "verified"] }
+            "stage": { "$ref": "#/$defs/stage" }
           }
         },
         {
@@ -93,6 +147,246 @@
       "description": "GitHub Markdown with at least one non-space character; line breaks allowed.",
       "type": "string",
       "pattern": "\\S"
+    },
+    "ruleId": {
+      "description": "The reviewer's lane, or `requirements` for a requirement group: the same in every round. Never holds `/` (SARIF 3.27.5).",
+      "type": "string",
+      "pattern": "^[^/]+$"
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "level",
+        "message",
+        "locations",
+        "partialFingerprints",
+        "baselineState",
+        "suppressions",
+        "properties"
+      ],
+      "properties": {
+        "ruleId": { "$ref": "#/$defs/ruleId" },
+        "level": {
+          "description": "From the severity: blocker and major are error, minor warning, nit note.",
+          "enum": ["error", "warning", "note"]
+        },
+        "message": {
+          "type": "object",
+          "required": ["text"],
+          "properties": { "text": { "type": "string", "minLength": 1 } }
+        },
+        "locations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["physicalLocation"],
+            "properties": {
+              "physicalLocation": {
+                "type": "object",
+                "required": ["artifactLocation"],
+                "properties": {
+                  "artifactLocation": {
+                    "type": "object",
+                    "required": ["uri"],
+                    "properties": { "uri": { "type": "string", "minLength": 1 } }
+                  },
+                  "region": {
+                    "description": "Absent for a finding on a whole file.",
+                    "type": "object",
+                    "required": ["startLine", "endLine"],
+                    "properties": {
+                      "startLine": { "type": "integer", "minimum": 1 },
+                      "endLine": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "partialFingerprints": {
+          "type": "object",
+          "required": ["reviewFinding/v1"],
+          "properties": {
+            "reviewFinding/v1": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "baselineState": {
+          "description": "new: raised this round. unchanged: an earlier finding kept at its posted severity, or refuted or rejected. updated: an earlier finding kept at another severity. absent: an earlier finding fixed since.",
+          "enum": ["new", "unchanged", "updated", "absent"]
+        },
+        "suppressions": {
+          "description": "Empty for a kept finding; one external, accepted suppression for a dropped one.",
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["kind", "status", "justification"],
+            "properties": {
+              "kind": { "const": "external" },
+              "status": { "const": "accepted" },
+              "justification": {
+                "description": "Free text from the lead, untrusted: its note on the discard, else the dispute's text, else a label of the reason. The reason itself is `properties.discardReason`.",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "taxa": {
+          "description": "A security finding's CWE weakness, by its number, as a SARIF 3.27.8 taxon reference into the CWE taxonomy. Absent otherwise.",
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "toolComponent"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+              "toolComponent": {
+                "type": "object",
+                "required": ["name"],
+                "properties": { "name": { "const": "CWE" } }
+              }
+            }
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["findingId", "severity", "reviewer"],
+          "properties": {
+            "findingId": {
+              "description": "<round>.<reviewer>.<n>, the id the posted review's markers carry.",
+              "type": "string",
+              "pattern": "^[1-9][0-9]*\\.[^.]+\\.[1-9][0-9]*$"
+            },
+            "severity": { "enum": ["blocker", "major", "minor", "nit"] },
+            "reviewer": {
+              "description": "The reviewer that raised it this round: a lane, or a group G<n> numbered anew each round.",
+              "type": "string",
+              "minLength": 1
+            },
+            "placement": {
+              "description": "Where the posted review comments on it, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. Absent for a dropped finding, and for one its verifier disproved, listed in the summary with no marker.",
+              "enum": ["inline", "file_level", "summary"]
+            },
+            "category": {
+              "description": "A kept finding's kind of problem, as the lead set it.",
+              "enum": [
+                "bug",
+                "security",
+                "data_integrity",
+                "requirement",
+                "performance",
+                "design",
+                "rule",
+                "tests",
+                "other"
+              ]
+            },
+            "confidence": {
+              "description": "A bug, security or data integrity finding's proof: confirmed by a traced input, or potential under a stated assumption.",
+              "enum": ["confirmed", "potential"]
+            },
+            "requirement": {
+              "description": "A requirement finding's requirement, R<n>.",
+              "type": "string",
+              "pattern": "^R[1-9][0-9]*$"
+            },
+            "rulePath": {
+              "description": "A rule finding's rule file, by its path in the repository.",
+              "type": "string",
+              "minLength": 1
+            },
+            "discardReason": {
+              "description": "Why the lead dropped it: a reason from a closed list, or an earlier thread fixed since or refuted.",
+              "enum": [
+                "duplicate",
+                "false_positive",
+                "outside_diff",
+                "disputed",
+                "fixed",
+                "refuted"
+              ]
+            },
+            "duplicateOf": {
+              "description": "A duplicate's kept finding, <round>.<reviewer>.<n>.",
+              "type": "string",
+              "pattern": "^[1-9][0-9]*\\.[^.]+\\.[1-9][0-9]*$"
+            },
+            "evidence": {
+              "description": "A false positive's evidence: the line, at the reviewed head, that shows the finding wrong. A SARIF physicalLocation.",
+              "type": "object",
+              "required": ["artifactLocation", "region"]
+            }
+          }
+        }
+      },
+      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and no placement; a kept one, with none, its category.",
+      "if": {
+        "properties": { "suppressions": { "minItems": 1 } }
+      },
+      "then": {
+        "properties": {
+          "properties": {
+            "required": ["discardReason"],
+            "not": { "required": ["placement"] }
+          }
+        }
+      },
+      "else": {
+        "properties": { "properties": { "required": ["category"] } }
+      }
+    },
+    "reviewer": {
+      "description": "A reviewer's id this round: a lane, or a requirement group G<n>.",
+      "type": "string",
+      "minLength": 1
+    },
+    "shortfall": {
+      "description": "A shortfall, tagged by its `kind`; a slot's names its reviewer's id, `not_terminal` the stage the run reached.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "const": "no_plan" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "reviewer"],
+          "properties": {
+            "kind": { "const": "slot_failed" },
+            "reviewer": { "$ref": "#/$defs/reviewer" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "reviewer"],
+          "properties": {
+            "kind": { "const": "slot_unsettled" },
+            "reviewer": { "$ref": "#/$defs/reviewer" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "const": "no_diff" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": { "kind": { "const": "low_coverage" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "stage"],
+          "properties": {
+            "kind": { "const": "not_terminal" },
+            "stage": { "$ref": "#/$defs/stage" }
+          }
+        }
+      ]
     }
   }
 }

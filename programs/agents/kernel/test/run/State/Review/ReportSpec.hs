@@ -7,6 +7,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -470,7 +471,7 @@ spec = describe "State.Review.Report" $ do
                                 (\at -> Unfinished Report.Going (Latest at hunks view))
                                 stage
                         }
-            cover 10 "unfinished" (stage /= Nothing)
+            cover 10 "unfinished" (isJust stage)
             decodePostPlan (encodeUtf8 (printed (Json fullSha) report))
                 === Right (Report.postPlan fullSha report)
 

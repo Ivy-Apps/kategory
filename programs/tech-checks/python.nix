@@ -39,14 +39,15 @@ let
             "snapshot.json"
             # test_live.py checks one recorded live probe run.
             "live-run.json"
-            # test_review_report_schema.py validates the kernel's golden report.
-            "review-report.v2.schema.json"
-            "review-report.json"
-            "sarif-enums.json"
-            # And the v3 goldens against the v3 schema.
+            # test_review_report_schema.py validates the kernel's golden
+            # reports and checks the schema's enums against the kernel's names.
             "review-report.v3.schema.json"
             "review-report.v3.json"
             "review-report.v3.in-progress.json"
+            "review-report.v3.run.json"
+            "sarif-enums.json"
+            # test_post.py reads post.py's v2 report, frozen.
+            "review-report.json"
             # test_gaps_report_schema.py validates the kernel's golden gaps report
             # and checks the schema's enums against the kernel's names.
             "gaps-report.v1.schema.json"

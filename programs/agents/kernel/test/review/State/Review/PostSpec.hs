@@ -1,6 +1,5 @@
 module State.Review.PostSpec (spec) where
 
-import Control.Monad ((>=>))
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Parser, parseEither)
@@ -170,17 +169,12 @@ versionAndInlineLimit = withObject "schema" $ \schema -> do
             >>= (.: "maxItems")
     pure (version, inlineLimit)
 
--- | The schema's `stage` enum, in the in-progress case of `progress`.
+{- | The schema's `stage` enum, which `progress` and the `not_terminal`
+shortfall both refer to.
+-}
 stageEnum :: Value -> Parser [Text]
-stageEnum = withObject "schema" $ \schema -> do
-    cases <- schema .: "$defs" >>= (.: "progress") >>= (.: "oneOf")
-    case cases of
-        [inProgress, _complete] ->
-            withObject
-                "in_progress"
-                ((.: "properties") >=> (.: "stage") >=> (.: "enum"))
-                inProgress
-        _ -> fail "progress has not two cases"
+stageEnum = withObject "schema" $ \schema ->
+    schema .: "$defs" >>= (.: "stage") >>= (.: "enum")
 
 -- | The golden's text: the JSON on one line, as the report writes it.
 document :: PostPlan -> Text
