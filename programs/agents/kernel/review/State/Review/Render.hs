@@ -124,6 +124,7 @@ import State.Review.Verification (
     Dropped (..),
     Evidence (..),
     GroupStanding,
+    Quote (..),
     Treatment,
     Verification (..),
     checking,
@@ -390,7 +391,7 @@ data Posting = Posts Placement | CollapsedAs Dropped
 -}
 placement :: Hunks -> Round -> Kept -> Posting
 placement hunks current kept = case kept.treatment of
-    Treatment.Counts _ -> posts
+    Treatment.Counts _ _ -> posts
     Treatment.CountsUnchecked _ -> posts
     Treatment.Flagged _ -> posts
     Treatment.Collapsed dropped -> CollapsedAs dropped
@@ -491,7 +492,7 @@ summaryParts commentsOf detailOf view =
     keptAll = keptFindings view
     (postedKept, collapsedKept) = partitionEithers (map postedOr keptAll)
     postedOr kept = case kept.treatment of
-        Treatment.Counts _ -> Left kept
+        Treatment.Counts _ _ -> Left kept
         Treatment.CountsUnchecked _ -> Left kept
         Treatment.Flagged _ -> Left kept
         Treatment.Collapsed why -> Right (kept, why)
@@ -1130,15 +1131,16 @@ commentDetail stage kept =
   where
     (impact, rest) = firstSentence kept.finding.why
 
-{- | What a finding's comment says of its checking: an unproven blocker or
-major is flagged, and a finding no verifier checked says so once the review
-is verified, as every other finding then was. Never in the header, so
-'parseHeader' reads every header back; reviewer text is one line, so a line
-of its own above the impact never reads as the impact.
+{- | What a finding's comment says of its checking: a proven one quotes its
+evidence, an unproven blocker or major is flagged, and a finding no verifier
+checked says so once the review is verified, as every other finding then
+was. Never in the header, so 'parseHeader' reads every header back; reviewer
+text is one line, so a line of its own above the impact never reads as the
+impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ -> Nothing
+    Treatment.Counts _ evidence -> Just (evidenceLine evidence)
     Treatment.CountsUnchecked _ -> case stage of
         Verified -> Just notVerifiedLabel
         Triaged -> Nothing
@@ -1151,6 +1153,15 @@ unverifiedLabel = "*Unverified: the verifier could not prove it, so it does not 
 
 notVerifiedLabel :: Text
 notVerifiedLabel = "*Not verified: no verifier checked it.*"
+
+-- | The line a verifier quoted as its proof, in a code span: never escaped, so shown as copied.
+evidenceLine :: Evidence -> Text
+evidenceLine evidence = evidenceTitle <> codeSpan (nonBlankText quoted)
+  where
+    Quote quoted = evidence.quote
+
+evidenceTitle :: Text
+evidenceTitle = "**Evidence:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
@@ -1206,7 +1217,10 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
         opening <- unescapeReviewerText =<< case Text.lines impact of
-            [label, said] | label `elem` [unverifiedLabel, notVerifiedLabel] -> Just said
+            [above, said]
+                | above `elem` [unverifiedLabel, notVerifiedLabel]
+                    || evidenceTitle `Text.isPrefixOf` above ->
+                    Just said
             [said] -> Just said
             _ -> Nothing
         rest <- traverse unescapeReviewerText more

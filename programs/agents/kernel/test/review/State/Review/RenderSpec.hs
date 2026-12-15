@@ -379,6 +379,21 @@ spec = describe "State.Review.Render" $ do
                              ]
                            ]
 
+        it "quotes a Proven finding's evidence in a code span above its impact, and reads it back" $ do
+            let view =
+                    (provenAt Major Major)
+                        { verifications =
+                            Map.singleton
+                                resets.id
+                                (Proven Major (quoted "src/limiter.ts" 42 "a `tick` <!-- x") Nothing FixKept)
+                        }
+                bodies = map (markdownText . (.body)) (render limiterHunks view).inline
+            map (take 1 . drop 2 . Text.splitOn "\n\n") bodies
+                `shouldBe` [ [ "**Evidence:** ``a `tick` <\x200B!-- x``\nThe counter lives in memory."
+                             ]
+                           ]
+            map (fmap ((.why) . fst) . parseInline) bodies `shouldBe` [Just resets.why]
+
         it "labels a finding no verifier checked not verified once the review is verified alone" $
             map
                 ( \standings ->

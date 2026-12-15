@@ -177,8 +177,8 @@ one carrier of the severity it shows. Proof before blocking: only the two
 counted cases reach the merge verdict.
 -}
 data Treatment
-    = -- | Proven, at the verifier's severity.
-      Counts Severity
+    = -- | Proven, at the verifier's severity, by its evidence.
+      Counts Severity Evidence
     | -- | Not checked, or not yet, at triage's severity.
       CountsUnchecked Severity
     | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
@@ -200,7 +200,7 @@ data Dropped = DroppedUnproven Severity | DroppedDisproven Severity
 -- | A kept finding's treatment, from triage's severity and its checking.
 treatment :: Severity -> Checking -> Treatment
 treatment triaged = \case
-    Checked (Proven verified _ _ _) -> Counts verified
+    Checked (Proven verified evidence _ _) -> Counts verified evidence
     Checked (Unproven _) -> case triaged of
         Blocker -> Flagged BlockingBlocker
         Major -> Flagged BlockingMajor
@@ -213,7 +213,7 @@ treatment triaged = \case
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
 countedSeverity = \case
-    Counts severity -> Just severity
+    Counts severity _ -> Just severity
     CountsUnchecked severity -> Just severity
     Flagged _ -> Nothing
     Collapsed _ -> Nothing
@@ -221,7 +221,7 @@ countedSeverity = \case
 -- | The severity a treatment shows the finding at.
 shownSeverity :: Treatment -> Severity
 shownSeverity = \case
-    Counts severity -> severity
+    Counts severity _ -> severity
     CountsUnchecked severity -> severity
     Flagged BlockingBlocker -> Blocker
     Flagged BlockingMajor -> Major
