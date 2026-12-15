@@ -26,7 +26,7 @@ import State.Review.Verification (
     VerifyRefusal (..),
  )
 import State.Run.Event (Branch (..), Sha (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldThrow)
 
 spec :: Spec
 spec = describe "State.Cli.Shell checkVerdicts" $ do
@@ -104,6 +104,54 @@ spec = describe "State.Cli.Shell checkVerdicts" $ do
         let verdict = Unproven (reason "no test reaches it")
         checked <- check world Nothing [] [(finding, verdict)]
         checked `shouldBe` [(finding, Right verdict)]
+
+    it
+        "throws VerdictsUnread when a verdict quotes evidence and the head does not fetch"
+        $ do
+            world <- unfetchable
+            let verdict = proven (quoted "src/a.hs" 2 "x = 1")
+            checkAt world [(finding, verdict)] `shouldThrow` verdictsUnread
+
+    it "fetches no head when no verdict left to check quotes evidence" $ do
+        world <- unfetchable
+        let unproven = Unproven (reason "no test reaches it")
+            dropped = findingId "1.tests.2"
+        checked <-
+            checkAt
+                world
+                [(finding, unproven), (dropped, proven (quoted "src/a.hs" 2 "x = 1"))]
+        checked `shouldBe` [(finding, Right unproven), (dropped, Left NotKept)]
+
+-- | A world with an origin, whose repo neither holds 'unfetched' nor can fetch it.
+unfetchable :: IO (IORef World)
+unfetchable = do
+    world <- newWorld
+    modifyIORef'
+        world
+        (\w -> w {origin = Just "https://github.com/o/r", originShas = []})
+    pure world
+
+-- | The verdicts checked at 'unfetched', only 'finding' kept.
+checkAt ::
+    IORef World ->
+    [(FindingId, Verification)] ->
+    IO [(FindingId, Either VerifyRefusal Verification)]
+checkAt world verdicts =
+    inWorld
+        world
+        ( Shell.checkVerdicts
+            unfetched
+            Nothing
+            []
+            (Map.fromList [(finding, kept)])
+            verdicts
+        )
+
+verdictsUnread :: Shell.VerdictsUnread -> Bool
+verdictsUnread (Shell.VerdictsUnread _) = True
+
+unfetched :: Sha
+unfetched = Sha (Text.replicate 40 "c")
 
 -- | The verdicts checked at 'atHead' against the base and the diff's files, the finding kept.
 check ::
