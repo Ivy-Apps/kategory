@@ -36,7 +36,7 @@ permissions: {}
 jobs:
   review:
     if: github.event_name == 'workflow_dispatch'
-    # What pr-review.yml's two jobs need between them.
+    # What pr-review.yml's three jobs need between them.
     permissions:
       contents: read
       pull-requests: write
