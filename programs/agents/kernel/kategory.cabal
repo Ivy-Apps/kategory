@@ -277,6 +277,7 @@ library cli
     Effects.Git
     State.Cli.Command
     State.Cli.Packet
+    State.Cli.Poster.Ledger
     State.Cli.Render
     State.Cli.Render.Mermaid
     State.Cli.Resume
@@ -656,6 +657,7 @@ library cli-testlib
     State.Cli.CodeSpec
     State.Cli.CommandSpec
     State.Cli.PacketSpec
+    State.Cli.Poster.LedgerSpec
     State.Cli.Render.MermaidSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
