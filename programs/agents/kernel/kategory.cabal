@@ -651,6 +651,7 @@ library cli-testlib
   other-modules:
     Doubles.Gh
     Effects.CtxFolderSpec
+    Effects.GhRestSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
