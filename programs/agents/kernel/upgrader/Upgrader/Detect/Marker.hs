@@ -1,7 +1,8 @@
 {- | The marker language of the standard: what in a repository's git tree
 shows that it has an item of the standard or uses a stack. A marker is plain
-data over two kinds of predicate, so 'linesRead' can walk it and the shell
-reads only the files some 'Line' marker looks into.
+data over three kinds of predicate, on a path, on a file's lines and on a set
+of files, so 'linesRead' can walk it and the shell reads only the files some
+'Line' or 'Files' marker looks into.
 -}
 module Upgrader.Detect.Marker (
     -- * The tree
@@ -82,7 +83,7 @@ form a set, so neither their order nor a repeat can change a report.
 -}
 newtype Tree = Tree (Map RepoPath Content)
 
--- | Unread: no 'Line' marker looks into the file, or it could not be read.
+-- | Unread: no 'Line' or 'Files' marker looks into the file, or it could not be read.
 data Content = Unread | Loaded Text
 
 {- | The tree of these paths, with the bytes read for some of them, decoded
@@ -98,11 +99,13 @@ treeFrom paths contents =
 
 {- | A path holds a 'Path' marker when its glob matches; a file holds a
 'Line' marker when its glob matches and one of its lines that is not a
-comment does.
+comment does; the tree holds a 'Files' marker when the files its glob
+matches, each with its whole text, hold the predicate.
 -}
 data Marker
     = Path Glob
     | Line Glob LineMatch
+    | Files Glob ([(RepoPath, Text)] -> Bool)
     | AllOf [Marker]
     | AnyOf [Marker]
 
@@ -119,6 +122,8 @@ holds tree@(Tree files) = \case
             | (path, Loaded text) <- Map.toList files
             , glob path
             ]
+    Files glob check ->
+        check [(path, text) | (path, Loaded text) <- Map.toList files, glob path]
     AllOf markers -> all (holds tree) markers
     AnyOf markers -> any (holds tree) markers
 
@@ -136,6 +141,7 @@ linesRead :: [Marker] -> [Glob]
 linesRead = concatMap $ \case
     Path _ -> []
     Line glob _ -> [glob]
+    Files glob _ -> [glob]
     AllOf markers -> linesRead markers
     AnyOf markers -> linesRead markers
 

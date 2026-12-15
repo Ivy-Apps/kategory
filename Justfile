@@ -44,6 +44,9 @@ tech NAME: (_build-checks (NAME + "-.*"))
 # Check Markdown links and anchors offline, as CI does
 links: (_build-checks "links")
 
+# Check ADR references, stale ADR lines and the ADR index, as CI does
+adr-refs: (_build-checks "adr-refs")
+
 # CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
 # `just kernel test-log Data.Tsv` runs one feature's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.

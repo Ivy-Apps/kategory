@@ -360,7 +360,7 @@ spec = do
                 , "AGENTS.md"
                 , "src/Main.hs"
                 ]
-                `shouldBe` [True, True, True, True, True, False, False]
+                `shouldBe` [True, True, True, True, True, True, False]
 
     describe "the report" $ do
         it "lists snapshot-tests only for a repository with a UI" $

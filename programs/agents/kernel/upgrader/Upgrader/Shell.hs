@@ -7,8 +7,12 @@ verdict; 1 with one line of our own when git fails.
 @upgrader-scrub --repo <owner/name> [--deny-file <path>] < body@: reads every
 local fact (the body, the deny file, the user and host, gitleaks' finds, gh's
 answer for each repository), then hands them to the pure 'scrub'.
+
+@adr-check [DIR]@: every file below DIR but 'adrCheckSkips', read with no
+git (a flake check's source has no @.git@), through the pure 'checkAdrs'.
+Prints one line per problem; exit 0 with none, 1 with any.
 -}
-module Upgrader.Shell (runDetect, runScrub) where
+module Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
 import Control.Concurrent (forkIOWithUnmask, killThread)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
@@ -30,6 +34,7 @@ import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (rights)
 import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
+import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -42,6 +47,7 @@ import GHC.IO.Encoding (
     setFileSystemEncoding,
     setLocaleEncoding,
  )
+import System.Directory (doesDirectoryExist, listDirectory, pathIsSymbolicLink)
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
@@ -67,7 +73,9 @@ import System.Process (
     proc,
     waitForProcess,
  )
+import Upgrader.Adr (checkAdrs, renderProblem)
 import Upgrader.Detect (detect, render, wantsContent)
+import Upgrader.Detect.Item (adrDirs)
 import Upgrader.Detect.Marker (RepoPath, Tree, repoPath, toFilePath, treeFrom)
 import Upgrader.Scrub (
     Context (..),
@@ -95,6 +103,67 @@ runDetect = do
         [] -> detectIn "."
         [dir] -> detectIn dir
         _ -> exitWithLine 2 "usage: upgrader-detect [DIR]"
+
+runAdrCheck :: IO ()
+runAdrCheck = do
+    setUtf8
+    getArgs >>= \case
+        [] -> adrCheckIn "."
+        [dir] -> adrCheckIn dir
+        _ -> exitWithLine 2 "usage: adr-check [DIR]"
+
+adrCheckIn :: FilePath -> IO ()
+adrCheckIn dir = do
+    paths <- filesBelow dir
+    files <-
+        traverse
+            (\path -> (path,) . decodeUtf8Lenient <$> ByteString.readFile (dir </> toFilePath path))
+            (filter (not . skipped) paths)
+    case checkAdrs adrDirs files of
+        [] -> pure ()
+        problems -> do
+            traverse_ (TextIO.putStrLn . renderProblem) problems
+            exitWith (ExitFailure 1)
+  where
+    skipped path = any (`isPrefixOf` toFilePath path) adrCheckSkips
+
+{- | Kategory's text that names ADRs it does not mean, by path prefix. Never
+in 'checkAdrs': @upgrader-detect@ runs that on any repository.
+-}
+adrCheckSkips :: [FilePath]
+adrCheckSkips =
+    [ -- The scanner's own specs, the detect specs and the frozen kategory
+      -- tree at e9bf949, whose ADRs and references are of their day.
+      "programs/agents/kernel/test/upgrader/"
+    , -- The upgrader's E2E specs: ADR paths of the temp repos they build.
+      "programs/agents/kernel/e2e/Upgrader/"
+    , -- The ADR format's own examples: ADRs of an imagined repository.
+      "programs/agents/skills/custom/domain-modeling/ADR-FORMAT.md"
+    , "programs/agents/skills/custom/domain-modeling/SKILL.md"
+    , -- The ADR the upgrader prescribes to another repository.
+      "programs/agents/skills/custom/upgrader/SKILL.md"
+    , -- Rule-glob test data: made-up ADR paths a glob must match or not.
+      "programs/agents/ctx/test_rule_match.py"
+    ]
+
+{- | Every file below DIR, as a path relative to it, but in @.git@. A symlink
+is not followed: what it points at in the tree is read at its own path.
+-}
+filesBelow :: FilePath -> IO [RepoPath]
+filesBelow root = mapMaybe repoPath <$> go ""
+  where
+    go rel = do
+        names <- listDirectory (root </> rel)
+        concat <$> traverse (visit . joined rel) (filter (/= ".git") names)
+    joined "" name = name
+    joined rel name = rel </> name
+    visit rel = do
+        link <- pathIsSymbolicLink (root </> rel)
+        directory <- doesDirectoryExist (root </> rel)
+        case (link, directory) of
+            (True, _) -> pure []
+            (False, True) -> go rel
+            (False, False) -> pure [rel]
 
 {- | Exit 0 when the body was clean, 1 when something was redacted, 2 on any
 error: POSIX @diff@'s codes. An error never exits 1, so a caller cannot take a

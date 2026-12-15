@@ -56,6 +56,7 @@ let
       STATE_HOOK_BIN = "state-hook";
       UPGRADER_DETECT_BIN = "upgrader-detect";
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
+      ADR_CHECK_BIN = "adr-check";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -196,7 +197,9 @@ let
   # The executables the wrapper installs and the libraries they link, no testlib.
   built = lib.pipe unwrapped [
     pkgs.haskell.lib.compose.dontCheck
-    (pkgs.haskell.lib.compose.setBuildTargets (map (bin: "exe:${bin}") (stateBins ++ upgraderBins)))
+    (pkgs.haskell.lib.compose.setBuildTargets (
+      map (bin: "exe:${bin}") (stateBins ++ upgraderBins ++ checkBins)
+    ))
     pkgs.haskell.lib.compose.justStaticExecutables
   ];
   # They run the session's own git, gh and ctx, the ones the agent already
@@ -220,6 +223,9 @@ let
     "upgrader-detect"
     "upgrader-scrub"
   ];
+  # Built for a flake check only (`adr-refs`), never wrapped into $out/bin,
+  # so no profile's PATH has them.
+  checkBins = [ "adr-check" ];
 in
 pkgs.runCommand "state"
   {
@@ -229,6 +235,7 @@ pkgs.runCommand "state"
       hooks = ./hooks.nix;
       stall = ./stall.json;
       libraryDirs = features;
+      adrCheck = lib.getExe' built "adr-check";
       # The dev shell, runners and checks (programs/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
@@ -247,7 +254,7 @@ pkgs.runCommand "state"
           # Each feature's `<feature>-test`, ArchitectureSpec holds one per
           # feature: its runner kernel-test-<feature>.
           unitSuites = lib.genAttrs features (feature: "${feature}-test");
-          executables = stateBins ++ upgraderBins;
+          executables = stateBins ++ upgraderBins ++ checkBins;
         };
         inherit testEnv testFlags;
       };
