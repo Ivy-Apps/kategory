@@ -2,6 +2,7 @@
 module State.Review.HandbackSpec (spec) where
 
 import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -23,20 +24,40 @@ import State.Review.Finding (
  )
 import State.Review.FindingGen (
     genFinding,
+    genFindingId,
     genFindingNo,
     genLines,
     genPath,
     genReviewText,
+    genVerification,
  )
-import State.Review.Fixtures (line, no, path, rid, text)
+import State.Review.Fixtures (
+    findingId,
+    line,
+    no,
+    path,
+    quoted,
+    reason,
+    rid,
+    text,
+ )
 import State.Review.Handback (
     BlockError (..),
     ReviewBlock (..),
     Section (..),
+    VerdictBlock (..),
+    VerdictError (..),
     exampleBlock,
     parseBlock,
+    parseVerdicts,
     renderBlock,
     renderBlockError,
+    renderVerdictLine,
+ )
+import State.Review.Verification (
+    FixVerdict (..),
+    Reach (..),
+    Verification (..),
  )
 import State.Run.EventGen (genRequirementId)
 import State.Step.Artifact (
@@ -50,6 +71,83 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Review.Handback" $ do
+    describe "parseVerdicts" $ do
+        it "reads a proven, an unproven and a disproven verdict, each by its finding" $
+            parseVerdicts
+                ( Text.unlines
+                    [ "1.tests.1 proven major at src/A.hs:12 \"  x = head xs\" reach src/Main.hs:3 src/A.hs:12 fix kept"
+                    , "- 1.tests.2 unproven \"no caller reaches it\""
+                    , "1.tests.3 disproven \"the guard at line 2 \"holds\"\" at src/B.hs:2 \"if null xs\""
+                    ]
+                )
+                `shouldBe` VerdictBlock
+                    { verdicts =
+                        Map.fromList
+                            [
+                                ( findingId "1.tests.1"
+                                , Proven
+                                    Major
+                                    (quoted "src/A.hs" 12 "  x = head xs")
+                                    ( Just
+                                        ( Reach
+                                            ( atLine (path "src/Main.hs") (line 3)
+                                                :| [atLine (path "src/A.hs") (line 12)]
+                                            )
+                                        )
+                                    )
+                                    FixKept
+                                )
+                            , (findingId "1.tests.2", Unproven (reason "no caller reaches it"))
+                            ,
+                                ( findingId "1.tests.3"
+                                , Disproven
+                                    (reason "the guard at line 2 \"holds\"")
+                                    (quoted "src/B.hs" 2 "if null xs")
+                                )
+                            ]
+                    , errors = []
+                    }
+
+        it "keeps a quote holding double quotes whole, with an improved fix" $
+            ( parseVerdicts
+                "1.tests.1 proven minor at src/A.hs:3 \"putStrLn \"hi\"\" fix improved \"use say\"\n"
+            ).verdicts
+                `shouldBe` Map.singleton
+                    (findingId "1.tests.1")
+                    ( Proven
+                        Minor
+                        (quoted "src/A.hs" 3 "putStrLn \"hi\"")
+                        Nothing
+                        (FixImproved (text "use say"))
+                    )
+
+        it
+            "keeps each line it cannot read as an error, the first verdict on a finding standing"
+            $ parseVerdicts
+                ( Text.unlines
+                    [ "1.tests.1 unproven \"first\""
+                    , "1.tests.1 unproven \"again\""
+                    , "1.tests.2 proven major at src/A.hs \"x\" fix kept"
+                    , "the rest looks fine"
+                    ]
+                )
+                `shouldBe` VerdictBlock
+                    { verdicts = Map.singleton (findingId "1.tests.1") (Unproven (reason "first"))
+                    , errors =
+                        [ RepeatedVerdict (findingId "1.tests.1")
+                        , MalformedVerdict
+                            (findingId "1.tests.2")
+                            "1.tests.2 proven major at src/A.hs \"x\" fix kept"
+                        , StrayVerdict "the rest looks fine"
+                        ]
+                    }
+
+        it "reads back every verdict it renders" $ hedgehog $ do
+            fid <- forAll genFindingId
+            verdict <- forAll genVerification
+            parseVerdicts (renderVerdictLine fid verdict)
+                === VerdictBlock (Map.singleton fid verdict) []
+
     describe "parseBlock" $ do
         it "reads coverage, a finding and the listed requirements' verdicts" $
             parseBlock diff (ids ["R1", "R2"]) (handback (coverage <> finding <> verdicts))
