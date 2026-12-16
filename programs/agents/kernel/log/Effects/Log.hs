@@ -115,6 +115,7 @@ import State.Cli.Query (
 import State.Protocol.Binding (runStore)
 import State.Protocol.Usage (
     CacheWrite (..),
+    Sender (..),
     Source (..),
     UsageRow (..),
     cacheWriteTokens,
@@ -539,8 +540,8 @@ usageRow row =
         { source = sourceName
         , requestId = requestIdText row.requestId
         , sessionId = Field.encode Field.session row.session
-        , agentId = (.agentIdText) <$> row.agent
-        , parentAgentId = (.agentIdText) <$> row.parentAgent
+        , agentId = (.agentIdText) <$> agent
+        , parentAgentId = (.agentIdText) <$> parent
         , time = Field.encode Field.time row.time
         , model = modelText
         , effort = effortText <$> effort
@@ -554,6 +555,9 @@ usageRow row =
         }
   where
     ModelId modelText = row.model
+    (agent, parent) = case row.agent of
+        Lead -> (Nothing, Nothing)
+        Subagent own spawner -> (Just own, spawner)
     (sourceName, effort) = case row.source of
         Otel e -> ("otel", e)
         Hook e _ -> ("hook", e)

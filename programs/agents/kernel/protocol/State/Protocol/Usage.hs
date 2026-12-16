@@ -13,7 +13,6 @@ module State.Protocol.Usage (
         requestId,
         session,
         agent,
-        parentAgent,
         time,
         model,
         source,
@@ -22,6 +21,7 @@ module State.Protocol.Usage (
         cacheWrite,
         output
     ),
+    Sender (..),
     Source (..),
     CacheWrite (..),
     RequestId,
@@ -57,10 +57,7 @@ count fits a SQLite INTEGER.
 data UsageRow = UsageRow
     { requestId :: RequestId
     , session :: SessionId
-    , agent :: Maybe AgentId
-    -- ^ None: the session's lead.
-    , parentAgent :: Maybe AgentId
-    -- ^ None: no parent agent known.
+    , agent :: Sender
     , time :: UTCTime
     -- ^ Whole milliseconds count: the store keeps the 24-character RFC 3339 profile.
     , model :: ModelId
@@ -72,6 +69,15 @@ data UsageRow = UsageRow
     , output :: Natural
     -- ^ Reasoning included, as semconv counts it.
     }
+    deriving stock (Eq, Show)
+
+{- | Which agent of the session sent a request: its lead, or a subagent and
+the agent that spawned it, when known. An agent never spawned itself: built
+only by 'parseUsageRow'.
+-}
+data Sender
+    = Lead
+    | Subagent AgentId (Maybe AgentId)
     deriving stock (Eq, Show)
 
 {- | Where the counts come from, with what that source reports beside them:
@@ -191,6 +197,10 @@ data UsageError
     = Empty TextField
     | -- | The time has no 24-character RFC 3339 spelling: a leap second or a year past 9999.
       TimeOutOfProfile UTCTime
+    | -- | The session's lead has a parent agent: no agent spawned it.
+      LeadWithParent
+    | -- | The agent is its own parent.
+      OwnParent
     | -- | The cache's reads and writes exceed the input they are part of.
       CacheOverInput
     | -- | The reasoning exceeds the output it is part of.
@@ -220,6 +230,7 @@ parseUsageRow raw = do
     agent <- traverse (nonEmpty AgentField (Just . AgentId)) raw.agent
     parentAgent <-
         traverse (nonEmpty ParentAgentField (Just . AgentId)) raw.parentAgent
+    sender <- senderOf agent parentAgent
     model <- nonEmpty ModelField parseModelId raw.model
     source <- traverse (nonEmpty EffortField (Just . Effort)) raw.source
     time <- maybe (Left (TimeOutOfProfile raw.time)) Right (inProfile raw.time)
@@ -231,8 +242,7 @@ parseUsageRow raw = do
         UsageRow
             { requestId
             , session
-            , agent
-            , parentAgent
+            , agent = sender
             , time
             , model
             , source
@@ -251,6 +261,14 @@ parseUsageRow raw = do
     inProfile t = t <$ parseTimeText (timeText t)
     fitting refusal part whole = if part <= whole then Right part else Left refusal
     int64Max = fromIntegral (maxBound :: Int64)
+
+senderOf :: Maybe AgentId -> Maybe AgentId -> Either UsageError Sender
+senderOf = \cases
+    Nothing Nothing -> Right Lead
+    Nothing (Just _) -> Left LeadWithParent
+    (Just agent) parent
+        | parent == Just agent -> Left OwnParent
+        | otherwise -> Right (Subagent agent parent)
 
 cacheWriteOf :: Natural -> Maybe Natural -> Maybe Natural -> CacheWrite
 cacheWriteOf total = \cases

@@ -50,8 +50,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   an OTel row, and the view is the same whatever order the rows came in.
   OTel reports no reasoning, so an OTel row takes the request's reasoning
   from its estimate's row. The run is resolved when read: an agent's row
-  by its span's harness agent id, else the latest root run its session was
-  in by the row's time.
+  by its span's harness agent id. Else the latest root run whose session's
+  events span the row's time, as runs of one session may overlap. Else the
+  latest root run its session was in by then.
 - **Harness token quirks live in one kernel module.** Each harness counts
   tokens its own way. `State.Protocol.Usage` normalizes every source to
   the OpenTelemetry GenAI conventions (input includes the cache, output

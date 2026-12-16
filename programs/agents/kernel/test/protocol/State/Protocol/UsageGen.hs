@@ -33,11 +33,12 @@ genRaw = do
             , (`Hook` reasoned) <$> Gen.maybe effort
             , pure (Plugin reasoned)
             ]
+    (agent, parentAgent) <- Gen.element agents
     Raw
         <$> Gen.element ["req_011CVabc", "req_011CVdef", "req_011CVghi"]
         <*> Gen.element ["session-1", "session-2"]
-        <*> Gen.maybe agentId
-        <*> Gen.maybe agentId
+        <*> pure agent
+        <*> pure parentAgent
         <*> genTime
         <*> Gen.element ["claude-opus-4-5", "claude-sonnet-4-5"]
         <*> pure source
@@ -48,8 +49,14 @@ genRaw = do
         <*> pure cacheWrite1h
         <*> pure (answer + if reported then reasoning else 0)
   where
-    agentId :: Gen Text
-    agentId = Gen.element ["a0123456789abcdef", "afedcba9876543210"]
+    -- The lead, which has no parent, or a subagent with no parent known or another agent as its parent.
+    agents :: [(Maybe Text, Maybe Text)]
+    agents =
+        [ (Nothing, Nothing)
+        , (Just "a0123456789abcdef", Nothing)
+        , (Just "a0123456789abcdef", Just "afedcba9876543210")
+        , (Just "afedcba9876543210", Just "a0123456789abcdef")
+        ]
 
 {- | Counts as a harness reports them: a hook's Claude Code counts, its
 thinking within its output, or a plugin's OpenCode counts, its reasoning

@@ -225,9 +225,10 @@ displaces it. OTel sends no reasoning, so the estimate's fills it in.
 A row finds its run when read, never when written: an agent's row by the
 span of its harness agent id started by then, with no end bound, as
 SendMessage continues an agent past its span's end. A lead's row, or one no span claims, goes to the
-latest root run its session was in by the row's time: a session's subagents
-share it, and one session drives runs one after another. A row neither
-finds is in no run.
+root run of its session whose events span the row's time, the latest started
+when runs overlap; else to the latest root run its session was in by then. A
+session's subagents share it, and one session drives runs one after another,
+or several at once. A row neither finds is in no run.
 
 Each lookup reads a CTE materialized once: read per row, @v_sessions@ would
 group every event again for each request.
@@ -239,7 +240,8 @@ usage =
         , "-- One row per model request: its best usage row, and the run it belongs to."
         , "WITH"
         , "  roots AS MATERIALIZED ("
-        , "    SELECT sessions.session_id, sessions.run_id, sessions.started_at FROM v_sessions AS sessions"
+        , "    SELECT sessions.session_id, sessions.run_id, sessions.started_at, sessions.last_event_at"
+        , "    FROM v_sessions AS sessions"
         , "    JOIN runs ON runs.id = sessions.run_id"
         , "    WHERE runs.parent_run_id IS NULL"
         , "  ),"
@@ -276,11 +278,18 @@ usage =
         , "  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
         , "  coalesce(span.run_id, ("
         , "    SELECT roots.run_id FROM roots"
+        , "    WHERE roots.session_id = ranked.session_id"
+        , "      AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
+        , "    ORDER BY roots.started_at DESC"
+        , "    LIMIT 1"
+        , "  ), ("
+        , "    SELECT roots.run_id FROM roots"
         , "    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
         , "    ORDER BY roots.started_at DESC"
         , "    LIMIT 1"
-        , "  )) AS run_id,                         -- the run of the agent's span, else the latest root run the session was in"
-        , "                                        -- by then. NULL: in no run"
+        , "  )) AS run_id,                         -- the run of the agent's span, else the latest root run whose session's"
+        , "                                        -- events span the row's time, else the latest the session was in by then."
+        , "                                        -- NULL: in no run"
         , "  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent"
         , "  span.step                             -- the step the agent was spawned at. NULL: no span, or none recorded"
         , "FROM ranked"

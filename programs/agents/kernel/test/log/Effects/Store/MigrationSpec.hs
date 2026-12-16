@@ -267,7 +267,15 @@ badRows =
     , ("usage_request_id_not_empty", usage [("request_id", "''")])
     , ("usage_session_id_not_empty", usage [("session_id", "''")])
     , ("usage_agent_id_not_empty", usage [("agent_id", "''")])
-    , ("usage_parent_agent_id_not_empty", usage [("parent_agent_id", "''")])
+    ,
+        ( "usage_parent_agent_id_not_empty"
+        , usage [("agent_id", "'a1'"), ("parent_agent_id", "''")]
+        )
+    , ("usage_lead_has_no_parent", usage [("parent_agent_id", "'a1'")])
+    ,
+        ( "usage_parent_not_self"
+        , usage [("agent_id", "'a1'"), ("parent_agent_id", "'a1'")]
+        )
     , ("usage_time_format", usage [("time", "'2026-11-13T00:00:00Z'")])
     , ("usage_model_not_empty", usage [("model", "''")])
     , ("usage_effort_not_empty", usage [("effort", "''")])

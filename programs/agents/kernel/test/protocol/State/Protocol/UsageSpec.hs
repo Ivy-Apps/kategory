@@ -8,6 +8,7 @@ import State.Protocol.Usage (
     CacheWrite (..),
     Raw (..),
     Reported (Reported),
+    Sender (..),
     Source (..),
     TextField (..),
     UsageError (..),
@@ -46,6 +47,18 @@ spec = describe "State.Protocol.Usage" $ do
             (.cacheWrite) <$> parseUsageRow good {cacheWrite5m = Nothing}
                 `shouldBe` Right (Unsplit 40)
 
+    it
+        "makes a request of no agent the lead's, one of an agent that agent's and its parent's"
+        $ map
+            (fmap (.agent) . parseUsageRow)
+            [ good {agent = Nothing}
+            , good {parentAgent = Just "afedcba9876543210"}
+            ]
+            `shouldBe` [ Right Lead
+                       , Right
+                            (Subagent (AgentId "a0123456789abcdef") (Just (AgentId "afedcba9876543210")))
+                       ]
+
     describe "refuses" $ do
         it "an empty request id" $
             refusal good {requestId = ""} `shouldBe` Just (Empty RequestIdField)
@@ -55,6 +68,11 @@ spec = describe "State.Protocol.Usage" $ do
             refusal good {agent = Just ""} `shouldBe` Just (Empty AgentField)
         it "an empty parent agent" $
             refusal good {parentAgent = Just ""} `shouldBe` Just (Empty ParentAgentField)
+        it "a parent agent of the session's lead" $
+            refusal good {agent = Nothing, parentAgent = Just "a0123456789abcdef"}
+                `shouldBe` Just LeadWithParent
+        it "an agent that is its own parent" $
+            refusal good {parentAgent = Just "a0123456789abcdef"} `shouldBe` Just OwnParent
         it "an empty model" $
             refusal good {model = ""} `shouldBe` Just (Empty ModelField)
         it "an empty effort" $

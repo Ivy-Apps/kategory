@@ -19,7 +19,12 @@ import State.Cli.Query (Bounds (..), Group (ByEffort))
 import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
 import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
-import State.Run.Event (Event (Started), SessionId (..), Start (..), runIdText)
+import State.Run.Event (
+    Event (Extended, Started),
+    SessionId (..),
+    Start (..),
+    runIdText,
+ )
 import State.Run.Event qualified as Event
 import State.Run.EventGen (run, runId, start)
 import State.Step.Artifact (Shape (OwnPr))
@@ -120,6 +125,30 @@ spec = describe "v_usage" $ do
                            ]
 
     it
+        "puts a lead's row in the overlapping root run whose session's events span its time, else the latest started"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            -- The first run's session writes from 0 to 300, the second's from 100 to 150.
+            atStore dir $
+                traverse_
+                    (\(ofRun, written) -> locked ofRun (const (written, ())))
+                    [ (first, [begin first 0 (ByUser OwnPr), line first 2 300 (Extended "more")])
+                    , (second, [begin second 100 (ByUser OwnPr), line second 2 150 (Extended "more")])
+                    ]
+            view <-
+                viewAt
+                    dir
+                    [ lead "in-both" "s1" 120 (Hook Nothing Nothing)
+                    , lead "in-first-only" "s1" 200 (Hook Nothing Nothing)
+                    , lead "past-both" "s1" 400 (Hook Nothing Nothing)
+                    ]
+            zip (column "request_id" view) (column "run_id" view)
+                `shouldBe` [ ("in-both", runIdText second)
+                           , ("in-first-only", runIdText first)
+                           , ("past-both", runIdText second)
+                           ]
+
+    it
         "puts an agent's row in its span's run, with the span's role and step, past the span's end"
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
@@ -193,15 +222,16 @@ spec = describe "v_usage" $ do
     second = runId "rb2"
     child = runId "rc3"
     -- A run's first line, written in session s1 this many seconds after 'epoch'.
-    begin ofRun at principal =
+    begin ofRun at principal = line ofRun 1 at (Started start {principal})
+    -- A run's line at this seq, written in session s1 this many seconds after 'epoch'.
+    line ofRun number at =
         Event.Envelope
             Event.Cli
-            1
+            number
             (addUTCTime at epoch)
             ofRun
             Nothing
             (Just (SessionId "s1"))
-            (Started start {principal})
 
 {- | Requests in any order, each sent by one or two sources with the same
 counts: OTel, and a hook or a plugin, never both.
