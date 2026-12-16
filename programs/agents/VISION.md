@@ -150,8 +150,8 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Every loop is bounded** *(law)*: every loop has a budget or a cap, and past it the run ends or asks the user.
   Example: "Researchers: 5 of 30 used". (`State/Category/Meter.hs`)
 - **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
-  The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial.
-  Example: Low runs the same short line on any task, sensitive or not. (`State/Category/Fuel.hs`)
+  The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial, and Low runs the same short line on any task, sensitive or not.
+  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel. (`State/Category/Fuel.hs`)
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `State/Flow/Role/Engineer.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
