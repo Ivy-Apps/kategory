@@ -452,6 +452,19 @@ emit({ type: "session.compaction.ended", data: { sessionID: "ses_rules" } });
 await settled();
 rules.push(await read("call_r3"));
 
+// A stop after a compaction still sends the messages it dropped from
+// context(), each once: msg_3 outlives the second compaction.
+session("ses_compacted");
+const compactedSession = sessions.get("ses_compacted");
+const compactThenIdle = async (before, after) => {
+  compactedSession.messages = before.map((id) => assistant(id));
+  await hooks["session.compaction"]({ sessionID: "ses_compacted" });
+  compactedSession.messages = after.map((id) => assistant(id));
+  await hooks["session.experimental.idle"]({ sessionID: "ses_compacted", background: [] });
+};
+await compactThenIdle(["msg_1", "msg_2"], ["msg_3"]);
+await compactThenIdle(["msg_3", "msg_4"], ["msg_5"]);
+
 // The spawner, one call per scene.
 const spawn = async (name, agents) => {
   const controller = new AbortController();
@@ -506,6 +519,9 @@ for part in '<task id=\"ses_ok\" state=\"completed\">\nok'"'"'s hand-back' \
   'agent-hook-opencode failed, so no hook judged this: boom'; do
   faked ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
 done
+jq -se '[.[] | select(.sessionID == "ses_compacted") | [.hook, (.messages[].id)]]
+  == [["idle", "msg_1", "msg_2", "msg_3"], ["idle", "msg_1", "msg_2", "msg_3", "msg_4", "msg_5"]]' \
+  adapter.log >/dev/null || fail "a stop after a compaction lost or repeated a message: $(jq -sc 'map(select(.sessionID == "ses_compacted") | [.hook, .messages[].id])' adapter.log)"
 jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
   adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
 jq -se '[.[] | select(.sessionID == "ses_limited" and .hook == "failed") | .error.type] == ["provider.rate-limit"]' \

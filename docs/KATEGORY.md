@@ -463,6 +463,9 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     session's total, with no request id.
   - A request that fails stores no row: OpenCode reports no tokens for it.
   - A lead that is killed or fails stores no rows: its stop never runs.
+  - A compaction drops a session's earlier messages from what OpenCode
+    shows a plugin. The plugin keeps them in memory until the next stop
+    stores them. A plugin reload in between loses their rows.
 - **Headless answers log as the user's.** `state` has no answerer but the
   user, so the headless lead's own answers are recorded as `by: user`. Its
   final text names them as its own. A `review` run is the exception: its
