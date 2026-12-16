@@ -165,16 +165,21 @@ def test_the_percent_is_the_tokens_share_of_the_full_window_rounded_down(
     assert 0 <= percent <= 100
 
 
-@given(st.integers(1, 10**7), st.integers(0, 10**7), st.integers(0, 100))
+@given(
+    st.integers(1, 10**7),
+    st.integers(0, 10**7),
+    st.integers(0, 100),
+    st.integers(0, 100),
+)
 def test_each_part_prints_the_same_with_or_without_the_others(
-    size: int, tokens: int, limit: int
+    size: int, tokens: int, used: int, limit: int
 ) -> None:
     model: Doc = {"model": {"id": "m"}}
-    parts = (model, rate_limit(limit), context(size, tokens, limit))
+    parts = (model, rate_limit(limit), context(size, tokens, used))
 
     alone = "".join(plain(part).removesuffix("\n") for part in parts)
 
-    assert plain(model | rate_limit(limit) | context(size, tokens, limit)) == (
+    assert plain(model | rate_limit(limit) | context(size, tokens, used)) == (
         f"{alone}\n"
     )
 

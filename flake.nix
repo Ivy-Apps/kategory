@@ -310,15 +310,11 @@
             (import ./programs/claude-code/hooks/contract {
               inherit pkgs;
               inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
-              inherit
-                ((import ./adapters/agents.nix {
-                  inherit inputs pkgs;
-                  root = self;
-                }).hooks
-                )
-                vocabulary
-                ;
-            }).check;
+            }).check
+              (import ./adapters/agents.nix {
+                inherit inputs pkgs;
+                root = self;
+              }).hooks.vocabulary;
         }
         // import ./programs/tech-checks {
           inherit pkgs;
@@ -411,7 +407,6 @@
             (import ./programs/claude-code/hooks/contract {
               inherit pkgs;
               inherit (inputs.llm-agents.packages.${system}) claude-code;
-              vocabulary = throw "the live probe registers no vocabulary hooks";
             }).runner;
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
           # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
