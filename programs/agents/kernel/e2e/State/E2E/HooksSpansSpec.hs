@@ -323,7 +323,7 @@ spec = stateSpec $ \bin hookBin -> do
                                         <> by
                                     )
                     report ["--by", "role,model,effort"]
-                        `shouldReturn` [ "role\tmodel\teffort\tinput_tokens\tcache_read_input_tokens\tcache_write_input_tokens\tcache_write_5m_input_tokens\tcache_write_1h_input_tokens\toutput_tokens\treasoning_output_tokens\testimated"
+                        `shouldReturn` [ "role\tmodel\teffort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
                                        , "\\N\tclaude-opus-5-5\thigh\t2408\t2200\t200\t0\t200\t130\t10\t1"
                                        , "\\N\tclaude-sonnet-5\tlow\t307\t0\t300\t100\t200\t40\t4\t1"
                                        ]

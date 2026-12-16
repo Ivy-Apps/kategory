@@ -184,7 +184,7 @@ spec = describe "v_usage" $ do
                     ]
                 atStore dir (Log.usageReport (bounds 10 100) Nothing [ByEffort])
                     `shouldReturn` Text.unlines
-                        [ "effort\tinput_tokens\tcache_read_input_tokens\tcache_write_input_tokens\tcache_write_5m_input_tokens\tcache_write_1h_input_tokens\toutput_tokens\treasoning_output_tokens\testimated"
+                        [ "effort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
                         , "high\t200\t20\t0\t\\N\t\\N\t40\t5\t1"
                         , "low\t100\t10\t0\t\\N\t\\N\t20\t\\N\t0"
                         ]
@@ -200,7 +200,7 @@ spec = describe "v_usage" $ do
                         | (i, at) <- zip [1 :: Int ..] times
                         ]
                     input range =
-                        sum . map (read . Text.unpack) . column "input_tokens"
+                        sum . map (read . Text.unpack) . column "input"
                             <$> Log.usageReport range Nothing []
                 (whole, before, after) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
                     atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))

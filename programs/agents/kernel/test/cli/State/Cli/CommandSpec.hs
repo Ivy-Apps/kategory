@@ -1604,6 +1604,14 @@ spec = describe "State.Cli.Command" $ do
                            , Right (Between Nothing Nothing, Nothing, [ByModel])
                            , Left "--by model,run"
                            ]
+        it "refuses a group named twice, which would be two equal columns" $
+            fmap
+                (\failure -> (failure.what, failure.why))
+                (refusal ["report", "usage", "--by", "role,model,role"])
+                `shouldBe` Right
+                    ( "--by role,model,role"
+                    , "role is named twice: each group is one column, named once"
+                    )
 
     describe "help" $ do
         it "record's help lists every event the flow's arrows take" $

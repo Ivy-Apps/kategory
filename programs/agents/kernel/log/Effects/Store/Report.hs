@@ -227,7 +227,8 @@ no request is kept. A request is kept by its time, at or after the filter's
 and before this exclusive until, as the store spells times; one no run
 claims is in no report. A cache split or a reasoning count sums the requests
 that report it, NULL when none does. @estimated@ is 1 when any request of
-the group is an estimate.
+the group is an estimate. The sums take short names, @input@ for
+@input_tokens@ and so on: a report column is read by a person.
 -}
 usage :: [Text] -> ReadOnly -> Filter -> Maybe Text -> IO Result
 usage groups ro window before = do
@@ -236,13 +237,13 @@ usage groups ro window before = do
         ro
         ( [ "SELECT"
           , foldMap (\column -> "  " <> column <> ",\n") groups
-                <> "  sum(input_tokens) AS input_tokens,"
-          , "  sum(cache_read_input_tokens) AS cache_read_input_tokens,"
-          , "  sum(cache_write_input_tokens) AS cache_write_input_tokens,"
-          , "  sum(cache_write_5m_input_tokens) AS cache_write_5m_input_tokens,"
-          , "  sum(cache_write_1h_input_tokens) AS cache_write_1h_input_tokens,"
-          , "  sum(output_tokens) AS output_tokens,"
-          , "  sum(reasoning_output_tokens) AS reasoning_output_tokens,"
+                <> "  sum(input_tokens) AS input,"
+          , "  sum(cache_read_input_tokens) AS cache_read,"
+          , "  sum(cache_write_input_tokens) AS cache_write,"
+          , "  sum(cache_write_5m_input_tokens) AS cache_write_5m,"
+          , "  sum(cache_write_1h_input_tokens) AS cache_write_1h,"
+          , "  sum(output_tokens) AS output,"
+          , "  sum(reasoning_output_tokens) AS reasoning,"
           , "  max(estimated) AS estimated"
           , "FROM v_usage"
           , "WHERE run_id IS NOT NULL"

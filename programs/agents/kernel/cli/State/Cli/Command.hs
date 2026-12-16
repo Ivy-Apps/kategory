@@ -66,6 +66,8 @@ import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
+import Data.List (nub)
+import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
@@ -1361,6 +1363,14 @@ commandInfo steps scope argv =
                 . parseByName groupName
             )
             (Text.splitOn "," raw)
+            >>= \groups -> case groups List.\\ nub groups of
+                [] -> Right groups
+                again : _ ->
+                    Left
+                        ( usage
+                            ("--by " <> raw)
+                            (groupName again <> " is named twice: each group is one column, named once")
+                        )
     reportAbout = \case
         RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
