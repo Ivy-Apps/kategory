@@ -1,26 +1,27 @@
 # The context cuts claude-factory and claude-kategory share (default.nix's
 # factoryExtraSettings), each value written here by hand and never derived
 # from the Nix attrs: removing a setting there must fail here, not remove its
-# check too. The one exception is the telemetry env, `$telemetry`: its single
-# source is telemetry.nix, which the settings and `state listener`'s port
-# also read. Run on a settings file:
-# `jq --argjson telemetry "$env" -f context-cuts.jq settings.json`.
+# check too. That holds for the telemetry env as well: telemetry.nix is the
+# one source the settings and `state listener`'s port read, and these pins
+# restate its values. Run on a settings file: `jq -f context-cuts.jq settings.json`.
 # Prints nothing when every cut holds, else names each missing one on stderr
 # and exits 1.
 (.permissions.deny // []) as $deny
 | (.autoMode.allow // []) as $allow
-| .env as $settingsEnv
 | [
     ["disableBundledSkills is not true", .disableBundledSkills == true],
     ["syncClaudeAiSkills is not false", .syncClaudeAiSkills == false],
     ["enableArtifact is not false", .enableArtifact == false],
     ["env CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS is not \"1\"",
-      .env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS == "1"]
-  ]
-  # Each model request's usage, exported to `state listener`.
-  + ($telemetry | to_entries
-    | map(["env \(.key) is not \(.value | tojson)", $settingsEnv[.key] == .value]))
-  + [
+      .env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS == "1"],
+    # Each model request's usage, exported to `state listener`.
+    ["env CLAUDE_CODE_ENABLE_TELEMETRY is not \"1\"",
+      .env.CLAUDE_CODE_ENABLE_TELEMETRY == "1"],
+    ["env OTEL_LOGS_EXPORTER is not \"otlp\"", .env.OTEL_LOGS_EXPORTER == "otlp"],
+    ["env OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is not \"http/json\"",
+      .env.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL == "http/json"],
+    ["env OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not \"http://127.0.0.1:4318/v1/logs\"",
+      .env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT == "http://127.0.0.1:4318/v1/logs"],
     # Leads send files to the user's phone with it.
     ["SendUserFile is denied", ($deny | any(. == "SendUserFile") | not)],
     ["autoMode.allow lacks \"$defaults\"", ($allow | any(. == "$defaults"))],
