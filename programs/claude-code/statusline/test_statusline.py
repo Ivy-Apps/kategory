@@ -196,7 +196,9 @@ def test_no_share_of_the_auto_compact_window_yet_shows_calm() -> None:
 
 
 def test_no_token_count_hides_the_context() -> None:
-    doc = {"context_window": {"context_window_size": 200_000, "used_percentage": 15}}
+    doc: Doc = {
+        "context_window": {"context_window_size": 200_000, "used_percentage": 15}
+    }
 
     assert plain(doc) == "\n"
 
