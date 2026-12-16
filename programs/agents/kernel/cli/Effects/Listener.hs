@@ -1,0 +1,177 @@
+{- | @state listener@: an OTLP/HTTP logs endpoint on 127.0.0.1, where Claude
+Code exports each model request; each lands one @otel@ row in the run store.
+"State.Cli.Listener" decides each answer. Each batch opens the store
+refusing stale projections ('RefuseStale'): a binary a newer kernel replaced
+answers 503 and stops, and its next start runs the new one.
+-}
+module Effects.Listener (
+    Listener (..),
+    Ended (..),
+    listen,
+    runListenerIO,
+    bound,
+) where
+
+import Control.Concurrent.Async (race)
+import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
+import Control.Exception (IOException, bracketOnError, finally, throwIO, try)
+import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as LBS
+import Data.Functor (void)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, IOE, liftIO, runEff, (:>))
+import Effectful.Dispatch.Dynamic (interpret, send)
+import Effectful.Error.Static (runErrorNoCallStack)
+import Effects.Clock (sleepIO)
+import Effects.Environment (runEnvironmentIO)
+import Effects.Log (appendUsage, runLogIO, shipped)
+import Effects.Store.Connection (Durability, OnStale (RefuseStale), OpenRefusal)
+import GHC.Clock (getMonotonicTime)
+import Network.Socket (
+    Family (AF_INET),
+    SockAddr (SockAddrInet),
+    Socket,
+    SocketOption (ReuseAddr),
+    SocketType (Stream),
+    defaultProtocol,
+    maxListenQueue,
+    setSocketOption,
+    socket,
+    tupleToHostAddress,
+ )
+import Network.Socket qualified as Socket
+import Network.Wai (Request (..), Response, ResponseReceived, getRequestBodyChunk, responseLBS)
+import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket)
+import State.Cli.Listener (
+    Answer (..),
+    Head (..),
+    Port,
+    Refusal (..),
+    Reply (..),
+    Verdict (..),
+    batch,
+    decide,
+    portNumber,
+    reply,
+    wireCap,
+ )
+import State.Protocol.Usage (OtlpUsage (..), UsageRow)
+import System.IO (hPutStrLn, stderr)
+
+data Listener :: Effect where
+    -- | Serves until it stops, and says why.
+    Listen :: Port -> Listener m Ended
+
+type instance DispatchOf Listener = Dynamic
+
+-- | Why a listener stopped.
+data Ended
+    = -- | No request came for 'idleAfter'.
+      Idled
+    | -- | The port is taken, or not ours to bind.
+      Unbound IOException
+    | -- | A batch's store open refused: a newer kernel's schema or projections.
+      StoreRefused OpenRefusal
+    deriving stock (Show)
+
+listen :: (Listener :> es) => Port -> Eff es Ended
+listen = send . Listen
+
+-- | The listener on the network, its batches stored at this durability.
+runListenerIO :: (IOE :> es) => Durability -> Eff (Listener : es) a -> Eff es a
+runListenerIO durability = interpret $ \_ (Listen port) -> liftIO (serve durability port)
+
+{- | Six hours with no request, far above the lead's 31 minute wake sleep:
+a session idle longer falls back to its hook rows until its next start.
+-}
+idleAfter :: Double
+idleAfter = 6 * 60 * 60
+
+serve :: Durability -> Port -> IO Ended
+serve durability port =
+    try (bound port) >>= \case
+        Left e -> pure (Unbound e)
+        Right sock -> flip finally (Socket.close sock) $ do
+            stop <- newEmptyMVar
+            seen <- newIORef =<< getMonotonicTime
+            let app = answering durability port seen (void . tryPutMVar stop)
+            race (either id id <$> race (takeMVar stop) (idled seen)) (runSettingsSocket defaultSettings sock app)
+                >>= \case
+                    Left ended -> pure ended
+                    Right () -> throwIO (userError "the listener's server returned")
+
+{- | A TCP socket listening on this port of 127.0.0.1 alone: the loopback
+bind is what keeps every other machine out.
+-}
+bound :: Port -> IO Socket
+bound port = bracketOnError (socket AF_INET Stream defaultProtocol) Socket.close $ \sock -> do
+    -- A restart may bind while the last one's connections linger in TIME_WAIT; a live listener still refuses it.
+    setSocketOption sock ReuseAddr 1
+    Socket.bind sock (SockAddrInet (fromIntegral (portNumber port)) (tupleToHostAddress (127, 0, 0, 1)))
+    Socket.listen sock maxListenQueue
+    pure sock
+
+-- | Returns once no request came for 'idleAfter'.
+idled :: IORef Double -> IO Ended
+idled seen = do
+    quiet <- subtract <$> readIORef seen <*> getMonotonicTime
+    case compare quiet idleAfter of
+        LT -> sleepIO (realToFrac (idleAfter - quiet)) >> idled seen
+        _ -> pure Idled
+
+{- | One request answered: its batch stored before the 200. A store refusal
+answers 503 first, then stops the listener.
+-}
+answering ::
+    Durability ->
+    Port ->
+    IORef Double ->
+    (Ended -> IO ()) ->
+    Request ->
+    (Response -> IO ResponseReceived) ->
+    IO ResponseReceived
+answering durability port seen stop request respond = do
+    writeIORef seen =<< getMonotonicTime
+    (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
+        Refuse refusal -> pure (Refused refusal, Nothing)
+        Accept encoding ->
+            (>>= batch encoding) <$> capped (getRequestBodyChunk request) >>= \case
+                Left refusal -> pure (Refused refusal, Nothing)
+                Right usage -> stored durability usage
+    let Reply {status, headers, body} = reply answer
+    respond (responseLBS status headers body) <* traverse stop ended
+
+-- | The body, read until it ends or passes 'wireCap'.
+capped :: IO BS.ByteString -> IO (Either Refusal LBS.ByteString)
+capped chunk = go 0 []
+  where
+    go size chunks =
+        chunk >>= \case
+            next
+                | BS.null next -> pure (Right (LBS.fromChunks (reverse chunks)))
+                | size' > wireCap -> pure (Left TooLarge)
+                | otherwise -> go size' (next : chunks)
+              where
+                size' = size + fromIntegral (BS.length next)
+
+-- | The batch's rows stored, or why the store took none.
+stored :: Durability -> OtlpUsage -> IO (Answer, Maybe Ended)
+stored durability usage = case nonEmpty usage.rows of
+    Nothing -> pure (Stored usage.rejected, Nothing)
+    Just rows ->
+        try (appended durability rows) >>= \case
+            Right (Right ()) -> pure (Stored usage.rejected, Nothing)
+            Right (Left refusal) -> pure (Refused StoreUnavailable, Just (StoreRefused refusal))
+            -- A store still busy past its patience, or a disk error: the exporter retries a 503.
+            Left (e :: IOException) -> do
+                hPutStrLn stderr ("state listener: the run store took no batch: " <> show e)
+                pure (Refused StoreUnavailable, Nothing)
+
+appended :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
+appended durability =
+    runEff
+        . runEnvironmentIO
+        . runErrorNoCallStack
+        . runLogIO shipped RefuseStale durability
+        . appendUsage

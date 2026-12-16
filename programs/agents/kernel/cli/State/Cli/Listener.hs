@@ -1,0 +1,236 @@
+{- | What @state listener@ answers each request, decided purely: the OTLP/HTTP
+JSON logs export Claude Code sends (opentelemetry.io/docs/specs/otlp), and
+the browser defense a loopback port needs, since a web page may post to it.
+"Effects.Listener" serves it.
+-}
+module State.Cli.Listener (
+    Port,
+    portNumber,
+    portText,
+    defaultPort,
+    parsePort,
+    Head (..),
+    Encoding (..),
+    Verdict (..),
+    decide,
+    Refusal (..),
+    wireCap,
+    batch,
+    Answer (..),
+    Reply (..),
+    reply,
+) where
+
+import Codec.Compression.Zlib.Internal (
+    decompressST,
+    defaultDecompressParams,
+    foldDecompressStreamWithInput,
+    gzipFormat,
+ )
+import Data.Aeson (encode, object, (.=))
+import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BS8
+import Data.ByteString.Lazy qualified as LBS
+import Data.Char (toLower)
+import Data.Int (Int64)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Word (Word16)
+import Network.HTTP.Types (
+    Header,
+    HeaderName,
+    Method,
+    ResponseHeaders,
+    Status,
+    methodPost,
+    status200,
+    status400,
+    status403,
+    status404,
+    status405,
+    status413,
+    status415,
+    status503,
+ )
+import Network.HTTP.Types.Header (
+    hAcceptEncoding,
+    hAllow,
+    hContentEncoding,
+    hContentType,
+    hHost,
+    hOrigin,
+ )
+import Numeric.Natural (Natural)
+import State.Protocol.Usage (EnvelopeError, OtlpUsage, decodeOtlpLogs, envelopeErrorText)
+import Text.Read (readMaybe)
+
+-- | A TCP port the listener binds, from 1: 0 asks the OS for any.
+newtype Port = Port Word16
+    deriving stock (Eq, Show)
+
+portNumber :: Port -> Int
+portNumber (Port n) = fromIntegral n
+
+portText :: Port -> Text
+portText = Text.pack . show . portNumber
+
+-- | OTLP/HTTP's default port, which the exporter's endpoint names.
+defaultPort :: Port
+defaultPort = Port 4318
+
+-- | A port from its decimal text, 1 to 65535.
+parsePort :: Text -> Maybe Port
+parsePort raw = case readMaybe (Text.unpack raw) :: Maybe Integer of
+    Just n | n >= 1, n <= 65535 -> Just (Port (fromIntegral n))
+    _ -> Nothing
+
+-- | What the decision reads of a request: all of it but the body.
+data Head = Head {method :: Method, path :: [Text], headers :: [Header]}
+
+-- | How the body is encoded on the wire.
+data Encoding = Identity | Gzip
+    deriving stock (Eq, Show)
+
+-- | Whether the body is read at all.
+data Verdict = Accept Encoding | Refuse Refusal
+    deriving stock (Eq, Show)
+
+-- | Why a request is answered with no row stored.
+data Refusal
+    = -- | No such path: the logs export is @/v1/logs@.
+      NotFound
+    | NotPost
+    | -- | An @Origin@ header: only a browser sends one, and none may post here.
+      FromBrowser
+    | -- | A @Host@ that names no loopback name of this port: DNS rebinding.
+      ForeignHost
+    | NoSingleHost
+    | NotJson
+    | UnknownEncoding
+    | -- | Over 'wireCap' on the wire or 'inflatedCap' inflated.
+      TooLarge
+    | CorruptGzip
+    | BadEnvelope EnvelopeError
+    | -- | The store could not take the batch now: OTLP's retryable answer.
+      StoreUnavailable
+    deriving stock (Eq, Show)
+
+{- | The verdict on a request to the listener on this port: the browser
+checks first, then the body's type and encoding.
+-}
+decide :: Port -> Head -> Verdict
+decide port request = either Refuse Accept $ do
+    refuseUnless (request.path == ["v1", "logs"]) NotFound
+    refuseUnless (request.method == methodPost) NotPost
+    refuseUnless (null (valuesOf hOrigin)) FromBrowser
+    host <- single NoSingleHost (valuesOf hHost)
+    refuseUnless (lowered host `elem` loopbackHosts) ForeignHost
+    contentType <- single NotJson (valuesOf hContentType)
+    -- JSON only: OTLP says a server SHOULD take protobuf too, but Claude Code sends JSON as configured.
+    refuseUnless (mediaType contentType == "application/json") NotJson
+    case map lowered (valuesOf hContentEncoding) of
+        [] -> Right Identity
+        ["identity"] -> Right Identity
+        ["gzip"] -> Right Gzip
+        ["x-gzip"] -> Right Gzip
+        _ -> Left UnknownEncoding
+  where
+    valuesOf :: HeaderName -> [ByteString]
+    valuesOf name = [value | (key, value) <- request.headers, key == name]
+    loopbackHosts = [name <> ":" <> BS8.pack (show (portNumber port)) | name <- ["127.0.0.1", "localhost"]]
+    mediaType = lowered . BS8.takeWhile (/= ';')
+    lowered = BS8.map toLower . BS8.strip
+
+refuseUnless :: Bool -> Refusal -> Either Refusal ()
+refuseUnless holds refusal = if holds then Right () else Left refusal
+
+single :: Refusal -> [a] -> Either Refusal a
+single refusal = \case
+    [one] -> Right one
+    _ -> Left refusal
+
+-- | The most bytes a body may have on the wire: 16 MiB.
+wireCap :: Int64
+wireCap = 16 * 1024 * 1024
+
+{- | The most bytes a gzip body may inflate to: 64 MiB, OTLP's recommended
+limit. Inflating stops there, so a small body that inflates without end
+(CWE-409) costs no more.
+-}
+inflatedCap :: Int64
+inflatedCap = 64 * 1024 * 1024
+
+-- | A body read within 'wireCap', in this encoding, as the requests it holds.
+batch :: Encoding -> LBS.ByteString -> Either Refusal OtlpUsage
+batch encoding body = do
+    json <- case encoding of
+        Identity -> Right body
+        Gzip -> inflated body
+    first BadEnvelope (decodeOtlpLogs json)
+
+-- | A gzip body inflated, up to 'inflatedCap'.
+inflated :: LBS.ByteString -> Either Refusal LBS.ByteString
+inflated =
+    within 0 []
+        . foldDecompressStreamWithInput
+            More
+            (const Done)
+            (const Corrupt)
+            (decompressST gzipFormat defaultDecompressParams)
+  where
+    within :: Int64 -> [ByteString] -> Inflating -> Either Refusal LBS.ByteString
+    within size chunks = \case
+        Done -> Right (LBS.fromChunks (reverse chunks))
+        Corrupt -> Left CorruptGzip
+        More chunk rest
+            | size' > inflatedCap -> Left TooLarge
+            | otherwise -> within size' (chunk : chunks) rest
+          where
+            size' = size + fromIntegral (BS.length chunk)
+
+-- | The inflated stream, read lazily so a bomb stops at the cap.
+data Inflating = More ByteString Inflating | Done | Corrupt
+
+-- | What the listener answers: a refusal, or the batch stored, with how many records it dropped.
+data Answer = Refused Refusal | Stored Natural
+    deriving stock (Eq, Show)
+
+-- | An HTTP response: every body is OTLP's JSON.
+data Reply = Reply {status :: Status, headers :: ResponseHeaders, body :: LBS.ByteString}
+    deriving stock (Eq, Show)
+
+reply :: Answer -> Reply
+reply = \case
+    Stored 0 -> json status200 [] (object [])
+    Stored dropped ->
+        json
+            status200
+            []
+            ( object
+                [ "partialSuccess"
+                    .= object
+                        [ -- An int64 is a string in OTLP JSON.
+                          "rejectedLogRecords" .= show dropped
+                        , "errorMessage"
+                            .= (Text.pack (show dropped) <> " api_request records were malformed and dropped")
+                        ]
+                ]
+            )
+    Refused refusal -> case refusal of
+        NotFound -> refused status404 [] "no such path: the OTLP logs export is POST /v1/logs"
+        NotPost -> refused status405 [(hAllow, "POST")] "only POST is served"
+        FromBrowser -> refused status403 [] "a request with an Origin header is refused: no web page may post here"
+        ForeignHost -> refused status403 [] "the Host header must name this loopback port, as 127.0.0.1:<port> or localhost:<port>"
+        NoSingleHost -> refused status400 [] "one Host header is required"
+        NotJson -> refused status415 [] "only application/json is served (OTLP/HTTP JSON)"
+        UnknownEncoding -> refused status415 [(hAcceptEncoding, "gzip")] "Content-Encoding must be gzip or identity"
+        TooLarge -> refused status413 [] "the body is over 16 MiB, or over 64 MiB inflated"
+        CorruptGzip -> refused status400 [] "the gzip body does not inflate"
+        BadEnvelope why -> refused status400 [] (envelopeErrorText why)
+        StoreUnavailable -> refused status503 [] "the run store cannot take the batch now: retry"
+  where
+    refused status extra message = json status extra (object ["message" .= (message :: Text)])
+    json status extra value =
+        Reply status ((hContentType, "application/json") : extra) (encode value)

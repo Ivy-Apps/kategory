@@ -52,7 +52,7 @@ import Data.Text.Encoding (
 import Data.Text.IO qualified as TextIO
 import Data.Time (UTCTime)
 import Effectful (Eff, IOE, runEff, (:>))
-import Effectful.Error.Static (Error, catchError, runErrorNoCallStack)
+import Effectful.Error.Static (Error, catchError, runErrorNoCallStack, throwError)
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Effects.Backoff (fractionOf)
 import Effects.Clock (Clock, runClockIO)
@@ -68,12 +68,15 @@ import Effects.Gh (Gh, runGhIO)
 import Effects.Gh qualified as Gh
 import Effects.Git (Git, runGitIO)
 import Effects.Git qualified as Git
+import Effects.Listener (Ended (..), Listener, runListenerIO)
+import Effects.Listener qualified as Listener
 import Effects.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
 import Effects.Log qualified as Log
 import Effects.Random (Random, randomBytes, runRandomIO)
 import Effects.Store.Connection (
     Durability (..),
     Foreign (..),
+    OnStale (Refresh),
     OpenRefusal (..),
  )
 import Effects.Store.Migration (applicationId)
@@ -163,6 +166,7 @@ import State.Cli.Command (
     unknownEvent,
     untargetedReview,
  )
+import State.Cli.Listener (Port, portText)
 import State.Cli.Packet qualified as Packet
 import State.Cli.Poster.Command (
     PostArgs (..),
@@ -541,6 +545,7 @@ type Shell es =
     , Error OpenRefusal :> es
     , Gh :> es
     , Git :> es
+    , Listener :> es
     , Log :> es
     , Random :> es
     , RoFileSystem :> es
@@ -569,6 +574,7 @@ runShellIO ::
         '[ Random
          , Log
          , Error OpenRefusal
+         , Listener
          , Git
          , Gh
          , Ctx
@@ -591,8 +597,9 @@ runShellIO durability =
             . runCtxIO
             . runGhIO
             . runGitIO
+            . runListenerIO durability
             . runErrorNoCallStack
-            . runLogIO shipped durability
+            . runLogIO shipped Refresh durability
             . runRandomIO
   where
     -- 'main' and 'hook' tell each refusal themselves: one past them is a bug.
@@ -2429,6 +2436,27 @@ refusalAware act = catchError act (\_ refusal -> pure (Left (refused refusal)))
                 "projections differ from this state's, and this open rebuilds none"
                 (pure "restart the process with the state now installed: its open rebuilds them")
 
+{- | @state listener@ until it stops. Its start opens the store as every
+call does, migrating it and rebuilding stale projections; each batch's open
+after refuses instead ("Effects.Listener"), and its refusal stops it here.
+-}
+listenOn :: (Shell es) => Port -> Eff es (Either Failure Told)
+listenOn port = do
+    Log.open
+    Listener.listen port >>= \case
+        Idled -> pure (Right (Said ""))
+        Unbound e ->
+            pure
+                ( Left
+                    ( Failure
+                        Outage
+                        ("port " <> portText port)
+                        ("cannot listen on 127.0.0.1:" <> portText port <> ": " <> tshow e)
+                        (pure "stop what holds the port, or pass --port")
+                    )
+                )
+        StoreRefused refusal -> throwError refusal
+
 -- | A disk or process error is the outage exit, never a crash.
 outageAware :: Eff es (Either Failure a) -> Eff es (Either Failure a)
 outageAware act =
@@ -2520,6 +2548,7 @@ execute steps = \case
         Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
+    Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
     Next format -> saying $ do
         -- Read before the lock: GitHub may take its whole timeout.

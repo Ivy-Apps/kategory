@@ -422,7 +422,7 @@ atStoreWith upcasts dir program =
     runEff
         ( runErrorNoCallStack @OpenRefusal
             . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogIO upcasts Full
+            . runLogIO upcasts Refresh Full
             $ program
         )
         >>= either (fail . show) pure

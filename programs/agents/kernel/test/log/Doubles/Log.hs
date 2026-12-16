@@ -123,6 +123,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                 pure
                 (blobRead key (Map.lookup (Field.encode Field.sha256 key) blobs))
     -- Nothing reads usage back but SQL, which this double has none of: it keeps no row.
+    -- The double opens no file: nothing to migrate.
+    Open -> pure ()
     AppendUsage _ ->
         get >>= \case
             Runs ReadOnly _ _ -> throwIO (userError "the run store is read-only")
