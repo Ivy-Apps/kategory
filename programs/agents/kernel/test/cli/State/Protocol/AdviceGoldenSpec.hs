@@ -62,7 +62,6 @@ import State.Review.Seed (
     DiffFacts (..),
     Tier (..),
     Tiered (..),
-    Triviality (..),
  )
 import State.Review.Slot (ShardRef (WholeDiff), wholeDiff)
 import State.Run.Ask (Kind (..), Op (Spawner), QId (..), Question (..))
@@ -295,7 +294,7 @@ spec = describe "the advice at every state" $ do
                            , Took
                                 mempty
                                 ( outcome
-                                    (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
+                                    (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
                                 )
                            , -- Untriaged, so triage's advice lists every decision's form.
                              FindingRaised

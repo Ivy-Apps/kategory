@@ -94,7 +94,6 @@ import State.Review.Seed (
     DiffFacts (..),
     Tier (Code),
     Tiered (..),
-    Triviality (NotTrivial),
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..), wholeDiff)
 import State.Role (drawnOutcomes, fuelTakes)
@@ -623,7 +622,7 @@ spec = describe "State.Run.Fold" $ do
             plan =
                 tookIn
                     mempty
-                    (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
+                    (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
             prNotes = tookIn (scopePath "risk") NotesDone
             prCauses st = [Cause.causeIdText c.id | c <- Cause.causes st.review.causes]
             owned = tookIn mempty OwnersDone

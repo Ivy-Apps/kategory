@@ -6,11 +6,9 @@ the review-lead reads the set off the run, never this rule.
 module State.Review.Seed (
     Tier (..),
     Sweep (..),
-    Triviality (..),
     tierText,
     tierChoices,
     sweepOf,
-    triviality,
     tierNamed,
     DiffFacts (..),
     Tiered (..),
@@ -19,7 +17,6 @@ module State.Review.Seed (
     noFacts,
     factSwitches,
     GroupCount (..),
-    takesNoGroup,
     reviewAgents,
     lockedReviewers,
     lockedNames,
@@ -33,7 +30,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Category.Fuel (Fuel (..), PerFuel, byLevel)
+import State.Category.Fuel (Fuel (..), PerFuel, always)
 import State.Review.Reviewer (
     Depth (..),
     Lane (..),
@@ -42,61 +39,45 @@ import State.Review.Reviewer (
     lockedText,
  )
 
-{- | How much a diff risks, as the review-lead judges it. A sensitive diff
-is never trivial, so only the others carry whether Low's sweep judged them
-trivial. Only a docs-only diff gets the blockers sweep, so only it carries
-the sweep's result.
+{- | How much a diff risks, as the review-lead judges it. Only a docs-only
+diff gets the blockers sweep, so only it carries the sweep's result.
 -}
-data Tier = DocsOnly Sweep Triviality | Code Triviality | Sensitive
+data Tier = DocsOnly Sweep | Code | Sensitive
     deriving stock (Eq, Show)
 
 -- | What the docs-only blockers sweep found.
 data Sweep = SweepClean | SweepHit
     deriving stock (Eq, Show, Enum, Bounded)
 
--- | Whether Low's sweep judged the diff trivial.
-data Triviality = NotTrivial | Trivial
-    deriving stock (Eq, Show, Enum, Bounded)
-
 -- | As @state record review_plan.done@ takes it.
 tierText :: Tier -> Text
 tierText = \case
-    DocsOnly _ _ -> "docs-only"
-    Code _ -> "code"
+    DocsOnly _ -> "docs-only"
+    Code -> "code"
     Sensitive -> "sensitive"
 
 -- | Every tier's name, as a usage line offers them: @a|b|c@.
 tierChoices :: Text
-tierChoices = Text.intercalate "|" (map tierText (tiers SweepClean NotTrivial))
+tierChoices = Text.intercalate "|" (map tierText (tiers SweepClean))
 
-{- | Every tier at this sweep and triviality; only a docs-only diff is
-swept, and a sensitive diff is never trivial.
--}
-tiers :: Sweep -> Triviality -> [Tier]
-tiers sweep trivial = [DocsOnly sweep trivial, Code trivial, Sensitive]
+-- | Every tier at this sweep; only a docs-only diff is swept.
+tiers :: Sweep -> [Tier]
+tiers sweep = [DocsOnly sweep, Code, Sensitive]
 
 -- | What the tier's sweep found: only a docs-only diff is swept.
 sweepOf :: Tier -> Sweep
 sweepOf = \case
-    DocsOnly sweep _ -> sweep
-    Code _ -> SweepClean
+    DocsOnly sweep -> sweep
+    Code -> SweepClean
     Sensitive -> SweepClean
 
--- | Whether the tier is trivial: a sensitive one never is.
-triviality :: Tier -> Triviality
-triviality = \case
-    DocsOnly _ trivial -> trivial
-    Code trivial -> trivial
-    Sensitive -> NotTrivial
-
-{- | The tier of this name at this sweep and triviality, as a log reads it
-back. A tier drops what it cannot carry: logs from before 'TrivialSensitive'
-and 'SweepOffDocs' were refused hold such facts, which the seed rule ignored
-then too.
+{- | The tier of this name at this sweep, as a log reads it back. A tier
+drops what it cannot carry: logs from before 'SweepOffDocs' was refused hold
+a sweep hit off docs-only, which the seed rule ignored then too.
 -}
-tierNamed :: Sweep -> Triviality -> Text -> Maybe Tier
-tierNamed sweep trivial raw =
-    lookup raw [(tierText tier, tier) | tier <- tiers sweep trivial]
+tierNamed :: Sweep -> Text -> Maybe Tier
+tierNamed sweep raw =
+    lookup raw [(tierText tier, tier) | tier <- tiers sweep]
 
 {- | What the review-lead read in the diff, each a fact it judges and the
 kernel cannot: the diff changes the data model; it changes tests, or a
@@ -116,8 +97,6 @@ data Tiered = Tiered {tier :: Tier, facts :: DiffFacts}
 data TierRefusal
     = -- | No tier has this name.
       NoTier Text
-    | -- | A sensitive diff called trivial: a sensitive diff never is.
-      TrivialSensitive
     | -- | A sweep hit on a tier that is not docs-only: only docs-only is swept.
       SweepOffDocs
     deriving stock (Eq, Show)
@@ -126,15 +105,13 @@ data TierRefusal
 its name in 'factSwitches': how @review_plan.done@ and @state reviewers@ read them.
 -}
 tieredBy :: (Text -> Bool) -> Text -> Either TierRefusal Tiered
-tieredBy on raw = case tierNamed sweep trivial raw of
+tieredBy on raw = case tierNamed sweep raw of
     Nothing -> Left (NoTier raw)
     Just tier
-        | triviality tier /= trivial -> Left TrivialSensitive
         | sweepOf tier /= sweep -> Left SweepOffDocs
         | otherwise -> Right (Tiered tier facts)
   where
     sweep = if switched HitSweep then SweepHit else SweepClean
-    trivial = if switched TrivialDiff then Trivial else NotTrivial
     facts =
         DiffFacts
             { changesModel = switched ChangesModel
@@ -150,8 +127,8 @@ noFacts = DiffFacts False False
 factSwitches :: [Text]
 factSwitches = map switchText [minBound .. maxBound]
 
--- | A fact's switch: one per field of 'DiffFacts', the tier's 'Sweep' and its 'Triviality'.
-data Switch = ChangesModel | ChangesTests | HitSweep | TrivialDiff
+-- | A fact's switch: one per field of 'DiffFacts' and the tier's 'Sweep'.
+data Switch = ChangesModel | ChangesTests | HitSweep
     deriving stock (Enum, Bounded)
 
 switchText :: Switch -> Text
@@ -159,37 +136,21 @@ switchText = \case
     ChangesModel -> "changes-model"
     ChangesTests -> "changes-tests"
     HitSweep -> "sweep-hit"
-    TrivialDiff -> "trivial"
 
 -- | How many requirement groups the review-lead drew.
 newtype GroupCount = GroupCount Natural
     deriving stock (Eq, Show)
 
-{- | Low's sweep of a trivial diff: it takes no requirement group, so only
-house-rules reviews it and the lead judges each requirement itself.
--}
-takesNoGroup :: Fuel -> Tier -> Bool
-takesNoGroup fuel tier = case fuel of
-    Low -> triviality tier == Trivial
-    Balanced -> False
-    Max -> False
-
 {- | Where the review-lead gets its review agents at each level, as
 'lockedReviewers' seeds them: @state reviewers@, plus one per requirement
-group unless a trivial diff takes none ('takesNoGroup').
+group.
 -}
 reviewAgents :: PerFuel Text
-reviewAgents = byLevel agentsAt
-  where
-    agentsAt level =
-        if any (takesNoGroup level) (tiers SweepClean Trivial)
-            then "`state reviewers`, one per group unless trivial"
-            else "`state reviewers`, one per group"
+reviewAgents = always "`state reviewers`, one per group"
 
 {- | The locked reviewers, one per lane: house-rules on every review, the
 align lane that judges the diff by the repo's rules, then the lanes gated by
-Fuel, tier and facts. Low on a trivial diff gates every other lane off
-('takesNoGroup'); Low otherwise reviews as Balanced. Balanced's regressions
+Fuel, tier and facts. Low reviews as Balanced. Balanced's regressions
 reviewer runs only with no requirement group: the first group's reviewer
 carries it.
 -}
@@ -198,17 +159,15 @@ lockedReviewers ::
 lockedReviewers fuel tier facts (GroupCount groups) = HouseRules :| gated
   where
     gated = case fuel of
-        Low
-            | takesNoGroup fuel tier -> []
-            | otherwise -> balanced
+        Low -> balanced
         Balanced -> balanced
         Max -> case tier of
-            DocsOnly sweep _ -> swept sweep <> [DataModel]
-            Code _ -> everyLane
+            DocsOnly sweep -> swept sweep <> [DataModel]
+            Code -> everyLane
             Sensitive -> everyLane
     balanced = case tier of
-        DocsOnly sweep _ -> swept sweep <> changedModel
-        Code _ -> codeRow
+        DocsOnly sweep -> swept sweep <> changedModel
+        Code -> codeRow
         Sensitive -> codeRow
     codeRow =
         [Blockers depth]
@@ -222,8 +181,8 @@ lockedReviewers fuel tier facts (GroupCount groups) = HouseRules :| gated
         SweepClean -> []
     depth = case tier of
         Sensitive -> Deep
-        Code _ -> Standard
-        DocsOnly _ _ -> Standard
+        Code -> Standard
+        DocsOnly _ -> Standard
 
 -- | The locked reviewers named for the lead.
 lockedNames :: NonEmpty LockedReviewer -> Text

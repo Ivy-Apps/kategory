@@ -4690,7 +4690,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             ParentLog parent ->
                 Bifunctor.first
                     (Refusing . FoldRefused)
-                    (Fold.reviewHolds parent.requirements state n event)
+                    (Fold.reviewHolds parent.requirements n event)
         maybe (Right ()) (Left . Refusing . SliceJobFixed) (Fold.jobChanged state event)
         -- The groups' cap is the command's: the fold takes any count, so a log under a looser cap replays.
         Bifunctor.first
@@ -4698,7 +4698,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             (Fold.groupsWithinCap reviewed state n event)
         {- Only a pick the fold takes: the fold refuses, and logs, one
         lacking a verdict. -}
-        case ( Fold.reviewHolds reviewed state n event
+        case ( Fold.reviewHolds reviewed n event
              , Fold.unmetWithReReviewLeft g state event
              , Fold.fixSlicing g state event
              ) of

@@ -65,7 +65,6 @@ import State.Review.Seed (
     Sweep (..),
     Tier (..),
     Tiered (..),
-    Triviality (..),
     noFacts,
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..))
@@ -383,17 +382,15 @@ spec = describe "State.Cli.Command" $ do
                 , ["code", "--changes-model"]
                 , ["code", "--changes-tests"]
                 , ["docs-only", "--sweep-hit"]
-                , ["code", "--trivial"]
-                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit", "--trivial"]
+                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit"]
                 ]
                 `shouldBe` map
                     (Right . stepTook . (`ReviewPlanDone` []))
-                    [ Tiered (DocsOnly SweepClean NotTrivial) noFacts
-                    , Tiered (Code NotTrivial) noFacts {changesModel = True}
-                    , Tiered (Code NotTrivial) noFacts {changesTests = True}
-                    , Tiered (DocsOnly SweepHit NotTrivial) noFacts
-                    , Tiered (Code Trivial) noFacts
-                    , Tiered (DocsOnly SweepHit Trivial) (DiffFacts True True)
+                    [ Tiered (DocsOnly SweepClean) noFacts
+                    , Tiered Code noFacts {changesModel = True}
+                    , Tiered Code noFacts {changesTests = True}
+                    , Tiered (DocsOnly SweepHit) noFacts
+                    , Tiered (DocsOnly SweepHit) (DiffFacts True True)
                     ]
 
         it "records a review's requirement groups after its tier, one argument each" $
@@ -401,14 +398,10 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` Right
                     ( stepTook
                         ( ReviewPlanDone
-                            (Tiered (Code NotTrivial) noFacts)
+                            (Tiered Code noFacts)
                             [requirementId 1 :| [requirementId 2], requirementId 3 :| []]
                         )
                     )
-
-        it "refuses a sensitive diff called trivial: a sensitive diff never is" $
-            recorded ["review_plan.done", "sensitive", "--trivial"]
-                `shouldBe` Left "record review_plan.done"
 
         it "refuses a sweep hit on a code or sensitive diff: only docs-only is swept" $
             map

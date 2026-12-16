@@ -203,8 +203,6 @@ requirement_ungrouped
   fix: state record review_plan.done "<tier>" R1,R2  # one group of every live requirement; with the switches it had
 too_many_groups
   fix: state record review_plan.done "<tier>" R1,R2  # one group of every live requirement; with the switches it had
-groups_on_trivial
-  fix: state record review_plan.done "<tier>"  # with the switches it had
 not_at_fan
   fix: state next
 not_voidable

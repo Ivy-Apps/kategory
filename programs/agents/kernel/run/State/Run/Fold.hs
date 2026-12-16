@@ -220,7 +220,6 @@ import State.Review.Seed (
     GroupCount (..),
     Tiered (..),
     lockedReviewers,
-    takesNoGroup,
  )
 import State.Review.Slot (Placed (..), Slot)
 import State.Review.Verification (VerifierGroup)
@@ -646,8 +645,6 @@ data Refusal
       or past the cap: the live requirements, then why.
       -}
       Ungroupable [RequirementId] (Requirement.GroupingRefusal RequirementId)
-    | -- | Requirement groups on a trivial diff at Low, which takes none ('takesNoGroup'): the lead judges each requirement itself.
-      GroupsOnTrivial
     | -- | A child's event no fan-out holds, or a task added, where the run is at no fan-out's state and has none.
       NotAtFan
     | -- | A void naming no line the run replays: no such seq, a line voided already, or a void.
@@ -1885,7 +1882,7 @@ walked g state n scope outcome@(AnyOutcome _ some) = do
                 Triages verdicts -> (Just (picksFrom verdicts review), state.assessment)
                 HandingBack assessed -> (state.judgement, assessed)
     case requirementsAt state.start of
-        OwnLog -> heldAgainst state.requirements state name effect
+        OwnLog -> heldAgainst state.requirements name effect
         -- The fold reads one log: the shell checks against the parent's ('reviewHolds').
         ParentLog _ -> Right ()
     case (edge.to == At from, awaitedOpen g state from) of
@@ -2110,45 +2107,43 @@ requirementsAt start = case start.flow of
     Leads _ -> OwnLog
 
 {- | The outcome this event records, at seq @n@, holds against these
-requirements: its groups partition them, its verdicts judge each. The fold
-checks a run's own ('walked'); the shell, which reads the parent's log,
-checks a review run's under a parent with this before it writes.
+requirements: its verdicts judge each. The fold checks a run's own
+('walked'); the shell, which reads the parent's log, checks a review run's
+under a parent with this before it writes. Whether a review's groups
+partition them is 'groupsWithinCap's, as the outcome is recorded.
 -}
-reviewHolds :: Requirements -> RunState -> Natural -> Event -> Either Refusal ()
-reviewHolds requirements state n event = case outcomeOf event of
+reviewHolds :: Requirements -> Natural -> Event -> Either Refusal ()
+reviewHolds requirements n event = case outcomeOf event of
     Just (scope, outcome) ->
         heldAgainst
             requirements
-            state
             (tookEvent scope outcome)
             (effects n scope outcome)
     Nothing -> Right ()
 
--- | What the outcome needs of the requirements it is checked against: a pick's or a triage's totality, a review's groups.
-heldAgainst ::
-    Requirements -> RunState -> EventName -> Effect -> Either Refusal ()
-heldAgainst requirements state event effect = do
+{- | What the outcome needs of the requirements it is checked against: a
+pick's or a triage's totality. The fold never checks that a review's groups
+partition them: 'groupsWithinCap' refuses an ungrouped plan or triage as it
+is recorded, so every stored log replays, one whose groups a later void or
+an older rule left short too.
+-}
+heldAgainst :: Requirements -> EventName -> Effect -> Either Refusal ()
+heldAgainst requirements event effect =
     traverse_ (total requirements event) effect.judged
-    traverse_ (reviewed Uncapped requirements state) effect.reviewing
 
 {- | The groups this event's outcome records, at seq @n@, partition these
-requirements within their cap at the run's Fuel: the command's check, as
-the outcome is recorded.
+requirements, a new plan's within their cap at the run's Fuel: the
+command's check, as the outcome is recorded, never the fold's, so a log
+written under a looser rule still replays.
 -}
 groupsWithinCap ::
     Requirements -> RunState -> Natural -> Event -> Either Refusal ()
 groupsWithinCap requirements state n event = case outcomeOf event of
     Just (scope, outcome) ->
         traverse_
-            (reviewed Capped requirements state)
+            (reviewed requirements state)
             (effects n scope outcome).reviewing
     Nothing -> Right ()
-
-{- | Whether a review's groups are held to their cap: as an outcome is
-recorded, never in the fold, so a log written under a looser cap still
-replays.
--}
-data GroupCap = Capped | Uncapped
 
 -- | What a review run's outcome needs of its groups and reviewers.
 reviewingBy :: Outcome (s :: ReviewRunStep) l -> Maybe Reviewing
@@ -2201,35 +2196,26 @@ picksFrom verdicts review =
 
 {- | The review run holds what its outcome needs ('Reviewing'): its groups,
 drawn or held by its reviewers, partition the live requirements, a new
-plan's within the cap at the run's Fuel when 'Capped'. A trivial diff at Low
-('takesNoGroup') takes no group: the lead judges each requirement itself, as
-the triage's totality still asks.
+plan's within the cap at the run's Fuel.
 -}
-reviewed ::
-    GroupCap -> Requirements -> RunState -> Reviewing -> Either Refusal ()
-reviewed cap requirements state = \case
-    Partitions tiered groups -> partitioned cap (Just tiered) groups
-    -- Groups planned before, perhaps at a higher Fuel: only a new plan meets the cap.
-    StillPartitions ->
-        partitioned
-            Uncapped
-            state.tiered
-            [ group
-            | Placed {reviewer = Grouped _ group} <-
-                Work.nodesOf Reviewer.kind state.reviewers
-            ]
+reviewed :: Requirements -> RunState -> Reviewing -> Either Refusal ()
+reviewed requirements state =
+    Bifunctor.first (Ungroupable live) . \case
+        Partitions _ groups ->
+            Requirement.cappedPartition
+                (atFuel (fuelOf state) (Requirement.requirementGroups (genericLength live)))
+                whole
+                groups
+        -- Groups planned before, perhaps at a higher Fuel: only a new plan meets the cap.
+        StillPartitions ->
+            Requirement.partition
+                whole
+                [ group
+                | Placed {reviewer = Grouped _ group} <-
+                    Work.nodesOf Reviewer.kind state.reviewers
+                ]
   where
-    partitioned held tiered groups = case (any (takesNoGroup (fuelOf state) . (.tier)) tiered, groups) of
-        (True, []) -> Right ()
-        (True, _ : _) -> Left GroupsOnTrivial
-        (False, _) ->
-            Bifunctor.first (Ungroupable live) $ case held of
-                Capped ->
-                    Requirement.cappedPartition
-                        (atFuel (fuelOf state) (Requirement.requirementGroups (genericLength live)))
-                        (Set.fromList live)
-                        groups
-                Uncapped -> Requirement.partition (Set.fromList live) groups
+    whole = Set.fromList live
     live = map fst (Requirement.live requirements)
 
 -- | The correction an @adjust@ records.

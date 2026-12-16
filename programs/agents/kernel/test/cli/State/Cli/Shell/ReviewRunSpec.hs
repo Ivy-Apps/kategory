@@ -40,7 +40,6 @@ import State.Review.Reviewer (Reviewer (Grouped))
 import State.Review.Seed (
     Tier (Code),
     Tiered (..),
-    Triviality (NotTrivial),
     noFacts,
  )
 import State.Review.Slot (wholeDiff)
@@ -76,7 +75,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             advice <- atPlan world ["--pr", prUrl]
             take 1 advice
                 `shouldBe` [ "RUN state record review_plan.done <docs-only|code|sensitive> [R<number>,... ...] "
-                                <> "[--changes-model] [--changes-tests] [--sweep-hit] [--trivial]"
+                                <> "[--changes-model] [--changes-tests] [--sweep-hit]"
                            ]
             advice `shouldContain` ["  it reviews the PR " <> prUrl]
 
@@ -295,7 +294,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 ( appendEvent
                     ( stepTook
                         ( ReviewPlanDone
-                            (Tiered (Code NotTrivial) noFacts)
+                            (Tiered Code noFacts)
                             [requirementId 1 :| [], requirementId 2 :| []]
                         )
                     )
@@ -305,30 +304,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             ran <- state world ["show"]
 
             (ran.code, ran.err) `shouldBe` (0, [])
-
-        it
-            "at Low on a trivial diff, refuses any group, plants house-rules alone and still judges every requirement"
-            $ \world -> do
-                _ <- atPlanAt "low" world ["--pr", prUrl]
-                addRequirements world
-                advice <- succeeded =<< state world ["next"]
-                grouping <-
-                    state world ["record", "review_plan.done", "code", "--trivial", "R1,R2"]
-                _ <-
-                    succeeded =<< state world ["record", "review_plan.done", "code", "--trivial"]
-                listed <- reviewerLines world
-                handsBackReady world "a0" "house-rules"
-                partial <- state world ["record", "triage.done", "--verdict", "R1=met"]
-
-                (grouping.code, take 1 grouping.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: the requirement groups - a trivial diff at Low takes no group: house-rules reviews it alone and you judge every requirement"
-                                   ]
-                               )
-                any ("takes no group: record none" `Text.isInfixOf`) advice `shouldBe` True
-                listed `shouldBe` ["reviewer house-rules (locked): planned"]
-                (partial.code, any ("R2" `Text.isInfixOf`) partial.err) `shouldBe` (2, True)
 
         it
             "stays at review_agents while a reviewer is not done, then moves on to triage by itself"
@@ -1612,7 +1587,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 editLog
                     world
                     ( appendEvent
-                        (stepTook (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) []))
+                        (stepTook (ReviewPlanDone (Tiered Code noFacts) []))
                     )
                 ran <-
                     hook world "handback" (handedBackBy "verifier" "v1" (verdictsOf [proven major]))

@@ -19,7 +19,6 @@ import State.Review.Seed (
     GroupCount (..),
     Sweep (..),
     Tier (..),
-    Triviality (..),
     lockedReviewers,
     noFacts,
  )
@@ -37,15 +36,15 @@ spec = describe "lockedReviewers" $ do
             take 1 seeded === [HouseRules]
             length (filter (== HouseRules) seeded) === 1
 
-    it "seeds blockers on code and sensitive diffs, but a trivial one at Low"
+    it "seeds blockers on code and sensitive diffs at every Fuel"
         . hedgehog
         $ do
             (fuel, tier, facts, groups) <- seeding
             let seeded = lockedReviewers fuel tier facts groups
             case tier of
-                DocsOnly _ _ -> pure ()
-                Code trivial -> any isBlockers seeded === (fuel /= Low || trivial == NotTrivial)
-                Sensitive -> any isBlockers seeded === True
+                DocsOnly _ -> pure ()
+                Code -> assert (any isBlockers seeded)
+                Sensitive -> assert (any isBlockers seeded)
 
     it "seeds a deep blockers exactly on a sensitive diff" . hedgehog $ do
         (fuel, tier, facts, groups) <- seeding
@@ -56,7 +55,7 @@ spec = describe "lockedReviewers" $ do
         . hedgehog
         $ do
             (_, _, facts, groups) <- seeding
-            tier <- forAll (Gen.element [Code NotTrivial, Code Trivial, Sensitive])
+            tier <- forAll (Gen.element [Code, Sensitive])
             fmap laneOf (lockedReviewers Max tier facts groups)
                 === HouseRulesLane
                     :| [BlockersLane, RegressionsLane, DataModelLane, TestsLane]
@@ -65,26 +64,15 @@ spec = describe "lockedReviewers" $ do
         (fuel, tier, facts, groups) <- seeding
         assert (all (spawnable . laneOf) (lockedReviewers fuel tier facts groups))
 
-    it "seeds house-rules alone on a trivial docs-only or code diff at Low"
-        . hedgehog
-        $ do
-            (_, _, facts, groups) <- seeding
-            sweep <- forAll Gen.enumBounded
-            tier <- forAll (Gen.element [DocsOnly sweep Trivial, Code Trivial])
-            lockedReviewers Low tier facts groups === HouseRules :| []
-
-    it "seeds at Low on a diff that is not trivial as at Balanced" . hedgehog $ do
-        (_, _, facts, groups) <- seeding
-        sweep <- forAll Gen.enumBounded
-        tier <-
-            forAll (Gen.element [DocsOnly sweep NotTrivial, Code NotTrivial, Sensitive])
+    it "seeds at Low as at Balanced" . hedgehog $ do
+        (_, tier, facts, groups) <- seeding
         lockedReviewers Low tier facts groups
             === lockedReviewers Balanced tier facts groups
 
     describe "at Balanced" $ do
         it "seeds regressions on code only with no requirement group" $
-            ( lockedReviewers Balanced (Code NotTrivial) noFacts (GroupCount 0)
-            , lockedReviewers Balanced (Code NotTrivial) noFacts (GroupCount 1)
+            ( lockedReviewers Balanced Code noFacts (GroupCount 0)
+            , lockedReviewers Balanced Code noFacts (GroupCount 1)
             )
                 `shouldBe` ( HouseRules :| [Blockers Standard, Regressions]
                            , HouseRules :| [Blockers Standard]
@@ -100,10 +88,10 @@ spec = describe "lockedReviewers" $ do
 
         it
             "seeds on docs-only blockers on a sweep hit, the model lanes on a model change"
-            $ ( lockedReviewers Balanced (DocsOnly SweepClean NotTrivial) noFacts (GroupCount 0)
+            $ ( lockedReviewers Balanced (DocsOnly SweepClean) noFacts (GroupCount 0)
               , lockedReviewers
                     Balanced
-                    (DocsOnly SweepHit NotTrivial)
+                    (DocsOnly SweepHit)
                     noFacts {changesModel = True}
                     (GroupCount 0)
               )
@@ -112,10 +100,10 @@ spec = describe "lockedReviewers" $ do
                            )
 
     it "seeds the model lanes on docs-only at Max, and blockers on a sweep hit" $
-        ( lockedReviewers Max (DocsOnly SweepClean NotTrivial) noFacts (GroupCount 0)
+        ( lockedReviewers Max (DocsOnly SweepClean) noFacts (GroupCount 0)
         , lockedReviewers
             Max
-            (DocsOnly SweepHit NotTrivial)
+            (DocsOnly SweepHit)
             noFacts
             (GroupCount 0)
         )

@@ -317,8 +317,8 @@ lowest live group's reviewer checks the diff for unasked scope.
 -}
 duties :: Tier -> SourceOrigin -> [Slot] -> Slot -> [Duty]
 duties tier origin live slot = case tier of
-    DocsOnly _ _ -> []
-    Code _ -> carried
+    DocsOnly _ -> []
+    Code -> carried
     Sensitive -> carried
   where
     carried =

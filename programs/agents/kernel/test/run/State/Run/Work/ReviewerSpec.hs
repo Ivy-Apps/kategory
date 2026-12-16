@@ -339,8 +339,8 @@ spec = describe "State.Run.Work.Reviewer" $ do
                             === [GroupId firstGroup | null (onLane RegressionsLane), count > 0]
                         carrying RedFirstTest === (if null (onLane TestsLane) then running else [])
                 case tier of
-                    DocsOnly _ _ -> (carrying RegressionsSteps, carrying RedFirstTest) === ([], [])
-                    Code _ -> atCode
+                    DocsOnly _ -> (carrying RegressionsSteps, carrying RedFirstTest) === ([], [])
+                    Code -> atCode
                     Sensitive -> atCode
 
         it
@@ -359,8 +359,8 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         Gathered -> []
                 cover 5 "the lowest group checks" (not (null checking))
                 case tier of
-                    DocsOnly _ _ -> checking === []
-                    Code _ -> checking === underEngineer
+                    DocsOnly _ -> checking === []
+                    Code -> checking === underEngineer
                     Sensitive -> checking === underEngineer
 
     describe "the shards that fit the cap" $ do

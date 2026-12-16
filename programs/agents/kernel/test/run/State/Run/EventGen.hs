@@ -175,7 +175,6 @@ import State.Review.Seed (
     DiffFacts (..),
     Tier (..),
     Tiered (..),
-    Triviality (NotTrivial),
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
@@ -1220,7 +1219,7 @@ templates =
     , outcome (FixDone (Commit (Sha "") Set.empty))
     , outcome (ReReviewClean (Sha ""))
     , outcome (ReReviewRows (Sha ""))
-    , outcome (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) [])
+    , outcome (ReviewPlanDone (Tiered Code noFacts) [])
     , outcome ReviewGroupDone
     , outcome (TriageDone Map.empty)
     , outcome TriageRegroup
@@ -1564,12 +1563,12 @@ hookLine digest n event = (line n event) {source = Hook (Digest digest)}
 logOf :: NonEmpty Event -> NonEmpty Envelope
 logOf = NonEmpty.zipWith line (0 :| [1 ..])
 
--- | Any tier: docs-only, swept clean or hit, or code, trivial or not, or sensitive.
+-- | Any tier: docs-only, swept clean or hit, or code, or sensitive.
 genTier :: Gen Tier
 genTier =
     Gen.choice
-        [ DocsOnly <$> Gen.enumBounded <*> Gen.enumBounded
-        , Code <$> Gen.enumBounded
+        [ DocsOnly <$> Gen.enumBounded
+        , pure Code
         , pure Sensitive
         ]
 
