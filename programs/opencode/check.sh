@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154,SC2312 # check.nix sets the inputs, and a masked failure fails the assertion around it
+# shellcheck shell=bash disable=SC2154,SC2310,SC2312 # check.nix sets the inputs, and a masked failure fails the assertion around it
 # checks.opencode: runs opencode-kategory ($kategory) offline in a fresh HOME
 # and asserts on what OpenCode itself reports - `debug config`, `debug
 # agents` - and on one `run --auto` against the scripted model
