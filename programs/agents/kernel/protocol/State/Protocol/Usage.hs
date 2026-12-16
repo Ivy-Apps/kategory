@@ -30,7 +30,7 @@ module State.Protocol.Usage (
     inputTokens,
     cacheWriteTokens,
     reasoningTokens,
-    Decoded (..),
+    OtlpUsage (..),
     EnvelopeError,
     envelopeErrorText,
     decodeOtlpLogs,
@@ -359,7 +359,7 @@ reasoningOf = \case
 {- | What one OTLP logs export request held: the row of each Claude Code
 request it carried, and how many of those made no row.
 -}
-data Decoded = Decoded {rows :: [UsageRow], rejected :: Natural}
+data OtlpUsage = OtlpUsage {rows :: [UsageRow], rejected :: Natural}
     deriving stock (Eq, Show)
 
 -- | Why a body is no OTLP/HTTP JSON logs export request at all, in aeson's words.
@@ -375,7 +375,7 @@ unknown fields are ignored, as OTLP says. Each request record is decoded
 alone: a bad one is counted in 'rejected' and never fails the batch. Only a
 body that is no such request is an 'EnvelopeError'.
 -}
-decodeOtlpLogs :: Lazy.ByteString -> Either EnvelopeError Decoded
+decodeOtlpLogs :: Lazy.ByteString -> Either EnvelopeError OtlpUsage
 decodeOtlpLogs body =
     bimap
         (EnvelopeError . Text.pack)
@@ -385,8 +385,8 @@ decodeOtlpLogs body =
 -- | What one log record is to the @usage@ table.
 data LogRecord = OtherEvent | Rejected | Row UsageRow
 
-tally :: [LogRecord] -> Decoded
-tally = foldr add Decoded {rows = [], rejected = 0}
+tally :: [LogRecord] -> OtlpUsage
+tally = foldr add OtlpUsage {rows = [], rejected = 0}
   where
     add = \case
         OtherEvent -> id

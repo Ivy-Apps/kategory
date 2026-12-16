@@ -7,14 +7,14 @@ import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Hedgehog (Gen, assert, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Protocol.Usage (
     CacheWrite (..),
-    Decoded (..),
     EnvelopeError,
+    OtlpUsage (..),
     Raw (..),
     Reported (Reported),
     Sender (..),
@@ -30,7 +30,6 @@ import State.Protocol.Usage (
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.UsageGen (genRaw, genReported)
 import State.Run.Event (SessionId (..))
-import State.Run.EventGen (genTime)
 import State.Run.Id (AgentId (..), Key (..))
 import State.Show (timeText)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -142,7 +141,7 @@ spec = describe "State.Protocol.Usage" $ do
                 (effort, raw) <- forAll genOtel
                 row <- evalEither (parseUsageRow raw)
                 decode [[apiRequest ints timing effort raw]]
-                    === Right Decoded {rows = [row], rejected = 0}
+                    === Right OtlpUsage {rows = [row], rejected = 0}
 
         it "decodes a batch alike with unknown fields and other events in it" . hedgehog $ do
             batch <- forAll (Gen.list (Range.linear 0 3) genRecords)
@@ -174,10 +173,11 @@ spec = describe "State.Protocol.Usage" $ do
                                 , cacheWrite5m = Just 0
                                 , cacheWrite1h = Just 0
                                 }
-                decodeOtlpLogs claudeCode `shouldBe` Right Decoded {rows = [row], rejected = 0}
+                decodeOtlpLogs claudeCode
+                    `shouldBe` Right OtlpUsage {rows = [row], rejected = 0}
 
         it "takes an empty request for one of no records" $
-            decodeOtlpLogs "{}" `shouldBe` Right Decoded {rows = [], rejected = 0}
+            decodeOtlpLogs "{}" `shouldBe` Right OtlpUsage {rows = [], rejected = 0}
 
         it "refuses a body that is no OTLP JSON logs request" $
             map
@@ -197,7 +197,7 @@ spec = describe "State.Protocol.Usage" $ do
                 [minBound .. maxBound]
                 `shouldBe` replicate
                     (length [minBound .. maxBound :: Flaw])
-                    (Right Decoded {rows = [], rejected = 1})
+                    (Right OtlpUsage {rows = [], rejected = 1})
   where
     session = SessionId "session-1"
     otel = good {source = Otel (Just "high")}
@@ -274,7 +274,7 @@ data Flaw
     deriving stock (Show, Bounded, Enum)
 
 -- | The rows of an export request of one resource per list of records.
-decode :: [[LogRecord]] -> Either EnvelopeError Decoded
+decode :: [[LogRecord]] -> Either EnvelopeError OtlpUsage
 decode = decodeOtlpLogs . encode . request
 
 request :: [[LogRecord]] -> Value
@@ -364,7 +364,8 @@ genOtel :: Gen (Maybe Text, Raw)
 genOtel = do
     raw <- genRaw
     effort <- Gen.maybe (Gen.element ["low", "high", "max"])
-    time <- Gen.filter (>= UTCTime (fromGregorian 1970 1 1) 0) genTime
+    milliseconds <- Gen.integral (Range.linear 0 (4102444800 * 1000 :: Integer))
+    let time = posixSecondsToUTCTime (fromInteger milliseconds / 1000)
     pure (effort, raw {source = Otel effort, time})
 
 -- | Records of one resource: request records that make a row, flawed ones and other events.
