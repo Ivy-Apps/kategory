@@ -179,7 +179,6 @@ let
             hookManifest = hookAdapter.manifest;
             shellTools = toString tools.shell.tools;
           };
-          ".gitignore" = gitignore;
           # A private server per launch. Else `opencode` joins a shared
           # background one on a fixed port, which keeps the config and
           # environment of the launch that started it.
