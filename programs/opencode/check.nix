@@ -18,7 +18,7 @@ pkgs.runCommand "opencode-check"
   {
     nativeBuildInputs = [
       pkgs.jq
-      pkgs.curl
+      pkgs.python3
     ];
     env = {
       kategory = lib.getExe kategory;
@@ -27,6 +27,8 @@ pkgs.runCommand "opencode-check"
       tiers = builtins.toJSON tiers;
       lead_roles = builtins.toJSON leadRoles;
       skills = builtins.toJSON skills;
+      prelude = "${./headless-prelude.sh}";
+      scripted_model = "${./scripted-model.py}";
     };
   }
   ''
