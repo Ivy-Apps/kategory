@@ -59,6 +59,32 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   the reasoning) and holds the harness event names. This deviates from the
   kernel's vendor-free rule (`.claude/rules/agents-kernel.md`) on purpose:
   one module owns the quirks, so the rows mean one thing whoever sent them.
+- **The OTel listener.** `state listener` serves OTLP/HTTP logs on
+  `127.0.0.1:4318`, the OTLP/HTTP default (`--port` for tests). Each
+  `claude_code.api_request` record becomes one `otel` row.
+  - **Loopback only.** It binds 127.0.0.1, so no other machine reaches it.
+  - **No browser.** A web page may post to a loopback port. So any
+    `Origin` header, or a `Host` other than `127.0.0.1` or `localhost` with
+    this port, gets 403.
+  - **JSON only.** OTLP says a server should take protobuf too. Claude Code
+    sends JSON as configured, so protobuf gets 415. Gzip is read. Over
+    16 MiB on the wire or 64 MiB inflated gets 413.
+  - **One bad record drops alone.** A body that is not OTLP gets 400. A bad
+    record is counted in `partialSuccess.rejectedLogRecords`, and the rest
+    are stored.
+  - **200 after the commit**, so a row is in the store once Claude Code's
+    export returns.
+  - **A newer kernel stops it.** Its start opens the store as every command
+    does: it migrates and rebuilds stale projections. Each batch's open
+    refuses a newer schema or other projections instead. The batch gets
+    503, and the listener exits non-zero. Its next start runs the new
+    binary.
+  - **A taken port** makes it exit 1 with one stderr line naming the port.
+  - **Six hours idle** and it exits 0: far above the lead's 31 minute wake
+    sleep.
+  - **Two start paths.** On the factory, a host systemd user unit restarts
+    it always. In claude-kategory, a SessionStart hook starts it detached,
+    with an env scrubbed of tokens. A second start fails to bind and exits.
 - **A file of our own.** The first migration sets `application_id`
   1263685196 (the bytes `KRNL`), and `user_version` counts the migrations
   applied. Open refuses a file with another `application_id` or a newer
@@ -123,6 +149,11 @@ The log laws and their tests:
 - The store is per machine user: runs on another machine are not linked.
 - Two writers serialise on the one write lock. A run appends a few events
   per command, so the wait is short.
+- A session idle over six hours, or whose listener died, stores only its
+  estimated hook rows until its next start: Claude Code does not retry a
+  refused connection.
+- Another collector on port 4318 means no `otel` rows. A second copy of
+  the listener cannot tell it from its own.
 - A file snapshotted into `blobs` by mistake is removed by hand: drop
   `blobs_no_delete`, delete the row, recreate the trigger.
 
