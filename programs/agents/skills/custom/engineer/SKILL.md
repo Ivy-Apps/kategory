@@ -185,8 +185,8 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | ready | you | done: gaps; skipped: gaps |
 | gaps | you | done: end |
 
-Every Fuel keeps Confirm, derisk, the security review, fact-gap
-research and describe's fix of the final rows.
+Every Fuel keeps Confirm, the security review, fact-gap research and
+describe's fix of the final rows. The kernel records each skip itself.
 
 ## State hooks
 
@@ -230,7 +230,8 @@ is the only one.
 Never re-ask a brief's or design issue's `## Decisions`: interview only its
 open questions and the gaps research opens.
 
-**Derisk.** After the notes, a second research loop on its own meters. Spawn
+**Derisk**, where your Derisk row runs it. After the notes, a second
+research loop on its own meters. Spawn
 the skeptic first: it runs a pre-mortem on the notes. Then spawn researchers
 for the fact groups it opens. Its interview asks what gather's skipped. Note
 each fact no one can settle now as a known unknown for the plan.
@@ -250,8 +251,8 @@ its tests: about 300 changed lines and 10 files at most, golden fixtures
 aside. A larger concern splits along its seams. A slice waits only on slices
 whose merged work it needs or whose files it edits. The rest run in parallel.
 
-The refine passes (simplify, generalize, standards, align) run at every
-Fuel: each hands back findings, never a plan. A plan with no clean
+The refine passes (simplify, generalize, standards, align) run where your
+Refine row says: each hands back findings, never a plan. A plan with no clean
 generalization stays as it is. You alone edit `plan.md`: apply the rows you accept, never against a
 settled decision, and log every row, taken or not, in the plan's
 `## Considered options` table, `| Pass | Finding | Taken? | Why |`. It stays
@@ -295,6 +296,7 @@ whose fixers run as Implement says.
 
 ### Describe: describe, visual, simplify_pr
 
+`visual` and `simplify_pr` run where your Polish row says. When they run,
 `ready` waits for the pr-simplifier's `Simplified: <sha>` line. Then, in a
 run with no parent, notify: the draft is complete and CI runs.
 
@@ -309,7 +311,7 @@ run with no parent, notify: the draft is complete and CI runs.
   `gh secret list` (`--env <env>` for a job with an `environment:`,
   `--org <owner>` for an org repository).
   A missing secret is a `Security` question.
-- On green and simplified, `gh pr ready <n>`, then, in a run with no parent,
+- On green, and simplified where Polish runs, `gh pr ready <n>`, then, in a run with no parent,
   notify, pasting the body's `## What & Why` and, for a UI or runtime
   change, the optional next step `/qa <PR>` in a fresh session. Only the
   user runs it.

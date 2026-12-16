@@ -197,12 +197,14 @@ breach `[Architecture]`, a bug `[Code]`.
 point and more than once: each finalize writes its own design. It runs the
 engineer's Propose on the design, then hands it back to the talk.
 
-1. **Derisk.** As the `derisk` steps say: a skeptic and researchers on the
-   notes so far, then the questions the talk skipped.
+1. **Derisk**, where your Derisk row runs it. As the `derisk` steps say: a
+   skeptic and researchers on the notes so far, then the questions the
+   talk skipped.
 2. **Propose.** Write the design in
    `${CLAUDE_SKILL_DIR}/references/deliver.md`'s sections, at the levels the
    talk settled. `state record plan.done <path>` registers it as the run's
-   plan. The refine passes review it. You alone edit the design. A finding
+   plan. The refine passes review it where your Refine row runs them. You
+   alone edit the design. A finding
    you reject for a real alternative goes into its `## Alternatives
    considered`. Log
    every row, taken or not, in your notes' `## Considered options` table,

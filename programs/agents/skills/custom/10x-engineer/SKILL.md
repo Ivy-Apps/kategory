@@ -197,8 +197,9 @@ has settled its Decisions: interview only its Open questions and new gaps,
 and carry its Decisions, Trade-offs & gaps and Acceptance criteria into the
 task's brief as they stand.
 
-Derisk runs after the notes, as the engineer's does: the skeptic's
-pre-mortem first, then researchers for what it opens.
+Derisk runs after the notes where your Derisk row says. It runs as the
+engineer's does: the skeptic's pre-mortem first, then researchers for what
+it opens.
 
 ### Propose: plan, refine, present, confirm
 
@@ -226,8 +227,8 @@ starts once its dependency is merged.
 Use an epic when children depend on each other or must ship together;
 otherwise independent PRs.
 
-The refine passes (simplify, generalize, standards, align) run, each
-handing back findings, never a plan. You alone edit `plan.md`: apply a row
+The refine passes (simplify, generalize, standards, align) run where your
+Refine row says. Each hands back findings, never a plan. You alone edit `plan.md`: apply a row
 where the Rule test holds, as a ruling; a real open choice is the user's.
 Log every row, taken or not and why, in the plan's `## Considered options`
 table, `| Pass | Finding | Taken? | Why |`.
@@ -246,7 +247,7 @@ spawn. Never a `--detach` placeholder, and never removed before its PR merges.
 `--shape round_on:<url>` makes a round task on that PR: its child skips
 `ready`, and its READY settles it `kept`. `--plan parent_decided` marks a
 task whose plan is already settled: its child skips present and confirms
-without asking you. It still runs the refine passes on its own plan. `<base>` is what the task's
+without asking you. It still runs the refine passes on its own plan, as its Fuel says. `<base>` is what the task's
 branch starts from, one of:
 
 - `on_default`: the repo's default branch.

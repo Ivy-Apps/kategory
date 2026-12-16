@@ -251,8 +251,10 @@ change is for, in two or three sentences of your own.
    Past the cap, `state shard defer` files no reviewer needs, with a
    reason. Name the code a shard moves or rewrites with `--port`.
 
-The kernel seeds the locked reviewers from the tier and facts, house-rules
-always: never drop one.
+The kernel seeds the locked reviewers from the Fuel, tier and facts,
+house-rules always: never drop one. Low seeds house-rules and blockers
+alone, on every tier. Your Unread files row says what happens to files a
+reviewer left unread.
 
 ### owners
 

@@ -32,9 +32,9 @@ detect     standard items, stacks, UI
 mode       bootstrap | stop
 gather     interview: VISION.md,
            toolchain, commands, shape
-derisk     skeptic + researchers
+derisk     skeptic + researchers (not at Low)
 plan       missing items by priority
-refine     four passes
+refine     four passes (not at Low)
 present    the plan
 confirm    "Yes, file it"
 adopt      record done
@@ -160,7 +160,7 @@ section says why.
 
 ## Plan
 
-**Derisk** is the `derisk` step, as architect's Finalize says in its Derisk
+**Derisk**, where your Derisk row runs it, is the `derisk` step, as architect's Finalize says in its Derisk
 step, in `~/.claude/skills/architect/SKILL.md`. A skeptic and researchers
 work on the plan's unknowns: tool versions, the stack traps, the CI runner.
 Then ask the questions the interview skipped.

@@ -151,7 +151,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Example: "Researchers: 5 of 30 used". (`State/Category/Meter.hs`)
 - **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
   The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial, and Low runs the same short line on any task, sensitive or not.
-  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel. (`State/Category/Fuel.hs`)
+  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel, and the kernel records every skip itself. (`State/Category/Fuel.hs`, `State/Protocol/Advice.hs`)
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `State/Flow/Role/Engineer.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
@@ -184,6 +184,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Resumable | the next action is a function of the log alone | a run is its log | `State/Cli/Resume.hs`, `state handover` |
 | Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `State/Run/Fold.hs`, `kernel/test/log/State/Run/FoldSpec.hs` |
 | Bounded | every cap refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `State/Category/Meter.hs`, `kernel/test/category/State/Category/FuelSpec.hs` |
+| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/test/cli/State/Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`, `kernel/test/cli/State/Cli/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/test/cli/State/Category/LawsSpec.hs` |
 | Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `State/Run/Ask.hs` |
 | Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `State/Category/Graph.hs`, `State/Run/Fold.hs`, `hooks/guards/wait-guard/` |
