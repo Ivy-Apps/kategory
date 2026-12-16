@@ -74,6 +74,15 @@ let
   review = mkFlavor reviewFlavor;
   # The same, its gh the fake one: a review offline, in a check.
   reviewOffline = mkFlavor (reviewFlavor // { gh = dryRunGh; });
+
+  # What headless-prelude.sh reads, for each check that runs the review flavor
+  # against the scripted model.
+  scriptedEnv = {
+    kategory = lib.getExe review.kategory;
+    inherit ((import ./codegen/tools.nix).delegate) spawner;
+    prelude = "${./headless-prelude.sh}";
+    scripted_model = "${./scripted-model.py}";
+  };
 in
 {
   inherit (local) kategory;
@@ -117,16 +126,12 @@ in
           pkgs.jq
           pkgs.python3
         ];
-        env = {
-          kategory = lib.getExe review.kategory;
+        env = scriptedEnv // {
           plugin = "${review.kategory.configDir}/plugin/kategory.js";
           hook_manifest = review.hookAdapter.manifest;
           review_kategory = lib.getExe reviewOffline.kategory;
           state = lib.getExe agents.state;
           review_loop = lib.getExe reviewLoop;
-          inherit ((import ./codegen/tools.nix).delegate) spawner;
-          prelude = "${./headless-prelude.sh}";
-          scripted_model = "${./scripted-model.py}";
         };
       }
       ''
@@ -135,6 +140,31 @@ in
         (cd review && bash ${./check-headless-review.sh})
         (cd resume && bash ${./check-headless-resume.sh})
         touch "$out"
+      '';
+
+  # checks.probe-opencode-hooks: the pinned OpenCode's hook contract, offline
+  # against the scripted model, as checks.probe-agents-hooks is Claude Code's:
+  # see check-probe-hooks.sh. Its output is its summary line.
+  checkProbeHooks =
+    pkgs.runCommand "probe-opencode-hooks"
+      {
+        nativeBuildInputs = [
+          pkgs.jq
+          pkgs.python3
+          pkgs.sqlite
+        ];
+        env = scriptedEnv // {
+          events = builtins.toJSON agents.hooks.vocabulary.events;
+        };
+      }
+      ''
+        summary="probe-agents-hooks: opencode ${opencode.version}"
+        if bash ${./check-probe-hooks.sh}; then
+          echo "$summary PASS" | tee "$out"
+        else
+          echo "$summary FAIL"
+          exit 1
+        fi
       '';
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser

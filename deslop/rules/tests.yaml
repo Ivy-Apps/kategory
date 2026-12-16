@@ -74,7 +74,8 @@ rules:
       - "programs/opencode/check-headless.sh"
       - "programs/opencode/check-headless-review.sh"
       - "programs/opencode/check-headless-resume.sh"
-      # The setup the three above source: their check runs it.
+      - "programs/opencode/check-probe-hooks.sh"
+      # The setup the four above source: their check runs it.
       - "programs/opencode/headless-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"
