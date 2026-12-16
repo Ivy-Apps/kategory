@@ -238,8 +238,32 @@ export default {
       }
     };
 
+    // Transforms run in the order they were registered, and OpenCode registers
+    // the one adding the user's skills after every plugin's. So each catalog
+    // change that still lists one registers this transform again, last, and
+    // drops the earlier one. It stays last: a rescan only reloads.
+    const dropUserSkills = (skills) => {
+      for (const skill of skills.list()) {
+        if (skill.path.startsWith(userSkills)) {
+          skills.remove(skill.id);
+        }
+      }
+    };
+    let skillTransform = await ctx.skill.transform(dropUserSkills);
+    const keepSkillTransformLast = async () => {
+      const { data } = await ctx.skill.list();
+      if (data.some((skill) => skill.path.startsWith(userSkills))) {
+        const earlier = skillTransform;
+        skillTransform = await ctx.skill.transform(dropUserSkills);
+        await earlier.dispose();
+      }
+    };
+
     const onEvent = async (event) => {
       switch (event.type) {
+        case "skill.updated":
+          await keepSkillTransformLast();
+          break;
         case "session.synthetic": {
           const { sessionID, metadata } = event.data;
           if (
@@ -273,6 +297,7 @@ export default {
     // and the next still runs, as no caller awaits this loop.
     const events = ctx.event.subscribe({
       types: [
+        "skill.updated",
         "session.synthetic",
         "session.execution.failed",
         "session.compaction.ended",
@@ -524,14 +549,6 @@ export default {
         ? failed(`child deadline passed: ${result.error.message}`)
         : result;
     };
-
-    await ctx.skill.transform((skills) => {
-      for (const skill of skills.list()) {
-        if (skill.path.startsWith(userSkills)) {
-          skills.remove(skill.id);
-        }
-      }
-    });
 
     await ctx.tool.transform((tools) =>
       tools.add({
