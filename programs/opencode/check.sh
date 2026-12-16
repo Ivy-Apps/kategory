@@ -180,7 +180,7 @@ jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the proj
 [[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
 
 # No agent gets a tool OpenCode 1.19.6 did not offer.
-v2_only='^(automation_.*|classify|generate_image|generate_video|opencode_session_.*|opencode_worktree_.*)$'
+v2_only='^(automation_.*|classify|generate_image|generate_video|opencode_.*)$'
 jq -se --arg v2_only "$v2_only" 'all(.[]; all(.tools[].name; test($v2_only) | not))' "$work/requests" >/dev/null ||
   fail "an agent got a tool OpenCode 1.19.6 did not offer: $(jq -sc --arg v2_only "$v2_only" '[.[].tools[].name | select(test($v2_only))] | unique' "$work/requests")"
 
