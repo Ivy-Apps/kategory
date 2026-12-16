@@ -224,10 +224,12 @@ meterRows g =
 -}
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
 skipRows skips =
-    [ FuelRow "Refactor" (fmap refactor when)
-    | Just when <-
-        [lookup (stepName Refactor) [(namedState name, when) | (name, when) <- skips]]
-    ]
+    take
+        1
+        [ FuelRow "Refactor" (fmap refactor when)
+        | (name, when) <- skips
+        , namedState name == stepName Refactor
+        ]
   where
     refactor = \case
         Never -> "always"

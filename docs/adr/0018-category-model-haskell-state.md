@@ -37,9 +37,9 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   `fuel.set`: the user's, or a 10x picks each child's. Fuel picks which
   optional steps a run may skip, each meter's limit and the full-review
   areas. It never rewires a flow. Every run ends merge-ready.
-- **Fuel alone decides a skip.** No level skips `refine`. At Low and
-  Balanced the kernel skips the refactor at 100 changed lines or fewer;
-  Max skips nothing. No rule about the task's size or kind skips a step.
+- **Fuel and the changed lines decide a skip.** No level skips `refine`.
+  At Low and Balanced the kernel skips the refactor at 100 changed lines or
+  fewer; Max skips nothing. No judgement of the task's kind skips a step.
 - **A worker only stops; its lead triages.** A worker that meets a
   question the repo, brief and plan do not settle commits, pushes and hands
   back `NEEDS_DECISION`. The lead holds the goals and the user's answers,
