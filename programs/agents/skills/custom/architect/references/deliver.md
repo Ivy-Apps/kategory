@@ -94,7 +94,27 @@ A prompt is a markdown file, `<notes>/prompt-<topic>.md`.
   `## Acceptance criteria` takes the criteria. Its `## The user's words`
   quotes the request that started the build, verbatim. A given prompt
   starts with `/engineer`.
-- **10x:** `/10x-engineer`, then these sections and the user's words. The
-  breakdown into tasks is the 10x's job.
+- **10x:** `/10x-engineer Fuel: <level>`, then an `## Authority` section,
+  these sections and the user's words. The prompt carries every user
+  decision. The breakdown into tasks is the 10x's job. Authority, in this
+  shape:
+
+```markdown
+## Authority
+
+- **The user and the architect own:** the intent, idea, principles,
+  high-level design and architecture, and every item under Decisions.
+  Follow them as written.
+- **You own the task breakdown.** The design gives none on purpose. Order
+  hints from the talk: <hints, or none>.
+- **Your engineers own the low-level implementation details** that fit the
+  design. They research their task more deeply than the architect did. Let
+  them decide those details.
+- **Push back before the breakdown is confirmed** if anything is infeasible
+  or goes against the design or its intent. After that, decide on the
+  user's behalf, log each decision, and mark the dangerous ones IMPORTANT
+  for the user's review at the end.
+- Pick each task's Fuel yourself.
+```
 
 An open question blocks a prompt: settle it in the talk first.
