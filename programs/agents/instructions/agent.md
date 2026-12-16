@@ -18,7 +18,7 @@ Base instructions for every agent.
 
 Every brief carries `Fuel: <level>`, and a brief you write passes it on: Low,
 Balanced or Max (the default), the tokens and time the user will spend. It sets
-loop budgets and the steps a trivial task may skip. A role that varies by Fuel
+loop budgets and the steps a small diff may skip. A role that varies by Fuel
 gets its Fuel rows.
 
 ## Gaps

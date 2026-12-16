@@ -93,7 +93,6 @@ import State.Category.Flow (
     nameText,
     namedState,
     qualify,
-    qualifyEvent,
  )
 import State.Category.Fuel (
     Area,
@@ -193,11 +192,6 @@ import State.Review.Handback (concernItems, renderFinding)
 import State.Review.Log (ReviewLog)
 import State.Review.Log qualified as Log
 import State.Review.Packet (fencedCauses, framedSources)
-import State.Review.Seed (
-    Tier (Code),
-    Triviality (Trivial),
-    takesNoGroup,
- )
 import State.Review.Slot (placedSlot, slotText)
 import State.Review.Slot qualified as Slot
 import State.Review.Verification (VerifierGroup)
@@ -702,29 +696,22 @@ due facts state = case (state.stopped, state.at) of
         IsReady -> True
         IsMerged -> False
         IsClosed -> False
-    -- The Fuel decides a skip, or the facts at a level that skips by changed lines; a trivial task's is the agent's.
+    -- The Fuel decides a skip, or the facts at a level that skips by changed lines.
     skipped place = case skipHere place.name of
         Just skip -> case atFuel (fuelOf state) skip.when of
             Never -> [skip.runs]
-            Skippable -> []
             AtOrBelow most ->
                 [ if changed <= most then skip.skips else skip.runs
                 | Just changed <- [facts.changedLines]
                 ]
         Nothing -> []
 
-{- | What decides the skip the run's Fuel leaves to the agent here: a
-trivial task's, with the record that takes it, or the changed lines 'due'
-could not read.
+{- | What decides the skip the run's Fuel leaves to the agent here: the
+changed lines 'due' could not read.
 -}
 skippable :: RunState -> [Text]
 skippable state = case (state.stopped, state.at) of
     (Nothing, At place) | Just skip <- skipHere place.name -> case atFuel level skip.when of
-        Skippable ->
-            [ fuelLabel level
-                <> ": skip it when the task is trivial: "
-                <> recordCommand (qualifyEvent place.scope (Catalog.outcomeEvent skip.skips))
-            ]
         AtOrBelow most ->
             [ fuelLabel level
                 <> ": skip it at or below "
@@ -2585,8 +2572,8 @@ atLine steps g state action more = case state.at of
             stepLines
                 place
                 ( reviewsLines state.start.flow
-                    <> seededLines (fuelOf state)
-                    <> [ groupsCapLine
+                    <> [ seededLine
+                       , groupsCapLine
                             (fuelOf state)
                             (genericLength (Requirement.live state.requirements))
                        ]
@@ -2766,14 +2753,11 @@ reviewsLines = \case
 
 {- | The locked reviewers the kernel seeds at @review_plan@, by its one rule
 ("State.Review.Seed"), from the tier and facts the lead records there: @state
-reviewers@ names them first. A trivial diff at Low takes no group at all.
+reviewers@ names them first.
 -}
-seededLines :: Fuel -> [Text]
-seededLines fuel =
+seededLine :: Text
+seededLine =
     "the tier and facts you record seed the locked reviewers, never dropped: state reviewers with the same --tier and switches names them first"
-        : [ "a trivial diff at Low takes no group: record none; house-rules reviews it alone and you judge every requirement"
-          | takesNoGroup fuel (Code Trivial)
-          ]
 
 -- | The requirement-groups cap for the live requirements now: it moves as they do.
 groupsCapLine :: Fuel -> Natural -> Text

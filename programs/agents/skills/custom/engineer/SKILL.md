@@ -121,8 +121,7 @@ which steps run, by the Fuel your run records.
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |
-| Skippable when trivial | `refine`, `refactor` | none | none |
-| Refactor | unless trivial | above about 100 changed lines | always |
+| Refactor | above about 100 changed lines | above about 100 changed lines | always |
 | Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |
 | Slices per plan | up to 36 | up to 48 | up to 150 |
 | Retries per slice | up to 1 | up to 2 | up to 5 |
@@ -246,8 +245,8 @@ its tests: about 300 changed lines and 10 files at most, golden fixtures
 aside. A larger concern splits along its seams. A slice waits only on slices
 whose merged work it needs or whose files it edits. The rest run in parallel.
 
-The refine passes (simplify, generalize, standards, align) run unless Low
-skips them: each hands back findings, never a plan. A plan with no clean
+The refine passes (simplify, generalize, standards, align) run at every
+Fuel: each hands back findings, never a plan. A plan with no clean
 generalization stays as it is. You alone edit `plan.md`: apply the rows you accept, never against a
 settled decision, and log every row, taken or not, in the plan's
 `## Considered options` table, `| Pass | Finding | Taken? | Why |`. It stays

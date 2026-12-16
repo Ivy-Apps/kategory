@@ -1110,7 +1110,6 @@ recordables =
                     tiered <- case tieredBy (`switched` a) raw of
                         Right tiered -> Right tiered
                         Left (NoTier _) -> Left ("no tier " <> raw)
-                        Left TrivialSensitive -> Left "a sensitive diff is never trivial: drop --trivial"
                         Left SweepOffDocs -> Left "only a docs-only diff is swept: drop --sweep-hit"
                     Plain . tookIn a.scope . ReviewPlanDone tiered
                         <$> traverse requirementGroup groups

@@ -55,7 +55,7 @@ import State.Category.Flow (
     Runner (..),
     Shape (..),
  )
-import State.Category.Fuel (PerFuel (..), SkipWhen (..))
+import State.Category.Fuel (PerFuel (..), SkipWhen (..), always)
 import State.Category.Meter (AtCap (..), Limit (..), Meter)
 import State.Category.Step (Sig, StepSet)
 import State.Category.Ty (KnownTy, NotSum, Summands, Ty, TyOf (..))
@@ -387,13 +387,13 @@ type SettleS =
         :>> CaseS '[ExitS, CappedS (DoS Adjust)]
 
 {- | The passes that refine a plan, in order: add or drop one here. Each
-hands back findings; the lead alone edits the plan. Low may skip the block
-on a trivial task; Balanced and Max run it, on a plan settled without the
-user too.
+hands back findings; the lead alone edits the plan. Every level runs it, on
+a plan settled without the user too. The block stays skippable: stored
+logs hold @skip_refine.*@ outcomes, and they still replay.
 -}
 refine :: Flow (SkippableS 'Plan RefineS) 'Plan 'Nothing 'Plan
 refine =
-    skippableBlock refineName (PerFuel Skippable Never Never) $
+    skippableBlock refineName (always Never) $
         Do SimplifyP :> Do GeneralizeP :> Do StandardsP :> Do AlignP
 
 type RefineS =
@@ -403,14 +403,14 @@ type RefineS =
 branch starts off the PR branch. At @slice@ the lead draws the plan as a
 graph of slices; an implementer builds each, and the group's await is left
 by itself once every live slice is settled: merged or dropped. @implement@
-joins the slices' diffs at once, and the refactor polishes it. Balanced
-skips the refactor at or below 100 changed lines, Low on a trivial task.
+joins the slices' diffs at once, and the refactor polishes it. Low and
+Balanced skip the refactor at or below 100 changed lines.
 -}
 build :: Flow BuildS 'Plan 'Nothing 'Diff
 build =
     Do Draft
         :> sliced (Do SliceS) implementers ImplementSlice Implement
-        :> skippable Refactor (PerFuel Skippable (AtOrBelow 100) Never)
+        :> skippable Refactor (PerFuel (AtOrBelow 100) (AtOrBelow 100) Never)
   where
     implementers = Group Fan.implementers (Agents Fan.implementer)
 

@@ -91,7 +91,7 @@ import State.Review.Reviewer (
     Reviewer (..),
     ReviewerId (..),
  )
-import State.Review.Seed (Tier (..), Tiered (..), Triviality (..), noFacts)
+import State.Review.Seed (Tier (..), Tiered (..), noFacts)
 import State.Review.Skip (Filter (..))
 import State.Review.Slot (Placed (..), Slot (..))
 import State.Review.Verification qualified as Verification
@@ -200,6 +200,7 @@ import State.Run.EventGen (
     epicNamed,
     gapText,
     genEnvelope,
+    genFacts,
     genItem,
     genJson,
     genObject,
@@ -209,6 +210,7 @@ import State.Run.EventGen (
     genStart,
     genTaskState,
     genText,
+    genTier,
     ijson,
     line,
     listedOf,
@@ -1024,6 +1026,32 @@ spec = describe "Data.Payload.Event" $ do
                         (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
                         === Right event
 
+    describe "a review plan's payload, version 2 since its trivial key is retired" $ do
+        it "writes a review plan at version 2" $
+            (eventRow (line 2 (stepTook (ReviewPlanDone (Tiered Code noFacts) [])))).schemaVersion
+                `shouldBe` 2
+
+        it
+            "law: reads every version 1 review plan, at every tier, trivial or not, as the same event (TrivialRetired)"
+            . hedgehog
+            $ do
+                event <-
+                    forAll
+                        ( stepTook
+                            <$> (ReviewPlanDone <$> (Tiered <$> genTier <*> genFacts) <*> pure [])
+                        )
+                trivial <- forAll Gen.bool
+                let row = eventRow (line 2 event)
+                    v1Payload =
+                        "{\"trivial\":"
+                            <> Lazy.toStrict (Lazy.decodeUtf8 (encode trivial))
+                            <> ","
+                            <> Text.drop 1 row.payload
+                fmap
+                    (.event)
+                    (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
+                    === Right event
+
     describe "a slice's worktree and size" $ do
         let merged counted = SliceMoved (sliceId "s1") (SliceMerged mergeHead counted)
             mergeHead = Sha "0123456789abcdef0123456789abcdef01234567"
@@ -1105,14 +1133,15 @@ spec = describe "Data.Payload.Event" $ do
         "reads a review plan's sweep hit off docs-only, as a tier before its refusal held it, as dropped"
         $ let plannedTier =
                 reviewRows
-                    { event = stepTook (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) [])
+                    { event = stepTook (ReviewPlanDone (Tiered Code noFacts) [])
                     }
            in (.event)
                 <$> known
                     ( decodeRow
                         shipped
                         (eventRow plannedTier)
-                            { Row.payload =
+                            { Row.schemaVersion = 1
+                            , Row.payload =
                                 "{\"tier\":\"code\",\"changes_model\":false,\"changes_tests\":false,\"sweep_hit\":true,\"trivial\":false,\"groups\":[]}"
                             }
                     )

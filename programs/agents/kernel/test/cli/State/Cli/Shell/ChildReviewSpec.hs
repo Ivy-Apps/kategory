@@ -86,7 +86,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
     it "refuses a triage lacking a verdict on a parent's requirement" $ \world -> do
         engineer <- engineerWithRequirements world
-        houseRulesAlone world engineer
+        reviewedCleanly world engineer
         partial <- state world ["record", "triage.done", "--verdict", "R1=met"]
         (partial.code, any ("R2" `Text.isInfixOf`) partial.err) `shouldBe` (2, True)
 
@@ -107,7 +107,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             -- 'reviewUnder' moves it by state override.
             reviewUnder world engineer "low"
             _ <-
-                succeeded =<< state world ["record", "review_plan.done", "code", "--trivial"]
+                succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
             advice <- succeeded =<< state world ["next"]
             sent <- state world ["reviewer", "spawned", "house-rules"]
             handed <-
@@ -120,7 +120,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 state world ["void", Text.pack (show lastSeq), "a", "wrong", "hand-back"]
 
             filter ("  if a hook missed: " `Text.isPrefixOf`) advice
-                `shouldBe` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned house-rules once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback house-rules-reviewer --reviewer house-rules, or echo FAILED \"<why>\" | state handback house-rules-reviewer --reviewer house-rules if it died with none"
+                `shouldBe` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned <id> once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback <role> --reviewer <id>, or echo FAILED \"<why>\" | state handback <role> --reviewer <id> if it died with none"
                            ]
             map (\ran -> (ran.code, ran.err)) [sent, handed, voided]
                 `shouldBe` [(0, []), (0, []), (0, [])]
@@ -128,7 +128,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
     describe "the parent reads the child's judgement" $ do
         it "as the child's triage derived it" $ \world -> do
             engineer <- engineerWithRequirements world
-            houseRulesAlone world engineer
+            reviewedCleanly world engineer
             _ <-
                 succeeded
                     =<< state
@@ -156,7 +156,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "as none before the child triaged" $ \world -> do
             engineer <- engineerWithRequirements world
-            houseRulesAlone world engineer
+            reviewedCleanly world engineer
             judged <- inWorld world (Shell.childJudgement engineer)
             judged `shouldBe` Right Nothing
 
@@ -1127,21 +1127,23 @@ reviewUnder world parent fuel = do
             =<< state world ["override", "review_plan", "the sources are gathered"]
     pure ()
 
-{- | A review run under this run at its triage: a trivial diff at Low takes
-no group, so house-rules reviews it alone, cleanly.
+{- | A review run under this run at its triage: a docs-only diff at Low
+in one group, house-rules and the group's reviewer each reviewing it
+cleanly.
 -}
-houseRulesAlone :: IORef World -> RunId -> IO ()
-houseRulesAlone world parent = do
+reviewedCleanly :: IORef World -> RunId -> IO ()
+reviewedCleanly world parent = do
     reviewUnder world parent "low"
-    mapM_
-        (succeeded <=< state world)
-        [ ["record", "review_plan.done", "code", "--trivial"]
-        , ["reviewer", "spawned", "house-rules"]
-        ]
     _ <-
-        succeeded
-            =<< stateIn
-                world
-                (encodeUtf8 (cleanHandback [] "house-rules"))
-                ["handback", reviewerRole "house-rules", "--reviewer", "house-rules"]
-    pure ()
+        succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
+    tasks <- succeeded =<< state world ["tasks"]
+    mapM_
+        ( \reviewer -> do
+            _ <- succeeded =<< state world ["reviewer", "spawned", reviewer]
+            succeeded
+                =<< stateIn
+                    world
+                    (encodeUtf8 (cleanHandback tasks reviewer))
+                    ["handback", reviewerRole reviewer, "--reviewer", reviewer]
+        )
+        ["house-rules", "G1"]

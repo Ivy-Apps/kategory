@@ -25,8 +25,7 @@ paths:
   `topics/engineering/tests.md` through `replaceVars`.
 - `topics/fuel.md` holds no rows: each role's Fuel rows are pasted into the
   skill it preloads from `state render fuel --role`, the only place a Fuel
-  changes a step. Its trivial rule keeps skill and instruction edits beyond a
-  typo out of Low's skips, so a change here never skips a step.
+  changes a step.
 
 ### Laws (`lib/`)
 

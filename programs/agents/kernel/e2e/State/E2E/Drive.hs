@@ -43,13 +43,15 @@ module State.E2E.Drive (
     atImplement,
     toSliceStep,
     throughDerisk,
+    refinePasses,
+    refinedTranscript,
     toSimplifyPr,
     balancedPath,
     balancedTranscript,
     cleanPath,
     cleanTranscript,
-    trivialPath,
-    trivialTranscript,
+    lowPath,
+    lowTranscript,
     roundPath,
     roundUrlString,
     atReview,
@@ -852,43 +854,43 @@ cleanTranscript =
            , "gaps.done -> out"
            ]
 
--- | Low, a trivial task: the agent gathers nothing, skips the proposal and the refactor, so no hand-back of theirs.
-trivialPath :: [Act]
-trivialPath =
+-- | Low: the agent gathers nothing, the refine passes run, and the kernel skips the refactor of a small diff.
+lowPath :: [Act]
+lowPath =
+    lowPlanned
+        <> [OpenPr]
+        <> lowBuilt
+        <> [Record ["ready.done", prUrlString], Record ["gaps.done"]]
+
+-- | 'lowPath' from its Fuel to the plan confirmed.
+lowPlanned :: [Act]
+lowPlanned =
     Record ["fuel.set", "low"]
-        : throughDerisk
-            <> [ Planned
-               , Record ["skip_refine.skip"]
-               , Record ["present.done"]
-               , Record ["confirm.confirmed"]
-               , OpenPr
-               , Commit
-               ]
-            <> oneSlice
-            <> [ Record ["skip_refactor.skip"]
-               , ChildReview [] 0 []
+        : throughDerisk <> [Planned] <> refinePasses <> [Record ["confirm.confirmed"]]
+
+-- | 'lowPath' from its first commit to CI green.
+lowBuilt :: [Act]
+lowBuilt =
+    Commit
+        : oneSlice
+            <> [ ChildReview [] 0 []
                , Record ["pick.final"]
                , Handback "pr-describer" ready
                , Handback "pr-visualizer" ready
                , Handback "pr-simplifier" simplified
                , Record ["await_ci.green"]
-               , Record ["ready.done", prUrlString]
-               , Record ["gaps.done"]
                ]
 
-trivialTranscript :: [Text]
-trivialTranscript =
+lowTranscript :: [Text]
+lowTranscript =
     [ "fuel.set -> gather"
     , "gather.enough -> gather/notes"
     , "gather/notes.done -> derisk"
     , "derisk.enough -> derisk/notes"
     , "derisk/notes.done -> plan"
-    , "artifact -> plan"
-    , "plan.done -> skip_refine"
-    , "skip_refine.skip -> present"
-    , "present.done -> confirm"
-    , "confirm.confirmed -> draft"
     ]
+        <> refinedTranscript
+        <> ["confirm.confirmed -> draft"]
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
@@ -900,14 +902,11 @@ trivialTranscript =
            , "gaps.done -> out"
            ]
 
-{- | 'trivialPath' as a round on 'roundUrlString': no draft PR opened, as
+{- | 'lowPath' as a round on 'roundUrlString': no draft PR opened, as
 GitHub has the round's, and no ready, which the round skips, then its gaps.
 -}
 roundPath :: [Act]
-roundPath =
-    take 9 trivialPath
-        <> drop 10 (take (length trivialPath - 2) trivialPath)
-        <> [Record ["gaps.done"]]
+roundPath = lowPlanned <> lowBuilt <> [Record ["gaps.done"]]
 
 -- | The PR a user's round names, which the scripted @gh@ reports by URL alone.
 roundUrlString :: String

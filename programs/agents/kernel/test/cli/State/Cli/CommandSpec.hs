@@ -65,7 +65,6 @@ import State.Review.Seed (
     Sweep (..),
     Tier (..),
     Tiered (..),
-    Triviality (..),
     noFacts,
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..))
@@ -383,17 +382,15 @@ spec = describe "State.Cli.Command" $ do
                 , ["code", "--changes-model"]
                 , ["code", "--changes-tests"]
                 , ["docs-only", "--sweep-hit"]
-                , ["code", "--trivial"]
-                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit", "--trivial"]
+                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit"]
                 ]
                 `shouldBe` map
                     (Right . stepTook . (`ReviewPlanDone` []))
-                    [ Tiered (DocsOnly SweepClean NotTrivial) noFacts
-                    , Tiered (Code NotTrivial) noFacts {changesModel = True}
-                    , Tiered (Code NotTrivial) noFacts {changesTests = True}
-                    , Tiered (DocsOnly SweepHit NotTrivial) noFacts
-                    , Tiered (Code Trivial) noFacts
-                    , Tiered (DocsOnly SweepHit Trivial) (DiffFacts True True)
+                    [ Tiered (DocsOnly SweepClean) noFacts
+                    , Tiered Code noFacts {changesModel = True}
+                    , Tiered Code noFacts {changesTests = True}
+                    , Tiered (DocsOnly SweepHit) noFacts
+                    , Tiered (DocsOnly SweepHit) (DiffFacts True True)
                     ]
 
         it "records a review's requirement groups after its tier, one argument each" $
@@ -401,14 +398,10 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` Right
                     ( stepTook
                         ( ReviewPlanDone
-                            (Tiered (Code NotTrivial) noFacts)
+                            (Tiered Code noFacts)
                             [requirementId 1 :| [requirementId 2], requirementId 3 :| []]
                         )
                     )
-
-        it "refuses a sensitive diff called trivial: a sensitive diff never is" $
-            recorded ["review_plan.done", "sensitive", "--trivial"]
-                `shouldBe` Left "record review_plan.done"
 
         it "refuses a sweep hit on a code or sensitive diff: only docs-only is swept" $
             map
@@ -1502,10 +1495,10 @@ spec = describe "State.Cli.Command" $ do
                     (runAt skipping).at
                     (NoEdge (runAt skipping).at (outcomeEvent (outcome (ReviewClean sha))))
               ).fixes
-            | fuel <- [Balanced, Low]
+            | fuel <- [Max, Balanced]
             ]
-                `shouldBe` [ pure "state record skip_refine.run"
-                           , "state record skip_refine.run" :| ["state record skip_refine.skip"]
+                `shouldBe` [ pure "state record skip_refactor.run"
+                           , "state record skip_refactor.run" :| ["state record skip_refactor.skip"]
                            ]
 
         it
@@ -1628,12 +1621,12 @@ spec = describe "State.Cli.Command" $ do
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
-    -- At the gather, past the root's Fuel; then with a researcher open, at the refine block's skip, at simplify_plan, at confirm and at the fix loop's pick, past the happy path's first steps.
+    -- At the gather, past the root's Fuel; then with a researcher open, at simplify_plan, at confirm, at the refactor's skip and at the fix loop's pick, past the happy path's first steps.
     fueled = [fuelSet Balanced]
     researched = fueled <> take 2 happyPath
     researching = fueled <> [Took mempty (pickOf "gather" "research")]
     interviewing = fueled <> [Took mempty (pickOf "gather" "interview")]
-    skipping = fueled <> take 8 happyPath
+    skipping = fueled <> take 21 happyPath
     simplifying = fueled <> take 9 happyPath
     planned = fueled <> take 14 happyPath
     picking = fueled <> take 23 happyPath <> [stepTook (ReviewRows sha)]

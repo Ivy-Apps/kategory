@@ -154,15 +154,13 @@ RUN state record plan.done <path>
 Propose: write the plan in the notes directory, as the skill's Propose block says.
 
 == skip_refine
-RUN one option below
+RUN state record skip_refine.run
   at skip_refine: an optional block
   next: take one option below, then state next
   options:
     state record skip_refine.run - on to simplify_plan
-    state record skip_refine.skip - on to present
   fuel: low
   Plan rounds: 0 of 5 used, 5 left
-  Low: skip it when the task is trivial: state record skip_refine.skip
 
 == simplify_plan
 SPAWN simplify-plan background: no

@@ -14,6 +14,7 @@ import Control.Monad (replicateM_, void, (<=<))
 import Data.Aeson (Value (..), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List (nub, sort)
@@ -109,6 +110,21 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             judging world
             _ <-
                 succeeded =<< state world ["requirement", "add", "--source", "plan", "Three"]
+            fixedAfter world "requirement_ungrouped" (judged <> ["--verdict", "R3=met"])
+
+        {- The fold does not re-check the partition, so a void that breaks it
+        is taken: triage.done refuses the plan it left. -}
+        it "requirement_ungrouped: a void revives a requirement no group holds" $ \world -> do
+            judging world
+            for_
+                [ ["requirement", "add", "--source", "plan", "Three"]
+                , ["requirement", "drop", "R3"]
+                ]
+                (succeeded <=< state world)
+            dropSeq <- maximum . map (.seq) <$> logRows world
+            _ <-
+                succeeded
+                    =<< state world ["void", Text.pack (show dropSeq), "dropped", "in", "error"]
             fixedAfter world "requirement_ungrouped" (judged <> ["--verdict", "R3=met"])
 
         it "grouped_not_live: a grouped requirement dropped" $ \world -> do
@@ -699,7 +715,8 @@ goingOn =
                     world
                     ( Record ["fuel.set", "low"]
                         : throughDerisk
-                            <> [Planned, Record ["skip_refine.skip"], Record ["present.done"]]
+                            <> [Planned]
+                            <> refinePasses
                             <> concat (replicate 10 [Record ["confirm.questions"], Record ["present.done"]])
                     )
             fixedAfter world code ["record", "confirm.questions"]

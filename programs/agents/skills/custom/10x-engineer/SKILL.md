@@ -104,8 +104,8 @@ Intake -> Gather -> Propose the breakdown -> user confirms
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers, questions and rounds your run gets, and
-which steps a trivial task skips, by your run's Fuel.
+Your Fuel rows: how many researchers, questions and rounds your run gets, by
+your run's Fuel.
 
 | Step | Low | Balanced | Max |
 |---|---|---|---|
@@ -116,7 +116,6 @@ which steps a trivial task skips, by your run's Fuel.
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Rounds | up to 9 | up to 15 | up to 50 |
-| Skippable when trivial | `refine` | none | none |
 
 ## States
 

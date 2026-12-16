@@ -236,6 +236,14 @@ spec = describe "an in-flight log, as stored" $ do
                 ( map shardId ["api", "seams", "ui"]
                 , map (Log.Planned . shardId) ["api", "ui", "seams"]
                 )
+    {- A review run at Low under the retired trivial tier, written by hand:
+    its plan, a version 1 row, called the code diff trivial and drew no
+    group for its live requirement, as that tier asked.
+    -}
+    lowTrivial <- runIO (stored "review-low-trivial")
+    it "replays an old Low review plan that took no group on a trivial diff" $
+        nodeName (snd (replayed reviewGraph lowTrivial)).at
+            `shouldBe` StateName "review_agents"
     {- Run C with five findings and their triage written by hand at
     version 1, the shape before #805's categories and closed discard
     reasons: one kept, one dropped for each reason a new finding had.

@@ -2316,12 +2316,6 @@ tieredNamed :: (Text -> Bool) -> Text -> Either Failure Tiered
 tieredNamed on raw = case tieredBy on raw of
     Right tiered -> Right tiered
     Left (NoTier _) -> Left (usage ("no tier " <> raw) ("one of " <> tierChoices))
-    Left TrivialSensitive ->
-        Left
-            ( usage
-                "--trivial on a sensitive diff"
-                "a sensitive diff is never trivial: drop --trivial"
-            )
     Left SweepOffDocs ->
         Left
             ( usage
@@ -3697,13 +3691,6 @@ explain g strict fuel at = \case
                     <> " live requirements at the run's Fuel"
                 )
                 (regroupFix live)
-    GroupsOnTrivial ->
-        refused
-            "the requirement groups"
-            "a trivial diff at Low takes no group: house-rules reviews it alone and you judge every requirement"
-            ( atStep g at reviewPlanDone (recordPlan [])
-                `commented` "with the switches it had"
-            )
     NotAtFan ->
         refused
             "the child's or task's event"
@@ -4386,7 +4373,6 @@ refusalCode =
                 Requirement.Overlapping {} -> "groups_overlap"
                 Requirement.Ungrouped {} -> "requirement_ungrouped"
                 Requirement.TooManyGroups {} -> "too_many_groups"
-            GroupsOnTrivial -> "groups_on_trivial"
             NotAtFan -> "not_at_fan"
             NotVoidable {} -> "not_voidable"
             VoidBreaks {} -> "void_breaks"

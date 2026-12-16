@@ -304,7 +304,6 @@ foldReachableWhenStrict = \case
     ReviewRefused {} -> True
     Unjudged {} -> True
     Ungroupable {} -> True
-    GroupsOnTrivial -> True
     NotAtFan -> True
     UnknownGap {} -> True
     GapClosed {} -> True
@@ -778,7 +777,6 @@ constructorSamples given =
         , Ungroupable live (Requirement.Overlapping (requirement :| []))
         , Ungroupable live (Requirement.Ungrouped (requirement :| []))
         , Ungroupable live (Requirement.TooManyGroups 2 1)
-        , GroupsOnTrivial
         , NotAtFan
         , NotVoidable 4
         , VoidBreaks 4 (BreaksAt 5 StartedTwice)
