@@ -22,13 +22,15 @@ module Effects.Store.Events (
     children,
     inNotes,
     latestReviewOf,
+    appendUsage,
 ) where
 
 import Control.Exception (throwIO)
 import Data.Entity.Blob (BlobRow (..), blobInsert)
 import Data.Entity.Event (EventRow (..), eventInsert)
 import Data.Entity.Run (RunRow, runInsert)
-import Data.Foldable (for_, toList)
+import Data.Entity.Usage (usageInsert)
+import Data.Foldable (for_, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe)
 import Data.Projection (enumIn)
@@ -43,6 +45,7 @@ import Database.SQLite.Simple (
 import Effects.Store.Connection (Store (..))
 import Effects.Store.EventRows (selectRows)
 import Effects.Store.Projection (insert, replace)
+import State.Protocol.Usage (UsageRow)
 
 {- | What a decision appends: events to a started run, or a run's start, its
 @runs@ row with its first events. A @runs@ row without its event 1 is no
@@ -178,6 +181,12 @@ placeOf :: Store -> Text -> IO (Maybe Text)
 placeOf (Store conn _) run =
     listToMaybe
         <$> ids conn "SELECT worktree FROM run_states WHERE run_id = ?" run
+
+{- | These requests' counts, in one transaction. A request already stored
+from the same source is kept as it is. Run-free: no projection reads them.
+-}
+appendUsage :: Store -> NonEmpty UsageRow -> IO ()
+appendUsage (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn . usageInsert)
 
 -- | The blob stored under this key, if any.
 blob :: Store -> Text -> IO (Maybe BlobRow)

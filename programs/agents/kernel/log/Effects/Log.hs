@@ -19,6 +19,7 @@ module Effects.Log (
     Appending (..),
     eventsOnly,
     blob,
+    appendUsage,
     Logged (..),
     Unread (..),
     children,
@@ -103,6 +104,7 @@ import State.Artifact (Blob, Sha256, digestText)
 import State.Category.Fuel (parseByName)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
+import State.Protocol.Usage (UsageRow)
 import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
@@ -135,6 +137,10 @@ data Log :: Effect where
         Log m a
     -- | The blob stored under this key, if any: across runs, as content is stored once.
     ReadBlob :: Sha256 -> Log m (Maybe Blob)
+    {- | These requests' counts, beside every run: a request already stored
+    from the same source is kept as it is.
+    -}
+    AppendUsage :: NonEmpty UsageRow -> Log m ()
     Children :: RunId -> Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
@@ -266,6 +272,10 @@ does not hash to its key throws: the store was edited, an outage.
 blob :: (Log :> es) => Sha256 -> Eff es (Maybe Blob)
 blob = send . ReadBlob
 
+-- | Stores these requests' counts; one already stored from the same source stays as it was.
+appendUsage :: (Log :> es) => NonEmpty UsageRow -> Eff es ()
+appendUsage = send . AppendUsage
+
 -- | The runs started as children of this one, oldest first.
 children :: (Log :> es) => RunId -> Eff es [RunId]
 children = send . Children
@@ -381,6 +391,7 @@ onStore upcasts path op store = case op of
     ReadBlob key ->
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
+    AppendUsage requests -> Store.appendUsage store requests
     Children run -> Store.children store (runIdText run) >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds

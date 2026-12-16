@@ -1,0 +1,90 @@
+module State.Protocol.UsageSpec (spec) where
+
+import Data.Time (UTCTime (..), fromGregorian)
+import Hedgehog (evalEither, forAll, (===))
+import State.Protocol.Usage (
+    CacheWrite (..),
+    Raw (..),
+    Source (..),
+    TextField (..),
+    UsageError (..),
+    parseUsageRow,
+    reasoningTokens,
+ )
+import State.Protocol.Usage qualified as Usage
+import State.Protocol.UsageGen (genRaw)
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "State.Protocol.Usage" $ do
+    it "keeps every total and the reasoning of the counts it takes" . hedgehog $ do
+        raw <- forAll genRaw
+        row <- evalEither (parseUsageRow raw)
+        Usage.inputTokens row === raw.input
+        Usage.cacheWriteTokens row.cacheWrite === raw.cacheWrite
+        row.cacheRead === raw.cacheRead
+        row.output === raw.output
+        reasoningTokens row === reasoningOf raw.source
+
+    it "splits the cache writes when the 5-minute and 1-hour counts add up to the total" $
+        (.cacheWrite) <$> parseUsageRow good
+            `shouldBe` Right Split {fiveMinutes = 30, oneHour = 10}
+
+    describe "keeps the cache writes' total alone" $ do
+        it "when the split does not add up to it" $
+            (.cacheWrite) <$> parseUsageRow good {cacheWrite1h = Just 11}
+                `shouldBe` Right (Unsplit 40)
+        it "when a part of the split is missing" $
+            (.cacheWrite) <$> parseUsageRow good {cacheWrite5m = Nothing}
+                `shouldBe` Right (Unsplit 40)
+
+    describe "refuses" $ do
+        it "an empty request id" $
+            refusal good {requestId = ""} `shouldBe` Just (Empty RequestIdField)
+        it "an empty session" $
+            refusal good {session = ""} `shouldBe` Just (Empty SessionField)
+        it "an empty agent" $
+            refusal good {agent = Just ""} `shouldBe` Just (Empty AgentField)
+        it "an empty parent agent" $
+            refusal good {parentAgent = Just ""} `shouldBe` Just (Empty ParentAgentField)
+        it "an empty model" $
+            refusal good {model = ""} `shouldBe` Just (Empty ModelField)
+        it "an empty effort" $
+            refusal good {source = Hook (Just "") Nothing} `shouldBe` Just (Empty EffortField)
+        it "a leap second, which the store's time has no spelling of" $
+            refusal good {time = leapSecond} `shouldBe` Just (TimeOutOfProfile leapSecond)
+        it "cache reads and writes past the input" $
+            refusal good {input = 89} `shouldBe` Just CacheOverInput
+        it "reasoning past the output" $
+            refusal good {source = Plugin (Just 21)} `shouldBe` Just ReasoningOverOutput
+        it "an input past a SQLite INTEGER" $
+            refusal good {input = 2 ^ (63 :: Int)} `shouldBe` Just TooLarge
+        it "an output past a SQLite INTEGER" $
+            refusal good {output = 2 ^ (63 :: Int)} `shouldBe` Just TooLarge
+  where
+    refusal = either Just (const Nothing) . parseUsageRow
+    reasoningOf = \case
+        Otel _ -> Nothing
+        Hook _ reasoning -> reasoning
+        Plugin reasoning -> reasoning
+    leapSecond = UTCTime (fromGregorian 2016 12 31) 86400.5
+
+-- | A hook's request: 100 input tokens, 50 read from the cache, 40 written; 20 output, 5 reasoning.
+good :: Raw
+good =
+    Raw
+        { requestId = "req_011CVabc"
+        , session = "session-1"
+        , agent = Just "a0123456789abcdef"
+        , parentAgent = Nothing
+        , time = UTCTime (fromGregorian 2026 12 16) 3600
+        , model = "claude-opus-4-5"
+        , source = Hook (Just "high") (Just 5)
+        , input = 100
+        , cacheRead = 50
+        , cacheWrite = 40
+        , cacheWrite5m = Just 30
+        , cacheWrite1h = Just 10
+        , output = 20
+        }

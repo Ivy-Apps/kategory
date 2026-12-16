@@ -98,6 +98,74 @@ CREATE TRIGGER blobs_no_update BEFORE UPDATE ON blobs
 BEGIN SELECT RAISE(ABORT, 'blobs is append-only: new content is a new row'); END;
 CREATE TRIGGER blobs_no_delete BEFORE DELETE ON blobs
 BEGIN SELECT RAISE(ABORT, 'blobs is append-only: content is never deleted'); END;
+CREATE TABLE usage (
+  -- One model request's token counts, as one source reported them. Append-only.
+  -- Token kinds follow the OpenTelemetry GenAI semantic conventions: input includes
+  -- the cache's reads and writes, output includes the reasoning.
+
+  -- Who reported the counts: the OTel listener, a Claude Code hook or an OpenCode plugin.
+  source                      TEXT    NOT NULL
+                              CONSTRAINT usage_source_known CHECK (source IN ('otel', 'hook', 'plugin')),
+  -- The provider's id of the request: OTel request_id, a transcript's requestId.
+  request_id                  TEXT    NOT NULL
+                              CONSTRAINT usage_request_id_not_empty CHECK (request_id <> ''),
+  -- The harness session that sent the request.
+  session_id                  TEXT    NOT NULL
+                              CONSTRAINT usage_session_id_not_empty CHECK (session_id <> ''),
+  -- The harness agent that sent it. Optional: the session's lead has none.
+  agent_id                    TEXT
+                              CONSTRAINT usage_agent_id_not_empty CHECK (agent_id IS NOT ''),
+  -- The agent that spawned that agent. Optional: none known.
+  parent_agent_id             TEXT
+                              CONSTRAINT usage_parent_agent_id_not_empty CHECK (parent_agent_id IS NOT ''),
+  -- When the request ran, as its source tells.
+  -- RFC 3339 profile: UTC, uppercase T and Z, exactly 3 fraction digits. Text order is time order.
+  time                        TEXT    NOT NULL
+                              CONSTRAINT usage_time_format CHECK (
+                                length(time) = 24
+                                AND time IS strftime('%Y-%m-%dT%H:%M:%fZ', time, '+0 seconds')),
+  -- The model that answered.
+  model                       TEXT    NOT NULL
+                              CONSTRAINT usage_model_not_empty CHECK (model <> ''),
+  -- The effort level the request named. Optional: none sent. An OpenCode plugin sends none.
+  -- Open text on purpose: a new level never drops a row.
+  effort                      TEXT
+                              CONSTRAINT usage_effort_not_empty CHECK (effort IS NOT '')
+                              CONSTRAINT usage_effort_not_plugin CHECK (source <> 'plugin' OR effort IS NULL),
+  -- Every input token, the cache's reads and writes included.
+  input_tokens                INTEGER NOT NULL
+                              CONSTRAINT usage_input_tokens_not_negative CHECK (input_tokens >= 0),
+  cache_read_input_tokens     INTEGER NOT NULL
+                              CONSTRAINT usage_cache_read_input_tokens_not_negative CHECK (cache_read_input_tokens >= 0),
+  cache_write_input_tokens    INTEGER NOT NULL
+                              CONSTRAINT usage_cache_write_input_tokens_not_negative CHECK (cache_write_input_tokens >= 0),
+  -- The cache writes by lifetime: our deviation from semconv, which has one count.
+  -- Optional, both or neither: the source's split is kept only when it adds up to the total.
+  cache_write_5m_input_tokens INTEGER
+                              CONSTRAINT usage_cache_write_5m_input_tokens_not_negative CHECK (cache_write_5m_input_tokens >= 0),
+  cache_write_1h_input_tokens INTEGER
+                              CONSTRAINT usage_cache_write_1h_input_tokens_not_negative CHECK (cache_write_1h_input_tokens >= 0),
+  -- Every output token, the reasoning included.
+  output_tokens               INTEGER NOT NULL
+                              CONSTRAINT usage_output_tokens_not_negative CHECK (output_tokens >= 0),
+  -- Optional: the source did not report it. OTel never does.
+  reasoning_output_tokens     INTEGER
+                              CONSTRAINT usage_reasoning_output_tokens_not_negative CHECK (reasoning_output_tokens >= 0)
+                              CONSTRAINT usage_reasoning_not_otel CHECK (source <> 'otel' OR reasoning_output_tokens IS NULL),
+  CONSTRAINT usage_cache_within_input
+    CHECK (cache_read_input_tokens + cache_write_input_tokens <= input_tokens),
+  -- A NULL operand passes a CHECK, so the split's sum and its being whole are two.
+  CONSTRAINT usage_cache_write_split_sums
+    CHECK (cache_write_5m_input_tokens + cache_write_1h_input_tokens = cache_write_input_tokens),
+  CONSTRAINT usage_cache_write_split_whole
+    CHECK ((cache_write_5m_input_tokens IS NULL) = (cache_write_1h_input_tokens IS NULL)),
+  CONSTRAINT usage_reasoning_within_output CHECK (reasoning_output_tokens <= output_tokens)
+) STRICT;
+CREATE UNIQUE INDEX usage_request_id_source_key ON usage (request_id, source);
+CREATE TRIGGER usage_no_update BEFORE UPDATE ON usage
+BEGIN SELECT RAISE(ABORT, 'usage is append-only: the counts of a request never change'); END;
+CREATE TRIGGER usage_no_delete BEFORE DELETE ON usage
+BEGIN SELECT RAISE(ABORT, 'usage is append-only: the counts of a request are never deleted'); END;
 CREATE TABLE projection_versions (
   -- One row per projection module. Every projection is dropped, recreated and refolded
   -- when any one's DDL text differs from sqlite_schema.sql, or its version here from the kernel's.

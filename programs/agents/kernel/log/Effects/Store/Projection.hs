@@ -89,7 +89,7 @@ insert conn row =
 conflictClause :: OnConflict -> Text
 conflictClause = \case
     Abort -> ""
-    DoNothing column -> " ON CONFLICT (" <> column <> ") DO NOTHING"
+    DoNothing columns -> " ON CONFLICT (" <> Text.intercalate ", " (toList columns) <> ") DO NOTHING"
 
 sqlData :: Value -> SQLData
 sqlData = \case

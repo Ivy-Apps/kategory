@@ -8,6 +8,7 @@ module Effects.Store.MigrationSpec (spec) where
 import Control.Exception (try)
 import Data.ByteString qualified as BS
 import Data.Foldable (for_)
+import Data.Maybe (fromMaybe)
 import Data.Payload.Upcast (shipped)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -36,6 +37,7 @@ import Test.Hspec (
     describe,
     expectationFailure,
     it,
+    shouldBe,
     shouldReturn,
     shouldSatisfy,
  )
@@ -47,7 +49,31 @@ spec = describe "Effects.Store.Migration" $ do
             onStore
                 dir
                 (\conn -> (,) <$> pragma conn "application_id" <*> pragma conn "user_version")
-                `shouldReturn` (1263685196, 1)
+                `shouldReturn` (1263685196, 2)
+
+    it "upgrades a version 1 store to version 2, keeping every row" $
+        withSystemTempDirectory "state-store" $ \dir -> do
+            let counts conn =
+                    traverse
+                        (\table -> scalar conn ("SELECT count(*) FROM " <> table))
+                        ["runs", "events", "blobs"]
+            -- Version 1 is version 2 without usage: its index and triggers drop with it.
+            before <- onStore dir $ \conn -> do
+                seeded conn
+                execute_ conn "DROP TABLE usage"
+                execute_ conn "PRAGMA user_version = 1"
+                counts conn
+
+            onStore
+                dir
+                ( \conn ->
+                    (,,)
+                        <$> pragma conn "user_version"
+                        <*> counts conn
+                        <*> scalar conn "SELECT count(*) FROM usage"
+                )
+                `shouldReturn` (2, before, 0)
+            before `shouldBe` [1, 1, 1]
 
     describe "refuses each bad row by its CHECK's name" $
         for_ badRows $ \(name, statement) ->
@@ -80,11 +106,11 @@ spec = describe "Effects.Store.Migration" $ do
                     withConnection path $ \conn ->
                         mapM_
                             (execute_ conn)
-                            ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 2"]
+                            ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 3"]
                     untouched
                         path
                         (withStore patience Unsynced path (projected shipped) (const (pure ())))
-                        `shouldReturn` Left (NewerSchema path 2 1)
+                        `shouldReturn` Left (NewerSchema path 3 2)
 
             it "a file that is no SQLite database" $
                 withSystemTempDirectory "state-store" $ \dir -> do
@@ -117,8 +143,12 @@ onStore dir act =
         >>= either (fail . show) pure
 
 pragma :: Connection -> Text -> IO Int
-pragma conn name =
-    query_ conn (SQLite.Query ("PRAGMA " <> name)) >>= \case
+pragma conn name = scalar conn ("PRAGMA " <> name)
+
+-- | The one integer this query reads.
+scalar :: Connection -> Text -> IO Int
+scalar conn q =
+    query_ conn (SQLite.Query q) >>= \case
         [Only v] -> pure v
         _ -> fail "no single row"
 
@@ -139,6 +169,39 @@ seeded conn =
                 <> sha64
                 <> "', 1, x'61')"
             )
+        , usage [("request_id", "'req1'")]
+        ]
+
+{- | A good @usage@ row, these columns' SQL values put in: a hook's request
+of 10 input tokens, 2 read from the cache and 3 written, and 5 output.
+-}
+usage :: [(Text, Text)] -> SQLite.Query
+usage overrides =
+    SQLite.Query
+        ( "INSERT INTO usage ("
+            <> Text.intercalate ", " (map fst row)
+            <> ") VALUES ("
+            <> Text.intercalate ", " (map snd row)
+            <> ")"
+        )
+  where
+    row = [(column, fromMaybe value (lookup column overrides)) | (column, value) <- good]
+    good =
+        [ ("source", "'hook'")
+        , ("request_id", "'req2'")
+        , ("session_id", "'s1'")
+        , ("agent_id", "NULL")
+        , ("parent_agent_id", "NULL")
+        , ("time", "'2026-11-13T00:00:00.000Z'")
+        , ("model", "'m'")
+        , ("effort", "NULL")
+        , ("input_tokens", "10")
+        , ("cache_read_input_tokens", "2")
+        , ("cache_write_input_tokens", "3")
+        , ("cache_write_5m_input_tokens", "NULL")
+        , ("cache_write_1h_input_tokens", "NULL")
+        , ("output_tokens", "5")
+        , ("reasoning_output_tokens", "NULL")
         ]
 
 -- | Each named CHECK of Appendix A's probe and a row it refuses.
@@ -199,6 +262,53 @@ badRows =
                 <> "', 2, x'61')"
             )
         )
+    , ("usage_source_known", usage [("source", "'cli'")])
+    , ("usage_request_id_not_empty", usage [("request_id", "''")])
+    , ("usage_session_id_not_empty", usage [("session_id", "''")])
+    , ("usage_agent_id_not_empty", usage [("agent_id", "''")])
+    , ("usage_parent_agent_id_not_empty", usage [("parent_agent_id", "''")])
+    , ("usage_time_format", usage [("time", "'2026-11-13T00:00:00Z'")])
+    , ("usage_model_not_empty", usage [("model", "''")])
+    , ("usage_effort_not_empty", usage [("effort", "''")])
+    , ("usage_effort_not_plugin", usage [("source", "'plugin'"), ("effort", "'high'")])
+    ,
+        ( "usage_input_tokens_not_negative"
+        , usage
+            [ ("input_tokens", "-1")
+            , ("cache_read_input_tokens", "0")
+            , ("cache_write_input_tokens", "0")
+            ]
+        )
+    , ("usage_cache_read_input_tokens_not_negative", usage [("cache_read_input_tokens", "-1")])
+    , ("usage_cache_write_input_tokens_not_negative", usage [("cache_write_input_tokens", "-1")])
+    ,
+        ( "usage_cache_write_5m_input_tokens_not_negative"
+        , usage [("cache_write_5m_input_tokens", "-1"), ("cache_write_1h_input_tokens", "4")]
+        )
+    ,
+        ( "usage_cache_write_1h_input_tokens_not_negative"
+        , usage [("cache_write_5m_input_tokens", "4"), ("cache_write_1h_input_tokens", "-1")]
+        )
+    , ("usage_output_tokens_not_negative", usage [("output_tokens", "-1")])
+    , ("usage_reasoning_output_tokens_not_negative", usage [("reasoning_output_tokens", "-1")])
+    ,
+        ( "usage_reasoning_not_otel"
+        , usage [("source", "'otel'"), ("reasoning_output_tokens", "1")]
+        )
+    , ("usage_cache_within_input", usage [("input_tokens", "4")])
+    ,
+        ( "usage_cache_write_split_sums"
+        , usage [("cache_write_5m_input_tokens", "1"), ("cache_write_1h_input_tokens", "1")]
+        )
+    , -- A NULL part makes the sum NULL, which passes the sum's CHECK.
+        ( "usage_cache_write_split_whole"
+        , usage [("cache_write_5m_input_tokens", "3")]
+        )
+    ,
+        ( "usage_cache_write_split_whole"
+        , usage [("cache_write_1h_input_tokens", "3")]
+        )
+    , ("usage_reasoning_within_output", usage [("reasoning_output_tokens", "6")])
     ]
   where
     run i parent at =
@@ -243,6 +353,14 @@ changes =
             "(sha256, size_bytes, content)"
             "(sha256)"
             ("new content is a new row", "content is never deleted")
+        , table
+            "usage"
+            "1"
+            "output_tokens = 6"
+            "('hook', 'req1', 's1', '2026-11-13T00:00:00.000Z', 'm', 10, 2, 3, 5)"
+            "(source, request_id, session_id, time, model, input_tokens, cache_read_input_tokens, cache_write_input_tokens, output_tokens)"
+            "(request_id, source)"
+            ("the counts of a request never change", "the counts of a request are never deleted")
         ]
   where
     table name at set row columns key (updated, deleted) =
