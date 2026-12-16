@@ -945,3 +945,4 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , zlib
