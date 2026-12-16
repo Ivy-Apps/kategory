@@ -1,7 +1,7 @@
 """The envelopes plugin/kategory.js sends agent-hook-opencode, built as the
 plugin builds them: every test of the adapter draws on these. They carry
-OpenCode 1.19.5's own hook input and output (packages/opencode/src/session/
-tools.ts, session/prompt.ts, tool/*.ts)."""
+OpenCode 2.5.1's own V2 plugin hook input and output (core/src/tool/*.ts,
+session.context()'s assistant messages, session.synthetic's metadata)."""
 
 import json
 import os
@@ -56,40 +56,50 @@ def before(  # noqa: PLR0913 - one parameter per envelope field
 
 
 def model_of(provider: str, model: str) -> JsonObject:
-    """A model as a message names it: message.updated's assistant info, or
-    chat.message's `message.model`."""
-    return {"providerID": provider, "modelID": model}
+    """A ModelRef, as a message, an agent's config or a step names it."""
+    return {"providerID": provider, "id": model}
 
 
 def after(  # noqa: PLR0913 - one parameter per envelope field
     tool: str,
     args: JsonObject,
     output: str,
-    tokens: Sequence[Json] = (),
-    running: Sequence[str] = (),
+    messages: Sequence[Json] = (),
     directory: Path = CWD,
     call: str = CALL,
-    spent: JsonObject | None = None,
+    metadata: JsonObject | None = None,
 ) -> JsonObject:
-    ran: JsonObject = {"title": "t", "output": output, "metadata": {}}
+    """A completed call: its result's content is `output` as one text part."""
+    result: JsonObject = {
+        "content": [{"type": "text", "text": output}],
+        "metadata": {} if metadata is None else metadata,
+    }
     return envelope(
         "after",
         directory,
         tool=tool,
         args=args,
         callID=call,
-        output=ran,
-        tokens=[*tokens],
-        running=[*running],
-        spent={} if spent is None else spent,
+        status="completed",
+        result=result,
+        messages=[*messages],
+    )
+
+
+def spawned(
+    args: JsonObject, child: str = CHILD, call: str = CALL, directory: Path = CWD
+) -> JsonObject:
+    """The subagent tool's after: it started `child` in the background."""
+    metadata: JsonObject = {"sessionID": child, "status": "running"}
+    return after(
+        "subagent", args, "started", directory=directory, call=call, metadata=metadata
     )
 
 
 def call_tokens(
     sent: int, read: int = 0, write: int = 0, output: int = 0, reasoning: int = 0
 ) -> JsonObject:
-    """A model call's `tokens`, as message.updated tells them; a child's
-    `spent` has the same shape."""
+    """A model call's `tokens`, as an assistant message tells them."""
     return {
         "input": sent,
         "output": output,
@@ -98,14 +108,55 @@ def call_tokens(
     }
 
 
-def task_output(
-    state: str, text: str, summary: str | None = None, child: str = CHILD
-) -> str:
-    """tool/task.ts renderOutput: a failed task's text is a task_error."""
-    tag = "task_error" if state == "error" else "task_result"
-    lines = [f'<task id="{child}" state="{state}">']
-    lines += [] if summary is None else [f"<summary>{summary}</summary>"]
-    return "\n".join([*lines, f"<{tag}>", text, f"</{tag}>", "</task>"])
+def assistant(
+    message_id: str,
+    tokens: Json = None,
+    completed: int | None = 1_765_000_000_000,
+    model: JsonObject | None = None,
+    text: str | None = None,
+) -> JsonObject:
+    """An assistant message of ctx.session.context(), with the model that
+    answered it: `tokens` None while it is in flight, `completed` in epoch ms."""
+    time: JsonObject = {"created": 1_764_999_999_000}
+    content: list[Json] = [] if text is None else [{"type": "text", "text": text}]
+    return {
+        "id": message_id,
+        "time": time if completed is None else time | {"completed": completed},
+        "model": model_of("anthropic", "claude-opus-5-5") if model is None else model,
+        "content": content,
+    } | ({} if tokens is None else {"tokens": tokens})
+
+
+def ended(  # noqa: PLR0913 - one parameter per envelope field
+    state: str,
+    messages: Sequence[Json] = (),
+    running: Sequence[str] = (),
+    child: str = CHILD,
+    agent: Json = "implementer",
+    directory: Path = CWD,
+) -> JsonObject:
+    """A child's end, as session.synthetic tells its parent, the lead."""
+    metadata: JsonObject = {
+        "source": "subagent",
+        "childID": child,
+        "agent": agent,
+        "state": state,
+    }
+    return envelope(
+        "ended",
+        directory,
+        metadata=metadata,
+        running=[*running],
+        messages=[*messages],
+    )
+
+
+def handed_back(
+    text: str, child: str = CHILD, agent: Json = "implementer", directory: Path = CWD
+) -> JsonObject:
+    """A child that completed with `text` as its last reply."""
+    reply = assistant(f"msg_{child}", call_tokens(10), text=text)
+    return ended("completed", [reply], child=child, agent=agent, directory=directory)
 
 
 def answer(payload: JsonObject, manifest: Path | None = None) -> JsonObject:
