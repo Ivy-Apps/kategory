@@ -169,7 +169,7 @@ pkgs.runCommand "claude-config-check"
         check_hooks ${name} ${file}
       '') flavorSettings
     )}
-    jq -f ${./context-cuts.jq} ${flavorSettings.claude-factory}
+    jq --argjson telemetry ${lib.escapeShellArg (builtins.toJSON (import ./telemetry.nix).env)} -f ${./context-cuts.jq} ${flavorSettings.claude-factory}
     ${lib.concatStrings (
       lib.mapAttrsToList (name: file: ''
         grep -q '^# Engineering$' ${file} ||

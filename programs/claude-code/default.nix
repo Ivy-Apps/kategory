@@ -38,13 +38,15 @@ let
       sleepSeconds = seconds;
     };
   wake = mkWake wakeSleep;
+  telemetry = import ./telemetry.nix;
   # Starts `state listener` detached, for claude-kategory's SessionStart.
   listener = import ./listener {
     inherit pkgs lib;
     inherit (agents) state;
+    inherit (telemetry) port;
   };
 
-  telemetryEnv = import ./telemetry.nix;
+  telemetryEnv = telemetry.env;
   # codegen whose settings run the lead's sleeper sleeping `seconds`: the
   # flavors' at `wakeSleep`, kategory's at its own.
   mkCodegen =

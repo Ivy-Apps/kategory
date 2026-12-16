@@ -22,6 +22,8 @@ let
       enabledPlugins."kategory-check@probe" = true;
     };
   });
+  # The env context-cuts.jq pins, from its one source.
+  telemetryEnv = pkgs.lib.escapeShellArg (builtins.toJSON (import ../telemetry.nix).env);
 in
 pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   if grep -q 'AGENT_RELAY=' ${claude-kategory}/bin/claude-kategory; then
@@ -48,7 +50,7 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       and index("Read(//nix/store/**)")
       and index("Read(~/.claude-kategory/**)") == null' \
     ${claude-kategory.settingsFile}
-  jq -f ${../context-cuts.jq} ${claude-kategory.settingsFile}
+  jq --argjson telemetry ${telemetryEnv} -f ${../context-cuts.jq} ${claude-kategory.settingsFile}
   jq -e '[.hooks.SessionStart[].hooks[] | select(.command | endswith("/bin/state-listener-start"))]
     | length == 1' ${claude-kategory.settingsFile} ||
     { echo "claude-kategory does not start the listener on SessionStart" >&2; exit 1; }

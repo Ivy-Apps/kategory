@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # set by default.nix's toShellVars: the assembled script is checked whole
-# state-listener-start: starts `state listener` ($state) detached, so it
-# outlives the session, and exits 0 at once. A listener already on the port
+# state-listener-start: starts `state listener` ($state) on $port detached,
+# so it outlives the session, and exits 0 at once. A listener already on the port
 # makes the new one fail to bind and exit, so a second start is harmless.
 #
 # Silent: a SessionStart hook's stdout reaches the model. The listener's
@@ -23,7 +23,7 @@ main() {
   mkdir -p "$dir"
   # A subshell detaches it: macOS has no setsid.
   (
-    nohup "${scope[@]}" env -i "${keep[@]}" "$state" listener \
+    nohup "${scope[@]}" env -i "${keep[@]}" "$state" listener --port "$port" \
       >/dev/null 2>>"$dir/listener.log" </dev/null &
   )
 }

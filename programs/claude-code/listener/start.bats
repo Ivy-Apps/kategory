@@ -41,6 +41,7 @@ teardown() {
 start() {
   {
     echo "state=state"
+    echo "port=4318"
     echo "source '$BATS_TEST_DIRNAME/start.sh'"
     echo 'main'
   } >"$WORK/start"
@@ -53,7 +54,7 @@ start() {
   [ "$status" -eq 0 ]
   [ -z "$output" ] && [ -z "$stderr" ]
   wait_for "$PORT/env"
-  [ "$(cat "$PORT/args")" = "state listener" ]
+  [ "$(cat "$PORT/args")" = "state listener --port 4318" ]
   alive "$(cat "$PORT/pid")"
 }
 

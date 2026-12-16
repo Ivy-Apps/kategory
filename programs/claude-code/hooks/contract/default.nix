@@ -45,10 +45,13 @@ in
       };
       settings = pkgs.writeText "probe-agents-hooks-settings.json" (
         builtins.toJSON (
-          hookSettings.withHooks {
-            type = "command";
-            command = "${python} ${src}/probe.py hook";
-          } (lib.genAttrs vocabulary.events (_: [ { tools = null; } ])) { env = import ../../telemetry.nix; }
+          hookSettings.withHooks
+            {
+              type = "command";
+              command = "${python} ${src}/probe.py hook";
+            }
+            (lib.genAttrs vocabulary.events (_: [ { tools = null; } ]))
+            { inherit (import ../../telemetry.nix) env; }
         )
       );
 
