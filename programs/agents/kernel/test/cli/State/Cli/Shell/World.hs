@@ -132,6 +132,7 @@ module State.Cli.Shell.World (
     agentStop,
     agentStopUsing,
     agentStopSaying,
+    agentStopRequesting,
     leadStop,
     stopCall,
     Act (..),
@@ -1509,21 +1510,30 @@ agentStopUsing role agent usage model = stopOf (subagentOf role agent) usage mod
 agentStopSaying :: Text -> Text -> Text -> LBS.ByteString
 agentStopSaying role agent message = stopOf (subagentOf role agent) Null Null (String message) []
 
+-- | 'agentStop', none running, its agent reporting these requests.
+agentStopRequesting :: Text -> Text -> [Value] -> LBS.ByteString
+agentStopRequesting role agent requests =
+    hookEvent
+        (subagentOf role agent)
+        (("requests" .= requests) : stopFields Null Null Null [])
+
 -- | The lead stops, these agents running in the session.
 leadStop :: [Text] -> LBS.ByteString
 leadStop = stopOf Null Null Null Null
 
 stopOf :: Value -> Value -> Value -> Value -> [Text] -> LBS.ByteString
 stopOf agent usage model message running =
-    hookEvent
-        agent
-        [ "event" .= String "agentStop"
-        , "running" .= running
-        , "usage" .= usage
-        , "response_model" .= model
-        , "final_message" .= message
-        , "waits" .= ([] :: [Value])
-        ]
+    hookEvent agent (stopFields usage model message running)
+
+stopFields :: Value -> Value -> Value -> [Text] -> [Pair]
+stopFields usage model message running =
+    [ "event" .= String "agentStop"
+    , "running" .= running
+    , "usage" .= usage
+    , "response_model" .= model
+    , "final_message" .= message
+    , "waits" .= ([] :: [Value])
+    ]
 
 -- | The lead's call stopping the agent of this id, done.
 stopCall :: Text -> LBS.ByteString

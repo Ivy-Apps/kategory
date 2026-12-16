@@ -122,6 +122,11 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                 (throwIO . userError)
                 pure
                 (blobRead key (Map.lookup (Field.encode Field.sha256 key) blobs))
+    -- Nothing reads usage back but SQL, which this double has none of: it keeps no row.
+    AppendUsage _ ->
+        get >>= \case
+            Runs ReadOnly _ _ -> throwIO (userError "the run store is read-only")
+            Runs Writable _ _ -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
@@ -151,6 +156,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     -- SQLite computes these: their specs run the real store (#552), never this double.
     Report _ _ -> throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     ReportedGaps _ ->
+        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    ReportUsage {} ->
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")

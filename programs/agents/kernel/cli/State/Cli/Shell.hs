@@ -30,7 +30,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
-import Data.Either (fromRight, partitionEithers)
+import Data.Either (fromRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Functor (($>), (<&>))
 import Data.List (find, genericLength)
@@ -180,6 +180,7 @@ import State.Cli.Poster.GitHub (
 import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
+import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Rest (ApiPath (..), ListResult (..))
@@ -296,6 +297,7 @@ import State.Protocol.Hook (
     Job (..),
     LeadSkill (..),
     Reply (..),
+    Requests (..),
     Spawn (..),
     StartSource (..),
     ToolCallId,
@@ -353,6 +355,8 @@ import State.Protocol.Record (
  )
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
+import State.Protocol.Usage (parseUsageRow)
+import State.Protocol.Usage qualified as Usage
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -1571,7 +1575,7 @@ agentsEnded ::
 agentsEnded steps input call = \case
     -- The lead stopped it: a slice's worker it was is stopped too.
     StopsAgent agent -> stopped sliceHalted (const True) agent
-    Stops key running usage message waits -> do
+    Stops key running usage message waits requests -> do
         waited <-
             maybe
                 (pure "")
@@ -1586,6 +1590,8 @@ agentsEnded steps input call = \case
                 traverse
                     (stopped (\_ _ -> []) (== run))
                     [agent | agent <- agents, agent `notElem` running, AgentKey agent /= key]
+        -- Last: a store that refuses the counts has ended every span already.
+        usageStored call.session key requests
         pure (waited <> own <> Text.concat unseen)
     -- Ends as a stop with no closing message would; the harness sends no running list, so no other agent ends.
     Fails key kind detail -> do
@@ -1623,6 +1629,28 @@ agentsEnded steps input call = \case
                     Nothing -> do
                         writeWhole (stopFile at) (decodeUtf8Lenient input)
                         slotSpan (Just at) >>= maybe (pure "") (const (replayStash steps StopHook at))
+
+{- | The requests a stop reported, stored as this agent's of the session,
+beside every run. One that makes no row, or every one of a stop of no known
+session, is counted on stderr, so an adapter's bug never reads as no usage.
+-}
+usageStored ::
+    (Console :> es, Log :> es) => Maybe SessionId -> Key -> Requests -> Eff es ()
+usageStored session key requests = do
+    let rows = case session of
+            Just known -> rights (map (parseUsageRow . Usage.normalized known key) requests.reported)
+            Nothing -> []
+        made = genericLength requests.reported + requests.unread :: Natural
+        dropped = made - genericLength rows
+    traverse_ Log.appendUsage (NonEmpty.nonEmpty rows)
+    Monad.when (dropped > 0) $
+        Console.err
+            ( "state-hook stop: dropped "
+                <> tshow dropped
+                <> " of "
+                <> tshow made
+                <> " requests' token counts\n"
+            )
 
 {- | The observations the hook's input told, logged in every run the session
 is bound to, by its lead or any of its agents, in any state: a run that
@@ -1783,7 +1811,7 @@ replayStash steps name slot = do
         Right (Just (Asks want)) -> Just (answerText <$> wantAt steps name (callOf event) want bound linked)
         _ -> Nothing
     stoppedSo <- replayFile (stopFile slot) (told "stop") $ \case
-        Hook.AgentStop call _ usage message _ ->
+        Hook.AgentStop call _ usage message _ _ ->
             Just
                 (maybe (pure "") (endLinked call.session (NoHandback message) usage) linked)
         -- A failed agent's stashed error ends its span as a stop with no message.
@@ -2478,6 +2506,9 @@ execute steps = \case
     Dump run -> saying $ dump run
     Report kind window -> saying $ Right <$> Log.report kind window
     ReportGaps window repo format -> saying $ Right <$> Log.gapsReport window repo format
+    ReportUsage range run groups -> saying $ do
+        at <- Clock.now
+        Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Resume run k -> saying $ resumePacket run k

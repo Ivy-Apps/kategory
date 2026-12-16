@@ -124,6 +124,7 @@ stateCalls steps cwd command =
         -- They read every run and write nothing, whatever directory they run in.
         Report _ _ -> False
         ReportGaps {} -> False
+        ReportUsage {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
 

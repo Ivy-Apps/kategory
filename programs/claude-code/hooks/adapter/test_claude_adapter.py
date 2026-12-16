@@ -23,9 +23,11 @@ from agent_hook import (
     AgentStop,
     Allow,
     BeforeTool,
+    ByHook,
     CallId,
     ContextSize,
     Deny,
+    Effort,
     EndReason,
     ErrorKind,
     ExitCode,
@@ -40,6 +42,8 @@ from agent_hook import (
     Other,
     OtherTool,
     PromptExpansion,
+    Request,
+    RequestId,
     Role,
     Root,
     SessionEnded,
@@ -84,11 +88,13 @@ from hypothesis import strategies as st
 from json_strategies import ERROR_FORM, json_values
 from recorded_events import recorded, recorded_all, recorded_transcripts
 from transcript_fixtures import (
+    REQUESTS_TURN,
     THINKING,
     WATCHDOG_TURN,
     api_error,
     assistant,
     bash,
+    logged_call,
     meta,
     model_call,
     prompt,
@@ -996,6 +1002,143 @@ def test_a_subagents_stop_carries_its_usage_and_the_leads_none() -> None:
     assert usage_of(LEAD_STOP, disk) is None
 
 
+def requests_of(payload: JsonObject, disk: Reads) -> tuple[Request, ...]:
+    match parse_claude(payload, TOOLS, disk):
+        case AgentStop(requests=requests):
+            return requests
+        case other:
+            pytest.fail(f"no stop: {other!r}")
+
+
+# REQUESTS_TURN's requests as Claude counted them, each by its last line.
+LOGGED_REQUESTS = (
+    Request(
+        RequestId("req_01"),
+        datetime(2026, 12, 16, 15, 3, 55, 84_000, UTC),
+        ModelId("claude-opus-5-5"),
+        ByHook(Effort("medium")),
+        input=2,
+        cache_read=13_863,
+        cache_write=34_033,
+        output=173,
+        cache_write_5m=0,
+        cache_write_1h=34_033,
+        reasoning=20,
+    ),
+    Request(
+        RequestId("req_02"),
+        datetime(2026, 12, 16, 15, 3, 56, 719_000, UTC),
+        ModelId("claude-opus-5-5"),
+        ByHook(Effort("medium")),
+        input=2,
+        cache_read=47_896,
+        cache_write=418,
+        output=79,
+        cache_write_5m=18,
+        cache_write_1h=400,
+        reasoning=0,
+    ),
+)
+
+
+def test_a_subagents_stop_carries_each_request_once_as_claude_counted_it() -> None:
+    disk = transcripts({WORKER_TRANSCRIPT: REQUESTS_TURN})
+
+    assert requests_of(SUBAGENT_STOP, disk) == LOGGED_REQUESTS
+
+
+def test_the_leads_stop_carries_its_requests_but_still_no_usage() -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: REQUESTS_TURN})
+
+    assert requests_of(LEAD_STOP, disk) == LOGGED_REQUESTS
+    assert usage_of(LEAD_STOP, disk) is None
+
+
+def test_a_request_logged_with_no_time_or_model_is_left_out() -> None:
+    disk = transcripts({WORKER_TRANSCRIPT: model_call("m1", 1_000)})
+
+    assert requests_of(SUBAGENT_STOP, disk) == ()
+
+
+def test_a_request_lacking_a_count_is_left_out_and_the_rest_kept() -> None:
+    lacking = logged_call(
+        "req_04",
+        "2026-12-16T15:03:56.000Z",
+        without_key(every_count(1, 2, 3, 4), "output_tokens"),
+        THINKING,
+    )
+    turn = [*REQUESTS_TURN[:3], lacking, *REQUESTS_TURN[3:]]
+    disk = transcripts({WORKER_TRANSCRIPT: turn})
+
+    assert requests_of(SUBAGENT_STOP, disk) == LOGGED_REQUESTS
+
+
+ONE_CALL = logged_call(
+    "m1", "2026-12-16T15:00:00.000Z", every_count(1, 2, 3, 4), THINKING
+)
+
+
+def test_a_request_with_no_split_or_thinking_leaves_them_unknown() -> None:
+    disk = transcripts({WORKER_TRANSCRIPT: [ONE_CALL]})
+
+    (request,) = requests_of(SUBAGENT_STOP, disk)
+
+    assert (request.cache_write_5m, request.cache_write_1h, request.reasoning) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_a_line_with_no_effort_names_none() -> None:
+    disk = transcripts({WORKER_TRANSCRIPT: [without_key(ONE_CALL, "effort")]})
+
+    (request,) = requests_of(SUBAGENT_STOP, disk)
+
+    assert request.source == ByHook(None)
+
+
+@given(
+    st.dictionaries(
+        st.text(min_size=1, max_size=4),
+        st.tuples(
+            st.tuples(*[st.integers(min_value=0, max_value=10**6)] * 4),
+            st.integers(min_value=1, max_value=3),
+        ),
+        min_size=1,
+        max_size=6,
+    ),
+    st.randoms(use_true_random=False),
+)
+def test_a_spans_usage_sums_the_requests_its_stop_carries(
+    calls: dict[str, tuple[tuple[int, int, int, int], int]], order: Random
+) -> None:
+    lines = [
+        logged_call(
+            request_id,
+            "2026-12-16T15:00:00.000Z",
+            every_count(fresh, read, written, output=output),
+            THINKING,
+        )
+        for request_id, ((fresh, read, written, output), repeats) in calls.items()
+        for _ in range(repeats)
+    ]
+    order.shuffle(lines)
+    disk = transcripts({WORKER_TRANSCRIPT: lines})
+
+    requests = requests_of(SUBAGENT_STOP, disk)
+    usage = usage_of(SUBAGENT_STOP, disk)
+
+    assert sorted(request.id for request in requests) == sorted(calls)
+    assert usage is not None
+    assert (usage.input, usage.output, usage.cache_read, usage.cache_write) == (
+        sum(r.input + r.cache_read + r.cache_write for r in requests),
+        sum(r.output for r in requests),
+        sum(r.cache_read for r in requests),
+        sum(r.cache_write for r in requests),
+    )
+
+
 def answered(model: str, lines: list[JsonObject]) -> list[JsonObject]:
     """These lines, each naming `model` as the one that answered."""
     return [answered_line(model, line) for line in lines]
@@ -1587,6 +1730,7 @@ def test_the_built_adapter_runs_an_agent_stops_hook_and_lets_the_agent_stop(
         "response_model": None,
         "final_message": None,
         "waits": [],
+        "requests": [],
     }
 
 

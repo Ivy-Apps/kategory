@@ -1413,6 +1413,7 @@ def test_a_foreground_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) 
             json.dumps(
                 {
                     "type": "assistant",
+                    "requestId": "req_" + message_id,
                     "message": {
                         "id": message_id,
                         "usage": {

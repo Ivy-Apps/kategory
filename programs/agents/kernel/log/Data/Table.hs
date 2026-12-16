@@ -114,10 +114,11 @@ insertInto :: Text -> NonEmpty (Text, Value) -> Insert
 insertInto table = Insert table Abort
 
 {- | SQLite's conflict resolution for the row: 'Abort' (its default) fails
-the statement; 'DoNothing' keeps the stored row when this column's value is
-taken, and still fails on a CHECK or NOT NULL, as INSERT OR IGNORE would not.
+the statement; 'DoNothing' keeps the stored row when these columns' values
+are taken, a primary key or a unique index on exactly these columns, and
+still fails on a CHECK or NOT NULL, as INSERT OR IGNORE would not.
 -}
-data OnConflict = Abort | DoNothing Text
+data OnConflict = Abort | DoNothing (NonEmpty Text)
     deriving stock (Eq, Show)
 
 -- | A column's value, as a STRICT table types it.

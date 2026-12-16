@@ -40,6 +40,8 @@ import State.Protocol.Binding (
  )
 import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
+import State.Protocol.Usage (Reported (..))
+import State.Protocol.Usage qualified as Usage
 import State.Run.Event (
     AgentRole (..),
     Branch (..),
@@ -361,8 +363,9 @@ spec = describe "the hooks" $ do
                                     unreported
                                     Nothing
                                     []
+                                    noRequests
                                 )
-                           , Right (AgentStop (called Nothing) [] unreported Nothing [])
+                           , Right (AgentStop (called Nothing) [] unreported Nothing [] noRequests)
                            ]
 
         it "reads an agent's stop with the closing message it left" $
@@ -374,6 +377,7 @@ spec = describe "the hooks" $ do
                         unreported
                         (Just "Done: the build passes")
                         []
+                        noRequests
                     )
 
         it
@@ -402,7 +406,14 @@ spec = describe "the hooks" $ do
             $ parseHookEvent
                 (agentStopWaiting [Object rateLimitedWire, Object overloadedWire])
                 `shouldBe` Right
-                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited, overloaded])
+                    ( AgentStop
+                        (called Nothing)
+                        []
+                        unreported
+                        Nothing
+                        [rateLimited, overloaded]
+                        noRequests
+                    )
 
         it
             "refuses an agent's stop with no waits, or a wait no attempt made or ending before it starts"
@@ -416,6 +427,33 @@ spec = describe "the hooks" $ do
                     [Object (KeyMap.insert "start_time" "2026-12-04T00:18:11Z" rateLimitedWire)]
                 ]
                 `shouldSatisfy` all isLeft
+
+        it
+            "reads the requests an agent's stop reports, a hook's and a plugin's, in their own counts"
+            $ requestsIn (agentStopRequesting (toJSON [hookRequestWire, pluginRequestWire]))
+                `shouldBe` Just (Requests [hookRequest, pluginRequest] 0)
+
+        it "reads no requests from a stop that names them null" $
+            requestsIn (agentStopRequesting Null) `shouldBe` Just noRequests
+
+        it "drops and counts each request it cannot read, keeping the rest" $
+            requestsIn
+                ( agentStopRequesting
+                    ( toJSON
+                        [ KeyMap.delete "request_id" hookRequestWire
+                        , KeyMap.insert "source" "otel" hookRequestWire
+                        , KeyMap.insert "effort" "high" pluginRequestWire
+                        , KeyMap.insert "output_tokens" (Number (-1)) hookRequestWire
+                        , KeyMap.delete "cache_write_input_tokens" hookRequestWire
+                        , hookRequestWire
+                        ]
+                    )
+                )
+                `shouldBe` Just (Requests [hookRequest] 5)
+
+        it "refuses an agent's stop whose requests are no list" $
+            parseHookEvent (agentStopRequesting (String "req_011CVabc"))
+                `shouldSatisfy` isLeft
 
         it "reads an agent's failed request, of its kind, with the harness's text" $
             map
@@ -705,17 +743,26 @@ spec = describe "the hooks" $ do
             $ [ wants
                     steps
                     StopHook
-                    (AgentStop (called (Just reviewLead)) [AgentId "a2"] tokens (Just "done") [])
+                    ( AgentStop
+                        (called (Just reviewLead))
+                        [AgentId "a2"]
+                        tokens
+                        (Just "done")
+                        []
+                        madeOne
+                    )
               , wants
                     steps
                     StopHook
-                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited])
+                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited] noRequests)
               ]
                 `shouldBe` [ Right
                                 ( Just
-                                    (Ends (Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") []))
+                                    ( Ends
+                                        (Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") [] madeOne)
+                                    )
                                 )
-                           , Right (Just (Ends (Stops Main [] unreported Nothing [rateLimited])))
+                           , Right (Just (Ends (Stops Main [] unreported Nothing [rateLimited] noRequests)))
                            ]
 
         it "ends the agent a stop call names, and nothing at another tool" $
@@ -1458,6 +1505,88 @@ agentStopWith agent running said =
                 ]
         )
 
+-- | The lead's stop, none running, reporting these requests.
+agentStopRequesting :: Value -> LBS.ByteString
+agentStopRequesting requests = edited (KeyMap.insert "requests" requests) (agentStop Null [])
+
+-- | The requests a stop event reports, if it reads as a stop.
+requestsIn :: LBS.ByteString -> Maybe Requests
+requestsIn input = case parseHookEvent input of
+    Right (AgentStop _ _ _ _ _ requests) -> Just requests
+    _ -> Nothing
+
+noRequests :: Requests
+noRequests = Requests [] 0
+
+madeOne :: Requests
+madeOne = Requests [hookRequest] 0
+
+{- | A Claude Code request as a hook reports it: 10 input tokens past the
+cache, 50 read from it, 40 written (30 for 5 minutes, 10 for an hour); 20
+output, 5 of them thinking.
+-}
+hookRequestWire :: Object
+hookRequestWire =
+    KeyMap.fromList
+        [ ("request_id", "req_011CVabc")
+        , ("time", "2026-12-16T01:00:00.000Z")
+        , ("model", "claude-opus-4-5")
+        , ("source", "hook")
+        , ("effort", "high")
+        , ("input_tokens", Number 10)
+        , ("cache_read_input_tokens", Number 50)
+        , ("cache_write_input_tokens", Number 40)
+        , ("cache_write_5m_input_tokens", Number 30)
+        , ("cache_write_1h_input_tokens", Number 10)
+        , ("output_tokens", Number 20)
+        , ("reasoning_output_tokens", Number 5)
+        ]
+
+hookRequest :: Reported
+hookRequest =
+    Reported
+        { requestId = "req_011CVabc"
+        , time = UTCTime (fromGregorian 2026 12 16) 3600
+        , model = "claude-opus-4-5"
+        , source = Usage.Hook (Just "high") (Just 5)
+        , input = 10
+        , cacheRead = 50
+        , cacheWrite = 40
+        , cacheWrite5m = Just 30
+        , cacheWrite1h = Just 10
+        , output = 20
+        }
+
+-- | An OpenCode request as a plugin reports it: no effort, no cache-write split, 7 reasoning tokens.
+pluginRequestWire :: Object
+pluginRequestWire =
+    KeyMap.fromList
+        [ ("request_id", "msg_01")
+        , ("time", "2026-12-16T01:00:00.000Z")
+        , ("model", "gpt-5")
+        , ("source", "plugin")
+        , ("input_tokens", Number 10)
+        , ("cache_read_input_tokens", Number 0)
+        , ("cache_write_input_tokens", Number 0)
+        , ("output_tokens", Number 20)
+        , ("reasoning_output_tokens", Number 7)
+        ]
+
+pluginRequest :: Reported
+pluginRequest =
+    Reported
+        { requestId = "msg_01"
+        , time = UTCTime (fromGregorian 2026 12 16) 3600
+        , model = "gpt-5"
+        , source = Usage.Plugin (Just 7)
+        , input = 10
+        , cacheRead = 0
+        , cacheWrite = 0
+        , cacheWrite5m = Nothing
+        , cacheWrite1h = Nothing
+        , output = 20
+        }
+
 -- | The lead's stop, none running, after these watchdog waits.
 agentStopWaiting :: [Value] -> LBS.ByteString
 agentStopWaiting waits = edited (KeyMap.insert "waits" (toJSON waits)) (agentStop Null [])
@@ -1534,7 +1663,7 @@ withModel model = edited (KeyMap.insert "response_model" model)
 answeredBy :: HookEvent -> Maybe (Maybe ModelId)
 answeredBy = \case
     BeforeTool _ _ _ _ _ response _ _ -> Just response.responseModel
-    AgentStop _ _ response _ _ -> Just response.responseModel
+    AgentStop _ _ response _ _ _ -> Just response.responseModel
     SessionStart {} -> Nothing
     AfterTool {} -> Nothing
     AgentStart {} -> Nothing

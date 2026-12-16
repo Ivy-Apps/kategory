@@ -78,11 +78,19 @@ line of `error`, `interrupted` from `is_interrupt`, else `_OTHER`. A line it
 cannot write is lost silently: the answer and exit stay the same. A
 `SubagentHandback` call
 and a `SubagentStop` carry the subagent's `usage`: the sum over its whole
-transcript (`subagents/agent-<id>.jsonl`), each request once by message id,
-`input_tokens` with what the cache read and wrote. Not the `Agent` result's
-`usage`: per the hooks docs it covers the final request only. They carry its
-`response_model` too: the last `message.model` of that transcript, skipping
-`<synthetic>`, which Claude writes on lines it made itself. A
+transcript (`subagents/agent-<id>.jsonl`), each request once by its last
+line per `requestId`, `input_tokens` with what the cache read and wrote. Not
+the `Agent` result's `usage`: per the hooks docs it covers the final request
+only. They carry its `response_model` too: the last `message.model` of that
+transcript, skipping `<synthetic>`, which Claude writes on lines it made
+itself, with no `requestId`. A `SubagentStop` and the lead's `Stop` carry
+`requests`: each request of the agent's whole transcript, the lead's its own
+file, from the same per-request lines. They are Claude's raw counts:
+`input_tokens` without the cache, unlike `usage`'s, the cache writes and their
+5m/1h split, `output_tokens` with the thinking, and the thinking from
+`output_tokens_details.thinking_tokens`, beside `timestamp`, `message.model`
+and `effort`. A line lacking a time, model or count is no request. The lead's
+`usage` stays null: its requests ride beside it. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
 `$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
 

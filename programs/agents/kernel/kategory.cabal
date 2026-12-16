@@ -178,6 +178,7 @@ library protocol
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Relay
+    State.Protocol.Usage
 
   build-depends:
     , aeson
@@ -220,6 +221,7 @@ library log
     Data.Entity.Blob
     Data.Entity.Event
     Data.Entity.Run
+    Data.Entity.Usage
     Data.Field
     Data.Json
     Data.Payload.Blob
@@ -547,6 +549,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.Printed
     State.Protocol.SlotFill
+    State.Protocol.UsageGen
 
   other-modules:
     State.Protocol.AdviceLintSpec
@@ -556,6 +559,7 @@ library protocol-testlib
     State.Protocol.HookSpec
     State.Protocol.ReadySpec
     State.Protocol.RelaySpec
+    State.Protocol.UsageSpec
     State.Run.Work.TaskSpec
 
   build-depends:
@@ -632,6 +636,7 @@ library log-testlib
     Effects.Store.MigrationSpec
     Effects.Store.ProjectionSpec
     Effects.Store.ReadSpec
+    Effects.Store.UsageViewSpec
     State.Cli.QuerySpec
     State.Run.FoldSpec
 
@@ -650,6 +655,7 @@ library log-testlib
     , kategory:flows-testlib
     , kategory:log
     , kategory:protocol
+    , kategory:protocol-testlib
     , kategory:review
     , kategory:review-testlib
     , kategory:run
