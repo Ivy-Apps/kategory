@@ -39,13 +39,13 @@ let
 
   # What the user may choose and Claude Code saves to their settings.json.
   # `--settings` outranks that file, so any of these left in would undo the
-  # user's choice on every launch.
+  # user's choice on every launch. Not enabledPlugins: Claude Code merges it
+  # per plugin id, so the harness's plugins and the user's both load.
   userKeys = [
     "model"
     "effortLevel"
     "modelSettings"
     "theme"
-    "enabledPlugins"
   ];
 
   # Each rule naming the ~/.claude config dir, kept and repeated for this

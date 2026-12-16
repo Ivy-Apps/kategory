@@ -8,8 +8,20 @@
 # transcripts, so no rule opens the whole dir. The wrapper sets no
 # AGENT_RELAY, so a handover prints the resume line, yet claude-relay stays on
 # its PATH for the opt-in `AGENT_RELAY=claude-relay claude-kategory`.
+#
+# It also pins the context cuts it shares with claude-factory
+# (../context-cuts.jq), and that a plugin the harness's settings enable
+# reaches `--settings`: Claude Code merges enabledPlugins per plugin id, so
+# the user's own plugins stay.
 { pkgs, claude-kategory }:
 
+let
+  withPlugin = claude-kategory.override (old: {
+    settings = old.settings // {
+      enabledPlugins."kategory-check@probe" = true;
+    };
+  });
+in
 pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   if grep -q 'AGENT_RELAY=' ${claude-kategory}/bin/claude-kategory; then
     echo "claude-kategory sets AGENT_RELAY" >&2
@@ -35,5 +47,8 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       and index("Read(//nix/store/**)")
       and index("Read(~/.claude-kategory/**)") == null' \
     ${claude-kategory.settingsFile}
+  jq -f ${../context-cuts.jq} ${claude-kategory.settingsFile}
+  jq -e '.enabledPlugins["kategory-check@probe"] == true' ${withPlugin.settingsFile} ||
+    { echo "claude-kategory drops the harness's enabledPlugins" >&2; exit 1; }
   touch "$out"
 ''

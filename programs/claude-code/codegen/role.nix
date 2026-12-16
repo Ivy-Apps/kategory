@@ -42,15 +42,16 @@ let
     long = [ "experimental: { cacheTtl: 1h }" ];
   };
 
+  # The Claude tools a role may call, in its capabilities' order.
+  toolsOf = agent: lib.concatMap (capability: tools.${capability}) agent.capabilities;
+
   render =
     instructions: agent:
     let
       header = [
         "name: ${agent.name}"
         "description: ${builtins.toJSON agent.description}"
-        "tools: ${
-          lib.concatStringsSep ", " (lib.concatMap (capability: tools.${capability}) agent.capabilities)
-        }"
+        "tools: ${lib.concatStringsSep ", " (toolsOf agent)}"
         "omitClaudeMd: true"
       ]
       ++ lib.optional (agent.effort != null) "effort: ${agent.effort}"
@@ -70,6 +71,9 @@ let
       ++ renderRole instructions agent.instructions
     );
 in
-# The roles' files, by name, each given `instructions`' forAll and forRole on top
-# of its own.
-agents: instructions: lib.mapAttrs (_: render instructions) agents
+{
+  # The roles' files, by name, each given `instructions`' forAll and forRole on
+  # top of its own.
+  renderAgents = agents: instructions: lib.mapAttrs (_: render instructions) agents;
+  inherit toolsOf;
+}
