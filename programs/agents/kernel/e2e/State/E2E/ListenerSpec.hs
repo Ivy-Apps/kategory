@@ -76,6 +76,20 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
             (code, err) <- ended
             code `shouldBe` ExitFailure 2
             err `shouldContain` "schema version 9999"
+
+    it "answers 503 and exits when a newer kernel's projections took the store" $ \repo ->
+        listening bin repo $ \port ended -> do
+            SQLite.withConnection
+                (storeOf repo)
+                (`SQLite.execute_` "UPDATE projection_versions SET version = version + 1")
+            posted port exported `shouldReturn` 503
+            (code, err) <- ended
+            code `shouldBe` ExitFailure 2
+            err `shouldContain` "projections differ"
+
+    it "answers 413 to a plain body past the wire cap" $ \repo ->
+        listening bin repo $ \port _ ->
+            posted port (BS.replicate (16 * 1024 * 1024 + 1) 32) `shouldReturn` 413
   where
     shouldContain' haystack needle = Text.unpack haystack `shouldContain` Text.unpack needle
 
@@ -103,19 +117,22 @@ listening bin repo act = do
                 Right () -> pure ()
                 Left (_ :: IOException) -> sleepIO 0.1 >> accepting port (n - 1)
 
--- | The request's status line's code, its connection closed after the answer.
+{- | The request's status line's code, its connection closed after the answer.
+A listener may answer before the body ends and close, so a send cut short
+(EPIPE, a reset) still reads the answer, and a reset ends what was received.
+-}
 exchange :: Int -> ByteString -> IO Int
 exchange port request = bracket (opened port) close $ \sock -> do
-    sendAll sock request
+    _ <- try @IOException (sendAll sock request)
     answer <- received sock
     case BS8.words (BS8.takeWhile (/= '\r') answer) of
         _ : code : _ | Just (n, _) <- BS8.readInt code -> pure n
         _ -> fail ("no status line: " <> show answer)
   where
     received sock =
-        recv sock 65536 >>= \case
-            chunk | BS.null chunk -> pure chunk
-            chunk -> (chunk <>) <$> received sock
+        try @IOException (recv sock 65536) >>= \case
+            Right chunk | not (BS.null chunk) -> (chunk <>) <$> received sock
+            _ -> pure BS.empty
 
 posted :: Int -> ByteString -> IO Int
 posted port = exchange port . post port "127.0.0.1" ["Content-Type: application/json"]
