@@ -116,6 +116,8 @@ your run's Fuel.
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Rounds | up to 9 | up to 15 | up to 50 |
+| Derisk | never | always | always |
+| Refine | never | always | always |
 
 ## States
 
@@ -124,9 +126,10 @@ your run's Fuel.
 | fuel | you | set: gather |
 | gather | you | enough: gather/researchers; interview: interview; research: gather/research |
 | gather/researchers | await | done: gather/notes; handed_back: gather/researchers |
-| gather/notes | you | done: derisk |
+| gather/notes | you | done: skip_derisk |
 | gather/research | researcher | spawned: gather |
 | interview | you | asked: gather |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |

@@ -15,7 +15,7 @@ SPAWN pr-describer background: yes
   next: spawn it with the task below, then state next
   if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback pr-describer, or echo FAILED "<why>" | state handback pr-describer if it died with none
   outcomes:
-    done - on to visual
+    done - on to skip_polish
   fuel: balanced
 Describe: one pr-describer for R0 and the final round's picked rows. Write row R0 and fix the picked rows your prompt names.
 

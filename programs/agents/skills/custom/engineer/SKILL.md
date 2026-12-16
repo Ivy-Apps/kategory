@@ -121,7 +121,10 @@ which steps run, by the Fuel your run records.
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |
-| Refactor | above about 100 changed lines | above about 100 changed lines | always |
+| Derisk | never | always | always |
+| Refine | never | always | always |
+| Refactor | never | above about 100 changed lines | always |
+| Polish | never | always | always |
 | Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |
 | Slices per plan | up to 36 | up to 48 | up to 150 |
 | Retries per slice | up to 1 | up to 2 | up to 5 |
@@ -140,9 +143,10 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | fuel | you | set: gather |
 | gather | you | enough: gather/researchers; interview: interview; research: gather/research |
 | gather/researchers | await | done: gather/notes; handed_back: gather/researchers |
-| gather/notes | you | done: derisk |
+| gather/notes | you | done: skip_derisk |
 | gather/research | researcher | spawned: gather |
 | interview | you | asked: gather |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |
@@ -172,7 +176,8 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | fixers | await | done: fix; handed_back: fixers |
 | fix | you | done: re_review |
 | re_review | review-lead | clean: describe; rows: pick |
-| describe | pr-describer | done: visual |
+| describe | pr-describer | done: skip_polish |
+| skip_polish | you | run: visual; skip: await_ci |
 | visual | pr-visualizer | done: simplify_pr |
 | simplify_pr | pr-simplifier | done: await_ci |
 | await_ci | you | green: ready; red: fix_pr |

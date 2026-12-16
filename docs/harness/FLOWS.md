@@ -71,9 +71,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -117,7 +119,9 @@ stateDiagram-v2
   fix --> re_review: done
   re_review --> describe: clean
   re_review --> pick: rows
-  describe --> visual: done
+  describe --> skip_polish: done
+  skip_polish --> visual: run
+  skip_polish --> await_ci: skip
   visual --> simplify_pr: done
   simplify_pr --> await_ci: done
   await_ci --> ready: green
@@ -183,9 +187,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -263,7 +269,7 @@ stateDiagram-v2
   architect --> discuss: discuss
   architect --> architect__researchers: enough
   architect --> explain: explain
-  architect --> derisk: finalize
+  architect --> skip_derisk: finalize
   architect --> prompt_kind: prompt
   architect --> architect__research: research
   architect --> review__review_code: review
@@ -274,6 +280,8 @@ stateDiagram-v2
   discuss --> architect: asked
   explain --> architect: done
   review__review_code --> architect: spawned
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -293,7 +301,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> deliver: done
   deliver --> doc: doc
   deliver --> ticket: issue
@@ -347,9 +355,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -369,7 +379,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> ticket: done
   ticket --> 10x__brief: written
   10x__brief --> [*]: written

@@ -389,6 +389,8 @@ ask, by your run's Fuel.
 | Derisk questions | up to 5 | up to 10 | up to 25 |
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
+| Derisk | never | always | always |
+| Refine | never | always | always |
 
 ## States
 
@@ -401,9 +403,10 @@ Each step is a state; `state next` names the one you are in.
 | mode | you | bootstrap: gather; stop: end |
 | gather | you | enough: gather/researchers; interview: interview; research: gather/research |
 | gather/researchers | await | done: gather/notes; handed_back: gather/researchers |
-| gather/notes | you | done: derisk |
+| gather/notes | you | done: skip_derisk |
 | gather/research | researcher | spawned: gather |
 | interview | you | asked: gather |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |
@@ -417,7 +420,7 @@ Each step is a state; `state next` names the one you are in.
 | align_plan | align-plan | done: present |
 | present | you | done: confirm |
 | confirm | you | adjusted: adjust; confirmed: adopt; questions: present |
-| adjust | you | done: derisk |
+| adjust | you | done: skip_derisk |
 | adopt | you | done: ticket |
 | ticket | you | written: 10x/brief |
 | 10x/brief | you | written: end |

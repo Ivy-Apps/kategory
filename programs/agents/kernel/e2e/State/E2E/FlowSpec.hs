@@ -397,7 +397,7 @@ spec = stateSpec $ \bin _hookBin -> do
         take 1 done `shouldBe` ["DONE " <> prUrl]
 
     it
-        "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines"
+        "runs the engineer flow at Low from init to its end with one researcher, the kernel recording each skip: derisk, refine, refactor and polish"
         $ \repo -> do
             transcript <- drive bin repo lowPath
             transcript `shouldBe` lowTranscript
