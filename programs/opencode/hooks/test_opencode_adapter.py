@@ -1051,13 +1051,29 @@ message_tokens = st.builds(call_tokens, counts, counts, counts, counts, counts)
 finished_messages = st.builds(
     assistant, ids, message_tokens, completions, models, st.none() | st.text()
 )
-# A message in flight (no completion) or failed (no tokens) as well.
-any_messages = st.lists(
-    finished_messages
-    | st.builds(assistant, ids, st.none(), completions, models)
-    | st.builds(assistant, ids, message_tokens, st.none(), models),
-    max_size=4,
-)
+# A message in flight (no completion) or failed (no tokens).
+unfinished_messages = st.builds(
+    assistant, ids, st.none(), completions, models
+) | st.builds(assistant, ids, message_tokens, st.none(), models)
+any_messages = st.lists(finished_messages | unfinished_messages, max_size=4)
+
+
+@st.composite
+def interleaved_messages(
+    draw: st.DrawFn,
+) -> tuple[list[JsonObject], list[JsonObject]]:
+    """The finished messages, and them shuffled in among unfinished ones in
+    their own order: the finished ones are known without asking the adapter."""
+    finished = draw(st.lists(finished_messages, max_size=4))
+    unfinished = draw(st.lists(unfinished_messages, max_size=4))
+    slots = draw(st.permutations([True] * len(finished) + [False] * len(unfinished)))
+    finished_left, unfinished_left = iter(finished), iter(unfinished)
+    return finished, [
+        next(finished_left) if is_finished else next(unfinished_left)
+        for is_finished in slots
+    ]
+
+
 asked_models = st.none() | models
 agent_models = st.dictionaries(st.sampled_from(["implementer", "reviewer"]), models)
 end_states = st.sampled_from(["running", "completed", "error", "cancelled"])
@@ -1263,16 +1279,11 @@ def peak(usage: Usage | None) -> int:
             pytest.fail(f"a stop's usage names no context peak: {other!r}")
 
 
-@given(any_messages)
+@given(interleaved_messages())
 def test_a_stop_names_one_request_per_finished_message_with_its_counts_raw(
-    messages: list[Json],
+    drawn: tuple[list[JsonObject], list[JsonObject]],
 ) -> None:
-    finished = [
-        cast("JsonObject", message)
-        for message in messages
-        if "tokens" in cast("JsonObject", message)
-        and "completed" in cast("JsonObject", cast("JsonObject", message)["time"])
-    ]
+    finished, messages = drawn
 
     stop = stop_of(idle(messages=messages))
 
