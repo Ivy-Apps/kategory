@@ -197,7 +197,6 @@ import Data.Word (Word8)
 import Doubles.Clock (runClockFake)
 import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
-import Doubles.Listener (runListenerIdle)
 import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Doubles.Gh (printedPr, runGhScripted)
@@ -207,6 +206,7 @@ import Doubles.Git (
     runGitMissing,
     runGitScripted,
  )
+import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
     Runs,

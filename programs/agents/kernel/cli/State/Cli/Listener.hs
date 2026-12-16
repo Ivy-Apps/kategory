@@ -63,7 +63,12 @@ import Network.HTTP.Types.Header (
     hOrigin,
  )
 import Numeric.Natural (Natural)
-import State.Protocol.Usage (EnvelopeError, OtlpUsage, decodeOtlpLogs, envelopeErrorText)
+import State.Protocol.Usage (
+    EnvelopeError,
+    OtlpUsage,
+    decodeOtlpLogs,
+    envelopeErrorText,
+ )
 import Text.Read (readMaybe)
 
 -- | A TCP port the listener binds, from 1: 0 asks the OS for any.
@@ -139,7 +144,10 @@ decide port request = either Refuse Accept $ do
   where
     valuesOf :: HeaderName -> [ByteString]
     valuesOf name = [value | (key, value) <- request.headers, key == name]
-    loopbackHosts = [name <> ":" <> BS8.pack (show (portNumber port)) | name <- ["127.0.0.1", "localhost"]]
+    loopbackHosts =
+        [ name <> ":" <> BS8.pack (show (portNumber port))
+        | name <- ["127.0.0.1", "localhost"]
+        ]
     mediaType = lowered . BS8.takeWhile (/= ';')
     lowered = BS8.map toLower . BS8.strip
 
@@ -221,11 +229,23 @@ reply = \case
     Refused refusal -> case refusal of
         NotFound -> refused status404 [] "no such path: the OTLP logs export is POST /v1/logs"
         NotPost -> refused status405 [(hAllow, "POST")] "only POST is served"
-        FromBrowser -> refused status403 [] "a request with an Origin header is refused: no web page may post here"
-        ForeignHost -> refused status403 [] "the Host header must name this loopback port, as 127.0.0.1:<port> or localhost:<port>"
+        FromBrowser ->
+            refused
+                status403
+                []
+                "a request with an Origin header is refused: no web page may post here"
+        ForeignHost ->
+            refused
+                status403
+                []
+                "the Host header must name this loopback port, as 127.0.0.1:<port> or localhost:<port>"
         NoSingleHost -> refused status400 [] "one Host header is required"
         NotJson -> refused status415 [] "only application/json is served (OTLP/HTTP JSON)"
-        UnknownEncoding -> refused status415 [(hAcceptEncoding, "gzip")] "Content-Encoding must be gzip or identity"
+        UnknownEncoding ->
+            refused
+                status415
+                [(hAcceptEncoding, "gzip")]
+                "Content-Encoding must be gzip or identity"
         TooLarge -> refused status413 [] "the body is over 16 MiB, or over 64 MiB inflated"
         CorruptGzip -> refused status400 [] "the gzip body does not inflate"
         BadEnvelope why -> refused status400 [] (envelopeErrorText why)

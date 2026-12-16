@@ -20,7 +20,16 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Functor (void)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
-import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, IOE, liftIO, runEff, (:>))
+import Effectful (
+    Dispatch (Dynamic),
+    DispatchOf,
+    Eff,
+    Effect,
+    IOE,
+    liftIO,
+    runEff,
+    (:>),
+ )
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effects.Clock (sleepIO)
@@ -41,7 +50,13 @@ import Network.Socket (
     tupleToHostAddress,
  )
 import Network.Socket qualified as Socket
-import Network.Wai (Request (..), Response, ResponseReceived, getRequestBodyChunk, responseLBS)
+import Network.Wai (
+    Request (..),
+    Response,
+    ResponseReceived,
+    getRequestBodyChunk,
+    responseLBS,
+ )
 import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket)
 import State.Cli.Listener (
     Answer (..),
@@ -96,7 +111,9 @@ serve durability port =
             stop <- newEmptyMVar
             seen <- newIORef =<< getMonotonicTime
             let app = answering durability port seen (void . tryPutMVar stop)
-            race (either id id <$> race (takeMVar stop) (idled seen)) (runSettingsSocket defaultSettings sock app)
+            race
+                (either id id <$> race (takeMVar stop) (idled seen))
+                (runSettingsSocket defaultSettings sock app)
                 >>= \case
                     Left ended -> pure ended
                     Right () -> throwIO (userError "the listener's server returned")
@@ -108,7 +125,12 @@ bound :: Port -> IO Socket
 bound port = bracketOnError (socket AF_INET Stream defaultProtocol) Socket.close $ \sock -> do
     -- A restart may bind while the last one's connections linger in TIME_WAIT; a live listener still refuses it.
     setSocketOption sock ReuseAddr 1
-    Socket.bind sock (SockAddrInet (fromIntegral (portNumber port)) (tupleToHostAddress (127, 0, 0, 1)))
+    Socket.bind
+        sock
+        ( SockAddrInet
+            (fromIntegral (portNumber port))
+            (tupleToHostAddress (127, 0, 0, 1))
+        )
     Socket.listen sock maxListenQueue
     pure sock
 
@@ -135,8 +157,9 @@ answering durability port seen stop request respond = do
     writeIORef seen =<< getMonotonicTime
     (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
         Refuse refusal -> pure (Refused refusal, Nothing)
-        Accept encoding ->
-            (>>= batch encoding) <$> capped (getRequestBodyChunk request) >>= \case
+        Accept encoding -> do
+            body <- capped (getRequestBodyChunk request)
+            case body >>= batch encoding of
                 Left refusal -> pure (Refused refusal, Nothing)
                 Right usage -> stored durability usage
     let Reply {status, headers, body} = reply answer

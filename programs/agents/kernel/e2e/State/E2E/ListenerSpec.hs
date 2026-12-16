@@ -37,7 +37,14 @@ import System.Process (
     waitForProcess,
     withCreateProcess,
  )
-import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe, shouldContain)
+import Test.Hspec (
+    Spec,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldContain,
+ )
 
 spec :: Spec
 spec = stateSpec $ \bin _ -> describe "state listener" $ do
@@ -60,7 +67,9 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
 
     it "answers 503 and exits when a newer kernel's schema took the store" $ \repo ->
         listening bin repo $ \port ended -> do
-            SQLite.withConnection (storeOf repo) (`SQLite.execute_` "PRAGMA user_version = 9999")
+            SQLite.withConnection
+                (storeOf repo)
+                (`SQLite.execute_` "PRAGMA user_version = 9999")
             posted port exported `shouldReturn'` 503
             (code, err) <- ended
             code `shouldBe` ExitFailure 2
@@ -125,11 +134,28 @@ post port host extra body =
 -- | Requests the listener refuses, each with its status; the last two store nothing though valid.
 refused :: Int -> [(ByteString, Int)]
 refused port =
-    [ (post port "127.0.0.1" ["Content-Type: application/json", "Origin: https://evil.example"] exported, 403)
+    [
+        ( post
+            port
+            "127.0.0.1"
+            ["Content-Type: application/json", "Origin: https://evil.example"]
+            exported
+        , 403
+        )
     , (post port "evil.example" ["Content-Type: application/json"] exported, 403)
     , (post port "127.0.0.1" ["Content-Type: text/plain"] exported, 415)
-    , (post port "127.0.0.1" ["Content-Type: application/json"] "{\"resourceLogs\":{}}", 400)
-    , (post port "127.0.0.1" ["Content-Type: application/json", "Content-Encoding: gzip"] bomb, 413)
+    ,
+        ( post port "127.0.0.1" ["Content-Type: application/json"] "{\"resourceLogs\":{}}"
+        , 400
+        )
+    ,
+        ( post
+            port
+            "127.0.0.1"
+            ["Content-Type: application/json", "Content-Encoding: gzip"]
+            bomb
+        , 413
+        )
     , (post port "127.0.0.1" ["Content-Type: application/json"] otherEvent, 200)
     , (post port "127.0.0.1" ["Content-Type: application/json"] "{}", 200)
     ]
@@ -140,7 +166,9 @@ bomb = LBS.toStrict (GZip.compress (LBS.replicate (64 * 1024 * 1024 + 1) 32))
 
 -- | The request ids and sources of the usage rows, one TSV line each.
 stored :: FilePath -> Repo -> IO [Text]
-stored bin repo = drop 1 . (.out) <$> state bin repo ["sql", "SELECT request_id, source FROM usage"]
+stored bin repo =
+    drop 1 . (.out)
+        <$> state bin repo ["sql", "SELECT request_id, source FROM usage"]
 
 -- | One api_request record, as Claude Code 2.1.348 exports it.
 exported :: ByteString
@@ -167,7 +195,9 @@ record body =
 opened :: Int -> IO Socket.Socket
 opened port = do
     sock <- socket AF_INET Stream defaultProtocol
-    connect sock (SockAddrInet (fromIntegral port) (tupleToHostAddress (127, 0, 0, 1)))
+    connect
+        sock
+        (SockAddrInet (fromIntegral port) (tupleToHostAddress (127, 0, 0, 1)))
         `onException` close sock
     pure sock
 

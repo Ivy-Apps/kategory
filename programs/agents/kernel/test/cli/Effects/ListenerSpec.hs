@@ -37,4 +37,7 @@ freePort = do
     number <- bracket (socket AF_INET Stream defaultProtocol) close $ \sock -> do
         Socket.bind sock (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
         Socket.socketPort sock
-    maybe (fail "no free port") (pure . (,number)) (parsePort (Text.pack (show number)))
+    maybe
+        (fail "no free port")
+        (pure . (,number))
+        (parsePort (Text.pack (show number)))

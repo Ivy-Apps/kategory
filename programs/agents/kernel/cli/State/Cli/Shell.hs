@@ -52,7 +52,12 @@ import Data.Text.Encoding (
 import Data.Text.IO qualified as TextIO
 import Data.Time (UTCTime)
 import Effectful (Eff, IOE, runEff, (:>))
-import Effectful.Error.Static (Error, catchError, runErrorNoCallStack, throwError)
+import Effectful.Error.Static (
+    Error,
+    catchError,
+    runErrorNoCallStack,
+    throwError,
+ )
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Effects.Backoff (fractionOf)
 import Effects.Clock (Clock, runClockIO)
