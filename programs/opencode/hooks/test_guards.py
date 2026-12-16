@@ -131,12 +131,16 @@ def test_a_subagents_status_read_it_made_before_is_denied(tmp_path: Path) -> Non
     assert "never waits on CI" in cast("str", told["deny"])
 
 
-def test_a_subagents_own_subagent_call_is_denied_as_a_background_spawn(
-    tmp_path: Path,
-) -> None:
+def test_a_subagents_own_subagent_call_is_allowed(tmp_path: Path) -> None:
     told = answer(in_child(spawn(tmp_path)))
 
-    assert "re-call with run_in_background: false" in cast("str", told["deny"])
+    assert "deny" not in told
+
+
+def test_a_background_shell_call_that_waits_is_allowed(tmp_path: Path) -> None:
+    args: JsonObject = {"command": "sleep 60", "background": True}
+
+    assert "deny" not in answer(before("shell", args, [], tmp_path))
 
 
 def test_the_spawners_spawn_for_a_subagent_is_allowed(tmp_path: Path) -> None:
