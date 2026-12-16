@@ -119,12 +119,13 @@ def assistant(
     answered it: `tokens` None while it is in flight, `completed` in epoch ms."""
     time: JsonObject = {"created": 1_764_999_999_000}
     content: list[Json] = [] if text is None else [{"type": "text", "text": text}]
-    return {
+    message: JsonObject = {
         "id": message_id,
         "time": time if completed is None else time | {"completed": completed},
         "model": model_of("anthropic", "claude-opus-5-5") if model is None else model,
         "content": content,
-    } | ({} if tokens is None else {"tokens": tokens})
+    }
+    return message | ({} if tokens is None else {"tokens": tokens})
 
 
 def ended(  # noqa: PLR0913 - one parameter per envelope field
