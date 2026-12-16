@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 {- | One model request's token counts from one source, parsed into a row
 the @usage@ table's CHECK constraints cannot refuse: a bad request is refused here, at
 the boundary, so one batch never aborts on one bad item. Token kinds follow
@@ -9,19 +11,8 @@ their usage events ('normalized'): a stated exception to the kernel's
 vendor-free rule, so each harness's quirks live in one place.
 -}
 module State.Protocol.Usage (
-    UsageRow (
-        requestId,
-        session,
-        agent,
-        time,
-        model,
-        source,
-        uncachedInput,
-        cacheRead,
-        cacheWrite,
-        output
-    ),
-    Sender (..),
+    UsageRow,
+    Sender (Lead, Subagent),
     Source (..),
     CacheWrite (..),
     RequestId,
@@ -45,6 +36,7 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
+import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import State.Run.Event (ModelId, SessionId (..), parseModelId, parseSessionId)
 import State.Run.Id (AgentId (..), Key (..))
@@ -54,7 +46,13 @@ import State.Show (parseTimeText, timeText)
 'parseUsageRow': the output holds the reasoning the source carries, and every
 count fits a SQLite INTEGER.
 -}
-data UsageRow = UsageRow
+newtype UsageRow = Checked Fields
+    deriving stock (Eq, Show)
+
+{- | The fields behind a 'UsageRow', exported only as read-only 'HasField'
+instances: a record update outside this module would skip 'parseUsageRow'.
+-}
+data Fields = Fields
     { requestId :: RequestId
     , session :: SessionId
     , agent :: Sender
@@ -71,14 +69,53 @@ data UsageRow = UsageRow
     }
     deriving stock (Eq, Show)
 
+instance HasField "requestId" UsageRow RequestId where
+    getField (Checked row) = row.requestId
+
+instance HasField "session" UsageRow SessionId where
+    getField (Checked row) = row.session
+
+instance HasField "agent" UsageRow Sender where
+    getField (Checked row) = row.agent
+
+instance HasField "time" UsageRow UTCTime where
+    getField (Checked row) = row.time
+
+instance HasField "model" UsageRow ModelId where
+    getField (Checked row) = row.model
+
+instance HasField "source" UsageRow (Source Effort) where
+    getField (Checked row) = row.source
+
+instance HasField "uncachedInput" UsageRow Natural where
+    getField (Checked row) = row.uncachedInput
+
+instance HasField "cacheRead" UsageRow Natural where
+    getField (Checked row) = row.cacheRead
+
+instance HasField "cacheWrite" UsageRow CacheWrite where
+    getField (Checked row) = row.cacheWrite
+
+instance HasField "output" UsageRow Natural where
+    getField (Checked row) = row.output
+
 {- | Which agent of the session sent a request: its lead, or a subagent and
 the agent that spawned it, when known. An agent never spawned itself: built
-only by 'parseUsageRow'.
+only by 'parseUsageRow', and matched through the read-only patterns 'Lead'
+and 'Subagent'.
 -}
 data Sender
-    = Lead
-    | Subagent AgentId (Maybe AgentId)
+    = SentByLead
+    | SentBySubagent AgentId (Maybe AgentId)
     deriving stock (Eq, Show)
+
+pattern Lead :: Sender
+pattern Lead <- SentByLead
+
+pattern Subagent :: AgentId -> Maybe AgentId -> Sender
+pattern Subagent agent parent <- SentBySubagent agent parent
+
+{-# COMPLETE Lead, Subagent #-}
 
 {- | Where the counts come from, with what that source reports beside them:
 OTel sends the effort and no reasoning, a Claude Code hook both, an OpenCode
@@ -238,8 +275,8 @@ parseUsageRow raw = do
     _ <- fitting ReasoningOverOutput (sum (reasoningOf source)) raw.output
     _ <- fitting TooLarge raw.input int64Max
     _ <- fitting TooLarge raw.output int64Max
-    pure
-        UsageRow
+    pure . Checked $
+        Fields
             { requestId
             , session
             , agent = sender
@@ -264,11 +301,11 @@ parseUsageRow raw = do
 
 senderOf :: Maybe AgentId -> Maybe AgentId -> Either UsageError Sender
 senderOf = \cases
-    Nothing Nothing -> Right Lead
+    Nothing Nothing -> Right SentByLead
     Nothing (Just _) -> Left LeadWithParent
     (Just agent) parent
         | parent == Just agent -> Left OwnParent
-        | otherwise -> Right (Subagent agent parent)
+        | otherwise -> Right (SentBySubagent agent parent)
 
 cacheWriteOf :: Natural -> Maybe Natural -> Maybe Natural -> CacheWrite
 cacheWriteOf total = \cases

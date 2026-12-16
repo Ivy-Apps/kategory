@@ -50,13 +50,13 @@ spec = describe "State.Protocol.Usage" $ do
     it
         "makes a request of no agent the lead's, one of an agent that agent's and its parent's"
         $ map
-            (fmap (.agent) . parseUsageRow)
+            (fmap (senderIds . (.agent)) . parseUsageRow)
             [ good {agent = Nothing}
             , good {parentAgent = Just "afedcba9876543210"}
             ]
-            `shouldBe` [ Right Lead
+            `shouldBe` [ Right Nothing
                        , Right
-                            (Subagent (AgentId "a0123456789abcdef") (Just (AgentId "afedcba9876543210")))
+                            (Just (AgentId "a0123456789abcdef", Just (AgentId "afedcba9876543210")))
                        ]
 
     describe "refuses" $ do
@@ -126,6 +126,10 @@ spec = describe "State.Protocol.Usage" $ do
         Hook _ reasoning -> reasoning
         Plugin reasoning -> reasoning
     leapSecond = UTCTime (fromGregorian 2016 12 31) 86400.5
+    -- A sender's agent and parent ids: 'Sender' is only matched outside its module.
+    senderIds = \case
+        Lead -> Nothing
+        Subagent agent parent -> Just (agent, parent)
 
 {- | 'good' as this source reports it: 10 input tokens past the cache's 50
 read and 40 written; 20 output.

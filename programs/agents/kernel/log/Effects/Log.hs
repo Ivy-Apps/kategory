@@ -117,7 +117,7 @@ import State.Protocol.Usage (
     CacheWrite (..),
     Sender (..),
     Source (..),
-    UsageRow (..),
+    UsageRow,
     cacheWriteTokens,
     effortText,
     inputTokens,
