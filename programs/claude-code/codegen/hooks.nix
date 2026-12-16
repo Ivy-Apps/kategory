@@ -127,7 +127,32 @@ let
         ]
       );
     };
+
+  # `command` on every session start, on Claude's own entry: it starts `state
+  # listener` (listener/), no vendor-free hook. No matcher: every start
+  # source. Its stdout would reach the model, so it prints nothing. A start
+  # waits on its SessionStart hooks, so a hung check gets 5 s.
+  withListener =
+    command: settings:
+    lib.recursiveUpdate settings {
+      hooks.SessionStart = settings.hooks.SessionStart or [ ] ++ [
+        {
+          hooks = [
+            {
+              type = "command";
+              inherit command;
+              timeout = 5;
+            }
+          ];
+        }
+      ];
+    };
 in
 {
-  inherit tools withHooks withWake;
+  inherit
+    tools
+    withHooks
+    withWake
+    withListener
+    ;
 }

@@ -135,6 +135,13 @@ import State.Category.Step (
     spawnedOutcome,
     stateNameText,
  )
+import State.Cli.Listener (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
+ )
 import State.Cli.Query (
     Group,
     Range (..),
@@ -444,6 +451,8 @@ data Command
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
+    | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
+      Listen Port
     | {- | The locked reviewers a review at this Fuel spawns on a diff of this
       tier and facts, with this many requirement groups: the kernel's one
       rule, for a review-lead that runs no review run.
@@ -1282,6 +1291,22 @@ commandInfo steps scope argv =
                 "sql"
                 "Run one read-only SELECT on the run store, as TSV"
                 (Right . Sql <$> textArgument "<select>")
+            , sub
+                "listener"
+                "Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage row"
+                ( maybe (Right (Listen defaultPort)) (fmap Listen . portOf)
+                    <$> optional
+                        ( textOption
+                            "port"
+                            "<port>"
+                            ( "the port, "
+                                <> Text.unpack portRangeText
+                                <> "; else "
+                                <> Text.unpack (portText defaultPort)
+                                <> ", OTLP/HTTP's"
+                            )
+                        )
+                )
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
@@ -1842,6 +1867,7 @@ commandInfo steps scope argv =
     baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseBase raw)
     fuelOf = named "fuel" parseFuel
     factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
+    portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     groupsOf raw =
         parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
     -- A fresh agent reads the handover's words alone: none may be blank.
@@ -2634,6 +2660,7 @@ hatchOf = \case
     ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
+    Listen {} -> Nothing
     Reviewers {} -> Nothing
     ConcernRaise {} -> Nothing
     MergeSlice {} -> Nothing

@@ -24,7 +24,11 @@ API on 127.0.0.1. It runs in auto mode, the one mode that offers
 `SubagentHandback`, with `CLAUDE_CODE_AUTO_MODE_SERVER=0` in the probe's env
 alone: the mock cannot answer the server's review. Its settings are the shipped
 `withHooks` (`codegen/hooks.nix`) over every vocabulary event, so all ten
-Claude events fire with the shipped matchers and timeouts. `--update` copies
+Claude events fire with the shipped matchers and timeouts. The shipped
+telemetry env (`telemetry.nix`) goes to a `state listener` of the run's own on
+a free port, and the record counts how each transcript `requestId` meets its
+usage rows: one row each, same session and agent. The mock sends a
+`request-id` header for that. `--update` copies
 the check's `observed` run into `snapshot.json`. A Claude Code update must run
 it (`dependency-updates.md`). A new request kind the mock does not know fails
 with a 400 naming it: extend `model.py`, not the snapshot.

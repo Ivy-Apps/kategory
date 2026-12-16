@@ -278,7 +278,9 @@ library cli
     Effects.Ctx
     Effects.Gh
     Effects.Git
+    Effects.Listener
     State.Cli.Command
+    State.Cli.Listener
     State.Cli.Packet
     State.Cli.Poster.Command
     State.Cli.Poster.GitHub
@@ -297,11 +299,13 @@ library cli
   autogen-modules: Paths_kategory
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , directory
     , effectful
     , filepath
+    , http-types
     , kategory:category
     , kategory:effects
     , kategory:flows
@@ -309,11 +313,15 @@ library cli
     , kategory:protocol
     , kategory:review
     , kategory:run
+    , network
     , optparse-applicative
     , process
     , text
     , time
     , unix
+    , wai
+    , warp
+    , zlib
 
 -- The upgrader (upgrader-detect): it reads a repository's git tree and says
 -- which items of the engineering standard it has. Its own feature, on no other:
@@ -385,6 +393,7 @@ library testlib
   hs-source-dirs:  testlib
   exposed-modules:
     Concurrently
+    FreePort
     State.Files
     State.Golden
     TestHook
@@ -394,6 +403,7 @@ library testlib
     , hspec
     , hspec-golden
     , kategory:effects
+    , network
     , text
 
 library category-testlib
@@ -681,11 +691,14 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
+    Doubles.Listener
     Effects.CtxFolderSpec
     Effects.GhRestSpec
+    Effects.ListenerSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
+    State.Cli.ListenerSpec
     State.Cli.PacketSpec
     State.Cli.Poster.Fixtures
     State.Cli.Poster.GitHubSpec
@@ -730,6 +743,7 @@ library cli-testlib
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , http-types
     , kategory:category
     , kategory:cli
     , kategory:effects
@@ -745,10 +759,12 @@ library cli-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:testlib
+    , network
     , optparse-applicative
     , temporary
     , text
     , time
+    , zlib
 
 library upgrader-testlib
   import:             shared-properties
@@ -895,6 +911,7 @@ test-suite state-e2e
     State.E2E.Harness
     State.E2E.HooksSpansSpec
     State.E2E.HooksSpec
+    State.E2E.ListenerSpec
     State.E2E.PosterSpec
     State.E2E.ResumeSpec
     State.E2E.StoreSpec
@@ -922,10 +939,13 @@ test-suite state-e2e
     , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
+    , kategory:testlib
     , kategory:upgrader
     , kategory:upgrader-testlib
+    , network
     , process
     , sqlite-simple
     , temporary
     , text
     , time
+    , zlib

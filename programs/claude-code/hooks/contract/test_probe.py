@@ -2,6 +2,7 @@
 and a client that breaks the contract shows in the diff. The run itself needs
 the real `claude`: `just probe-agents-hooks`."""
 
+from dataclasses import replace
 from enum import Enum, auto
 from pathlib import Path
 
@@ -16,7 +17,15 @@ from model import (
     Json,
     Payload,
 )
-from probe import Logs, diff, record, rewrite
+from probe import (
+    Logs,
+    RequestIds,
+    diff,
+    exporting_to,
+    record,
+    rewrite,
+    transcript_request,
+)
 
 LEAD_TOOLS: list[Json] = ["Agent", "Bash", "Read", "Write"]
 REPO = Path("/probe/repo")
@@ -29,6 +38,8 @@ class Breakage(Enum):
     UNTAGGED_SUBAGENT = auto()
     IGNORED_UPDATED_INPUT = auto()
     REWORDED_EXIT_CODE = auto()
+    UNEXPORTED_REQUEST = auto()
+    EXPORTED_UNDER_ANOTHER_AGENT = auto()
 
 
 def healthy_run(
@@ -154,7 +165,27 @@ def healthy_run(
         },
         {"speaker": "lead", "tools": LEAD_TOOLS, "witnesses": [HANDBACK_TAG]},
     ]
-    return Logs(repo, hooks, requests)
+    lead_request = RequestIds(f"req-{session}-lead", session, None)
+    subagent_request = RequestIds(f"req-{session}-sub", session, agent_id)
+    transcript = [lead_request, subagent_request]
+    match breaks:
+        case Breakage.UNEXPORTED_REQUEST:
+            otel = [subagent_request]
+        case Breakage.EXPORTED_UNDER_ANOTHER_AGENT:
+            otel = [
+                lead_request,
+                replace(subagent_request, agent_id=f"{agent_id}-other"),
+            ]
+        case (
+            None
+            | Breakage.RENAMED_HANDBACK
+            | Breakage.UNTAGGED_SUBAGENT
+            | Breakage.IGNORED_UPDATED_INPUT
+            | Breakage.REWORDED_EXIT_CODE
+        ):
+            # A request no transcript names, as auto mode's classifier's.
+            otel = [*transcript, RequestIds(f"req-{session}-classifier", session, None)]
+    return Logs(repo, hooks, requests, transcript, otel)
 
 
 names = st.text(alphabet="abcdef0123456789-", min_size=1, max_size=12)
@@ -188,9 +219,7 @@ def test_where_a_stop_failure_lands_among_the_events_leaves_the_record_alone(
     }
 
     def landed_at(index: int) -> Logs:
-        return Logs(
-            run.repo, [*run.hooks[:index], failure, *run.hooks[index:]], run.requests
-        )
+        return replace(run, hooks=[*run.hooks[:index], failure, *run.hooks[index:]])
 
     positions = st.integers(min_value=0, max_value=len(run.hooks))
     assert (
@@ -227,6 +256,61 @@ def test_a_reworded_exit_code_line_fails_the_compare() -> None:
 
     assert '"error_first_line": "Exit code 1"' in removed
     assert '"error_first_line": "Command failed with exit code 1"' in added
+
+
+def test_a_request_with_no_usage_row_fails_the_compare() -> None:
+    removed, added = changed(healthy_run(breaks=Breakage.UNEXPORTED_REQUEST))
+
+    assert '"one row": 1' in removed
+    assert '"0 rows": 1' in added
+
+
+def test_a_usage_row_under_another_agent_fails_the_compare() -> None:
+    _, added = changed(healthy_run(breaks=Breakage.EXPORTED_UNDER_ANOTHER_AGENT))
+
+    assert '"one row, another agent": 1' in added
+
+
+def test_the_settings_export_to_the_probes_port_on_the_shipped_path() -> None:
+    settings: Payload = {
+        "hooks": {},
+        "env": {
+            "OTEL_LOGS_EXPORTER": "otlp",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
+        },
+    }
+
+    assert exporting_to(40123, settings) == {
+        "hooks": {},
+        "env": {
+            "OTEL_LOGS_EXPORTER": "otlp",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:40123/v1/logs",
+        },
+    }
+
+
+def test_a_transcript_line_names_its_request_session_and_agent() -> None:
+    line: Payload = {
+        "requestId": "req-1",
+        "sessionId": "session-1",
+        "agentId": "agent-1",
+        "message": {"model": "claude-opus-5-5"},
+    }
+
+    lead = {key: value for key, value in line.items() if key != "agentId"}
+
+    assert transcript_request(line) == RequestIds("req-1", "session-1", "agent-1")
+    assert transcript_request(lead) == RequestIds("req-1", "session-1", None)
+
+
+def test_a_line_claude_code_wrote_itself_names_no_request() -> None:
+    line: Payload = {
+        "requestId": "req-1",
+        "sessionId": "session-1",
+        "message": {"model": "<synthetic>"},
+    }
+
+    assert transcript_request(line) is None
 
 
 def test_a_subagent_cwd_is_relative_to_the_repo() -> None:

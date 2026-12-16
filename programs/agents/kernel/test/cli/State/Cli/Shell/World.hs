@@ -206,6 +206,7 @@ import Doubles.Git (
     runGitMissing,
     runGitScripted,
  )
+import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
     Runs,
@@ -411,6 +412,7 @@ withDoubles input program w =
                 . runCtxScripted w.ctxDiffs
                 . runGhScripted w.branch w.pr w.graphql
                 . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
+                . runListenerIdle
                 . runErrorNoCallStack @OpenRefusal
                 . runState w.runs
                 . runLogInMemory shipped

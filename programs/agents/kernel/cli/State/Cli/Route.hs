@@ -127,6 +127,8 @@ stateCalls steps cwd command =
         ReportUsage {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
+        -- It reads no run: its rows belong to none.
+        Listen _ -> False
 
 {- | Why a subagent's command is denied: a @state init@ in it starts a user's
 run, which may spawn in the background and ask the user, neither of which a

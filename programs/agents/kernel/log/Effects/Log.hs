@@ -20,6 +20,7 @@ module Effects.Log (
     eventsOnly,
     blob,
     appendUsage,
+    open,
     Logged (..),
     Unread (..),
     children,
@@ -92,6 +93,7 @@ import Effectful.Error.Static (Error, throwError)
 import Effects.Environment (Environment, lookupEnv)
 import Effects.Store.Connection (
     Durability,
+    OnStale,
     OpenRefusal,
     Store (..),
     patience,
@@ -161,6 +163,8 @@ data Log :: Effect where
     from the same source is kept as it is.
     -}
     AppendUsage :: NonEmpty UsageRow -> Log m ()
+    -- | The store opened as its interpreter opens it, migrated: nothing read or written.
+    Open :: Log m ()
     Children :: RunId -> Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
@@ -301,6 +305,12 @@ blob = send . ReadBlob
 appendUsage :: (Log :> es) => NonEmpty UsageRow -> Eff es ()
 appendUsage = send . AppendUsage
 
+{- | Opens the store and nothing more: the migrations due run, and its
+projections are kept as the interpreter says.
+-}
+open :: (Log :> es) => Eff es ()
+open = send Open
+
 -- | The runs started as children of this one, oldest first.
 children :: (Log :> es) => RunId -> Eff es [RunId]
 children = send . Children
@@ -383,15 +393,16 @@ sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
 
 {- | The log in the run store the environment names ('runStore'), opened for
-each operation at this durability, its rows read through these upcasts. A
+each operation at this durability and keeping its projections as 'OnStale'
+says, its rows read through these upcasts. A
 file that is not this kernel's store is an 'OpenRefusal'. A busy store is
 retried for up to 'patience'. A store error, such as a lock still held past
 that, or no store at all, throws an 'IOException': an outage the shell tells.
 -}
 runLogIO ::
     (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
-    Upcasts -> Durability -> Eff (Log : es) a -> Eff es a
-runLogIO upcasts durability = interpret $ \_ op -> do
+    Upcasts -> OnStale -> Durability -> Eff (Log : es) a -> Eff es a
+runLogIO upcasts onStale durability = interpret $ \_ op -> do
     path <- runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME"
     case path of
         Nothing ->
@@ -401,7 +412,14 @@ runLogIO upcasts durability = interpret $ \_ op -> do
                 )
         Just db ->
             liftIO
-                (withStore patience durability db (projected upcasts) (onStore upcasts db op))
+                ( withStore
+                    patience
+                    onStale
+                    durability
+                    db
+                    (projected upcasts)
+                    (onStore upcasts db op)
+                )
                 >>= either throwError pure
 
 onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a
@@ -421,6 +439,7 @@ onStore upcasts path op store = case op of
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
     AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
+    Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds

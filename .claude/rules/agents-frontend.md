@@ -75,7 +75,7 @@ dir. The paths below drop the feature dir.
 | `protocol/` | `State.Protocol.*` | advice, hand-backs, hooks, the `record` grammar |
 | `effects/` | `Effects.{Clock,Console,Environment,FileSystem,Random}`, `Effects.Backoff` | the base effects; the pure jittered retry backoff |
 | `log/` | `Data.*`, `Effects.Store.*`, `Effects.Log`, `State.Cli.Query` | the run store, its rows and queries |
-| `cli/` | `State.Cli.*` but `Query`, `Effects.{Ctx,Gh,Git}` | commands, views, the effect shell |
+| `cli/` | `State.Cli.*` but `Query`, `Effects.{Ctx,Gh,Git,Listener}` | commands, views, the effect shell, the OTLP listener |
 | `upgrader/` | `Upgrader.*` | `upgrader-detect` and `upgrader-scrub`: read a repo, not a run |
 
 A feature imports its own modules and the features below it in this DAG,

@@ -61,6 +61,8 @@ Available commands:
   retier                   Move a note or artifact, by its seq, to another tier
   report                   Print a fixed report as TSV, or a PR's review
   sql                      Run one read-only SELECT on the run store, as TSV
+  listener                 Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each
+                           model request as a usage row
   roles                    Print each role and its family
   help                     Print this help
 

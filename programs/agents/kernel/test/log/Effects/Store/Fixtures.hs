@@ -33,6 +33,7 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Effects.Log (Log, projected, runLogIO)
 import Effects.Store.Connection (
     Durability (Full, Unsynced),
+    OnStale (Refresh),
     OpenRefusal,
     Store,
     patience,
@@ -278,7 +279,7 @@ shippedProjections = projected shipped
 -- | A store under this directory, open with these projections for one action.
 opened :: FilePath -> Projections -> (Store -> IO a) -> IO a
 opened dir ps act =
-    withStore patience Unsynced (dir </> "kernel-v2.db") ps act
+    withStore patience Refresh Unsynced (dir </> "kernel-v2.db") ps act
         >>= either (fail . show) pure
 
 -- | A connection to the store's file past the kernel, as an admin opens one.
@@ -421,7 +422,7 @@ atStoreWith upcasts dir program =
     runEff
         ( runErrorNoCallStack @OpenRefusal
             . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogIO upcasts Full
+            . runLogIO upcasts Refresh Full
             $ program
         )
         >>= either (fail . show) pure

@@ -127,6 +127,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         get >>= \case
             Runs ReadOnly _ _ -> throwIO (userError "the run store is read-only")
             Runs Writable _ _ -> pure ()
+    -- The double opens no file: nothing to migrate.
+    Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
