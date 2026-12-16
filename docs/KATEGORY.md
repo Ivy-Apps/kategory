@@ -423,6 +423,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     its caller. A subagent's last reply is its hand-back.
   - The context guard acts only once OpenCode has reported a model call's
     tokens.
+  - A tool call that fails runs no after-hook: OpenCode sends no
+    `afterTool` for it.
   - `opencode debug agent --tool` runs no tool hook.
   - A subagent from an earlier OpenCode run, resumed by its task id, counts
     as a lead.
@@ -434,6 +436,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     model it asked for, not the one the provider says answered.
   - No hook runs when a session ends: OpenCode 2 has no such event, so
     `sessionEnded` never fires.
+  - No hook runs on a typed command: OpenCode 2 has no hook for one, so
+    `promptExpansion` never fires.
   - A stop sends no retry waits: its `waits` is always empty.
   - The lead keeps the agent its first message ran as. Switching agents
     later in the TUI does not change its `lead_role`.
