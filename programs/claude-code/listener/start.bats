@@ -52,7 +52,8 @@ start() {
   start
 
   [ "$status" -eq 0 ]
-  [ -z "$output" ] && [ -z "$stderr" ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
   wait_for "$PORT/env"
   [ "$(cat "$PORT/args")" = "state listener --port 4318" ]
   alive "$(cat "$PORT/pid")"
@@ -98,7 +99,8 @@ start() {
   start
 
   [ "$status" -eq 0 ]
-  [ -z "$output" ] && [ -z "$stderr" ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
   local tries
   for ((tries = 0; tries < 1000; tries++)); do
     ! grep -q 'port 4318 is in use' "$XDG_STATE_HOME/state/listener.log" || break

@@ -154,6 +154,10 @@ The log laws and their tests:
   refused connection.
 - Another collector on port 4318 means no `otel` rows. A second copy of
   the listener cannot tell it from its own.
+- Port 4318 is one per machine, not per user. On a host shared by several
+  users, the first user's listener holds it. Another user's Claude Code then
+  sends its request records, sessions and usage, to that listener, which
+  stores them in the wrong user's store. A shared host is a known gap.
 - A file snapshotted into `blobs` by mistake is removed by hand: drop
   `blobs_no_delete`, delete the row, recreate the trigger.
 

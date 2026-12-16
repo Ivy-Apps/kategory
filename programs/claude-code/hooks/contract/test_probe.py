@@ -176,7 +176,13 @@ def healthy_run(
                 lead_request,
                 replace(subagent_request, agent_id=f"{agent_id}-other"),
             ]
-        case _:
+        case (
+            None
+            | Breakage.RENAMED_HANDBACK
+            | Breakage.UNTAGGED_SUBAGENT
+            | Breakage.IGNORED_UPDATED_INPUT
+            | Breakage.REWORDED_EXIT_CODE
+        ):
             # A request no transcript names, as auto mode's classifier's.
             otel = [*transcript, RequestIds(f"req-{session}-classifier", session, None)]
     return Logs(repo, hooks, requests, transcript, otel)
