@@ -29,7 +29,7 @@ import Control.Exception (throwIO)
 import Data.Entity.Blob (BlobRow (..), blobInsert)
 import Data.Entity.Event (EventRow (..), eventInsert)
 import Data.Entity.Run (RunRow, runInsert)
-import Data.Entity.Usage (usageInsert)
+import Data.Entity.Usage (UsageRow, usageInsert)
 import Data.Foldable (for_, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe)
@@ -45,7 +45,6 @@ import Database.SQLite.Simple (
 import Effects.Store.Connection (Store (..))
 import Effects.Store.EventRows (selectRows)
 import Effects.Store.Projection (insert, replace)
-import State.Protocol.Usage (UsageRow)
 
 {- | What a decision appends: events to a started run, or a run's start, its
 @runs@ row with its first events. A @runs@ row without its event 1 is no

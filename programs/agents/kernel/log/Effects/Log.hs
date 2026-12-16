@@ -50,6 +50,7 @@ import Data.Bifunctor (bimap, first)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow)
 import Data.Entity.Event (EventRow (..))
+import Data.Entity.Usage qualified as Usage
 import Data.Field qualified as Field
 import Data.Int (Int64)
 import Data.List (genericLength)
@@ -104,12 +105,22 @@ import State.Artifact (Blob, Sha256, digestText)
 import State.Category.Fuel (parseByName)
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
 import State.Protocol.Binding (runStore)
-import State.Protocol.Usage (UsageRow)
+import State.Protocol.Usage (
+    CacheWrite (..),
+    Source (..),
+    UsageRow (..),
+    cacheWriteTokens,
+    effortText,
+    inputTokens,
+    reasoningTokens,
+    requestIdText,
+ )
 import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
     Event (GapSame),
     EventId (..),
+    ModelId (..),
     RunId,
     Url (..),
     parseRunId,
@@ -118,7 +129,7 @@ import State.Run.Event (
 import State.Run.Gap (gapSourceText, parseGapText)
 import State.Run.GapReport (Format, ReportedGap, ofRepo)
 import State.Run.GapSimilar (OpenRoot (..))
-import State.Run.Id (EventRef (..))
+import State.Run.Id (AgentId (..), EventRef (..))
 import State.Step.Artifact (Repo, parseRepo)
 
 data Log :: Effect where
@@ -391,7 +402,7 @@ onStore upcasts path op store = case op of
     ReadBlob key ->
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
-    AppendUsage requests -> Store.appendUsage store requests
+    AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
     Children run -> Store.children store (runIdText run) >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
@@ -492,6 +503,43 @@ blobRead key = traverse $ \row -> case blobOf row of
                 <> Text.unpack (digestText key)
                 <> " does not hash to its key: the store was edited"
             )
+
+{- | A request's counts as a @usage@ row, its totals derived from their parts.
+It lives here, not under "Data.Payload": the domain type is the protocol's,
+a layer above "Data".
+-}
+usageRow :: UsageRow -> Usage.UsageRow
+usageRow row =
+    Usage.UsageRow
+        { source = sourceName
+        , requestId = requestIdText row.requestId
+        , sessionId = Field.encode Field.session row.session
+        , agentId = agentText <$> row.agent
+        , parentAgentId = agentText <$> row.parentAgent
+        , time = Field.encode Field.time row.time
+        , model = modelText
+        , effort = effortText <$> effort
+        , inputTokens = int64 (inputTokens row)
+        , cacheReadInputTokens = int64 row.cacheRead
+        , cacheWriteInputTokens = int64 (cacheWriteTokens row.cacheWrite)
+        , cacheWrite5mInputTokens = int64 <$> fiveMinutes
+        , cacheWrite1hInputTokens = int64 <$> oneHour
+        , outputTokens = int64 row.output
+        , reasoningOutputTokens = int64 <$> reasoningTokens row
+        }
+  where
+    agentText (AgentId raw) = raw
+    ModelId modelText = row.model
+    (sourceName, effort) = case row.source of
+        Otel e -> ("otel", e)
+        Hook e _ -> ("hook", e)
+        Plugin _ -> ("plugin", Nothing)
+    (fiveMinutes, oneHour) = case row.cacheWrite of
+        Unsplit _ -> (Nothing, Nothing)
+        Split {fiveMinutes = m5, oneHour = h1} -> (Just m5, Just h1)
+    -- Never wraps: 'parseUsageRow' refuses a count past a SQLite INTEGER.
+    int64 :: Natural -> Int64
+    int64 = fromIntegral
 
 -- | The log of a run's rows up to this seq if one is given: cut before any row is read.
 loggedUntil :: Upcasts -> Maybe Natural -> [EventRow] -> Either Unread Logged

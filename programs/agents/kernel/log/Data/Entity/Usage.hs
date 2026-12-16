@@ -1,10 +1,12 @@
-{- | The @usage@ table: one model request's token counts from one source.
-What a row means is "State.Protocol.Usage"'s. Beside it the table's DDL, its
+{- | One row of @usage@, flat as SQL holds it: one model request's token
+counts from one source, text and integers, a 'Maybe' for each nullable column.
+What a row means is "State.Protocol.Usage"'s; "Effects.Log" maps one to a
+row. Beside it the table's DDL, its
 append-only triggers and a row's 'Insert'.
 -}
-module Data.Entity.Usage (table, triggers, usageInsert) where
+module Data.Entity.Usage (UsageRow (..), table, triggers, usageInsert) where
 
-import Data.Field qualified as Field
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Table (
     Insert (..),
@@ -12,24 +14,31 @@ import Data.Table (
     Table,
     Value (..),
     appendOnly,
-    integer,
     nullable,
     strictTable,
     uniqueOn,
  )
 import Data.Text (Text)
-import State.Protocol.Usage (
-    CacheWrite (..),
-    Source (..),
-    UsageRow (..),
-    cacheWriteTokens,
-    effortText,
-    inputTokens,
-    reasoningTokens,
-    requestIdText,
- )
-import State.Run.Event (ModelId (..))
-import State.Run.Id (AgentId (..))
+
+-- | Each field is its column's, by the same name in camel case.
+data UsageRow = UsageRow
+    { source :: Text
+    , requestId :: Text
+    , sessionId :: Text
+    , agentId :: Maybe Text
+    , parentAgentId :: Maybe Text
+    , time :: Text
+    , model :: Text
+    , effort :: Maybe Text
+    , inputTokens :: Int64
+    , cacheReadInputTokens :: Int64
+    , cacheWriteInputTokens :: Int64
+    , cacheWrite5mInputTokens :: Maybe Int64
+    , cacheWrite1hInputTokens :: Maybe Int64
+    , outputTokens :: Int64
+    , reasoningOutputTokens :: Maybe Int64
+    }
+    deriving stock (Eq, Show)
 
 table :: Table
 table =
@@ -109,37 +118,27 @@ triggers =
 
 {- | A request already stored from this source is kept as it is: a hook
 sends a transcript's requests again at each Stop. A row breaking a CHECK
-still fails, which 'UsageRow' rules out.
+still fails, which "State.Protocol.Usage"'s parse rules out.
 -}
 usageInsert :: UsageRow -> Insert
 usageInsert row =
     Insert
         "usage"
         (DoNothing ("request_id" :| ["source"]))
-        ( ("source", SqlText sourceName)
-            :| [ ("request_id", SqlText (requestIdText row.requestId))
-               , ("session_id", SqlText (Field.encode Field.session row.session))
-               , ("agent_id", nullable agentText row.agent)
-               , ("parent_agent_id", nullable agentText row.parentAgent)
-               , ("time", SqlText (Field.encode Field.time row.time))
-               , ("model", SqlText modelText)
-               , ("effort", nullable (SqlText . effortText) effort)
-               , ("input_tokens", integer (inputTokens row))
-               , ("cache_read_input_tokens", integer row.cacheRead)
-               , ("cache_write_input_tokens", integer (cacheWriteTokens row.cacheWrite))
-               , ("cache_write_5m_input_tokens", nullable integer fiveMinutes)
-               , ("cache_write_1h_input_tokens", nullable integer oneHour)
-               , ("output_tokens", integer row.output)
-               , ("reasoning_output_tokens", nullable integer (reasoningTokens row))
+        ( ("source", SqlText row.source)
+            :| [ ("request_id", SqlText row.requestId)
+               , ("session_id", SqlText row.sessionId)
+               , ("agent_id", nullable SqlText row.agentId)
+               , ("parent_agent_id", nullable SqlText row.parentAgentId)
+               , ("time", SqlText row.time)
+               , ("model", SqlText row.model)
+               , ("effort", nullable SqlText row.effort)
+               , ("input_tokens", SqlInteger row.inputTokens)
+               , ("cache_read_input_tokens", SqlInteger row.cacheReadInputTokens)
+               , ("cache_write_input_tokens", SqlInteger row.cacheWriteInputTokens)
+               , ("cache_write_5m_input_tokens", nullable SqlInteger row.cacheWrite5mInputTokens)
+               , ("cache_write_1h_input_tokens", nullable SqlInteger row.cacheWrite1hInputTokens)
+               , ("output_tokens", SqlInteger row.outputTokens)
+               , ("reasoning_output_tokens", nullable SqlInteger row.reasoningOutputTokens)
                ]
         )
-  where
-    agentText (AgentId raw) = SqlText raw
-    ModelId modelText = row.model
-    (sourceName, effort) = case row.source of
-        Otel e -> ("otel", e)
-        Hook e _ -> ("hook", e)
-        Plugin _ -> ("plugin", Nothing)
-    (fiveMinutes, oneHour) = case row.cacheWrite of
-        Unsplit _ -> (Nothing, Nothing)
-        Split {fiveMinutes = m5, oneHour = h1} -> (Just m5, Just h1)
