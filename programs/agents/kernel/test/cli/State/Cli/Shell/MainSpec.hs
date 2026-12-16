@@ -188,7 +188,7 @@ spec = describe "state over the doubles" $ do
                                    )
 
             it "refuses a run in a notes dir whose run finished" $ \world -> do
-                _ <- drive world trivialPath
+                _ <- drive world lowPath
                 shown : _ <- succeeded =<< state world ["show"]
                 let run = Text.takeWhile (/= ' ') (Text.drop (Text.length "run: ") shown)
 
@@ -261,12 +261,12 @@ spec = describe "state over the doubles" $ do
                                , "  PR: " <> prUrl <> " (draft)"
                                ]
 
-            it "logs the skips a Low run's agent records for a trivial task" $ \world -> do
-                transcript <- drive world trivialPath
+            it "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines" $ \world -> do
+                transcript <- drive world lowPath
 
                 done <- succeeded =<< state world ["next"]
 
-                transcript `shouldBe` trivialTranscript
+                transcript `shouldBe` lowTranscript
                 take 1 done `shouldBe` ["DONE " <> prUrl]
 
             for_ ["balanced", "max"] $ \fuel ->
@@ -278,32 +278,22 @@ spec = describe "state over the doubles" $ do
 
                     drop 5 transcript `shouldBe` refinedTranscript
 
-            -- The agent's call, a fact line of next: never recorded for it, so at Low the agent runs the proposal, and Confirm is asked all the same.
-            -- A Confirm asked once the plan is confirmed stays with the run.
-            for_
-                [ ("low", lowSkips, ranProposal)
-                , ("balanced", [], toImplement)
-                , ("max", [], toImplement)
-                ]
-                $ \(fuel, skips, acts) ->
-                    it
-                        ( "leaves the refine passes and refactor to the agent only at Low, and asks Confirm, at "
-                            <> Text.unpack fuel
-                        )
-                        $ \world -> do
-                            outs <- driveOut world (Record ["fuel.set", fuel] : acts)
-                            _ : confirm <-
-                                succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
+            -- No level leaves a skip to the agent. A Confirm asked once the plan is confirmed stays with the run.
+            for_ ["low", "balanced", "max"] $ \fuel ->
+                it ("leaves no skip to the agent, and asks Confirm, at " <> Text.unpack fuel) $ \world -> do
+                    outs <- driveOut world (Record ["fuel.set", fuel] : toImplement)
+                    _ : confirm <-
+                        succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
 
-                            let said = concat outs
-                            ( filter ("skip it when the task is trivial" `Text.isInfixOf`) said
-                                , filter ("ASK Confirm" `Text.isPrefixOf`) said
-                                , confirm
-                                )
-                                `shouldBe` ( skips
-                                           , ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
-                                           , ["ANSWER yourself"]
-                                           )
+                    let said = concat outs
+                    ( filter ("skip it" `Text.isInfixOf`) said
+                        , filter ("ASK Confirm" `Text.isPrefixOf`) said
+                        , confirm
+                        )
+                        `shouldBe` ( []
+                                   , ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
+                                   , ["ANSWER yourself"]
+                                   )
 
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
@@ -1053,7 +1043,7 @@ spec = describe "state over the doubles" $ do
                 drop 1 <$> loggedEvents world `shouldReturn` ["refused"]
 
             it "refuses --reopen of a finished run" $ \world -> do
-                _ <- drive world trivialPath
+                _ <- drive world lowPath
                 shown : _ <- succeeded =<< state world ["show"]
                 let run = Text.takeWhile (/= ' ') (Text.drop (Text.length "run: ") shown)
 
@@ -2690,21 +2680,16 @@ balancedTranscript =
            , "gaps.done -> out"
            ]
 
--- | Low, a trivial task: the agent gathers nothing, skips the proposal and the refactor, so no hand-back of theirs.
-trivialPath :: [Act]
-trivialPath =
+-- | Low: the agent gathers nothing, the refine passes run, and the kernel skips the refactor of one changed line.
+lowPath :: [Act]
+lowPath =
     Record ["fuel.set", "low"]
         : throughDerisk
-            <> [ Planned
-               , Record ["skip_refine.skip"]
-               , Record ["present.done"]
-               , Record ["confirm.confirmed"]
-               , OpenPr
-               , Commit
-               ]
+            <> [Planned]
+            <> refinePasses
+            <> [Record ["confirm.confirmed"], OpenPr, Commit]
             <> oneSlice
-            <> [ Record ["skip_refactor.skip"]
-               , ChildReview [] 0 []
+            <> [ ChildReview [] 0 []
                , Record ["pick.final"]
                , Handback "pr-describer" ready
                , Handback "pr-visualizer" ready
@@ -2714,19 +2699,16 @@ trivialPath =
                , Record ["gaps.done"]
                ]
 
-trivialTranscript :: [Text]
-trivialTranscript =
+lowTranscript :: [Text]
+lowTranscript =
     [ "fuel.set -> gather"
     , "gather.enough -> gather/notes"
     , "gather/notes.done -> derisk"
     , "derisk.enough -> derisk/notes"
     , "derisk/notes.done -> plan"
-    , "artifact -> plan"
-    , "plan.done -> skip_refine"
-    , "skip_refine.skip -> present"
-    , "present.done -> confirm"
-    , "confirm.confirmed -> draft"
     ]
+        <> refinedTranscript
+        <> ["confirm.confirmed -> draft"]
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
@@ -2738,24 +2720,11 @@ trivialTranscript =
            , "gaps.done -> out"
            ]
 
--- | What next says a Low run's agent may skip, at the refine passes and refactor.
-lowSkips :: [Text]
-lowSkips =
-    [ "  Low: skip it when the task is trivial: state record skip_refine.skip"
-    , "  Low: skip it when the task is trivial: state record skip_refactor.skip"
-    ]
-
 -- | Whether a brief line before its init line names fuel.set, and the lines after the init line.
 afterInit :: [Text] -> (Bool, [Text])
 afterInit brief = (any ("fuel.set" `Text.isInfixOf`) heading, drop 1 rest)
   where
     (heading, rest) = break ("state init" `Text.isPrefixOf`) brief
-
--- | 'toImplement' with the proposal's run recorded by the agent, as at Low, where the kernel leaves it the skip.
-ranProposal :: [Act]
-ranProposal = planned <> [Record ["skip_refine.run"]] <> proposed
-  where
-    (planned, proposed) = splitAt 8 toImplement
 
 {- | The child review run's round: it keeps one finding, its row
 ('childFindings'), and the lead's pick, typing none, takes its judgement:

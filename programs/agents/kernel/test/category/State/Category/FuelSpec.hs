@@ -46,14 +46,14 @@ spec = describe "State.Category.Fuel" $ do
             `shouldBe` [True, False, False]
 
     it
-        "orders skips: never skipping is below every rule, the agent's call above a line count"
+        "orders skips: never skipping is below every rule, a smaller line count below a larger one"
         $ [(a, b) | a <- skipWhens, b <- skipWhens, skipsAtMost a b]
             `shouldBe` [ (Never, Never)
+                       , (Never, AtOrBelow 50)
                        , (Never, AtOrBelow 100)
-                       , (Never, Skippable)
+                       , (AtOrBelow 50, AtOrBelow 50)
+                       , (AtOrBelow 50, AtOrBelow 100)
                        , (AtOrBelow 100, AtOrBelow 100)
-                       , (AtOrBelow 100, Skippable)
-                       , (Skippable, Skippable)
                        ]
 
     it
@@ -74,4 +74,4 @@ spec = describe "State.Category.Fuel" $ do
         $ monotone (<=) skepticCalls `shouldBe` True
   where
     levels = [minBound .. maxBound]
-    skipWhens = [Never, AtOrBelow 100, Skippable]
+    skipWhens = [Never, AtOrBelow 50, AtOrBelow 100]

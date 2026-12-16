@@ -335,7 +335,7 @@ import State.Step.Fuel (FuelStep, Outcome (..), Sing (Skip))
 import State.Step.Gather (GatherStep, Outcome (..))
 import State.Step.Pick (PickStep)
 import State.Step.Pick qualified as Pick
-import State.Step.Plan (Correction, Outcome (..), PlanStep, refineName)
+import State.Step.Plan (Correction, Outcome (..), PlanStep)
 import State.Step.Review (
     Outcome (..),
     ReviewStep (Review),
@@ -2754,24 +2754,22 @@ basesOf = \case
 epicsOf :: [Base] -> RunState -> Either Refusal ()
 epicsOf bases state = Bifunctor.first EpicRefused (traverse_ (Epic.opened state.epics) bases)
 
-{- | A skip the run may take: one its Fuel allows, and @ready@'s on a round
-on an existing PR at every Fuel, which leaves the PR as it is, by the
-task's shape. A stored @skip_refine@ of a plan its parent decided folds too
-('oldSettledSkip'); the shell refuses a new one ('skipRefused').
+{- | A skip the run may take: @ready@'s on a round on an existing PR at
+every Fuel, which leaves the PR as it is, by the task's shape. The fold
+takes any stored per-level skip, so a log a retired skip rule wrote still
+replays; the shell refuses a new one the Fuel does not allow
+('skipRefused').
 -}
 skipped :: RunState -> ScopePath -> Skipping -> Either Refusal ()
 skipped state scope = \case
-    ByLevel name when
-        | fuelSkips state when || oldSettledSkip state name -> Right ()
-        | otherwise -> notSkippable scope (nameText name)
+    ByLevel _ _ -> Right ()
     ByShape
         | onRound (shape state) -> Right ()
         | otherwise -> notSkippable scope (stateNameText (stepName Ready))
 
 {- | A new skip the run's Fuel does not allow, which the shell refuses before
-it appends: the fold alone still takes an old settled skip ('oldSettledSkip'),
-so a log from before every child refined its plan still replays. @n@ is the
-event's seq.
+it appends: the fold alone takes any stored per-level skip ('skipped'). @n@
+is the event's seq.
 -}
 skipRefused :: RunState -> Natural -> Event -> Either Refusal ()
 skipRefused state n event = case outcomeOf event of
@@ -2906,13 +2904,6 @@ correction state =
                 (\n _ -> any (any ((== n) . (.opened))) state.rounds)
                 state.corrections
             )
-
-{- | A @skip_refine@ of a plan its parent decided, at any Fuel: such a child
-skipped refine until every child refined its plan. Stored 10x children hold
-the line, so the fold keeps taking it; nothing records a new one.
--}
-oldSettledSkip :: RunState -> Name -> Bool
-oldSettledSkip state block = block == refineName && planSettled state
 
 {- | A task added, a round asked, a task sent an agent or a child resumed
 at its fan-out's merge reopens that fan-out, where it is spawned, or hands

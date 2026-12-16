@@ -64,7 +64,6 @@ spec = describe "State.Cli.Render" $ do
                                    , "Questions"
                                    , "Plan rounds"
                                    , "Re-reviews"
-                                   , "Skippable when trivial"
                                    , "Refactor"
                                    , "Skill dry run"
                                    , "Slices per plan"
@@ -83,7 +82,6 @@ spec = describe "State.Cli.Render" $ do
                                    , "Questions"
                                    , "Plan rounds"
                                    , "Rounds"
-                                   , "Skippable when trivial"
                                    ]
                                )
                            ,
@@ -96,7 +94,6 @@ spec = describe "State.Cli.Render" $ do
                                    , "Derisk questions"
                                    , "Questions"
                                    , "Plan rounds"
-                                   , "Skippable when trivial"
                                    ]
                                )
                            ,
@@ -108,7 +105,6 @@ spec = describe "State.Cli.Render" $ do
                                    , "Derisk questions"
                                    , "Questions"
                                    , "Plan rounds"
-                                   , "Skippable when trivial"
                                    ]
                                )
                            ,
@@ -159,8 +155,7 @@ spec = describe "State.Cli.Render" $ do
                     , "| Questions | up to 10 | up to 20 | up to 50 |"
                     , "| Plan rounds | up to 5 | up to 10 | up to 30 |"
                     , "| Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |"
-                    , "| Skippable when trivial | `refine`, `refactor` | none | none |"
-                    , "| Refactor | unless trivial | above about 100 changed lines | always |"
+                    , "| Refactor | above about 100 changed lines | above about 100 changed lines | always |"
                     , "| Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |"
                     , "| Slices per plan | up to 36 | up to 48 | up to 150 |"
                     , "| Retries per slice | up to 1 | up to 2 | up to 5 |"

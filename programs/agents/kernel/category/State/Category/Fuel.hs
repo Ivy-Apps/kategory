@@ -97,10 +97,8 @@ monotone atMost values = atMost values.low values.balanced && atMost values.bala
 
 {- | When a level lets an 'State.Flow.Combinator.skippable' block be skipped. 'AtOrBelow'
 counts the branch's changed lines, and the kernel records that skip itself.
-'Skippable' is the agent's call: it records the skip when the task is
-trivial, and runs the step otherwise.
 -}
-data SkipWhen = Never | AtOrBelow Natural | Skippable
+data SkipWhen = Never | AtOrBelow Natural
     deriving stock (Eq, Show)
 
 -- | @skipsAtMost a b@: @a@ skips in no case where @b@ runs. A 'PerFuel' 'SkipWhen' is monotone by its flip.
@@ -109,10 +107,6 @@ skipsAtMost a b = case (a, b) of
     (Never, _) -> True
     (AtOrBelow _, Never) -> False
     (AtOrBelow n, AtOrBelow n') -> n <= n'
-    (AtOrBelow _, Skippable) -> True
-    (Skippable, Never) -> False
-    (Skippable, AtOrBelow _) -> False
-    (Skippable, Skippable) -> True
 
 -- | The areas whose fix gets a full review rather than a quick one.
 data Area = Interface | DataModel | Auth

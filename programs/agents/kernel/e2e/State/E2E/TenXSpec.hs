@@ -753,8 +753,8 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             _ <- childRun bin w1 parent "n1" "t1"
             -- The task's Fuel is the child's from init: it records none.
-            child <- driveOn bin w1 (drop 1 trivialPath)
-            child `shouldBe` drop 1 trivialTranscript
+            child <- driveOn bin w1 (drop 1 lowPath)
+            child `shouldBe` drop 1 lowTranscript
             merging <- succeeded =<< state bin repo ["next"]
             recorded merging `shouldBe` []
             for_

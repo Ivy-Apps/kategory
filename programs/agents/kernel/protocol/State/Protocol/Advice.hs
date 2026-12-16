@@ -93,7 +93,6 @@ import State.Category.Flow (
     nameText,
     namedState,
     qualify,
-    qualifyEvent,
  )
 import State.Category.Fuel (
     Area,
@@ -697,29 +696,22 @@ due facts state = case (state.stopped, state.at) of
         IsReady -> True
         IsMerged -> False
         IsClosed -> False
-    -- The Fuel decides a skip, or the facts at a level that skips by changed lines; a trivial task's is the agent's.
+    -- The Fuel decides a skip, or the facts at a level that skips by changed lines.
     skipped place = case skipHere place.name of
         Just skip -> case atFuel (fuelOf state) skip.when of
             Never -> [skip.runs]
-            Skippable -> []
             AtOrBelow most ->
                 [ if changed <= most then skip.skips else skip.runs
                 | Just changed <- [facts.changedLines]
                 ]
         Nothing -> []
 
-{- | What decides the skip the run's Fuel leaves to the agent here: a
-trivial task's, with the record that takes it, or the changed lines 'due'
-could not read.
+{- | What decides the skip the run's Fuel leaves to the agent here: the
+changed lines 'due' could not read.
 -}
 skippable :: RunState -> [Text]
 skippable state = case (state.stopped, state.at) of
     (Nothing, At place) | Just skip <- skipHere place.name -> case atFuel level skip.when of
-        Skippable ->
-            [ fuelLabel level
-                <> ": skip it when the task is trivial: "
-                <> recordCommand (qualifyEvent place.scope (Catalog.outcomeEvent skip.skips))
-            ]
         AtOrBelow most ->
             [ fuelLabel level
                 <> ": skip it at or below "

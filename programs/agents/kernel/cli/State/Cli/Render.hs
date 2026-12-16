@@ -59,7 +59,6 @@ import State.Category.Graph (
 import State.Category.Meter (Limit (..), SomeMeter (..), someMeterName)
 import State.Category.Step (
     SomeStep (..),
-    StateName,
     StepSet (stepName),
     stateNameText,
  )
@@ -220,31 +219,18 @@ meterRows g =
     , varies cap.limit
     ]
 
-{- | The steps a level lets the lead skip, by its block's name: a step the
-flow draws as optional ('State.Flow.Combinator.skippable'). A flow with no
-optional step has no row, and only a flow with a refactor says when it runs.
+{- | When the refactor runs, by level, for a flow that draws it as optional
+('State.Flow.Combinator.skippable'). A flow with no refactor has no row.
 -}
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
-skipRows skips = case optSteps of
-    [] -> []
-    _ ->
-        FuelRow "Skippable when trivial" (byLevel skippable)
-            : [ FuelRow "Refactor" (fmap refactor when)
-              | Just when <- [lookup (stepName Refactor) optSteps]
-              ]
+skipRows skips =
+    [ FuelRow "Refactor" (fmap refactor when)
+    | Just when <- [lookup (stepName Refactor) [(namedState name, when) | (name, when) <- skips]]
+    ]
   where
-    optSteps :: [(StateName, PerFuel SkipWhen)]
-    optSteps = nub [(namedState name, when) | (name, when) <- skips]
-    skippable level = case [ "`" <> stateNameText name <> "`"
-                           | (name, when) <- optSteps
-                           , atFuel level when == Skippable
-                           ] of
-        [] -> "none"
-        names -> Text.intercalate ", " names
     refactor = \case
         Never -> "always"
         AtOrBelow most -> "above about " <> tshow most <> " changed lines"
-        Skippable -> "unless trivial"
 
 -- | The rows of the work a lead spawns and reviews itself, past its flow's meters.
 spawnRows :: FlowName -> [FuelRow]

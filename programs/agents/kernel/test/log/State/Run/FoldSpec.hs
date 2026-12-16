@@ -3173,22 +3173,13 @@ proposeWalk = describe "the propose block" $ do
                 )
                 `shouldBe` (True, Right (Just (StateName "confirm")), True)
 
-    it "skips the refine block, straight to present, at Low only" $
-        [ atName <$> planned (ByUser OwnPr) fuel [skipOf "refine"]
-        | fuel <- [minBound .. maxBound]
-        ]
-            `shouldBe` [ Right (Just (StateName "present"))
-                       , Left (NotSkippable "refine")
-                       , Left (NotSkippable "refine")
-                       ]
-
     for_ [minBound .. maxBound] $ \fuel ->
         it
-            ( "still folds an old settled plan's stored refine skip, straight to present, at "
+            ( "still folds a stored refine skip, of an own plan or a settled one, straight to present, at "
                 <> show fuel
             )
-            $ atName <$> planned settled fuel [skipOf "refine"]
-                `shouldBe` Right (Just (StateName "present"))
+            $ [atName <$> planned principal fuel [skipOf "refine"] | principal <- [ByUser OwnPr, settled]]
+                `shouldBe` replicate 2 (Right (Just (StateName "present")))
 
     it
         "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
@@ -3203,11 +3194,12 @@ proposeWalk = describe "the propose block" $ do
                 , Right (Just (StateName "simplify_plan"))
                 )
 
-    it "refuses a new refine skip of a settled plan above Low, and takes it at Low" $
-        [ planned settled fuel [] >>= \state -> skipRefused state 9 (Took mempty (skipOf "refine"))
-        | fuel <- [minBound .. maxBound]
+    it "refuses a new refine skip, of an own plan or a settled one, at every Fuel" $
+        [ planned principal fuel [] >>= \state -> skipRefused state 9 (Took mempty (skipOf "refine"))
+        | principal <- [ByUser OwnPr, settled]
+        , fuel <- [minBound .. maxBound]
         ]
-            `shouldBe` [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")]
+            `shouldBe` replicate 6 (Left (NotSkippable "refine"))
   where
     toConfirm = take 14 happyPath
     -- The engineer's run at its 11th confirm, ten plans adjusted, then these events.

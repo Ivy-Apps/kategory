@@ -715,7 +715,8 @@ goingOn =
                     world
                     ( Record ["fuel.set", "low"]
                         : throughDerisk
-                            <> [Planned, Record ["skip_refine.skip"], Record ["present.done"]]
+                            <> [Planned]
+                            <> refinePasses
                             <> concat (replicate 10 [Record ["confirm.questions"], Record ["present.done"]])
                     )
             fixedAfter world code ["record", "confirm.questions"]

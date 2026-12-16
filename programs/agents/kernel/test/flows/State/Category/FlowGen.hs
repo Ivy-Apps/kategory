@@ -311,7 +311,7 @@ genScopePath = foldMap scopePath <$> Gen.list (Range.linear 0 3) genName
 genSkips :: Gen (PerFuel SkipWhen)
 genSkips = PerFuel <$> skip <*> skip <*> skip
   where
-    skip = Gen.element [Never, AtOrBelow 100, Skippable]
+    skip = Gen.element [Never, AtOrBelow 50, AtOrBelow 100]
 
 -- | A term with an exit, an exiting step glued on either side of an endo term.
 genExiting ::
