@@ -193,8 +193,9 @@ let
   # The auto-mode allow rule for a researcher spawn, in the built-ins'
   # `Label: ... Does NOT cover ...` form. The carve-outs are what past briefs
   # were denied for.
-  researcherSpawns = tools: ''
-    Researcher Spawns: Spawning a subagent with the Agent tool whose `subagent_type` is exactly `researcher` is allowed. That role only gathers facts: its tools are ${lib.concatStringsSep ", " tools}, and it writes nothing but its notes and probe files under /tmp. Each action it then takes is still judged on its own. Does NOT cover any other `subagent_type` or a spawn without one, nor a brief that asks the researcher to edit, commit or push in a repository, start Claude Code with the account's real login or config, write to the harness's real state store, post anywhere outside the session, or read credentials.'';
+  researcherSpawns =
+    tools:
+    "Researcher Spawns: Spawning a subagent with the Agent tool whose `subagent_type` is exactly `researcher` is allowed. That role only gathers facts: its tools are ${lib.concatStringsSep ", " tools}, and it writes nothing but its notes and probe files under /tmp. Each action it then takes is still judged on its own. Does NOT cover any other `subagent_type` or a spawn without one, nor a brief that asks the researcher to edit, commit or push in a repository, start Claude Code with the account's real login or config, write to the harness's real state store, post anywhere outside the session, or read credentials.";
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.
