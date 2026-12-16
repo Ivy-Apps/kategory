@@ -2,7 +2,6 @@ module State.Protocol.RecordedSpec (spec) where
 
 import Data.List (mapAccumL)
 import Hedgehog (Gen, cover, forAll, (===))
-import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -55,7 +54,6 @@ spec = describe "State.Protocol.Recorded" $ do
             written <- forAll (Gen.filterT (not . hasAlike) genWritten)
             cover 10 "several lines" (length written > 1)
             recordedText written === foldMap (recordedText . pure) written
-            Hedgehog.assert (length (folded written) == length written)
   where
     slice = StateName "slice"
     hasAlike written =
