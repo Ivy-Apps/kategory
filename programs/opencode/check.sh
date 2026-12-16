@@ -7,7 +7,8 @@
 # - every role ($tiers) is a subagent, one that leads a flow ($lead_roles)
 #   mode `all`, on its tier's model or its spawner's, and a project's
 #   opencode.json is a config source for the lead's model;
-# - every skill ($skills) reaches the lead, and none of the user's ~/.claude,
+# - every skill ($skills) reaches the lead and `serve`'s list the user
+#   mentions skills from, and none of the user's ~/.claude,
 #   ~/.agents or ~/.config/opencode is read, but the project's .agents/skills
 #   is. check-headless.sh asserts a launch with
 #   OPENCODE_DISABLE_PROJECT_CONFIG set reads neither it nor .claude/rules;
@@ -23,7 +24,8 @@
 #   tool result that touches a file they name, once per session.
 #   check-headless-review.sh asserts the kernel's gate on a lead with no run;
 # - under a fake of OpenCode's V2 ctx, what no scripted run reaches: the
-#   plugin's memory of a running child and of queued context, a failing
+#   plugin's memory of a running child and of queued context, the children
+#   an end and a stop name running, a failing
 #   adapter, and the spawner's denials, failed creates, research limits,
 #   aborted calls and refused ready lists.
 set -euo pipefail
@@ -184,6 +186,29 @@ jq -e 'index("leak-claude") == null and index("leak-agents") == null' <<<"$skill
   fail "a skill from ~/.claude or ~/.agents loaded: $skill_ids"
 jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the project's .agents/skills skill is not listed"
 [[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
+
+# Every skill the user can invoke, those denied the lead too. OpenCode 2.5.1
+# makes no skill a slash command: `serve`'s /api/command lists only its own
+# built-ins. The TUI offers each skill as an @-mention, from the list
+# /api/skill serves, which fills in once the server has scanned the skills.
+"$kategory" serve --port 0 --hostname 127.0.0.1 >serve.log 2>&1 &
+server=$!
+trap 'kill "$model" "$server" 2>/dev/null || true' EXIT
+for _ in $(seq 100); do
+  url=$(sed -n 's|^server listening on \(http://[^ ]*\)$|\1|p' serve.log)
+  [ -z "$url" ] || break
+  sleep 0.1
+done
+[ -n "$url" ] || fail "serve did not start: $(cat serve.log)"
+password=$(sed -n 's/^server password //p' serve.log)
+for _ in $(seq 100); do
+  curl -sf -u "opencode:$password" "$url/api/skill" >served-skills.json || fail "serve listed no skills: $(cat serve.log)"
+  missing=$(jq -c --argjson want "$skills" '$want - [.data[].id]' served-skills.json)
+  [ "$missing" != "[]" ] || break
+  sleep 0.1
+done
+[ "$missing" = "[]" ] || fail "skills the user cannot mention: $missing"
+kill "$server"
 
 # No agent gets a tool OpenCode 1.19.6 did not offer.
 v2_only='^(automation_.*|browser_.*|cancel|cd|classify|console_watch_.*|generate_image|generate_video|machine_.*|opencode_.*|request_secret)$'
@@ -412,14 +437,16 @@ const system = async (sessionID) => {
   await hooks["session.context"](request);
   return request.system.map(({ text }) => (text === leadProse ? "prose" : JSON.parse(text)));
 };
-await hooks["tool.execute.after"]({
-  tool: "subagent",
-  sessionID: lead,
-  id: "call_task",
-  input: {},
-  status: "completed",
-  result: { content: "started", metadata: { sessionID: "ses_child" } },
-});
+const startChild = (parent, child) =>
+  hooks["tool.execute.after"]({
+    tool: "subagent",
+    sessionID: parent,
+    id: `call_${child}`,
+    input: {},
+    status: "completed",
+    result: { content: "started", metadata: { sessionID: child } },
+  });
+await startChild(lead, "ses_child");
 const idle = () => hooks["session.experimental.idle"]({ sessionID: lead, background: [] });
 await idle();
 await idle();
@@ -429,6 +456,22 @@ const memory = {
   ended: leadSystems[0][1].metadata,
   child: (await system("ses_child")).map((note) => note.hook ?? note),
 };
+
+// The children an end and a stop name running. ses_second runs on past
+// ses_first's end; ses_third runs in the background only, and ses_elsewhere
+// under another session.
+session("ses_parent");
+session("ses_first", { parentID: "ses_parent", agent: "implementer", outcome: "succeeded" });
+session("ses_second", { parentID: "ses_parent", agent: "implementer" });
+await startChild("ses_parent", "ses_first");
+await startChild("ses_parent", "ses_second");
+const job = (sessionID, childSessionID) => ({ kind: "subagent", sessionID, childSessionID });
+await hooks["session.experimental.idle"]({
+  sessionID: "ses_parent",
+  background: [job("ses_parent", "ses_second"), job("ses_parent", "ses_third"), job("ses_other", "ses_elsewhere")],
+});
+sessions.get("ses_second").info.outcome = "succeeded";
+await hooks["session.experimental.idle"]({ sessionID: "ses_parent", background: [] });
 
 // A failing adapter lets the call go on, with a note saying so.
 session("ses_broken");
@@ -522,6 +565,12 @@ done
 jq -se '[.[] | select(.sessionID == "ses_compacted") | [.hook, (.messages[].id)]]
   == [["idle", "msg_1", "msg_2", "msg_3"], ["idle", "msg_1", "msg_2", "msg_3", "msg_4", "msg_5"]]' \
   adapter.log >/dev/null || fail "a stop after a compaction lost or repeated a message: $(jq -sc 'map(select(.sessionID == "ses_compacted") | [.hook, .messages[].id])' adapter.log)"
+# An end names its parent's children the plugin saw start and still running,
+# never itself; a stop names its own background children, as OpenCode lists
+# them.
+jq -se '[.[] | select(.sessionID == "ses_parent" and (.hook == "ended" or .hook == "idle")) | [.hook, .running]]
+  == [["ended", ["ses_second"]], ["idle", ["ses_second", "ses_third"]], ["ended", []], ["idle", []]]' \
+  adapter.log >/dev/null || fail "an end or a stop named the wrong children running: $(jq -sc 'map(select(.sessionID == "ses_parent") | [.hook, .running])' adapter.log)"
 jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
   adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
 jq -se '[.[] | select(.sessionID == "ses_limited" and .hook == "failed") | .error.type] == ["provider.rate-limit"]' \
