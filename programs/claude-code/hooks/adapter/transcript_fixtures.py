@@ -3,13 +3,14 @@ one line per content block, every one with its model call's usage."""
 
 import json
 from pathlib import Path
+from typing import cast
 
 from agent_hook import Json, JsonObject
 
 THINKING: JsonObject = {"type": "text", "text": "thinking aloud"}
 
 
-def model_call(message_id: str, tokens: int, *blocks: JsonObject) -> list[JsonObject]:
+def model_call(request_id: str, tokens: int, *blocks: JsonObject) -> list[JsonObject]:
     """A model call's lines, its usage split as Claude splits it."""
     usage: JsonObject = {
         "input_tokens": 3,
@@ -17,13 +18,14 @@ def model_call(message_id: str, tokens: int, *blocks: JsonObject) -> list[JsonOb
         "cache_creation_input_tokens": 10,
         "output_tokens": 99,
     }
-    return [assistant(message_id, usage, block) for block in blocks or [THINKING]]
+    return [assistant(request_id, usage, block) for block in blocks or [THINKING]]
 
 
-def assistant(message_id: str, usage: JsonObject, block: Json) -> JsonObject:
+def assistant(request_id: str, usage: JsonObject, block: Json) -> JsonObject:
     return {
         "type": "assistant",
-        "message": {"id": message_id, "usage": usage, "content": [block]},
+        "requestId": request_id,
+        "message": {"id": "msg_" + request_id, "usage": usage, "content": [block]},
     }
 
 
@@ -134,4 +136,78 @@ WATCHDOG_TURN: list[JsonObject] = [
     api_error("2026-12-04T03:52:00.000Z", 529),
     {"type": "data-flow-records"},
     api_error("2026-12-04T03:52:30.500Z", 529),
+]
+
+
+# ---- An agent's requests, every key that counts as Claude Code 2.1.332 logs it ----
+
+
+def logged_call(
+    request_id: str, at: str | None, usage: JsonObject, block: JsonObject
+) -> JsonObject:
+    """One content block of a request, at the time Claude logged it: with no
+    time key when `at` is None."""
+    line = assistant(request_id, usage, block)
+    message: JsonObject = cast("JsonObject", line["message"]) | {
+        "model": "claude-opus-5-5"
+    }
+    logged: JsonObject = line | {
+        "message": message,
+        "effort": "medium",
+        "perTurnEffort": "medium",
+        "isSidechain": True,
+    }
+    return logged if at is None else logged | {"timestamp": at}
+
+
+def full_usage(  # noqa: PLR0913 - one argument per count Claude logs
+    fresh: int, read: int, written_5m: int, written_1h: int, output: int, thinking: int
+) -> JsonObject:
+    return {
+        "input_tokens": fresh,
+        "cache_creation_input_tokens": written_5m + written_1h,
+        "cache_read_input_tokens": read,
+        "output_tokens": output,
+        "output_tokens_details": {"thinking_tokens": thinking},
+        "service_tier": "standard",
+        "cache_creation": {
+            "ephemeral_1h_input_tokens": written_1h,
+            "ephemeral_5m_input_tokens": written_5m,
+        },
+    }
+
+
+# Two requests, the first logged over two lines, an API error's line Claude
+# wrote itself between them, and a request logged with no time.
+REQUESTS_TURN: list[JsonObject] = [
+    logged_call(
+        "req_01",
+        "2026-12-16T15:03:54.223Z",
+        full_usage(2, 13_863, 0, 34_033, 173, 20),
+        THINKING,
+    ),
+    logged_call(
+        "req_01",
+        "2026-12-16T15:03:55.084Z",
+        full_usage(2, 13_863, 0, 34_033, 173, 20),
+        bash("toolu_01", "ls"),
+    ),
+    tool_result("toolu_01"),
+    {
+        "type": "assistant",
+        "message": {
+            "id": "msg_synthetic",
+            "model": "<synthetic>",
+            "usage": full_usage(0, 0, 0, 0, 0, 0),
+            "content": [{"type": "text", "text": "API Error: 529"}],
+        },
+        "timestamp": "2026-12-16T15:03:56.000Z",
+    },
+    logged_call(
+        "req_02",
+        "2026-12-16T15:03:56.719Z",
+        full_usage(2, 47_896, 18, 400, 79, 0),
+        {"type": "text", "text": "Done."},
+    ),
+    logged_call("req_03", None, full_usage(1, 1, 1, 1, 1, 1), THINKING),
 ]

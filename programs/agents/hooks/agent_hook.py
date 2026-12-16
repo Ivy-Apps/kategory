@@ -7,7 +7,7 @@ as JSON on stdout, or nothing, which allows:
              transcript_path, launch_dir, tool, call, input, output, source,
              request_model, provider_name, origin, history, context,
              skill, running, usage, response_model, final_message, error_type,
-             detail, reason, context_peak_tokens, waits}
+             detail, reason, context_peak_tokens, waits, requests}
     stdout: beforeTool: {decision: allow | deny, reason, context, updatedInput}
             sessionStart, afterTool, agentStart, promptExpansion: {context}
             agentStop, agentError, sessionEnded: dropped
@@ -62,6 +62,26 @@ Beside it, `response_model` names the model that answered those requests,
 the provider's own id of it (`gen_ai.response.model`), the last one when
 they name several; `null` when unknown. A wire that leaves it out reads as
 `null`.
+
+An agentStop also lists the model requests the agent made (`requests`), one
+item per request, the lead's too, [] when the backend cannot tell; a wire
+that leaves it out or `null` reads as []. The session and the agent are the
+stop's own, so no item names them:
+
+    requests: [{request_id, time, model, source, effort?,
+                input_tokens, cache_read_input_tokens,
+                cache_write_input_tokens, cache_write_5m_input_tokens?,
+                cache_write_1h_input_tokens?, output_tokens,
+                reasoning_output_tokens?}]
+
+`request_id` is the provider's own id of the request, `time` when the harness
+logged it, UTC as `YYYY-MM-DDTHH:MM:SS.mmmZ`, and `model` the one that
+answered. `source` says whose counts they are: `hook`, Claude Code's, or
+`plugin`, OpenCode's, which names no `effort`. The counts are the harness's
+own, not `usage`'s: `input_tokens` leaves out what the cache read and wrote,
+and Claude Code's `output_tokens` holds the reasoning while OpenCode's leaves
+it out. `cache_write_input_tokens` is all the cache wrote, the 5m and 1h ones
+its split by lifetime. A key marked `?` is `null` when unknown.
 
 `agentStart` is a subagent starting, its `agent` never null; `promptExpansion`
 is a typed `/skill` expanding into the prompt, `skill` its name. `agentStop`
@@ -130,6 +150,8 @@ Harness = NewType("Harness", str)
 SkillName = NewType("SkillName", str)
 ModelId = NewType("ModelId", str)
 ProviderName = NewType("ProviderName", str)
+RequestId = NewType("RequestId", str)
+Effort = NewType("Effort", str)
 
 
 class EventName(StrEnum):
@@ -250,6 +272,43 @@ class Usage:
     cache_read: int | None = None
     cache_write: int | None = None
     context_peak: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ByHook:
+    """Counts Claude Code logged, read by its hook: `effort` the level the
+    request ran at, None when it names none."""
+
+    effort: Effort | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ByPlugin:
+    """Counts OpenCode reported to its plugin, which names no effort."""
+
+
+type RequestSource = ByHook | ByPlugin
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """One model request's tokens in its harness's own kinds: `input` leaves
+    out what the cache read and wrote, `cache_write` is all it wrote and the
+    5m and 1h counts its split, each None when unknown. Claude Code's `output`
+    holds its `reasoning`, OpenCode's does not. `time` is when the harness
+    logged it and `model` the one that answered."""
+
+    id: RequestId
+    time: datetime
+    model: ModelId
+    source: RequestSource
+    input: int
+    cache_read: int
+    cache_write: int
+    output: int
+    cache_write_5m: int | None = None
+    cache_write_1h: int | None = None
+    reasoning: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,8 +441,9 @@ class AgentStop:
     `usage` the tokens its own requests used and `response_model` the model
     that answered them, each None when unknown; `final_message` its closing
     text, None when it left none or the harness gives none; `waits` the
-    watchdog's waits in its last turn, oldest first. It is no hand-back: a
-    hand-back is a call of its own."""
+    watchdog's waits in its last turn, oldest first; `requests` the model
+    requests it made, each once. It is no hand-back: a hand-back is a call of
+    its own."""
 
     session: SessionId
     cwd: Path
@@ -396,6 +456,7 @@ class AgentStop:
     response_model: ModelId | None = field(default=None, kw_only=True)
     final_message: str | None = field(default=None, kw_only=True)
     waits: tuple[WatchdogWait, ...] = field(default=(), kw_only=True)
+    requests: tuple[Request, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -841,6 +902,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 response_model=parse_response_model(wire.get("response_model")),
                 final_message=final_message,
                 waits=tuple(parse_wait(wait) for wait in waits),
+                requests=parse_requests(wire.get("requests")),
             )
         case {
             "event": "agentError",
@@ -1058,6 +1120,54 @@ def parse_wait(wait: Json) -> WatchdogWait:
             raise ValueError(f"not a watchdog wait: {wait!r}")
 
 
+def parse_requests(requests: Json) -> tuple[Request, ...]:
+    """An agentStop's requests: none for a wire that leaves them out."""
+    match requests:
+        case None:
+            return ()
+        case list():
+            return tuple(parse_request(request) for request in requests)
+        case _:
+            raise ValueError(f"not a list of requests: {requests!r}")
+
+
+def parse_request(request: Json) -> Request:
+    match request:
+        case {
+            "request_id": str(request_id),
+            "time": str(time),
+            "model": str(model),
+            "source": source,
+        } if request_id and model:
+            return Request(
+                RequestId(request_id),
+                parse_time(time),
+                ModelId(model),
+                parse_request_source(source, request.get("effort")),
+                input=known_count(request.get("input_tokens")),
+                cache_read=known_count(request.get("cache_read_input_tokens")),
+                cache_write=known_count(request.get("cache_write_input_tokens")),
+                output=known_count(request.get("output_tokens")),
+                cache_write_5m=parse_count(request.get("cache_write_5m_input_tokens")),
+                cache_write_1h=parse_count(request.get("cache_write_1h_input_tokens")),
+                reasoning=parse_count(request.get("reasoning_output_tokens")),
+            )
+        case _:
+            raise ValueError(f"not a request: {request!r}")
+
+
+def parse_request_source(source: Json, effort: Json) -> RequestSource:
+    match source, effort:
+        case "hook", None:
+            return ByHook()
+        case "hook", str() if effort:
+            return ByHook(Effort(effort))
+        case "plugin", None:
+            return ByPlugin()
+        case _:
+            raise ValueError(f"not a request source {source!r} with effort {effort!r}")
+
+
 # The one form the kernel reads a time in: UTC to the millisecond.
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
@@ -1083,6 +1193,14 @@ def parse_count(count: Json) -> int | None:
             return count
         case _:
             raise ValueError(f"not a token count: {count!r}")
+
+
+def known_count(count: Json) -> int:
+    match parse_count(count):
+        case None:
+            raise ValueError("a token count the request must report is missing")
+        case int() as known:
+            return known
 
 
 def parse_context_size(context: Json) -> ContextSize | None:
@@ -1122,6 +1240,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             response_model=response_model,
             final_message=final_message,
             waits=waits,
+            requests=requests,
         ):
             return json.dumps(
                 common
@@ -1131,6 +1250,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "response_model": response_model,
                     "final_message": final_message,
                     "waits": [emit_wait(wait) for wait in waits],
+                    "requests": [emit_request(request) for request in requests],
                 }
             )
         case SessionStart(source=source, model=model):
@@ -1238,6 +1358,26 @@ def emit_wait(wait: WatchdogWait) -> Json:
         "attempts": wait.attempts,
         "http_response_status_code": wait.status,
     }
+
+
+def emit_request(request: Request) -> Json:
+    counts: JsonObject = {
+        "request_id": request.id,
+        "time": emit_time(request.time),
+        "model": request.model,
+        "input_tokens": request.input,
+        "cache_read_input_tokens": request.cache_read,
+        "cache_write_input_tokens": request.cache_write,
+        "cache_write_5m_input_tokens": request.cache_write_5m,
+        "cache_write_1h_input_tokens": request.cache_write_1h,
+        "output_tokens": request.output,
+        "reasoning_output_tokens": request.reasoning,
+    }
+    match request.source:
+        case ByHook(effort=effort):
+            return counts | {"source": "hook", "effort": effort}
+        case ByPlugin():
+            return counts | {"source": "plugin", "effort": None}
 
 
 def emit_context_size(context: ContextSize | None) -> Json:

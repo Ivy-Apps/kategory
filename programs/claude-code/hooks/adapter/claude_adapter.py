@@ -13,7 +13,9 @@ A shell call's `history` and a tool result's `context` come from the calling
 agent's own transcript, its last TAIL_BYTES only. A subagent's hand-back and
 its stop carry the `usage` of its whole transcript and its `response_model`,
 the last `message.model` there but `<synthetic>`, and a session's end the
-context peak of the lead's. A stop's `final_message`
+context peak of the lead's. Every stop, the lead's too, carries the
+`requests` of the agent's whole transcript, each by its last line, as Claude
+counted them; the lead's span `usage` stays none. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
 the end of its transcript to the turn's prompt. A transcript it cannot read
@@ -61,10 +63,12 @@ from agent_hook import (
     AgentStop,
     Allow,
     BeforeTool,
+    ByHook,
     Caller,
     CallId,
     ContextSize,
     Deny,
+    Effort,
     EndReason,
     ErrorClass,
     ErrorKind,
@@ -83,6 +87,8 @@ from agent_hook import (
     Other,
     OtherTool,
     PromptExpansion,
+    Request,
+    RequestId,
     Role,
     Root,
     SessionEnded,
@@ -380,7 +386,10 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             caller = parse_caller(payload)
             tool = vendor_free(tools, name)
             handed_back = (
-                subagent_transcript(payload.get("transcript_path"), caller, read.whole)
+                spanned(
+                    transcript(payload.get("transcript_path"), caller, read.whole),
+                    caller,
+                )
                 if tool == Tool.HANDBACK
                 else []
             )
@@ -463,9 +472,8 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "cwd": str(cwd),
         }:
             caller = parse_caller(payload)
-            stopped = subagent_transcript(
-                payload.get("transcript_path"), caller, read.whole
-            )
+            own = transcript(payload.get("transcript_path"), caller, read.whole)
+            stopped = spanned(own, caller)
             return AgentStop(
                 SessionId(session),
                 Path(cwd),
@@ -479,6 +487,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 waits=lead_waits(
                     payload.get("transcript_path"), caller, read.backwards
                 ),
+                requests=logged_requests(own),
             )
         case {
             "hook_event_name": "StopFailure",
@@ -668,14 +677,18 @@ class ModelLine:
     its own line, every one with the call's usage: each count it reports.
     `context` is the context it sent from the counts it reports, 0 with none;
     `texts` the text it wrote, none blank; `model` the model that answered,
-    None when the line names none or Claude wrote the line itself."""
+    None when the line names none or Claude wrote the line itself.
+    `request_id` is the call's `requestId`, None on a line Claude wrote
+    itself; `request` the call in the contract's per-request terms, None
+    when the line lacks a fact it needs."""
 
-    message_id: str | None
+    request_id: str | None
     usage: Usage
     context: int
     tool_uses: list[ToolUse]
     texts: list[str]
     model: ModelId | None
+    request: Request | None
 
 
 def transcript(path: Json, caller: Caller, read: ReadLines) -> list[ModelLine]:
@@ -742,14 +755,15 @@ def whole_lines(path: Path) -> list[bytes]:
         return []
 
 
-def subagent_transcript(path: Json, caller: Caller, read: ReadLines) -> list[ModelLine]:
-    """A subagent's own model calls, from its whole transcript: its
-    subagents write their own. The lead runs no span, so it has none."""
+def spanned(lines: list[ModelLine], caller: Caller) -> list[ModelLine]:
+    """The model calls a span's usage sums: a subagent's own, from its whole
+    transcript, for its subagents write their own. The lead runs no span, so
+    it has none."""
     match caller:
         case Root():
             return []
         case Spawned():
-            return transcript(path, caller, read)
+            return lines
 
 
 def answering_model(lines: list[ModelLine]) -> ModelId | None:
@@ -795,14 +809,10 @@ def last_text(lines: list[ModelLine]) -> str | None:
 
 
 def agent_usage(lines: list[ModelLine]) -> Usage | None:
-    """The sum over the agent's requests, each counted once by its last line,
-    and their context peak. A count is summed only when every request reports
-    it, and there is none with no request. A line with no message id names no
-    request: Claude writes one on every model call's line."""
-    requests = {
-        line.message_id: line.usage for line in lines if line.message_id is not None
-    }
-    match list(requests.values()):
+    """The sum over the agent's requests and their context peak. A count is
+    summed only when every request reports it, and there is none with no
+    request."""
+    match [line.usage for line in requests(lines)]:
         case []:
             return None
         case usages:
@@ -816,17 +826,27 @@ def agent_usage(lines: list[ModelLine]) -> Usage | None:
 
 
 def context_peak(lines: list[ModelLine]) -> int | None:
-    """The most context one request sent: the largest `input` of a line
-    that names its request, None when none reports it. A request's lines
-    may repeat: a max counts each request once whatever the repeats."""
+    """The most context one request sent: the largest `input` of a request,
+    None when none reports it."""
     return max(
-        (
-            line.usage.input
-            for line in lines
-            if line.message_id is not None and line.usage.input is not None
-        ),
+        (line.usage.input for line in requests(lines) if line.usage.input is not None),
         default=None,
     )
+
+
+def logged_requests(lines: list[ModelLine]) -> tuple[Request, ...]:
+    """The agent's requests in the contract's terms, each once, in the order
+    they began; one that lacks a fact the contract needs is left out."""
+    return tuple(line.request for line in requests(lines) if line.request is not None)
+
+
+def requests(lines: list[ModelLine]) -> list[ModelLine]:
+    """Each request's last line, in the order the requests began. Claude
+    writes a line per content block, each with the request's usage, so any
+    one stands for it; the last is the newest. A line with no request id
+    names no request: Claude wrote it itself (`<synthetic>`)."""
+    last = {line.request_id: line for line in lines if line.request_id is not None}
+    return list(last.values())
 
 
 def summed(counts: list[int | None]) -> int | None:
@@ -865,10 +885,10 @@ def context_size(lines: list[ModelLine]) -> ContextSize | None:
     ran_tool: set[str] = set()
     for line in reversed(lines):
         match line:
-            case ModelLine(str() as message_id, _, tokens, uses) if tokens > 0:
-                _ = sizes.setdefault(message_id, tokens)
+            case ModelLine(str() as request_id, _, tokens, uses) if tokens > 0:
+                _ = sizes.setdefault(request_id, tokens)
                 if uses:
-                    ran_tool.add(message_id)
+                    ran_tool.add(request_id)
             case _:
                 pass
     match list(sizes):
@@ -886,10 +906,10 @@ def parse_model_line(line: bytes) -> ModelLine | None:
     except ValueError:
         return None
     match parsed:
-        case {"type": "assistant", "message": dict() as message}:
-            message_id = message.get("id")
+        case {"type": "assistant", "message": dict() as message} as logged:
+            request_id = logged.get("requestId")
             return ModelLine(
-                message_id if isinstance(message_id, str) else None,
+                request_id if isinstance(request_id, str) and request_id else None,
                 request_usage(message.get("usage")),
                 context_tokens(message.get("usage")),
                 [
@@ -903,9 +923,86 @@ def parse_model_line(line: bytes) -> ModelLine | None:
                     for text in text_of(block)
                 ],
                 answered_by(message.get("model")),
+                logged_request(logged, message),
             )
         case _:
             return None
+
+
+def logged_request(logged: JsonObject, message: JsonObject) -> Request | None:
+    """The request a model call's line logs, Claude's own counts: None for a
+    line Claude wrote itself, and for one lacking its time, model or a count
+    the contract needs."""
+    match (
+        logged.get("requestId"),
+        logged.get("timestamp"),
+        answered_by(message.get("model")),
+        message.get("usage"),
+    ):
+        case str(request_id), str(timestamp), str() as model, dict() as usage if (
+            request_id and (time := zoned_time(timestamp)) is not None
+        ):
+            return claude_request(
+                RequestId(request_id),
+                time,
+                model,
+                effort_of(logged.get("effort")),
+                usage,
+            )
+        case _:
+            return None
+
+
+def claude_request(
+    request_id: RequestId,
+    time: datetime,
+    model: ModelId,
+    effort: Effort | None,
+    usage: JsonObject,
+) -> Request | None:
+    """The request from Claude's `usage`, None when a count it must report
+    is missing. `cache_creation` splits the writes by lifetime and
+    `output_tokens_details` names the thinking, which `output_tokens` holds."""
+    split = as_object(usage.get("cache_creation"))
+    details = as_object(usage.get("output_tokens_details"))
+    match (
+        claude_count(usage, "input_tokens"),
+        claude_count(usage, "cache_read_input_tokens"),
+        claude_count(usage, "cache_creation_input_tokens"),
+        claude_count(usage, "output_tokens"),
+    ):
+        case int() as fresh, int() as read, int() as written, int() as output:
+            return Request(
+                request_id,
+                time,
+                model,
+                ByHook(effort),
+                input=fresh,
+                cache_read=read,
+                cache_write=written,
+                output=output,
+                cache_write_5m=claude_count(split, "ephemeral_5m_input_tokens"),
+                cache_write_1h=claude_count(split, "ephemeral_1h_input_tokens"),
+                reasoning=claude_count(details, "thinking_tokens"),
+            )
+        case _:
+            return None
+
+
+def effort_of(effort: Json) -> Effort | None:
+    match effort:
+        case str() if effort:
+            return Effort(effort)
+        case _:
+            return None
+
+
+def as_object(value: Json) -> JsonObject:
+    match value:
+        case dict():
+            return value
+        case _:
+            return {}
 
 
 # The model Claude Code names on a line it wrote itself, such as an API

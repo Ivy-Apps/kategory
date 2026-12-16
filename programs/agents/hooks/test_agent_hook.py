@@ -19,9 +19,12 @@ from agent_hook import (
     AgentStop,
     Allow,
     BeforeTool,
+    ByHook,
+    ByPlugin,
     CallId,
     ContextSize,
     Deny,
+    Effort,
     EndReason,
     ErrorKind,
     Event,
@@ -43,6 +46,8 @@ from agent_hook import (
     OtherTool,
     PromptExpansion,
     ProviderName,
+    Request,
+    RequestId,
     Role,
     Root,
     SessionEnded,
@@ -169,6 +174,20 @@ waits = st.builds(
 ).map(lambda wait: replace(wait, end=max(wait.start, wait.end)))
 models = st.builds(Model, texts.map(ModelId), st.none() | texts.map(ProviderName))
 response_models = st.none() | st.text(min_size=1).map(ModelId)
+requests = st.builds(
+    Request,
+    texts.map(RequestId),
+    times,
+    texts.map(ModelId),
+    st.builds(ByHook, st.none() | texts.map(Effort)) | st.just(ByPlugin()),
+    counts,
+    counts,
+    counts,
+    counts,
+    cache_write_5m=st.none() | counts,
+    cache_write_1h=st.none() | counts,
+    reasoning=st.none() | counts,
+)
 
 
 def spawned(event: BeforeTool, model: Model | None) -> BeforeTool:
@@ -263,6 +282,7 @@ events: st.SearchStrategy[Event] = st.one_of(
         response_model=response_models,
         final_message=st.none() | st.text(),
         waits=st.lists(waits).map(tuple),
+        requests=st.lists(requests).map(tuple),
     ),
     st.builds(
         AgentError,
@@ -369,6 +389,20 @@ WAIT: dict[str, Json] = {
     "end_time": "2026-12-04T03:50:04.135Z",
     "attempts": 425,
     "http_response_status_code": 429,
+}
+REQUEST: dict[str, Json] = {
+    "request_id": "req_01",
+    "time": "2026-12-16T15:03:54.223Z",
+    "model": "claude-opus-5-5",
+    "source": "hook",
+    "effort": "medium",
+    "input_tokens": 2,
+    "cache_read_input_tokens": 13863,
+    "cache_write_input_tokens": 34033,
+    "cache_write_5m_input_tokens": 0,
+    "cache_write_1h_input_tokens": 34033,
+    "output_tokens": 173,
+    "reasoning_output_tokens": 20,
 }
 AGENT_ERROR: dict[str, Json] = ANY | {
     "event": "agentError",
@@ -524,6 +558,39 @@ def without(wire: dict[str, Json], key: str) -> Json:
             | {"waits": [WAIT | {"start_time": "2026-12-04T00:18:11.717+00:00"}]},
             id="a time with an offset",
         ),
+        pytest.param(AGENT_STOP | {"requests": {}}, id="requests not a list"),
+        pytest.param(
+            AGENT_STOP | {"requests": [without(REQUEST, "request_id")]},
+            id="a request with no id",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"model": ""}]},
+            id="a request with an empty model",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [without(REQUEST, "output_tokens")]},
+            id="a request with no output count",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"cache_read_input_tokens": None}]},
+            id="a request with a null cache read count",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"reasoning_output_tokens": -1}]},
+            id="a negative reasoning count",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"time": "2026-12-16T15:03:54Z"}]},
+            id="a request time not to the millisecond",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"source": "otel"}]},
+            id="a request source no adapter sends",
+        ),
+        pytest.param(
+            AGENT_STOP | {"requests": [REQUEST | {"source": "plugin"}]},
+            id="a plugin request naming an effort",
+        ),
         pytest.param(
             SESSION_START | {"provider_name": "anthropic"},
             id="a provider with no model",
@@ -604,6 +671,67 @@ def test_a_stop_from_an_adapter_older_than_the_response_model_reads_none() -> No
 
     assert isinstance(stop, AgentStop)
     assert stop.response_model is None
+
+
+def test_a_stop_reads_its_requests_as_the_wire_names_them() -> None:
+    wire = AGENT_STOP | {
+        "requests": [
+            REQUEST,
+            {
+                "request_id": "req_02",
+                "time": "2026-12-16T15:04:00.000Z",
+                "model": "glm-5",
+                "source": "plugin",
+                "input_tokens": 7,
+                "cache_read_input_tokens": 0,
+                "cache_write_input_tokens": 3,
+                "output_tokens": 5,
+            },
+        ]
+    }
+
+    stop = parse_event(json.dumps(wire))
+
+    assert isinstance(stop, AgentStop)
+    assert stop.requests == (
+        Request(
+            RequestId("req_01"),
+            datetime(2026, 12, 16, 15, 3, 54, 223_000, UTC),
+            ModelId("claude-opus-5-5"),
+            ByHook(Effort("medium")),
+            input=2,
+            cache_read=13863,
+            cache_write=34033,
+            output=173,
+            cache_write_5m=0,
+            cache_write_1h=34033,
+            reasoning=20,
+        ),
+        Request(
+            RequestId("req_02"),
+            datetime(2026, 12, 16, 15, 4, tzinfo=UTC),
+            ModelId("glm-5"),
+            ByPlugin(),
+            input=7,
+            cache_read=0,
+            cache_write=3,
+            output=5,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        pytest.param(AGENT_STOP, id="left out"),
+        pytest.param(AGENT_STOP | {"requests": None}, id="null"),
+    ],
+)
+def test_a_stop_from_an_adapter_older_than_requests_reads_none(wire: Json) -> None:
+    stop = parse_event(json.dumps(wire))
+
+    assert isinstance(stop, AgentStop)
+    assert stop.requests == ()
 
 
 @pytest.mark.parametrize(
