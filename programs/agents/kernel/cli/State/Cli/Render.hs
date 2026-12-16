@@ -32,7 +32,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Category.Flow (Name, namedState)
+import State.Category.Flow (Name, nameText)
 import State.Category.Fuel (
     Fuel (..),
     PerFuel (..),
@@ -59,7 +59,6 @@ import State.Category.Graph (
 import State.Category.Meter (Limit (..), SomeMeter (..), someMeterName)
 import State.Category.Step (
     SomeStep (..),
-    StepSet (stepName),
     stateNameText,
  )
 import State.FlowName (flowText)
@@ -104,7 +103,6 @@ import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
-import State.Step.Build (Sing (Refactor))
 import State.Step.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import State.Step.Gather (Sing (DeriskResearch, Research))
 import State.Step.Review (Sing (PickRows), skillDryRun)
@@ -219,21 +217,20 @@ meterRows g =
     , varies cap.limit
     ]
 
-{- | When the refactor runs, by level, for a flow that draws it as optional
-('State.Flow.Combinator.skippable'). A flow with no refactor has no row.
+{- | When each optional block runs, by level, one row per block the flow
+draws as optional ('State.Flow.Combinator.skippable'), titled by its name:
+a block a flow draws twice is one row.
 -}
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
 skipRows skips =
-    take
-        1
-        [ FuelRow "Refactor" (fmap refactor when)
-        | (name, when) <- skips
-        , namedState name == stepName Refactor
-        ]
+    [ FuelRow (Text.toTitle (nameText name)) (fmap runs when)
+    | (name, when) <- nub skips
+    ]
   where
-    refactor = \case
+    runs = \case
         Never -> "always"
         AtOrBelow most -> "above about " <> tshow most <> " changed lines"
+        Always -> "never"
 
 -- | The rows of the work a lead spawns and reviews itself, past its flow's meters.
 spawnRows :: FlowName -> [FuelRow]

@@ -55,7 +55,7 @@ import State.Category.Flow (
 import State.Category.Fuel (
     Fuel,
     PerFuel,
-    SkipWhen (Never),
+    SkipWhen (..),
     atFuel,
  )
 import State.Category.Graph (OpenGraph, graph)
@@ -239,13 +239,16 @@ skipHere name =
         , stepName s == name
         ]
 
--- | Whether a run at this Fuel takes the event out of the state: a skip its level never makes is no way on.
+{- | Whether a run at this Fuel takes the event out of the state: a skip its
+level never makes, or a run its level never makes, is no way on.
+-}
 fuelTakes :: Fuel -> StateName -> EventName -> Bool
 fuelTakes fuel name event = case skipHere name of
-    Just skip
-        | atFuel fuel skip.when == Never ->
-            event.outcome /= (outcomeEvent skip.skips).outcome
-    _ -> True
+    Just skip -> case atFuel fuel skip.when of
+        Never -> event.outcome /= (outcomeEvent skip.skips).outcome
+        AtOrBelow _ -> True
+        Always -> event.outcome /= (outcomeEvent skip.runs).outcome
+    Nothing -> True
 
 -- | Whether the flows draw a pick of this name: the agent picks its branch by label.
 isPick :: StateName -> Bool

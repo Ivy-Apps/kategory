@@ -55,7 +55,7 @@ import State.Category.Flow (
     Runner (..),
     Shape (..),
  )
-import State.Category.Fuel (PerFuel (..), SkipWhen (..), always)
+import State.Category.Fuel (PerFuel (..), SkipWhen (..), lowSkips)
 import State.Category.Meter (AtCap (..), Limit (..), Meter)
 import State.Category.Step (Sig, StepSet)
 import State.Category.Ty (KnownTy, NotSum, Summands, Ty, TyOf (..))
@@ -125,24 +125,27 @@ type GatherS =
     ResearchLoopS Research '[ '("interview", 'Ctx)] '[CappedS (DoS Interview)]
 
 {- | The gathering's 'risk' pre-mortem, plus an interview that asks what the
-gathering's interview skipped. It never skips, and the interview's cap is
-half the plan questions ('halved'), so it cannot drift from its source.
+gathering's interview skipped. Low skips it ('lowSkips'), in every flow that
+derisks, so Low runs no skeptic. The interview's cap is half the plan
+questions ('halved'), so it cannot drift from its source.
 -}
 derisk :: Flow DeriskS 'Ctx 'Nothing 'Ctx
 derisk =
-    risk
-        deriskName
-        Extend
-        ( #interview
-            :-> Capped (halved 5 planQuestions) Extend (Step DeriskInterview)
-            :& End
-        )
+    skippableBlock deriskName lowSkips $
+        risk
+            deriskName
+            Extend
+            ( #interview
+                :-> Capped (halved 5 planQuestions) Extend (Step DeriskInterview)
+                :& End
+            )
 
 -- | Derisk's loop and pick state.
 deriskName :: Name
 deriskName = "derisk"
 
-type DeriskS = RiskS '[ '("interview", 'Ctx)] '[CappedS (DoS DeriskInterview)]
+type DeriskS =
+    SkippableS 'Ctx (RiskS '[ '("interview", 'Ctx)] '[CappedS (DoS DeriskInterview)])
 
 {- | The pre-mortem named @name@: assume the work failed and ask why. Its
 first spawn is a skeptic, then researchers for the facts it opens, then the
@@ -387,13 +390,12 @@ type SettleS =
         :>> CaseS '[ExitS, CappedS (DoS Adjust)]
 
 {- | The passes that refine a plan, in order: add or drop one here. Each
-hands back findings; the lead alone edits the plan. Every level runs it, on
-a plan settled without the user too. The block stays skippable: stored
-logs hold @skip_refine.*@ outcomes, and they still replay.
+hands back findings; the lead alone edits the plan. Balanced and Max run it,
+on a plan settled without the user too; Low skips it ('lowSkips').
 -}
 refine :: Flow (SkippableS 'Plan RefineS) 'Plan 'Nothing 'Plan
 refine =
-    skippableBlock refineName (always Never) $
+    skippableBlock refineName lowSkips $
         Do SimplifyP :> Do GeneralizeP :> Do StandardsP :> Do AlignP
 
 type RefineS =
@@ -403,14 +405,14 @@ type RefineS =
 branch starts off the PR branch. At @slice@ the lead draws the plan as a
 graph of slices; an implementer builds each, and the group's await is left
 by itself once every live slice is settled: merged or dropped. @implement@
-joins the slices' diffs at once, and the refactor polishes it. Low and
-Balanced skip the refactor at or below 100 changed lines.
+joins the slices' diffs at once, and the refactor polishes it. Low skips
+the refactor, Balanced at or below 100 changed lines.
 -}
 build :: Flow BuildS 'Plan 'Nothing 'Diff
 build =
     Do Draft
         :> sliced (Do SliceS) implementers ImplementSlice Implement
-        :> skippable Refactor (PerFuel (AtOrBelow 100) (AtOrBelow 100) Never)
+        :> skippable Refactor (PerFuel Always (AtOrBelow 100) Never)
   where
     implementers = Group Fan.implementers (Agents Fan.implementer)
 
@@ -481,12 +483,14 @@ type FixReReviewS =
     LoopS (SlicedS (CappedS (DoS PickRows)) FixSlice Fix :>> DoS ReReview)
 
 {- | @describe@ writes the prose, @visual@ adds its visuals and @simplify_pr@
-trims it: @visual@ and @simplify_pr@ are never skipped (the Keep law).
+trims it. @describe@ is never skipped (the Keep law); @visual@ and
+@simplify_pr@ are one skippable block, @polish@, off the Low line
+('lowSkips'). Its name lands in stored logs as @skip_polish@.
 -}
 describe :: Flow DescribeS 'Diff 'Nothing 'PR
-describe = Do Describe :> Do Visual :> Do SimplifyPR
+describe = Do Describe :> skippableBlock "polish" lowSkips (Do Visual :> Do SimplifyPR)
 
-type DescribeS = DoS Describe :>> DoS Visual :>> DoS SimplifyPR
+type DescribeS = DoS Describe :>> SkippableS 'PR (DoS Visual :>> DoS SimplifyPR)
 
 {- | No level skips @ready@: a round on an existing PR leaves its PR as it
 is, by its task's shape, and records the url it keeps. @gaps@ runs last, so

@@ -1110,7 +1110,8 @@ fromChild from after = case from of
 
 {- | The event's row of the lifecycle table ('transition') decides whether
 the run's standing takes it, and the run's stop is written from the standing
-it leaves, here alone. Then the event's own arm runs. @n@ is the event's seq.
+it leaves, here alone. Then the event's own arm runs, after the skip state's
+run it implies ('impliedRun'). @n@ is the event's seq.
 -}
 applyEvent ::
     OpenGraph -> RunState -> Natural -> Event -> Either Refusal RunState
@@ -1119,7 +1120,10 @@ applyEvent g state n event = do
         Bifunctor.first
             (Barred state.run)
             (transition (effectOf event) (standingOf state))
-    after <- applyArm g state n event
+    ran <- case impliedRun g state event of
+        Just (scope, run) -> took g state n scope run
+        Nothing -> Right state
+    after <- applyArm g ran n event
     Right after {stopped = stopOf standing}
   where
     stopOf = \case
@@ -2771,13 +2775,38 @@ skipped state scope = \case
 it appends: the fold alone takes any stored per-level skip ('skipped'). @n@
 is the event's seq.
 -}
-skipRefused :: RunState -> Natural -> Event -> Either Refusal ()
-skipRefused state n event = case outcomeOf event of
+skipRefused :: OpenGraph -> RunState -> Natural -> Event -> Either Refusal ()
+skipRefused g state n event = case outcomeOf event of
     Just (scope, outcome)
         | Just (ByLevel name when) <- (effects n scope outcome).skip
         , not (fuelSkips state when) ->
             notSkippable scope (nameText name)
+        -- A run its Fuel always skips, picked or implied by the block's first step: no way on.
+        | Just _ <- impliedRun g state event -> noEdgeHere
+        | At place <- state.at
+        , Just skip <- Role.skipHere place.name
+        , Always <- atFuel (fuelOf state) skip.when
+        , tookEvent scope outcome == tookEvent place.scope skip.runs ->
+            noEdgeHere
+      where
+        noEdgeHere = Left (NoEdge state.at (tookEvent scope outcome))
     _ -> Right ()
+
+{- | The @run@ of the skip state the run is at, when the event has no edge
+there but is the skipped block's first step: a log from before the block was
+skippable recorded it so. The fold takes the run first, so such a stored
+log still replays; 'skipRefused' refuses it live, so only the run's Fuel
+decides a skip.
+-}
+impliedRun :: OpenGraph -> RunState -> Event -> Maybe (ScopePath, AnyOutcome)
+impliedRun g state event = case (event, state.at) of
+    (Took scope outcome, At place)
+        | Just skip <- Role.skipHere place.name
+        , Nothing <- edgeHere g state (tookEvent scope outcome)
+        , Just (_, edge) <- edgeHere g state (tookEvent place.scope skip.runs)
+        , Just _ <- edgeHere g state {at = edge.to} (tookEvent scope outcome) ->
+            Just (place.scope, skip.runs)
+    _ -> Nothing
 
 {- | A new lead's record of a reviewer's worker its slot takes no more, which
 the shell refuses before it appends: the fold alone takes one past the cap

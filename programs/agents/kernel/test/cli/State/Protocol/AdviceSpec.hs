@@ -1,6 +1,7 @@
 module State.Protocol.AdviceSpec (spec) where
 
 import Data.Foldable (toList)
+import Data.Maybe (isJust, isNothing)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -13,12 +14,13 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (..))
-import State.FlowName (ReviewedFlow (..))
+import State.Category.Graph (Node (..), Place (..), placeName, places)
+import State.FlowName (ReviewedFlow (..), flowText)
 import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
 import State.Protocol.Record (Option (..), commandOption, spawnChildOption)
-import State.Role (Rung (Lead))
+import State.Role (Rung (Lead), skipHere)
 import State.Run.Ask (
     Above (..),
     Kind (..),
@@ -91,6 +93,7 @@ import State.Run.RunGen (
     ticketUrl,
     ticketWritten,
  )
+import State.Run.Fold qualified as Fold
 import State.Run.Work qualified as Work
 import State.Run.Work.Task qualified as Task
 import State.Step.Build (Outcome (..))
@@ -537,8 +540,8 @@ spec = describe "State.Protocol.Advice" $ do
             next noFacts (architectRun [Took mempty (pickOf "architect" "review")])
                 `shouldBe` Spawn (AgentRole "review-lead") Nothing
 
-        it "opens finalize at derisk's pick, as the engineer's derisk" $
-            next noFacts (architectRun [Took mempty (pickOf "architect" "finalize")])
+        it "opens finalize at derisk's pick once its skip runs it, as the engineer's derisk" $
+            next noFacts (architectRun [Took mempty (pickOf "architect" "finalize"), Took mempty (runOf "derisk")])
                 `shouldBe` offering
                     [ "state record derisk.enough"
                     , "state record derisk.interview"
@@ -713,6 +716,24 @@ spec = describe "State.Protocol.Advice" $ do
                 (\changed -> due noFacts {changedLines = changed} atRefactor)
                 [Just 101, Nothing]
                 `shouldBe` [Just (Took mempty (runOf "refactor")), Nothing]
+
+        -- Fuel is the only dial: no skip state waits on an agent's pick once the changed lines are read.
+        it "fuel_is_the_only_dial: records the way on at every skip state, in every flow, at every Fuel" $
+            [ (flowText flowName, placeName place, fuel, changed)
+            | flowName <- [minBound .. maxBound]
+            , place <- Set.toList (places (flowGraph flowName))
+            , isJust (skipHere place.name)
+            , fuel <- [minBound .. maxBound]
+            , changed <- [0, 100, 101, 1000]
+            , isNothing (due noFacts {changedLines = Just changed} (runAt (knobs fuel)) {Fold.at = At place})
+            ]
+                `shouldBe` []
+
+        it "skips a block its Fuel always skips, whatever the changed lines" $
+            [ due noFacts {changedLines = changed} atLowRefactor
+            | changed <- [Just 0, Just 1000, Nothing]
+            ]
+                `shouldBe` replicate 3 (Just (Took mempty (skipOf "refactor")))
 
         it "says what decides the refactor when its changed lines are unknown" $
             skippable atRefactor
@@ -1616,6 +1637,7 @@ spec = describe "State.Protocol.Advice" $ do
         [ line | line <- factLines g noFacts state, (meter <> ": ") `Text.isPrefixOf` line
         ]
     atRefactor = runAt (knobs Balanced <> take 21 happyPath)
+    atLowRefactor = runAt (knobs Low <> take 21 happyPath)
     -- This many question rounds on the presented plan, each back through present.
     questioned n = concat (replicate n [stepTook ConfirmQuestions, stepTook PresentDone])
     tenXRun events =

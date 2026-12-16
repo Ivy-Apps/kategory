@@ -4793,7 +4793,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             (Right ())
             (Left . Refusing . ResearchSpent)
             (Fold.spentResearch kept event)
-        Bifunctor.first (Refusing . FoldRefused) (Fold.skipRefused state n event)
+        Bifunctor.first (Refusing . FoldRefused) (Fold.skipRefused g state n event)
         Bifunctor.first (Refusing . FoldRefused) (Fold.reviewerRefused state event)
         -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
         case reviewing of

@@ -2670,7 +2670,7 @@ gatherBudgets = describe "the gather's choice" $ do
             map
                 (fmap atName . replay g . logged Balanced)
                 [waiting, waiting <> [handedBack], waiting <> [handedBack, notesDone]]
-                `shouldBe` map (Right . Just . StateName) ["gather/researchers", "gather/notes", "derisk"]
+                `shouldBe` map (Right . Just . StateName) ["gather/researchers", "gather/notes", "skip_derisk"]
 
     it "refuses the notes while a researcher is open" $
         replay
@@ -2959,7 +2959,7 @@ architectRun = describe "the architect's run" $ do
             `shouldBe` Right (Just "architect", Just edited)
 
     it
-        "walks finalize through derisk, plan, refine, present and confirm to adopt, then deliver"
+        "walks finalize through skip_derisk, derisk, plan, refine, present and confirm to adopt, then deliver"
         $ map nameAt
             <$> traverse
                 architect
@@ -2971,7 +2971,7 @@ architectRun = describe "the architect's run" $ do
                 , finalized "design.md" <> [Took mempty (pickOf "deliver" "notes")]
                 ]
             `shouldBe` Right
-                [ Just "derisk"
+                [ Just "skip_derisk"
                 , Just "plan"
                 , Just "confirm"
                 , Just "adopt"
@@ -3196,13 +3196,29 @@ proposeWalk = describe "the propose block" $ do
                 , Right (Just (StateName "simplify_plan"))
                 )
 
-    it "refuses a new refine skip, of an own plan or a settled one, at every Fuel" $
-        [ planned principal fuel [] >>= \state -> skipRefused state 9 (Took mempty (skipOf "refine"))
+    it "refuses a new refine skip, of an own plan or a settled one, above Low" $
+        [ planned principal fuel [] >>= \state -> skipRefused g state 9 (Took mempty (skipOf "refine"))
         | principal <- [ByUser OwnPr, settled]
         , fuel <- [minBound .. maxBound]
         ]
-            `shouldBe` replicate 6 (Left (NotSkippable "refine"))
+            `shouldBe` concat (replicate 2 [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")])
+
+    it "refuses a new refine run at Low, which always skips it" $
+        (planned (ByUser OwnPr) Low [] >>= \state -> skipRefused g state 9 (Took mempty (runOf "refine")))
+            `shouldSatisfy` refusedNoEdge
+
+    for_ [minBound .. maxBound] $ \fuel ->
+        it ("refuses a new first refine pass at skip_refine, which only a stored log implies the run of, at " <> show fuel) $
+            (planned (ByUser OwnPr) fuel [] >>= \state -> skipRefused g state 9 (stepTook SimplifyPlanDone))
+                `shouldSatisfy` refusedNoEdge
+
+    it "folds a stored first refine pass at skip_refine as its implied run, as a log from before the skip did" $
+        atName <$> planned (ByUser OwnPr) Balanced [outcome SimplifyPlanDone]
+            `shouldBe` Right (Just (StateName "generalize_plan"))
   where
+    refusedNoEdge = \case
+        Left (NoEdge _ _) -> True
+        _ -> False
     toConfirm = take 14 happyPath
     -- The engineer's run at its 11th confirm, ten plans adjusted, then these events.
     afterTenAdjusts events =
