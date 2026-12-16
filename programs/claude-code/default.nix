@@ -38,6 +38,20 @@ let
       sleepSeconds = seconds;
     };
   wake = mkWake wakeSleep;
+  # Starts `state listener` detached, for claude-kategory's SessionStart.
+  listener = import ./listener {
+    inherit pkgs lib;
+    inherit (agents) state;
+  };
+
+  # Claude Code exports each model request as an OTLP log event to `state
+  # listener`, which stores its exact usage. 4318 is the OTLP/HTTP default.
+  telemetryEnv = {
+    CLAUDE_CODE_ENABLE_TELEMETRY = "1";
+    OTEL_LOGS_EXPORTER = "otlp";
+    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL = "http/json";
+    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = "http://127.0.0.1:4318/v1/logs";
+  };
   # codegen whose settings run the lead's sleeper sleeping `seconds`: the
   # flavors' at `wakeSleep`, kategory's at its own.
   mkCodegen =
@@ -176,8 +190,13 @@ let
     syncClaudeAiSkills = false;
     enableArtifact = false;
     # The built-in Explore and Plan agents: every lead spawns the harness's own
-    # roles instead. recursiveUpdate merges env with the base's.
-    env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
+    # roles instead. recursiveUpdate merges env with the base's. The telemetry
+    # reaches the factory's listener, a host unit, and claude-kategory's, which
+    # its SessionStart hook starts.
+    env = {
+      CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
+    }
+    // telemetryEnv;
     # Auto mode judges a spawn by its brief. A lead's spawn of a read-only
     # researcher is routine, so it must not be denied for being a spawn. An
     # allow entry only lifts a soft deny: hard denies and the check of each
@@ -347,15 +366,17 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
     deny = import ./deny.nix;
-    inherit mkRelay;
+    inherit mkRelay telemetryEnv;
+    withListener = hookSettings.withListener (lib.getExe listener);
   };
 
   # The adapter running a profile's hooks and the tool table it reads, for
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
-  # The lead's sleeper every flavor's settings run, for `shell-embedded`.
-  inherit wake;
+  # The lead's sleeper every flavor's settings run, and claude-kategory's
+  # listener start, for `shell-embedded`.
+  inherit wake listener;
 
   # home.file entries for the subagents. Every flavor of a profile gets the same
   # ones, so unlike skills they need no per-flavor relink. The factory profile

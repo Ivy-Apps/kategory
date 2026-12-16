@@ -1,0 +1,22 @@
+# state-listener-start: claude-kategory's SessionStart hook, which starts
+# `state listener` detached (start.sh). `state` is a store path, as the
+# sleeper's is: the settings that name this script were built with it.
+{
+  pkgs,
+  lib,
+  # The installed kernel command (programs/agents).
+  state,
+}:
+
+let
+  shellCheck = import ../../shell-check { inherit pkgs; };
+in
+shellCheck.writeShellApplication {
+  name = "state-listener-start";
+  runtimeInputs = [ pkgs.coreutils ];
+  text = lib.concatLines [
+    (lib.toShellVars { state = lib.getExe state; })
+    (shellCheck.fragment ./start.sh)
+    "main"
+  ];
+}

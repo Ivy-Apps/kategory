@@ -12,6 +12,14 @@
     ["enableArtifact is not false", .enableArtifact == false],
     ["env CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS is not \"1\"",
       .env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS == "1"],
+    # Each model request's usage, exported to `state listener`.
+    ["env CLAUDE_CODE_ENABLE_TELEMETRY is not \"1\"",
+      .env.CLAUDE_CODE_ENABLE_TELEMETRY == "1"],
+    ["env OTEL_LOGS_EXPORTER is not \"otlp\"", .env.OTEL_LOGS_EXPORTER == "otlp"],
+    ["env OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is not \"http/json\"",
+      .env.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL == "http/json"],
+    ["env OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not \"http://127.0.0.1:4318/v1/logs\"",
+      .env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT == "http://127.0.0.1:4318/v1/logs"],
     # Leads send files to the user's phone with it.
     ["SendUserFile is denied", ($deny | any(. == "SendUserFile") | not)],
     ["autoMode.allow lacks \"$defaults\"", ($allow | any(. == "$defaults"))],

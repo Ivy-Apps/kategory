@@ -9,8 +9,9 @@
 # AGENT_RELAY, so a handover prints the resume line, yet claude-relay stays on
 # its PATH for the opt-in `AGENT_RELAY=claude-relay claude-kategory`.
 #
-# It also pins the context cuts it shares with claude-factory
-# (../context-cuts.jq), and that a plugin the harness's settings enable
+# It also pins the context cuts and telemetry env it shares with
+# claude-factory (../context-cuts.jq), its own SessionStart hook that starts
+# the listener the telemetry goes to, and that a plugin the harness's settings enable
 # reaches `--settings`: Claude Code merges enabledPlugins per plugin id, so
 # the user's own plugins stay.
 { pkgs, claude-kategory }:
@@ -48,6 +49,9 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       and index("Read(~/.claude-kategory/**)") == null' \
     ${claude-kategory.settingsFile}
   jq -f ${../context-cuts.jq} ${claude-kategory.settingsFile}
+  jq -e '[.hooks.SessionStart[].hooks[] | select(.command | endswith("/bin/state-listener-start"))]
+    | length == 1' ${claude-kategory.settingsFile} ||
+    { echo "claude-kategory does not start the listener on SessionStart" >&2; exit 1; }
   jq -e '.enabledPlugins["kategory-check@probe"] == true' ${withPlugin.settingsFile} ||
     { echo "claude-kategory drops the harness's enabledPlugins" >&2; exit 1; }
   touch "$out"
