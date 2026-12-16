@@ -41,11 +41,15 @@ folded = foldr add []
     add m (f : rest)
         | f.first == m.seq + 1 && f.event == m.event && f.reached == m.reached =
             f {first = m.seq} : rest
-    add m rest = Folded m.seq m.seq m.event m.reached : rest
+    add m rest = single m : rest
 
 -- | @3 research.spawned -> gather@: the event's number and name, and where it left the run.
 movedText :: Moved -> Text
-movedText m = foldedText (Folded m.seq m.seq m.event m.reached)
+movedText = foldedText . single
+
+-- | One event as a range of its own number.
+single :: Moved -> Folded
+single m = Folded m.seq m.seq m.event m.reached
 
 foldedText :: Folded -> Text
 foldedText f = numbers <> " " <> f.event <> " -> " <> stateNameText f.reached
