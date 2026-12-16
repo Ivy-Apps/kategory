@@ -1671,7 +1671,8 @@ spec = describe "state-hook over the doubles" $ do
                 (said.code, said.out) `shouldBe` (0, [])
                 logRows world `shouldReturn` before'
 
-            it "stores a stop's requests beside the runs, telling nothing" $ \world -> do
+            -- The double keeps no usage row: the store's specs and the E2E prove the rows.
+            it "takes a stop's requests, telling nothing and logging no line" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
                 before' <- logRows world
 

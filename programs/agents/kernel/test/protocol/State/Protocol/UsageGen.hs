@@ -21,15 +21,12 @@ that adds up, one that does not, or none.
 genRaw :: Gen Raw
 genRaw = do
     cacheRead <- count
-    cacheWrite5m <- count
-    cacheWrite1h <- count
-    split <- Gen.element [Whole, Off, Missing]
+    (cacheWrite, cacheWrite5m, cacheWrite1h) <- genCacheWrite
     uncached <- count
     reasoning <- count
     answer <- count
     reported <- Gen.bool
-    let cacheWrite = cacheWrite5m + cacheWrite1h + (if split == Off then 1 else 0)
-        reasoned = if reported then Just reasoning else Nothing
+    let reasoned = if reported then Just reasoning else Nothing
     source <-
         Gen.choice
             [ Otel <$> Gen.maybe effort
@@ -47,8 +44,8 @@ genRaw = do
         <*> pure (uncached + cacheRead + cacheWrite)
         <*> pure cacheRead
         <*> pure cacheWrite
-        <*> pure (if split == Missing then Nothing else Just cacheWrite5m)
-        <*> pure (Just cacheWrite1h)
+        <*> pure cacheWrite5m
+        <*> pure cacheWrite1h
         <*> pure (answer + if reported then reasoning else 0)
   where
     agentId :: Gen Text
@@ -61,9 +58,7 @@ or none.
 -}
 genReported :: Gen Reported
 genReported = do
-    cacheWrite5m <- count
-    cacheWrite1h <- count
-    split <- Gen.element [Whole, Off, Missing]
+    (cacheWrite, cacheWrite5m, cacheWrite1h) <- genCacheWrite
     answer <- count
     reasoning <- Gen.maybe count
     source <-
@@ -78,19 +73,29 @@ genReported = do
         <*> pure source
         <*> count
         <*> count
-        <*> pure (cacheWrite5m + cacheWrite1h + (if split == Off then 1 else 0))
-        <*> pure (if split == Missing then Nothing else Just cacheWrite5m)
-        <*> pure (Just cacheWrite1h)
+        <*> pure cacheWrite
+        <*> pure cacheWrite5m
+        <*> pure cacheWrite1h
         <*> pure answer
+
+{- | A cache-write total and its 5-minute and 1-hour split: one that adds up,
+one a token short of the total, or one missing its 5-minute part.
+-}
+genCacheWrite :: Gen (Natural, Maybe Natural, Maybe Natural)
+genCacheWrite = do
+    fiveMinutes <- count
+    oneHour <- count
+    Gen.element
+        [ (fiveMinutes + oneHour, Just fiveMinutes, Just oneHour)
+        , (fiveMinutes + oneHour + 1, Just fiveMinutes, Just oneHour)
+        , (fiveMinutes + oneHour, Nothing, Just oneHour)
+        ]
 
 count :: Gen Natural
 count = Gen.integral (Range.linear 0 200000)
 
 effort :: Gen Text
 effort = Gen.element ["low", "medium", "high", "xhigh", "max"]
-
-data Split = Whole | Off | Missing
-    deriving stock (Eq)
 
 -- | A row 'parseUsageRow' made of a 'genRaw'.
 genUsageRow :: Gen UsageRow

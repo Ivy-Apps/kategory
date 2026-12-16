@@ -189,13 +189,6 @@ spec = describe "v_usage" $ do
     -- At or after this many seconds after 'epoch', and before that many.
     bounds :: NominalDiffTime -> NominalDiffTime -> Bounds
     bounds from to = Bounds (Just (addUTCTime from epoch)) (Just (addUTCTime to epoch))
-    stored dir rows =
-        atStore
-            dir
-            ( traverse_
-                (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
-                rows
-            )
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"
@@ -264,12 +257,19 @@ viewOf :: [Raw] -> IO Text
 viewOf rows = withSystemTempDirectory "state-usage" (`viewAt` rows)
 
 viewAt :: FilePath -> [Raw] -> IO Text
-viewAt dir rows =
-    atStore dir $ do
+viewAt dir rows = do
+    stored dir rows
+    atStore
+        dir
+        (either (error . show) id <$> Log.sql "SELECT * FROM v_usage ORDER BY request_id")
+
+-- | These rows stored one by one in the store at this directory.
+stored :: FilePath -> [Raw] -> IO ()
+stored dir rows =
+    atStore dir $
         traverse_
             (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
             rows
-        either (error . show) id <$> Log.sql "SELECT * FROM v_usage ORDER BY request_id"
 
 -- | A count's cell; NULL is none.
 count :: Text -> Maybe Integer

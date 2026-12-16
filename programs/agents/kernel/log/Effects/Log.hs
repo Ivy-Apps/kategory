@@ -539,8 +539,8 @@ usageRow row =
         { source = sourceName
         , requestId = requestIdText row.requestId
         , sessionId = Field.encode Field.session row.session
-        , agentId = agentText <$> row.agent
-        , parentAgentId = agentText <$> row.parentAgent
+        , agentId = (.agentIdText) <$> row.agent
+        , parentAgentId = (.agentIdText) <$> row.parentAgent
         , time = Field.encode Field.time row.time
         , model = modelText
         , effort = effortText <$> effort
@@ -553,7 +553,6 @@ usageRow row =
         , reasoningOutputTokens = int64 <$> reasoningTokens row
         }
   where
-    agentText (AgentId raw) = raw
     ModelId modelText = row.model
     (sourceName, effort) = case row.source of
         Otel e -> ("otel", e)
