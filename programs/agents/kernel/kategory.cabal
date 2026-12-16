@@ -741,6 +741,7 @@ library cli-testlib
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , http-types
     , kategory:category
     , kategory:cli
     , kategory:effects
@@ -756,10 +757,12 @@ library cli-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:testlib
+    , network
     , optparse-applicative
     , temporary
     , text
     , time
+    , zlib
 
 library upgrader-testlib
   import:             shared-properties
