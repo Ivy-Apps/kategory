@@ -306,7 +306,7 @@
             }).checkReviewClosure;
         }
         # The pinned OpenCode's hook contract, offline against a scripted
-        # model: see programs/opencode/check-probe-hooks.sh. Linux only, as
+        # model: see programs/opencode/probe-hooks.py. Linux only, as
         # probe-agents-hooks.
         //
           pkgs.lib.optionalAttrs

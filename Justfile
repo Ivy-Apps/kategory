@@ -106,7 +106,7 @@ mutation:
     nix run .#mutation -- full
 
 # Builds the flake checks `probe-agents-hooks` and `probe-opencode-hooks` (Linux
-# only), see probe.py and programs/opencode/check-probe-hooks.sh.
+# only), see probe.py and programs/opencode/probe-hooks.py.
 # Run it after a Claude Code or any agent update; `--update` rewrites the snapshot
 # from the check's run, `--live` runs the live probe on haiku with your login (live.py).
 #
@@ -120,7 +120,7 @@ probe-agents-hooks *ARGS:
     snapshot=programs/claude-code/hooks/contract/snapshot.json
     case "$*" in
       "")
-        # OpenCode's probe too: see programs/opencode/check-probe-hooks.sh.
+        # OpenCode's probe too: see programs/opencode/probe-hooks.py.
         nix build --no-link --print-out-paths "$check" "$checks.probe-opencode-hooks" | xargs cat ;;
       --update)
         observed=$(nix build --no-link --print-out-paths "$check.observed")
