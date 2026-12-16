@@ -2,9 +2,8 @@ module State.Category.FuelSpec (spec) where
 
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, forAll, tripping)
+import Hedgehog (assert, forAll, tripping)
 import Hedgehog.Gen qualified as Gen
-import Hedgehog.Range qualified as Range
 import State.Category.Fuel (
     Area (..),
     Fuel (..),
@@ -20,6 +19,7 @@ import State.Category.Fuel (
     skipsAtMost,
     unreadFiles,
  )
+import State.Category.FuelGen (genSkipWhen)
 import State.Golden (golden)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -104,11 +104,3 @@ spec = describe "State.Category.Fuel" $ do
   where
     levels = [minBound .. maxBound]
     skipWhens = [Never, AtOrBelow 50, AtOrBelow 100, Always]
-
-genSkipWhen :: Gen SkipWhen
-genSkipWhen =
-    Gen.choice
-        [ pure Never
-        , AtOrBelow <$> Gen.integral (Range.linear 0 500)
-        , pure Always
-        ]

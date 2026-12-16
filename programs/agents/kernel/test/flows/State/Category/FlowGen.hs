@@ -46,7 +46,8 @@ import State.Category.Flow (
     Shape (..),
     scopePath,
  )
-import State.Category.Fuel (PerFuel (..), SkipWhen (..))
+import State.Category.Fuel (PerFuel (..))
+import State.Category.FuelGen (genSkips)
 import State.Category.Graph (
     Edge (..),
     LoopAt (..),
@@ -307,11 +308,6 @@ scope name (AnyFlow f) = AnyFlow (Scope name f)
 -- | The root or a nesting of up to three scopes from 'genName''s pool.
 genScopePath :: Gen ScopePath
 genScopePath = foldMap scopePath <$> Gen.list (Range.linear 0 3) genName
-
-genSkips :: Gen (PerFuel SkipWhen)
-genSkips = PerFuel <$> skip <*> skip <*> skip
-  where
-    skip = Gen.element [Never, AtOrBelow 50, AtOrBelow 100, Always]
 
 -- | A term with an exit, an exiting step glued on either side of an endo term.
 genExiting ::
