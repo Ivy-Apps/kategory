@@ -193,16 +193,18 @@ export default {
     const runningUnder = (parent) =>
       [...running].filter(([, of]) => of === parent).map(([child]) => child);
     // The session's assistant messages, oldest first, as the adapter reads
-    // them: each finished one is a model call.
+    // them: each finished one is a model call. A failed child's last one
+    // carries its error, which outcomeOf hands on.
     const assistantMessages = async (sessionID) =>
       (await ctx.session.context({ sessionID }))
         .filter((message) => message.type === "assistant")
-        .map(({ id, time, model, tokens, content }) => ({
+        .map(({ id, time, model, tokens, content, error }) => ({
           id,
           time,
           model,
           tokens,
           content,
+          error,
         }));
     // The texts of the rules an after answer carries that the session's
     // context does not hold yet, now marked as held.
