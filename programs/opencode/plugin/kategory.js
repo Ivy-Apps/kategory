@@ -216,17 +216,21 @@ export default {
       return fresh.map((rule) => rule.text);
     };
 
-    // A child of the subagent tool ended: told its parent once, whichever of
-    // its notice and its parent's idle sees it first.
-    const endChild = async (parent, { childID, agent, state }) => {
-      if (!running.delete(childID)) {
-        return;
-      }
-      const said = await ask(parent, "ended", {
+    // A child's end told its parent, as session.synthetic's metadata tells
+    // it. The children still running are read before `messages` settles.
+    const askEnded = async (parent, { childID, agent, state }, messages) =>
+      ask(parent, "ended", {
         metadata: { source: "subagent", childID, agent, state },
         running: runningUnder(parent),
-        messages: await assistantMessages(childID),
+        messages: await messages,
       });
+    // A child of the subagent tool ended: told its parent once, whichever of
+    // its notice and its parent's idle sees it first.
+    const endChild = async (parent, end) => {
+      if (!running.delete(end.childID)) {
+        return;
+      }
+      const said = await askEnded(parent, end, assistantMessages(end.childID));
       queue(parent, said.context);
     };
     // A child no longer running at its parent's idle whose notice has not
@@ -482,16 +486,11 @@ export default {
         const told =
           result.state === "error"
             ? await ask(child, "failed", { error: result.error })
-            : await ask(lead, "ended", {
-                metadata: {
-                  source: "subagent",
-                  childID: child,
-                  agent: start.role,
-                  state: result.state,
-                },
-                running: runningUnder(lead),
-                messages: result.messages,
-              });
+            : await askEnded(
+                lead,
+                { childID: child, agent: start.role, state: result.state },
+                result.messages,
+              );
         result = {
           ...result,
           notes: [before.context, after.context, told.context],

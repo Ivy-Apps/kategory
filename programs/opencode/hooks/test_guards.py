@@ -19,7 +19,6 @@ from plugin_envelopes import (
     assistant,
     before,
     call_tokens,
-    envelope,
     handed_back,
     in_child,
 )
@@ -52,25 +51,25 @@ def own_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_a_lead_edit_waits_for_its_run(tmp_path: Path) -> None:
     own = worktree(tmp_path / "own")
-    _ = answer(envelope("command", own, command="engineer"))
 
-    told = answer(edit(own))
+    told = answer(as_engineer(edit(own)))
 
     assert "this lead has no run" in cast("str", told["deny"])
 
 
 def test_a_lead_edit_goes_on_once_its_state_init_ran(tmp_path: Path) -> None:
     own = worktree(tmp_path / "own")
-    _ = answer(envelope("command", own, command="engineer"))
     _ = answer(
-        ran_shell(
-            own,
-            f"state init --notes {tmp_path}/notes/ --task t2",
-            "started 0a1b2c3d\nrun 0a1b2c3d\n",
+        as_engineer(
+            ran_shell(
+                own,
+                f"state init --notes {tmp_path}/notes/ --task t2",
+                "started 0a1b2c3d\nrun 0a1b2c3d\n",
+            )
         )
     )
 
-    assert "deny" not in answer(edit(own))
+    assert "deny" not in answer(as_engineer(edit(own)))
 
 
 def test_a_completed_childs_hand_back_reaches_the_kernel(
@@ -174,6 +173,12 @@ def test_crossing_300k_gives_the_lead_the_notice(tmp_path: Path) -> None:
 
 
 # ---- The plugin's side ------------------------------------------------------------------
+
+
+def as_engineer(payload: JsonObject) -> JsonObject:
+    """The lead's envelope run as `opencode run --agent engineer`: a root
+    session whose agent leads a flow."""
+    return payload | {"agent": "engineer"}
 
 
 def shell(
