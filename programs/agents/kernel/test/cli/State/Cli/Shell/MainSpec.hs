@@ -2528,7 +2528,7 @@ spec = describe "state over the doubles" $ do
                                            ]
                                        )
                                    , (0, ["locked reviewers: house-rules, blockers"])
-                                   , (0, ["locked reviewers: house-rules"])
+                                   , (0, ["locked reviewers: house-rules, blockers"])
                                    ]
 
             it
