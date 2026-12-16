@@ -334,6 +334,9 @@ def shell_call(
         "permission_mode": "auto",
         "effort": "high",
         "prompt_id": "p1",
+        # Since 2.1.348. The guards read neither, so their values are a guess.
+        "model": "claude-opus-5-5",
+        "context_window": {"context_window_size": 200000, "total_input_tokens": 1},
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {"command": command, "description": "run it"},

@@ -16,7 +16,7 @@ from model import (
     Json,
     Payload,
 )
-from probe import Logs, diff, record, refused, rewrite
+from probe import Logs, diff, record, rewrite
 
 LEAD_TOOLS: list[Json] = ["Agent", "Bash", "Read", "Write"]
 REPO = Path("/probe/repo")
@@ -175,6 +175,33 @@ def test_two_healthy_runs_give_the_same_record(
     )
 
 
+@given(st.data())
+def test_where_a_stop_failure_lands_among_the_events_leaves_the_record_alone(
+    data: st.DataObject,
+) -> None:
+    run = healthy_run()
+    failure: Payload = {
+        "hook_event_name": "StopFailure",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "agent_type": "probe-failing",
+    }
+
+    def landed_at(index: int) -> Logs:
+        return Logs(
+            run.repo, [*run.hooks[:index], failure, *run.hooks[index:]], run.requests
+        )
+
+    positions = st.integers(min_value=0, max_value=len(run.hooks))
+    assert (
+        diff(
+            record(landed_at(data.draw(positions))),
+            record(landed_at(data.draw(positions))),
+        )
+        == []
+    )
+
+
 def test_a_renamed_handback_tool_fails_the_compare() -> None:
     removed, added = changed(healthy_run(breaks=Breakage.RENAMED_HANDBACK))
 
@@ -276,16 +303,3 @@ def as_dict(value: Json) -> Payload:
 def as_list(value: Json) -> list[Json]:
     assert isinstance(value, list)
     return value
-
-
-def test_the_mock_is_refused_where_managed_settings_allow_only_anthropic() -> None:
-    stderr = (
-        "Your organization's managed settings allow Claude Code to use: Anthropic API.\n"
-        'Admins: to sanction this endpoint, add "customEndpoint" to allowedProviders'
-    )
-
-    assert refused(stderr)
-
-
-def test_any_other_client_failure_is_no_refusal() -> None:
-    assert not refused("API Error: 400 unscripted request")

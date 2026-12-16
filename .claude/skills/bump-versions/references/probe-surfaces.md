@@ -8,6 +8,7 @@ cannot tell the two apart proves nothing: aim it at the changed behavior.
 - Build both binaries into store paths: the old one from the locked
   `llm-agents` rev, the new one from the bumped rev
   (`nix build --no-link --print-out-paths github:numtide/llm-agents.nix/<rev>#claude-code`).
+  For OpenCode use `llm-agents-opencode`'s locked rev and `#opencode`.
 - Build the settings files our config generates and pass each with
   `--settings <file>`. The sources and the eval that builds each:
 

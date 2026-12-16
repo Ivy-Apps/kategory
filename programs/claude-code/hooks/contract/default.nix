@@ -1,11 +1,15 @@
-# `just probe-agents-hooks`: probe.py against the pinned Claude Code, so a bump
-# PR probes the version it pins before anyone installs it. A runner and never
-# a flake check: the client needs a writable home and a loopback port, and a
-# check would run in `just tech`, `just quick-check` and `nix flake check`.
+# The hook contract probes (probe.py) against the pinned Claude Code, so a bump
+# PR probes the version it pins before anyone installs it.
+# - `check vocabulary`: the offline probe as a flake check. The Nix sandbox
+#   gives it a writable home and a loopback port, and no managed settings
+#   refuse the mock there. Its `observed` is the run's record, which
+#   `just probe-agents-hooks --update` copies into snapshot.json.
+# - `runner`: `--live` and `--record`, which need the person's login.
 { pkgs, claude-code }:
 let
   inherit (pkgs) lib;
   shellCheck = import ../../../shell-check { inherit pkgs; };
+  python = lib.getExe pkgs.python3;
 
   # probe.py imports the modules beside it, and so do the hooks it registers.
   src = lib.fileset.toSource {
@@ -17,9 +21,54 @@ let
       ./model.py
     ];
   };
+
+  # check.sh's inputs, shared by its two modes.
+  probeEnv = {
+    inherit python;
+    probe = "${src}/probe.py";
+  };
 in
-shellCheck.writeShellApplication {
-  name = "probe-agents-hooks";
-  runtimeInputs = [ claude-code ];
-  text = ''exec ${lib.getExe pkgs.python3} ${src}/probe.py "$@"'';
+{
+  # `vocabulary`: the hook vocabulary programs/agents exposes as
+  # `hooks.vocabulary`.
+  check =
+    vocabulary:
+    let
+      # The recording hook on every vocabulary event and every tool, through
+      # the shipped withHooks: the probe sees each Claude event our hooks
+      # register, with their matchers and timeouts.
+      hookSettings = import ../../codegen/hooks.nix {
+        inherit lib;
+        inherit (vocabulary) sources;
+      };
+      settings = pkgs.writeText "probe-agents-hooks-settings.json" (
+        builtins.toJSON (
+          hookSettings.withHooks {
+            type = "command";
+            command = "${python} ${src}/probe.py hook";
+          } (lib.genAttrs vocabulary.events (_: [ { tools = null; } ])) { }
+        )
+      );
+
+      observed = pkgs.runCommand "probe-agents-hooks-observed" {
+        nativeBuildInputs = [ claude-code ];
+        env = probeEnv // {
+          settings = "${settings}";
+        };
+      } "bash ${./check.sh} record";
+    in
+    pkgs.runCommand "probe-agents-hooks" {
+      nativeBuildInputs = [ claude-code ];
+      env = probeEnv // {
+        snapshot = "${./snapshot.json}";
+        observed = "${observed}";
+      };
+      passthru = { inherit observed; };
+    } "bash ${./check.sh} compare";
+
+  runner = shellCheck.writeShellApplication {
+    name = "probe-agents-hooks";
+    runtimeInputs = [ claude-code ];
+    text = ''exec ${python} ${src}/probe.py "$@"'';
+  };
 }

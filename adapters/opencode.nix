@@ -21,7 +21,7 @@ let
 in
 import "${root}/programs/opencode" {
   inherit pkgs lib agents;
-  inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) opencode;
+  inherit (inputs.llm-agents-opencode.packages.${pkgs.stdenv.hostPlatform.system}) opencode;
   dryRunGh = (import "${root}/adapters/harness-dry-run.nix" { inherit root pkgs inputs; }).gh;
   # The pr-review workflow's loop, for checks.opencode-headless's resume.
   inherit

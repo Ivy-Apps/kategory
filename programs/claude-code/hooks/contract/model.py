@@ -6,6 +6,7 @@ It answers `POST /v1/messages` with one streamed turn
 (the lead, the probe's subagent or the compactor) and how many turns that
 conversation already holds. A request it has no turn for gets a 400 naming it,
 which `claude` reports and exits on, where a 500 would be retried until timeout.
+The failing subagent gets a 400 on every request, so it ends in a StopFailure.
 """
 
 import json
@@ -25,6 +26,10 @@ type Payload = dict[str, Json]
 # subagent's system prompt: the one way to tell its requests from the lead's.
 SUBAGENT_MARKER = "HOOK-PROBE-SUBAGENT"
 SUBAGENT_TYPE = "probe"
+# A 400 to a subagent fires a StopFailure once Claude Code's retries end; one
+# to the lead fires none (2.1.348), so a second subagent takes it.
+FAILING_SUBAGENT_MARKER = "HOOK-PROBE-FAILING"
+FAILING_SUBAGENT_TYPE = "probe-failing"
 
 # The probe's hook rewrites three inputs, each leaving its tag where the
 # next request shows the client honoured the rewrite.
@@ -42,6 +47,7 @@ FAILING_COMMAND = "cd missing"
 class Speaker(Enum):
     LEAD = "lead"
     SUBAGENT = "subagent"
+    FAILING_SUBAGENT = "failing subagent"
     COMPACT = "compact"
     # Auto mode's safety classifier, asked before a call no rule allows.
     CLASSIFIER = "classifier"
@@ -69,6 +75,13 @@ class Unscripted:
     step: int
 
 
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    """A request the mock fails on purpose."""
+
+    reason: str
+
+
 def bash(command: str) -> ToolUse:
     return ToolUse("Bash", {"command": command, "description": command})
 
@@ -88,6 +101,15 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
                 "subagent_type": SUBAGENT_TYPE,
                 "description": "Probe the subagent's hooks",
                 "prompt": "Run the probe.",
+                "run_in_background": False,
+            },
+        ),
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": FAILING_SUBAGENT_TYPE,
+                "description": "Probe a subagent's failure",
+                "prompt": "Fail on purpose.",
                 "run_in_background": False,
             },
         ),
@@ -127,12 +149,14 @@ class Seen:
         }
 
 
-def reply(request: dict[str, Json]) -> Turn | Unscripted:
+def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
     match speaker(request):
         case Speaker.CLASSIFIER:
             return ALLOW if unscripted_call(request) is None else BLOCK
         case Speaker.COMPACT:
             return SUMMARY
+        case Speaker.FAILING_SUBAGENT:
+            return Rejected("the probe's failing subagent fails every request")
         case (Speaker.LEAD | Speaker.SUBAGENT) as who:
             step = sum(
                 1 for message in messages(request) if message.get("role") == "assistant"
@@ -206,16 +230,20 @@ def untagged(summary: str) -> str:
 
 
 def speaker(request: dict[str, Json]) -> Speaker:
-    """Who asks, by what each request kind carries: the classifier stops on
-    its verdict tag, the compactor asks for a `<summary>` block, and only the
-    subagent's system prompt holds the marker."""
+    """Who asks, by what each request kind carries: the classifier asks for
+    its verdict tag, the compactor for a `<summary>` block, and only a
+    subagent's system prompt holds its marker."""
     match request:
-        case {"stop_sequences": list(stops)} if "</severity>" in stops:
+        # Claude Code 2.1.348's local classifier sets no stop sequence: its
+        # last user text asks for the verdict in this tag.
+        case _ if "<severity>N</severity>" in last_user_text(request):
             return Speaker.CLASSIFIER
         case _ if "<summary>" in last_user_text(request):
             return Speaker.COMPACT
         case _ if SUBAGENT_MARKER in text_of(request.get("system")):
             return Speaker.SUBAGENT
+        case _ if FAILING_SUBAGENT_MARKER in text_of(request.get("system")):
+            return Speaker.FAILING_SUBAGENT
         case _:
             return Speaker.LEAD
 
@@ -355,6 +383,8 @@ def serve(log: Path) -> ThreadingHTTPServer:
                     self.fail(
                         f"the probe's mock has no turn {step} for the {who.value}"
                     )
+                case Rejected(reason):
+                    self.fail(reason)
                 case None:
                     self.fail(f"the probe's mock does not serve {self.path}")
 

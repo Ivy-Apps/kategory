@@ -1,7 +1,7 @@
 [
  {
   "name": "full line, resets in hours",
-  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 62.5, \"resets_at\": 1793557845}}, \"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 15}}",
+  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 62.5, \"resets_at\": 1793557845}}, \"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -10,7 +10,7 @@
  },
  {
   "name": "full line in a repo on a branch",
-  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/onbranch\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 10, \"resets_at\": 1793554245}}, \"context_window\": {\"context_window_size\": 1000000, \"used_percentage\": 55}}",
+  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/onbranch\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 10, \"resets_at\": 1793554245}}, \"context_window\": {\"total_input_tokens\": 550000, \"context_window_size\": 1000000, \"used_percentage\": 55}}",
   "now": 1793552415,
   "branch": "feature/x",
   "exit": 0,
@@ -844,7 +844,7 @@
  },
  {
   "name": "tokens 0",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 0}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 0, \"context_window_size\": 200000, \"used_percentage\": 0}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -853,7 +853,7 @@
  },
  {
   "name": "tokens 15",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -862,7 +862,7 @@
  },
  {
   "name": "tokens 49",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 49}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 98000, \"context_window_size\": 200000, \"used_percentage\": 49}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -871,7 +871,7 @@
  },
  {
   "name": "tokens 50",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 50}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 100000, \"context_window_size\": 200000, \"used_percentage\": 50}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -880,7 +880,7 @@
  },
  {
   "name": "tokens 79",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 79}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 158000, \"context_window_size\": 200000, \"used_percentage\": 79}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -889,7 +889,7 @@
  },
  {
   "name": "tokens 80",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 80}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 160000, \"context_window_size\": 200000, \"used_percentage\": 80}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -898,7 +898,7 @@
  },
  {
   "name": "tokens 100",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 100}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 200000, \"context_window_size\": 200000, \"used_percentage\": 100}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -907,7 +907,7 @@
  },
  {
   "name": "tokens 120",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 120}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 240000, \"context_window_size\": 200000, \"used_percentage\": 120}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -916,25 +916,35 @@
  },
  {
   "name": "tokens rounds pct first",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 49.5}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 99000, \"context_window_size\": 200000, \"used_percentage\": 49.5}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
   "dark": "  \u001b[1m\u001b[38;5;215m~ 100k / 200k (50%)\u001b[0m\n",
-  "light": "  \u001b[1m\u001b[38;5;166m~ 100k / 200k (50%)\u001b[0m\n"
+  "light": "  \u001b[1m\u001b[38;5;166m~ 100k / 200k (50%)\u001b[0m\n",
+  "differs": {
+   "dark": "  \u001b[1m\u001b[38;5;215m~ 99k / 200k (49%)\u001b[0m\n",
+   "light": "  \u001b[1m\u001b[38;5;166m~ 99k / 200k (49%)\u001b[0m\n",
+   "reason": "The tokens are total_input_tokens, which the scripts never read: they derived the tokens from the percent."
+  }
  },
  {
   "name": "tokens a million",
-  "input": "{\"context_window\": {\"context_window_size\": 1000000, \"used_percentage\": 33.3}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 333000, \"context_window_size\": 1000000, \"used_percentage\": 33.3}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
   "dark": "  \u001b[38;5;114m330k / 1000k (33%)\u001b[0m\n",
-  "light": "  \u001b[38;5;28m330k / 1000k (33%)\u001b[0m\n"
+  "light": "  \u001b[38;5;28m330k / 1000k (33%)\u001b[0m\n",
+  "differs": {
+   "dark": "  \u001b[38;5;114m333k / 1000k (33%)\u001b[0m\n",
+   "light": "  \u001b[38;5;28m333k / 1000k (33%)\u001b[0m\n",
+   "reason": "The tokens are total_input_tokens, which the scripts never read: they derived the tokens from the percent."
+  }
  },
  {
   "name": "tokens under 1k",
-  "input": "{\"context_window\": {\"context_window_size\": 999, \"used_percentage\": 50}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 500, \"context_window_size\": 999, \"used_percentage\": 50}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -943,16 +953,21 @@
  },
  {
   "name": "tokens size zero",
-  "input": "{\"context_window\": {\"context_window_size\": 0, \"used_percentage\": 50}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 0, \"context_window_size\": 0, \"used_percentage\": 50}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
   "dark": "  \u001b[1m\u001b[38;5;215m~ 0k / 0k (50%)\u001b[0m\n",
-  "light": "  \u001b[1m\u001b[38;5;166m~ 0k / 0k (50%)\u001b[0m\n"
+  "light": "  \u001b[1m\u001b[38;5;166m~ 0k / 0k (50%)\u001b[0m\n",
+  "differs": {
+   "dark": "",
+   "light": "",
+   "reason": "A window size of zero or less has no share to show, so the line is unreadable."
+  }
  },
  {
   "name": "tokens pct zero size 1",
-  "input": "{\"context_window\": {\"context_window_size\": 1, \"used_percentage\": 0}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 0, \"context_window_size\": 1, \"used_percentage\": 0}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -988,7 +1003,7 @@
  },
  {
   "name": "tokens size word",
-  "input": "{\"context_window\": {\"context_window_size\": \"big\", \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": \"big\", \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1006,7 +1021,7 @@
  },
  {
   "name": "tokens size numeric string",
-  "input": "{\"context_window\": {\"context_window_size\": \"200000\", \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": \"200000\", \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -1015,7 +1030,7 @@
  },
  {
   "name": "tokens size fractional",
-  "input": "{\"context_window\": {\"context_window_size\": 200000.5, \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000.5, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1024,7 +1039,7 @@
  },
  {
   "name": "tokens size whole float",
-  "input": "{\"context_window\":{\"context_window_size\":200000.0,\"used_percentage\":15}}",
+  "input": "{\"context_window\":{\"total_input_tokens\":30000,\"context_window_size\":200000.0,\"used_percentage\":15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1033,16 +1048,21 @@
  },
  {
   "name": "tokens size negative",
-  "input": "{\"context_window\": {\"context_window_size\": -200000, \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": -200000, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
   "dark": "  \u001b[38;5;114m-30k / -200k (15%)\u001b[0m\n",
-  "light": "  \u001b[38;5;28m-30k / -200k (15%)\u001b[0m\n"
+  "light": "  \u001b[38;5;28m-30k / -200k (15%)\u001b[0m\n",
+  "differs": {
+   "dark": "",
+   "light": "",
+   "reason": "A window size of zero or less has no share to show, so the line is unreadable."
+  }
  },
  {
   "name": "tokens pct negative",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": -15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": -30000, \"context_window_size\": 200000, \"used_percentage\": -15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 0,
@@ -1051,7 +1071,7 @@
  },
  {
   "name": "tokens pct word",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": \"x\"}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": \"x\"}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1060,7 +1080,7 @@
  },
  {
   "name": "tokens pct true",
-  "input": "{\"context_window\": {\"context_window_size\": 200000, \"used_percentage\": true}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": true}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1069,7 +1089,7 @@
  },
  {
   "name": "tokens size true",
-  "input": "{\"context_window\": {\"context_window_size\": true, \"used_percentage\": 15}}",
+  "input": "{\"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": true, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1087,7 +1107,7 @@
  },
  {
   "name": "bad usage blanks a good model",
-  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": \"abc\"}}, \"context_window\": {\"context_window_size\": 200000, \"used_percentage\": 15}}",
+  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": \"abc\"}}, \"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": 15}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
@@ -1198,7 +1218,7 @@
  },
  {
   "name": "bad tokens blanks a good model",
-  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 30}}, \"context_window\": {\"context_window_size\": 200000, \"used_percentage\": \"x\"}}",
+  "input": "{\"model\": {\"display_name\": \"Claude Sonnet 4.6\", \"id\": \"claude-sonnet\"}, \"workspace\": {\"current_dir\": \"/tmp/statusline-corpus/plain\"}, \"rate_limits\": {\"five_hour\": {\"used_percentage\": 30}}, \"context_window\": {\"total_input_tokens\": 30000, \"context_window_size\": 200000, \"used_percentage\": \"x\"}}",
   "now": 1793552415,
   "branch": "",
   "exit": 1,
