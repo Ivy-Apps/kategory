@@ -29,13 +29,13 @@ failed=blockers
 lead_task=HEADLESS-LEAD-TASK
 init="state init --notes $work/notes --flow review --pr $pr_url"
 turns=(
-  "$(bash_turn "$init")"
-  "$(bash_turn "state record fuel.set balanced && state next && state record risk.research && state next")"
-  "$(jq -cn --arg prompt "$lead_task" '{tool: "task", args: {description: "a lead spawn", prompt: $prompt, subagent_type: "skeptic"}}')"
+  "$(shell_turn "$init")"
+  "$(shell_turn "state record fuel.set balanced && state next && state record risk.research && state next")"
+  "$(jq -cn --arg prompt "$lead_task" '{tool: "subagent", args: {description: "a lead spawn", prompt: $prompt, agent: "skeptic"}}')"
   "$(spawn_turn '[{"role": "skeptic", "prompt": "Topic: the risk in hello.txt."}]')"
-  "$(bash_turn "state next && state record risk.enough && state next && state record risk/notes.done && state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next")"
+  "$(shell_turn "state next && state record risk.enough && state next && state record risk/notes.done && state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next")"
   "$(spawn_turn '[]')"
-  "$(bash_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
+  "$(shell_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
   '{"text": "HEADLESS-REVIEW-DONE"}'
 )
 printf '%s\n' "${turns[@]}" | jq -s --arg lead "$lead_model" --arg worker "$worker_model" \

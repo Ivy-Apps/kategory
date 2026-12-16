@@ -19,6 +19,8 @@ A turn is one of:
     {"hang": true}                   no answer ever: a hung agent
     {"fail": <why>}                  a 400 naming why
 
+A streamed turn ends with a usage chunk (`USAGE`), the same for every turn.
+
 A 400 is what OpenCode reports and gives up on, where a 500 would be
 retried. A request with no agent or no turn gets one too, naming it.
 
@@ -182,8 +184,36 @@ def stream(reply: Text | ToolCall) -> bytes:
             }
             delta = {"role": "assistant", "content": None, "tool_calls": [call]}
             finish = "tool_calls"
-    events = [chunk(delta, None), chunk({}, finish), "[DONE]"]
+    events = [chunk(delta, None), chunk({}, finish), usage_chunk(), "[DONE]"]
     return "".join(f"data: {event}\n\n" for event in events).encode()
+
+
+# Each kind of token a distinct non-zero count, so a check sees a swapped or
+# dropped kind: 700 fresh input, 300 cached, 50 output, 20 reasoning.
+# OpenAI counts cached tokens inside prompt_tokens and reasoning tokens inside
+# completion_tokens.
+USAGE: Payload = {
+    "prompt_tokens": 1000,
+    "completion_tokens": 70,
+    "total_tokens": 1070,
+    "prompt_tokens_details": {"cached_tokens": 300},
+    "completion_tokens_details": {"reasoning_tokens": 20},
+}
+
+
+def usage_chunk() -> str:
+    """The stream's last chunk before [DONE], as OpenAI sends it with
+    `stream_options.include_usage`: no choices, the turn's usage."""
+    return json.dumps(
+        {
+            "id": "scripted",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "scripted",
+            "choices": [],
+            "usage": USAGE,
+        }
+    )
 
 
 def chunk(delta: Payload, finish: str | None) -> str:
