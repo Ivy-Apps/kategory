@@ -233,7 +233,8 @@ rule_py="Instructions from: $project/.claude/rules/py.md"
 # in OpenCode's own runtime (BUN_BE_BUN makes its binary bun) under the
 # wrapper's env, with a stub adapter and a stub `state`. The adapter logs each
 # envelope, fails on ses_broken's and on ses_ok's end, denies the reviewer
-# `denied`, and else answers the envelope itself as context. `state` prints
+# `denied`, attaches one rule to each of ses_rules' tool results, and else
+# answers the envelope itself as context. `state` prints
 # the ready list the fake kernel keeps in $READY_FILE, or fails where it
 # holds `fail`. check-headless-review.sh runs the real spawner at its deadline.
 fake=$HOME/fake
@@ -246,9 +247,11 @@ envelope=$(cat)
 printf '%s\n' "$envelope" >>"$ADAPTER_LOG"
 case $(jq -r 'if .sessionID == "ses_broken" or .metadata.childID == "ses_ok" then "fail"
   elif .hook == "before" and (.args.prompt // "" | startswith("Reviewer: denied")) then "deny"
+  elif .sessionID == "ses_rules" and .hook == "after" then "rule"
   else "echo" end' <<<"$envelope") in
   fail) echo boom >&2 && exit 1 ;;
   deny) echo '{"deny": "not on the ready list"}' ;;
+  rule) echo '{"rules": [{"path": ".claude/rules/py.md", "text": "RULE-PY"}]}' ;;
   *) jq -c '{context: tojson}' <<<"$envelope" ;;
 esac
 EOF
@@ -277,7 +280,7 @@ const session = (id, fields = {}) =>
   sessions.set(id, { info: { id, time: { created: Date.now() }, ...fields }, messages: [] });
 // The fake kernel: the reviewers still listed, the researchers started, and
 // the ready list of the scene the spawner runs in.
-const listed = new Set(["ok", "denied", "nostart"]);
+const listed = new Set(["ok", "denied", "nostart", "limited"]);
 let researchers = 0;
 let scene;
 const reviewer = (slot) => ({
@@ -299,10 +302,39 @@ const publish = () => {
   writeFileSync(process.env.READY_FILE, ready === null ? "fail" : JSON.stringify({ version: 1, deadline: null, ...ready }));
 };
 
+// The event stream: each event emitted reaches the plugin's subscription.
+const pending = [];
+let wake = () => undefined;
+const emit = (event) => {
+  pending.push(event);
+  wake();
+};
+async function* stream() {
+  for (;;) {
+    while (pending.length > 0) {
+      yield pending.shift();
+    }
+    await new Promise((resolve) => (wake = resolve));
+  }
+}
+// The plugin handles an event in microtasks, all run by the next macrotask.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 // The fake client: a reviewer's slot, from its title or brief, picks its
 // session id and how its prompt ends. `stuck` aborts the lead's call and
-// ends only when interrupted.
+// ends only when interrupted; `limited` fails on its provider's rate limit.
 const prompts = [];
+// An assistant message as OpenCode 2.5.1 stores one: a finished model call.
+const assistant = (id, fields) => ({
+  type: "assistant",
+  id,
+  agent: "reviewer",
+  model: { providerID: "p", id: "m" },
+  time: { created: 1000, completed: 2000 },
+  tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+  content: [],
+  ...fields,
+});
 const waiting = new Map();
 const end = (sessionID, outcome) => {
   sessions.get(sessionID).info.outcome = outcome;
@@ -314,7 +346,7 @@ const ctx = {
   location: { directory },
   agent: { list: async () => ({ data: [] }) },
   skill: { transform: async () => ({ dispose: async () => undefined }), list: async () => ({ data: [] }) },
-  event: { subscribe: () => (async function* () {})() },
+  event: { subscribe: stream },
   tool: {
     transform: async (change) => change({ add: (tool) => (tools[tool.name] = tool), remove: () => undefined }),
     hook: async (name, run) => (hooks[`tool.${name}`] = run),
@@ -345,8 +377,14 @@ const ctx = {
         scene.abort();
         return;
       }
+      if (slot === "limited") {
+        const error = { type: "provider.rate-limit", message: "slow down" };
+        sessions.get(sessionID).messages = [assistant("msg", { tokens: undefined, error })];
+        end(sessionID, "failed");
+        return;
+      }
       const reply = { type: "text", text: `${slot ?? "research"}'s hand-back` };
-      sessions.get(sessionID).messages = [{ type: "assistant", id: "msg", content: [reply] }];
+      sessions.get(sessionID).messages = [assistant("msg", { content: [reply] })];
       end(sessionID, "succeeded");
     },
     wait: ({ sessionID }) =>
@@ -400,6 +438,33 @@ const after = { ...call, status: "completed", result: { content: "ran" } };
 await hooks["tool.execute.after"](after);
 const broken = after.result.content.map(({ text }) => text);
 
+// A rule reaches a session's tool result once, and again after a compaction
+// dropped the results holding it.
+session("ses_rules");
+const read = async (id) => {
+  const done = { tool: "read", sessionID: "ses_rules", agent: "build", id, input: {}, status: "completed", result: { content: "read" } };
+  await hooks["tool.execute.after"](done);
+  const { content } = done.result;
+  return typeof content === "string" ? [content] : content.map(({ text }) => text);
+};
+const rules = [await read("call_r1"), await read("call_r2")];
+emit({ type: "session.compaction.ended", data: { sessionID: "ses_rules" } });
+await settled();
+rules.push(await read("call_r3"));
+
+// A stop after a compaction still sends the messages it dropped from
+// context(), each once: msg_3 outlives the second compaction.
+session("ses_compacted");
+const compactedSession = sessions.get("ses_compacted");
+const compactThenIdle = async (before, after) => {
+  compactedSession.messages = before.map((id) => assistant(id));
+  await hooks["session.compaction"]({ sessionID: "ses_compacted" });
+  compactedSession.messages = after.map((id) => assistant(id));
+  await hooks["session.experimental.idle"]({ sessionID: "ses_compacted", background: [] });
+};
+await compactThenIdle(["msg_1", "msg_2"], ["msg_3"]);
+await compactThenIdle(["msg_3", "msg_4"], ["msg_5"]);
+
 // The spawner, one call per scene.
 const spawn = async (name, agents) => {
   const controller = new AbortController();
@@ -421,6 +486,7 @@ console.log(
   JSON.stringify({
     memory,
     broken,
+    rules,
     review: await spawn("review"),
     research: await spawn("research", topics),
     aborted: await spawn("aborted"),
@@ -440,24 +506,35 @@ faked '.memory == {lead: [["prose", "ended", "idle", "idle", "message"], ["prose
   "the plugin forgot a running child, told its end twice, lost queued context or put the lead's prose in a child" .memory
 faked '.broken[0] == "ran" and (.broken[1:] | length == 2 and all(contains("agent-hook-opencode failed, so no hook judged this: boom")))' \
   "a failing adapter stopped the call or left no note" .broken
+faked '.rules == [["read", "RULE-PY"], ["read"], ["read", "RULE-PY"]]' \
+  "a rule did not reach a session's tool result once, and again after a compaction" .rules
 # At review the spawner starts every listed slot: a denied one never runs, a
 # session that is never created is told as a failed attempt under an id of
-# its own, and the adapter's failure on an end reaches the result.
+# its own, a child that fails is told with its own error, and the adapter's
+# failure on an end reaches the result.
 for part in '<task id=\"ses_ok\" state=\"completed\">\nok'"'"'s hand-back' \
   'Denied: reviewer denied: not on the ready list' \
   'session.create failed: no session for nostart' \
+  '<task id=\"ses_limited\" state=\"error\">\nslow down' \
   'agent-hook-opencode failed, so no hook judged this: boom'; do
   faked ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
 done
+jq -se '[.[] | select(.sessionID == "ses_compacted") | [.hook, (.messages[].id)]]
+  == [["idle", "msg_1", "msg_2", "msg_3"], ["idle", "msg_1", "msg_2", "msg_3", "msg_4", "msg_5"]]' \
+  adapter.log >/dev/null || fail "a stop after a compaction lost or repeated a message: $(jq -sc 'map(select(.sessionID == "ses_compacted") | [.hook, .messages[].id])' adapter.log)"
 jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
   adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
+jq -se '[.[] | select(.sessionID == "ses_limited" and .hook == "failed") | .error.type] == ["provider.rate-limit"]' \
+  adapter.log >/dev/null || fail "a failed child's own error did not reach its failed envelope: $(jq -sc 'map(select(.sessionID == "ses_limited"))' adapter.log)"
 # At a research step the lead's agents of its role start, as many as it
 # allows, on its brief and their topic; the rest are reported with the roles
 # it still takes.
 faked '.research.result | contains("Not started: researcher, agent 2: the ready list allowed no more of it. It allows: skeptic.")' \
   "the research step did not report the agent it refused" .research.result
-faked '.prompts == ["ses_ok: Reviewer: ok\nthe kernel'"'"'s brief", "ses_researcher: ## researcher ...\n\ntopic A",
-  "ses_stuck: Reviewer: stuck\nthe kernel'"'"'s brief"]' "a child was prompted that should not be, or on the wrong brief" .prompts
+# Sorted: the review's children start at once.
+faked '(.prompts | sort) == ["ses_limited: Reviewer: limited\nthe kernel'"'"'s brief", "ses_ok: Reviewer: ok\nthe kernel'"'"'s brief",
+  "ses_researcher: ## researcher ...\n\ntopic A", "ses_stuck: Reviewer: stuck\nthe kernel'"'"'s brief"]' \
+  "a child was prompted that should not be, or on the wrong brief" .prompts
 # The lead's call aborted: its child is interrupted and its end told, at once.
 faked '(.aborted.result | contains("<task id=\"ses_stuck\" state=\"error\">\nthe spawner stopped the child")) and .aborted.seconds < 1' \
   "an aborted call left its child running" .aborted

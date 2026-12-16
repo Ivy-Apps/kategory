@@ -31,11 +31,12 @@
 // result once per session, and again after a compaction. The adapter owns
 // every mapping to the neutral contract, the usage rows' too: at each stop,
 // the lead's idle and a child's end, the plugin sends the session's assistant
-// messages as OpenCode holds them (ctx.session.context()), each one model
-// call. This file keeps only what an envelope needs from earlier calls: each
-// session's agent, newest model and shell commands, whether it has started,
-// the children running, the context waiting for its place and the rules each
-// session's context holds.
+// messages, each one model call: those OpenCode holds (ctx.session.context())
+// and those a compaction dropped from it, which the plugin keeps. This file
+// keeps only what an envelope needs from earlier calls: each session's agent,
+// newest model and shell commands, whether it has started, the children
+// running, the context waiting for its place, the rules each session's
+// context holds and its messages from before its last compaction.
 //
 // The spawner tool: in a run whose spawns the spawner starts, it starts what
 // the kernel's ready list (`state next --json`) holds, all at once, and asks
@@ -65,6 +66,8 @@
 // - A session resumed by a new OpenCode process gets its rules again.
 // - A lead that is killed or fails never goes idle: its usage rows are lost.
 //   Title and compaction requests store none: a plugin sees only their sum.
+// - A plugin reload between a compaction and the next stop loses the rows of
+//   the messages it dropped since the stop before: only memory held them.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -144,6 +147,9 @@ export default {
     const queued = new Map();
     // id -> the paths of the project's .claude/rules its context holds.
     const loadedRules = new Map();
+    // id -> its assistant messages from before its last compaction, oldest
+    // first: context() no longer holds them. Lost if the plugin reloads.
+    const compacted = new Map();
     // Each agent's configured model, read once, at the first call that needs
     // it: OpenCode has loaded its agents by then.
     let agentModelsRead;
@@ -193,16 +199,24 @@ export default {
     const runningUnder = (parent) =>
       [...running].filter(([, of]) => of === parent).map(([child]) => child);
     // The session's assistant messages, oldest first, as the adapter reads
-    // them: each finished one is a model call.
+    // them: each finished one is a model call. A failed child's last one
+    // carries its error, which outcomeOf hands on. context() holds only what
+    // follows the last compaction, so the ones before it come from memory.
     const assistantMessages = async (sessionID) =>
+      newestOf(
+        compacted.get(sessionID) ?? [],
+        await contextMessages(sessionID),
+      );
+    const contextMessages = async (sessionID) =>
       (await ctx.session.context({ sessionID }))
         .filter((message) => message.type === "assistant")
-        .map(({ id, time, model, tokens, content }) => ({
+        .map(({ id, time, model, tokens, content, error }) => ({
           id,
           time,
           model,
           tokens,
           content,
+          error,
         }));
     // The texts of the rules an after answer carries that the session's
     // context does not hold yet, now marked as held.
@@ -690,6 +704,12 @@ export default {
       }
     });
 
+    // Before a compaction's model request, while context() still holds the
+    // messages it will drop: kept, so each later stop still sends them.
+    await ctx.session.hook("compaction", async ({ sessionID }) => {
+      compacted.set(sessionID, await assistantMessages(sessionID));
+    });
+
     // Awaited, before the session goes idle: the lead's stop, with its
     // requests, lands before `run` can exit.
     await ctx.session.hook("experimental.idle", async (idle) => {
@@ -752,6 +772,13 @@ function run(command, args, { input = "", ...options }) {
 // A text as a system prompt's part, or a tool result's.
 function textPart(text) {
   return { type: "text", text };
+}
+
+// Older messages then newer ones, each id once: a message both hold is taken
+// from the newer, where it may have finished since.
+function newestOf(older, newer) {
+  const ids = new Set(newer.map((message) => message.id));
+  return [...older.filter((message) => !ids.has(message.id)), ...newer];
 }
 
 // A tool result's content as a list of parts: OpenCode allows a bare string.
