@@ -23,6 +23,8 @@ spec = do
         it "refuses 0, past 65535 and a non-number" $
             for_ ["0", "65536", "-1", "x", ""] $
                 \raw -> parsePort raw `shouldBe` Nothing
+        it "names the range it reads" $
+            portRangeText `shouldBe` "1 to 65535"
 
     describe "decide" $ do
         it "accepts a POST of JSON to /v1/logs naming this loopback port" $
@@ -96,8 +98,9 @@ spec = do
                     Just (String _) -> True
                     _ -> False
         it "names the method served on a 405 and the encoding on a 415" $ do
-            lookup "Allow" (reply (Refused NotPost)).headers `shouldBe` Just "POST"
-            lookup "Accept-Encoding" (reply (Refused UnknownEncoding)).headers
+            lookup "Allow" (reply (Refused (HeadRefused NotPost))).headers
+                `shouldBe` Just "POST"
+            lookup "Accept-Encoding" (reply (Refused (HeadRefused UnknownEncoding))).headers
                 `shouldBe` Just "gzip"
   where
     port = defaultPort
@@ -117,14 +120,14 @@ spec = do
         Object o -> KeyMap.lookup key o
         _ -> Nothing
     refusals =
-        [ (NotFound, 404)
-        , (NotPost, 405)
-        , (FromBrowser, 403)
-        , (ForeignHost, 403)
-        , (NoSingleHost, 400)
-        , (NotJson, 415)
-        , (UnknownEncoding, 415)
-        , (TooLarge, 413)
-        , (CorruptGzip, 400)
+        [ (HeadRefused NotFound, 404)
+        , (HeadRefused NotPost, 405)
+        , (HeadRefused FromBrowser, 403)
+        , (HeadRefused ForeignHost, 403)
+        , (HeadRefused NoSingleHost, 400)
+        , (HeadRefused NotJson, 415)
+        , (HeadRefused UnknownEncoding, 415)
+        , (BodyRefused TooLarge, 413)
+        , (BodyRefused CorruptGzip, 400)
         , (StoreUnavailable, 503)
         ]

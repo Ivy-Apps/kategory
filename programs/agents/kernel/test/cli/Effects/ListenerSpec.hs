@@ -2,7 +2,9 @@ module Effects.ListenerSpec (spec) where
 
 import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as Text
-import Effects.Listener (bound)
+import Effectful (runEff)
+import Effects.Listener (Ended (..), bound, listen, runListenerIO)
+import Effects.Store.Connection (Durability (Unsynced))
 import FreePort qualified
 import Network.Socket (
     SockAddr (SockAddrInet),
@@ -15,18 +17,25 @@ import State.Cli.Listener (Port, parsePort)
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)
 
 spec :: Spec
-spec = describe "bound" $ do
-    it "listens on 127.0.0.1 alone, so no other machine reaches it" $ do
-        (port, number) <- freePort
-        bracket (bound port) close $ \sock -> do
-            name <- getSocketName sock
-            name `shouldBe` SockAddrInet number (tupleToHostAddress (127, 0, 0, 1))
-    it "refuses a port another listener holds" $ do
-        (port, _) <- freePort
-        bracket (bound port) close $ \_ ->
-            try (bound port >>= close) >>= \case
-                Left (_ :: IOException) -> pure ()
-                Right () -> expectationFailure "bound the port twice"
+spec = do
+    describe "listen" $
+        it "stops as idled once no request came for its idle wait" $ do
+            (port, _) <- freePort
+            runEff (runListenerIO Unsynced 0.05 (listen port)) >>= \case
+                Idled -> pure ()
+                ended -> expectationFailure ("ended " <> show ended)
+    describe "bound" $ do
+        it "listens on 127.0.0.1 alone, so no other machine reaches it" $ do
+            (port, number) <- freePort
+            bracket (bound port) close $ \sock -> do
+                name <- getSocketName sock
+                name `shouldBe` SockAddrInet number (tupleToHostAddress (127, 0, 0, 1))
+        it "refuses a port another listener holds" $ do
+            (port, _) <- freePort
+            bracket (bound port) close $ \_ ->
+                try (bound port >>= close) >>= \case
+                    Left (_ :: IOException) -> pure ()
+                    Right () -> expectationFailure "bound the port twice"
 
 -- | A port the OS had free a moment ago, as the listener's 'Port' and the socket's.
 freePort :: IO (Port, Socket.PortNumber)

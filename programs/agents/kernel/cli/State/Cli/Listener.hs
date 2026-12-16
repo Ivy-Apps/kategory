@@ -9,11 +9,14 @@ module State.Cli.Listener (
     portText,
     defaultPort,
     parsePort,
+    portRangeText,
     Head (..),
     Encoding (..),
     Verdict (..),
     decide,
     Refusal (..),
+    HeadRefusal (..),
+    BodyRefusal (..),
     wireCap,
     batch,
     Answer (..),
@@ -86,11 +89,21 @@ portText = Text.pack . show . portNumber
 defaultPort :: Port
 defaultPort = Port 4318
 
--- | A port from its decimal text, 1 to 65535.
+-- | A port from its decimal text, in 'portRangeText'.
 parsePort :: Text -> Maybe Port
 parsePort raw = case readMaybe (Text.unpack raw) :: Maybe Integer of
-    Just n | n >= 1, n <= 65535 -> Just (Port (fromIntegral n))
+    Just n | n >= bound lowestPort, n <= bound highestPort -> Just (Port (fromIntegral n))
     _ -> Nothing
+  where
+    bound = toInteger . portNumber
+
+-- | The ports 'parsePort' takes, as the help and its refusal name them.
+portRangeText :: Text
+portRangeText = portText lowestPort <> " to " <> portText highestPort
+
+lowestPort, highestPort :: Port
+lowestPort = Port 1
+highestPort = Port maxBound
 
 -- | What the decision reads of a request: all of it but the body.
 data Head = Head {method :: Method, path :: [Text], headers :: [Header]}
@@ -100,11 +113,19 @@ data Encoding = Identity | Gzip
     deriving stock (Eq, Show)
 
 -- | Whether the body is read at all.
-data Verdict = Accept Encoding | Refuse Refusal
+data Verdict = Accept Encoding | Refuse HeadRefusal
     deriving stock (Eq, Show)
 
--- | Why a request is answered with no row stored.
+-- | Why a request is answered with no row stored, by the phase that refused it.
 data Refusal
+    = HeadRefused HeadRefusal
+    | BodyRefused BodyRefusal
+    | -- | The store could not take the batch now: OTLP's retryable answer.
+      StoreUnavailable
+    deriving stock (Eq, Show)
+
+-- | Why a request's head is refused before its body is read.
+data HeadRefusal
     = -- | No such path: the logs export is @/v1/logs@.
       NotFound
     | NotPost
@@ -115,12 +136,14 @@ data Refusal
     | NoSingleHost
     | NotJson
     | UnknownEncoding
-    | -- | Over 'wireCap' on the wire or 'inflatedCap' inflated.
+    deriving stock (Eq, Show)
+
+-- | Why a body read within its head's verdict holds no batch.
+data BodyRefusal
+    = -- | Over 'wireCap' on the wire or 'inflatedCap' inflated.
       TooLarge
     | CorruptGzip
     | BadEnvelope EnvelopeError
-    | -- | The store could not take the batch now: OTLP's retryable answer.
-      StoreUnavailable
     deriving stock (Eq, Show)
 
 {- | The verdict on a request to the listener on this port: the browser
@@ -152,10 +175,10 @@ decide port request = either Refuse Accept $ do
     mediaType = lowered . BS8.takeWhile (/= ';')
     lowered = BS8.map toLower . BS8.strip
 
-refuseUnless :: Bool -> Refusal -> Either Refusal ()
+refuseUnless :: Bool -> HeadRefusal -> Either HeadRefusal ()
 refuseUnless holds refusal = if holds then Right () else Left refusal
 
-single :: Refusal -> [a] -> Either Refusal a
+single :: HeadRefusal -> [a] -> Either HeadRefusal a
 single refusal = \case
     [one] -> Right one
     _ -> Left refusal
@@ -172,7 +195,7 @@ inflatedCap :: Int64
 inflatedCap = 64 * 1024 * 1024
 
 -- | A body read within 'wireCap', in this encoding, as the requests it holds.
-batch :: Encoding -> LBS.ByteString -> Either Refusal OtlpUsage
+batch :: Encoding -> LBS.ByteString -> Either BodyRefusal OtlpUsage
 batch encoding body = do
     json <- case encoding of
         Identity -> Right body
@@ -180,7 +203,7 @@ batch encoding body = do
     first BadEnvelope (decodeOtlpLogs json)
 
 -- | A gzip body inflated, up to 'inflatedCap'.
-inflated :: LBS.ByteString -> Either Refusal LBS.ByteString
+inflated :: LBS.ByteString -> Either BodyRefusal LBS.ByteString
 inflated =
     within 0 []
         . foldDecompressStreamWithInput
@@ -189,7 +212,8 @@ inflated =
             (const Corrupt)
             (decompressST gzipFormat defaultDecompressParams)
   where
-    within :: Int64 -> [ByteString] -> Inflating -> Either Refusal LBS.ByteString
+    within ::
+        Int64 -> [ByteString] -> Inflating -> Either BodyRefusal LBS.ByteString
     within size chunks = \case
         Done -> Right (LBS.fromChunks (reverse chunks))
         Corrupt -> Left CorruptGzip
@@ -223,11 +247,13 @@ reply = \case
                         [ -- An int64 is a string in OTLP JSON.
                           "rejectedLogRecords" .= show dropped
                         , "errorMessage"
-                            .= (Text.pack (show dropped) <> " api_request records were malformed and dropped")
+                            .= ( Text.pack (show dropped)
+                                    <> " model request log records were malformed and dropped"
+                               )
                         ]
                 ]
             )
-    Refused refusal -> case refusal of
+    Refused (HeadRefused refusal) -> case refusal of
         NotFound -> refused status404 [] "no such path: the OTLP logs export is POST /v1/logs"
         NotPost -> refused status405 [(hAllow, "POST")] "only POST is served"
         FromBrowser ->
@@ -247,6 +273,7 @@ reply = \case
                 status415
                 [(hAcceptEncoding, "gzip")]
                 "Content-Encoding must be gzip or identity"
+    Refused (BodyRefused refusal) -> case refusal of
         TooLarge ->
             refused
                 status413
@@ -259,7 +286,7 @@ reply = \case
                 )
         CorruptGzip -> refused status400 [] "the gzip body does not inflate"
         BadEnvelope why -> refused status400 [] (envelopeErrorText why)
-        StoreUnavailable -> refused status503 [] "the run store cannot take the batch now: retry"
+    Refused StoreUnavailable -> refused status503 [] "the run store cannot take the batch now: retry"
   where
     refused status extra message = json status extra (object ["message" .= (message :: Text)])
     json status extra value =

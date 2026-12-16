@@ -9,6 +9,7 @@ module Effects.Listener (
     Ended (..),
     listen,
     runListenerIO,
+    idleAfter,
     bound,
 ) where
 
@@ -20,6 +21,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Functor (void)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Time (NominalDiffTime)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -60,6 +62,7 @@ import Network.Wai (
 import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket)
 import State.Cli.Listener (
     Answer (..),
+    BodyRefusal (..),
     Head (..),
     Port,
     Refusal (..),
@@ -82,7 +85,7 @@ type instance DispatchOf Listener = Dynamic
 
 -- | Why a listener stopped.
 data Ended
-    = -- | No request came for 'idleAfter'.
+    = -- | No request came for the idle wait 'runListenerIO' was given.
       Idled
     | -- | The port is taken, or not ours to bind.
       Unbound IOException
@@ -93,18 +96,22 @@ data Ended
 listen :: (Listener :> es) => Port -> Eff es Ended
 listen = send . Listen
 
--- | The listener on the network, its batches stored at this durability.
-runListenerIO :: (IOE :> es) => Durability -> Eff (Listener : es) a -> Eff es a
-runListenerIO durability = interpret $ \_ (Listen port) -> liftIO (serve durability port)
+{- | The listener on the network, its batches stored at this durability. It
+stops once no request came for this long: 'idleAfter' outside tests.
+-}
+runListenerIO ::
+    (IOE :> es) =>
+    Durability -> NominalDiffTime -> Eff (Listener : es) a -> Eff es a
+runListenerIO durability idle = interpret $ \_ (Listen port) -> liftIO (serve durability idle port)
 
 {- | Six hours with no request, far above the lead's 31 minute wake sleep:
 a session idle longer falls back to its hook rows until its next start.
 -}
-idleAfter :: Double
+idleAfter :: NominalDiffTime
 idleAfter = 6 * 60 * 60
 
-serve :: Durability -> Port -> IO Ended
-serve durability port =
+serve :: Durability -> NominalDiffTime -> Port -> IO Ended
+serve durability idle port =
     try (bound port) >>= \case
         Left e -> pure (Unbound e)
         Right sock -> flip finally (Socket.close sock) $ do
@@ -112,7 +119,7 @@ serve durability port =
             seen <- newIORef =<< getMonotonicTime
             let app = answering durability port seen (void . tryPutMVar stop)
             race
-                (either id id <$> race (takeMVar stop) (idled seen))
+                (either id id <$> race (takeMVar stop) (idled idle seen))
                 (runSettingsSocket defaultSettings sock app)
                 >>= \case
                     Left ended -> pure ended
@@ -134,12 +141,12 @@ bound port = bracketOnError (socket AF_INET Stream defaultProtocol) Socket.close
     Socket.listen sock maxListenQueue
     pure sock
 
--- | Returns once no request came for 'idleAfter'.
-idled :: IORef Double -> IO Ended
-idled seen = do
-    quiet <- subtract <$> readIORef seen <*> getMonotonicTime
-    case compare quiet idleAfter of
-        LT -> sleepIO (realToFrac (idleAfter - quiet)) >> idled seen
+-- | Returns once no request came for this long.
+idled :: NominalDiffTime -> IORef Double -> IO Ended
+idled idle seen = do
+    quiet <- realToFrac <$> (subtract <$> readIORef seen <*> getMonotonicTime)
+    case compare quiet idle of
+        LT -> sleepIO (idle - quiet) >> idled idle seen
         _ -> pure Idled
 
 {- | One request answered: its batch stored before the 200. A store refusal
@@ -156,17 +163,17 @@ answering ::
 answering durability port seen stop request respond = do
     writeIORef seen =<< getMonotonicTime
     (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
-        Refuse refusal -> pure (Refused refusal, Nothing)
+        Refuse refusal -> pure (Refused (HeadRefused refusal), Nothing)
         Accept encoding -> do
             body <- capped (getRequestBodyChunk request)
             case body >>= batch encoding of
-                Left refusal -> pure (Refused refusal, Nothing)
+                Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
                 Right usage -> stored durability usage
     let Reply {status, headers, body} = reply answer
     respond (responseLBS status headers body) <* traverse stop ended
 
 -- | The body, read until it ends or passes 'wireCap'.
-capped :: IO BS.ByteString -> IO (Either Refusal LBS.ByteString)
+capped :: IO BS.ByteString -> IO (Either BodyRefusal LBS.ByteString)
 capped chunk = go 0 []
   where
     go size chunks =

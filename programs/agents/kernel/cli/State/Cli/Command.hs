@@ -135,7 +135,13 @@ import State.Category.Step (
     spawnedOutcome,
     stateNameText,
  )
-import State.Cli.Listener (Port, defaultPort, parsePort, portText)
+import State.Cli.Listener (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
+ )
 import State.Cli.Query (
     Group,
     Range (..),
@@ -1293,7 +1299,9 @@ commandInfo steps scope argv =
                         ( textOption
                             "port"
                             "<port>"
-                            ( "the port, 1 to 65535; else "
+                            ( "the port, "
+                                <> Text.unpack portRangeText
+                                <> "; else "
                                 <> Text.unpack (portText defaultPort)
                                 <> ", OTLP/HTTP's"
                             )
@@ -1859,7 +1867,7 @@ commandInfo steps scope argv =
     baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseBase raw)
     fuelOf = named "fuel" parseFuel
     factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
-    portOf raw = parsedOr ("--port " <> raw) "a port is 1 to 65535" (parsePort raw)
+    portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     groupsOf raw =
         parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
     -- A fresh agent reads the handover's words alone: none may be blank.

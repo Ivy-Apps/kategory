@@ -602,7 +602,7 @@ runShellIO durability =
             . runCtxIO
             . runGhIO
             . runGitIO
-            . runListenerIO durability
+            . runListenerIO durability Listener.idleAfter
             . runErrorNoCallStack
             . runLogIO shipped Refresh durability
             . runRandomIO

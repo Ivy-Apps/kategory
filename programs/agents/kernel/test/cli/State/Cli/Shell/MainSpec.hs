@@ -2543,6 +2543,18 @@ spec = describe "state over the doubles" $ do
 
                     map (.code) ran `shouldBe` [2, 2]
 
+        describe "listener" $ do
+            it "exits 0 when it idles out, so its service restarts it clean" $ \world -> do
+                ran <- state world ["listener", "--port", "4319"]
+
+                (ran.code, ran.err) `shouldBe` (0, [])
+
+            it "refuses a port out of range, naming the range, with exit 2" $ \world -> do
+                ran <- state world ["listener", "--port", "65536"]
+
+                ran.code `shouldBe` 2
+                ran.err `shouldSatisfy` any ("a port is 1 to 65535" `Text.isInfixOf`)
+
         describe "usage" $ do
             it "prints help with no command, as help and --help do" $ \world -> do
                 ran <- traverse (state world) [[], ["help"], ["--help"]]
