@@ -15,7 +15,8 @@ A focus makes it a partial bump:
 - Run `nix flake update <input>` for each named input, never a bare
   `nix flake update`.
 - Touch only those inputs' dependabot groups (`.github/dependabot.yml`):
-  `llm-agents` is in `ai`. Skip the npm files and the action pins unless
+  `llm-agents` (Claude Code) is in `ai`, `llm-agents-opencode` (OpenCode)
+  in `opencode`. Skip the npm files and the action pins unless
   named.
 - The PR supersedes only the dependabot PRs of those groups. Name each one,
   and say the others stay open.
@@ -37,12 +38,13 @@ source, so the PR body can cite it.
   what each one bumps and whether its CI is red.
 - List every flake input and its locked rev (`flake.lock`). Note pins that
   stay on purpose, such as an input held to a tag.
-- For each agent harness, find the old and the new version. `llm-agents`
-  pins them. Read each `hashes.json` at the locked rev and at upstream
-  head (`main`):
+- For each agent harness, find the old and the new version. Two inputs of
+  the same flake pin them: `llm-agents` pins Claude Code and
+  `llm-agents-opencode` pins OpenCode, each at its own rev. Read each
+  `hashes.json` at its input's locked rev and at upstream head (`main`):
   ```
-  gh api 'repos/numtide/llm-agents.nix/contents/packages/claude-code/hashes.json?ref=<rev>' -q .content | base64 -d
-  gh api 'repos/numtide/llm-agents.nix/contents/packages/opencode/hashes.json?ref=<rev>' -q .content | base64 -d
+  gh api 'repos/numtide/llm-agents.nix/contents/packages/claude-code/hashes.json?ref=<llm-agents rev>' -q .content | base64 -d
+  gh api 'repos/numtide/llm-agents.nix/contents/packages/opencode/hashes.json?ref=<llm-agents-opencode rev>' -q .content | base64 -d
   ```
 - Check the npm dist-tags of Claude Code:
   `curl -s https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags`. Note the `stable` version for step 5.
@@ -84,8 +86,10 @@ A change with an effect on us gets a probe in step 4.
   Macs, the factories and `lenovo-old`. The `macos-work` eval only proves it
   evaluates. The `macos-main` guard covers the closure the two share
   (`just/cache-check/cache-check.just`).
-- Run `just probe-agents-hooks --live`. Run the offline probe too where the
-  machine allows it. The rule file says where it does not.
+- Run the offline probe: the `probe-agents-hooks` flake check, which
+  `just probe-agents-hooks` builds. Run `just probe-agents-hooks --live`
+  where the real login may be used. The rule file says when to leave it to
+  the owner.
 - Probe every change you mapped in step 2 on the old and the new binary, side
   by side. `${CLAUDE_SKILL_DIR}/references/probe-surfaces.md` lists the
   surfaces and how to probe each one.
@@ -110,7 +114,9 @@ A change with an effect on us gets a probe in step 4.
    gh api 'repos/numtide/llm-agents.nix/commits?path=packages/claude-code/hashes.json' -q '.[].sha'
    nix flake lock --override-input llm-agents github:numtide/llm-agents.nix/<rev>
    ```
-   OpenCode moves with that rev too: rerun its probes.
+   OpenCode stays put: it has its own input. An OpenCode regression is pinned
+   the same way, with `packages/opencode/hashes.json` and
+   `llm-agents-opencode`.
 4. Say in the PR why the version is held back.
 
 Never weaken a probe or a check to pass.

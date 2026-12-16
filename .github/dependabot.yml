@@ -5,12 +5,13 @@ updates:
     schedule:
       interval: "weekly"
       day: "friday"
-    # Disable the commit cooldown window so llm-agents can update
+    # Disable the commit cooldown window so llm-agents and llm-agents-opencode
+    # can update. It is per ecosystem entry, so it covers both.
     cooldown:
       default-days: 0 # zizmor: ignore[dependabot-cooldown] llm-agents must update at once
     ignore:
       - dependency-name: "lanzaboote"
-    # Three groups, not one. A nixpkgs rev whose darwin closure is not cached
+    # Four groups, not one. A nixpkgs rev whose darwin closure is not cached
     # fails `just cache-check-aarch64-darwin`, and under a single group that red PR
     # would also hold back the cheap tool bumps - which is exactly what forced
     # the wholesale revert in 58f2f8e. Splitting lets the rest land while
@@ -32,16 +33,22 @@ updates:
           - "nix-darwin"
           - "sops-nix"
           - "disko"
-      # Agent tooling: the agent packages, their workspace manager, and every
+      # Agent tooling: Claude Code, the agent workspace manager, and every
       # skill source. All self-contained and cheap to rebuild - llm-agents
       # deliberately does not follow nixpkgs (see flake.nix), skill repos are
       # `flake = false`, and herdr is a Rust TUI that rebuilds in minutes.
       # The glob means a new skill source is picked up without editing this.
+      # "llm-agents" matches that exact name only, never llm-agents-opencode.
       ai:
         patterns:
           - "llm-agents"
           - "herdr"
           - "*skills*"
+      # OpenCode alone, so a Claude Code bump never carries it: an OpenCode
+      # bump can break its plugin and pr-review, and must land on its own.
+      opencode:
+        patterns:
+          - "llm-agents-opencode"
       # Anything not classified above, so nothing is ever left un-updated. An
       # input landing here is the prompt to decide whether it belongs in a
       # curated group, not a failure. `lanzaboote` is in `ignore` above, so it
@@ -63,6 +70,7 @@ updates:
           - "llm-agents"
           - "herdr"
           - "*skills*"
+          - "llm-agents-opencode"
 
   - package-ecosystem: "github-actions"
     directory: "/"

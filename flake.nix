@@ -11,7 +11,12 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     # Intentionally NOT following nixpkgs: llm-agents tracks nixpkgs-unstable
     # so we always get the latest claude-code release. flake.lock pins the rev.
+    # Only Claude Code comes from this input.
     llm-agents.url = "github:numtide/llm-agents.nix";
+    # The same flake at its own rev, for OpenCode alone, so a Claude Code bump
+    # never moves OpenCode: an OpenCode bump can break its plugin and
+    # pr-review. No follows, for the reason above.
+    llm-agents-opencode.url = "github:numtide/llm-agents.nix";
     # Deslop, the architecture linter `just check` runs. Its own flake packages
     # the prebuilt release binaries. See
     # docs/adr/0008-deslop-enforces-the-architecture.md.
@@ -268,7 +273,7 @@
             pkgs.runCommand "flake-lib" { } "touch $out";
         }
         # opencode-kategory run offline against what it promises: see
-        # programs/opencode/check.sh. Where `llm-agents` has an OpenCode.
+        # programs/opencode/check.sh. Where `llm-agents-opencode` has an OpenCode.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory) {
           opencode =
             (import ./adapters/opencode.nix {
