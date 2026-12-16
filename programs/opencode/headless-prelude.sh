@@ -77,8 +77,11 @@ scripted_run() {
 # and to tap its hook adapter, as `scripted_run` says.
 with_scripted_model() {
   local provider
+  # A context of 1M, as DeepSeek's: a turn past 300k for the context guard
+  # does not set off OpenCode's compaction.
   provider=$(jq -cn --arg url "http://127.0.0.1:$(cat "$work/port")/v1" --arg lead "$lead_model" --arg worker "$worker_model" \
-    '{provider: {deepseek: {options: {baseURL: $url}, models: {($lead): {}, ($worker): {}}}}}')
+    '{limit: {context: 1000000, output: 32000}} as $model
+    | {provider: {deepseek: {options: {baseURL: $url}, models: {($lead): $model, ($worker): $model}}}}')
   OPENCODE_CONFIG_CONTENT=$provider DEEPSEEK_API_KEY=dummy OPENCODE_DISABLE_MODELS_FETCH=1 \
     KATEGORY_LEAD_MODEL=deepseek/$lead_model KATEGORY_WORKER_MODEL=deepseek/$worker_model \
     PYTHONPATH=$work/tap HOOK_TAP=$work/hooks.tap \

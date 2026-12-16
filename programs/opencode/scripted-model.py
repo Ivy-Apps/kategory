@@ -19,7 +19,8 @@ A turn is one of:
     {"hang": true}                   no answer ever: a hung agent
     {"fail": <why>}                  a 400 naming why
 
-A streamed turn ends with a usage chunk (`USAGE`), the same for every turn.
+A text or tool turn may add "prompt_tokens": <n>, its usage's prompt tokens.
+A streamed turn ends with a usage chunk (`usage_chunk`).
 
 A 400 is what OpenCode reports and gives up on, where a 500 would be
 retried. A request with no agent or no turn gets one too, naming it.
@@ -49,12 +50,14 @@ type Payload = dict[str, Json]
 @dataclass(frozen=True, slots=True)
 class Text:
     text: str
+    prompt_tokens: int
 
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     name: str
     arguments: Payload
+    prompt_tokens: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +86,7 @@ type Script = tuple[Agent, ...]
 def turn(script: Script, request: Payload) -> Turn:
     """The reply to one request."""
     if is_title(request):
-        return Text("Headless check")
+        return Text("Headless check", PROMPT_TOKENS)
     model = request.get("model")
     brief = first_user_text(request)
     results = sum(1 for m in messages(request) if m.get("role") == "tool")
@@ -174,10 +177,10 @@ def parse_agent(raw: Json) -> Agent:
 
 def parse_turn(raw: Json) -> Turn:
     match raw:
-        case {"text": str() as text}:
-            return Text(text)
-        case {"tool": str() as name, "args": dict() as arguments}:
-            return ToolCall(name, arguments)
+        case {"text": str() as text, **rest}:
+            return Text(text, prompt_tokens(rest))
+        case {"tool": str() as name, "args": dict() as arguments, **rest}:
+            return ToolCall(name, arguments, prompt_tokens(rest))
         case {"hang": True}:
             return Hang()
         case {"fail": str() as why}:
@@ -186,14 +189,25 @@ def parse_turn(raw: Json) -> Turn:
             raise ValueError(f"not a turn: {raw}")
 
 
+def prompt_tokens(rest: dict[str, Json]) -> int:
+    # A mapping pattern matches any superset: `others` catches the rest.
+    match rest:
+        case {"prompt_tokens": int() as tokens, **others} if not others:
+            return tokens
+        case {**others} if not others:
+            return PROMPT_TOKENS
+        case _:
+            raise ValueError(f"not a turn's extra: {rest}")
+
+
 def stream(reply: Text | ToolCall) -> bytes:
     """The turn as server-sent events, ending with OpenAI's [DONE]."""
     delta: Payload
     match reply:
-        case Text(text):
+        case Text(text, _):
             delta = {"role": "assistant", "content": text}
             finish = "stop"
-        case ToolCall(name, arguments):
+        case ToolCall(name, arguments, _):
             call: Payload = {
                 "index": 0,
                 "id": f"call_{name}",
@@ -202,26 +216,32 @@ def stream(reply: Text | ToolCall) -> bytes:
             }
             delta = {"role": "assistant", "content": None, "tool_calls": [call]}
             finish = "tool_calls"
-    events = [chunk(delta, None), chunk({}, finish), usage_chunk(), "[DONE]"]
+    events = [
+        chunk(delta, None),
+        chunk({}, finish),
+        usage_chunk(reply.prompt_tokens),
+        "[DONE]",
+    ]
     return "".join(f"data: {event}\n\n" for event in events).encode()
 
 
 # Each kind of token a distinct non-zero count, so a check sees a swapped or
 # dropped kind: 700 fresh input, 300 cached, 50 output, 20 reasoning.
 # OpenAI counts cached tokens inside prompt_tokens and reasoning tokens inside
-# completion_tokens.
-USAGE: Payload = {
-    "prompt_tokens": 1000,
-    "completion_tokens": 70,
-    "total_tokens": 1070,
-    "prompt_tokens_details": {"cached_tokens": 300},
-    "completion_tokens_details": {"reasoning_tokens": 20},
-}
+# completion_tokens. A turn's `prompt_tokens` replaces the 1000.
+PROMPT_TOKENS = 1000
 
 
-def usage_chunk() -> str:
+def usage_chunk(prompt: int) -> str:
     """The stream's last chunk before [DONE], as OpenAI sends it with
     `stream_options.include_usage`: no choices, the turn's usage."""
+    usage: Payload = {
+        "prompt_tokens": prompt,
+        "completion_tokens": 70,
+        "total_tokens": prompt + 70,
+        "prompt_tokens_details": {"cached_tokens": 300},
+        "completion_tokens_details": {"reasoning_tokens": 20},
+    }
     return json.dumps(
         {
             "id": "scripted",
@@ -229,7 +249,7 @@ def usage_chunk() -> str:
             "created": 0,
             "model": "scripted",
             "choices": [],
-            "usage": USAGE,
+            "usage": usage,
         }
     )
 
