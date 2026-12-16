@@ -1671,6 +1671,32 @@ spec = describe "state-hook over the doubles" $ do
                 (said.code, said.out) `shouldBe` (0, [])
                 logRows world `shouldReturn` before'
 
+            it "stores a stop's requests beside the runs, telling nothing" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                before' <- logRows world
+
+                said <-
+                    hook world "stop" (agentStopRequesting "implementer" "a1" [request "req_1"])
+
+                (said.code, said.out, said.err) `shouldBe` (0, [], [])
+                logRows world `shouldReturn` before'
+
+            it "counts on stderr the requests a stop drops, storing the rest" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+
+                said <-
+                    hook
+                        world
+                        "stop"
+                        ( agentStopRequesting
+                            "implementer"
+                            "a1"
+                            [request "req_1", request "", object ["request_id" .= String "req_2"]]
+                        )
+
+                (said.code, said.out, said.err)
+                    `shouldBe` (0, [], ["state-hook stop: dropped 2 of 3 requests' token counts"])
+
             it "records the lead's child ended at the lead's stop once it runs no more" $ \world -> do
                 _ <- engineerAtWork world
                 atWorktree world "/work"
@@ -1852,3 +1878,17 @@ takenOverBy world session = do
         succeeded
             =<< hook world "bind" (asSession session (leadInitRan (Text.unlines resumed.out)))
     pure run
+
+-- | A Claude Code request as a hook reports it, by this id: an empty one makes no row.
+request :: Text -> Value
+request requestId =
+    object
+        [ "request_id" .= requestId
+        , "time" .= String "2026-12-16T01:00:00.000Z"
+        , "model" .= String "claude-opus-4-5"
+        , "source" .= String "hook"
+        , "input_tokens" .= (10 :: Int)
+        , "cache_read_input_tokens" .= (50 :: Int)
+        , "cache_write_input_tokens" .= (40 :: Int)
+        , "output_tokens" .= (20 :: Int)
+        ]

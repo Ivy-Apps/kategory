@@ -17,7 +17,8 @@ begin     agentStart            context: how a spawned lead begins, or a worker'
           promptExpansion       context: how a typed lead skill begins; marks the agent a lead
           beforeTool skill      context: how a called lead skill begins; marks the agent a lead
 stop      agentStop             records span_ended with no hand-back, and a child run's agent ended so, its children absent from those running too;
-                                its watchdog waits as watchdog_wait in the runs the session is bound to
+                                its watchdog waits as watchdog_wait in the runs the session is bound to;
+                                stores the requests it reports beside every run
           afterTool stopAgent   records the stopped agent's span and child run ended so, and its slice's worker stopped
           agentError            records agent_error in the runs the session is bound to, and a subagent's span and child run ended as at its stop
           sessionEnded          records session_ended in the runs the session is bound to
@@ -67,6 +68,7 @@ module State.Protocol.Hook (
     Bind (..),
     Begin (..),
     End (..),
+    Requests (..),
     LeadSkill (..),
     Typed (..),
     typedOf,
@@ -127,8 +129,9 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString.Lazy qualified as LBS
+import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
-import Data.List (find)
+import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
@@ -164,6 +167,8 @@ import State.Protocol.Binding (
  )
 import State.Protocol.Handback (refusalText)
 import State.Protocol.Relay (AtWork (..), Drain (..), childLeadTasks)
+import State.Protocol.Usage (Reported (..))
+import State.Protocol.Usage qualified as Usage
 import State.Role (drawnOutcomes, leads)
 import State.Run.Codec (
     ijsonNatural,
@@ -306,9 +311,10 @@ data HookEvent
       own id is among them when it is a subagent, so it is never read for it.
       What its own requests got back, and its closing message, when
       it left one: no hand-back, but what the lead may pipe in. Last, the
-      harness's watchdog waits in its last turn, oldest first.
+      harness's watchdog waits in its last turn, oldest first. Then the
+      model requests the harness reports it made, each by its counts.
       -}
-      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait]
+      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait] Requests
     | {- | The caller's request failed for good, of this kind, with the
       harness's error text: it stops with no hand-back, and no 'AgentStop'
       follows.
@@ -354,7 +360,7 @@ callOf = \case
     AfterTool call _ _ _ _ _ -> call
     AgentStart call -> call
     PromptExpansion call _ _ -> call
-    AgentStop call _ _ _ _ -> call
+    AgentStop call _ _ _ _ _ -> call
     AgentError call _ _ -> call
     SessionEnded call _ _ -> call
 
@@ -536,6 +542,7 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                     <*> response o
                     <*> o .: "final_message"
                     <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
+                    <*> requestsOf o
             "agentError" ->
                 AgentError call
                     <$> (o .: "error_type" >>= named "error_type" errorKindText)
@@ -584,6 +591,45 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
             (fail ("no " <> what <> " " <> Text.unpack raw))
             pure
             (lookup raw [(name x, x) | x <- [minBound .. maxBound]])
+
+{- | An agentStop's @requests@, a key left out or @null@ none. An item that
+is no request is counted and left out, so one bad item never fails the stop.
+-}
+requestsOf :: Object -> Parser Requests
+requestsOf o = do
+    items <- fromMaybe [] <$> o .:? "requests"
+    let (bad, good) = partitionEithers (map (parseEither (withObject "request" reportedOf)) items)
+    pure (Requests good (genericLength bad))
+
+{- | One request's counts in its harness's own kinds ('Reported'): a hook's
+are Claude Code's, a plugin's OpenCode's, which names no effort. A count left
+out or @null@ is none, where the request may have none.
+-}
+reportedOf :: Object -> Parser Reported
+reportedOf r = do
+    effort <- r .:? "effort"
+    reasoning <- r .:? "reasoning_output_tokens" >>= traverse ijsonNatural
+    source <-
+        (r .: "source" :: Parser Text) >>= \case
+            "hook" -> pure (Usage.Hook effort reasoning)
+            "plugin" -> case effort of
+                Nothing -> pure (Usage.Plugin reasoning)
+                Just _ -> fail "a plugin's request names no effort"
+            other -> fail ("no request source " <> Text.unpack other <> ": hook or plugin")
+    Reported
+        <$> r .: "request_id"
+        <*> r .: "time"
+        <*> r .: "model"
+        <*> pure source
+        <*> count "input_tokens"
+        <*> count "cache_read_input_tokens"
+        <*> count "cache_write_input_tokens"
+        <*> optionalCount "cache_write_5m_input_tokens"
+        <*> optionalCount "cache_write_1h_input_tokens"
+        <*> count "output_tokens"
+  where
+    count key = r .: key >>= ijsonNatural
+    optionalCount key = r .:? key >>= traverse ijsonNatural
 
 {- | A beforeTool's spawn model: its @input.model@, and its @provider_name@,
 a key left out or @null@ none. A provider with no model is refused
@@ -697,9 +743,10 @@ data End
     = {- | The caller stopped, by its key (the lead's is 'Main'), and the agents
       still running: its children absent from them ended too. What its own
       requests got back, and its closing message, if any: a subagent's span
-      ends on it; the lead has no span. The watchdog's waits in its last turn.
+      ends on it; the lead has no span. The watchdog's waits in its last turn,
+      and the requests it reported.
       -}
-      Stops Key [AgentId] Response (Maybe Text) [WatchdogWait]
+      Stops Key [AgentId] Response (Maybe Text) [WatchdogWait] Requests
     | -- | The caller stopped this agent.
       StopsAgent AgentId
     | {- | The caller, by its key, failed for good, of this kind, with this
@@ -708,6 +755,12 @@ data End
       Fails Key ErrorKind Text
     | -- | The caller's session ended, and why, with its main agent's context peak.
       EndsSession SessionEndReason (Maybe Natural)
+    deriving stock (Eq, Show)
+
+{- | The model requests an agent's stop reported, and how many of its items
+were no request: counted, so an adapter's bug never reads as no usage.
+-}
+data Requests = Requests {reported :: [Reported], unread :: Natural}
     deriving stock (Eq, Show)
 
 {- | What the hook asks of the run, 'Nothing' when it has nothing to do: a
@@ -812,8 +865,9 @@ wants steps hook event = case hook of
         AgentError {} -> undeclared
         SessionEnded {} -> undeclared
     StopHook -> case event of
-        AgentStop call running response message waits ->
-            Right (Just (Ends (Stops (keyOf call.agent) running response message waits)))
+        AgentStop call running response message waits requests ->
+            Right
+                (Just (Ends (Stops (keyOf call.agent) running response message waits requests)))
         AgentError call kind detail -> Right (Just (Ends (Fails (keyOf call.agent) kind detail)))
         SessionEnded _ reason peak -> Right (Just (Ends (EndsSession reason peak)))
         -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.

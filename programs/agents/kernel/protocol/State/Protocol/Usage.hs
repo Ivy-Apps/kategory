@@ -3,6 +3,10 @@ the @usage@ table's CHECKs cannot refuse: a bad request is refused here, at
 the boundary, so one batch never aborts on one bad item. Token kinds follow
 the OpenTelemetry GenAI semantic conventions: input includes the cache reads
 and writes, output includes the reasoning.
+
+This module alone knows how Claude Code and OpenCode count tokens and name
+their usage events ('normalized'): a stated exception to the kernel's
+vendor-free rule, so each harness's quirks live in one place.
 -}
 module State.Protocol.Usage (
     UsageRow (
@@ -25,6 +29,10 @@ module State.Protocol.Usage (
     Effort,
     effortText,
     Raw (..),
+    Reported (..),
+    normalized,
+    claudeCodeRequestEvent,
+    openCodeMessageEvent,
     UsageError (..),
     TextField (..),
     parseUsageRow,
@@ -38,8 +46,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
-import State.Run.Event (ModelId, SessionId, parseModelId, parseSessionId)
-import State.Run.Id (AgentId (..))
+import State.Run.Event (ModelId, SessionId (..), parseModelId, parseSessionId)
+import State.Run.Id (AgentId (..), Key (..))
 import State.Show (parseTimeText, timeText)
 
 {- | A request's counts as one source reported them. Built only by
@@ -120,6 +128,63 @@ data Raw = Raw
     -- ^ Reasoning included.
     }
     deriving stock (Eq, Show)
+
+{- | One request's counts as its harness reported them, in the harness's own
+token kinds: 'normalized' turns them into semconv's. The source says whose:
+OTel and a hook are Claude Code's, a plugin OpenCode's.
+-}
+data Reported = Reported
+    { requestId :: Text
+    , time :: UTCTime
+    , model :: Text
+    , source :: Source Text
+    , input :: Natural
+    -- ^ The input neither read from nor written to the cache.
+    , cacheRead :: Natural
+    , cacheWrite :: Natural
+    , cacheWrite5m :: Maybe Natural
+    , cacheWrite1h :: Maybe Natural
+    , output :: Natural
+    -- ^ Claude Code's holds the reasoning, OpenCode's leaves it out.
+    }
+    deriving stock (Eq, Show)
+
+{- | A request's counts in semconv's kinds, as this agent of the session
+made it, its parent agent unknown. Claude Code (Anthropic's usage) and OpenCode both leave
+the cache's reads and writes out of the input, so they are added back.
+Claude Code's output already holds the thinking; OpenCode's leaves the
+reasoning out, so it is added back.
+-}
+normalized :: SessionId -> Key -> Reported -> Raw
+normalized (SessionId session) key reported =
+    Raw
+        { requestId = reported.requestId
+        , session
+        , agent = case key of
+            Main -> Nothing
+            AgentKey agent -> Just agent.agentIdText
+        , parentAgent = Nothing
+        , time = reported.time
+        , model = reported.model
+        , source = reported.source
+        , input = reported.input + reported.cacheRead + reported.cacheWrite
+        , cacheRead = reported.cacheRead
+        , cacheWrite = reported.cacheWrite
+        , cacheWrite5m = reported.cacheWrite5m
+        , cacheWrite1h = reported.cacheWrite1h
+        , output = case reported.source of
+            Otel _ -> reported.output
+            Hook _ _ -> reported.output
+            Plugin reasoning -> reported.output + sum reasoning
+        }
+
+-- | Claude Code's OpenTelemetry log event of one request's counts (@claude_code.api_request@).
+claudeCodeRequestEvent :: Text
+claudeCodeRequestEvent = "claude_code.api_request"
+
+-- | The OpenCode plugin event that carries one message's tokens.
+openCodeMessageEvent :: Text
+openCodeMessageEvent = "message.updated"
 
 -- | Why a request's counts make no row.
 data UsageError
