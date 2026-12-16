@@ -424,7 +424,7 @@ def test_a_shell_call_is_answered_with_its_command_setting_the_root_session() ->
     }
 
 
-def test_a_childs_shell_call_sets_its_root_session_not_its_own() -> None:
+def test_a_child_shell_call_sets_its_root_session_not_its_own() -> None:
     asked = judged(in_child(before("shell", {"command": "ls"})))
 
     assert verdict_to_opencode(Allow(), asked) == {"args": {"command": EXPORT + "ls"}}
@@ -587,7 +587,7 @@ def test_a_completed_child_hands_its_last_reply_back_then_stops() -> None:
     )
 
 
-def test_a_hand_back_is_the_text_of_the_childs_last_message() -> None:
+def test_a_hand_back_is_the_text_of_the_child_last_message() -> None:
     reply = "READY abc\n</task_result> quoted"
     messages = [
         assistant("msg_1", call_tokens(1), text="thinking"),
@@ -818,7 +818,7 @@ def test_a_failed_execution_is_an_agent_error_of_its_kind(
     )
 
 
-def test_a_childs_failed_execution_is_the_childs_agent_error() -> None:
+def test_a_child_failed_execution_is_the_child_agent_error() -> None:
     match parse_opencode(in_child(failed({"type": "provider.internal"})), TOOLS):
         case (AgentError(caller=caller, kind=kind),):
             assert (caller, kind) == (Spawned(WORKER), ErrorKind.SERVER_ERROR)
@@ -1170,7 +1170,7 @@ def stop_of(payload: JsonObject) -> AgentStop:
 @given(
     st.sampled_from(["completed", "cancelled"]), st.lists(finished_messages, max_size=4)
 )
-def test_a_childs_stop_spends_the_sum_of_its_messages_counts(
+def test_a_child_stop_spends_the_sum_of_its_messages_counts(
     state: str, messages: list[Json]
 ) -> None:
     # The oracle reads the drawn messages' own counts, not the parsed requests.
@@ -1232,7 +1232,7 @@ def test_a_stop_names_one_request_per_finished_message_with_its_counts_raw(
 
 
 @given(st.lists(finished_messages, max_size=4))
-def test_a_childs_hand_back_spends_what_its_stop_does(messages: list[Json]) -> None:
+def test_a_child_hand_back_spends_what_its_stop_does(messages: list[Json]) -> None:
     match events_of(ended("completed", messages)):
         case (BeforeTool(usage=handed), AgentStop(usage=stopped)):
             assert handed == stopped

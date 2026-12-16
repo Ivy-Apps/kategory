@@ -847,6 +847,9 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
         requests=plugin_requests(calls),
     )
     match state:
+        # Known gap: a failed child's successful calls store no rows. Its
+        # agentError carries no requests by contract, as Claude Code's
+        # StopFailure does not, and no agentStop may follow it.
         case ChildEnd.RUNNING | ChildEnd.ERROR:
             return ()
         case ChildEnd.COMPLETED:
