@@ -17,10 +17,16 @@ recorded.
 
 The hooks rely on what Claude Code sends and honours: payload keys, tool
 names (`SubagentHandback` among them), `SessionStart` sources, cwd, and
-`updatedInput`. `just probe-agents-hooks` snapshots that from the real client
-against `model.py`, a scripted Messages API on 127.0.0.1, in auto mode, the
-one mode that offers `SubagentHandback`. A Claude Code update must run it
-(`dependency-updates.md`). A new request kind the mock does not know fails
+`updatedInput`. The flake check `checks.probe-agents-hooks` (Linux only),
+which `just probe-agents-hooks` builds, snapshots that from the real client in
+the Nix sandbox, the factory's too, against `model.py`, a scripted Messages
+API on 127.0.0.1. It runs in auto mode, the one mode that offers
+`SubagentHandback`, with `CLAUDE_CODE_AUTO_MODE_SERVER=0` in the probe's env
+alone: the mock cannot answer the server's review. Its settings are the shipped
+`withHooks` (`codegen/hooks.nix`) over every vocabulary event, so all ten
+Claude events fire with the shipped matchers and timeouts. `--update` copies
+the check's `observed` run into `snapshot.json`. A Claude Code update must run
+it (`dependency-updates.md`). A new request kind the mock does not know fails
 with a 400 naming it: extend `model.py`, not the snapshot.
 
 `just probe-agents-hooks --live` (`live.py`) runs one real haiku session with
@@ -31,8 +37,8 @@ payloads and the transcripts they name assert the events, their linked ids,
 and that additionalContext and the deny reason reach the model. A transcript
 line counts only through its `message`: the client also logs each hook's raw
 output there. `test_live.py` runs them over `fixtures/live-run.json`, one real
-run. Managed settings that allow only Anthropic's API refuse the mock, so a
-factory runs `--live` and the offline probe prints REFUSED.
+run. Where the person's login may not be used, as on the factory, `--live`
+is left to the owner.
 
 ### `adapter`
 

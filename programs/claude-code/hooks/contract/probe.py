@@ -1,27 +1,28 @@
 """`just probe-agents-hooks`: the Claude Code hook contract our hooks rely on,
 snapshotted from the real `claude` client and compared to snapshot.json.
 
-`claude -p` runs in a throwaway repo against model.py, a scripted stand-in
-for the Messages API on 127.0.0.1, with a dummy key and its own config dir:
-no login, no network, no cost, and the same turns every run. A recording
-hook sees every SessionStart, PreToolUse, PostToolUse and
-PostToolUseFailure, rewrites three inputs, and the mock sees whether the
-rewrites reached the next turn. A scripted shell call fails, for the
-PostToolUseFailure and its error's first line.
-Managed settings that allow only Anthropic's API refuse the mock; there the
-run says REFUSED and `--live` (live.py) is the probe.
+The flake check `probe-agents-hooks` runs it offline in the Nix sandbox
+(default.nix): `claude -p` in a throwaway repo against model.py, a scripted
+stand-in for the Messages API on 127.0.0.1, with a dummy key and its own
+config dir: no login, no network, no cost, and the same turns every run. The
+settings register the recording hook on every vocabulary event through the
+shipped `withHooks`, so it sees each Claude event our hooks use, with the
+shipped matchers and timeouts. It rewrites three inputs, and the mock sees
+whether the rewrites reached the next turn. A scripted shell call fails, for
+the PostToolUseFailure and its error's first line; a subagent the mock fails
+ends in a StopFailure.
 
-    probe.py <snapshot.json> [--update]   run, compare, print the summary line
-    probe.py <snapshot.json> --live       the live probe, see live.py
-    probe.py <snapshot.json> --record <out>  one live run as fixtures/live-run.json holds it
-    probe.py hook <log.jsonl>             the recording hook the offline run registers
+    probe.py record <settings.json> <out.json>  one offline run, as snapshot.json holds it
+    probe.py compare <snapshot.json> <observed.json>  print the diff and the summary line
+    probe.py --live                       the live probe, see live.py
+    probe.py --record <out>               one live run as fixtures/live-run.json holds it
+    probe.py hook                         the recording hook the offline run registers
     probe.py live-hook <log.jsonl>        the one the live run registers
 """
 
 import difflib
 import json
 import os
-import shlex
 import sys
 import tempfile
 from collections.abc import Iterable
@@ -32,6 +33,8 @@ from typing import cast
 import live
 from client import ClaudeFailedError, claude, claude_version, hook, read_jsonl
 from model import (
+    FAILING_SUBAGENT_MARKER,
+    FAILING_SUBAGENT_TYPE,
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
     REWRITE_TAG,
@@ -46,8 +49,18 @@ from model import (
 # The speakers whose tools and witnesses are the contract; the classifier's
 # and compactor's requests are the client's business.
 CONVERSATIONS = ("lead", "subagent")
+# A failed subagent's StopFailure hook runs while the lead goes on, so its
+# line lands before or after the lead's PostToolUseFailure for the spawn
+# (2.1.348): a race the record keeps out of the ordered events.
+UNORDERED = ("StopFailure",)
 # Each `claude -p` call takes about a second against the mock.
 TIMEOUT_SECONDS = 120
+# Where the recording hook appends each payload: the settings name no path,
+# as Nix writes them before any run has a directory.
+HOOK_LOG = "PROBE_HOOK_LOG"
+# A project command, so the typed prompt fires UserPromptExpansion. No `!`
+# line: Claude Code 2.1.346 `-p` exits 1 on one.
+COMMAND = "probecmd"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,18 +85,18 @@ class UnscriptedCallError(Exception):
 
 def main(argv: list[str]) -> int:  # noqa: PLR0911 - one return per mode
     match argv:
-        case ["hook", log]:
-            return hook(Path(log), sys.stdin.read(), rewrite)
+        case ["hook"]:
+            return hook(Path(os.environ[HOOK_LOG]), sys.stdin.read(), rewrite)
         case ["live-hook", log]:
             return hook(Path(log), sys.stdin.read(), live.respond)
-        case [_, "--live"]:
+        case ["--live"]:
             return live.probe(claude_version(), live_hook())
-        case [_, "--record", out]:
+        case ["--record", out]:
             return record_live(Path(out))
-        case [snapshot]:
-            return check(Path(snapshot), update=False)
-        case [snapshot, "--update"]:
-            return check(Path(snapshot), update=True)
+        case ["record", settings, out]:
+            return record_offline(Path(settings), Path(out))
+        case ["compare", snapshot, observed]:
+            return compare(Path(snapshot), Path(observed))
         case _:
             print(__doc__, file=sys.stderr)
             return 2
@@ -113,39 +126,29 @@ def record_live(out: Path) -> int:
     return 0
 
 
-def check(snapshot: Path, *, update: bool) -> int:
-    version = claude_version()
+def record_offline(settings: Path, out: Path) -> int:
+    """Writes one offline run's record to `out`, or says FAIL with why."""
     with tempfile.TemporaryDirectory(prefix="probe-agents-hooks-") as work:
         try:
-            observed = record(run(Path(work)))
-        except ClaudeFailedError as error:
+            observed = record(run(Path(work), settings))
+        except (ClaudeFailedError, UnscriptedCallError) as error:
             print(error, file=sys.stderr)
-            print(
-                f"probe-agents-hooks: claude-code {version} REFUSED - managed settings allowedProviders forbid the local mock; run --live"
-                if refused(error.stderr)
-                else f"probe-agents-hooks: claude-code {version} FAIL"
-            )
+            print(f"probe-agents-hooks: claude-code {claude_version()} FAIL")
             return 1
-        except UnscriptedCallError as error:
-            print(error, file=sys.stderr)
-            print(f"probe-agents-hooks: claude-code {version} FAIL")
-            return 1
-    if update:
-        _ = snapshot.write_text(json.dumps(observed, indent=2) + "\n")
-        print(f"probe-agents-hooks: wrote {snapshot}")
-    differences = diff(cast("Json", json.loads(snapshot.read_text())), observed)
+    _ = out.write_text(json.dumps(observed, indent=2) + "\n")
+    return 0
+
+
+def compare(snapshot: Path, observed: Path) -> int:
+    differences = diff(
+        cast("Json", json.loads(snapshot.read_text())),
+        cast("Json", json.loads(observed.read_text())),
+    )
     print("".join(differences), end="", file=sys.stderr)
     print(
-        f"probe-agents-hooks: claude-code {version} {'FAIL' if differences else 'PASS'}"
+        f"probe-agents-hooks: claude-code {claude_version()} {'FAIL' if differences else 'PASS'}"
     )
     return 1 if differences else 0
-
-
-def refused(stderr: str) -> bool:
-    """Whether the client refused the mock for a managed `allowedProviders`
-    list. Its own message names the key, so this covers every managed
-    settings source without reading one."""
-    return "allowedProviders" in stderr
 
 
 def diff(expected: Json, observed: Json) -> list[str]:
@@ -160,13 +163,13 @@ def diff(expected: Json, observed: Json) -> list[str]:
     )
 
 
-def run(work: Path) -> Logs:
+def run(work: Path, settings: Path) -> Logs:
     repo, config, home = work / "repo", work / "config", work / "home"
-    for directory in (repo / "sub", config, home):
+    commands = repo / ".claude" / "commands"
+    for directory in (repo / "sub", commands, config, home):
         directory.mkdir(parents=True)
+    _ = (commands / f"{COMMAND}.md").write_text("Run the probe.\n")
     hooks_log, requests_log = work / "hooks.jsonl", work / "requests.jsonl"
-    settings = work / "settings.json"
-    _ = settings.write_text(json.dumps(recording_settings(hooks_log)))
     server = serve(requests_log)
     try:
         env = {
@@ -176,6 +179,12 @@ def run(work: Path) -> Logs:
             "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",
             "ANTHROPIC_API_KEY": "probe-dummy-key",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            # The local classifier, not the server's review, which the mock
+            # cannot answer: its result schema is undocumented. The probe's
+            # alone, never shipped. Claude Code says it stops working on
+            # 2027-02-16.
+            "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
+            HOOK_LOG: str(hooks_log),
         }
         # Auto mode, not a bypass: Claude Code 2.1.314 offers a subagent
         # SubagentHandback only there. Its classifier is asked about the calls
@@ -186,13 +195,13 @@ def run(work: Path) -> Logs:
             [
                 *base,
                 "--agents",
-                json.dumps(PROBE_AGENT),
+                json.dumps(PROBE_AGENTS),
                 "--allowedTools",
                 "Bash(echo *)",
                 "Bash(cd *)",
                 "Bash(pwd)",
                 "--",
-                "probe",
+                f"/{COMMAND}",
             ],
             repo,
             env,
@@ -213,29 +222,18 @@ def refuse_blocked(requests: list[Payload]) -> None:
         raise UnscriptedCallError(calls)
 
 
-PROBE_AGENT = {
+PROBE_AGENTS = {
     SUBAGENT_TYPE: {
         "description": "Runs the hook probe's subagent turns",
         "prompt": f"{SUBAGENT_MARKER}: run the turns you are given.",
         "tools": ["Bash", "SubagentHandback"],
-    }
+    },
+    FAILING_SUBAGENT_TYPE: {
+        "description": "Fails, for the hook probe's StopFailure",
+        "prompt": f"{FAILING_SUBAGENT_MARKER}: fail.",
+        "tools": ["Bash", "SubagentHandback"],
+    },
 }
-
-
-def recording_settings(log: Path) -> Json:
-    command = shlex.join(
-        [sys.executable, str(Path(__file__).resolve()), "hook", str(log)]
-    )
-    hooks: list[Json] = [{"type": "command", "command": command}]
-    return {
-        "hooks": {
-            # The matchers our SessionStart hooks register (codegen/hooks.nix).
-            "SessionStart": [{"matcher": "startup|resume|compact", "hooks": hooks}],
-            "PreToolUse": [{"matcher": "*", "hooks": hooks}],
-            "PostToolUse": [{"matcher": "*", "hooks": hooks}],
-            "PostToolUseFailure": [{"matcher": "*", "hooks": hooks}],
-        }
-    }
 
 
 def rewrite(payload: Payload) -> Json:
@@ -278,7 +276,16 @@ def record(logs: Logs) -> Json:
             for request in logs.requests
             if request.get("speaker") in CONVERSATIONS
         ],
-        "events": [event(payload, logs.repo) for payload in logs.hooks],
+        "events": [
+            event(payload, logs.repo)
+            for payload in logs.hooks
+            if payload.get("hook_event_name") not in UNORDERED
+        ],
+        "unordered_events": [
+            event(payload, logs.repo)
+            for payload in logs.hooks
+            if payload.get("hook_event_name") in UNORDERED
+        ],
     }
 
 

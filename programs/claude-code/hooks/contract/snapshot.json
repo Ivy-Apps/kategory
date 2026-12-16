@@ -39,6 +39,10 @@
       "witnesses": []
     },
     {
+      "speaker": "lead",
+      "witnesses": []
+    },
+    {
       "speaker": "subagent",
       "witnesses": [
         "SPAWN-TAG"
@@ -61,6 +65,10 @@
       "witnesses": [
         "HANDBACK-TAG"
       ]
+    },
+    {
+      "speaker": "lead",
+      "witnesses": []
     }
   ],
   "events": [
@@ -78,11 +86,31 @@
       "source": "startup"
     },
     {
+      "event": "UserPromptExpansion",
+      "keys": [
+        "command_args",
+        "command_name",
+        "command_source",
+        "cwd",
+        "expansion_type",
+        "hook_event_name",
+        "permission_mode",
+        "prompt",
+        "prompt_id",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": ".",
+      "hook_runs_in_cwd": true
+    },
+    {
       "event": "PreToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -102,10 +130,12 @@
     {
       "event": "PostToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -134,9 +164,11 @@
     {
       "event": "PreToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -156,10 +188,12 @@
     {
       "event": "PostToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -188,9 +222,11 @@
     {
       "event": "PreToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -210,10 +246,12 @@
     {
       "event": "PostToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -242,9 +280,63 @@
     {
       "event": "PreToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "tool": "Bash",
+      "input": {
+        "command": "cd missing",
+        "description": "cd missing"
+      }
+    },
+    {
+      "event": "PostToolUseFailure",
+      "keys": [
+        "context_window",
+        "cwd",
+        "duration_ms",
+        "effort",
+        "error",
+        "hook_event_name",
+        "is_interrupt",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "tool": "Bash",
+      "input": {
+        "command": "cd missing",
+        "description": "cd missing"
+      },
+      "error_first_line": "Exit code 1"
+    },
+    {
+      "event": "PreToolUse",
+      "keys": [
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -264,13 +356,30 @@
       }
     },
     {
-      "event": "PreToolUse",
+      "event": "SubagentStart",
       "keys": [
         "agent_id",
         "agent_type",
         "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe"
+    },
+    {
+      "event": "PreToolUse",
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "context_window",
+        "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -293,10 +402,12 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -328,9 +439,11 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -353,10 +466,12 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -388,9 +503,11 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -413,10 +530,12 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -448,9 +567,11 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -472,10 +593,12 @@
       "keys": [
         "agent_id",
         "agent_type",
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -498,12 +621,37 @@
       ]
     },
     {
+      "event": "SubagentStop",
+      "keys": [
+        "agent_id",
+        "agent_transcript_path",
+        "agent_type",
+        "background_tasks",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe"
+    },
+    {
       "event": "PostToolUse",
       "keys": [
+        "context_window",
         "cwd",
         "duration_ms",
         "effort",
         "hook_event_name",
+        "model",
         "permission_mode",
         "prompt_id",
         "session_id",
@@ -523,6 +671,7 @@
         "run_in_background": false
       },
       "response_keys": [
+        "adviceNotes",
         "agentId",
         "agentType",
         "canContinueAgent",
@@ -544,6 +693,110 @@
       ]
     },
     {
+      "event": "PreToolUse",
+      "keys": [
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "tool": "Agent",
+      "input": {
+        "description": "Probe a subagent's failure",
+        "prompt": "Fail on purpose.",
+        "subagent_type": "probe-failing",
+        "run_in_background": false
+      }
+    },
+    {
+      "event": "SubagentStart",
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe-failing"
+    },
+    {
+      "event": "PostToolUseFailure",
+      "keys": [
+        "context_window",
+        "cwd",
+        "duration_ms",
+        "effort",
+        "error",
+        "hook_event_name",
+        "is_interrupt",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "tool": "Agent",
+      "input": {
+        "description": "Probe a subagent's failure",
+        "prompt": "Fail on purpose. SPAWN-TAG",
+        "subagent_type": "probe-failing",
+        "run_in_background": false
+      },
+      "error_first_line": "Agent terminated early due to an API error: API Error: 400 the probe's failing subagent fails every request (error type unknown, HTTP 400, model sent to the API: claude-opus-5-5)"
+    },
+    {
+      "event": "Stop",
+      "keys": [
+        "background_tasks",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true
+    },
+    {
+      "event": "SessionEnd",
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "reason",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true
+    },
+    {
       "event": "SessionStart",
       "keys": [
         "context_tokens",
@@ -561,6 +814,30 @@
       "source": "resume"
     },
     {
+      "event": "SubagentStop",
+      "keys": [
+        "agent_id",
+        "agent_transcript_path",
+        "agent_type",
+        "background_tasks",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ],
+      "cwd": ".",
+      "hook_runs_in_cwd": true,
+      "agent_type": ""
+    },
+    {
       "event": "SessionStart",
       "keys": [
         "cwd",
@@ -574,6 +851,41 @@
       "cwd": ".",
       "hook_runs_in_cwd": true,
       "source": "compact"
+    },
+    {
+      "event": "SessionEnd",
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "reason",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": ".",
+      "hook_runs_in_cwd": true
+    }
+  ],
+  "unordered_events": [
+    {
+      "event": "StopFailure",
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "context_window",
+        "cwd",
+        "effort",
+        "error",
+        "hook_event_name",
+        "last_assistant_message",
+        "model",
+        "prompt_id",
+        "session_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe-failing"
     }
   ]
 }

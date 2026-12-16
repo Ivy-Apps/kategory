@@ -10,6 +10,7 @@ from model import (
     ALLOW,
     BLOCK,
     FAILING_COMMAND,
+    FAILING_SUBAGENT_MARKER,
     HANDBACK_MESSAGE,
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
@@ -18,6 +19,7 @@ from model import (
     SUBAGENT_MARKER,
     SUMMARY,
     Json,
+    Rejected,
     Speaker,
     Text,
     ToolUse,
@@ -31,6 +33,9 @@ from model import (
 LEAD_SYSTEM: Json = [{"type": "text", "text": "You are Claude Code."}]
 SUBAGENT_SYSTEM: Json = [
     {"type": "text", "text": f"{SUBAGENT_MARKER}: run the turns you are given."}
+]
+FAILING_SUBAGENT_SYSTEM: Json = [
+    {"type": "text", "text": f"{FAILING_SUBAGENT_MARKER}: fail."}
 ]
 
 
@@ -85,18 +90,33 @@ def test_the_lead_spawns_its_subagent_in_the_foreground() -> None:
             raise AssertionError(other)
 
 
-def test_the_lead_ends_in_text_after_the_spawn() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 5)) == Text("LEAD-DONE")
+def test_the_lead_then_spawns_the_failing_subagent_in_the_foreground() -> None:
+    match reply(conversation(LEAD_SYSTEM, 5)):
+        case ToolUse(
+            "Agent", {"subagent_type": "probe-failing", "run_in_background": False}
+        ):
+            pass
+        case other:
+            raise AssertionError(other)
+
+
+def test_the_lead_ends_in_text_after_the_spawns() -> None:
+    assert reply(conversation(LEAD_SYSTEM, 6)) == Text("LEAD-DONE")
 
 
 def test_a_request_past_the_script_names_its_speaker_and_turn() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 6)) == Unscripted(Speaker.LEAD, 6)
+    assert reply(conversation(LEAD_SYSTEM, 7)) == Unscripted(Speaker.LEAD, 7)
 
 
 def test_the_subagent_is_told_apart_by_the_marker_in_its_system_prompt() -> None:
     assert reply(conversation(SUBAGENT_SYSTEM, 0)) == ToolUse(
         "Bash", {"command": "pwd", "description": "pwd"}
     )
+
+
+@given(st.integers(min_value=0, max_value=8))
+def test_the_failing_subagent_is_rejected_at_every_turn(turns: int) -> None:
+    assert isinstance(reply(conversation(FAILING_SUBAGENT_SYSTEM, turns)), Rejected)
 
 
 def test_the_subagent_ends_by_handing_back() -> None:
@@ -108,8 +128,9 @@ def test_the_subagent_ends_by_handing_back() -> None:
 
 
 def classifier(judged: dict[str, str]) -> dict[str, Json]:
-    """Auto mode's classifier request as Claude Code 2.1.314 sends it: the
-    transcript one JSON line per entry, the call it judges last."""
+    """Auto mode's local classifier request as Claude Code 2.1.348 sends it:
+    the transcript one JSON line per entry, the call it judges last, then the
+    ask for a verdict tag, with no stop sequence."""
     return {
         "model": "claude-opus-5-5",
         "system": LEAD_SYSTEM,
@@ -125,7 +146,6 @@ def classifier(judged: dict[str, str]) -> dict[str, Json]:
                 ],
             }
         ],
-        "stop_sequences": ["</severity>"],
     }
 
 

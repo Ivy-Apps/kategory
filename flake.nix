@@ -303,6 +303,22 @@
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           qa = import ./programs/playwright/qa-check.nix { inherit pkgs; };
+          # The pinned Claude Code's hook contract, offline against a scripted
+          # model: see programs/claude-code/hooks/contract/default.nix. Linux
+          # only, as CI is.
+          probe-agents-hooks =
+            (import ./programs/claude-code/hooks/contract {
+              inherit pkgs;
+              inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
+              inherit
+                ((import ./adapters/agents.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).hooks
+                )
+                vocabulary
+                ;
+            }).check;
         }
         // import ./programs/tech-checks {
           inherit pkgs;
@@ -388,13 +404,15 @@
           # programs/pr-review/review-loop.sh.
           review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
         }
-        # `just probe-agents-hooks` runs it, see its default.nix. Not on
+        # `just probe-agents-hooks --live` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.
         // pkgs.lib.optionalAttrs (inputs.llm-agents.packages ? ${system}) {
-          probe-agents-hooks = import ./programs/claude-code/hooks/contract {
-            inherit pkgs;
-            inherit (inputs.llm-agents.packages.${system}) claude-code;
-          };
+          probe-agents-hooks =
+            (import ./programs/claude-code/hooks/contract {
+              inherit pkgs;
+              inherit (inputs.llm-agents.packages.${system}) claude-code;
+              vocabulary = throw "the live probe registers no vocabulary hooks";
+            }).runner;
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
           # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
           claude-kategory =
