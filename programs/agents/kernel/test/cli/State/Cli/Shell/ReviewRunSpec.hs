@@ -1428,18 +1428,22 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 (ofType "span_ended" (pastGather (.eventType) rows))
                 `shouldBe` [Just (Aeson.String "ready")]
 
-        it "plants house-rules and blockers alone at Low, on a sensitive diff that changes the model" $ \world -> do
-            _ <- atPlanAt "low" world ["--pr", prUrl]
-            addRequirements world
-            _ <-
-                succeeded
-                    =<< state world ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
+        it
+            "plants house-rules and blockers alone at Low, on a sensitive diff that changes the model"
+            $ \world -> do
+                _ <- atPlanAt "low" world ["--pr", prUrl]
+                addRequirements world
+                _ <-
+                    succeeded
+                        =<< state
+                            world
+                            ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
 
-            reviewerLines world
-                `shouldReturn` [ "reviewer house-rules (locked): planned"
-                               , "reviewer blockers (locked, deep): planned"
-                               , "reviewer G1 (group of R1 R2): planned"
-                               ]
+                reviewerLines world
+                    `shouldReturn` [ "reviewer house-rules (locked): planned"
+                                   , "reviewer blockers (locked, deep): planned"
+                                   , "reviewer G1 (group of R1 R2): planned"
+                                   ]
 
     describe "a research loop's enough after its researcher handed back" $ do
         it "is refused in a strict run when the hand-back is READY with no facts" $ \world -> do
