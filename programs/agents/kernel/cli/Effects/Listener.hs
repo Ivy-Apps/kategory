@@ -13,6 +13,7 @@ module Effects.Listener (
     bound,
 ) where
 
+import Control.Arrow ((&&&))
 import Control.Concurrent.Async (race)
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
 import Control.Exception (IOException, bracketOnError, finally, throwIO, try)
@@ -60,6 +61,7 @@ import Network.Wai (
     responseLBS,
  )
 import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket)
+import Numeric.Natural (Natural)
 import State.Cli.Listener (
     Answer (..),
     BodyRefusal (..),
@@ -168,7 +170,7 @@ answering durability port seen stop request respond = do
             body <- capped (getRequestBodyChunk request)
             case body >>= batch encoding of
                 Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
-                Right usage -> stored durability usage
+                Right usage -> (storeAnswer &&& storeEnded) <$> stored durability usage
     let Reply {status, headers, body} = reply answer
     respond (responseLBS status headers body) <* traverse stop ended
 
@@ -185,18 +187,40 @@ capped chunk = go 0 []
               where
                 size' = size + fromIntegral (BS.length next)
 
+-- | What the store did with one batch.
+data Storing
+    = -- | It took the batch's rows; this many records were rejected.
+      Took Natural
+    | -- | Still busy past its patience, or a disk error: the exporter retries.
+      Busy
+    | -- | Its open refused: a newer kernel's schema or projections.
+      Refusing OpenRefusal
+
 -- | The batch's rows stored, or why the store took none.
-stored :: Durability -> OtlpUsage -> IO (Answer, Maybe Ended)
+stored :: Durability -> OtlpUsage -> IO Storing
 stored durability usage = case nonEmpty usage.rows of
-    Nothing -> pure (Stored usage.rejected, Nothing)
+    Nothing -> pure (Took usage.rejected)
     Just rows ->
         try (appended durability rows) >>= \case
-            Right (Right ()) -> pure (Stored usage.rejected, Nothing)
-            Right (Left refusal) -> pure (Refused StoreUnavailable, Just (StoreRefused refusal))
-            -- A store still busy past its patience, or a disk error: the exporter retries a 503.
+            Right (Right ()) -> pure (Took usage.rejected)
+            Right (Left refusal) -> pure (Refusing refusal)
             Left (e :: IOException) -> do
                 hPutStrLn stderr ("state listener: the run store took no batch: " <> show e)
-                pure (Refused StoreUnavailable, Nothing)
+                pure Busy
+
+-- | The exporter retries a 503.
+storeAnswer :: Storing -> Answer
+storeAnswer = \case
+    Took rejected -> Stored rejected
+    Busy -> Refused StoreUnavailable
+    Refusing _ -> Refused StoreUnavailable
+
+-- | Only a refused open stops the listener: a newer kernel replaced this one.
+storeEnded :: Storing -> Maybe Ended
+storeEnded = \case
+    Took _ -> Nothing
+    Busy -> Nothing
+    Refusing refusal -> Just (StoreRefused refusal)
 
 appended :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
 appended durability =

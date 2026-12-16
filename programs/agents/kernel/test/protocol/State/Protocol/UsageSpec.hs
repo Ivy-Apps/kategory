@@ -1,11 +1,13 @@
 module State.Protocol.UsageSpec (spec) where
 
 import Control.Arrow ((&&&))
+import Control.Exception (evaluate)
 import Data.Aeson (Value, encode, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Hedgehog (Gen, assert, evalEither, forAll, (===))
@@ -32,6 +34,7 @@ import State.Protocol.UsageGen (genRaw, genReported)
 import State.Run.Event (SessionId (..))
 import State.Run.Id (AgentId (..), Key (..))
 import State.Show (timeText)
+import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -198,6 +201,19 @@ spec = describe "State.Protocol.Usage" $ do
                 `shouldBe` replicate
                     (length [minBound .. maxBound :: Flaw])
                     (Right OtlpUsage {rows = [], rejected = 1})
+
+        it "rejects a count of a million digits in seconds" $ do
+            -- Sized for the quadratic Integer parse (a minute and more), a
+            -- poster's body well under the wire cap.
+            let huge = object ["intValue" .= Text.replicate 1000000 "9"]
+                record =
+                    replaceAttribute
+                        "input_tokens"
+                        huge
+                        (apiRequest AsNumber EventTimestamp Nothing good)
+                refused = decode [[record]] == Right OtlpUsage {rows = [], rejected = 1}
+            done <- timeout (10 * 1000000) (evaluate refused)
+            done `shouldBe` Just True
   where
     session = SessionId "session-1"
     otel = good {source = Otel (Just "high")}
@@ -351,13 +367,17 @@ flawed flaw record = case flaw of
     EmptyModel -> replace "model" (text "")
     ModelNotText -> replace "model" (object ["intValue" .= (5 :: Int)])
   where
-    replace key value =
-        record
-            { attributes =
-                [ (name, if name == key then value else old)
-                | (name, old) <- record.attributes
-                ]
-            }
+    replace key value = replaceAttribute key value record
+
+-- | The record with this attribute's value replaced.
+replaceAttribute :: Text -> Value -> LogRecord -> LogRecord
+replaceAttribute key value record =
+    record
+        { attributes =
+            [ (name, if name == key then value else old)
+            | (name, old) <- record.attributes
+            ]
+        }
 
 {- | Counts as Claude Code's OTel reports them, made since 1970, and the effort they name.
 Times start at 1 ms: the decoder reads a zero time as unknown, as OTLP says.

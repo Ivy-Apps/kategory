@@ -480,10 +480,15 @@ count = withObject "AnyValue" $ \value -> do
     n <- value .: "intValue" >>= int64
     if n < 0 then fail "a negative count" else pure (fromIntegral n)
 
--- | OTLP JSON spells an int64 as a decimal string or a JSON number.
+{- | OTLP JSON spells an int64 as a decimal string or a JSON number. A string
+past 20 digits is refused unread: decimal parses an unbounded Integer, and
+millions of digits would pin a core before the Int64 bound refuses them.
+-}
 int64 :: Value -> Parser Int64
 int64 = \case
-    String digits
-        | Right (n, "") <- Text.Read.signed Text.Read.decimal digits ->
+    String spelled
+        | Text.length (Text.dropWhile (`elem` ['-', '+']) spelled) > 20 ->
+            fail "an int64 of over 20 digits"
+        | Right (n, "") <- Text.Read.signed Text.Read.decimal spelled ->
             parseJSON (Number (fromInteger n))
     value -> parseJSON value
