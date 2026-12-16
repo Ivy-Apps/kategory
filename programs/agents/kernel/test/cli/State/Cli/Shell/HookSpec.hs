@@ -29,7 +29,7 @@ import State.Run.Event (
     AgentRole (..),
     Branch (..),
     Envelope (..),
-    Event (Instructed, Observed, SessionStarted, SpanEnded, SpanStarted),
+    Event (Gapped, Instructed, Observed, SessionStarted, SpanEnded, SpanStarted),
     Harness (..),
     Instruction (..),
     InstructionKind (GoalInstruction),
@@ -47,6 +47,7 @@ import State.Run.Event (
     tookIn,
     verbatimText,
  )
+import State.Run.Gap (Gap (..), gapTextText)
 import State.Run.HandbackRefusal (Refusal (NoArea, NoToken, Why))
 import State.Run.Id (Key (AgentKey))
 import State.Run.Observation (Observation (HandbackRefused))
@@ -354,6 +355,30 @@ spec = describe "state-hook over the doubles" $ do
                     piped.code `shouldBe` 0
                     [ending | SpanEnded _ ending _ _ <- events]
                         `shouldBe` [WithHandback (Told ReadyWord) "READY fixed\n"]
+
+            let gapped = "READY fixed\nGap: harness tool papercut the CI log is cut\n" :: Text
+            for_
+                [
+                    ( "its hook"
+                    , \world -> hook world "handback" (handedBackBy "ci-fixer" "f1" gapped)
+                    )
+                ,
+                    ( "the lead's pipe"
+                    , \world -> stateIn world (encodeUtf8 gapped) ["handback", "ci-fixer"]
+                    )
+                ]
+                $ \(route, handBack) ->
+                    it ("logs the gap a 10x run's ci-fixer hands back by " <> route) $ \world -> do
+                        _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                        _ <- succeeded =<< hook world "spawn" (spawnedAs "ci-fixer" "f1")
+                        _ <- succeeded =<< hook world "bind" (spawnResultOf "ci-fixer" "f1")
+                        before' <- logged world
+
+                        _ <- succeeded =<< handBack world
+                        events <- map (.event) . drop (length before') <$> logged world
+
+                        [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
+                            `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
 
             it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
