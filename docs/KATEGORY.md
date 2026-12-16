@@ -509,6 +509,10 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     `sessionEnded` never fires.
   - No hook runs on a typed command: OpenCode 2 has no hook for one, so
     `promptExpansion` never fires.
+  - A headless lead's (`opencode run`) `agentError` may be lost. OpenCode
+    reports a failed session only as an event, with no hook that waits.
+    `run` exits about 25 ms later, often before the plugin hands the event
+    to the adapter.
   - A stop sends no retry waits: its `waits` is always empty.
   - The lead keeps the agent its first message ran as. Switching agents
     later in the TUI does not change its `lead_role`.
@@ -535,7 +539,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   - A request that fails stores no row: OpenCode reports no tokens for it.
   - A lead that is killed or fails stores no rows: its stop never runs.
   - A subagent that fails stores no rows, even for its calls that
-    succeeded: its agent error carries no requests.
+    succeeded: its agent error carries no requests
+    ([#109](https://github.com/Ivy-Apps/kategory/issues/109)).
   - A compaction drops a session's earlier messages from what OpenCode
     shows a plugin. The plugin keeps them in memory until the next stop
     stores them. A plugin reload in between loses their rows.
