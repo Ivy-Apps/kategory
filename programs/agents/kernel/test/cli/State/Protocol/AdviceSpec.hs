@@ -1,10 +1,10 @@
 module State.Protocol.AdviceSpec (spec) where
 
 import Data.Foldable (toList)
-import Data.Maybe (isJust, isNothing)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -61,6 +61,7 @@ import State.Run.Fold (
     WorkerNode (..),
     replay,
  )
+import State.Run.Fold qualified as Fold
 import State.Run.RunGen (
     architectGraph,
     childOf,
@@ -93,7 +94,6 @@ import State.Run.RunGen (
     ticketUrl,
     ticketWritten,
  )
-import State.Run.Fold qualified as Fold
 import State.Run.Work qualified as Work
 import State.Run.Work.Task qualified as Task
 import State.Step.Build (Outcome (..))
@@ -540,8 +540,13 @@ spec = describe "State.Protocol.Advice" $ do
             next noFacts (architectRun [Took mempty (pickOf "architect" "review")])
                 `shouldBe` Spawn (AgentRole "review-lead") Nothing
 
-        it "opens finalize at derisk's pick once its skip runs it, as the engineer's derisk" $
-            next noFacts (architectRun [Took mempty (pickOf "architect" "finalize"), Took mempty (runOf "derisk")])
+        it
+            "opens finalize at derisk's pick once its skip runs it, as the engineer's derisk"
+            $ next
+                noFacts
+                ( architectRun
+                    [Took mempty (pickOf "architect" "finalize"), Took mempty (runOf "derisk")]
+                )
                 `shouldBe` offering
                     [ "state record derisk.enough"
                     , "state record derisk.interview"
@@ -718,15 +723,20 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` [Just (Took mempty (runOf "refactor")), Nothing]
 
         -- Fuel is the only dial: no skip state waits on an agent's pick once the changed lines are read.
-        it "fuel_is_the_only_dial: records the way on at every skip state, in every flow, at every Fuel" $
-            [ (flowText flowName, placeName place, fuel, changed)
-            | flowName <- [minBound .. maxBound]
-            , place <- Set.toList (places (flowGraph flowName))
-            , isJust (skipHere place.name)
-            , fuel <- [minBound .. maxBound]
-            , changed <- [0, 100, 101, 1000]
-            , isNothing (due noFacts {changedLines = Just changed} (runAt (knobs fuel)) {Fold.at = At place})
-            ]
+        it
+            "fuel_is_the_only_dial: records the way on at every skip state, in every flow, at every Fuel"
+            $ [ (flowText flowName, placeName place, fuel, changed)
+              | flowName <- [minBound .. maxBound]
+              , place <- Set.toList (places (flowGraph flowName))
+              , isJust (skipHere place.name)
+              , fuel <- [minBound .. maxBound]
+              , changed <- [0, 100, 101, 1000]
+              , isNothing
+                    ( due
+                        noFacts {changedLines = Just changed}
+                        (runAt (knobs fuel)) {Fold.at = At place}
+                    )
+              ]
                 `shouldBe` []
 
         it "skips a block its Fuel always skips, whatever the changed lines" $

@@ -281,21 +281,26 @@ spec = describe "state over the doubles" $ do
                     drop 6 transcript `shouldBe` refinedTranscript
 
             -- No level leaves a skip to the agent. A Confirm asked once the plan is confirmed stays with the run.
-            for_ [("low", lowPlanned <> [OpenPr, Commit] <> oneSlice), ("balanced", toImplement), ("max", toImplement)] $ \(fuel, toBuilt) ->
-                it ("leaves no skip to the agent, and asks Confirm, at " <> Text.unpack fuel) $ \world -> do
-                    outs <- driveOut world (Record ["fuel.set", fuel] : toBuilt)
-                    _ : confirm <-
-                        succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
+            for_
+                [ ("low", lowPlanned <> [OpenPr, Commit] <> oneSlice)
+                , ("balanced", toImplement)
+                , ("max", toImplement)
+                ]
+                $ \(fuel, toBuilt) ->
+                    it ("leaves no skip to the agent, and asks Confirm, at " <> Text.unpack fuel) $ \world -> do
+                        outs <- driveOut world (Record ["fuel.set", fuel] : toBuilt)
+                        _ : confirm <-
+                            succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
 
-                    let said = concat outs
-                    ( filter ("skip it" `Text.isInfixOf`) said
-                        , filter ("ASK Confirm" `Text.isPrefixOf`) said
-                        , confirm
-                        )
-                        `shouldBe` ( []
-                                   , ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
-                                   , ["ANSWER yourself"]
-                                   )
+                        let said = concat outs
+                        ( filter ("skip it" `Text.isInfixOf`) said
+                            , filter ("ASK Confirm" `Text.isPrefixOf`) said
+                            , confirm
+                            )
+                            `shouldBe` ( []
+                                       , ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
+                                       , ["ANSWER yourself"]
+                                       )
 
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
@@ -2705,15 +2710,15 @@ lowPath :: [Act]
 lowPath =
     Record ["fuel.set", "low"]
         : lowPlanned
-        <> [OpenPr, Commit]
-        <> oneSlice
-        <> [ ChildReview [] 0 []
-           , Record ["pick.final"]
-           , Handback "pr-describer" ready
-           , Record ["await_ci.green"]
-           , Record ["ready.done", prUrl]
-           , Record ["gaps.done"]
-           ]
+            <> [OpenPr, Commit]
+            <> oneSlice
+            <> [ ChildReview [] 0 []
+               , Record ["pick.final"]
+               , Handback "pr-describer" ready
+               , Record ["await_ci.green"]
+               , Record ["ready.done", prUrl]
+               , Record ["gaps.done"]
+               ]
 
 -- | 'lowPath' after its Fuel, to the plan confirmed.
 lowPlanned :: [Act]

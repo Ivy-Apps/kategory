@@ -145,7 +145,9 @@ deriskName :: Name
 deriskName = "derisk"
 
 type DeriskS =
-    SkippableS 'Ctx (RiskS '[ '("interview", 'Ctx)] '[CappedS (DoS DeriskInterview)])
+    SkippableS
+        'Ctx
+        (RiskS '[ '("interview", 'Ctx)] '[CappedS (DoS DeriskInterview)])
 
 {- | The pre-mortem named @name@: assume the work failed and ask why. Its
 first spawn is a skeptic, then researchers for the facts it opens, then the

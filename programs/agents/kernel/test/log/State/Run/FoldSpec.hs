@@ -2670,7 +2670,9 @@ gatherBudgets = describe "the gather's choice" $ do
             map
                 (fmap atName . replay g . logged Balanced)
                 [waiting, waiting <> [handedBack], waiting <> [handedBack, notesDone]]
-                `shouldBe` map (Right . Just . StateName) ["gather/researchers", "gather/notes", "skip_derisk"]
+                `shouldBe` map
+                    (Right . Just . StateName)
+                    ["gather/researchers", "gather/notes", "skip_derisk"]
 
     it "refuses the notes while a researcher is open" $
         replay
@@ -3201,19 +3203,29 @@ proposeWalk = describe "the propose block" $ do
         | principal <- [ByUser OwnPr, settled]
         , fuel <- [minBound .. maxBound]
         ]
-            `shouldBe` concat (replicate 2 [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")])
+            `shouldBe` concat
+                ( replicate
+                    2
+                    [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")]
+                )
 
     it "refuses a new refine run at Low, which always skips it" $
-        (planned (ByUser OwnPr) Low [] >>= \state -> skipRefused g state 9 (Took mempty (runOf "refine")))
+        ( planned (ByUser OwnPr) Low [] >>= \state -> skipRefused g state 9 (Took mempty (runOf "refine"))
+        )
             `shouldSatisfy` refusedNoEdge
 
     for_ [minBound .. maxBound] $ \fuel ->
-        it ("refuses a new first refine pass at skip_refine, which only a stored log implies the run of, at " <> show fuel) $
-            (planned (ByUser OwnPr) fuel [] >>= \state -> skipRefused g state 9 (stepTook SimplifyPlanDone))
+        it
+            ( "refuses a new first refine pass at skip_refine, which only a stored log implies the run of, at "
+                <> show fuel
+            )
+            $ ( planned (ByUser OwnPr) fuel [] >>= \state -> skipRefused g state 9 (stepTook SimplifyPlanDone)
+              )
                 `shouldSatisfy` refusedNoEdge
 
-    it "folds a stored first refine pass at skip_refine as its implied run, as a log from before the skip did" $
-        atName <$> planned (ByUser OwnPr) Balanced [outcome SimplifyPlanDone]
+    it
+        "folds a stored first refine pass at skip_refine as its implied run, as a log from before the skip did"
+        $ atName <$> planned (ByUser OwnPr) Balanced [outcome SimplifyPlanDone]
             `shouldBe` Right (Just (StateName "generalize_plan"))
   where
     refusedNoEdge = \case

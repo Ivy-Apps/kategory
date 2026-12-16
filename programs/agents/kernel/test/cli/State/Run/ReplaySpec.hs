@@ -390,8 +390,9 @@ spec = describe "an in-flight log, as stored" $ do
             "replay/engineer-low-before-skips.txt"
             (views steps g lowBeforeSkips)
         )
-    it "replays the old Low run's derisk.enough at skip_derisk as derisk's run, then its own edge" $
-        [nodeName (snd (replayed g (rowsUpTo n lowBeforeSkips))).at | n <- [4, 5]]
+    it
+        "replays the old Low run's derisk.enough at skip_derisk as derisk's run, then its own edge"
+        $ [nodeName (snd (replayed g (rowsUpTo n lowBeforeSkips))).at | n <- [4, 5]]
             `shouldBe` [StateName "skip_derisk", StateName "derisk/notes"]
     it
         "takes a new pick with no verdict at that run's third review: it holds no requirement"

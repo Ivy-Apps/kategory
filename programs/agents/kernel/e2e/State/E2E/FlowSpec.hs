@@ -66,34 +66,36 @@ spec = stateSpec $ \bin _hookBin -> do
                                 <> ["confirm.confirmed -> draft"]
                            )
 
-    it "still asks Confirm after the 20th question round at Balanced, its cap shown beside it" $ \repo -> do
-        _ <-
-            drive
-                bin
-                repo
-                ( Record ["fuel.set", "balanced"]
-                    : throughDerisk
-                        <> [Planned]
-                        <> refinePasses
-                        <> concat (replicate 20 [Record ["confirm.questions"], Record ["present.done"]])
-                )
-        atCap <- succeeded =<< state bin repo ["next"]
-        (take 1 atCap, filter (Text.isInfixOf "Questions: ") atCap)
-            `shouldBe` ( ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
-                       , ["  Questions: 20 of 20 used, none left"]
-                       )
-        -- The user asks questions first: extend, then the 21st round, with Confirm asked once.
-        _ <-
-            driveOn
-                bin
-                repo
-                [ AskUser "Confirm" ["the", "plan", "holds?"]
-                , Record ["extend", "the", "user", "asks", "questions", "first"]
-                ]
-        extended <- succeeded =<< state bin repo ["next"]
-        path <- driveOn bin repo [Record ["confirm.questions"]]
-        (filter (Text.isPrefixOf "ASK") extended, path)
-            `shouldBe` ([], ["confirm.questions -> present"])
+    it
+        "still asks Confirm after the 20th question round at Balanced, its cap shown beside it"
+        $ \repo -> do
+            _ <-
+                drive
+                    bin
+                    repo
+                    ( Record ["fuel.set", "balanced"]
+                        : throughDerisk
+                            <> [Planned]
+                            <> refinePasses
+                            <> concat (replicate 20 [Record ["confirm.questions"], Record ["present.done"]])
+                    )
+            atCap <- succeeded =<< state bin repo ["next"]
+            (take 1 atCap, filter (Text.isInfixOf "Questions: ") atCap)
+                `shouldBe` ( ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
+                           , ["  Questions: 20 of 20 used, none left"]
+                           )
+            -- The user asks questions first: extend, then the 21st round, with Confirm asked once.
+            _ <-
+                driveOn
+                    bin
+                    repo
+                    [ AskUser "Confirm" ["the", "plan", "holds?"]
+                    , Record ["extend", "the", "user", "asks", "questions", "first"]
+                    ]
+            extended <- succeeded =<< state bin repo ["next"]
+            path <- driveOn bin repo [Record ["confirm.questions"]]
+            (filter (Text.isPrefixOf "ASK") extended, path)
+                `shouldBe` ([], ["confirm.questions -> present"])
 
     it
         "runs a user's round on an existing PR: GitHub's PR is its draft, unasked, and ready is skipped"

@@ -62,9 +62,11 @@ spec = describe "State.Category.Fuel" $ do
                        , (Always, Always)
                        ]
 
-    it "skips_at_most_is_reflexive: every rule skips at most where it skips" . hedgehog $ do
-        a <- forAll genSkipWhen
-        assert (skipsAtMost a a)
+    it "skips_at_most_is_reflexive: every rule skips at most where it skips"
+        . hedgehog
+        $ do
+            a <- forAll genSkipWhen
+            assert (skipsAtMost a a)
 
     it "skips_at_most_is_transitive: a below b below c puts a below c" . hedgehog $ do
         a <- forAll genSkipWhen
@@ -72,9 +74,12 @@ spec = describe "State.Category.Fuel" $ do
         c <- forAll genSkipWhen
         assert (not (skipsAtMost a b && skipsAtMost b c) || skipsAtMost a c)
 
-    it "skips_at_most_is_bounded: never skipping is the bottom, always skipping the top" . hedgehog $ do
-        a <- forAll genSkipWhen
-        assert (skipsAtMost Never a && skipsAtMost a Always)
+    it
+        "skips_at_most_is_bounded: never skipping is the bottom, always skipping the top"
+        . hedgehog
+        $ do
+            a <- forAll genSkipWhen
+            assert (skipsAtMost Never a && skipsAtMost a Always)
 
     it
         "reviews data model and auth fixes in full below Max, and interface ones too at Max"
