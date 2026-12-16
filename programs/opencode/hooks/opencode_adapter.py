@@ -504,10 +504,8 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:  # noqa: PLR0911 -
                 session, cwd, caller, running_ids(running), model_calls(messages)
             )
         case _:
-            raise ValueError(
-                "not a before, after, message, command, idle, ended or failed"
-                " envelope with its fields"
-            )
+            kinds = "before, after, message, command, idle, ended or failed"
+            raise ValueError(f"not a {kinds} envelope with its fields")
 
 
 def tool_ran(ran: AfterTool, status: str, result: Json) -> tuple[Event, ...]:
@@ -737,7 +735,8 @@ def model_calls(messages: list[Json]) -> list[ModelCall]:
 
 def model_call(message: Json) -> list[ModelCall]:
     """A message with tokens and a completion time is a call; an in-flight or
-    failed one is none yet."""
+    failed one, which lacks either, is none yet. One with both that does not
+    read is refused."""
     match message:
         case {
             "id": str(id_),
@@ -766,7 +765,9 @@ def model_call(message: Json) -> list[ModelCall]:
                             write,
                         )
                     ]
-        case {"id": str(), "time": dict()}:
+        case {"id": str(), "time": dict() as time} if (
+            "tokens" not in message or "completed" not in time
+        ):
             return []
         case _:
             raise ValueError(f"not an assistant message: {message!r}")

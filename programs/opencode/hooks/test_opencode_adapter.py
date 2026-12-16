@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -14,14 +15,18 @@ import pytest
 from agent_hook import (
     AfterTool,
     Agent,
+    AgentError,
     AgentId,
     AgentStart,
     AgentStop,
     Allow,
     BeforeTool,
+    ByPlugin,
     CallId,
     ContextSize,
     Deny,
+    ErrorKind,
+    Event,
     Harness,
     Json,
     JsonObject,
@@ -30,6 +35,8 @@ from agent_hook import (
     Origin,
     PromptExpansion,
     ProviderName,
+    Request,
+    RequestId,
     Role,
     Root,
     SessionId,
@@ -48,6 +55,7 @@ from hypothesis import strategies as st
 from json_strategies import json_objects, json_values
 from opencode_adapter import (
     HARNESS,
+    Judged,
     model_ref,
     parse_opencode,
     parse_tools,
@@ -59,12 +67,15 @@ from plugin_envelopes import (
     CWD,
     LEAD,
     after,
+    assistant,
     before,
     call_tokens,
+    ended,
     envelope,
+    handed_back,
     in_child,
     model_of,
-    task_output,
+    spawned,
 )
 
 # The built adapters, and the tool tables they are deployed with.
@@ -81,33 +92,51 @@ WORKER = Agent(AgentId(CHILD), Role("implementer"))
 BUILD = Role("build")
 BUILD_LEAD = Root(BUILD)
 CALLED = CallId(CALL)
+# How the answer to a lead's shell call sets its root session.
+EXPORT = f"export STATE_SESSION={LEAD}; "
 
 
 # ---- Envelopes, as the plugin sends them --------------------------------------------
 
 
-def message(  # noqa: PLR0913 - one parameter per envelope field
-    parts: Sequence[Json] = (),
-    running: Sequence[str] = (),
-    *,
-    first: bool = False,
-    created: bool = True,
-    spent: JsonObject | None = None,
-    model: Json = None,
+def message(
+    *, first: bool = False, created: bool = True, model: Json = None
 ) -> JsonObject:
-    return envelope(
-        "message",
-        first=first,
-        created=created,
-        parts=[*parts],
-        model=model,
-        agents={CHILD: "implementer"},
-        running=[*running],
-        spent={} if spent is None else spent,
-    )
+    return envelope("message", first=first, created=created, model=model)
 
 
+def idle(running: Sequence[str] = (), messages: Sequence[Json] = ()) -> JsonObject:
+    return envelope("idle", running=[*running], messages=[*messages])
+
+
+def failed(error: Json) -> JsonObject:
+    return envelope("failed", error=error)
+
+
+def command(name: str) -> JsonObject:
+    return envelope("command", command=name)
+
+
+def judged(payload: JsonObject) -> Judged:
+    match parse_opencode(payload, TOOLS):
+        case Judged() as asked:
+            return asked
+        case other:
+            pytest.fail(f"not a call to judge: {other!r}")
+
+
+def called(payload: JsonObject) -> BeforeTool:
+    """The call a before envelope asks the hooks to judge."""
+    return judged(payload).event
+
+
+# A spawn in OpenCode's argument names, and as the hooks read it.
 SPAWN_ARGS: JsonObject = {
+    "description": "Implement slice 1",
+    "prompt": "Fuel: Max",
+    "agent": "implementer",
+}
+SPAWN_INPUT: JsonObject = {
     "description": "Implement slice 1",
     "prompt": "Fuel: Max",
     "subagent_type": "implementer",
@@ -119,14 +148,14 @@ SPAWN_ARGS: JsonObject = {
 
 def test_the_deployed_table_names_each_opencode_tool_once() -> None:
     assert TOOLS == {
-        "bash": Tool.SHELL,
+        "shell": Tool.SHELL,
         "read": Tool.READ,
         "edit": Tool.EDIT,
-        "apply_patch": Tool.EDIT,
+        "patch": Tool.EDIT,
         "write": Tool.WRITE,
         "webfetch": Tool.WEB,
         "websearch": Tool.WEB,
-        "task": Tool.DELEGATE,
+        "subagent": Tool.DELEGATE,
         "skill": Tool.SKILL,
     }
 
@@ -135,9 +164,9 @@ def test_the_deployed_table_names_each_opencode_tool_once() -> None:
     "table",
     [
         "[]",
-        '{"shell": ["bash"]}',
+        '{"shell": ["shell"]}',
         '{"nope": {"tools": ["x"]}}',
-        '{"shell": {"tools": "bash"}}',
+        '{"shell": {"tools": "shell"}}',
     ],
 )
 def test_a_table_not_of_codegen_tools_shape_is_refused(table: str) -> None:
@@ -153,18 +182,13 @@ def test_a_table_not_of_codegen_tools_shape_is_refused(table: str) -> None:
     [
         (
             "read",
-            {"filePath": "/work/repo/a.py", "offset": 10, "limit": 50},
+            {"path": "/work/repo/a.py", "offset": 10, "limit": 50},
             Tool.READ,
             {"file_path": "/work/repo/a.py", "offset": 10, "limit": 50},
         ),
         (
             "edit",
-            {
-                "filePath": "a.py",
-                "oldString": "x",
-                "newString": "y",
-                "replaceAll": True,
-            },
+            {"path": "a.py", "oldString": "x", "newString": "y", "replaceAll": True},
             Tool.EDIT,
             {
                 "file_path": "a.py",
@@ -175,16 +199,16 @@ def test_a_table_not_of_codegen_tools_shape_is_refused(table: str) -> None:
         ),
         (
             "write",
-            {"filePath": "a.py", "content": "x"},
+            {"path": "a.py", "content": "x"},
             Tool.WRITE,
             {"file_path": "a.py", "content": "x"},
         ),
-        ("skill", {"name": "engineer"}, Tool.SKILL, {"skill": "engineer"}),
+        ("skill", {"id": "engineer"}, Tool.SKILL, {"skill": "engineer"}),
         (
-            "task",
-            SPAWN_ARGS | {"background": True},
+            "subagent",
+            SPAWN_ARGS,
             Tool.DELEGATE,
-            SPAWN_ARGS | {"run_in_background": True},
+            SPAWN_INPUT | {"run_in_background": True},
         ),
         ("webfetch", {"url": "https://x.dev"}, Tool.WEB, {"url": "https://x.dev"}),
         ("glob", {"pattern": "*.py"}, Tool.OTHER, {"pattern": "*.py"}),
@@ -193,7 +217,7 @@ def test_a_table_not_of_codegen_tools_shape_is_refused(table: str) -> None:
 def test_a_tool_call_takes_its_vendor_free_name_and_claude_shaped_input(
     tool: str, args: JsonObject, neutral: Tool, named: JsonObject
 ) -> None:
-    assert parse_opencode(before(tool, args), TOOLS) == BeforeTool(
+    assert called(before(tool, args)) == BeforeTool(
         SESSION,
         CWD,
         BUILD_LEAD,
@@ -205,9 +229,9 @@ def test_a_tool_call_takes_its_vendor_free_name_and_claude_shaped_input(
 
 
 def test_a_shell_call_carries_the_sessions_earlier_commands() -> None:
-    payload = before("bash", {"command": "gh run view 7"}, ["ls", "gh run view 7"])
+    payload = before("shell", {"command": "gh run view 7"}, ["ls", "gh run view 7"])
 
-    assert parse_opencode(payload, TOOLS) == BeforeTool(
+    assert called(payload) == BeforeTool(
         SESSION,
         CWD,
         BUILD_LEAD,
@@ -220,10 +244,7 @@ def test_a_shell_call_carries_the_sessions_earlier_commands() -> None:
 
 
 def test_any_other_call_carries_no_history() -> None:
-    event = parse_opencode(before("read", {"filePath": "a"}, ["ls"]), TOOLS)
-
-    assert isinstance(event, BeforeTool)
-    assert event.history == ()
+    assert called(before("read", {"path": "a"}, ["ls"])).history == ()
 
 
 @pytest.mark.parametrize(
@@ -231,43 +252,55 @@ def test_any_other_call_carries_no_history() -> None:
     [("sub/dir", CWD / "sub/dir"), ("/elsewhere", Path("/elsewhere"))],
 )
 def test_a_shell_call_runs_in_its_workdir(workdir: str, cwd: Path) -> None:
-    event = parse_opencode(before("bash", {"command": "ls", "workdir": workdir}), TOOLS)
-
-    assert isinstance(event, BeforeTool)
-    assert event.cwd == cwd
+    assert called(before("shell", {"command": "ls", "workdir": workdir})).cwd == cwd
 
 
 def test_a_child_sessions_call_is_its_agents_in_the_root_session() -> None:
-    event = parse_opencode(in_child(before("bash", {"command": "ls"})), TOOLS)
+    event = called(in_child(before("shell", {"command": "ls"})))
 
-    assert isinstance(event, BeforeTool)
     assert (event.session, event.caller) == (SESSION, Spawned(WORKER))
 
 
 def test_a_child_whose_agent_is_not_yet_known_has_no_role() -> None:
-    event = parse_opencode(in_child(before("bash", {"command": "ls"}), None), TOOLS)
+    event = called(in_child(before("shell", {"command": "ls"}), None))
 
-    assert isinstance(event, BeforeTool)
     assert event.caller == Spawned(Agent(AgentId(CHILD), None))
 
 
-# ---- A spawn's model -------------------------------------------------------------------
+def test_a_lead_run_as_a_role_is_still_the_lead_and_names_it() -> None:
+    payload = before("shell", {"command": "ls"}) | {"agent": "review-lead"}
+
+    assert called(payload).caller == Root(Role("review-lead"))
+
+
+def test_a_tool_call_and_its_result_name_opencodes_call_id() -> None:
+    asked = called(before("read", {"path": "a"}, call="call_7"))
+    ran = parse_opencode(after("read", {"path": "a"}, "x", call="call_7"), TOOLS)
+
+    match asked, ran:
+        case BeforeTool(call=before_call), (AfterTool(call=after_call),):
+            assert (before_call, after_call) == (CallId("call_7"), CallId("call_7"))
+        case other:
+            pytest.fail(f"not a call and its result: {other!r}")
+
+
+# ---- A spawn: who makes it and its model ------------------------------------------------
 
 LEAD_MODEL = model_of("anthropic", "claude-opus-5-5")
-# A provider id: OpenCode's parseModel ends it at the first `/`.
-providers = st.text(min_size=1).filter(lambda provider: "/" not in provider)
 
 
 def spawn_model(payload: JsonObject) -> tuple[Json, str | None]:
     """The model a spawn names, as the kernel reads it, and its provider."""
-    event = parse_opencode(payload, TOOLS)
-    assert isinstance(event, BeforeTool)
+    event = called(payload)
     return event.input.get("model"), event.provider
 
 
 def test_a_spawn_names_its_agents_configured_model_and_provider() -> None:
     payload = before(
-        "task", SPAWN_ARGS, model=LEAD_MODEL, agent_models={"implementer": "zai/glm-5"}
+        "subagent",
+        SPAWN_ARGS,
+        model=LEAD_MODEL,
+        agent_models={"implementer": model_of("zai", "glm-5")},
     )
 
     assert spawn_model(payload) == ("glm-5", "zai")
@@ -275,40 +308,31 @@ def test_a_spawn_names_its_agents_configured_model_and_provider() -> None:
 
 def test_a_spawn_of_an_agent_with_no_model_names_the_spawners() -> None:
     payload = before(
-        "task", SPAWN_ARGS, model=LEAD_MODEL, agent_models={"reviewer": "zai/glm-5"}
+        "subagent",
+        SPAWN_ARGS,
+        model=LEAD_MODEL,
+        agent_models={"reviewer": model_of("zai", "glm-5")},
     )
 
     assert spawn_model(payload) == ("claude-opus-5-5", "anthropic")
 
 
 def test_a_spawn_with_no_model_known_names_none() -> None:
-    assert spawn_model(before("task", SPAWN_ARGS)) == (None, None)
+    assert spawn_model(before("subagent", SPAWN_ARGS)) == (None, None)
 
 
-def spawn_origin(payload: JsonObject) -> Origin:
-    """Who made a call, as the kernel reads it."""
-    event = parse_opencode(payload, TOOLS)
-    assert isinstance(event, BeforeTool)
-    return event.origin
-
-
-def test_the_spawners_envelope_reaches_the_kernel_as_the_spawners_call() -> None:
-    assert spawn_origin(before("task", SPAWN_ARGS) | {"origin": "spawner"}) == (
-        Origin.SPAWNER
+def test_a_spawns_own_model_argument_is_hidden_from_the_hooks() -> None:
+    assert spawn_model(before("subagent", SPAWN_ARGS | {"model": "zai/glm-5"})) == (
+        None,
+        None,
     )
 
 
-def test_a_call_whose_args_claim_the_spawner_is_the_agents_own() -> None:
-    args = SPAWN_ARGS | {"origin": "spawner"}
-
-    assert spawn_origin(before("task", args)) == Origin.AGENT
-
-
-def test_a_configured_model_splits_at_its_first_slash() -> None:
+def test_a_model_id_holding_a_slash_keeps_it() -> None:
     payload = before(
-        "task",
+        "subagent",
         SPAWN_ARGS,
-        agent_models={"implementer": "openrouter/anthropic/claude-x"},
+        agent_models={"implementer": model_of("openrouter", "anthropic/claude-x")},
     )
 
     assert spawn_model(payload) == ("anthropic/claude-x", "openrouter")
@@ -316,33 +340,135 @@ def test_a_configured_model_splits_at_its_first_slash() -> None:
 
 def test_any_other_call_names_no_model() -> None:
     payload = before(
-        "read", {"filePath": "a"}, model=LEAD_MODEL, agent_models={"build": "zai/glm-5"}
+        "read",
+        {"path": "a"},
+        model=LEAD_MODEL,
+        agent_models={"build": model_of("zai", "glm-5")},
     )
 
     assert spawn_model(payload) == (None, None)
 
 
-@given(providers, st.text(min_size=1))
-def test_a_provider_and_model_joined_by_a_slash_split_back(
-    provider: str, model: str
+@given(st.text(min_size=1), st.text(min_size=1), st.none() | st.text())
+def test_a_model_ref_names_its_provider_and_bare_id_whatever_its_variant(
+    provider: str, model: str, variant: str | None
 ) -> None:
-    assert model_ref(f"{provider}/{model}") == Model(
-        ModelId(model), ProviderName(provider)
-    )
+    ref = model_of(provider, model) | ({} if variant is None else {"variant": variant})
+
+    assert model_ref(ref) == Model(ModelId(model), ProviderName(provider))
 
 
-@pytest.mark.parametrize("ref", ["glm-5", "/glm-5", "zai/", 7, {"modelID": "glm-5"}])
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "zai/glm-5",
+        7,
+        {"modelID": "glm-5"},
+        {"providerID": "zai"},
+        {"providerID": "", "id": "glm-5"},
+        {"providerID": "zai", "id": ""},
+    ],
+)
 def test_a_model_not_as_opencode_names_one_is_refused(ref: Json) -> None:
     with pytest.raises(ValueError):
         _ = model_ref(ref)
 
 
-def test_a_rewritten_spawn_hands_no_model_back_to_the_task_tool() -> None:
-    rewritten = SPAWN_ARGS | {"model": "glm-5", "prompt": "Fuel: Low"}
+def spawn_origin(payload: JsonObject) -> Origin:
+    """Who made a call, as the kernel reads it."""
+    return called(payload).origin
 
-    told = verdict_to_opencode(Allow(None, rewritten), Tool.DELEGATE)
+
+def test_the_spawners_envelope_reaches_the_kernel_as_the_spawners_call() -> None:
+    payload = before("subagent", SPAWN_ARGS) | {"origin": "spawner"}
+
+    assert spawn_origin(payload) == Origin.SPAWNER
+
+
+def test_a_call_whose_args_claim_the_spawner_is_the_agents_own() -> None:
+    args = SPAWN_ARGS | {"origin": "spawner"}
+
+    assert spawn_origin(before("subagent", args)) == Origin.AGENT
+
+
+def test_the_spawners_spawn_waits_on_its_child() -> None:
+    payload = before("subagent", SPAWN_ARGS) | {"origin": "spawner"}
+
+    assert called(payload).input == SPAWN_INPUT | {"run_in_background": False}
+
+
+def test_a_rewritten_spawn_hands_back_the_agents_own_model_not_the_adapters() -> None:
+    asked = judged(before("subagent", SPAWN_ARGS | {"model": "zai/glm-5"}))
+    rewritten = SPAWN_INPUT | {
+        "model": "glm-4",
+        "prompt": "Fuel: Low",
+        "run_in_background": True,
+    }
+
+    told = verdict_to_opencode(Allow(None, rewritten), asked)
+
+    assert told == {"args": SPAWN_ARGS | {"prompt": "Fuel: Low", "model": "zai/glm-5"}}
+
+
+def test_a_rewritten_spawn_with_no_own_model_hands_back_none() -> None:
+    asked = judged(before("subagent", SPAWN_ARGS))
+    rewritten = SPAWN_INPUT | {"model": "glm-4", "prompt": "Fuel: Low"}
+
+    told = verdict_to_opencode(Allow(None, rewritten), asked)
 
     assert told == {"args": SPAWN_ARGS | {"prompt": "Fuel: Low"}}
+
+
+# ---- A shell call sets the root session ------------------------------------------------
+
+
+def test_a_shell_call_is_answered_with_its_command_setting_the_root_session() -> None:
+    asked = judged(before("shell", {"command": "ls", "timeout": 5}))
+
+    assert verdict_to_opencode(Allow(), asked) == {
+        "args": {"command": EXPORT + "ls", "timeout": 5}
+    }
+
+
+def test_a_childs_shell_call_sets_its_root_session_not_its_own() -> None:
+    asked = judged(in_child(before("shell", {"command": "ls"})))
+
+    assert verdict_to_opencode(Allow(), asked) == {"args": {"command": EXPORT + "ls"}}
+
+
+def test_a_root_session_id_is_quoted_for_the_shell() -> None:
+    payload = before("shell", {"command": "ls"}) | {
+        "sessionID": "ses x'y",
+        "rootID": "ses x'y",
+    }
+
+    told = verdict_to_opencode(Allow(), judged(payload))
+
+    assert told == {"args": {"command": "export STATE_SESSION='ses x'\"'\"'y'; ls"}}
+
+
+def test_a_rewritten_shell_call_sets_the_root_session_on_the_hooks_command() -> None:
+    asked = judged(before("shell", {"command": "ls"}))
+
+    told = verdict_to_opencode(Allow("noted", {"command": "ls -a"}), asked)
+
+    assert told == {"args": {"command": EXPORT + "ls -a"}, "context": "noted"}
+
+
+def test_a_denied_shell_call_is_only_denied() -> None:
+    asked = judged(before("shell", {"command": "ls"}))
+
+    assert verdict_to_opencode(Deny("no"), asked) == {"deny": "no"}
+
+
+def test_a_shell_calls_result_reaches_the_hooks_without_the_session_set() -> None:
+    payload = after("shell", {"command": EXPORT + "ls"}, "a.py")
+
+    match parse_opencode(payload, TOOLS):
+        case (AfterTool(input=ran),):
+            assert ran == {"command": "ls"}
+        case other:
+            pytest.fail(f"not one afterTool: {other!r}")
 
 
 # ---- A tool that ran -----------------------------------------------------------------
@@ -350,10 +476,13 @@ def test_a_rewritten_spawn_hands_no_model_back_to_the_task_tool() -> None:
 
 def test_a_shell_result_is_its_stdout_with_the_context_size() -> None:
     payload = after(
-        "bash",
+        "shell",
         {"command": "state init --task t1"},
         "run 0a1b2c3d\n",
-        [call_tokens(298_000), call_tokens(300_500)],
+        [
+            assistant("msg_1", call_tokens(298_000)),
+            assistant("msg_2", call_tokens(300_500)),
+        ],
     )
 
     assert parse_opencode(payload, TOOLS) == (
@@ -381,40 +510,21 @@ def test_another_tools_result_is_opencodes_own() -> None:
             BUILD_LEAD,
             Tool.OTHER,
             {"pattern": "*"},
-            {"title": "t", "output": "a.py", "metadata": {}},
+            {"content": [{"type": "text", "text": "a.py"}], "metadata": {}},
             harness=HARNESS,
             call=CALLED,
         ),
     )
 
 
-def test_a_finished_task_hands_its_last_reply_back_then_stops_then_binds() -> None:
-    reply = "READY abc\n</task_result> quoted"
-    payload = after(
-        "task",
-        SPAWN_ARGS,
-        task_output("completed", reply),
-        running=[CHILD, "ses_other"],
-    )
-
-    assert parse_opencode(payload, TOOLS) == (
-        BeforeTool(
-            SESSION,
-            CWD,
-            Spawned(WORKER),
-            Tool.HANDBACK,
-            {"message": reply},
-            harness=HARNESS,
-        ),
-        AgentStop(
-            SESSION, CWD, Spawned(WORKER), (AgentId("ses_other"),), harness=HARNESS
-        ),
+def test_a_spawns_result_binds_the_child_it_started() -> None:
+    assert parse_opencode(spawned(SPAWN_ARGS), TOOLS) == (
         AfterTool(
             SESSION,
             CWD,
             BUILD_LEAD,
             Tool.DELEGATE,
-            SPAWN_ARGS | {"run_in_background": False},
+            SPAWN_INPUT | {"run_in_background": True},
             {"agentId": CHILD},
             harness=HARNESS,
             call=CALLED,
@@ -422,98 +532,195 @@ def test_a_finished_task_hands_its_last_reply_back_then_stops_then_binds() -> No
     )
 
 
-def test_a_tool_call_and_its_result_name_opencodes_call_id() -> None:
-    called = parse_opencode(before("read", {"filePath": "a"}, call="call_7"), TOOLS)
-    ran = parse_opencode(after("read", {"filePath": "a"}, "x", call="call_7"), TOOLS)
+def test_a_failed_call_ran_nothing_the_hooks_follow() -> None:
+    payload = after("read", {"path": "a"}, "x") | {"status": "error", "result": None}
 
-    match called, ran:
-        case BeforeTool(call=before_call), (AfterTool(call=after_call),):
-            assert (before_call, after_call) == (CallId("call_7"), CallId("call_7"))
-        case other:
-            pytest.fail(f"not a call and its result: {other!r}")
+    assert parse_opencode(payload, TOOLS) == ()
 
 
-CHILD_SPENT: JsonObject = {
-    CHILD: call_tokens(100, read=20, write=5, output=30, reasoning=7)
-}
-# Input with the cache read and written; output with the reasoning.
-CHILD_USAGE = Usage(input=125, output=37, cache_read=20, cache_write=5)
+def test_a_spawns_result_that_names_no_child_is_refused() -> None:
+    with pytest.raises(ValueError, match="not a delegate call's result"):
+        _ = parse_opencode(after("subagent", SPAWN_ARGS, "started"), TOOLS)
 
 
-def test_a_finished_tasks_hand_back_and_stop_carry_the_tokens_its_child_spent() -> None:
-    spent: JsonObject = {**CHILD_SPENT, "ses_other": call_tokens(9_000)}
-    payload = after(
-        "task", SPAWN_ARGS, task_output("completed", "READY abc"), spent=spent
+# ---- A child's end -----------------------------------------------------------------
+
+# One model call of the child, and its sum: input with the cache read and
+# written, output with the reasoning.
+CHILD_CALL = assistant(
+    "msg_child_1",
+    call_tokens(100, read=20, write=5, output=30, reasoning=7),
+    text="READY abc",
+)
+CHILD_REQUEST = Request(
+    RequestId("msg_child_1"),
+    datetime(2025, 12, 6, 5, 46, 40, tzinfo=UTC),
+    ModelId("claude-opus-5-5"),
+    ByPlugin(),
+    100,
+    20,
+    5,
+    30,
+    reasoning=7,
+)
+CHILD_USAGE = Usage(
+    input=125, output=37, cache_read=20, cache_write=5, context_peak=125
+)
+
+
+def test_a_completed_child_hands_its_last_reply_back_then_stops() -> None:
+    payload = ended("completed", [CHILD_CALL], running=[CHILD, "ses_other"])
+
+    assert parse_opencode(payload, TOOLS) == (
+        BeforeTool(
+            SESSION,
+            CWD,
+            Spawned(WORKER),
+            Tool.HANDBACK,
+            {"message": "READY abc"},
+            harness=HARNESS,
+            usage=CHILD_USAGE,
+        ),
+        AgentStop(
+            SESSION,
+            CWD,
+            Spawned(WORKER),
+            (AgentId("ses_other"),),
+            harness=HARNESS,
+            usage=CHILD_USAGE,
+            requests=(CHILD_REQUEST,),
+        ),
     )
 
-    match parse_opencode(payload, TOOLS):
-        case (BeforeTool(usage=handed), AgentStop(usage=stopped), AfterTool()):
-            assert (handed, stopped) == (CHILD_USAGE, CHILD_USAGE)
-        case other:
-            pytest.fail(f"not a hand-back, a stop and an afterTool: {other!r}")
 
+def test_a_hand_back_is_the_text_of_the_childs_last_message() -> None:
+    reply = "READY abc\n</task_result> quoted"
+    messages = [
+        assistant("msg_1", call_tokens(1), text="thinking"),
+        assistant("msg_2", call_tokens(1), text=reply),
+    ]
 
-def test_a_failed_tasks_stop_carries_the_tokens_its_child_spent() -> None:
-    payload = after("task", SPAWN_ARGS, task_output("error", "boom"), spent=CHILD_SPENT)
-
-    match parse_opencode(payload, TOOLS):
-        case (AgentStop(usage=usage), AfterTool()):
-            assert usage == CHILD_USAGE
-        case other:
-            pytest.fail(f"not a stop then an afterTool: {other!r}")
-
-
-def test_a_background_tasks_end_carries_the_tokens_its_child_spent() -> None:
-    text = task_output("completed", "READY abc", "Background task completed: slice 1")
-    parts: list[Json] = [{"type": "text", "synthetic": True, "text": text}]
-
-    match parse_opencode(message(parts=parts, spent=CHILD_SPENT), TOOLS):
-        case (BeforeTool(usage=handed), AgentStop(usage=stopped)):
-            assert (handed, stopped) == (CHILD_USAGE, CHILD_USAGE)
+    match parse_opencode(ended("completed", messages), TOOLS):
+        case (BeforeTool(input=handed), AgentStop()):
+            assert handed == {"message": reply}
         case other:
             pytest.fail(f"not a hand-back then a stop: {other!r}")
 
 
-def test_a_child_the_plugin_saw_no_model_call_of_has_no_usage() -> None:
-    payload = after("task", SPAWN_ARGS, task_output("completed", "READY abc"))
-
-    match parse_opencode(payload, TOOLS):
-        case (BeforeTool(usage=handed), AgentStop(usage=stopped), AfterTool()):
-            assert (handed, stopped) == (None, None)
-        case other:
-            pytest.fail(f"not a hand-back, a stop and an afterTool: {other!r}")
-
-
-def test_a_background_task_started_only_binds() -> None:
-    payload = after(
-        "task",
-        SPAWN_ARGS | {"background": True},
-        task_output("running", "started", "Background task started"),
+def test_a_cancelled_child_only_stops_with_what_it_spent() -> None:
+    assert parse_opencode(ended("cancelled", [CHILD_CALL]), TOOLS) == (
+        AgentStop(
+            SESSION,
+            CWD,
+            Spawned(WORKER),
+            (),
+            harness=HARNESS,
+            usage=CHILD_USAGE,
+            requests=(CHILD_REQUEST,),
+        ),
     )
 
-    match parse_opencode(payload, TOOLS):
-        case (AfterTool(output=output),):
-            assert output == {"agentId": CHILD}
+
+@pytest.mark.parametrize("state", ["running", "error"])
+def test_a_running_or_failed_child_gives_no_event(state: str) -> None:
+    assert parse_opencode(ended(state, [CHILD_CALL]), TOOLS) == ()
+
+
+def test_a_child_with_no_finished_model_call_hands_back_nothing_and_spent_none() -> (
+    None
+):
+    in_flight = assistant("msg_1", None, completed=None)
+
+    match parse_opencode(ended("completed", [in_flight]), TOOLS):
+        case (
+            BeforeTool(input=handed, usage=None),
+            AgentStop(usage=None, requests=()),
+        ):
+            assert handed == {"message": ""}
         case other:
-            pytest.fail(f"not one afterTool: {other!r}")
+            pytest.fail(f"not an empty hand-back then a stop: {other!r}")
 
 
-def test_a_failed_task_stops_with_no_hand_back() -> None:
-    payload = after("task", SPAWN_ARGS, task_output("error", "boom"))
-
-    match parse_opencode(payload, TOOLS):
-        case (AgentStop(caller=caller, running=()), AfterTool()):
-            assert caller == Spawned(WORKER)
+def test_a_child_whose_agent_is_not_yet_known_stops_with_no_role() -> None:
+    match parse_opencode(ended("cancelled", agent=None), TOOLS):
+        case (AgentStop(caller=caller),):
+            assert caller == Spawned(Agent(AgentId(CHILD), None))
         case other:
-            pytest.fail(f"not a stop then an afterTool: {other!r}")
+            pytest.fail(f"not one stop: {other!r}")
 
 
-def test_a_task_output_that_is_no_task_block_is_refused() -> None:
-    with pytest.raises(ValueError, match="no <task> block"):
-        _ = parse_opencode(after("task", SPAWN_ARGS, "done"), TOOLS)
+# ---- Requests: one per finished model call ----------------------------------------------
 
 
-# ---- Messages, commands, stops -------------------------------------------------------
+def lead_requests(messages: Sequence[Json]) -> tuple[Request, ...]:
+    match parse_opencode(idle(messages=messages), TOOLS):
+        case (AgentStop(requests=requests),):
+            return requests
+        case other:
+            pytest.fail(f"not one stop: {other!r}")
+
+
+def test_a_finished_message_is_a_request_keyed_by_its_id_with_opencodes_counts() -> (
+    None
+):
+    message_tokens = call_tokens(11, read=22, write=33, output=44, reasoning=55)
+
+    assert lead_requests([assistant("msg_a", message_tokens)]) == (
+        Request(
+            RequestId("msg_a"),
+            datetime(2025, 12, 6, 5, 46, 40, tzinfo=UTC),
+            ModelId("claude-opus-5-5"),
+            ByPlugin(),
+            11,
+            22,
+            33,
+            44,
+            reasoning=55,
+        ),
+    )
+
+
+def test_a_message_in_flight_or_failed_is_no_request() -> None:
+    messages = [
+        assistant("msg_done", call_tokens(1)),
+        assistant("msg_in_flight", call_tokens(1), completed=None),
+        assistant("msg_failed", None),
+    ]
+
+    assert [request.id for request in lead_requests(messages)] == ["msg_done"]
+
+
+def test_a_request_names_the_bare_model_id_its_message_ran_on() -> None:
+    message_model = model_of("zai", "glm-5") | {"variant": "high"}
+
+    (request,) = lead_requests(
+        [assistant("msg_a", call_tokens(1), model=message_model)]
+    )
+
+    assert request.model == ModelId("glm-5")
+
+
+def test_a_request_is_logged_at_its_messages_completion_to_the_millisecond() -> None:
+    (request,) = lead_requests(
+        [assistant("msg_a", call_tokens(1), completed=1_765_000_000_123)]
+    )
+
+    assert request.time == datetime(2025, 12, 6, 5, 46, 40, 123_000, tzinfo=UTC)
+
+
+def test_a_request_reaches_the_hooks_from_the_plugin_with_no_effort() -> None:
+    stop = parse_opencode(idle(messages=[assistant("msg_a", call_tokens(1))]), TOOLS)
+
+    match stop:
+        case (AgentStop() as event,):
+            wire = cast("JsonObject", json.loads(emit_event(event)))
+            (request,) = cast("list[JsonObject]", wire["requests"])
+            assert (request["source"], request["effort"]) == ("plugin", None)
+        case other:
+            pytest.fail(f"not one stop: {other!r}")
+
+
+# ---- Messages, commands, stops, failures -------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -537,7 +744,6 @@ def test_the_leads_first_message_starts_an_opencode_session_with_no_transcript(
 
 
 def test_the_leads_first_message_starts_the_session_on_the_model_it_asks_for() -> None:
-    # chat.message's message.model carries the variant too.
     asked = model_of("zai", "glm-5") | {"variant": "high"}
 
     assert parse_opencode(message(first=True, model=asked), TOOLS) == (
@@ -568,37 +774,8 @@ def test_a_later_message_starts_nothing() -> None:
     assert parse_opencode(message(first=False, created=False), TOOLS) == ()
 
 
-def test_a_background_tasks_end_in_the_parents_message_hands_back_and_stops() -> None:
-    text = task_output("completed", "READY abc", "Background task completed: slice 1")
-    parts: list[Json] = [{"type": "text", "synthetic": True, "text": text}]
-
-    assert parse_opencode(message(parts=parts, running=[CHILD]), TOOLS) == (
-        BeforeTool(
-            SESSION,
-            CWD,
-            Spawned(WORKER),
-            Tool.HANDBACK,
-            {"message": "READY abc"},
-            harness=HARNESS,
-        ),
-        AgentStop(SESSION, CWD, Spawned(WORKER), (), harness=HARNESS),
-    )
-
-
-@pytest.mark.parametrize(
-    "part",
-    [
-        {"type": "text", "text": task_output("completed", "typed by a person")},
-        {"type": "text", "synthetic": True, "text": "Called the read tool"},
-        {"type": "file", "synthetic": True, "url": "file:///a"},
-    ],
-)
-def test_any_other_part_of_a_later_message_tells_nothing(part: JsonObject) -> None:
-    assert parse_opencode(message(parts=[part]), TOOLS) == ()
-
-
 def test_a_command_expands_a_skill() -> None:
-    assert parse_opencode(envelope("command", command="engineer"), TOOLS) == (
+    assert parse_opencode(command("engineer"), TOOLS) == (
         PromptExpansion(
             SESSION,
             CWD,
@@ -611,38 +788,63 @@ def test_a_command_expands_a_skill() -> None:
 
 
 def test_the_root_going_idle_stops_the_lead_with_its_running_children() -> None:
-    assert parse_opencode(envelope("idle", running=[CHILD]), TOOLS) == (
+    assert parse_opencode(idle([CHILD]), TOOLS) == (
         AgentStop(SESSION, CWD, BUILD_LEAD, (AgentId(CHILD),), harness=HARNESS),
     )
 
 
-def test_a_lead_run_as_a_role_is_still_the_lead_and_names_it() -> None:
-    payload = before("bash", {"command": "ls"}) | {"agent": "review-lead"}
-
-    match parse_opencode(payload, TOOLS):
-        case BeforeTool(caller=caller):
-            assert caller == Root(Role("review-lead"))
-        case asked:
-            raise AssertionError(asked)
-
-
-def test_a_child_agent_names_its_own_role_not_a_lead_role() -> None:
-    match parse_opencode(in_child(before("bash", {"command": "ls"})), TOOLS):
-        case BeforeTool(caller=caller):
-            assert caller == Spawned(WORKER)
-        case asked:
-            raise AssertionError(asked)
+def test_the_leads_stop_names_its_requests_but_no_usage() -> None:
+    assert parse_opencode(idle(messages=[CHILD_CALL]), TOOLS) == (
+        AgentStop(
+            SESSION, CWD, BUILD_LEAD, (), harness=HARNESS, requests=(CHILD_REQUEST,)
+        ),
+    )
 
 
 def test_a_child_going_idle_stops_nothing() -> None:
-    assert parse_opencode(in_child(envelope("idle", running=[])), TOOLS) == ()
+    assert parse_opencode(in_child(idle(messages=[CHILD_CALL])), TOOLS) == ()
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "detail"),
+    [
+        (
+            {"type": "provider.rate-limit", "message": "slow down"},
+            ErrorKind.RATE_LIMITED,
+            "slow down",
+        ),
+        (
+            {"type": "provider.auth", "message": "no key"},
+            ErrorKind.AUTH_FAILED,
+            "no key",
+        ),
+        ({"type": "provider.quota"}, ErrorKind.ACCOUNT_BLOCKED, ""),
+        ({"type": "output-limit", "message": "long"}, ErrorKind.OUTPUT_LIMIT, "long"),
+        ({"type": "provider.new-kind", "message": "?"}, ErrorKind.UNKNOWN, "?"),
+        (None, ErrorKind.UNKNOWN, ""),
+    ],
+)
+def test_a_failed_execution_is_an_agent_error_of_its_kind(
+    error: Json, kind: ErrorKind, detail: str
+) -> None:
+    assert parse_opencode(failed(error), TOOLS) == (
+        AgentError(SESSION, CWD, BUILD_LEAD, kind, detail, harness=HARNESS),
+    )
+
+
+def test_a_childs_failed_execution_is_the_childs_agent_error() -> None:
+    match parse_opencode(in_child(failed({"type": "provider.internal"})), TOOLS):
+        case (AgentError(caller=caller, kind=kind),):
+            assert (caller, kind) == (Spawned(WORKER), ErrorKind.SERVER_ERROR)
+        case other:
+            pytest.fail(f"not one agentError: {other!r}")
 
 
 # ---- A model call's context --------------------------------------------------------
 
 
-def context_of(tokens: Sequence[Json]) -> ContextSize | None:
-    match parse_opencode(after("glob", {}, "x", tokens), TOOLS):
+def context_of(messages: Sequence[Json]) -> ContextSize | None:
+    match parse_opencode(after("glob", {}, "x", messages), TOOLS):
         case (AfterTool(context=context),):
             return context
         case other:
@@ -650,36 +852,40 @@ def context_of(tokens: Sequence[Json]) -> ContextSize | None:
 
 
 def test_the_context_is_the_newest_calls_input_and_cache_after_the_one_before() -> None:
-    tokens = [
-        call_tokens(9),
-        call_tokens(100, read=20, write=3, output=50),
-        call_tokens(200, read=40, write=5, output=60),
+    messages = [
+        assistant("msg_1", call_tokens(9)),
+        assistant("msg_2", call_tokens(100, read=20, write=3, output=50)),
+        assistant("msg_3", call_tokens(200, read=40, write=5, output=60)),
     ]
 
-    assert context_of(tokens) == ContextSize(245, 123)
+    assert context_of(messages) == ContextSize(245, 123)
 
 
-def test_a_call_with_no_tokens_counted_yet_is_skipped() -> None:
-    tokens = [call_tokens(100), call_tokens(200), call_tokens(0)]
+def test_a_message_not_yet_finished_is_skipped() -> None:
+    messages = [
+        assistant("msg_1", call_tokens(100)),
+        assistant("msg_2", call_tokens(200)),
+        assistant("msg_3", None, completed=None),
+    ]
 
-    assert context_of(tokens) == ContextSize(200, 100)
+    assert context_of(messages) == ContextSize(200, 100)
 
 
 @pytest.mark.parametrize(
-    ("tokens", "context"),
+    ("messages", "context"),
     [
         ([], None),
-        ([call_tokens(0)], None),
-        ([call_tokens(100)], ContextSize(100, None)),
+        ([assistant("msg_1", None, completed=None)], None),
+        ([assistant("msg_1", call_tokens(100))], ContextSize(100, None)),
     ],
 )
-def test_a_session_with_fewer_than_two_counted_calls_has_less_context(
-    tokens: list[Json], context: ContextSize | None
+def test_a_session_with_fewer_than_two_finished_calls_has_less_context(
+    messages: list[Json], context: ContextSize | None
 ) -> None:
-    assert context_of(tokens) == context
+    assert context_of(messages) == context
 
 
-# ---- apply_patch, OpenCode's edit on gpt- models -----------------------------------
+# ---- patch, OpenCode's edit on gpt- models -----------------------------------------
 
 
 def patch(*lines: str) -> JsonObject:
@@ -703,7 +909,7 @@ def patch(*lines: str) -> JsonObject:
 def test_a_patch_of_one_file_is_an_edit_of_it(lines: list[str]) -> None:
     args = patch(*lines)
 
-    assert parse_opencode(before("apply_patch", args), TOOLS) == BeforeTool(
+    assert called(before("patch", args)) == BeforeTool(
         SESSION,
         CWD,
         BUILD_LEAD,
@@ -727,7 +933,7 @@ def test_a_patch_of_several_files_or_none_is_an_edit_of_no_one_file(
 ) -> None:
     args = patch(*lines)
 
-    assert parse_opencode(before("apply_patch", args), TOOLS) == BeforeTool(
+    assert called(before("patch", args)) == BeforeTool(
         SESSION,
         CWD,
         BUILD_LEAD,
@@ -738,38 +944,46 @@ def test_a_patch_of_several_files_or_none_is_an_edit_of_no_one_file(
     )
 
 
+# ---- Envelopes it cannot read ---------------------------------------------------------
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         [],
         {
             k: v
-            for k, v in before("bash", {"command": "ls"}).items()
+            for k, v in before("shell", {"command": "ls"}).items()
             if k != "directory"
         },
         envelope("halt", running=[]),
-        in_child(envelope("idle", running=[])) | {"agent": 3},
-        {
-            k: v
-            for k, v in in_child(envelope("idle", running=[])).items()
-            if k != "agent"
-        },
+        in_child(idle()) | {"agent": 3},
+        {k: v for k, v in in_child(idle()).items() if k != "agent"},
         message() | {"first": "yes"},
         message() | {"created": None},
-        before("bash", {"command": "ls"}) | {"history": [3]},
-        after("bash", {"command": "ls"}, "x", [{"input": "many"}]),
-        after("bash", {"command": "ls"}, "x", [call_tokens(1) | {"cache": {}}]),
-        after(
-            "task",
-            SPAWN_ARGS,
-            task_output("completed", "READY abc"),
-            spent={CHILD: {"input": 1}},
-        ),
-        before("bash", {"command": "ls"}) | {"callID": None},
-        before("bash", {"command": "ls"}) | {"model": "glm-5"},
-        {k: v for k, v in before("read", {}).items() if k != "agentModels"},
-        before("task", SPAWN_ARGS, agent_models={"implementer": "glm-5"}),
         message() | {"model": {"modelID": "glm-5"}},
+        before("shell", {"command": "ls"}) | {"history": [3]},
+        before("shell", {"command": "ls"}) | {"callID": None},
+        before("shell", {"command": "ls"}) | {"model": "zai/glm-5"},
+        {k: v for k, v in before("read", {}).items() if k != "agentModels"},
+        before("subagent", SPAWN_ARGS, agent_models={"implementer": "zai/glm-5"}),
+        after("shell", {"command": "ls"}, "x", [{"input": "many"}]),
+        after(
+            "shell",
+            {"command": "ls"},
+            "x",
+            [assistant("msg_1", call_tokens(1) | {"cache": {}})],
+        ),
+        after(
+            "shell",
+            {"command": "ls"},
+            "x",
+            [assistant("msg_1", call_tokens(1)) | {"model": None}],
+        ),
+        ended("completed", [assistant("msg_1", {"input": 1})]),
+        ended("paused"),
+        ended("completed") | {"metadata": {"source": "user", "childID": CHILD}},
+        envelope("failed"),
     ],
 )
 def test_an_envelope_it_cannot_read_is_refused(payload: Json) -> None:
@@ -789,14 +1003,16 @@ def test_an_envelope_it_cannot_read_is_refused(payload: Json) -> None:
         (Deny("no", "see the docs"), {"deny": "no\n\nsee the docs"}),
         (
             Allow(None, {"file_path": "b.py", "limit": 20}),
-            {"args": {"filePath": "b.py", "limit": 20}},
+            {"args": {"path": "b.py", "limit": 20}},
         ),
     ],
 )
 def test_a_verdict_becomes_what_the_plugin_does(
     verdict: Verdict, output: JsonObject
 ) -> None:
-    assert verdict_to_opencode(verdict, Tool.READ) == output
+    assert (
+        verdict_to_opencode(verdict, judged(before("read", {"path": "a.py"}))) == output
+    )
 
 
 # ---- Properties -------------------------------------------------------------------------
@@ -804,64 +1020,48 @@ def test_a_verdict_becomes_what_the_plugin_does(
 tool_names = st.sampled_from(sorted(TOOLS)) | st.text()
 ids = st.text(min_size=1)
 counts = st.integers(min_value=0)
-
-
-def text_part(synthetic: bool, text: str) -> Json:  # noqa: FBT001 - a builder's field
-    return {"type": "text", "synthetic": synthetic, "text": text}
+# Epoch ms up to 2100.
+completions = st.integers(min_value=0, max_value=4_102_444_800_000)
+models = st.builds(model_of, ids, ids)
+# Each token kind drawn on its own.
+message_tokens = st.builds(call_tokens, counts, counts, counts, counts, counts)
+finished_messages = st.builds(
+    assistant, ids, message_tokens, completions, models, st.none() | st.text()
+)
+# A message in flight (no completion) or failed (no tokens) as well.
+any_messages = st.lists(
+    finished_messages
+    | st.builds(assistant, ids, st.none(), completions, models)
+    | st.builds(assistant, ids, message_tokens, st.none(), models),
+    max_size=4,
+)
+asked_models = st.none() | models
+agent_models = st.dictionaries(st.sampled_from(["implementer", "reviewer"]), models)
+end_states = st.sampled_from(["running", "completed", "error", "cancelled"])
 
 
 def child_caller(child: str, agent: str | None) -> JsonObject:
     return {"sessionID": child, "agent": agent}
 
 
-def task_ran(output: str, running: list[str], spent: JsonObject) -> JsonObject:
-    return after("task", SPAWN_ARGS, output, (), running, spent=spent)
-
-
-def command(name: str) -> JsonObject:
-    return envelope("command", command=name)
-
-
-def idle(running: list[str]) -> JsonObject:
-    return envelope("idle", running=[*running])
-
-
-def message_of(  # noqa: PLR0913 - one parameter per envelope field
-    parts: list[Json],
-    running: list[str],
-    first: bool,  # noqa: FBT001 - a builder's field
-    created: bool,  # noqa: FBT001 - a builder's field
-    spent: JsonObject,
-    model: Json,
-) -> JsonObject:
-    return message(
-        parts, running, first=first, created=created, spent=spent, model=model
-    )
-
-
 def called_by(shape: JsonObject, caller: JsonObject) -> JsonObject:
     return shape | caller
 
 
-tokens_lists = st.lists(st.builds(call_tokens, counts, counts, counts, counts))
-spents = st.dictionaries(
-    st.sampled_from([CHILD, "ses_other"]),
-    st.builds(call_tokens, counts, counts, counts, counts, counts),
-)
-task_texts = st.builds(
-    task_output,
-    st.sampled_from(["running", "completed", "error"]),
-    st.text(),
-    st.none() | st.text(alphabet=st.characters(exclude_characters="<")),
-)
-parts = st.lists(
-    st.builds(text_part, st.booleans(), task_texts | st.text()), max_size=3
-)
-asked_models = st.none() | st.builds(model_of, st.text(), st.text())
-agent_models = st.dictionaries(
-    st.sampled_from(["implementer", "reviewer"]),
-    st.builds("{}/{}".format, providers, st.text(min_size=1)),
-)
+def message_of(
+    first: bool,  # noqa: FBT001 - a builder's field
+    created: bool,  # noqa: FBT001 - a builder's field
+    model: Json,
+) -> JsonObject:
+    return message(first=first, created=created, model=model)
+
+
+def ended_of(
+    state: str, messages: list[Json], running: list[str], agent: str | None
+) -> JsonObject:
+    return ended(state, messages, running, agent=agent)
+
+
 callers = st.just(cast("JsonObject", {})) | st.builds(
     child_caller, ids.filter(lambda child: child != LEAD), st.none() | st.text()
 )
@@ -879,44 +1079,44 @@ well_formed = st.builds(
         ),
         st.builds(
             before,
-            st.just("task"),
+            st.just("subagent"),
             st.just(SPAWN_ARGS),
             model=asked_models,
             agent_models=agent_models,
         ),
         st.builds(
             after,
-            tool_names.filter(lambda tool: tool != "task"),
+            tool_names.filter(lambda tool: tool != "subagent"),
             json_objects,
             st.text(),
-            tokens_lists,
-            st.lists(ids),
+            any_messages,
             call=st.text(),
         ),
-        st.builds(task_ran, task_texts, st.lists(ids), spents),
-        st.builds(
-            message_of,
-            parts,
-            st.lists(ids),
-            st.booleans(),
-            st.booleans(),
-            spents,
-            asked_models,
-        ),
+        st.builds(spawned, st.just(SPAWN_ARGS), ids),
+        st.builds(ended_of, end_states, any_messages, st.lists(ids), st.none() | ids),
+        st.builds(message_of, st.booleans(), st.booleans(), asked_models),
         st.builds(command, st.text()),
-        st.builds(idle, st.lists(ids)),
+        st.builds(idle, st.lists(ids), any_messages),
+        st.builds(failed, json_values),
     ),
     callers,
 )
+
+
+def events_of(payload: JsonObject) -> tuple[Event, ...]:
+    match parse_opencode(payload, TOOLS):
+        case Judged(event=event):
+            return (event,)
+        case tuple() as events:
+            return events
 
 
 @given(well_formed)
 def test_every_envelope_gives_events_the_hooks_read_back_as_sent(
     payload: JsonObject,
 ) -> None:
-    asked = parse_opencode(payload, TOOLS)
+    events = events_of(payload)
 
-    events = (asked,) if isinstance(asked, BeforeTool) else asked
     assert [parse_event(emit_event(event)) for event in events] == list(events)
 
 
@@ -927,15 +1127,13 @@ unnamed_tools = st.text().filter(lambda name: name not in TOOLS)
     st.builds(
         called_by,
         st.builds(before, unnamed_tools, json_objects, st.lists(st.text()))
-        | st.builds(
-            after, unnamed_tools, json_objects, st.text(), tokens_lists, st.lists(ids)
-        ),
+        | st.builds(after, unnamed_tools, json_objects, st.text(), any_messages),
         callers,
     )
 )
 def test_a_tool_the_table_does_not_name_is_other(payload: JsonObject) -> None:
-    match parse_opencode(payload, TOOLS):
-        case BeforeTool(tool=tool) | (AfterTool(tool=tool),):
+    match events_of(payload):
+        case (BeforeTool(tool=tool),) | (AfterTool(tool=tool),):
             assert tool == Tool.OTHER
         case other:
             pytest.fail(f"no tool event: {other!r}")
@@ -951,18 +1149,19 @@ FIELDS = [
     "tool",
     "args",
     "callID",
+    "origin",
     "history",
     "model",
     "agentModels",
-    "output",
-    "tokens",
-    "running",
-    "spent",
+    "status",
+    "result",
+    "messages",
     "first",
     "created",
-    "parts",
-    "agents",
     "command",
+    "running",
+    "metadata",
+    "error",
 ]
 
 
@@ -976,9 +1175,81 @@ def test_any_envelope_parses_or_is_refused_cleanly(
         _ = parse_opencode(broken, TOOLS)
 
 
-@given(st.text(min_size=1), st.none() | st.text(min_size=1), st.sampled_from(Tool))
-def test_a_deny_keeps_its_reason(reason: str, context: str | None, tool: Tool) -> None:
-    told = verdict_to_opencode(Deny(reason, context), tool)
+def stop_of(payload: JsonObject) -> AgentStop:
+    match events_of(payload):
+        case (*_, AgentStop() as stop):
+            return stop
+        case other:
+            pytest.fail(f"no stop: {other!r}")
+
+
+@given(
+    st.sampled_from(["completed", "cancelled"]), st.lists(finished_messages, max_size=4)
+)
+def test_a_childs_stop_spends_the_sum_of_its_requests(
+    state: str, messages: list[Json]
+) -> None:
+    stop = stop_of(ended(state, messages))
+    requests = stop.requests
+    context = [r.input + r.cache_read + r.cache_write for r in requests]
+
+    assert stop.usage == (
+        Usage(
+            input=sum(context),
+            output=sum(r.output + (r.reasoning or 0) for r in requests),
+            cache_read=sum(r.cache_read for r in requests),
+            cache_write=sum(r.cache_write for r in requests),
+            context_peak=max(context),
+        )
+        if requests
+        else None
+    )
+
+
+@given(any_messages)
+def test_a_stop_names_one_request_per_finished_message_with_its_counts_raw(
+    messages: list[Json],
+) -> None:
+    finished = [
+        cast("JsonObject", message)
+        for message in messages
+        if "tokens" in cast("JsonObject", message)
+        and "completed" in cast("JsonObject", cast("JsonObject", message)["time"])
+    ]
+
+    stop = stop_of(idle(messages=messages))
+
+    assert [
+        (r.id, r.input, r.cache_read, r.cache_write, r.output, r.reasoning)
+        for r in stop.requests
+    ] == [
+        (
+            message["id"],
+            tokens["input"],
+            cast("JsonObject", tokens["cache"])["read"],
+            cast("JsonObject", tokens["cache"])["write"],
+            tokens["output"],
+            tokens["reasoning"],
+        )
+        for message in finished
+        for tokens in [cast("JsonObject", message["tokens"])]
+    ]
+
+
+@given(st.lists(finished_messages, max_size=4))
+def test_a_childs_hand_back_spends_what_its_stop_does(messages: list[Json]) -> None:
+    match events_of(ended("completed", messages)):
+        case (BeforeTool(usage=handed), AgentStop(usage=stopped)):
+            assert handed == stopped
+        case other:
+            pytest.fail(f"not a hand-back then a stop: {other!r}")
+
+
+@given(
+    st.text(min_size=1), st.none() | st.text(min_size=1), st.sampled_from(sorted(TOOLS))
+)
+def test_a_deny_keeps_its_reason(reason: str, context: str | None, tool: str) -> None:
+    told = verdict_to_opencode(Deny(reason, context), judged(before(tool, {})))
 
     assert cast("str", told["deny"]).startswith(reason)
 
@@ -1000,19 +1271,22 @@ neutral_inputs = st.dictionaries(
 
 
 @given(st.sampled_from(sorted(TOOLS)), neutral_inputs)
-def test_a_rewrite_reaches_opencode_as_the_input_the_hooks_wrote(
+def test_a_rewrite_reaches_the_after_hooks_as_the_input_the_hooks_wrote(
     tool: str, rewritten: JsonObject
 ) -> None:
-    args = verdict_to_opencode(Allow(None, rewritten), TOOLS[tool])["args"]
+    args = verdict_to_opencode(Allow(None, rewritten), judged(before(tool, {})))["args"]
 
-    event = parse_opencode(before(tool, cast("JsonObject", args)), TOOLS)
-    # A task the hooks wrote no flag for runs in the foreground.
-    foreground: JsonObject = (
-        {"run_in_background": False} if TOOLS[tool] is Tool.DELEGATE else {}
+    ran = after(tool, cast("JsonObject", args), "x", metadata={"sessionID": CHILD})
+    # The agent's own spawn always runs in the background, whatever the hooks wrote.
+    background: JsonObject = (
+        {"run_in_background": True} if TOOLS[tool] is Tool.DELEGATE else {}
     )
 
-    assert isinstance(event, BeforeTool)
-    assert event.input == foreground | rewritten
+    match events_of(ran):
+        case (AfterTool(input=input_),):
+            assert input_ == rewritten | background
+        case other:
+            pytest.fail(f"not one afterTool: {other!r}")
 
 
 # ---- The built adapter ---------------------------------------------------------------------
@@ -1072,10 +1346,10 @@ def test_the_built_adapter_rewrites_a_call_in_opencodes_names(tmp_path: Path) ->
         ]
     }
 
-    told = opencode(tmp_path, manifest, before("read", {"filePath": "/w/a.py"}))
+    told = opencode(tmp_path, manifest, before("read", {"path": "/w/a.py"}))
 
     assert told == {
-        "args": {"filePath": "/w/a.py", "limit": 200},
+        "args": {"path": "/w/a.py", "limit": 200},
         "context": "hook broken: exit 2: \n\nbounded",
     }
 
@@ -1087,12 +1361,20 @@ def test_the_built_adapter_denies_with_the_reason(tmp_path: Path) -> None:
         ]
     }
 
-    assert opencode(tmp_path, manifest, before("bash", {"command": "ls"})) == {
+    assert opencode(tmp_path, manifest, before("shell", {"command": "ls"})) == {
         "deny": "no"
     }
 
 
-def test_the_built_adapter_tells_the_parent_of_a_task_but_not_the_hand_back(
+def test_the_built_adapter_sets_the_root_session_on_every_shell_call(
+    tmp_path: Path,
+) -> None:
+    told = opencode(tmp_path, {}, before("shell", {"command": "ls"}))
+
+    assert told == {"args": {"command": EXPORT + "ls"}}
+
+
+def test_the_built_adapter_tells_the_parent_of_a_spawn_but_not_of_its_end(
     tmp_path: Path,
 ) -> None:
     manifest: JsonObject = {
@@ -1100,22 +1382,19 @@ def test_the_built_adapter_tells_the_parent_of_a_task_but_not_the_hand_back(
         "agentStop": [declared("stop", None, TELL_EVENT)],
         "afterTool": [declared("bind", ["delegate"], TELL_TOOL)],
     }
-    payload = after("task", SPAWN_ARGS, task_output("completed", "READY abc"))
 
-    assert opencode(tmp_path, manifest, payload) == {"context": "delegate"}
+    assert opencode(tmp_path, manifest, spawned(SPAWN_ARGS)) == {"context": "delegate"}
+    assert opencode(tmp_path, manifest, handed_back("READY abc")) == {}
 
 
-def test_the_built_adapter_joins_the_notes_of_a_message(tmp_path: Path) -> None:
-    manifest: JsonObject = {
-        "sessionStart": [declared("start", None, TELL_EVENT)],
-        "beforeTool": [declared("handback", ["handback"], TELL_EVENT)],
-    }
-    text = task_output("completed", "READY abc", "Background task completed: x")
-    payload = message(
-        [{"type": "text", "synthetic": True, "text": text}], first=True, created=True
-    )
+def test_the_built_adapter_answers_the_leads_start_with_its_note(
+    tmp_path: Path,
+) -> None:
+    manifest: JsonObject = {"sessionStart": [declared("start", None, TELL_EVENT)]}
 
-    assert opencode(tmp_path, manifest, payload) == {"context": "sessionStart"}
+    told = opencode(tmp_path, manifest, message(first=True, created=True))
+
+    assert told == {"context": "sessionStart"}
 
 
 @pytest.mark.parametrize(("opencode_tool", "name"), sorted(TOOLS.items()))
@@ -1126,7 +1405,7 @@ def test_the_built_adapter_knows_every_tool_the_table_deploys(
 
     told = opencode(tmp_path, manifest, before(opencode_tool, {}))
 
-    assert told == {"context": name.value}
+    assert told.get("context") == name.value
 
 
 def test_the_built_adapter_refuses_what_it_cannot_read_and_lets_opencode_go_on(
@@ -1170,7 +1449,7 @@ def test_a_call_on_a_matching_file_carries_its_rule_after_the_unpathed_ones(
 ) -> None:
     always = project_rule(tmp_path, "always.md", "Be brief.\n")
     python = project_rule(tmp_path, "python.md", PY_RULE)
-    file: JsonObject = {"filePath": str(tmp_path / "a.py")}
+    file: JsonObject = {"path": str(tmp_path / "a.py")}
 
     told = opencode(tmp_path, {}, after(tool, file | args, "x", directory=tmp_path))
 
@@ -1185,9 +1464,9 @@ def test_a_call_on_a_matching_file_carries_its_rule_after_the_unpathed_ones(
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
-        ("read", {"filePath": "a.md"}),
+        ("read", {"path": "a.md"}),
         ("glob", {"pattern": "**/*.py"}),
-        ("bash", {"command": "cat a.py"}),
+        ("shell", {"command": "cat a.py"}),
     ],
 )
 def test_a_call_that_touches_no_matching_file_carries_only_the_unpathed_rules(
@@ -1205,7 +1484,7 @@ def test_a_call_no_rule_applies_to_answers_no_rules_key(tmp_path: Path) -> None:
     _ = project_rule(tmp_path, "python.md", PY_RULE)
 
     told = opencode(
-        tmp_path, {}, after("read", {"filePath": "a.md"}, "x", directory=tmp_path)
+        tmp_path, {}, after("read", {"path": "a.md"}, "x", directory=tmp_path)
     )
 
     assert told == {}
@@ -1220,7 +1499,7 @@ def test_a_rule_that_fails_to_read_is_named_in_the_context_beside_the_hooks(
     manifest: JsonObject = {"afterTool": [declared("seen", None, TELL_TOOL)]}
 
     told = opencode(
-        tmp_path, manifest, after("read", {"filePath": "a.md"}, "x", directory=tmp_path)
+        tmp_path, manifest, after("read", {"path": "a.md"}, "x", directory=tmp_path)
     )
 
     assert told == {
@@ -1242,7 +1521,7 @@ def test_a_launch_that_skips_the_project_config_reads_no_rule_and_names_no_failu
     told = opencode(
         tmp_path,
         manifest,
-        after("read", {"filePath": "a.py"}, "x", directory=tmp_path),
+        after("read", {"path": "a.py"}, "x", directory=tmp_path),
         untrusted,
     )
 
@@ -1252,9 +1531,7 @@ def test_a_launch_that_skips_the_project_config_reads_no_rule_and_names_no_failu
 def test_a_before_envelope_carries_no_rules(tmp_path: Path) -> None:
     _ = project_rule(tmp_path, "always.md", "Be brief.\n")
 
-    told = opencode(
-        tmp_path, {}, before("read", {"filePath": "a.md"}, directory=tmp_path)
-    )
+    told = opencode(tmp_path, {}, before("read", {"path": "a.md"}, directory=tmp_path))
 
     assert told == {}
 
@@ -1266,25 +1543,22 @@ def test_a_before_envelope_carries_no_rules(tmp_path: Path) -> None:
 SAME_CALLS: list[tuple[tuple[str, JsonObject], tuple[str, JsonObject]]] = [
     (
         ("Read", {"file_path": "/w/a.py", "limit": 50}),
-        ("read", {"filePath": "/w/a.py", "limit": 50}),
+        ("read", {"path": "/w/a.py", "limit": 50}),
     ),
     (
         ("Edit", {"file_path": "/w/a.py", "old_string": "x", "new_string": "y"}),
-        ("edit", {"filePath": "/w/a.py", "oldString": "x", "newString": "y"}),
+        ("edit", {"path": "/w/a.py", "oldString": "x", "newString": "y"}),
     ),
     (
         ("Write", {"file_path": "/w/a.py", "content": "x"}),
-        ("write", {"filePath": "/w/a.py", "content": "x"}),
+        ("write", {"path": "/w/a.py", "content": "x"}),
     ),
     (
         ("Bash", {"command": "sleep 60", "timeout": 1000}),
-        ("bash", {"command": "sleep 60", "timeout": 1000}),
+        ("shell", {"command": "sleep 60", "timeout": 1000}),
     ),
-    (
-        ("Agent", SPAWN_ARGS | {"run_in_background": True}),
-        ("task", SPAWN_ARGS | {"background": True}),
-    ),
-    (("Skill", {"skill": "engineer"}), ("skill", {"name": "engineer"})),
+    (("Agent", SPAWN_INPUT | {"run_in_background": True}), ("subagent", SPAWN_ARGS)),
+    (("Skill", {"skill": "engineer"}), ("skill", {"id": "engineer"})),
 ]
 # The same caller: the lead, running as OpenCode's default agent or as a role
 # (Claude's --agent), or a subagent.
@@ -1367,8 +1641,12 @@ def comparable(line: str) -> JsonObject:
     runs as an agent, its default `build` too, and Claude's as none without
     --agent: SAME_CALLERS holds the role to Claude's), a spawn's output but
     for `agentId` (Claude's has its own fields), a hand-back's call
-    (OpenCode's is no tool call, so it names none) and a usage's context peak
-    (OpenCode's plugin sums a child's calls, so it knows none)."""
+    (OpenCode's is no tool call, so it names none), a usage's context peak
+    (Claude Code's adapter reads the child's whole transcript, OpenCode's
+    plugin its messages, of a different count each here), a stop's requests
+    (each harness keys, times and sources its own) and the stopping agent
+    among its stop's running ones (Claude Code still lists a background child
+    at its own stop, as AgentStop allows)."""
     event = cast("JsonObject", json.loads(line))
     del event["harness"], event["transcript_path"], event["launch_dir"]
     del event["lead_role"]
@@ -1386,14 +1664,26 @@ def comparable(line: str) -> JsonObject:
             return event | {"output": {"agentId": child}}
         case {"tool": "handback"}:
             return {key: value for key, value in event.items() if key != "call"}
+        case {"requests": list(), "running": list(running), "agent": agent}:
+            own = agent["id"] if isinstance(agent, dict) else None
+            return {key: value for key, value in event.items() if key != "requests"} | {
+                "running": [other for other in running if other != own]
+            }
         case _:
             return event
 
 
-def test_a_foreground_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) -> None:
-    # Claude: the lead's spawn, the child's hand-back and stop, then the
-    # spawn's result, which binds the child; its transcript has two requests.
-    spawn = recorded_event("PreToolUse", tool_name="Agent", agent_id=None)
+def test_a_background_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) -> None:
+    # Claude: the lead's spawn, its result, which binds the child, then the
+    # child's hand-back and stop; its transcript has two requests.
+    spawn = next(
+        payload
+        for payload in LIVE_RUN
+        if payload["hook_event_name"] == "PreToolUse"
+        and payload["tool_name"] == "Agent"
+        and payload.get("agent_id") is None
+        and cast("JsonObject", payload["tool_input"]).get("run_in_background") is True
+    )
     call = cast("str", spawn["tool_use_id"])
     bind = recorded_event("PostToolUse", tool_use_id=call)
     child = cast("str", cast("JsonObject", bind["tool_response"])["agentId"])
@@ -1431,7 +1721,7 @@ def test_a_foreground_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) 
         )
     )
     claude_log = tmp_path / "claude.log"
-    for payload in [spawn, handback, stop, bind]:
+    for payload in [spawn, bind, handback, stop]:
         done = run(
             CLAUDE_ADAPTER,
             CLAUDE_TOOLS_FILE,
@@ -1441,26 +1731,27 @@ def test_a_foreground_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) 
         )
         assert done.returncode == 0, done.stderr
 
-    # OpenCode: the same spawn, and its task's result, which holds the rest.
-    # Derived from the Claude recording, not recorded itself: no real OpenCode
-    # session could be recorded where this was written. It pins that both
-    # adapters agree, not that this is the input OpenCode sends.
+    # OpenCode: the same spawn, its result, and the child's end, which holds
+    # the rest. Derived from the Claude recording, not recorded itself: no real
+    # OpenCode session could be recorded where this was written. It pins that
+    # both adapters agree, not that this is the input OpenCode sends.
     session = cast("str", spawn["session_id"])
     lead: JsonObject = {"sessionID": session, "rootID": session}
     directory = Path(cast("str", spawn["cwd"]))
-    args = renamed_back(cast("JsonObject", spawn["tool_input"]))
+    spawn_input = cast("JsonObject", spawn["tool_input"])
+    args = opencode_spawn(spawn_input)
     report = cast("str", cast("JsonObject", handback["tool_input"])["message"])
     spent = call_tokens(6, read=5_193, write=2_798, output=300, reasoning=35)
     opencode_log = tmp_path / "opencode.log"
     for payload in [
-        before("task", args, directory=directory, call=call),
-        after(
-            "task",
-            args,
-            task_output("completed", report, child=child),
+        before("subagent", args, directory=directory, call=call),
+        spawned(args, child=child, call=call, directory=directory),
+        ended(
+            "completed",
+            [assistant("msg_1", spent, text=report)],
+            child=child,
+            agent=spawn_input["subagent_type"],
             directory=directory,
-            call=call,
-            spent={child: spent},
         ),
     ]:
         _ = opencode(tmp_path, recorder(opencode_log), payload | lead)
@@ -1473,9 +1764,11 @@ def test_a_foreground_spawn_reaches_the_hooks_as_in_claude_code(tmp_path: Path) 
     )
 
 
-def renamed_back(claude_input: JsonObject) -> JsonObject:
-    """A spawn's input in OpenCode's names: the adapter renames them back."""
+def opencode_spawn(claude_input: JsonObject) -> JsonObject:
+    """A spawn's input in OpenCode's names: its agent is `agent`, and it has
+    no background flag, as every agent's own spawn runs in the background."""
     return {
-        "background" if key == "run_in_background" else key: value
+        "agent" if key == "subagent_type" else key: value
         for key, value in claude_input.items()
+        if key != "run_in_background"
     }
