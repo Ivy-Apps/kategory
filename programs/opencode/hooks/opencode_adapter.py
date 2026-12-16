@@ -228,6 +228,13 @@ class ChildEnd(StrEnum):
     CANCELLED = "cancelled"
 
 
+class CallStatus(StrEnum):
+    """How a tool call ended, execute.after's `status`."""
+
+    COMPLETED = "completed"
+    ERROR = "error"
+
+
 # What an envelope asks: a tool call to judge, or events the hooks only
 # observe. A synthesized hand-back is among the latter: its child has stopped,
 # so its verdict comes too late to deny anything.
@@ -465,7 +472,8 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
                 harness=HARNESS,
                 call=CallId(call),
             )
-            return tool_ran(ran, status, payload.get("result"))
+            # An unknown status is refused here: CallStatus raises ValueError.
+            return tool_ran(ran, CallStatus(status), payload.get("result"))
         case {
             "hook": "message",
             "first": bool(first),
@@ -511,23 +519,46 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
             raise ValueError(f"not a {kinds} envelope with its fields")
 
 
-def tool_ran(ran: AfterTool, status: str, result: Json) -> tuple[Event, ...]:
-    """A completed call's result as the kernel reads it: a shell's `stdout`,
-    a spawn's `agentId`, any other tool's OpenCode's own. A failed call ran
-    nothing the hooks follow."""
-    match status, ran.tool, result:
-        case "error", _, _:
+def tool_ran(ran: AfterTool, status: CallStatus, result: Json) -> tuple[Event, ...]:
+    """A failed call ran nothing the hooks follow."""
+    match status:
+        case CallStatus.ERROR:
             return ()
-        case "completed", Tool.SHELL, {"content": list() as content}:
-            return (replace(ran, output={"stdout": content_text(content)}),)
-        case "completed", Tool.DELEGATE, {"metadata": {"sessionID": str(child)}}:
-            return (replace(ran, output={"agentId": child}),)
-        case "completed", Tool.DELEGATE | Tool.SHELL, _:
-            raise ValueError(f"not a {ran.tool} call's result: {result!r}")
-        case "completed", _, dict():
-            return (replace(ran, output=result),)
-        case _:
-            raise ValueError(f"not a tool call's status and result: {status!r}")
+        case CallStatus.COMPLETED:
+            return (replace(ran, output=tool_output(ran.tool, result)),)
+
+
+def tool_output(tool: Tool, result: Json) -> JsonObject:
+    """A completed call's result as the kernel reads it: a shell's `stdout`,
+    a spawn's `agentId`, any other tool's OpenCode's own."""
+    match tool:
+        case Tool.SHELL:
+            match result:
+                case {"content": list() as content}:
+                    return {"stdout": content_text(content)}
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
+        case Tool.DELEGATE:
+            match result:
+                case {"metadata": {"sessionID": str(child)}}:
+                    return {"agentId": child}
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
+            match result:
+                case dict():
+                    return result
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
 
 
 def content_text(content: list[Json]) -> str:
@@ -570,10 +601,24 @@ def vendor_free(tools: ToolNames, name: str) -> Tool:
 def tool_cwd(cwd: Path, tool: Tool, args: JsonObject) -> Path:
     """Where the call runs: a shell call's `workdir`, relative to the instance
     directory, else that directory. The kernel tells a run by it."""
-    match tool, args.get("workdir"):
-        case Tool.SHELL, str(workdir):
-            return cwd / workdir
-        case _:
+    match tool:
+        case Tool.SHELL:
+            match args.get("workdir"):
+                case str(workdir):
+                    return cwd / workdir
+                case _:
+                    return cwd
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return cwd
 
 
@@ -581,13 +626,26 @@ def neutral_input(
     tool: Tool, args: JsonObject, origin: Origin, caller: Caller
 ) -> JsonObject:
     named = renamed(args, NEUTRAL_KEYS.get(tool, {}))
-    match tool, args.get("patchText"):
-        case Tool.EDIT, str(patch):
-            return named | patched_file(patch)
-        case Tool.DELEGATE, _:
+    match tool:
+        case Tool.EDIT:
+            match args.get("patchText"):
+                case str(patch):
+                    return named | patched_file(patch)
+                case _:
+                    return named
+        case Tool.DELEGATE:
             shown = {k: v for k, v in named.items() if k not in ADDED_KEYS[tool]}
             return shown | {"run_in_background": returns_at_once(origin, caller)}
-        case _:
+        case (
+            Tool.SHELL
+            | Tool.READ
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return named
 
 
@@ -622,10 +680,25 @@ def session_export(session: SessionId) -> str:
 def without_session(tool: Tool, args: JsonObject, session: SessionId) -> JsonObject:
     """A shell call's args as the agent wrote them: the plugin ran the command
     the before answer prefixed."""
-    match tool, args.get("command"):
-        case Tool.SHELL, str(command):
-            return args | {"command": command.removeprefix(session_export(session))}
-        case _:
+    match tool:
+        case Tool.SHELL:
+            match args.get("command"):
+                case str(command):
+                    prefix = session_export(session)
+                    return args | {"command": command.removeprefix(prefix)}
+                case _:
+                    return args
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return args
 
 
@@ -666,11 +739,25 @@ def spawned_model(
     """The model a spawn's child runs on: its agent's configured model, else
     the spawner's. None for any other tool. An agent's own `model` argument
     is not followed: kategory's roles each name their model."""
-    match tool, agent:
-        case Tool.DELEGATE, str(role):
-            configured = model_ref(agent_models.get(role))
-            return spawner if configured is None else configured
-        case _:
+    match tool:
+        case Tool.DELEGATE:
+            match agent:
+                case str(role):
+                    configured = model_ref(agent_models.get(role))
+                    return spawner if configured is None else configured
+                case _:
+                    return None
+        case (
+            Tool.SHELL
+            | Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return None
 
 
@@ -927,17 +1014,28 @@ def verdict_to_opencode(verdict: Verdict, judged: Judged) -> JsonObject:
 
 def rewritten(judged: Judged, updated: JsonObject | None) -> JsonObject:
     event = judged.event
-    match event.tool, updated:
-        case Tool.SHELL, None:
-            shell = opencode_args(event.input, Tool.SHELL)
+    match event.tool:
+        case Tool.SHELL:
+            shell = opencode_args(
+                event.input if updated is None else updated, Tool.SHELL
+            )
             return {"args": session_set(shell, event.session)}
-        case Tool.SHELL, dict():
-            shell = opencode_args(updated, Tool.SHELL)
-            return {"args": session_set(shell, event.session)}
-        case _, None:
-            return {}
-        case tool, dict():
-            return {"args": opencode_args(updated, tool) | judged.kept}
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ) as tool:
+            match updated:
+                case None:
+                    return {}
+                case dict():
+                    return {"args": opencode_args(updated, tool) | judged.kept}
 
 
 def session_set(args: JsonObject, session: SessionId) -> JsonObject:
