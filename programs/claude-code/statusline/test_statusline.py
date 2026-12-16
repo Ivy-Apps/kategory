@@ -2,6 +2,7 @@
 
 statusline-corpus.json holds one run of those scripts per case, in both themes. A
 case the new one answers differently carries its answer and why under `differs`.
+Its inputs carry `total_input_tokens`, which those scripts never read.
 """
 
 import json
@@ -36,6 +37,11 @@ LONGEST_INT = 10**4300 - 1
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 NO_TOOLS = Path("/nonexistent")
 BRANCH_LINE = "\x1b[38;5;30mrepo\x1b[0m  \x1b[38;5;28mfeature/x\x1b[0m\n"
+# Raw JSON, for the values `json.dumps` will not write: size, tokens, used.
+WINDOW = (
+    '{"context_window": {"context_window_size": %s,'
+    ' "total_input_tokens": %s, "used_percentage": %s}}'
+)
 
 
 class Answer(TypedDict):
@@ -79,8 +85,13 @@ def rate_limit(percent: float, resets_at: int | None = None) -> Doc:
     return {"rate_limits": {"five_hour": five_hour}}
 
 
-def context(size: int, percent: float) -> Doc:
-    return {"context_window": {"context_window_size": size, "used_percentage": percent}}
+def context(size: int, tokens: int, used: float | None) -> Doc:
+    window = {
+        "total_input_tokens": tokens,
+        "context_window_size": size,
+        "used_percentage": used,
+    }
+    return {"context_window": window}
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
@@ -96,7 +107,7 @@ def test_prints_what_the_shell_scripts_printed(case: Case) -> None:
 def test_every_difference_says_why() -> None:
     differences = [case for case in CASES if "differs" in case]
 
-    assert len(differences) == 9
+    assert len(differences) == 13
     assert all(case["differs"]["reason"] for case in differences)
 
 
@@ -139,29 +150,55 @@ def test_a_reset_in_the_past_shows_no_countdown(resets_at: int) -> None:
     assert "reset" not in plain(rate_limit(1, resets_at))
 
 
-@given(st.integers(0, 10**7), st.integers(0, 100))
-def test_tokens_are_the_share_of_the_window_rounded_down(
-    size: int, percent: int
+@given(st.integers(1, 10**7), st.integers(0, 10**7), st.integers(0, 100))
+def test_the_percent_is_the_tokens_share_of_the_full_window_rounded_down(
+    a: int, b: int, used: int
 ) -> None:
-    shown = re.search(r"(\d+)k / (\d+)k \((\d+)%\)", plain(context(size, percent)))
+    tokens, size = sorted((a, b))
+    shown = re.search(r"(\d+)k / (\d+)k \((\d+)%\)", plain(context(size, tokens, used)))
 
     assert shown is not None
-    used_k, size_k, shown_percent = map(int, shown.groups())
-    assert shown_percent == percent
+    used_k, size_k, percent = map(int, shown.groups())
+    assert used_k * 1000 <= tokens < (used_k + 1) * 1000
     assert size_k * 1000 <= size < (size_k + 1) * 1000
-    assert used_k * 100_000 <= size * percent < (used_k + 1) * 100_000
+    assert percent * size <= tokens * 100 < (percent + 1) * size
+    assert 0 <= percent <= 100
 
 
-@given(st.integers(0, 10**7), st.integers(0, 100), st.integers(0, 100))
+@given(st.integers(1, 10**7), st.integers(0, 10**7), st.integers(0, 100))
 def test_each_part_prints_the_same_with_or_without_the_others(
-    size: int, used: int, limit: int
+    size: int, tokens: int, limit: int
 ) -> None:
     model: Doc = {"model": {"id": "m"}}
-    parts = (model, rate_limit(limit), context(size, used))
+    parts = (model, rate_limit(limit), context(size, tokens, limit))
 
     alone = "".join(plain(part).removesuffix("\n") for part in parts)
 
-    assert plain(model | rate_limit(limit) | context(size, used)) == f"{alone}\n"
+    assert plain(model | rate_limit(limit) | context(size, tokens, limit)) == (
+        f"{alone}\n"
+    )
+
+
+# Since Claude Code 2.1.336 used_percentage counts against the auto-compact
+# window: 400k on a 1M model by default, so 200k tokens there read 50.
+def test_shows_the_tokens_and_their_share_of_the_full_window() -> None:
+    assert plain(context(1_000_000, 200_000, 50)) == "  ~ 200k / 1000k (20%)\n"
+
+
+def test_warns_by_the_share_of_the_auto_compact_window() -> None:
+    assert plain(context(1_000_000, 200_000, 85)) == "  ⚠ 200k / 1000k (20%)\n"
+
+
+def test_no_share_of_the_auto_compact_window_yet_shows_calm() -> None:
+    doc = json.dumps(context(1_000_000, 200_000, None))
+
+    assert printed(doc, DARK) == f"  {DARK.green}200k / 1000k (20%)\x1b[0m\n"
+
+
+def test_no_token_count_hides_the_context() -> None:
+    doc = {"context_window": {"context_window_size": 200_000, "used_percentage": 15}}
+
+    assert plain(doc) == "\n"
 
 
 json_values = st.recursive(
@@ -190,6 +227,7 @@ nested_fields = st.sampled_from(
         ("workspace", "current_dir"),
         ("model", "display_name"),
         ("context_window", "context_window_size"),
+        ("context_window", "total_input_tokens"),
         ("context_window", "used_percentage"),
     ]
 )
@@ -225,7 +263,7 @@ def test_a_huge_percentage_is_unreadable() -> None:
 
 @given(st.integers(10**18, LONGEST_INT))
 def test_a_huge_window_size_is_unreadable(size: int) -> None:
-    assert plain(context(size, 99)) == ""
+    assert plain(context(size, 0, 99)) == ""
 
 
 @given(st.integers(10**18, LONGEST_INT))
@@ -298,15 +336,10 @@ def test_uses_the_clock_for_the_countdown() -> None:
         ("", "\n"),
         ("{not json", ""),
         ("[1]", ""),
-        ('{"context_window": {"context_window_size": "x", "used_percentage": 1}}', ""),
-        (
-            '{"context_window": {"context_window_size": 1e400, "used_percentage": 1}}',
-            "",
-        ),
-        (
-            '{"context_window": {"context_window_size": 1, "used_percentage": 1e400}}',
-            "",
-        ),
+        (WINDOW % ('"x"', 0, 1), ""),
+        (WINDOW % ("1e400", 0, 1), ""),
+        (WINDOW % (1, "1e400", 1), ""),
+        (WINDOW % (1, 0, "1e400"), ""),
         ('{"rate_limits": {"five_hour": {"used_percentage": 1e400}}}', ""),
     ],
 )
@@ -319,7 +352,7 @@ def test_bad_input_exits_clean_with_no_traceback(
 
 
 def test_tokens_past_the_digits_python_prints_exit_clean() -> None:
-    done = run(json.dumps(context(LONGEST_INT, 1_000_000)))
+    done = run(json.dumps(context(1000, LONGEST_INT, 50)))
 
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 
