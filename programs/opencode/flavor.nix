@@ -66,18 +66,12 @@ let
     XDG_DATA_HOME = ".local/share";
     XDG_CACHE_HOME = ".cache";
   };
-  # OpenCode's XDG_CONFIG_HOME: an empty, read-only opencode/ in the store.
-  # OpenCode runs `npm install @opencode-ai/plugin` in every config dir it can
-  # write, its global one too: a few seconds online, about 70 offline, on every
-  # first launch, which in a CI runner is every launch. It skips a read-only
-  # one. The harness config is the store dir OPENCODE_CONFIG_DIR names.
+  # OpenCode's XDG_CONFIG_HOME: an empty, read-only opencode/ in the store, so
+  # it reads none of the user's ~/.config/opencode. The harness config is the
+  # store dir OPENCODE_CONFIG_DIR names.
   configHome = pkgs.runCommand "${name}-config-home" { } ''
     mkdir -p "$out/opencode"
-    cp ${gitignore} "$out/opencode/.gitignore"
   '';
-  # OpenCode writes a .gitignore into each config dir that lacks one. It skips
-  # only a denied write, so in a read-only store dir one ships instead.
-  gitignore = pkgs.writeText "${name}-gitignore" "*\n";
   # Where the wrapper saves them, as one JSON object.
   userXdgVar = "OPENCODE_KATEGORY_USER_XDG";
   # The lead's instructions, by their path in the config dir.
