@@ -332,53 +332,14 @@
                 inherit (agents) state;
               };
 
-          # homeModules.state-listener in a real Home Manager configuration:
-          # the generated unit file holds the unit spec line for line, a
-          # config without `enable` gets no unit, and enabling it on darwin
-          # fails its platform assertion. It proves the unit file, not a
-          # running unit: the sandbox has no systemd user session.
-          state-listener-module =
-            let
-              inherit (pkgs) lib;
-              hm =
-                hmPkgs: enable:
-                inputs.home-manager.lib.homeManagerConfiguration {
-                  pkgs = hmPkgs;
-                  modules = [
-                    self.homeModules.state-listener
-                    {
-                      home = {
-                        username = "u";
-                        homeDirectory = if hmPkgs.stdenv.isDarwin then "/Users/u" else "/home/u";
-                        stateVersion = "26.05";
-                      };
-                      services.state-listener.enable = enable;
-                    }
-                  ];
-                };
-              unitPath = "systemd/user/state-listener.service";
-              unit = (hm pkgs true).config.xdg.configFile.${unitPath}.source;
-              expected = [
-                "Type=exec"
-                "ExecStart=${self.packages.${pkgs.stdenv.hostPlatform.system}.state}/bin/state listener"
-                "Restart=always"
-                "RestartSec=5"
-                "WantedBy=default.target"
-              ];
-              darwin = builtins.tryEval (hm inputs.nixpkgs.legacyPackages.aarch64-darwin true)
-                .activationPackage.drvPath;
-            in
-            assert lib.assertMsg (
-              !((hm pkgs false).config.xdg.configFile ? ${unitPath})
-            ) "state-listener-module: a config without enable defines the unit";
-            assert lib.assertMsg (
-              !darwin.success
-            ) "state-listener-module: enabling it on darwin passes the platform assertion";
-            pkgs.runCommand "state-listener-module" { } ''
-              cat ${unit}
-              ${lib.concatMapStrings (line: "grep -qxF ${lib.escapeShellArg line} ${unit}\n") expected}
-              touch $out
-            '';
+          # The generated systemd unit of homeModules.state-listener.
+          state-listener-module = import ./modules/state-listener/check.nix {
+            inherit pkgs;
+            darwinPkgs = inputs.nixpkgs.legacyPackages.aarch64-darwin;
+            inherit (inputs.home-manager.lib) homeManagerConfiguration;
+            module = self.homeModules.state-listener;
+            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) state;
+          };
         }
         // import ./programs/tech-checks {
           inherit pkgs;
