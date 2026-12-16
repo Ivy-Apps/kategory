@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effects.Clock (sleepIO)
+import FreePort (freePort)
 import Network.Socket (
     Family (AF_INET),
     SockAddr (SockAddrInet),
@@ -83,7 +84,7 @@ also gets a wait for its exit code and stderr. Ready once it accepts.
 -}
 listening :: FilePath -> Repo -> (Int -> IO (ExitCode, String) -> IO a) -> IO a
 listening bin repo act = do
-    port <- freePort
+    port <- fromIntegral <$> freePort
     withCreateProcess
         (proc bin ["--store-durability", "unsynced", "listener", "--port", show port])
             { cwd = Just repo.work
@@ -200,9 +201,3 @@ opened port = do
         (SockAddrInet (fromIntegral port) (tupleToHostAddress (127, 0, 0, 1)))
         `onException` close sock
     pure sock
-
--- | A port the OS had free a moment ago.
-freePort :: IO Int
-freePort = bracket (socket AF_INET Stream defaultProtocol) close $ \sock -> do
-    Socket.bind sock (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
-    fromIntegral <$> Socket.socketPort sock

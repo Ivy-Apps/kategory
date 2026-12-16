@@ -393,6 +393,7 @@ library testlib
   hs-source-dirs:  testlib
   exposed-modules:
     Concurrently
+    FreePort
     State.Files
     State.Golden
     TestHook
@@ -402,6 +403,7 @@ library testlib
     , hspec
     , hspec-golden
     , kategory:effects
+    , network
     , text
 
 library category-testlib
@@ -937,6 +939,7 @@ test-suite state-e2e
     , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
+    , kategory:testlib
     , kategory:upgrader
     , kategory:upgrader-testlib
     , network

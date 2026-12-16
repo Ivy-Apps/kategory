@@ -3,14 +3,11 @@ module Effects.ListenerSpec (spec) where
 import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as Text
 import Effects.Listener (bound)
+import FreePort qualified
 import Network.Socket (
-    Family (AF_INET),
     SockAddr (SockAddrInet),
-    SocketType (Stream),
     close,
-    defaultProtocol,
     getSocketName,
-    socket,
     tupleToHostAddress,
  )
 import Network.Socket qualified as Socket
@@ -34,9 +31,7 @@ spec = describe "bound" $ do
 -- | A port the OS had free a moment ago, as the listener's 'Port' and the socket's.
 freePort :: IO (Port, Socket.PortNumber)
 freePort = do
-    number <- bracket (socket AF_INET Stream defaultProtocol) close $ \sock -> do
-        Socket.bind sock (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
-        Socket.socketPort sock
+    number <- FreePort.freePort
     maybe
         (fail "no free port")
         (pure . (,number))
