@@ -179,6 +179,11 @@ jq -e 'index("leak-claude") == null and index("leak-agents") == null' <<<"$skill
 jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the project's .agents/skills skill is not listed"
 [[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
 
+# No agent gets a tool OpenCode 1.19.6 did not offer.
+v2_only='^(automation_.*|classify|generate_image|generate_video|opencode_session_.*|opencode_worktree_.*)$'
+jq -se --arg v2_only "$v2_only" 'all(.[]; all(.tools[].name; test($v2_only) | not))' "$work/requests" >/dev/null ||
+  fail "an agent got a tool OpenCode 1.19.6 did not offer: $(jq -sc --arg v2_only "$v2_only" '[.[].tools[].name | select(test($v2_only))] | unique' "$work/requests")"
+
 # The roles that may not: the read-only one runs no shell, edits and spawns
 # nothing, and the reviewer edits nothing.
 tools_of() {
