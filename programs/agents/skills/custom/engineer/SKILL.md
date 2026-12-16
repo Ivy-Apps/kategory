@@ -245,8 +245,8 @@ its tests: about 300 changed lines and 10 files at most, golden fixtures
 aside. A larger concern splits along its seams. A slice waits only on slices
 whose merged work it needs or whose files it edits. The rest run in parallel.
 
-The refine passes (simplify, generalize, standards, align) run unless Low
-skips them: each hands back findings, never a plan. A plan with no clean
+The refine passes (simplify, generalize, standards, align) run at every
+Fuel: each hands back findings, never a plan. A plan with no clean
 generalization stays as it is. You alone edit `plan.md`: apply the rows you accept, never against a
 settled decision, and log every row, taken or not, in the plan's
 `## Considered options` table, `| Pass | Finding | Taken? | Why |`. It stays
