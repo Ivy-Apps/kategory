@@ -28,22 +28,25 @@ import sqlite3
 import sys
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn, cast
 
-type Json = Any
-type Row = dict[str, Json]
+# What `json.loads` can return, spelled out because typeshed says Any.
+type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
+type Payload = dict[str, Json]
+# A request's or a session's tokens, one count per KINDS field, in its order.
+type Tokens = tuple[int, ...]
 
 # The events OpenCode 2.5.1 has no source for, as the plugin's known gaps say.
 UNSUPPORTED = ["promptExpansion", "sessionEnded"]
 
-# A usage row's token fields, by the name session_v2's columns take below.
-KINDS = {
-    "input": "input_tokens",
-    "cache_read": "cache_read_input_tokens",
-    "cache_write": "cache_write_input_tokens",
-    "output": "output_tokens",
-    "reasoning": "reasoning_output_tokens",
-}
+# A usage row's token fields, in the order of session_v2's columns below.
+KINDS = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
 
 
 def main(args: list[str]) -> None:
@@ -51,7 +54,7 @@ def main(args: list[str]) -> None:
         case ["script", lead, worker]:
             print(json.dumps(script(lead, worker)))
         case ["check", tap, db, events]:
-            check(Path(tap), Path(db), json.loads(events))
+            check(Path(tap), Path(db), texts(cast("Json", json.loads(events))))
         case _:
             sys.exit(__doc__)
 
@@ -91,7 +94,7 @@ def script(lead: str, worker: str) -> Json:
     }
 
 
-def subagent(description: str, prompt: str) -> Json:
+def subagent(description: str, prompt: str) -> Payload:
     return {
         "tool": "subagent",
         "args": {"description": description, "prompt": prompt, "agent": "reviewer"},
@@ -102,7 +105,7 @@ def check(tap: Path, db: Path, events: list[str]) -> None:
     hooks = kernel_hooks(tap)
 
     # Every event: the kernel's hooks, whichever one each event reached.
-    seen = sorted({event["event"] for _, event in hooks})
+    seen = sorted({text(event["event"]) for _, event in hooks})
     if seen != sorted(e for e in events if e not in UNSUPPORTED):
         fail(
             f"the kernel saw {compact(seen)}, not the vocabulary {compact(events)} less {compact(UNSUPPORTED)}"
@@ -114,28 +117,32 @@ def check(tap: Path, db: Path, events: list[str]) -> None:
         row
         for hook, event in hooks
         if hook == "stop" and event["event"] == "agentStop"
-        for row in event["requests"]
+        for row in payloads(event["requests"])
     )
-    ids = [row["request_id"] for row in rows]
+    ids = [text(row["request_id"]) for row in rows]
     if len(ids) != len(set(ids)):
         fail(f"a message's rows differ: {compact(rows)}")
 
     with sqlite3.connect(db) as connection:
-        connection.row_factory = sqlite3.Row
         # The messages OpenCode stored that made a model call: an assistant
         # message with tokens and an end. The failed reviewer's 400 is none.
-        calls = query(
-            connection,
-            """SELECT id, session_id FROM session_message WHERE type = 'assistant'
-            AND json_extract(data, '$.tokens') IS NOT NULL AND json_extract(data, '$.time.completed') IS NOT NULL""",
+        calls = dict(
+            cast(
+                "list[tuple[str, str]]",
+                connection.execute(
+                    """SELECT id, session_id FROM session_message WHERE type = 'assistant'
+                    AND json_extract(data, '$.tokens') IS NOT NULL AND json_extract(data, '$.time.completed') IS NOT NULL"""
+                ).fetchall(),
+            )
         )
-        sessions = query(
-            connection,
-            """SELECT id, parent_id, tokens_input AS input, tokens_cache_read AS cache_read,
-            tokens_cache_write AS cache_write, tokens_output AS output, tokens_reasoning AS reasoning
-            FROM session_v2""",
+        sessions = cast(
+            "list[tuple[str, str | None, int, int, int, int, int]]",
+            connection.execute(
+                """SELECT id, parent_id, tokens_input, tokens_cache_read, tokens_cache_write,
+                tokens_output, tokens_reasoning FROM session_v2"""
+            ).fetchall(),
         )
-    if not calls or sorted(ids) != sorted(call["id"] for call in calls):
+    if not calls or sorted(ids) != sorted(calls):
         fail(
             f"the rows are not one per assistant message: rows {compact(rows)}, messages {compact(calls)}"
         )
@@ -144,48 +151,87 @@ def check(tap: Path, db: Path, events: list[str]) -> None:
     # A root session's also holds its title request's, which no plugin sees (a
     # known gap): one scripted request's counts more. Every scripted request
     # counts the same, so any row stands for it.
-    session_of = {call["id"]: call["session_id"] for call in calls}
     title = kinds(rows[0])
-    for session in sessions:
-        total = title if session["parent_id"] is None else dict.fromkeys(KINDS, 0)
+    for session, parent, *stored in sessions:
+        total = title if parent is None else (0,) * len(KINDS)
         for row in rows:
-            if session_of[row["request_id"]] == session["id"]:
-                total = {
-                    kind: total[kind] + count for kind, count in kinds(row).items()
-                }
-        if total != {kind: session[kind] for kind in KINDS}:
+            if calls[text(row["request_id"])] == session:
+                total = tuple(map(sum, zip(total, kinds(row), strict=True)))
+        if total != tuple(stored):
             fail(
-                f"the rows do not sum to session_v2's tokens: rows {compact(rows)}, "
-                f"messages {compact(calls)}, sessions {compact(sessions)}"
+                f"the rows do not sum to session_v2's tokens: rows {compact(rows)}, messages {compact(calls)}, sessions {compact(sessions)}"
             )
 
 
-def kernel_hooks(tap: Path) -> list[tuple[str, Row]]:
+def kernel_hooks(tap: Path) -> list[tuple[str, Payload]]:
     """Each hook the adapter ran of the kernel's, `state-hook <hook>`, with the
-    event it sent, from the tap headless-prelude.sh sets."""
-    runs = [json.loads(line) for line in tap.read_text().splitlines()]
-    return [
-        (run["command"][1], json.loads(run["input"]))
-        for run in runs
-        if run["command"][0].endswith("/state-hook")
-    ]
+    event it sent, from the tap headless-prelude.sh sets: a line per command
+    the adapter ran, with its argv and its stdin."""
+    hooks: list[tuple[str, Payload]] = []
+    for line in tap.read_text().splitlines():
+        match cast("Json", json.loads(line)):
+            case {"command": [str(program), str(hook)], "input": str(event)} if (
+                program.endswith("/state-hook")
+            ):
+                hooks.append((hook, payload(cast("Json", json.loads(event)))))
+            case {"command": [str(), *_]}:
+                pass  # another command than the kernel's
+            case run:
+                raise TypeError(f"a tap line names no command: {compact(run)}")
+    return hooks
 
 
-def unique(rows: Iterable[Row]) -> list[Row]:
+def unique(rows: Iterable[Payload]) -> list[Payload]:
     """The rows, each once, in a stable order."""
     by_text = {json.dumps(row, sort_keys=True): row for row in rows}
     return [by_text[text] for text in sorted(by_text)]
 
 
-def query(connection: sqlite3.Connection, sql: str) -> list[Row]:
-    return [dict(row) for row in connection.execute(sql)]
+def kinds(row: Payload) -> Tokens:
+    return tuple(count(row[field]) for field in KINDS)
 
 
-def kinds(row: Row) -> dict[str, int]:
-    return {kind: row[field] for kind, field in KINDS.items()}
+def payloads(value: Json) -> list[Payload]:
+    match value:
+        case list():
+            return [payload(item) for item in value]
+        case _:
+            raise TypeError(f"not a list: {compact(value)}")
 
 
-def compact(value: Json) -> str:
+def payload(value: Json) -> Payload:
+    match value:
+        case dict():
+            return value
+        case _:
+            raise TypeError(f"not an object: {compact(value)}")
+
+
+def texts(value: Json) -> list[str]:
+    match value:
+        case list():
+            return [text(item) for item in value]
+        case _:
+            raise TypeError(f"not a list: {compact(value)}")
+
+
+def text(value: Json) -> str:
+    match value:
+        case str():
+            return value
+        case _:
+            raise TypeError(f"not a string: {compact(value)}")
+
+
+def count(value: Json) -> int:
+    match value:
+        case int() if not isinstance(value, bool):
+            return value
+        case _:
+            raise TypeError(f"not a count: {compact(value)}")
+
+
+def compact(value: object) -> str:
     return json.dumps(value, separators=(",", ":"))
 
 

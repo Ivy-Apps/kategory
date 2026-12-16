@@ -145,22 +145,9 @@ in
   # checks.probe-opencode-hooks: the pinned OpenCode's hook contract, offline
   # against the scripted model, as checks.probe-agents-hooks is Claude Code's:
   # see probe-hooks.py. Its output is its summary line. The run is a script of
-  # its own: the prelude's `fail` exits it, and set -e holds there, as it would
-  # not in the `if`.
+  # its own (check-probe-hooks.sh): the prelude's `fail` exits it, and set -e
+  # holds there, as it would not in the `if`.
   checkProbeHooks =
-    let
-      probe = ./probe-hooks.py;
-      run = pkgs.writeText "probe-opencode-hooks.sh" ''
-        source "$prelude"
-        mkdir -p "$HOME/project"
-        cd "$HOME/project"
-        python3 -I ${probe} script "$lead_model" "$worker_model" >"$work/script.json"
-        start_model "$work/script.json"
-        scripted_run "$kategory" "run the scripted probe"
-        python3 -I ${probe} check "$work/hooks.tap" \
-          "$HOME/.opencode-kategory-review/data/opencode/opencode.db" "$events"
-      '';
-    in
     pkgs.runCommand "probe-opencode-hooks"
       {
         nativeBuildInputs = [
@@ -169,11 +156,12 @@ in
         ];
         env = scriptedEnv // {
           events = builtins.toJSON agents.hooks.vocabulary.events;
+          probe = "${./probe-hooks.py}";
         };
       }
       ''
         summary="probe-agents-hooks: opencode ${opencode.version}"
-        if bash -euo pipefail ${run}; then
+        if bash ${./check-probe-hooks.sh}; then
           echo "$summary PASS" | tee "$out"
         else
           echo "$summary FAIL"
