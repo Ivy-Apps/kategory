@@ -156,8 +156,8 @@ skepticCalls :: PerFuel Natural
 skepticCalls = PerFuel 8 15 40
 
 {- | What becomes of the files a review reviewer reports @READY@ with and
-left unread: left so, listed in the review, or handed to a successor that
-reads them. Ordered by spend.
+left unread: left unread and listed in the review, or handed to a successor
+that reads them. Ordered by spend.
 -}
 data UnreadFiles = LeaveUnread | HandToSuccessor
     deriving stock (Eq, Ord, Show)

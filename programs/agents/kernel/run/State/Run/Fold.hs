@@ -2771,9 +2771,11 @@ skipped state scope = \case
         | onRound (shape state) -> Right ()
         | otherwise -> notSkippable scope (stateNameText (stepName Ready))
 
-{- | A new skip the run's Fuel does not allow, which the shell refuses before
-it appends: the fold alone takes any stored per-level skip ('skipped'). @n@
-is the event's seq.
+{- | A new skip the run's Fuel does not allow, a new run of a block its Fuel
+always skips, or a new first step of a block at its skip state, at any Fuel:
+the shell refuses each before it appends. The fold alone takes a stored
+per-level skip ('skipped') or a stored first step ('impliedRun'). @n@ is the
+event's seq.
 -}
 skipRefused :: OpenGraph -> RunState -> Natural -> Event -> Either Refusal ()
 skipRefused g state n event = case outcomeOf event of
@@ -2781,7 +2783,6 @@ skipRefused g state n event = case outcomeOf event of
         | Just (ByLevel name when) <- (effects n scope outcome).skip
         , not (fuelSkips state when) ->
             notSkippable scope (nameText name)
-        -- A run its Fuel always skips, picked or implied by the block's first step: no way on.
         | Just _ <- impliedRun g state event -> noEdgeHere
         | At place <- state.at
         , Just skip <- Role.skipHere place.name

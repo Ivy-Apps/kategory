@@ -228,13 +228,7 @@ meterRows g =
     , varies cap.limit
     ]
   where
-    reachedAt level =
-        reachable
-            g.inPort
-            ( Map.filterWithKey
-                (\(from, event) _ -> Role.fuelTakes level from.name event)
-                g.edges
-            )
+    reachedAt level = reachable g.inPort (Role.fuelGraph level g).edges
 
 {- | When each optional block runs, by level, one row per block the flow
 draws as optional ('State.Flow.Combinator.skippable'), titled by its name:

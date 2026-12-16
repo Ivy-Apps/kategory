@@ -96,7 +96,7 @@ import State.Review.Seed (
     Tiered (..),
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..), wholeDiff)
-import State.Role (drawnOutcomes, fuelTakes)
+import State.Role (drawnOutcomes)
 import State.Role qualified as Role
 import State.Run.Ask (
     Above (..),
@@ -2521,12 +2521,7 @@ genCandidate :: Gen [Event]
 genCandidate = do
     fuel <- Gen.enumBounded
     walk <-
-        filter (`Set.notMember` unwalked)
-            <$> genWalk
-                g
-                    { edges =
-                        Map.filterWithKey (\(from, event) _ -> fuelTakes fuel from.name event) g.edges
-                    }
+        filter (`Set.notMember` unwalked) <$> genWalk (Role.fuelGraph fuel g)
     noise <- Gen.element (Set.toList outcomeNames)
     at <- Gen.int (Range.linear 0 (length walk))
     names <- Gen.element [walk, take at walk <> [noise] <> drop at walk]
