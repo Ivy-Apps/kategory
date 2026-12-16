@@ -107,8 +107,9 @@ let
     "classify"
     "generate_image"
     "generate_video"
-    "opencode_session_*"
-    "opencode_worktree_*"
+    # Its sessions, worktrees, models and MCP events and resources: no tool
+    # 1.19.6 offered starts with opencode_.
+    "opencode_*"
   ];
 
   renderRoles = import ./codegen/role.nix {
