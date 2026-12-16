@@ -3,21 +3,25 @@
 # ($kategory), the headless flavor without browser QA, offline in a fresh
 # HOME, with nobody there, and asserts:
 #
-# - `debug config` denies the question tool and ignores the project's own
-#   opencode.json and .agents/skills, and turns snapshots off;
-# - its plugin ($plugin) runs this flavor's hooks ($hook_manifest): a lead may
-#   not edit before its run exists, and the project's .claude/rules reach no
-#   tool result;
+# - `debug config` reads no config of the project's own and turns snapshots
+#   off, and `debug agents` denies the lead the question tool;
 # - `run --auto` against a scripted model ($scripted_model) exits 0 with no
 #   step waiting for a person. The model sits on loopback, in place of
 #   DeepSeek's API. KATEGORY_LEAD_MODEL and KATEGORY_WORKER_MODEL name two of
 #   its models: the lead, on the first, spawns one reviewer, which runs a shell
-#   call on the second, and the lead prints its final text;
+#   call and reads x.py on the second, and the lead prints its final text;
+# - the lead's skills are the flavor's, none from the project's
+#   .agents/skills;
+# - its plugin ($plugin) runs this flavor's hooks ($hook_manifest): the
+#   project's .claude/rules reach no tool result. check-headless-review.sh
+#   asserts the kernel's gate on a lead with no run;
 # - the lead's prose, the headless profile's with it, reaches the lead's
 #   requests and no worker's;
 # - the adapter tells the kernel each model: the lead's sessionStart names
 #   the lead's, the spawn's beforeTool the worker's, each with its provider;
-#   every event of the lead names the agent it runs as (`lead_role`).
+#   every event of the lead names the agent it runs as (`lead_role`);
+# - each agent's last stop carries one usage row per request it made, with
+#   the scripted counts.
 #
 # check-headless-review.sh is the second phase.
 set -euo pipefail
@@ -34,53 +38,32 @@ mkdir -p .agents/skills/pr-skill .claude/rules
 printf -- '---\nname: pr-skill\ndescription: must not load\n---\n' >.agents/skills/pr-skill/SKILL.md
 printf -- 'RULE-ALWAYS\n' >.claude/rules/always.md
 printf -- '---\npaths:\n  - "**/*.py"\n---\nRULE-PY\n' >.claude/rules/py.md
+printf 'print("x")\n' >x.py
 "$kategory" debug config >config.json
-jq -e '.permission.question == "deny"' config.json >/dev/null || fail "the question tool is not denied"
-jq -e '.username != "project-config-loaded"' config.json >/dev/null || fail "the project's opencode.json loaded"
-jq -e '.skills == null' config.json >/dev/null || fail "the config names skill paths: $(jq -c .skills config.json)"
-# OpenCode lowers the config's `snapshots` to `snapshot` on load.
-jq -e '.snapshot == false' config.json >/dev/null || fail "snapshots are on"
-"$kategory" debug skill >skills.json
-jq -e 'map(.name) | index("pr-skill") == null' skills.json >/dev/null || fail "the PR's .agents/skills skill loaded"
-
-# The plugin, imported as check.sh does, under this flavor's wrapper.
+"$kategory" debug agents >agents.json
+# Config sources: the flavor's own files, none of the project's.
+jq -e --arg project "$project" 'all(.[]; .path | startswith($project) | not)' config.json >/dev/null ||
+  fail "the project's opencode.json loaded: $(jq -c 'map(.path)' config.json)"
+jq -e 'all(.[]; .info.skills == null)' config.json >/dev/null || fail "the config names skill paths: $(jq -c 'map(.info.skills)' config.json)"
+jq -e 'any(.[]; .info.snapshots == false)' config.json >/dev/null || fail "snapshots are on"
+# The last matching rule wins: the lead's last question rule denies it.
+jq -e '.[] | select(.id == "build") | [.permissions[] | select(.action == "question")] | last | .effect == "deny"' \
+  agents.json >/dev/null || fail "the question tool is not denied"
 grep -qF "$hook_manifest" "$plugin" || fail "the plugin does not run this flavor's hooks"
-cat >hooks.mjs <<'EOF'
-const [plugin, directory] = process.argv.slice(2);
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory });
-const sessionID = "ses_lead";
-await hooks.event({ event: { type: "session.created", properties: { info: { id: sessionID } } } });
-await hooks["command.execute.before"]({ command: "engineer", sessionID, arguments: "" }, { parts: [] });
-try {
-  const args = { filePath: `${directory}/a`, oldString: "a", newString: "b" };
-  await hooks["tool.execute.before"]({ tool: "edit", sessionID, callID: "call_1" }, { args });
-  console.log("allowed");
-} catch (error) {
-  console.log(error.message);
-}
-// A read of a file the PR's rules name, in a session that has loaded none.
-const output = { title: "", output: "ran", metadata: {} };
-const read = { tool: "read", sessionID: "ses_rules", callID: "call_2", args: { filePath: `${directory}/x.py` } };
-await hooks["tool.execute.after"](read, output);
-console.log(`after: ${JSON.stringify(output.output)}`);
-EOF
-BUN_BE_BUN=1 "$kategory" hooks.mjs "$plugin" "$project" >hooks.out 2>&1 || fail "the plugin did not run: $(cat hooks.out)"
-grep -qF "this lead has no run" hooks.out || fail "a lead edited before its run: $(cat hooks.out)"
-grep -qxF 'after: "ran"' hooks.out || fail "the PR's .claude/rules reached a tool result: $(cat hooks.out)"
 
 marker=HEADLESS-MARKER
 final_text="HEADLESS-DONE: the scripted run ended"
 # The lead spawns one reviewer, which runs one shell call, and the lead
 # prints its final text.
 jq -n --arg lead "$lead_model" --arg worker "$worker_model" \
-  --arg command "echo $marker > marker.txt" --arg final "$final_text" \
+  --arg command "echo $marker > marker.txt" --arg final "$final_text" --arg read "$project/x.py" \
   '{agents: [
     {model: $lead, match: "", turns: [
       {tool: "subagent", args: {description: "the scripted review", prompt: "Run the scripted command.", agent: "reviewer"}},
       {text: $final}]},
     {model: $worker, match: "", turns: [
       {tool: "shell", args: {command: $command, description: "the scripted command"}},
+      {tool: "read", args: {path: $read}},
       {text: "The scripted command ran."}]}
   ]}' >"$work/script.json"
 start_model "$work/script.json"
@@ -102,6 +85,17 @@ jq -se --arg model "$worker_model" --arg prose "$prose" \
   'all(.[] | select(.model == $model); .system | contains($prose) | not)' "$work/requests" >/dev/null ||
   fail "a worker request holds the lead's prose"
 
+# The lead's skills hold the flavor's and not the PR's.
+jq -se --arg model "$lead_model" \
+  'map(select(.model == $model)) | length > 0 and all(.[]; .system | contains("<id>engineer</id>") and (contains("pr-skill") | not))' \
+  "$work/requests" >/dev/null || fail "the lead's skills miss the flavor's or hold the PR's .agents/skills skill"
+# The plugin runs the adapter's after hook on the reviewer's read of x.py:
+# the PR's .claude/rules reach no tool result.
+jq -se 'any(.[]; .results | any(contains("print(\"x\")")))' "$work/requests" >/dev/null ||
+  fail "the reviewer's read of x.py returned nothing"
+jq -se 'all(.[]; .results | all(contains("RULE-") | not))' "$work/requests" >/dev/null ||
+  fail "the PR's .claude/rules reached a tool result"
+
 # The events the adapter sent the kernel.
 started=$(kernel_events resume)
 spawned=$(kernel_events spawn)
@@ -115,5 +109,19 @@ jq -se --arg model "$worker_model" \
 # the plugin sends it, so every lead event names it as `lead_role`.
 jq -se 'all(.[]; .agent != null or .lead_role == "build") and any(.[]; .agent == null)' \
   <<<"$started$spawned" >/dev/null || fail "a lead event named no lead_role build: $started$spawned"
+
+# Usage: each agent's last stop carries one plugin row per request it made,
+# each with the scripted model's counts (scripted-model.py's USAGE), raw.
+stops=$(kernel_events stop | jq -sc '[.[] | select(.event == "agentStop")] | group_by(.agent.role) | map(last)')
+jq -e 'length == 2 and all(.[].requests[];
+    .source == "plugin" and .input_tokens == 700 and .cache_read_input_tokens == 300
+    and .output_tokens == 50 and .reasoning_output_tokens == 20)' <<<"$stops" >/dev/null ||
+  fail "a stop's usage rows are not the scripted counts: $stops"
+for model in "$lead_model" "$worker_model"; do
+  made=$(jq -s --arg model "$model" 'map(select(.model == $model)) | length' "$work/requests")
+  jq -e --arg model "$model" --argjson made "$made" \
+    'any(.[]; [.requests[] | select(.model == $model) | .request_id] | unique | length == $made)' \
+    <<<"$stops" >/dev/null || fail "no stop holds one row per request of $model ($made): $stops"
+done
 
 echo "opencode-headless-check: first phase all good"

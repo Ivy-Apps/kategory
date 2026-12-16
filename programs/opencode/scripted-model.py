@@ -125,6 +125,24 @@ def first_user_text(request: Payload) -> str:
             return ""
 
 
+def tools(request: Payload) -> list[Payload]:
+    """The request's tools, each its function's name and description."""
+    match request.get("tools"):
+        case list() as listed:
+            return [
+                {"name": f.get("name"), "description": f.get("description")}
+                for t in listed
+                if isinstance(t, dict) and isinstance(f := t.get("function"), dict)
+            ]
+        case _:
+            return []
+
+
+def results(request: Payload) -> list[str]:
+    """The text of each tool result the request holds, oldest first."""
+    return [str(m.get("content")) for m in messages(request) if m.get("role") == "tool"]
+
+
 def messages(request: Payload) -> list[Payload]:
     match request.get("messages"):
         case list() as listed:
@@ -240,6 +258,8 @@ def handler(script: Script, requests_file: Path) -> type[BaseHTTPRequestHandler]
                     "model": request.get("model"),
                     "system": system(request),
                     "brief": first_user_text(request),
+                    "tools": tools(request),
+                    "results": results(request),
                 }
                 with requests_file.open("a") as requests:
                     _ = requests.write(json.dumps(logged) + "\n")
