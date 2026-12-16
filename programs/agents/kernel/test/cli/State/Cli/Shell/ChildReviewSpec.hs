@@ -8,6 +8,7 @@ module State.Cli.Shell.ChildReviewSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
+import Data.Functor ((<&>))
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -27,11 +28,14 @@ import State.Review.Render (Hunk (..))
 import State.Run.Event (
     Branch (..),
     Envelope (..),
-    Event,
+    Event (SpanEnded),
     Judgement (..),
     Label (..),
     Picks (..),
     RunId,
+    SpanEnding (..),
+    TokenWord (ReadyWord),
+    Told (..),
     VerdictKey (Keyed),
     parseRunId,
     runIdText,
@@ -591,6 +595,40 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 (stopped.code, stopped.out) `shouldBe` (0, [])
                 ownWorktreeGone w child
 
+        it "ends its lead's span with its hand-back, sent once its worktree is gone" $ \world -> do
+            engineer <- engineerAtReview world
+            _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
+            _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+            child <- reviewOver world engineer
+            leadBound world child
+            cdInto world "/work"
+
+            _ <-
+                succeeded
+                    =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+            _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
+
+            spanEndings world
+                `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
+
+        it
+            "ends its foreground lead's span with its hand-back, stashed until the spawner's bind after its stop"
+            $ \world -> do
+                engineer <- engineerAtReview world
+                _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
+                child <- reviewOver world engineer
+                leadBound world child
+                cdInto world "/work"
+
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+                _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
+                _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+
+                spanEndings world
+                    `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
+
         it
             "keeps its worktree once its lead ends with it over while another live run works there"
             $ \world -> do
@@ -1043,6 +1081,26 @@ leadBound world child = do
                 "bind"
                 (initRan "review-lead" "r1" ("started " <> child <> "\nrun " <> child <> "\n"))
     pure ()
+
+{- | A child review of this run judged R1 and R2 met and handed back by its
+own record, which removed its worktree; its id.
+-}
+reviewOver :: IORef World -> Text -> IO Text
+reviewOver world engineer = do
+    child <-
+        childJudged
+            world
+            engineer
+            ["R1,R2"]
+            0
+            ["--verdict", "R1=met", "--verdict", "R2=met"]
+    _ <- succeeded =<< state world ["record", "handback.done"]
+    pure child
+
+-- | How each span the run here logged ended, in order.
+spanEndings :: IORef World -> IO [SpanEnding]
+spanEndings world =
+    logged world <&> \envelopes -> [ending | SpanEnded _ ending _ _ <- map (.event) envelopes]
 
 -- | A child run's own worktree, under the kernel's directory in @HOME@.
 ownWorktreeOf :: Text -> FilePath

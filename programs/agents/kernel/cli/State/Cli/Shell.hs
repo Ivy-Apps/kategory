@@ -346,6 +346,7 @@ import State.Protocol.Hook (
     spanStartedSource,
     spawnedAt,
     toldOf,
+    wantRun,
     wants,
  )
 import State.Protocol.Hook qualified as Hook
@@ -1220,7 +1221,7 @@ startedAs run =
         Just (Left _) -> Nothing
         Nothing -> Nothing
 
--- | What a want says at the run its caller is bound to ("State.Protocol.Binding"), or where it waits ('delivery').
+-- | What a want says at the run its caller answers to ('wantRun'), or where it waits ('delivery').
 wantAnswer ::
     (Shell es) =>
     Steps ->
@@ -1233,17 +1234,21 @@ wantAnswer ::
     Eff es Answer
 wantAnswer steps name input call want slot bound = do
     linked <- slotSpan slot
-    case delivery want (keyOf call.agent) slot bound linked of
+    led <- maybe (pure Nothing) ledRun slot
+    let answerer = wantRun want led bound linked
+    case delivery want (keyOf call.agent) slot answerer linked of
         Stash at -> do
             -- Stashed before the binding and span are read again, as the spawner's hook links
             -- them before it reads the stash: whichever runs second sees the other's file.
             writeWhole (stashFile at) (decodeUtf8Lenient input)
             boundNow <- readBinding (bindingFile at)
             relinked <- slotSpan (Just at)
-            case delivery want (keyOf call.agent) slot boundNow relinked of
+            ledNow <- ledRun at
+            let answererNow = wantRun want ledNow boundNow relinked
+            case delivery want (keyOf call.agent) slot answererNow relinked of
                 Stash _ -> pure (Says "")
                 ToRun -> Says <$> replayStash steps name at
-        ToRun -> wantAt steps name call want bound linked
+        ToRun -> wantAt steps name call want answerer linked
 
 {- | A want where it goes: a subagent's hand-back off the flow to the span it
 ends, every other to the caller's run.
@@ -1819,8 +1824,13 @@ replayStash steps name slot = do
                     <> what
                     <> "; removed\n"
                 )
+    led <- ledRun slot
     handedBack <- replayFile (stashFile slot) (told "hand-back") $ \event -> case wants steps HandbackHook event of
-        Right (Just (Asks want)) -> Just (answerText <$> wantAt steps name (callOf event) want bound linked)
+        Right (Just (Asks want)) ->
+            Just
+                ( answerText
+                    <$> wantAt steps name (callOf event) want (wantRun want led bound linked) linked
+                )
         _ -> Nothing
     stoppedSo <- replayFile (stopFile slot) (told "stop") $ \case
         Hook.AgentStop call _ usage message _ _ ->
