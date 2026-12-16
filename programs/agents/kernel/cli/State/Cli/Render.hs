@@ -225,7 +225,8 @@ meterRows g =
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
 skipRows skips =
     [ FuelRow "Refactor" (fmap refactor when)
-    | Just when <- [lookup (stepName Refactor) [(namedState name, when) | (name, when) <- skips]]
+    | Just when <-
+        [lookup (stepName Refactor) [(namedState name, when) | (name, when) <- skips]]
     ]
   where
     refactor = \case

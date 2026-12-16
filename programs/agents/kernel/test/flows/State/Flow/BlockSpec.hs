@@ -73,8 +73,9 @@ spec = Hspec.describe "State.Flow.Block" $ do
                 )
 
     -- Research is no skip: the gather's agent chooses it, or enough.
-    it "never skips the plan's refine passes, and skips the refactor at or below 100 changed lines below Max" $
-        Map.fromList (termSkips engineer)
+    it
+        "never skips the plan's refine passes, and skips the refactor at or below 100 changed lines below Max"
+        $ Map.fromList (termSkips engineer)
             `shouldBe` Map.fromList
                 [ ("refine", always Never)
                 , ("refactor", PerFuel (AtOrBelow 100) (AtOrBelow 100) Never)

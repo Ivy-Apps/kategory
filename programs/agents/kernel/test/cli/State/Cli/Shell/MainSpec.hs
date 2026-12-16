@@ -261,13 +261,15 @@ spec = describe "state over the doubles" $ do
                                , "  PR: " <> prUrl <> " (draft)"
                                ]
 
-            it "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines" $ \world -> do
-                transcript <- drive world lowPath
+            it
+                "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines"
+                $ \world -> do
+                    transcript <- drive world lowPath
 
-                done <- succeeded =<< state world ["next"]
+                    done <- succeeded =<< state world ["next"]
 
-                transcript `shouldBe` lowTranscript
-                take 1 done `shouldBe` ["DONE " <> prUrl]
+                    transcript `shouldBe` lowTranscript
+                    take 1 done `shouldBe` ["DONE " <> prUrl]
 
             for_ ["balanced", "max"] $ \fuel ->
                 it ("walks the refine passes, then present, to confirm at " <> Text.unpack fuel) $ \world -> do

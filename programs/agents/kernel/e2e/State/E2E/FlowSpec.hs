@@ -42,13 +42,12 @@ spec = stateSpec $ \bin _hookBin -> do
             atGather <- succeeded =<< state bin repo ["next"]
             confirmed <- driveOn bin repo (proposed <> [Record ["confirm.confirmed"]])
             (adjusted, filter (Text.isInfixOf "Re-plan for") atGather, confirmed)
-                `shouldBe` (
-                               [ "fuel.set -> gather"
-                               , "gather.enough -> gather/notes"
-                               , "gather/notes.done -> derisk"
-                               , "derisk.enough -> derisk/notes"
-                               , "derisk/notes.done -> plan"
-                               ]
+                `shouldBe` ( [ "fuel.set -> gather"
+                             , "gather.enough -> gather/notes"
+                             , "gather/notes.done -> derisk"
+                             , "derisk.enough -> derisk/notes"
+                             , "derisk/notes.done -> plan"
+                             ]
                                 <> refinedTranscript
                                 <> [ "confirm.questions -> present"
                                    , "present.done -> confirm"
@@ -56,12 +55,11 @@ spec = stateSpec $ \bin _hookBin -> do
                                    , "adjust.done -> gather"
                                    ]
                            , ["  Re-plan for: one module, not two"]
-                           ,
-                               [ "gather.enough -> gather/notes"
-                               , "gather/notes.done -> derisk"
-                               , "derisk.enough -> derisk/notes"
-                               , "derisk/notes.done -> plan"
-                               ]
+                           , [ "gather.enough -> gather/notes"
+                             , "gather/notes.done -> derisk"
+                             , "derisk.enough -> derisk/notes"
+                             , "derisk/notes.done -> plan"
+                             ]
                                 <> refinedTranscript
                                 <> ["confirm.confirmed -> draft"]
                            )
@@ -264,15 +262,14 @@ spec = stateSpec $ \bin _hookBin -> do
                     )
             done <- succeeded =<< state bin repo ["next"]
             (walked, take 1 done)
-                `shouldBe` (
-                               [ "fuel.set -> detect"
-                               , "detect.done -> mode"
-                               , "mode.bootstrap -> gather"
-                               , "gather.enough -> gather/notes"
-                               , "gather/notes.done -> derisk"
-                               , "derisk.enough -> derisk/notes"
-                               , "derisk/notes.done -> plan"
-                               ]
+                `shouldBe` ( [ "fuel.set -> detect"
+                             , "detect.done -> mode"
+                             , "mode.bootstrap -> gather"
+                             , "gather.enough -> gather/notes"
+                             , "gather/notes.done -> derisk"
+                             , "derisk.enough -> derisk/notes"
+                             , "derisk/notes.done -> plan"
+                             ]
                                 <> refinedTranscript
                                 <> [ "confirm.confirmed -> adopt"
                                    , "adopt.done -> ticket"
@@ -399,11 +396,13 @@ spec = stateSpec $ \bin _hookBin -> do
         done <- succeeded =<< state bin repo ["next"]
         take 1 done `shouldBe` ["DONE " <> prUrl]
 
-    it "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines" $ \repo -> do
-        transcript <- drive bin repo lowPath
-        transcript `shouldBe` lowTranscript
-        done <- succeeded =<< state bin repo ["next"]
-        take 1 done `shouldBe` ["DONE " <> prUrl]
+    it
+        "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines"
+        $ \repo -> do
+            transcript <- drive bin repo lowPath
+            transcript `shouldBe` lowTranscript
+            done <- succeeded =<< state bin repo ["next"]
+            take 1 done `shouldBe` ["DONE " <> prUrl]
 
     it "refuses an event with no arrow: exit 2, a fix line, and next warns" $ \repo -> do
         _ <- drive bin repo [Record ["fuel.set", "balanced"]]

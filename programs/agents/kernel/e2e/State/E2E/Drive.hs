@@ -856,7 +856,11 @@ cleanTranscript =
 
 -- | Low: the agent gathers nothing, the refine passes run, and the kernel skips the refactor of a small diff.
 lowPath :: [Act]
-lowPath = lowPlanned <> [OpenPr] <> lowBuilt <> [Record ["ready.done", prUrlString], Record ["gaps.done"]]
+lowPath =
+    lowPlanned
+        <> [OpenPr]
+        <> lowBuilt
+        <> [Record ["ready.done", prUrlString], Record ["gaps.done"]]
 
 -- | 'lowPath' from its Fuel to the plan confirmed.
 lowPlanned :: [Act]

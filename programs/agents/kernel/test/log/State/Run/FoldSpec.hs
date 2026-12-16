@@ -3178,7 +3178,9 @@ proposeWalk = describe "the propose block" $ do
             ( "still folds a stored refine skip, of an own plan or a settled one, straight to present, at "
                 <> show fuel
             )
-            $ [atName <$> planned principal fuel [skipOf "refine"] | principal <- [ByUser OwnPr, settled]]
+            $ [ atName <$> planned principal fuel [skipOf "refine"]
+              | principal <- [ByUser OwnPr, settled]
+              ]
                 `shouldBe` replicate 2 (Right (Just (StateName "present")))
 
     it
