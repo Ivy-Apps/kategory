@@ -359,12 +359,14 @@ flawed flaw record = case flaw of
                 ]
             }
 
--- | Counts as Claude Code's OTel reports them, made since 1970, and the effort they name.
+{- | Counts as Claude Code's OTel reports them, made since 1970, and the effort they name.
+Times start at 1 ms: the decoder reads a zero time as unknown, as OTLP says.
+-}
 genOtel :: Gen (Maybe Text, Raw)
 genOtel = do
     raw <- genRaw
     effort <- Gen.maybe (Gen.element ["low", "high", "max"])
-    milliseconds <- Gen.integral (Range.linear 0 (4102444800 * 1000 :: Integer))
+    milliseconds <- Gen.integral (Range.linear 1 (4102444800 * 1000 :: Integer))
     let time = posixSecondsToUTCTime (fromInteger milliseconds / 1000)
     pure (effort, raw {source = Otel effort, time})
 
