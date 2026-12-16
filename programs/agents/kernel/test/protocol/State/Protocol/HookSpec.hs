@@ -1047,6 +1047,25 @@ spec = describe "the hooks" $ do
             ]
                 `shouldBe` [ToRun, ToRun, ToRun]
 
+    describe "which run a want answers to" $ do
+        let child = runId "1a2b3c4d"
+            link = SpanLink (runId "0a1b2c3d") (SpanId 3)
+            handedBack = HandedBack "READY" reviewLead (AgentRole "review-lead") unreported
+            spawn = SpawnRole Nothing Nothing ByAgentCall EarlierAllowed
+        it "sends a lead's hand-back to its span's run, not the run it leads" $
+            wantRun handedBack (Just child) (Just child) (Just link)
+                `shouldBe` Just link.run
+
+        it "holds a lead's hand-back with no span linked yet in no run" $
+            wantRun handedBack (Just child) (Just child) Nothing `shouldBe` Nothing
+
+        it "sends a worker's hand-back, and a lead's other wants, to the bound run" $
+            [ wantRun handedBack Nothing (Just child) (Just link)
+            , wantRun handedBack (Just (runId "2a3b4c5d")) (Just child) (Just link)
+            , wantRun spawn (Just child) (Just child) (Just link)
+            ]
+                `shouldBe` [Just child, Just child, Just child]
+
     describe "silence" $ do
         let drafted =
                 stepTook

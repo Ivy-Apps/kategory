@@ -667,7 +667,7 @@ spec = describe "state over the doubles" $ do
                     loggedEvents world `shouldReturn` untouched
 
             it
-                "refuses a Simplify hand-back with Simplified: on line 1, its fix showing the trailer last with the head sha"
+                "refuses a Simplify hand-back with Simplified: after READY on line 1, its fix showing the trailer last with the head sha"
                 $ \world -> do
                     _ <- drive world toSimplifyPr
                     Sha sha <- headOf . (.commits) <$> readIORef world

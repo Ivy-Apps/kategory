@@ -59,7 +59,7 @@ who owns each decision.
   | `AWAIT worker <role> <which>` | end the turn: its hand-back wakes you |
   | `HANDBACK <line>` | the Ask rule's `HANDBACK` |
   | `STOP <reason>` | the run is over, as `blockers.md`'s Stops says |
-  | `recorded <n> <event> -> <state>` | logged for you: read on |
+  | `recorded <n> <event> -> <state>` | logged for you: read on. `<n>` is the event's number. `recorded 15-17 reviewer_planted -> review_plan` is events 15 to 17, both included, each alike |
 
   Off the advised arrow: `state override <state> <why>`.
 - **Where you work.** A brief naming a worktree, a repo and a base branch puts

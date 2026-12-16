@@ -80,12 +80,14 @@ module State.Protocol.Hook (
     keyOf,
     Delivery (..),
     delivery,
+    wantRun,
     aboutRun,
     aboutKnown,
     silent,
     offAdvice,
     followedAt,
     spawnedBeside,
+    runsNoStep,
     tracked,
     atWork,
     spawnedAt,
@@ -148,6 +150,7 @@ import State.Category.Graph (
     OpenGraph (..),
     Place (..),
     outOf,
+    places,
  )
 import State.Category.Step (
     Sing,
@@ -162,7 +165,7 @@ import State.Protocol.Binding (
     AgentId (..),
     Key (..),
     Slot,
-    SpanLink,
+    SpanLink (..),
     bindingIn,
  )
 import State.Protocol.Handback (refusalText)
@@ -1026,6 +1029,23 @@ delivery want key slot bound linked = case want of
         (AgentKey _, Just _) -> ToRun
         (Main, _) -> ToRun
 
+{- | The run a want from a slot answers to: a lead's hand-back to the run
+its span is in, none before its spawner's hook linked it ('delivery' stashes
+it), and every other want to the bound run. A lead's own init bound its slot
+to the run it leads (@led@), which its hand-back is not part of: that run's
+own hand-back may have removed its worktree already.
+-}
+wantRun :: Want -> Maybe RunId -> Maybe RunId -> Maybe SpanLink -> Maybe RunId
+wantRun want led bound linked = case want of
+    HandedBack {}
+        | isJust led && led == bound -> (.run) <$> linked
+        | otherwise -> bound
+    SpanHandback {} -> bound
+    ResumeRun _ -> bound
+    SpawnRole {} -> bound
+    StartsSpan _ -> bound
+    ContextGrew {} -> bound
+
 -- | A hook's text, naming the run it acted on; nothing said is nothing.
 aboutRun :: RunId -> Text -> Text
 aboutRun run said
@@ -1099,15 +1119,20 @@ atWork :: Steps -> RunState -> [Worker]
 atWork steps state = filter (tracked steps . (.role)) state.workers
 
 {- | Whether the run records this step runner's hand-back: one also spawned
-beside the advice, or leading the run's child runs, while the run is at a step
-the role runs, or while the flow forks its step and the run's 'ledger' has a
-child of its role open, wherever the run is. A child run records its own in
-its parent's run, so its lead's own hand-back past that child's await is no
-step's: it ends the lead's span alone (a review-lead's, once the run is at pick).
+beside the advice, or leading the run's child runs, only while the run is at
+a step the role runs, or while the flow forks its step and the run's 'ledger'
+has a child of its role open, wherever the run is; one of no step of this flow
+('runsNoStep') never. A child run records its own in its parent's run, so its
+lead's own hand-back past that child's await is no step's: it ends the lead's
+span alone (a review-lead's, once the run is at pick).
 -}
 followedAt :: Steps -> OpenGraph -> RunState -> AgentRole -> Bool
 followedAt steps g state role =
-    not (spawnedBeside steps role || leadsChildRuns g (familyOf steps role))
+    not
+        ( spawnedBeside steps role
+            || leadsChildRuns g (familyOf steps role)
+            || runsNoStep steps g role
+        )
         || or
             [ stepName s == place.name
             | At place <- [state.at]
@@ -1192,6 +1217,21 @@ beside = [Fan.reviewer, Fan.researcher, checker]
 -- | Whether this role's family is spawned beside the advised role ('beside').
 spawnedBeside :: Steps -> AgentRole -> Bool
 spawnedBeside steps role = familyOf steps role `elem` beside
+
+{- | Whether this role's family runs no step of the flow, nor leads its child
+runs (whose fan is their lead's step): the 10x lead's own ci-fixer or fixer
+of a task's PR. Its hand-back ends its span alone, as a worker's beside the
+advice does.
+-}
+runsNoStep :: Steps -> OpenGraph -> AgentRole -> Bool
+runsNoStep steps g role =
+    not (leadsChildRuns g (familyOf steps role))
+        && null
+            [ ()
+            | AnyStep _ (SomeStep s) <- stepsRunBy steps role
+            , place <- Set.toList (places g)
+            , stepName s == place.name
+            ]
 
 {- | The hooks stay silent on a run that is over, bound by its draft PR to
 another branch than HEAD's (@Nothing@: a detached HEAD), or whose drafted PR

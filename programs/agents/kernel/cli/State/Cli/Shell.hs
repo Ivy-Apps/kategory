@@ -334,6 +334,7 @@ import State.Protocol.Hook (
     parseHookEvent,
     replyOf,
     restartOf,
+    runsNoStep,
     selfResumeSource,
     sessionOf,
     silent,
@@ -346,6 +347,7 @@ import State.Protocol.Hook (
     spanStartedSource,
     spawnedAt,
     toldOf,
+    wantRun,
     wants,
  )
 import State.Protocol.Hook qualified as Hook
@@ -362,6 +364,7 @@ import State.Protocol.Record (
     recordGone,
     reviewPlanDone,
  )
+import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
 import State.Protocol.Usage (parseUsageRow)
@@ -1220,7 +1223,7 @@ startedAs run =
         Just (Left _) -> Nothing
         Nothing -> Nothing
 
--- | What a want says at the run its caller is bound to ("State.Protocol.Binding"), or where it waits ('delivery').
+-- | What a want says at the run its caller answers to ('wantRun'), or where it waits ('delivery').
 wantAnswer ::
     (Shell es) =>
     Steps ->
@@ -1233,17 +1236,21 @@ wantAnswer ::
     Eff es Answer
 wantAnswer steps name input call want slot bound = do
     linked <- slotSpan slot
-    case delivery want (keyOf call.agent) slot bound linked of
+    led <- maybe (pure Nothing) ledRun slot
+    let answerer = wantRun want led bound linked
+    case delivery want (keyOf call.agent) slot answerer linked of
         Stash at -> do
             -- Stashed before the binding and span are read again, as the spawner's hook links
             -- them before it reads the stash: whichever runs second sees the other's file.
             writeWhole (stashFile at) (decodeUtf8Lenient input)
             boundNow <- readBinding (bindingFile at)
             relinked <- slotSpan (Just at)
-            case delivery want (keyOf call.agent) slot boundNow relinked of
+            ledNow <- ledRun at
+            let answererNow = wantRun want ledNow boundNow relinked
+            case delivery want (keyOf call.agent) slot answererNow relinked of
                 Stash _ -> pure (Says "")
                 ToRun -> Says <$> replayStash steps name at
-        ToRun -> wantAt steps name call want bound linked
+        ToRun -> wantAt steps name call want answerer linked
 
 {- | A want where it goes: a subagent's hand-back off the flow to the span it
 ends, every other to the caller's run.
@@ -1285,6 +1292,33 @@ endingOf message = handbackEnding (tokenOf message) message
 -- | The token a hand-back of this text opens line 1 with, if any.
 tokenOf :: Text -> Maybe Handback.Token
 tokenOf message = either (const Nothing) (.token) (parseHandback message)
+
+{- | A hand-back no step of the run reads, its report its spawner's alone: it
+ends its worker's span ('Fold.returnOf'), at its node if it names one,
+whatever its report says (one with no token reads as ready). A role of no
+step of this flow ('runsNoStep') logs its Gap: lines here, as a step's
+hand-back logs them ('handbackPlan'); any other logs none here (a
+reviewer's log as 'reviewerTold' settles it). It is silent but for each
+Gap: line that logs no gap.
+-}
+returnedAlone ::
+    Steps ->
+    OpenGraph ->
+    RunState ->
+    AgentRole ->
+    Maybe AgentId ->
+    Maybe WorkerNode ->
+    Text ->
+    Plan
+returnedAlone steps g state role agent node message =
+    Plan
+        (maybeToList (Fold.returnOf state role agent node (endingOf message)) <> gaps)
+        (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
+  where
+    gaps
+        | runsNoStep steps g role =
+            Handback.messageGaps (Handback.stepArea (askedAt state)) role message
+        | otherwise = []
 
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
@@ -1819,8 +1853,13 @@ replayStash steps name slot = do
                     <> what
                     <> "; removed\n"
                 )
+    led <- ledRun slot
     handedBack <- replayFile (stashFile slot) (told "hand-back") $ \event -> case wants steps HandbackHook event of
-        Right (Just (Asks want)) -> Just (answerText <$> wantAt steps name (callOf event) want bound linked)
+        Right (Just (Asks want)) ->
+            Just
+                ( answerText
+                    <$> wantAt steps name (callOf event) want (wantRun want led bound linked) linked
+                )
         _ -> Nothing
     stoppedSo <- replayFile (stopFile slot) (told "stop") $ \case
         Hook.AgentStop call _ usage message _ _ ->
@@ -2235,24 +2274,17 @@ runAnswer steps call found want = case want of
                      in case ( loggedAlready run.logged sources || pipedFirst
                              , Fold.childRunsAwaited run.g run.state (familyOf steps role)
                              , followedAt steps run.g run.state role
-                             , -- A worker beside the advice returns whatever its report says: one with no token reads as ready.
-                               Fold.returnOf run.state role agent.agentId Nothing (endingOf message)
                              ) of
-                            (True, _, _, _) -> ([], Says "")
+                            (True, _, _) -> ([], Says "")
                             {- A child run's lead, at the await of its run: its hand-back ends its span,
                             and settles the child first when the child's own never came. -}
-                            (False, Just (child : _), _, _) -> handedBackOf (Just child)
-                            (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
-                            (False, Nothing, True, _) -> handedBackOf Nothing
-                            {- A worker beside the advice returns, a reviewer among them, its report its
-                            spawner's alone: silent but for each Gap: line that logs no gap. -}
-                            (False, Nothing, False, back) ->
+                            (False, Just (child : _), _) -> handedBackOf (Just child)
+                            (False, Just [], _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
+                            (False, Nothing, True) -> handedBackOf Nothing
+                            -- A worker beside the advice, a reviewer among them, or of no step of this flow.
+                            (False, Nothing, False) ->
                                 Says . said
-                                    <$> told
-                                        ( Plan
-                                            (maybeToList back)
-                                            (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
-                                        )
+                                    <$> told (returnedAlone steps run.g run.state role agent.agentId Nothing message)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2604,21 +2636,26 @@ execute steps = \case
                     Nothing -> pure (Right Nothing)
                 appendingOn
                     ( endedBy $ \stamp run ->
-                        let workerHandback slice =
-                                Bifunctor.first
-                                    (handbackFailure run.state role child)
-                                    ( handbackPlan
-                                        steps
-                                        stamp.head
-                                        run.g
-                                        run.state
-                                        (nextAsk run)
-                                        role
-                                        Nothing
-                                        child
-                                        slice
-                                        message
-                                    )
+                        let workerHandback slice
+                                -- The hook's rule ('followedAt'): no step of the run reads it.
+                                | runsNoStep steps run.g role =
+                                    Right
+                                        (returnedAlone steps run.g run.state role Nothing (OnSlice <$> slice) message)
+                                | otherwise =
+                                    Bifunctor.first
+                                        (handbackFailure run.state role child)
+                                        ( handbackPlan
+                                            steps
+                                            stamp.head
+                                            run.g
+                                            run.state
+                                            (nextAsk run)
+                                            role
+                                            Nothing
+                                            child
+                                            slice
+                                            message
+                                        )
                          in ending
                                 again
                                 []
@@ -5779,21 +5816,17 @@ childrenTold g say state new = printed (foldMap childText children) <> underStat
             [ maybe (Left w) (Right . (w,)) (Advice.childBudget g state w.envelope.event)
             | w <- new
             ]
-    childText (w, budget) = Text.unlines ("recorded event " <> movedLine w : map ("  " <>) budget)
+    childText (w, budget) =
+        Text.unlines
+            ("recorded event " <> Recorded.movedText (writtenMove w) : map ("  " <>) budget)
     underState (Output text handback down) = Output (Text.unlines (map ("state: " <>) (Text.lines text))) handback down
 
--- | A line per event written, each with where that event left the run.
+-- | A line per run of like events written, each with where it left the run.
 recordedLines :: [Written] -> Text
-recordedLines = foldMap (\w -> "recorded " <> movedLine w <> "\n")
+recordedLines = Recorded.recordedText . map writtenMove
 
--- | @3 research.spawned -> gather@: the event's number and name, and where it left the run.
-movedLine :: Written -> Text
-movedLine w =
-    tshow w.envelope.seq
-        <> " "
-        <> eventType w.envelope.event
-        <> " -> "
-        <> stateNameText w.reached
+writtenMove :: Written -> Recorded.Moved
+writtenMove w = Recorded.Moved w.envelope.seq (eventType w.envelope.event) w.reached
 
 -- | A line written, and where the run is just after it.
 data Written = Written {envelope :: Envelope, reached :: StateName}
