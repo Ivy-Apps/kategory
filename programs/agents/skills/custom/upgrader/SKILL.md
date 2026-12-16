@@ -389,7 +389,6 @@ ask, by your run's Fuel.
 | Derisk questions | up to 5 | up to 10 | up to 25 |
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
-| Skippable when trivial | `refine` | none | none |
 
 ## States
 

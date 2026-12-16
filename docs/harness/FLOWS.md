@@ -560,14 +560,14 @@ see [ARCHITECTURE](ARCHITECTURE.md)).
 
 | Step | Low | Balanced | Max | Also skipped when |
 |---|---|---|---|---|
-| `refine` (`simplify_plan`, `generalize_plan`, `standards_plan`, `align_plan`) | agent's call, on a trivial task | runs | runs | never: a child run whose parent decided its plan still runs it; only its `present` and `confirm` settle without the user |
-| `refactor` | agent's call, on a trivial task | skipped at 100 changed lines or fewer | runs | - |
+| `refine` (`simplify_plan`, `generalize_plan`, `standards_plan`, `align_plan`) | runs | runs | runs | never: a child run whose parent decided its plan still runs it; only its `present` and `confirm` settle without the user |
+| `refactor` | skipped at 100 changed lines or fewer | skipped at 100 changed lines or fewer | runs | - |
 | `derisk`, `describe`, `visual`, `simplify_pr`, `ready`, `gaps` | never skipped | never skipped | never skipped | - |
 
 Fuel, the run's effort level ([GUARDRAILS](GUARDRAILS.md#fuel-and-caps)),
-sizes every cap ([The caps](#the-caps)) and decides two skips. At a `skip_*` state
-the kernel records `run` or `skip` itself when the Fuel or the facts decide;
-the agent decides only where the table says "agent's call".
+sizes every cap ([The caps](#the-caps)) and decides the skips. At a `skip_*` state
+the kernel records `run` or `skip` itself from the Fuel and the changed lines;
+the agent decides only when the kernel cannot read the changed lines.
 
 Sources: [`propose`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L169) and
 [`refine`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L180) for
