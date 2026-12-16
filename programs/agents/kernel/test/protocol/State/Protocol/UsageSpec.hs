@@ -1,17 +1,28 @@
 module State.Protocol.UsageSpec (spec) where
 
 import Control.Arrow ((&&&))
+import Data.Aeson (Value, encode, object, toJSON, (.=))
+import Data.Aeson.Types (Pair)
+import Data.ByteString.Lazy qualified as Lazy
+import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
-import Hedgehog (assert, evalEither, forAll, (===))
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import Hedgehog (Gen, assert, evalEither, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import State.Protocol.Usage (
     CacheWrite (..),
+    Decoded (..),
+    EnvelopeError,
     Raw (..),
     Reported (Reported),
     Sender (..),
     Source (..),
     TextField (..),
     UsageError (..),
+    claudeCodeRequestEvent,
+    decodeOtlpLogs,
     normalized,
     parseUsageRow,
     reasoningTokens,
@@ -19,7 +30,9 @@ import State.Protocol.Usage (
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.UsageGen (genRaw, genReported)
 import State.Run.Event (SessionId (..))
+import State.Run.EventGen (genTime)
 import State.Run.Id (AgentId (..), Key (..))
+import State.Show (timeText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -118,8 +131,76 @@ spec = describe "State.Protocol.Usage" $ do
                 )
                 [Main, AgentKey (AgentId "a0123456789abcdef")]
                 `shouldBe` [("session-1", Nothing), ("session-1", Just "a0123456789abcdef")]
+
+    describe "decodeOtlpLogs" $ do
+        it
+            "decodes a Claude Code request record to the row of its counts, however it spells its int64s and time"
+            . hedgehog
+            $ do
+                ints <- forAll Gen.enumBounded
+                timing <- forAll Gen.enumBounded
+                (effort, raw) <- forAll genOtel
+                row <- evalEither (parseUsageRow raw)
+                decode [[apiRequest ints timing effort raw]]
+                    === Right Decoded {rows = [row], rejected = 0}
+
+        it "decodes a batch alike with unknown fields and other events in it" . hedgehog $ do
+            batch <- forAll (Gen.list (Range.linear 0 3) genRecords)
+            noisy <- forAll (genNoisy batch)
+            decodeOtlpLogs (encode noisy) === decode batch
+
+        it
+            "decodes a batch split in two to the same rows, its rejected records added up"
+            . hedgehog
+            $ do
+                front <- forAll genRecords
+                back <- forAll genRecords
+                whole <- evalEither (decode [front <> back])
+                apart <- evalEither (traverse (decode . pure) [front, back])
+                decode [front, back] === Right whole
+                whole.rows === concatMap (.rows) apart
+                whole.rejected === sum (map (.rejected) apart)
+
+        it
+            "decodes Claude Code 2.1.348's api_request, its event.timestamp over its record time"
+            $ do
+                row <-
+                    either (fail . show) pure $
+                        parseUsageRow
+                            good
+                                { session = "f9e3dddf-28a3-4322-807d-48c82d520706"
+                                , time = UTCTime (fromGregorian 2026 12 16) 71937.895
+                                , source = Otel (Just "high")
+                                , cacheWrite5m = Just 0
+                                , cacheWrite1h = Just 0
+                                }
+                decodeOtlpLogs claudeCode `shouldBe` Right Decoded {rows = [row], rejected = 0}
+
+        it "takes an empty request for one of no records" $
+            decodeOtlpLogs "{}" `shouldBe` Right Decoded {rows = [], rejected = 0}
+
+        it "refuses a body that is no OTLP JSON logs request" $
+            map
+                (isLeft . decodeOtlpLogs)
+                [ "not json"
+                , "[]"
+                , "{\"resourceLogs\":{}}"
+                , "{\"resourceLogs\":[{\"scopeLogs\":[{\"logRecords\":[1]}]}]}"
+                ]
+                `shouldBe` [True, True, True, True]
+
+        it "rejects a request record with a flaw, and makes no row of it" $
+            map
+                ( \flaw ->
+                    decode [[flawed flaw (apiRequest AsNumber EventTimestamp (Just "high") otel)]]
+                )
+                [minBound .. maxBound]
+                `shouldBe` replicate
+                    (length [minBound .. maxBound :: Flaw])
+                    (Right Decoded {rows = [], rejected = 1})
   where
     session = SessionId "session-1"
+    otel = good {source = Otel (Just "high")}
     refusal = either Just (const Nothing) . parseUsageRow
     reasoningOf = \case
         Otel _ -> Nothing
@@ -167,3 +248,220 @@ good =
         , cacheWrite1h = Just 10
         , output = 20
         }
+
+-- | One OTLP log record: its own fields, and its attributes as key and OTLP @AnyValue@.
+data LogRecord = LogRecord {fields :: [Pair], attributes :: [(Text, Value)]}
+    deriving stock (Show)
+
+-- | How a record spells its int64s: OTLP JSON takes a JSON number or a decimal string.
+data IntSpelling = AsNumber | AsString
+    deriving stock (Show, Bounded, Enum)
+
+{- | Where a record carries its time: Claude Code's @event.timestamp@, the
+record's time, or only the observed time beside a zero record time.
+-}
+data TimeSpelling = EventTimestamp | RecordTime | ObservedTime
+    deriving stock (Show, Bounded, Enum)
+
+-- | What makes a request record no row.
+data Flaw
+    = NoRequestId
+    | NegativeCount
+    | FractionalCount
+    | NoTime
+    | EmptyModel
+    | ModelNotText
+    deriving stock (Show, Bounded, Enum)
+
+-- | The rows of an export request of one resource per list of records.
+decode :: [[LogRecord]] -> Either EnvelopeError Decoded
+decode = decodeOtlpLogs . encode . request
+
+request :: [[LogRecord]] -> Value
+request resources =
+    object
+        [ "resourceLogs"
+            .= [ object ["scopeLogs" .= [object ["logRecords" .= map render records]]]
+               | records <- resources
+               ]
+        ]
+
+render :: LogRecord -> Value
+render record =
+    object
+        ( record.fields
+            <> [ "attributes"
+                    .= [object ["key" .= key, "value" .= value] | (key, value) <- record.attributes]
+               ]
+        )
+
+-- | Claude Code's api_request record of these OTel counts, its int64s and time spelled so.
+apiRequest :: IntSpelling -> TimeSpelling -> Maybe Text -> Raw -> LogRecord
+apiRequest ints timing effort raw =
+    LogRecord
+        { fields = ["body" .= text claudeCodeRequestEvent] <> recordTimes
+        , attributes =
+            [ ("session.id", text raw.session)
+            , ("request_id", text raw.requestId)
+            , ("model", text raw.model)
+            , ("input_tokens", int (raw.input - raw.cacheRead - raw.cacheWrite))
+            , ("cache_read_tokens", int raw.cacheRead)
+            , ("cache_creation_tokens", int raw.cacheWrite)
+            , ("output_tokens", int raw.output)
+            ]
+                <> optional "agent_id" text raw.agent
+                <> optional "parent_agent_id" text raw.parentAgent
+                <> optional "effort" text effort
+                <> optional "cache_creation_5m_tokens" int raw.cacheWrite5m
+                <> optional "cache_creation_1h_tokens" int raw.cacheWrite1h
+                <> stamped
+        }
+  where
+    int n = object ["intValue" .= spelled (toInteger n)]
+    spelled n = case ints of
+        AsNumber -> toJSON n
+        AsString -> toJSON (show n)
+    optional key spell = foldMap (\value -> [(key, spell value)])
+    nanoseconds = round (utcTimeToPOSIXSeconds raw.time * 1000000000)
+    (recordTimes, stamped) = case timing of
+        EventTimestamp -> ([], [("event.timestamp", text (timeText raw.time))])
+        RecordTime ->
+            (
+                [ "timeUnixNano" .= spelled nanoseconds
+                , "observedTimeUnixNano" .= spelled nanoseconds
+                ]
+            , []
+            )
+        ObservedTime ->
+            ( ["timeUnixNano" .= spelled 0, "observedTimeUnixNano" .= spelled nanoseconds]
+            , []
+            )
+
+text :: Text -> Value
+text value = object ["stringValue" .= value]
+
+-- | A record with this flaw: a time spelled only in @event.timestamp@ loses it with 'NoTime'.
+flawed :: Flaw -> LogRecord -> LogRecord
+flawed flaw record = case flaw of
+    NoRequestId -> record {attributes = filter ((/= "request_id") . fst) record.attributes}
+    NegativeCount -> replace "output_tokens" (object ["intValue" .= (-1 :: Int)])
+    FractionalCount -> replace "input_tokens" (object ["intValue" .= (1.5 :: Double)])
+    NoTime ->
+        record {attributes = filter ((/= "event.timestamp") . fst) record.attributes}
+    EmptyModel -> replace "model" (text "")
+    ModelNotText -> replace "model" (object ["intValue" .= (5 :: Int)])
+  where
+    replace key value =
+        record
+            { attributes =
+                [ (name, if name == key then value else old)
+                | (name, old) <- record.attributes
+                ]
+            }
+
+-- | Counts as Claude Code's OTel reports them, made since 1970, and the effort they name.
+genOtel :: Gen (Maybe Text, Raw)
+genOtel = do
+    raw <- genRaw
+    effort <- Gen.maybe (Gen.element ["low", "high", "max"])
+    time <- Gen.filter (>= UTCTime (fromGregorian 1970 1 1) 0) genTime
+    pure (effort, raw {source = Otel effort, time})
+
+-- | Records of one resource: request records that make a row, flawed ones and other events.
+genRecords :: Gen [LogRecord]
+genRecords =
+    Gen.list (Range.linear 0 5) $
+        Gen.choice
+            [ do
+                ints <- Gen.enumBounded
+                timing <- Gen.enumBounded
+                uncurry (apiRequest ints timing) <$> genOtel
+            , flawed
+                <$> Gen.enumBounded
+                <*> (uncurry (apiRequest AsNumber EventTimestamp) <$> genOtel)
+            , genOtherEvent
+            ]
+
+-- | Another event, carrying a request's attributes: only the body names the request event.
+genOtherEvent :: Gen LogRecord
+genOtherEvent = do
+    record <- uncurry (apiRequest AsNumber EventTimestamp) <$> genOtel
+    body <-
+        Gen.element
+            [ ["body" .= text "claude_code.managed_settings_resolved"]
+            , ["body" .= text "claude_code.user_prompt"]
+            , ["body" .= object ["intValue" .= (1 :: Int)]]
+            , []
+            ]
+    pure record {fields = body}
+
+{- | The export request of this batch with OTLP fields the decoder does not
+read at every level, and other events before its records.
+-}
+genNoisy :: [[LogRecord]] -> Gen Value
+genNoisy resources = do
+    noisy <- traverse (fmap concat . traverse withOthers) resources
+    pure $
+        object
+            [ "resourceLogs"
+                .= [ object
+                        [ "resource"
+                            .= object
+                                [ "attributes"
+                                    .= [object ["key" .= ("service.name" :: Text), "value" .= text "claude-code"]]
+                                ]
+                        , "schemaUrl" .= ("" :: Text)
+                        , "scopeLogs"
+                            .= [ object
+                                    [ "scope" .= object ["name" .= ("com.anthropic.claude_code.events" :: Text)]
+                                    , "logRecords" .= map render records
+                                    ]
+                               ]
+                        ]
+                   | records <- noisy
+                   ]
+            , "unknownField" .= True
+            ]
+  where
+    withOthers record = do
+        others <- Gen.list (Range.linear 0 2) genOtherEvent
+        pure (others <> [unknownFields record])
+    unknownFields record =
+        record
+            { fields =
+                record.fields
+                    <> ["severityNumber" .= (9 :: Int), "droppedAttributesCount" .= (0 :: Int)]
+            , attributes =
+                record.attributes
+                    <> [ ("event.name", text "api_request")
+                       , ("event.sequence", object ["intValue" .= (3 :: Int)])
+                       , ("cost_usd", object ["doubleValue" .= (0.0123 :: Double)])
+                       ]
+            }
+
+{- | An api_request export as Claude Code 2.1.348 spells one, its envelope as
+it sent other events: int64 times as strings, counts as numbers. Its
+event.timestamp is a millisecond before its record time.
+-}
+claudeCode :: Lazy.ByteString
+claudeCode =
+    "{\"resourceLogs\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"claude-code\"}}],\"droppedAttributesCount\":0},\
+    \\"scopeLogs\":[{\"scope\":{\"name\":\"com.anthropic.claude_code.events\",\"version\":\"2.1.348\"},\"logRecords\":[\
+    \{\"timeUnixNano\":\"1797451137896000000\",\"observedTimeUnixNano\":\"1797451137896000000\",\
+    \\"body\":{\"stringValue\":\"claude_code.api_request\"},\"attributes\":[\
+    \{\"key\":\"session.id\",\"value\":{\"stringValue\":\"f9e3dddf-28a3-4322-807d-48c82d520706\"}},\
+    \{\"key\":\"event.name\",\"value\":{\"stringValue\":\"api_request\"}},\
+    \{\"key\":\"event.timestamp\",\"value\":{\"stringValue\":\"2026-12-16T19:58:57.895Z\"}},\
+    \{\"key\":\"event.sequence\",\"value\":{\"intValue\":3}},\
+    \{\"key\":\"model\",\"value\":{\"stringValue\":\"claude-opus-4-5\"}},\
+    \{\"key\":\"cost_usd\",\"value\":{\"doubleValue\":0.0123}},\
+    \{\"key\":\"input_tokens\",\"value\":{\"intValue\":10}},\
+    \{\"key\":\"output_tokens\",\"value\":{\"intValue\":20}},\
+    \{\"key\":\"cache_read_tokens\",\"value\":{\"intValue\":50}},\
+    \{\"key\":\"cache_creation_tokens\",\"value\":{\"intValue\":40}},\
+    \{\"key\":\"cache_creation_5m_tokens\",\"value\":{\"intValue\":0}},\
+    \{\"key\":\"cache_creation_1h_tokens\",\"value\":{\"intValue\":0}},\
+    \{\"key\":\"request_id\",\"value\":{\"stringValue\":\"req_011CVabc\"}},\
+    \{\"key\":\"agent_id\",\"value\":{\"stringValue\":\"a0123456789abcdef\"}},\
+    \{\"key\":\"effort\",\"value\":{\"stringValue\":\"high\"}}],\
+    \\"droppedAttributesCount\":0}]}]}]}"
