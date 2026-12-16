@@ -159,7 +159,9 @@ jq -n --arg lead "$lead_model" --arg worker "$worker_model" --arg brief "$lead_b
     {model: ., match: "SCRIPTED implementer", turns: $implementer_turns},
     {model: ., match: "SCRIPTED", turns: [{text: "answered"}]})))}' >"$work/script.json"
 start_model "$work/script.json"
-scripted_run "$kategory" "$lead_brief"
+# A flag that adds a V2-only tool, request_secret, for the assertion below to
+# see denied. No other one reached a local `run`, its flag on or off.
+OPENCODE_FLAGS=env_secrets scripted_run "$kategory" "$lead_brief"
 grep -qF SCRIPTED-DONE "$work/run.out" || fail "run did not print the final text: $(tail -c 2000 "$work/run.out")"
 
 # The tool results each agent's last request holds, and its tools.
@@ -184,7 +186,7 @@ jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the proj
 [[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
 
 # No agent gets a tool OpenCode 1.19.6 did not offer.
-v2_only='^(automation_.*|classify|generate_image|generate_video|opencode_.*)$'
+v2_only='^(automation_.*|browser_.*|cancel|cd|classify|console_watch_.*|generate_image|generate_video|machine_.*|opencode_.*|request_secret)$'
 jq -se --arg v2_only "$v2_only" 'all(.[]; all(.tools[].name; test($v2_only) | not))' "$work/requests" >/dev/null ||
   fail "an agent got a tool OpenCode 1.19.6 did not offer: $(jq -sc --arg v2_only "$v2_only" '[.[].tools[].name | select(test($v2_only))] | unique' "$work/requests")"
 
