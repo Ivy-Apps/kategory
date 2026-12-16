@@ -27,11 +27,11 @@ Your 3 sentences: a payment call goes through the wrapper; the wrapper
 retries a 5xx with backoff; the third failure surfaces to the caller.
 You move the log into Proof, cut What & Why to two sentences, and check
 the 3 sentences against the visible part. `visible_lines.py` prints 19.
-You hand back the trailer your brief names, with the head sha.
+Report: `READY moved the proof log, What & Why cut to two sentences`
 </example>
 <example>
 Prompt: PR #52. The body is 9 visible lines and already reads well.
-You change nothing, and hand back the trailer your brief names.
+You change nothing. Report: `READY body unchanged, 9 visible lines`
 </example>
 </examples>
 
@@ -46,5 +46,5 @@ You change nothing, and hand back the trailer your brief names.
 
 ## Output
 
-The hand-back shape your brief names, with the head sha from
-`git rev-parse HEAD` in the worktree.
+`READY <what you changed>` as line 1, then a blank line. The last line is
+`Simplified: <sha>`, the head sha from `git rev-parse HEAD` in the worktree.
