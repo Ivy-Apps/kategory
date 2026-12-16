@@ -14,6 +14,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Traversable (for)
 import Doubles.FileSystem (Disk (..))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -37,8 +38,11 @@ import State.Run.Event (
     Provider (..),
     Response (..),
     Session (..),
+    SpanEnding (WithHandback),
     SpanId (..),
     SpanStart (..),
+    TokenWord (ReadyWord),
+    Told (Told),
     Usage (..),
     tookIn,
     verbatimText,
@@ -313,6 +317,54 @@ spec = describe "state-hook over the doubles" $ do
                 (said.code, denialOf said) `shouldBe` (0, Nothing)
                 [why | Observed (HandbackRefused _ _ _ (Why why) _) <- map (.event) envelopes]
                     `shouldBe` ["Brief: banana is no brief version: v<n>, as its brief names it"]
+
+            it
+                "takes a ci-fixer's and a fixer's hand-back in a 10x run, whose flow runs neither, and ends each span with it"
+                $ \world -> do
+                    _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                    -- Each with the agents still running as it stops.
+                    let workers = [("ci-fixer", "f1", ["f2"]), ("fixer", "f2", [])]
+                    for_ workers $ \(role, agent, _) -> do
+                        _ <- succeeded =<< hook world "spawn" (spawnedAs role agent)
+                        succeeded =<< hook world "bind" (spawnResultOf role agent)
+                    before' <- logged world
+
+                    said <- for workers $ \(role, agent, running) -> do
+                        back <- hook world "handback" (handedBackBy role agent "READY fixed\n")
+                        _ <- succeeded =<< hook world "stop" (agentStop role agent running)
+                        pure (back.code, denialOf back)
+                    events <- map (.event) . drop (length before') <$> logged world
+
+                    said `shouldBe` [(0, Nothing), (0, Nothing)]
+                    [seen | Observed seen@HandbackRefused {} <- events] `shouldBe` []
+                    [ending | SpanEnded _ ending _ _ <- events]
+                        `shouldBe` replicate 2 (WithHandback (Told ReadyWord) "READY fixed\n")
+
+            it
+                "takes a ci-fixer's hand-back the 10x lead pipes in, and ends its span with it"
+                $ \world -> do
+                    _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                    _ <- succeeded =<< hook world "spawn" (spawnedAs "ci-fixer" "f1")
+                    _ <- succeeded =<< hook world "bind" (spawnResultOf "ci-fixer" "f1")
+                    before' <- logged world
+
+                    piped <- stateIn world "READY fixed\n" ["handback", "ci-fixer"]
+                    events <- map (.event) . drop (length before') <$> logged world
+
+                    piped.code `shouldBe` 0
+                    [ending | SpanEnded _ ending _ _ <- events]
+                        `shouldBe` [WithHandback (Told ReadyWord) "READY fixed\n"]
+
+            it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                _ <- hook world "spawn" (spawnedAs "fixer" "f1")
+                _ <- hook world "bind" (spawnResultOf "fixer" "f1")
+
+                _ <- hook world "handback" (handedBackBy "fixer" "f1" "READY fixed\n")
+                envelopes <- logged world
+
+                [why | Observed (HandbackRefused _ _ _ (Why why) _) <- map (.event) envelopes]
+                    `shouldBe` ["implement_slice is run by implementer, not fixer"]
 
             it
                 "records a simplify-plan's hand-back at the step it runs, the plan simplification"
