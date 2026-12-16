@@ -47,6 +47,7 @@ import State.Cli.Command (
     parseHook,
     unknownEvent,
  )
+import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
@@ -1559,6 +1560,51 @@ spec = describe "State.Cli.Command" $ do
                            | what <- ["question q1", "question r1:99"]
                            ]
 
+    describe "report usage" $ do
+        -- The range, run and groups a usage report parses to.
+        let reportedUsage argv = case parse ("report" : "usage" : argv) of
+                Right (ReportUsage range run groups) -> Right (range, run, groups)
+                Right _ -> Left "not a usage report"
+                Left why -> Left why
+            time = parseBound
+        it "takes --since and --until, each alone or none, as a range between them" $
+            map
+                reportedUsage
+                [ []
+                , ["--since", "2026-12-01T00:00:00Z"]
+                , ["--until", "2026-12-02T00:00:00Z"]
+                , ["--since", "2026-12-01T00:00:00Z", "--until", "2026-12-02T00:00:00Z"]
+                ]
+                `shouldBe` map
+                    (\range -> Right (range, Nothing, []))
+                    [ Between Nothing Nothing
+                    , Between (time "2026-12-01T00:00:00Z") Nothing
+                    , Between Nothing (time "2026-12-02T00:00:00Z")
+                    , Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
+                    ]
+        it "takes a trailing --window of 5h or week" $
+            map (\window -> reportedUsage ["--window", window]) ["5h", "week", "day"]
+                `shouldBe` [ Right (Trailing FiveHours, Nothing, [])
+                           , Right (Trailing Week, Nothing, [])
+                           , Left "--window day"
+                           ]
+        it "refuses --window with --since or --until" $
+            map
+                (failureWhat . reportedUsage . (["--window", "week"] <>))
+                [["--since", "2026-12-01T00:00:00Z"], ["--until", "2026-12-02T00:00:00Z"]]
+                `shouldBe` replicate 2 (Just "--window with --since or --until")
+        it "refuses an --until that is no RFC 3339 date-time" $
+            failureWhat (reportedUsage ["--until", "2026-12-02"])
+                `shouldBe` Just "--until 2026-12-02"
+        it "groups by --by's comma list in its order, and refuses an unknown group" $
+            map
+                (\by -> reportedUsage ["--by", by])
+                ["effort,model,role,step", "model", "model,run"]
+                `shouldBe` [ Right (Between Nothing Nothing, Nothing, [ByEffort, ByModel, ByRole, ByStep])
+                           , Right (Between Nothing Nothing, Nothing, [ByModel])
+                           , Left "--by model,run"
+                           ]
+
     describe "help" $ do
         it "record's help lists every event the flow's arrows take" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
@@ -1594,6 +1640,10 @@ spec = describe "State.Cli.Command" $ do
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
         it "of state rule" $
             golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
+        it "of state report usage" $
+            golden
+                "usage/state-report-usage-help.txt"
+                (helpOf ["report", "usage", "--help"])
         it "of state brief" $
             golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
         it "of state task" $

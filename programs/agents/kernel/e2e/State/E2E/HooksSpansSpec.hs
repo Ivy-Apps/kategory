@@ -5,6 +5,7 @@ module State.E2E.HooksSpansSpec (spec) where
 
 import Control.Monad (replicateM_, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
+import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -282,6 +283,60 @@ spec = stateSpec $ \bin hookBin -> do
                                        ]
                     sql "SELECT request_model, provider_name FROM v_sessions"
                         `shouldReturn` ["request_model\tprovider_name", "claude-opus-5-5\tanthropic"]
+
+            it
+                "store the requests each stop reports once, and report their tokens by role, model and effort"
+                $ \repo -> do
+                    _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    -- Two stops of the lead, the second resending the first's requests.
+                    stops <-
+                        either fail pure =<< Aeson.eitherDecodeFileStrict "test/golden/usage/stops.json"
+                    for_ (stops :: [[Value]]) $ \requests ->
+                        succeeded
+                            =<< hook
+                                hookBin
+                                repo
+                                "stop"
+                                ( hookEvent
+                                    repo
+                                    Null
+                                    [ "event" .= String "agentStop"
+                                    , "running" .= ([] :: [Text])
+                                    , "usage" .= Null
+                                    , "final_message" .= Null
+                                    , "waits" .= ([] :: [Value])
+                                    , "requests" .= requests
+                                    ]
+                                )
+                    let report by =
+                            succeeded
+                                =<< state
+                                    bin
+                                    repo
+                                    ( [ "report"
+                                      , "usage"
+                                      , "--since"
+                                      , "2999-01-01T00:00:00Z"
+                                      , "--until"
+                                      , "2999-01-01T01:00:00Z"
+                                      ]
+                                        <> by
+                                    )
+                    report ["--by", "role,model,effort"]
+                        `shouldReturn` [ "role\tmodel\teffort\tinput_tokens\tcache_read_input_tokens\tcache_write_input_tokens\tcache_write_5m_input_tokens\tcache_write_1h_input_tokens\toutput_tokens\treasoning_output_tokens\testimated"
+                                       , "\\N\tclaude-opus-5-5\thigh\t2408\t2200\t200\t0\t200\t130\t10\t1"
+                                       , "\\N\tclaude-sonnet-5\tlow\t307\t0\t300\t100\t200\t40\t4\t1"
+                                       ]
+                    -- The differential: each request of the fixture once, by jq, frozen:
+                    -- jq '[.[][]] | unique_by(.request_id) | map(select(.time < "2999-01-01T01:00:00.000Z"))
+                    --   | [map(.input_tokens + .cache_read_input_tokens + .cache_write_input_tokens), map(.output_tokens)]
+                    --   | map(add)' stops.json  ==>  [2715, 170]
+                    let inputAndOutput line = case Text.splitOn "\t" line of
+                            input : _ : _ : _ : _ : output : _ -> [input, output]
+                            cells -> cells
+                    map inputAndOutput . drop 1
+                        <$> report []
+                        `shouldReturn` [["2715", "170"]]
 
             it
                 "keep the model the lead's session started with before its run in its session"

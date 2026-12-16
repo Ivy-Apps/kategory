@@ -17,7 +17,7 @@ import Effects.Log qualified as Log
 import Effects.Store.Fixtures (asking, atStore, cellsOf, column, contextRun)
 import Hedgehog (evalIO, forAll, (===))
 import State.Category.Fuel (Fuel (Balanced))
-import State.Cli.Query (Report (..), SqlRefusal (..), Window (..), parseSince)
+import State.Cli.Query (Report (..), SqlRefusal (..), Window (..), parseBound)
 import State.Run.Event (
     Envelope (..),
     Event (FedBack, GapMoved, GapSame, Gapped, Started),
@@ -292,7 +292,7 @@ spec = describe "the store's read side" $ do
             withFixture
                 ( traverse
                     ( \t ->
-                        length . cellsOf <$> Log.report SignalsReport (Window (parseSince t) Nothing)
+                        length . cellsOf <$> Log.report SignalsReport (Window (parseBound t) Nothing)
                     )
                     [timeOf 17, timeOf 18]
                 )

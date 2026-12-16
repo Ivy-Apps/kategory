@@ -1,5 +1,5 @@
 {- | One model request's token counts from one source, parsed into a row
-the @usage@ table's CHECKs cannot refuse: a bad request is refused here, at
+the @usage@ table's CHECK constraints cannot refuse: a bad request is refused here, at
 the boundary, so one batch never aborts on one bad item. Token kinds follow
 the OpenTelemetry GenAI semantic conventions: input includes the cache reads
 and writes, output includes the reasoning.

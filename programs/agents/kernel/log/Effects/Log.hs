@@ -33,6 +33,7 @@ module Effects.Log (
     report,
     reportedGaps,
     gapsReport,
+    usageReport,
     sql,
     runLogIO,
     Upcasts,
@@ -103,7 +104,14 @@ import Effects.Store.Sql qualified as Sql
 import Numeric.Natural (Natural)
 import State.Artifact (Blob, Sha256, digestText)
 import State.Category.Fuel (parseByName)
-import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
+import State.Cli.Query (
+    Bounds (..),
+    Group,
+    Report (..),
+    SqlRefusal (..),
+    Window (..),
+    groupName,
+ )
 import State.Protocol.Binding (runStore)
 import State.Protocol.Usage (
     CacheWrite (..),
@@ -166,6 +174,11 @@ data Log :: Effect where
     Report :: Report -> Window -> Log m Text
     -- | The gaps report's rows in this window. Only the real store answers it, as 'Report'.
     ReportedGaps :: Window -> Log m [ReportedGap]
+    {- | The usage report as TSV: the tokens of the requests in these bounds,
+    of this run's tree when one is named, summed by these groups. Only the
+    real store answers it, as 'Report'.
+    -}
+    ReportUsage :: Bounds -> Maybe RunId -> [Group] -> Log m Text
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -360,6 +373,10 @@ gapsReport :: (Log :> es) => Window -> Maybe Repo -> Format -> Eff es Text
 gapsReport window repo format =
     GapsReport.printed format . maybe id ofRepo repo <$> reportedGaps window
 
+-- | The usage report of the requests in these bounds, of this run's tree when named, summed by these groups.
+usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
+usageReport bounds run = send . ReportUsage bounds run
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
@@ -414,11 +431,19 @@ onStore upcasts path op store = case op of
             >>= either (throwIO . userError) pure . traverse openRootRead
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
-        Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)
+        Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window.since window.run)
     ReportedGaps window ->
-        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window))
+        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window.since window.run))
             >>= either (throwIO . userError . ("a report's gaps: " <>) . Text.unpack) pure
                 . GapsReport.reported
+    ReportUsage bounds run groups ->
+        Sql.readOnly path $ \ro ->
+            tsv
+                <$> Report.usage
+                    (map groupName groups)
+                    ro
+                    (filterOf bounds.since run)
+                    (Field.encode Field.time <$> bounds.until)
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
@@ -435,10 +460,10 @@ onStore upcasts path op store = case op of
         SignalsReport -> Report.signals
         FeedbackReport -> Report.feedback
         WaitsReport -> Report.waits
-    filterOf window =
+    filterOf since run =
         Report.Filter
-            { since = Field.encode Field.time <$> window.since
-            , run = runIdText <$> window.run
+            { since = Field.encode Field.time <$> since
+            , run = runIdText <$> run
             }
     refusal = \case
         Sql.NotReadOnly -> SqlNotReadOnly

@@ -134,10 +134,14 @@ import State.Category.Step (
     stateNameText,
  )
 import State.Cli.Query (
+    Group,
+    Range (..),
     Report (..),
     SqlRefusal (..),
     Window (..),
-    parseSince,
+    groupName,
+    parseBound,
+    periodName,
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
@@ -428,6 +432,10 @@ data Command
       one is given, in this format.
       -}
       ReportGaps Window (Maybe Repo) Gaps.Format
+    | {- | The tokens of the model requests in this range, of this run's tree
+      if one is given, summed by these groups in this order, as TSV.
+      -}
+      ReportUsage Range (Maybe RunId) [Group]
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -1225,6 +1233,10 @@ commandInfo steps scope argv =
                                         )
                                 )
                             <> sub
+                                "usage"
+                                "Per group, the tokens of the model requests runs claim (v_usage); estimated 1: some counts are estimates"
+                                usageReportOf
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( ( \pr format ->
@@ -1277,19 +1289,78 @@ commandInfo steps scope argv =
             (reportAbout kind)
             (fmap (Report kind) <$> windowOf)
     windowOf =
-        (\since run -> Window <$> traverse sinceOf since <*> traverse runId run)
+        ( \since run -> Window <$> traverse (timeOf "runs" "--since") since <*> traverse runId run
+        )
             <$> optional
                 ( textOption
                     "since"
                     "<time>"
                     "only rows at or after this RFC 3339 time, by each row's own time"
                 )
+            <*> runOption
+    runOption =
+        optional
+            ( textOption
+                "run"
+                "<run>"
+                "only the rows of this run's tree: it and every run below it"
+            )
+    usageReportOf =
+        ( \since to window run by ->
+            ReportUsage
+                <$> rangeOf since to window
+                <*> traverse runId run
+                <*> maybe (Right []) byOf by
+        )
+            <$> optional
+                ( textOption
+                    "since"
+                    "<time>"
+                    "only requests at or after this RFC 3339 time, by each request's own time"
+                )
+            <*> optional (textOption "until" "<time>" "only requests before this RFC 3339 time")
             <*> optional
                 ( textOption
-                    "run"
-                    "<run>"
-                    "only the rows of this run's tree: it and every run below it"
+                    "window"
+                    (choices periodName)
+                    "only the requests of the last 5 hours or 7 days, not with --since or --until"
                 )
+            <*> runOption
+            <*> optional
+                ( textOption
+                    "by"
+                    "<group,...>"
+                    ( "a row per value of these, in this column order: "
+                        <> Text.unpack (Text.intercalate ", " (map groupName [minBound .. maxBound]))
+                        <> "; else one row of every request"
+                    )
+                )
+    rangeOf since to = \case
+        Nothing ->
+            Between
+                <$> traverse (timeOf "usage" "--since") since
+                <*> traverse (timeOf "usage" "--until") to
+        Just window -> case (since, to) of
+            (Nothing, Nothing) ->
+                Trailing
+                    <$> parsedOr
+                        ("--window " <> window)
+                        ("a window is " <> choices periodName)
+                        (parseByName periodName window)
+            _ ->
+                Left
+                    ( usage
+                        "--window with --since or --until"
+                        "a window is the trailing 5h or week: give it or the times, not both"
+                    )
+    byOf raw =
+        traverse
+            ( parsedOr
+                ("--by " <> raw)
+                ("a group is one of " <> choices groupName <> ", comma-separated")
+                . parseByName groupName
+            )
+            (Text.splitOn "," raw)
     reportAbout = \case
         RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
@@ -1297,18 +1368,19 @@ commandInfo steps scope argv =
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
-    sinceOf raw =
+    -- A time this report's option names, its fix that report's.
+    timeOf report option raw =
         maybe
             ( Left
                 ( Failure
                     BadInput
-                    ("--since " <> raw)
+                    (option <> " " <> raw)
                     "a time is an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                    (pure "state report runs --since 2026-11-27T09:00:00Z")
+                    (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
                 )
             )
             Right
-            (parseSince raw)
+            (parseBound raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
     moved ref move = ChangeGap ref (Gap.Moves move)
     byPr move =
@@ -2549,6 +2621,7 @@ hatchOf = \case
     ChangeGap {} -> Nothing
     Report {} -> Nothing
     ReportGaps {} -> Nothing
+    ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Reviewers {} -> Nothing

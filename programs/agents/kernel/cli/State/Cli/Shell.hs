@@ -180,6 +180,7 @@ import State.Cli.Poster.GitHub (
 import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
+import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Rest (ApiPath (..), ListResult (..))
@@ -2505,6 +2506,9 @@ execute steps = \case
     Dump run -> saying $ dump run
     Report kind window -> saying $ Right <$> Log.report kind window
     ReportGaps window repo format -> saying $ Right <$> Log.gapsReport window repo format
+    ReportUsage range run groups -> saying $ do
+        at <- Clock.now
+        Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Resume run k -> saying $ resumePacket run k

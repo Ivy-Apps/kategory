@@ -1,4 +1,4 @@
--- | @v_usage@: each request's best usage row, and the run it belongs to.
+-- | @v_usage@: each request's best usage row, and the run it belongs to; the usage report over it.
 module Effects.Store.UsageViewSpec (spec) where
 
 import Data.Either (isRight)
@@ -15,6 +15,7 @@ import Effects.Store.Fixtures (atStore, column, contextRun)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import State.Cli.Query (Bounds (..), Group (ByEffort))
 import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
 import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
@@ -24,7 +25,7 @@ import State.Run.EventGen (run, runId, start)
 import State.Step.Artifact (Shape (OwnPr))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
@@ -137,7 +138,64 @@ spec = describe "v_usage" $ do
                     ]
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
+    describe "state report usage" $ do
+        it
+            "sums each group's tokens over the requests a run claims, at or after --since and before --until"
+            $ withSystemTempDirectory "state-usage"
+            $ \dir -> do
+                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                stored
+                    dir
+                    [ lead "r1" "s1" 10 (Hook (Just "high") Nothing)
+                    , lead "r2" "s1" 20 (Hook (Just "high") (Just 5))
+                    , lead "r3" "s1" 30 (Otel (Just "low"))
+                    , lead "no-run" "s2" 30 (Hook (Just "low") Nothing)
+                    , lead "before" "s1" 9 (Hook (Just "low") Nothing)
+                    , lead "at-until" "s1" 100 (Hook (Just "low") Nothing)
+                    ]
+                atStore dir (Log.usageReport (bounds 10 100) Nothing [ByEffort])
+                    `shouldReturn` Text.unlines
+                        [ "effort\tinput_tokens\tcache_read_input_tokens\tcache_write_input_tokens\tcache_write_5m_input_tokens\tcache_write_1h_input_tokens\toutput_tokens\treasoning_output_tokens\testimated"
+                        , "high\t200\t20\t0\t\\N\t\\N\t40\t5\t1"
+                        , "low\t100\t10\t0\t\\N\t\\N\t20\t\\N\t0"
+                        ]
+
+        modifyMaxSuccess (const 30)
+            $ it "splits a range's sums at any time between two ranges that meet there"
+                . hedgehog
+            $ do
+                times <- forAll (Gen.list (Range.linear 0 8) (Gen.int (Range.linear 1 100)))
+                cut <- fromIntegral <$> forAll (Gen.int (Range.linear 0 101))
+                let rows =
+                        [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
+                        | (i, at) <- zip [1 :: Int ..] times
+                        ]
+                    input range =
+                        sum . map (read . Text.unpack) . column "input_tokens"
+                            <$> Log.usageReport range Nothing []
+                (whole, before, after) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
+                    atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                    stored dir rows
+                    atStore
+                        dir
+                        ( (,,)
+                            <$> input (bounds 0 102)
+                            <*> input (bounds 0 cut)
+                            <*> input (bounds cut 102)
+                        )
+                (before + after, whole)
+                    === (whole, 100 * fromIntegral (length times) :: Integer)
   where
+    -- At or after this many seconds after 'epoch', and before that many.
+    bounds :: NominalDiffTime -> NominalDiffTime -> Bounds
+    bounds from to = Bounds (Just (addUTCTime from epoch)) (Just (addUTCTime to epoch))
+    stored dir rows =
+        atStore
+            dir
+            ( traverse_
+                (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
+                rows
+            )
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"

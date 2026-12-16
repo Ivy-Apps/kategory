@@ -19,6 +19,7 @@ module Effects.Store.Report (
     gaps,
     feedback,
     waits,
+    usage,
     StoredOpen (..),
     openGaps,
 ) where
@@ -219,6 +220,42 @@ waits ro window = do
         , "ORDER BY run_id, min(step_visit_id)"
         ]
         (params <> [SQLText (restsJson (rests visits spans))])
+
+{- | The tokens of @v_usage@'s requests summed per group, by these columns
+in this order: one row of every request when none is named, and no row when
+no request is kept. A request is kept by its time, at or after the filter's
+and before this exclusive until, as the store spells times; one no run
+claims is in no report. A cache split or a reasoning count sums the requests
+that report it, NULL when none does. @estimated@ is 1 when any request of
+the group is an estimate.
+-}
+usage :: [Text] -> ReadOnly -> Filter -> Maybe Text -> IO Result
+usage groups ro window before = do
+    params <- bound ro window
+    fixed
+        ro
+        ( [ "SELECT"
+          , foldMap (\column -> "  " <> column <> ",\n") groups
+                <> "  sum(input_tokens) AS input_tokens,"
+          , "  sum(cache_read_input_tokens) AS cache_read_input_tokens,"
+          , "  sum(cache_write_input_tokens) AS cache_write_input_tokens,"
+          , "  sum(cache_write_5m_input_tokens) AS cache_write_5m_input_tokens,"
+          , "  sum(cache_write_1h_input_tokens) AS cache_write_1h_input_tokens,"
+          , "  sum(output_tokens) AS output_tokens,"
+          , "  sum(reasoning_output_tokens) AS reasoning_output_tokens,"
+          , "  max(estimated) AS estimated"
+          , "FROM v_usage"
+          , "WHERE run_id IS NOT NULL"
+          , "  AND (?1 IS NULL OR time >= ?1) AND (?3 IS NULL OR time < ?3) AND "
+                <> inRun "run_id"
+          ]
+            <> case groups of
+                [] -> ["HAVING count(*) > 0"]
+                _ ->
+                    let keys = Text.intercalate ", " groups
+                     in ["GROUP BY " <> keys, "ORDER BY " <> keys]
+        )
+        (params <> [maybe SQLNull SQLText before])
 
 {- | An open gap as the store holds it, its cells as @gaps@ spells them,
 and its run's repository as @run_states@ spells it, when the run named one.
