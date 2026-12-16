@@ -554,7 +554,9 @@ export default {
     // A tool 1.19.6 did not offer, as flavor.nix denies the rest: OpenCode
     // checks this one's `edit` permission, not its name, so no rule can deny
     // it alone. Its tool transform ran before this one.
-    await ctx.tool.transform((tools) => tools.remove("opencode_worktree_remove"));
+    await ctx.tool.transform((tools) =>
+      tools.remove("opencode_worktree_remove"),
+    );
 
     await ctx.tool.transform((tools) =>
       tools.add({
