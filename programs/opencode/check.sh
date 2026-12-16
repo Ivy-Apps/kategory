@@ -27,8 +27,8 @@
 #   check-headless-review.sh asserts the kernel's gate on a lead with no run;
 # - under a fake of OpenCode's V2 ctx, what no scripted run reaches: the
 #   plugin's memory of a running child and of queued context, the children
-#   an end and a stop name running, a failing
-#   adapter, and the spawner's denials, failed creates, research limits,
+#   an end and a stop name running, a nested child's real end, a session
+#   info read that failed once, a failing adapter, and the spawner's denials, failed creates, research limits,
 #   aborted calls and refused ready lists.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, check.nix names it
@@ -488,6 +488,41 @@ await hooks["session.experimental.idle"]({
 sessions.get("ses_second").info.outcome = "succeeded";
 await hooks["session.experimental.idle"]({ sessionID: "ses_parent", background: [] });
 
+// A nested child ends at its real end only. ses_mid stops while its own child
+// ses_leaf runs: OpenCode 2.5.1 then tells ses_top a `completed` end whose
+// text alone says running, and ses_top's idle finds ses_mid succeeded.
+session("ses_top");
+session("ses_mid", { parentID: "ses_top", agent: "implementer" });
+session("ses_leaf", { parentID: "ses_mid", agent: "implementer" });
+await startChild("ses_top", "ses_mid");
+await startChild("ses_mid", "ses_leaf");
+const told = (sessionID, childID) =>
+  emit({ type: "session.synthetic", data: { sessionID, metadata: { source: "subagent", childID, agent: "implementer", state: "completed" } } });
+sessions.get("ses_mid").messages = [assistant("msg_early")];
+sessions.get("ses_mid").info.outcome = "succeeded";
+told("ses_top", "ses_mid");
+await settled();
+await hooks["session.experimental.idle"]({ sessionID: "ses_top", background: [] });
+sessions.get("ses_leaf").info.outcome = "succeeded";
+told("ses_mid", "ses_leaf");
+await settled();
+sessions.get("ses_mid").messages = [assistant("msg_early"), assistant("msg_final")];
+told("ses_top", "ses_mid");
+await settled();
+
+// A session whose info failed to load once loads on the next call.
+const flaky = { tool: "read", sessionID: "ses_flaky", agent: "build", id: "call_flaky", input: {} };
+const flakyCalls = [];
+for (const add of [() => undefined, () => session("ses_flaky")]) {
+  add();
+  flakyCalls.push(
+    await hooks["tool.execute.before"](flaky).then(
+      () => "ran",
+      () => "threw",
+    ),
+  );
+}
+
 // A failing adapter lets the call go on, with a note saying so.
 session("ses_broken");
 const call = { tool: "shell", sessionID: "ses_broken", agent: "build", id: "call_broken", input: { command: "ls" } };
@@ -545,6 +580,7 @@ console.log(
     memory,
     broken,
     rules,
+    flakyCalls,
     review: await spawn("review"),
     research: await spawn("research", topics),
     aborted: await spawn("aborted"),
@@ -586,6 +622,10 @@ jq -se '[.[] | select(.sessionID == "ses_compacted") | [.hook, (.messages[].id)]
 jq -se '[.[] | select(.sessionID == "ses_parent" and (.hook == "ended" or .hook == "idle")) | [.hook, .running]]
   == [["ended", ["ses_second"]], ["idle", ["ses_second", "ses_third"]], ["ended", []], ["idle", []]]' \
   adapter.log >/dev/null || fail "an end or a stop named the wrong children running: $(jq -sc 'map(select(.sessionID == "ses_parent") | [.hook, .running])' adapter.log)"
+# A nested child is told ended once, at its real end, with its final messages.
+jq -se '[.[] | select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]]] == [["ses_top", ["msg_early", "msg_final"]]]' \
+  adapter.log >/dev/null || fail "a nested child was told ended before its real end: $(jq -sc 'map(select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]])' adapter.log)"
+faked '.flakyCalls == ["threw", "ran"]' "a session whose info failed to load once never loaded" .flakyCalls
 jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
   adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
 jq -se '[.[] | select(.sessionID == "ses_limited" and .hook == "failed") | .error.type] == ["provider.rate-limit"]' \

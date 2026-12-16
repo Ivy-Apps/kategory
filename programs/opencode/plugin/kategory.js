@@ -139,7 +139,8 @@ export default {
   setup: async (ctx) => {
     const { directory } = ctx.location;
     // id -> the promise of its SessionInfo, read once: a session's parent and
-    // creation time never change.
+    // creation time never change. A failed read is dropped, so the next call
+    // reads again.
     const infos = new Map();
     // id -> the agent its first request or tool call ran as.
     const agents = new Map();
@@ -180,9 +181,18 @@ export default {
     };
 
     const info = (sessionID) => {
-      const known = infos.get(sessionID) ?? ctx.session.get({ sessionID });
+      const known = infos.get(sessionID) ?? read(sessionID);
       infos.set(sessionID, known);
       return known;
+    };
+    const read = (sessionID) => {
+      const reading = ctx.session.get({ sessionID });
+      reading.catch(() => {
+        if (infos.get(sessionID) === reading) {
+          infos.delete(sessionID);
+        }
+      });
+      return reading;
     };
     // A session's root, the lead's: found through each parent.
     const rootOf = async (sessionID) => {
@@ -252,9 +262,15 @@ export default {
         messages: await messages,
       });
     // A child of the subagent tool ended: told its parent once, whichever of
-    // its notice and its parent's idle sees it first.
+    // its notice and its parent's idle sees it first. A child that stops
+    // while a child of its own runs has not ended: OpenCode 2.5.1 still sends
+    // its notice, `completed` but for the text, and its outcome is set. Its
+    // own child's end resumes it, and its next stop is its end.
     const endChild = async (parent, end) => {
-      if (!running.delete(end.childID)) {
+      if (
+        runningUnder(end.childID).length > 0 ||
+        !running.delete(end.childID)
+      ) {
         return;
       }
       const said = await askEnded(parent, end, assistantMessages(end.childID));
