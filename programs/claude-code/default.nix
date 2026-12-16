@@ -186,8 +186,8 @@ let
     enableArtifact = false;
     # The built-in Explore and Plan agents: every lead spawns the harness's own
     # roles instead. recursiveUpdate merges env with the base's. The telemetry
-    # reaches the factory's listener, a host unit, and claude-kategory's, which
-    # its SessionStart hook starts.
+    # reaches the listener of a host that imports homeModules.state-listener,
+    # and claude-kategory's, which its SessionStart hook starts.
     env = {
       CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
     }

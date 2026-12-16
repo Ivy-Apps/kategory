@@ -82,8 +82,8 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   - **A taken port** makes it exit 1 with one stderr line naming the port.
   - **Six hours idle** and it exits 0: far above the lead's 31 minute wake
     sleep.
-  - **Two start paths.** On the factory, a host systemd user unit restarts
-    it always. In claude-kategory, a SessionStart hook starts it detached,
+  - **Two start paths.** A host that imports `homeModules.state-listener`
+    gets a systemd user unit that restarts it always. In claude-kategory, a SessionStart hook starts it detached,
     with an env scrubbed of tokens. A second start fails to bind and exits.
 - **A file of our own.** The first migration sets `application_id`
   1263685196 (the bytes `KRNL`), and `user_version` counts the migrations
