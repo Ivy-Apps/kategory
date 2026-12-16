@@ -323,6 +323,7 @@ import State.Protocol.Hook (
     parseHookEvent,
     replyOf,
     restartOf,
+    runsNoStep,
     selfResumeSource,
     sessionOf,
     silent,
@@ -1275,6 +1276,16 @@ endingOf message = handbackEnding (tokenOf message) message
 tokenOf :: Text -> Maybe Handback.Token
 tokenOf message = either (const Nothing) (.token) (parseHandback message)
 
+{- | A hand-back no step of the run reads, its report its spawner's alone: it
+ends its worker's span ('Fold.returnOf'), whatever its report says (one with
+no token reads as ready), and is silent but for each Gap: line that logs no gap.
+-}
+returnedAlone :: RunState -> AgentRole -> Maybe AgentId -> Text -> Plan
+returnedAlone state role agent message =
+    Plan
+        (maybeToList (Fold.returnOf state role agent Nothing (endingOf message)))
+        (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
+
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
 the events its block adds first, and keeps the text on the event. It ends
@@ -2205,24 +2216,16 @@ runAnswer steps call found want = case want of
                      in case ( loggedAlready run.logged sources || pipedFirst
                              , Fold.childRunsAwaited run.g run.state (familyOf steps role)
                              , followedAt steps run.g run.state role
-                             , -- A worker beside the advice returns whatever its report says: one with no token reads as ready.
-                               Fold.returnOf run.state role agent.agentId Nothing (endingOf message)
                              ) of
-                            (True, _, _, _) -> ([], Says "")
+                            (True, _, _) -> ([], Says "")
                             {- A child run's lead, at the await of its run: its hand-back ends its span,
                             and settles the child first when the child's own never came. -}
-                            (False, Just (child : _), _, _) -> handedBackOf (Just child)
-                            (False, Just [], _, _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
-                            (False, Nothing, True, _) -> handedBackOf Nothing
-                            {- A worker beside the advice returns, a reviewer among them, its report its
-                            spawner's alone: silent but for each Gap: line that logs no gap. -}
-                            (False, Nothing, False, back) ->
-                                Says . said
-                                    <$> told
-                                        ( Plan
-                                            (maybeToList back)
-                                            (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
-                                        )
+                            (False, Just (child : _), _) -> handedBackOf (Just child)
+                            (False, Just [], _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
+                            (False, Nothing, True) -> handedBackOf Nothing
+                            -- A worker beside the advice, a reviewer among them, or of no step of this flow.
+                            (False, Nothing, False) ->
+                                Says . said <$> told (returnedAlone run.state role agent.agentId message)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2540,21 +2543,25 @@ execute steps = \case
                     Nothing -> pure (Right Nothing)
                 appendingOn
                     ( endedBy $ \stamp run ->
-                        let workerHandback slice =
-                                Bifunctor.first
-                                    (handbackFailure run.state role child)
-                                    ( handbackPlan
-                                        steps
-                                        stamp.head
-                                        run.g
-                                        run.state
-                                        (nextAsk run)
-                                        role
-                                        Nothing
-                                        child
-                                        slice
-                                        message
-                                    )
+                        let workerHandback slice
+                                -- The hook's rule ('followedAt'): no step of the run reads it.
+                                | runsNoStep steps run.g role =
+                                    Right (returnedAlone run.state role Nothing message)
+                                | otherwise =
+                                    Bifunctor.first
+                                        (handbackFailure run.state role child)
+                                        ( handbackPlan
+                                            steps
+                                            stamp.head
+                                            run.g
+                                            run.state
+                                            (nextAsk run)
+                                            role
+                                            Nothing
+                                            child
+                                            slice
+                                            message
+                                        )
                          in ending
                                 again
                                 []
