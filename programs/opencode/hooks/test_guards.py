@@ -72,7 +72,7 @@ def test_a_lead_edit_goes_on_once_its_state_init_ran(tmp_path: Path) -> None:
     assert "deny" not in answer(as_engineer(edit(own)))
 
 
-def test_a_completed_childs_hand_back_reaches_the_kernel(
+def test_a_completed_child_hand_back_reaches_the_kernel(
     tmp_path: Path, own_state_home: Path
 ) -> None:
     _ = answer(handed_back("READY abc", directory=tmp_path))

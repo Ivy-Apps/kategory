@@ -534,6 +534,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     session's total, with no request id.
   - A request that fails stores no row: OpenCode reports no tokens for it.
   - A lead that is killed or fails stores no rows: its stop never runs.
+  - A subagent that fails stores no rows, even for its calls that
+    succeeded: its agent error carries no requests.
 - **Headless answers log as the user's.** `state` has no answerer but the
   user, so the headless lead's own answers are recorded as `by: user`. Its
   final text names them as its own. A `review` run is the exception: its
