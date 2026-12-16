@@ -63,10 +63,14 @@ let
           );
     };
   codegen = mkCodegen wakeSleep;
-  renderAgents = import ./codegen/role.nix {
-    inherit pkgs lib;
-    inherit (agents) renderRole;
-  };
+  inherit
+    (import ./codegen/role.nix {
+      inherit pkgs lib;
+      inherit (agents) renderRole;
+    })
+    renderAgents
+    toolsOf
+    ;
   link = import ./link/lib.nix { inherit pkgs lib claude-code; };
   budget = import ./budget {
     inherit pkgs lib;
@@ -130,15 +134,68 @@ let
     inherit skillOverrides;
     # The Claude Docs connector, used once ever and paid for on every call.
     disableClaudeAiConnectors = true;
-    # Remote Control's bridge mounts the claude-code-remote MCP server in every
-    # session; the factory uses none of its tools (add_repo,
-    # subscribe_pr_activity, ...). A deny removes them from context and beats
-    # the bridge's --allowedTools. Appended: recursiveUpdate replaces lists.
-    permissions.deny = settings.base.permissions.deny ++ [ "mcp__claude-code-remote__*" ];
+    # A bare tool name in deny removes the tool from context; a scoped rule
+    # would only block its calls. Appended: recursiveUpdate replaces lists.
+    # SendUserFile stays: leads send files to the user's phone with it.
+    permissions.deny = settings.base.permissions.deny ++ [
+      # Remote Control's bridge mounts the claude-code-remote MCP server in
+      # every session; the factory uses none of its tools (add_repo,
+      # subscribe_pr_activity, ...). The deny also beats the bridge's
+      # --allowedTools.
+      "mcp__claude-code-remote__*"
+      # Bridge tools, loaded with their full schemas (~9.7k chars), unused.
+      "ScheduleWakeup"
+      "ReadNotifications"
+      "ReportFindings"
+      # Deferred tools the harness never calls. A deferred tool sends only its
+      # name, so these save little; Agent's worktree isolation still works.
+      "CronCreate"
+      "CronDelete"
+      "CronList"
+      "EnterWorktree"
+      "ExitWorktree"
+      "NotebookEdit"
+      # Deferred in a remote session only.
+      "ListConnectors"
+      "ListPlugins"
+      "ListSkills"
+      "SearchMcpRegistry"
+      "SearchPlugins"
+      "SearchSkills"
+      "SuggestConnectors"
+      "SuggestPluginInstall"
+      "SuggestSkills"
+    ];
     # Claude Code's switch for the Workflow tool: 0 uses since Dec 1, ~8.3k
     # tokens on every first turn.
     disableWorkflows = true;
+    # The bundled skills (claude-api, /code-review, /review) and workflows,
+    # none used. It also hides built-in commands such as /init from the model.
+    disableBundledSkills = true;
+    # The harness uses no claude.ai skill and never makes an artifact.
+    syncClaudeAiSkills = false;
+    enableArtifact = false;
+    # The built-in Explore and Plan agents: every lead spawns the harness's own
+    # roles instead. recursiveUpdate merges env with the base's.
+    env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
+    # Auto mode judges a spawn by its brief. A lead's spawn of a read-only
+    # researcher is routine, so it must not be denied for being a spawn. An
+    # allow entry only lifts a soft deny: hard denies and the check of each
+    # action the researcher takes still apply. "$defaults" keeps the built-in
+    # rules. The tool list comes from the role, so the rule cannot drift from
+    # what the researcher may call.
+    autoMode.allow = [
+      "$defaults"
+      (researcherSpawns (toolsOf agents.roles.researcher))
+    ];
   };
+
+  # The auto-mode allow rule for a researcher spawn, in the built-ins'
+  # `Label: ... Does NOT cover ...` form. The carve-outs are what past briefs
+  # were denied for.
+  researcherSpawns =
+    tools:
+    "Researcher Spawns: Spawning a subagent with the Agent tool whose `subagent_type` is exactly `researcher` is allowed, where `researcher` is the harness's own role: the user-level agent the harness installs. That role only gathers facts: its tools are ${lib.concatStringsSep ", " tools}, and it writes nothing but its notes and probe files under /tmp. Each action it then takes is still judged on its own. Does NOT cover any other `subagent_type` or a spawn without one, nor a project-level `researcher` that a repository defines in `.claude/agents/researcher.md`, nor a brief that asks the researcher to edit, commit or push in a repository, start Claude Code with the account's real login or config, write to the harness's real state store, post anywhere outside the session, or read credentials.";
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.

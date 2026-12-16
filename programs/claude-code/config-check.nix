@@ -7,7 +7,9 @@
 # bad cacheTtl fail), every preload installed, and every flavor's settings to
 # running the state hooks and the guards through the adapter, and nothing else
 # but the lead's sleeper, to denying the picker, as every question is text, and
-# to turning fork mode off, so a subagent's spawn runs in the foreground. Every
+# to turning fork mode off, so a subagent's spawn runs in the foreground. The
+# factory's settings hold every context cut (context-cuts.jq: the built-ins
+# and bridge tools it turns off, and the auto-mode researcher rule). Every
 # flavor's lead instructions carry the engineering topic.
 #
 # Sizes are programs/agents' budget and budget/'s, each `<ceiling key> <subject>
@@ -167,9 +169,7 @@ pkgs.runCommand "claude-config-check"
         check_hooks ${name} ${file}
       '') flavorSettings
     )}
-    # The factory runs under Remote Control: its bridge's MCP tools are denied.
-    jq -e '.permissions.deny | index("mcp__claude-code-remote__*")' ${flavorSettings.claude-factory} >/dev/null ||
-      { echo "claude-factory settings: claude-code-remote is not denied" >&2; exit 1; }
+    jq -f ${./context-cuts.jq} ${flavorSettings.claude-factory}
     ${lib.concatStrings (
       lib.mapAttrsToList (name: file: ''
         grep -q '^# Engineering$' ${file} ||
