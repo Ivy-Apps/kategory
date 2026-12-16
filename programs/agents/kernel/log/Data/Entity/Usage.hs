@@ -102,7 +102,10 @@ table =
 triggers :: [Text]
 triggers =
     -- Each reason sits in a SQL string literal: no quote in it.
-    appendOnly table "the counts of a request never change" "the counts of a request are never deleted"
+    appendOnly
+        table
+        "the counts of a request never change"
+        "the counts of a request are never deleted"
 
 {- | A request already stored from this source is kept as it is: a hook
 sends a transcript's requests again at each Stop. A row breaking a CHECK

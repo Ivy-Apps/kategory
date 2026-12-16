@@ -185,7 +185,8 @@ usage overrides =
             <> ")"
         )
   where
-    row = [(column, fromMaybe value (lookup column overrides)) | (column, value) <- good]
+    row =
+        [(column, fromMaybe value (lookup column overrides)) | (column, value) <- good]
     good =
         [ ("source", "'hook'")
         , ("request_id", "'req2'")
@@ -270,7 +271,10 @@ badRows =
     , ("usage_time_format", usage [("time", "'2026-11-13T00:00:00Z'")])
     , ("usage_model_not_empty", usage [("model", "''")])
     , ("usage_effort_not_empty", usage [("effort", "''")])
-    , ("usage_effort_not_plugin", usage [("source", "'plugin'"), ("effort", "'high'")])
+    ,
+        ( "usage_effort_not_plugin"
+        , usage [("source", "'plugin'"), ("effort", "'high'")]
+        )
     ,
         ( "usage_input_tokens_not_negative"
         , usage
@@ -279,18 +283,29 @@ badRows =
             , ("cache_write_input_tokens", "0")
             ]
         )
-    , ("usage_cache_read_input_tokens_not_negative", usage [("cache_read_input_tokens", "-1")])
-    , ("usage_cache_write_input_tokens_not_negative", usage [("cache_write_input_tokens", "-1")])
+    ,
+        ( "usage_cache_read_input_tokens_not_negative"
+        , usage [("cache_read_input_tokens", "-1")]
+        )
+    ,
+        ( "usage_cache_write_input_tokens_not_negative"
+        , usage [("cache_write_input_tokens", "-1")]
+        )
     ,
         ( "usage_cache_write_5m_input_tokens_not_negative"
-        , usage [("cache_write_5m_input_tokens", "-1"), ("cache_write_1h_input_tokens", "4")]
+        , usage
+            [("cache_write_5m_input_tokens", "-1"), ("cache_write_1h_input_tokens", "4")]
         )
     ,
         ( "usage_cache_write_1h_input_tokens_not_negative"
-        , usage [("cache_write_5m_input_tokens", "4"), ("cache_write_1h_input_tokens", "-1")]
+        , usage
+            [("cache_write_5m_input_tokens", "4"), ("cache_write_1h_input_tokens", "-1")]
         )
     , ("usage_output_tokens_not_negative", usage [("output_tokens", "-1")])
-    , ("usage_reasoning_output_tokens_not_negative", usage [("reasoning_output_tokens", "-1")])
+    ,
+        ( "usage_reasoning_output_tokens_not_negative"
+        , usage [("reasoning_output_tokens", "-1")]
+        )
     ,
         ( "usage_reasoning_not_otel"
         , usage [("source", "'otel'"), ("reasoning_output_tokens", "1")]
@@ -298,9 +313,11 @@ badRows =
     , ("usage_cache_within_input", usage [("input_tokens", "4")])
     ,
         ( "usage_cache_write_split_sums"
-        , usage [("cache_write_5m_input_tokens", "1"), ("cache_write_1h_input_tokens", "1")]
+        , usage
+            [("cache_write_5m_input_tokens", "1"), ("cache_write_1h_input_tokens", "1")]
         )
     , -- A NULL part makes the sum NULL, which passes the sum's CHECK.
+
         ( "usage_cache_write_split_whole"
         , usage [("cache_write_5m_input_tokens", "3")]
         )
@@ -360,7 +377,9 @@ changes =
             "('hook', 'req1', 's1', '2026-11-13T00:00:00.000Z', 'm', 10, 2, 3, 5)"
             "(source, request_id, session_id, time, model, input_tokens, cache_read_input_tokens, cache_write_input_tokens, output_tokens)"
             "(request_id, source)"
-            ("the counts of a request never change", "the counts of a request are never deleted")
+            ( "the counts of a request never change"
+            , "the counts of a request are never deleted"
+            )
         ]
   where
     table name at set row columns key (updated, deleted) =

@@ -80,7 +80,9 @@ data Source effort
 source's 5-minute and 1-hour counts add up to the total, else the total
 alone. The split is our deviation from semconv, which has one count.
 -}
-data CacheWrite = Unsplit Natural | Split {fiveMinutes :: Natural, oneHour :: Natural}
+data CacheWrite
+    = Unsplit Natural
+    | Split {fiveMinutes :: Natural, oneHour :: Natural}
     deriving stock (Eq, Show)
 
 -- | The provider's id of one request, never empty: OTel's @request_id@, a transcript's @requestId@.
@@ -151,7 +153,8 @@ parseUsageRow raw = do
     requestId <- nonEmpty RequestIdField (Just . RequestId) raw.requestId
     session <- nonEmpty SessionField parseSessionId raw.session
     agent <- traverse (nonEmpty AgentField (Just . AgentId)) raw.agent
-    parentAgent <- traverse (nonEmpty ParentAgentField (Just . AgentId)) raw.parentAgent
+    parentAgent <-
+        traverse (nonEmpty ParentAgentField (Just . AgentId)) raw.parentAgent
     model <- nonEmpty ModelField parseModelId raw.model
     source <- traverse (nonEmpty EffortField (Just . Effort)) raw.source
     time <- maybe (Left (TimeOutOfProfile raw.time)) Right (inProfile raw.time)
@@ -175,7 +178,10 @@ parseUsageRow raw = do
             }
   where
     nonEmpty field parse text =
-        maybe (Left (Empty field)) Right (if Text.null text then Nothing else parse text)
+        maybe
+            (Left (Empty field))
+            Right
+            (if Text.null text then Nothing else parse text)
     -- A time keeps its own value: the store's text drops what is past the millisecond.
     inProfile t = t <$ parseTimeText (timeText t)
     fitting refusal part whole = if part <= whole then Right part else Left refusal

@@ -27,8 +27,9 @@ spec = describe "State.Protocol.Usage" $ do
         row.output === raw.output
         reasoningTokens row === reasoningOf raw.source
 
-    it "splits the cache writes when the 5-minute and 1-hour counts add up to the total" $
-        (.cacheWrite) <$> parseUsageRow good
+    it
+        "splits the cache writes when the 5-minute and 1-hour counts add up to the total"
+        $ (.cacheWrite) <$> parseUsageRow good
             `shouldBe` Right Split {fiveMinutes = 30, oneHour = 10}
 
     describe "keeps the cache writes' total alone" $ do
@@ -51,7 +52,8 @@ spec = describe "State.Protocol.Usage" $ do
         it "an empty model" $
             refusal good {model = ""} `shouldBe` Just (Empty ModelField)
         it "an empty effort" $
-            refusal good {source = Hook (Just "") Nothing} `shouldBe` Just (Empty EffortField)
+            refusal good {source = Hook (Just "") Nothing}
+                `shouldBe` Just (Empty EffortField)
         it "a leap second, which the store's time has no spelling of" $
             refusal good {time = leapSecond} `shouldBe` Just (TimeOutOfProfile leapSecond)
         it "cache reads and writes past the input" $
