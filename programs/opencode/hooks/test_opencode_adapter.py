@@ -562,6 +562,13 @@ def test_a_failed_call_ran_nothing_the_hooks_follow() -> None:
     assert parse_opencode(payload, TOOLS) == ()
 
 
+def test_a_call_status_opencode_does_not_name_is_refused() -> None:
+    payload = after("read", {"path": "a"}, "x") | {"status": "pending"}
+
+    with pytest.raises(ValueError, match="pending"):
+        _ = parse_opencode(payload, TOOLS)
+
+
 def test_a_spawns_result_that_names_no_child_is_refused() -> None:
     with pytest.raises(ValueError, match="not a delegate call's result"):
         _ = parse_opencode(after("subagent", SPAWN_ARGS, "started"), TOOLS)
@@ -1197,38 +1204,63 @@ def stop_of(payload: JsonObject) -> AgentStop:
             pytest.fail(f"no stop: {other!r}")
 
 
-@given(
-    st.sampled_from(["completed", "cancelled"]), st.lists(finished_messages, max_size=4)
-)
-def test_a_child_stop_spends_the_sum_of_its_messages_counts(
-    state: str, messages: list[Json]
+@pytest.mark.parametrize("state", ["completed", "cancelled"])
+def test_a_child_stop_sums_its_calls_and_peaks_at_the_largest_context(
+    state: str,
 ) -> None:
-    # The oracle reads the drawn messages' own counts, not the parsed requests.
-    counts = [
-        cast("JsonObject", cast("JsonObject", message)["tokens"])
-        for message in messages
+    # The larger context comes first, so the peak is not merely the newest.
+    messages = [
+        assistant("msg_1", call_tokens(10, read=200, output=3)),
+        assistant("msg_2", call_tokens(100, read=20, write=5, output=30, reasoning=7)),
     ]
-    caches = [cast("JsonObject", tokens["cache"]) for tokens in counts]
-    sent = [cast("int", tokens["input"]) for tokens in counts]
-    read = [cast("int", cache["read"]) for cache in caches]
-    written = [cast("int", cache["write"]) for cache in caches]
-    output = [cast("int", tokens["output"]) for tokens in counts]
-    reasoning = [cast("int", tokens["reasoning"]) for tokens in counts]
-    context = [s + r + w for s, r, w in zip(sent, read, written, strict=True)]
 
-    stop = stop_of(ended(state, messages))
-
-    assert stop.usage == (
-        Usage(
-            input=sum(sent) + sum(read) + sum(written),
-            output=sum(output) + sum(reasoning),
-            cache_read=sum(read),
-            cache_write=sum(written),
-            context_peak=max(context),
-        )
-        if messages
-        else None
+    assert stop_of(ended(state, messages)).usage == Usage(
+        input=335, output=40, cache_read=220, cache_write=5, context_peak=210
     )
+
+
+@given(
+    st.sampled_from(["completed", "cancelled"]),
+    st.lists(finished_messages, max_size=3),
+    st.lists(finished_messages, max_size=3),
+)
+def test_a_child_stop_spends_what_its_earlier_and_later_calls_spend(
+    state: str, earlier: list[Json], later: list[Json]
+) -> None:
+    whole = stop_of(ended(state, earlier + later)).usage
+    first = stop_of(ended(state, earlier)).usage
+    second = stop_of(ended(state, later)).usage
+
+    assert totals(whole) == tuple(
+        a + b for a, b in zip(totals(first), totals(second), strict=True)
+    )
+    assert peak(whole) == max(peak(first), peak(second))
+
+
+def totals(usage: Usage | None) -> tuple[int, int, int, int]:
+    """A stop's summed counts, nothing spent as 0."""
+    match usage:
+        case None:
+            return (0, 0, 0, 0)
+        case Usage(
+            input=int(sent),
+            output=int(out),
+            cache_read=int(read),
+            cache_write=int(wrote),
+        ):
+            return (sent, out, read, wrote)
+        case other:
+            pytest.fail(f"a stop's usage leaves a count out: {other!r}")
+
+
+def peak(usage: Usage | None) -> int:
+    match usage:
+        case None:
+            return 0
+        case Usage(context_peak=int(most)):
+            return most
+        case other:
+            pytest.fail(f"a stop's usage names no context peak: {other!r}")
 
 
 @given(any_messages)
