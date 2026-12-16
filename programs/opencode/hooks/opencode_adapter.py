@@ -97,9 +97,11 @@ and no usage, as Claude Code's lead. The session is the root's, so a child's
 bindings sit beside its lead's; the child is the agent, named by its own
 session id.
 
-Every `subagent` call runs in the background (OpenCode 2.5.1): the agent's own
-call reaches the hooks with `run_in_background` true, the spawner's, which
-waits on its child, with false. Its result names the child as `agentId`.
+Every `subagent` call runs in the background (OpenCode 2.5.1): the lead's own
+call reaches the hooks with `run_in_background` true. A subagent's own, whose
+child wakes it again when it ends, and the spawner's, which waits on its child,
+come with false. Its result names the child as `agentId`. A shell call's
+`background` reaches them as `run_in_background`.
 A tool call that failed (`status` error) gives no afterTool.
 
 A lead's sessionStart names the model its first message asks for. A spawn's
@@ -232,7 +234,8 @@ class ChildEnd(StrEnum):
 type Asked = Judged | tuple[Event, ...]
 
 # OpenCode's argument names -> the neutral input's, which are Claude Code's:
-# the kernel and the guards read `file_path`, `skill`, `subagent_type`.
+# the kernel and the guards read `file_path`, `skill`, `subagent_type`,
+# `run_in_background`.
 # Keyed by vendor-free tool, as OpenCode has one tool per renamed name.
 NEUTRAL_KEYS: Mapping[Tool, Mapping[str, str]] = {
     Tool.READ: {"path": "file_path"},
@@ -242,6 +245,7 @@ NEUTRAL_KEYS: Mapping[Tool, Mapping[str, str]] = {
         "newString": "new_string",
         "replaceAll": "replace_all",
     },
+    Tool.SHELL: {"background": "run_in_background"},
     Tool.WRITE: {"path": "file_path"},
     Tool.SKILL: {"id": "skill"},
     Tool.DELEGATE: {"agent": "subagent_type"},
@@ -426,7 +430,7 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
                 tool_cwd(cwd, tool, args),
                 caller,
                 tool,
-                neutral_input(tool, args, origin),
+                neutral_input(tool, args, origin, caller),
                 tuple(as_str(command) for command in history)
                 if tool == Tool.SHELL
                 else (),
@@ -453,7 +457,9 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
                 tool_cwd(cwd, tool, unprefixed),
                 caller,
                 tool,
-                neutral_input(tool, unprefixed, parse_origin(payload.get("origin"))),
+                neutral_input(
+                    tool, unprefixed, parse_origin(payload.get("origin")), caller
+                ),
                 None,
                 context_size(model_calls(messages)),
                 harness=HARNESS,
@@ -571,18 +577,34 @@ def tool_cwd(cwd: Path, tool: Tool, args: JsonObject) -> Path:
             return cwd
 
 
-def neutral_input(tool: Tool, args: JsonObject, origin: Origin) -> JsonObject:
+def neutral_input(
+    tool: Tool, args: JsonObject, origin: Origin, caller: Caller
+) -> JsonObject:
     named = renamed(args, NEUTRAL_KEYS.get(tool, {}))
     match tool, args.get("patchText"):
         case Tool.EDIT, str(patch):
             return named | patched_file(patch)
-        # OpenCode 2.5.1's subagent tool always runs its child in the
-        # background; the spawner waits on the child it starts.
         case Tool.DELEGATE, _:
             shown = {k: v for k, v in named.items() if k not in ADDED_KEYS[tool]}
-            return shown | {"run_in_background": origin == Origin.AGENT}
+            return shown | {"run_in_background": returns_at_once(origin, caller)}
         case _:
             return named
+
+
+def returns_at_once(origin: Origin, caller: Caller) -> bool:
+    """Whether a subagent call returns while its child runs, as Claude's
+    background spawn, whose child dies at its caller's hand-back. OpenCode
+    2.5.1's subagent tool always returns at once, but a child's own child
+    outlives its report and wakes it again (session/background.ts), so the
+    child waits on it, as on Claude's foreground spawn, and its spawn goes on
+    as on 1.19.6. The spawner waits on the child it starts."""
+    match origin, caller:
+        case Origin.AGENT, Root():
+            return True
+        case Origin.AGENT, Spawned():
+            return False
+        case Origin.SPAWNER, _:
+            return False
 
 
 def hidden_args(tool: Tool, args: JsonObject) -> JsonObject:
@@ -907,9 +929,11 @@ def rewritten(judged: Judged, updated: JsonObject | None) -> JsonObject:
     event = judged.event
     match event.tool, updated:
         case Tool.SHELL, None:
-            return {"args": session_set(event.input, event.session)}
+            shell = opencode_args(event.input, Tool.SHELL)
+            return {"args": session_set(shell, event.session)}
         case Tool.SHELL, dict():
-            return {"args": session_set(updated, event.session)}
+            shell = opencode_args(updated, Tool.SHELL)
+            return {"args": session_set(shell, event.session)}
         case _, None:
             return {}
         case tool, dict():

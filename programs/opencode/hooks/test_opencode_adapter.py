@@ -199,6 +199,12 @@ def test_a_table_not_of_codegen_tools_shape_is_refused(table: str) -> None:
         ),
         ("skill", {"id": "engineer"}, Tool.SKILL, {"skill": "engineer"}),
         (
+            "shell",
+            {"command": "npm run dev", "background": True},
+            Tool.SHELL,
+            {"command": "npm run dev", "run_in_background": True},
+        ),
+        (
             "subagent",
             SPAWN_ARGS,
             Tool.DELEGATE,
@@ -391,6 +397,12 @@ def test_the_spawners_spawn_waits_on_its_child() -> None:
     assert called(payload).input == SPAWN_INPUT | {"run_in_background": False}
 
 
+def test_a_subagents_own_spawn_waits_on_its_child() -> None:
+    payload = in_child(before("subagent", SPAWN_ARGS))
+
+    assert called(payload).input == SPAWN_INPUT | {"run_in_background": False}
+
+
 def test_a_rewritten_spawn_hands_back_the_agents_own_model_not_the_adapters() -> None:
     asked = judged(before("subagent", SPAWN_ARGS | {"model": "zai/glm-5"}))
     rewritten = SPAWN_INPUT | {
@@ -447,6 +459,24 @@ def test_a_rewritten_shell_call_sets_the_root_session_on_the_hooks_command() -> 
     told = verdict_to_opencode(Allow("noted", {"command": "ls -a"}), asked)
 
     assert told == {"args": {"command": EXPORT + "ls -a"}, "context": "noted"}
+
+
+def test_a_background_shell_call_is_answered_in_opencodes_names() -> None:
+    asked = judged(before("shell", {"command": "ls", "background": True}))
+
+    assert verdict_to_opencode(Allow(), asked) == {
+        "args": {"command": EXPORT + "ls", "background": True}
+    }
+
+
+def test_a_rewritten_background_shell_call_is_answered_in_opencodes_names() -> None:
+    asked = judged(before("shell", {"command": "ls"}))
+
+    told = verdict_to_opencode(
+        Allow(None, {"command": "ls -a", "run_in_background": True}), asked
+    )
+
+    assert told == {"args": {"command": EXPORT + "ls -a", "background": True}}
 
 
 def test_a_denied_shell_call_is_only_denied() -> None:
@@ -1272,7 +1302,7 @@ def test_a_rewrite_reaches_the_after_hooks_as_the_input_the_hooks_wrote(
     args = verdict_to_opencode(Allow(None, rewritten), judged(before(tool, {})))["args"]
 
     ran = after(tool, cast("JsonObject", args), "x", metadata={"sessionID": CHILD})
-    # The agent's own spawn always runs in the background, whatever the hooks wrote.
+    # The lead's own spawn always runs in the background, whatever the hooks wrote.
     background: JsonObject = (
         {"run_in_background": True} if TOOLS[tool] is Tool.DELEGATE else {}
     )
@@ -1552,7 +1582,10 @@ SAME_CALLS: list[tuple[tuple[str, JsonObject], tuple[str, JsonObject]]] = [
         ("Bash", {"command": "sleep 60", "timeout": 1000}),
         ("shell", {"command": "sleep 60", "timeout": 1000}),
     ),
-    (("Agent", SPAWN_INPUT | {"run_in_background": True}), ("subagent", SPAWN_ARGS)),
+    (
+        ("Bash", {"command": "sleep 60", "run_in_background": True}),
+        ("shell", {"command": "sleep 60", "background": True}),
+    ),
     (("Skill", {"skill": "engineer"}), ("skill", {"id": "engineer"})),
 ]
 # The same caller: the lead, running as OpenCode's default agent or as a role
@@ -1570,6 +1603,32 @@ SAME_CALLERS: list[tuple[JsonObject, JsonObject]] = [
 @pytest.mark.parametrize(("claude_call", "opencode_call"), SAME_CALLS)
 @pytest.mark.parametrize(("claude_caller", "opencode_caller"), SAME_CALLERS)
 def test_the_same_call_reaches_the_hooks_and_is_denied_as_in_claude_code(
+    tmp_path: Path,
+    claude_call: tuple[str, JsonObject],
+    opencode_call: tuple[str, JsonObject],
+    claude_caller: JsonObject,
+    opencode_caller: JsonObject,
+) -> None:
+    assert_denied_alike(
+        tmp_path, claude_call, opencode_call, claude_caller, opencode_caller
+    )
+
+
+@pytest.mark.parametrize(("claude_caller", "opencode_caller"), SAME_CALLERS)
+def test_a_spawn_reaches_the_hooks_as_claude_codes_with_the_same_wait(
+    tmp_path: Path, claude_caller: JsonObject, opencode_caller: JsonObject
+) -> None:
+    # The lead's spawn returns at once, as Claude's background one. A
+    # subagent's waits on its child, as Claude's foreground one.
+    background = "agent_id" not in claude_caller
+    claude_call = ("Agent", SPAWN_INPUT | {"run_in_background": background})
+
+    assert_denied_alike(
+        tmp_path, claude_call, ("subagent", SPAWN_ARGS), claude_caller, opencode_caller
+    )
+
+
+def assert_denied_alike(
     tmp_path: Path,
     claude_call: tuple[str, JsonObject],
     opencode_call: tuple[str, JsonObject],
