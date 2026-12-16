@@ -18,6 +18,7 @@ pkgs.runCommand "opencode-check"
   {
     nativeBuildInputs = [
       pkgs.jq
+      pkgs.curl
       pkgs.python3
     ];
     env = {
