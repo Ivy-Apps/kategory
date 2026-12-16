@@ -78,6 +78,7 @@ module State.Protocol.Hook (
     keyOf,
     Delivery (..),
     delivery,
+    wantRun,
     aboutRun,
     aboutKnown,
     silent,
@@ -159,7 +160,7 @@ import State.Protocol.Binding (
     AgentId (..),
     Key (..),
     Slot,
-    SpanLink,
+    SpanLink (..),
     bindingIn,
  )
 import State.Protocol.Handback (refusalText)
@@ -971,6 +972,23 @@ delivery want key slot bound linked = case want of
         (AgentKey _, Nothing) -> maybe ToRun Stash slot
         (AgentKey _, Just _) -> ToRun
         (Main, _) -> ToRun
+
+{- | The run a want from a slot answers to: a lead's hand-back to the run
+its span is in, none before its spawner's hook linked it ('delivery' stashes
+it), and every other want to the bound run. A lead's own init bound its slot
+to the run it leads (@led@), which its hand-back is not part of: that run's
+own hand-back may have removed its worktree already.
+-}
+wantRun :: Want -> Maybe RunId -> Maybe RunId -> Maybe SpanLink -> Maybe RunId
+wantRun want led bound linked = case want of
+    HandedBack {}
+        | isJust led && led == bound -> (.run) <$> linked
+        | otherwise -> bound
+    SpanHandback {} -> bound
+    ResumeRun _ -> bound
+    SpawnRole {} -> bound
+    StartsSpan _ -> bound
+    ContextGrew {} -> bound
 
 -- | A hook's text, naming the run it acted on; nothing said is nothing.
 aboutRun :: RunId -> Text -> Text
