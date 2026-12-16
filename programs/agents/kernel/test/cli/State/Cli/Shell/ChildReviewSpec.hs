@@ -1134,7 +1134,8 @@ cleanly.
 reviewedCleanly :: IORef World -> RunId -> IO ()
 reviewedCleanly world parent = do
     reviewUnder world parent "low"
-    _ <- succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
+    _ <-
+        succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
     tasks <- succeeded =<< state world ["tasks"]
     mapM_
         ( \reviewer -> do
