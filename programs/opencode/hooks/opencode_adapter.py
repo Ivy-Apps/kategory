@@ -8,43 +8,65 @@ through the frontend's dispatcher (agent_hook.py), and prints what the plugin
 does with the result. `tools.json` is codegen/tools.nix, OpenCode's tools by
 their vendor-free name; the manifest is the hooks, each event's in order.
 
-The envelope, one JSON object. Ids are OpenCode's session ids:
+The envelope, one JSON object, for OpenCode 2.5's V2 plugin API. Ids are
+OpenCode's session ids:
 
-    hook       before | after | message | command | idle
+    hook       before | after | message | command | idle | ended | failed
     sessionID  the session that called
     rootID     its root session, the lead's: sessionID itself for the lead
     agent      the calling session's agent name, null when not yet known; the
                lead's is the one its first message ran as, the lead's
                `lead_role` on every event of the lead
-    directory  OpenCode's instance directory
-    before:    tool, args, callID      tool.execute.before's
+    directory  OpenCode's instance directory, ctx.location.directory
+    before:    tool, args, callID      tool execute.before's tool, input, id
                origin                  "spawner" on an envelope the plugin's
                                        spawner tool sends for a child it starts,
                                        left out on the agent's own call
-               history                 the session's earlier bash commands, oldest first
-               model                   the {providerID, modelID} of the session's
-                                       newest model call, null when none yet
-               agentModels             {agent name: provider/model}, each agent's
-                                       configured model, as the config hook saw them
-    after:     tool, args, callID      tool.execute.after's
-               output                  its {title, output, metadata}
-               tokens                  the `tokens` of the session's last model
-                                       calls, oldest first, as OpenCode reports them
-               running                 the background children still running
-               spent                   {sessionID: tokens}, each child session's
-                                       own model calls' `tokens` summed, its
-                                       children's aside
-    message:   first                   whether it is the session's first
-                                       chat.message this OpenCode process saw
+               history                 the session's earlier shell commands,
+                                       oldest first, each as the agent wrote it
+               model                   the ModelRef {providerID, id, variant?} of
+                                       the session's newest model call, null
+                                       when none yet
+               agentModels             {agent name: ModelRef}, each agent's
+                                       configured model (Agent.Info.model)
+    after:     tool, args, callID      tool execute.after's tool, input, id
+               origin                  as before's
+               status                  "completed" | "error", execute.after's
+               result                  on completed: its {output?, content,
+                                       metadata?}; a subagent's (and the
+                                       spawner's for each child) names the child
+                                       as metadata.sessionID
+               messages                the session's assistant messages
+    message:   first                   whether it is the session's first prompt
+                                       this OpenCode process saw
                created                 whether this process saw session.created
-               parts                   chat.message's parts
-               model                   the {providerID, modelID} the message asks
-                                       for, its `message.model`; null when none
-               agents                  {sessionID: agent name}, every session seen
-               running
-               spent
-    command:   command                 command.execute.before's
-    idle:      running                 session.idle: the session went idle
+               model                   the ModelRef it runs on, null when unknown
+    command:   command                 the typed command's name
+    idle:      running                 experimental.idle: the session's
+               messages                background children still running, and
+                                       its assistant messages
+    ended:     metadata                a child's end, session.synthetic's
+                                       metadata {source: "subagent", childID,
+                                       agent, state: running | completed |
+                                       error | cancelled}; the spawner sends the
+                                       same for a child it waited on. sessionID
+                                       is the parent's
+               running                 the parent's children still running
+               messages                the child's assistant messages
+    failed:    error                   session.execution.failed's error
+
+`messages` is ctx.session.context()'s assistant messages, oldest first, each as
+OpenCode gives it plus the model that answered it:
+
+    {id, time: {created, completed?}, model: ModelRef,
+     tokens?: {input, output, reasoning, cache: {read, write}},
+     content?: [{type: "text", text} | ...]}
+
+Each message with `tokens` and `time.completed` (epoch ms) is one model call:
+an in-flight or failed one is no call. A stop lists each call as a request
+with OpenCode's own counts, keyed by the message id; a child's stop and
+hand-back carry their sum, and an after its context size. A child's hand-back
+is the text of its last message.
 
 It prints, for the plugin:
 
