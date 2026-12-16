@@ -150,16 +150,17 @@ reviewAgents = always "`state reviewers`, one per group"
 
 {- | The locked reviewers, one per lane: house-rules on every review, the
 align lane that judges the diff by the repo's rules, then the lanes gated by
-Fuel, tier and facts. Low reviews as Balanced. Balanced's regressions
-reviewer runs only with no requirement group: the first group's reviewer
-carries it.
+Fuel, tier and facts. Low runs blockers alone on every tier, sensitive and
+docs-only too: Fuel is the user's choice, so no tier buys a lane back.
+Balanced's regressions reviewer runs only with no requirement group: the
+first group's reviewer carries it.
 -}
 lockedReviewers ::
     Fuel -> Tier -> DiffFacts -> GroupCount -> NonEmpty LockedReviewer
 lockedReviewers fuel tier facts (GroupCount groups) = HouseRules :| gated
   where
     gated = case fuel of
-        Low -> balanced
+        Low -> [Blockers depth]
         Balanced -> balanced
         Max -> case tier of
             DocsOnly sweep -> swept sweep <> [DataModel]

@@ -334,7 +334,7 @@ spec = describe "State.Review.Render" $ do
                 Set.fromList listed === Map.keysSet rankOf
                 ranks === sort ranks
 
-        it "lists the files no reviewer read, and those out of the plan apart with why" $ do
+        it "lists each file a lane left unread though another read it, and those out of the plan apart" $ do
             let view =
                     (viewOf [])
                         { uncovered = Map.singleton (LaneId BlockersLane) (Set.fromList [limiter, docs])
@@ -348,7 +348,7 @@ spec = describe "State.Review.Render" $ do
                 summary = summaryOf (rendered Map.empty view)
             summary
                 `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>Files not read (1)</summary>\n\n- `docs/guide.md`\n\n</details>"
+                    "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `src/limiter.ts`\n\n</details>"
             summary
                 `shouldSatisfy` Text.isInfixOf
                     "<details><summary>Skipped noise files (1)</summary>\n\n- `package-lock.json` (generated)\n\n</details>"

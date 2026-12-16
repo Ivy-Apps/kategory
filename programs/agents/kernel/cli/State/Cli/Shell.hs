@@ -1373,7 +1373,12 @@ reviewerTold ::
     Text ->
     ([Event], Event.Told)
 reviewerTold stamp run role reviewer by message =
-    case Attempt.attemptCtx run.state.review run.state.reviewers reviewer by of
+    case Attempt.attemptCtx
+        (Fold.fuelOf run.state)
+        run.state.review
+        run.state.reviewers
+        reviewer
+        by of
         Nothing -> ([], Event.Told (handbackWord (tokenOf message)))
         Just ctx -> case Attempt.settleAttempt ctx here role refusal message of
             (gaps, Attempt.Accepted added word concern) ->

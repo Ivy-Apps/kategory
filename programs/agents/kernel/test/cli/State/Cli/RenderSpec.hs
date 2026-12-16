@@ -127,6 +127,7 @@ spec = describe "State.Cli.Render" $ do
                                    , "Files per shard"
                                    , "Requirement groups"
                                    , "Review agents"
+                                   , "Unread files"
                                    , "Full review of a fix to"
                                    , "Large fix widens on"
                                    ]
@@ -141,6 +142,7 @@ spec = describe "State.Cli.Render" $ do
                                    , "Files per shard"
                                    , "Requirement groups"
                                    , "Review agents"
+                                   , "Unread files"
                                    , "Skeptic calls"
                                    , "Verifiers per plan"
                                    , "Attempts per verifier"

@@ -18,6 +18,7 @@ import State.Category.Fuel (
     parseFuel,
     skepticCalls,
     skipsAtMost,
+    unreadFiles,
  )
 import State.Golden (golden)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -91,6 +92,10 @@ spec = describe "State.Category.Fuel" $ do
     it
         "skeptic_calls_is_monotone: each level gives the skeptic at least the calls of the one below"
         $ monotone (<=) skepticCalls `shouldBe` True
+
+    it
+        "unread_files_is_monotone: no level leaves unread the files a level below hands on"
+        $ monotone (<=) unreadFiles `shouldBe` True
   where
     levels = [minBound .. maxBound]
     skipWhens = [Never, AtOrBelow 50, AtOrBelow 100, Always]

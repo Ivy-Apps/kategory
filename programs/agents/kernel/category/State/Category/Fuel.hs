@@ -25,6 +25,8 @@ module State.Category.Fuel (
     fullReview,
     largeFixWidens,
     skepticCalls,
+    UnreadFiles (..),
+    unreadFiles,
 ) where
 
 import Data.Set (Set)
@@ -152,3 +154,16 @@ its brief says so: nothing counts its calls. Monotone by @<=@.
 -}
 skepticCalls :: PerFuel Natural
 skepticCalls = PerFuel 8 15 40
+
+{- | What becomes of the files a review reviewer reports @READY@ with and
+left unread: left so, listed in the review, or handed to a successor that
+reads them. Ordered by spend.
+-}
+data UnreadFiles = LeaveUnread | HandToSuccessor
+    deriving stock (Eq, Ord, Show)
+
+{- | Low leaves a reviewer's unread files unread; Balanced and Max hand them
+to a successor. Monotone by @<=@.
+-}
+unreadFiles :: PerFuel UnreadFiles
+unreadFiles = PerFuel LeaveUnread HandToSuccessor HandToSuccessor

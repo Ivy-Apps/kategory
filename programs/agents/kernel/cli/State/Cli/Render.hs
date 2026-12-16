@@ -37,12 +37,14 @@ import State.Category.Fuel (
     Fuel (..),
     PerFuel (..),
     SkipWhen (..),
+    UnreadFiles (..),
     atFuel,
     byLevel,
     fuelLabel,
     fullReview,
     largeFixWidens,
     skepticCalls,
+    unreadFiles,
  )
 import State.Category.Graph (
     Cap (..),
@@ -261,7 +263,11 @@ spawnRows = \case
                     (byLevel (const ("up to " <> tshow ReviewLog.maxShardFiles)))
                , FuelRow "Requirement groups" groupsCells
                , FuelRow "Review agents" reviewAgents
+               , FuelRow "Unread files" (fmap unreadCell unreadFiles)
                ]
+    unreadCell = \case
+        LeaveUnread -> "left unread, listed in the review"
+        HandToSuccessor -> "a successor reads them"
     fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
     areasText areas =
         Text.intercalate
