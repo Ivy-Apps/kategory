@@ -21,7 +21,11 @@
 # - its hooks reach the guards: a session's shell history and model calls
 #   reach the wait and context guards, and a project's .claude/rules reach the
 #   tool result that touches a file they name, once per session.
-#   check-headless-review.sh asserts the kernel's gate on a lead with no run.
+#   check-headless-review.sh asserts the kernel's gate on a lead with no run;
+# - under a fake of OpenCode's V2 ctx, what no scripted run reaches: the
+#   plugin's memory of a running child and of queued context, a failing
+#   adapter, and the spawner's denials, failed creates, research limits,
+#   aborted calls and refused ready lists.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, check.nix names it
 source "$prelude"
@@ -222,5 +226,242 @@ rule_py="Instructions from: $project/.claude/rules/py.md"
 [[ "$(result "$lead" 2)" == *"$rule_py"*RULE-PY* ]] || fail "reading x.py loaded no rule: $(result "$lead" 2)"
 [[ "$(result "$lead" 3)" != *RULE-PY* ]] || fail "a rule loaded twice in one session: $(result "$lead" 3)"
 [[ "$(result "$implementer" 3)" == *RULE-PY* ]] || fail "a new session got no rule: $(result "$implementer" 3)"
+
+# What no scripted run reaches: the plugin under a fake of OpenCode's V2 ctx,
+# in OpenCode's own runtime (BUN_BE_BUN makes its binary bun) under the
+# wrapper's env, with a stub adapter and a stub `state`. The adapter logs each
+# envelope, fails on ses_broken's and on ses_ok's end, denies the reviewer
+# `denied`, and else answers the envelope itself as context. `state` prints
+# the ready list the fake kernel keeps in $READY_FILE, or fails where it
+# holds `fail`. check-headless-review.sh runs the real spawner at its deadline.
+fake=$HOME/fake
+mkdir -p "$fake"
+cd "$fake"
+{
+  echo "#!$BASH"
+  cat <<'EOF'
+envelope=$(cat)
+printf '%s\n' "$envelope" >>"$ADAPTER_LOG"
+case $(jq -r 'if .sessionID == "ses_broken" or .metadata.childID == "ses_ok" then "fail"
+  elif .hook == "before" and (.args.prompt // "" | startswith("Reviewer: denied")) then "deny"
+  else "echo" end' <<<"$envelope") in
+  fail) echo boom >&2 && exit 1 ;;
+  deny) echo '{"deny": "not on the ready list"}' ;;
+  *) jq -c '{context: tojson}' <<<"$envelope" ;;
+esac
+EOF
+} >adapter
+{
+  echo "#!$BASH"
+  cat <<'EOF'
+ready=$(<"$READY_FILE")
+[ "$ready" != fail ] || { echo "no run here" >&2 && exit 1; }
+echo "$ready"
+EOF
+} >state
+chmod +x adapter state
+sed -e "s|^const adapter = .*|const adapter = \"$fake/adapter\";|" \
+  -e "s|^const stateCommand = .*|const stateCommand = \"$fake/state\";|" "$plugin" >plugin.mjs
+[ "$(grep -cF "\"$fake/" plugin.mjs)" = 2 ] || fail "the stubs did not replace the plugin's adapter and state"
+cat >fake.mjs <<'EOF'
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const [plugin, directory] = process.argv.slice(2);
+const leadProse = readFileSync(join(process.env.OPENCODE_CONFIG_DIR, "lead.md"), "utf8");
+
+// The sessions OpenCode holds: id -> its info and assistant messages.
+const sessions = new Map();
+const session = (id, fields = {}) =>
+  sessions.set(id, { info: { id, time: { created: Date.now() }, ...fields }, messages: [] });
+// The fake kernel: the reviewers still listed, the researchers started, and
+// the ready list of the scene the spawner runs in.
+const listed = new Set(["ok", "denied", "nostart"]);
+let researchers = 0;
+let scene;
+const reviewer = (slot) => ({
+  role: "reviewer",
+  assignment: { kind: "reviewer", id: slot },
+  brief: `Reviewer: ${slot}\nthe kernel's brief`,
+});
+const step = (role, allowed) => ({ role, assignment: null, allowed, brief: `## ${role} ...` });
+const scenes = {
+  review: () => ({ spawning: "spawner", spawns: [...listed].map(reviewer) }),
+  research: () => ({ spawning: "spawner", spawns: [step("researcher", 1 - researchers), step("skeptic", 1)] }),
+  // A deadline only so that a call the abort fails to stop still ends.
+  aborted: () => ({ spawning: "spawner", deadline: scene.deadline, spawns: [reviewer("stuck")] }),
+  lead: () => ({ spawning: "lead", spawns: [] }),
+  unready: () => null,
+};
+const publish = () => {
+  const ready = scenes[scene.name]();
+  writeFileSync(process.env.READY_FILE, ready === null ? "fail" : JSON.stringify({ version: 1, deadline: null, ...ready }));
+};
+
+// The fake client: a reviewer's slot, from its title or brief, picks its
+// session id and how its prompt ends. `stuck` aborts the lead's call and
+// ends only when interrupted.
+const prompts = [];
+const waiting = new Map();
+const end = (sessionID, outcome) => {
+  sessions.get(sessionID).info.outcome = outcome;
+  waiting.get(sessionID)?.();
+};
+const hooks = {};
+const tools = {};
+const ctx = {
+  location: { directory },
+  agent: { list: async () => ({ data: [] }) },
+  skill: { transform: async () => ({ dispose: async () => undefined }), list: async () => ({ data: [] }) },
+  event: { subscribe: () => (async function* () {})() },
+  tool: {
+    transform: async (change) => change({ add: (tool) => (tools[tool.name] = tool), remove: () => undefined }),
+    hook: async (name, run) => (hooks[`tool.${name}`] = run),
+  },
+  shell: { hook: async () => undefined },
+  session: {
+    hook: async (name, run) => (hooks[`session.${name}`] = run),
+    get: async ({ sessionID }) => sessions.get(sessionID).info,
+    context: async ({ sessionID }) => sessions.get(sessionID).messages,
+    create: async ({ parentID, agent, title }) => {
+      const slot = title.match(/^reviewer (\w+) /)?.[1];
+      if (slot === "nostart") {
+        listed.delete(slot);
+        publish();
+        throw new Error("no session for nostart");
+      }
+      researchers += agent === "researcher" ? 1 : 0;
+      publish();
+      session(`ses_${slot ?? agent}`, { parentID, agent });
+      return sessions.get(`ses_${slot ?? agent}`).info;
+    },
+    prompt: async ({ sessionID, text }) => {
+      prompts.push(`${sessionID}: ${text}`);
+      const slot = text.match(/^Reviewer: (\w+)/)?.[1];
+      listed.delete(slot);
+      publish();
+      if (slot === "stuck") {
+        scene.abort();
+        return;
+      }
+      const reply = { type: "text", text: `${slot ?? "research"}'s hand-back` };
+      sessions.get(sessionID).messages = [{ type: "assistant", id: "msg", content: [reply] }];
+      end(sessionID, "succeeded");
+    },
+    wait: ({ sessionID }) =>
+      sessions.get(sessionID).info.outcome === undefined
+        ? new Promise((resolve) => waiting.set(sessionID, resolve))
+        : Promise.resolve(),
+    interrupt: async ({ sessionID }) => {
+      if (sessions.get(sessionID).info.outcome === undefined) {
+        end(sessionID, "interrupted");
+      }
+    },
+  },
+};
+const { default: kategory } = await import(plugin);
+await kategory.setup(ctx);
+
+// The memory: a subagent tool's child runs until its parent's idle finds it
+// ended, told once. The context the hooks answer reaches the session's next
+// system prompt only, and the lead's prose a root's alone.
+const lead = "ses_lead";
+session(lead);
+session("ses_child", { parentID: lead, agent: "implementer", outcome: "succeeded" });
+const system = async (sessionID) => {
+  const request = { sessionID, agent: "build", model: { providerID: "p", id: "m" }, system: [] };
+  await hooks["session.context"](request);
+  return request.system.map(({ text }) => (text === leadProse ? "prose" : JSON.parse(text)));
+};
+await hooks["tool.execute.after"]({
+  tool: "subagent",
+  sessionID: lead,
+  id: "call_task",
+  input: {},
+  status: "completed",
+  result: { content: "started", metadata: { sessionID: "ses_child" } },
+});
+const idle = () => hooks["session.experimental.idle"]({ sessionID: lead, background: [] });
+await idle();
+await idle();
+const leadSystems = [await system(lead), await system(lead)];
+const memory = {
+  lead: leadSystems.map((notes) => notes.map((note) => note.hook ?? note)),
+  ended: leadSystems[0][1].metadata,
+  child: (await system("ses_child")).map((note) => note.hook ?? note),
+};
+
+// A failing adapter lets the call go on, with a note saying so.
+session("ses_broken");
+const call = { tool: "shell", sessionID: "ses_broken", agent: "build", id: "call_broken", input: { command: "ls" } };
+await hooks["tool.execute.before"](call);
+const after = { ...call, status: "completed", result: { content: "ran" } };
+await hooks["tool.execute.after"](after);
+const broken = after.result.content.map(({ text }) => text);
+
+// The spawner, one call per scene.
+const spawn = async (name, agents) => {
+  const controller = new AbortController();
+  scene = { name, abort: () => controller.abort(), deadline: new Date(Date.now() + 5000).toISOString() };
+  publish();
+  const started = Date.now();
+  try {
+    const { content } = await tools.spawn_agents.execute(agents === undefined ? {} : { agents }, {
+      sessionID: lead,
+      signal: controller.signal,
+    });
+    return { result: content, seconds: (Date.now() - started) / 1000 };
+  } catch (error) {
+    return { result: `threw: ${error.message}` };
+  }
+};
+const topics = ["topic A", "topic B"].map((prompt) => ({ role: "researcher", prompt }));
+console.log(
+  JSON.stringify({
+    memory,
+    broken,
+    review: await spawn("review"),
+    research: await spawn("research", topics),
+    aborted: await spawn("aborted"),
+    lead: await spawn("lead"),
+    unready: await spawn("unready", topics),
+    prompts,
+  }),
+);
+EOF
+ADAPTER_LOG=$fake/adapter.log READY_FILE=$fake/ready.json BUN_BE_BUN=1 "$kategory" fake.mjs "$fake/plugin.mjs" "$project" \
+  >fake.out 2>&1 || fail "the plugin did not run under the fake ctx: $(cat fake.out)"
+faked() {
+  jq -e "$1" fake.out >/dev/null || fail "$2: $(jq -c "$3" fake.out)"
+}
+faked '.memory == {lead: [["prose", "ended", "idle", "idle", "message"], ["prose"]],
+  ended: {source: "subagent", childID: "ses_child", agent: "implementer", state: "completed"}, child: ["message"]}' \
+  "the plugin forgot a running child, told its end twice, lost queued context or put the lead's prose in a child" .memory
+faked '.broken[0] == "ran" and (.broken[1:] | length == 2 and all(contains("agent-hook-opencode failed, so no hook judged this: boom")))' \
+  "a failing adapter stopped the call or left no note" .broken
+# At review the spawner starts every listed slot: a denied one never runs, a
+# session that is never created is told as a failed attempt under an id of
+# its own, and the adapter's failure on an end reaches the result.
+for part in '<task id=\"ses_ok\" state=\"completed\">\nok'"'"'s hand-back' \
+  'Denied: reviewer denied: not on the ready list' \
+  'session.create failed: no session for nostart' \
+  'agent-hook-opencode failed, so no hook judged this: boom'; do
+  faked ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
+done
+jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
+  adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
+# At a research step the lead's agents of its role start, as many as it
+# allows, on its brief and their topic; the rest are reported with the roles
+# it still takes.
+faked '.research.result | contains("Not started: researcher, agent 2: the ready list allowed no more of it. It allows: skeptic.")' \
+  "the research step did not report the agent it refused" .research.result
+faked '.prompts == ["ses_ok: Reviewer: ok\nthe kernel'"'"'s brief", "ses_researcher: ## researcher ...\n\ntopic A",
+  "ses_stuck: Reviewer: stuck\nthe kernel'"'"'s brief"]' "a child was prompted that should not be, or on the wrong brief" .prompts
+# The lead's call aborted: its child is interrupted and its end told, at once.
+faked '(.aborted.result | contains("<task id=\"ses_stuck\" state=\"error\">\nthe spawner stopped the child")) and .aborted.seconds < 1' \
+  "an aborted call left its child running" .aborted
+# A run whose lead spawns, or a ready list that fails: nothing starts and the
+# call says why.
+faked '.lead.result | contains("use the subagent tool")' "the spawner started agents in a run whose lead spawns" .lead
+faked '.unready.result == "threw: state next --json failed: no run here"' "a failed ready list was not reported alone" .unready
 
 echo "opencode-check: all good"
