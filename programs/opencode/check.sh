@@ -16,6 +16,8 @@
 # - a role that may only read ($read_only_role) gets no tool that runs a
 #   shell, edits or spawns, nor the reviewer one that edits, and the lead
 #   loads a skill;
+# - no agent gets a V2-only tool ($v2_only_tools), Code Mode's execute or a
+#   browser tool, and every agent's own rules deny the browser;
 # - the plugin loads from the store: a shell gets the user's XDG dirs back,
 #   keeps the moved state dir, finds state, ctx and qa-node, and names the
 #   root session and the spawner tool;
@@ -116,6 +118,17 @@ for role in $(jq -r 'keys[]' <<<"$tiers"); do
 done
 jq -e 'all(.[]; .id != "leak")' agents.json >/dev/null || fail "the agent from ~/.config/opencode loaded"
 
+# Every agent's own rules deny the browser. The browser plugin appends its own
+# deny of it, which an attached desktop's grant overrides, then refuses a
+# call by the rules before those. A rule's action is a glob, the last match
+# wins.
+browser_plugin='[{action: "browser", resource: "*", effect: "deny"}, {action: "skill", resource: "browser", effect: "deny"}]'
+jq -e "all(.[]; .permissions[-2:] == $browser_plugin)" agents.json >/dev/null ||
+  fail "the browser plugin no longer ends every agent's rules with its denies: $(jq -c 'map(.permissions[-2:]) | unique' agents.json)"
+browser_allowed=$(jq -c '[.[] | select([.permissions[:-2][] | select(.action | gsub("\\*"; ".*") as $glob | "browser" | test("^" + $glob + "$"))]
+  | last.effect != "deny") | .id]' agents.json)
+[ "$browser_allowed" = "[]" ] || fail "agents whose own rules allow the browser: $browser_allowed"
+
 # One scripted run. The lead loads a skill that leads no flow, so the
 # kernel's gate holds none of its spawns (check-headless-review.sh asserts
 # that gate), reads a.txt and x.py twice, runs past 300k of context, and
@@ -210,8 +223,10 @@ done
 [ "$missing" = "[]" ] || fail "skills the user cannot mention: $missing"
 kill "$server"
 
-# No agent gets a tool OpenCode 1.19.6 did not offer.
-v2_only='^(automation_.*|browser_.*|cancel|cd|classify|console_watch_.*|generate_image|generate_video|machine_.*|opencode_.*|request_secret)$'
+# No agent gets a tool OpenCode 1.19.6 did not offer: those the flavor denies,
+# the browser's, Code Mode's execute and opencode_worktree_remove, which the
+# plugin removes.
+v2_only=$(jq -r '. + ["browser_*", "execute"] | map(gsub("\\*"; ".*")) | "^(" + join("|") + ")$"' <<<"$v2_only_tools")
 jq -se --arg v2_only "$v2_only" 'all(.[]; all(.tools[].name; test($v2_only) | not))' "$work/requests" >/dev/null ||
   fail "an agent got a tool OpenCode 1.19.6 did not offer: $(jq -sc --arg v2_only "$v2_only" '[.[].tools[].name | select(test($v2_only))] | unique' "$work/requests")"
 

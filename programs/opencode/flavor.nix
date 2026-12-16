@@ -88,7 +88,8 @@ let
       "~/.10x/**" = "allow";
       "${builtins.storeDir}/**" = "allow";
     };
-    # A skill that keeps the model from invoking it runs only as its command.
+    # A skill that keeps the model from invoking it runs only when the user
+    # @-mentions it: OpenCode 2.5.1 checks no permission on a mention.
     skill = lib.genAttrs (lib.filter (
       skill: skillMd.manualOnly "${agents.skills.all.${skill}}/SKILL.md"
     ) profile.skills) (_: "deny");
@@ -96,18 +97,22 @@ let
     # script tool, whose calls the hooks would see as that tool alone. No
     # role allows it, and OpenCode puts these rules on every agent.
     execute = "deny";
+    # The desktop app's browser tabs, every browser_* tool's action. An
+    # attached desktop's grant lists them anyway; this deny still refuses
+    # their calls.
+    browser = "deny";
   }
   # The tools OpenCode 2.5.1 adds that 1.19.6 did not offer, off so the
   # agents keep the tool set the harness was built on: every tool its binary
   # registers, diffed against 1.19.6's, renames (bash, task, apply_patch) and
   # MCP servers' tools aside. Most sit behind an experimental flag or a
-  # desktop app. A denied tool leaves every request. The plugin removes
-  # opencode_worktree_remove, which OpenCode checks against `edit`.
+  # desktop app. A request leaves out a tool whose permission action is
+  # denied: its name, unless it registers another. browser_* registers
+  # `browser`, denied above. opencode_worktree_remove registers `edit`, as
+  # write and patch do, so the plugin removes it instead.
   // lib.genAttrs v2OnlyTools (_: "deny");
   v2OnlyTools = [
     "automation_*"
-    # The desktop app's browser tabs.
-    "browser_*"
     # Code Mode's: stops a background job.
     "cancel"
     # A session's working directory, which may move to another machine.
@@ -222,7 +227,12 @@ assert lib.assertMsg (
 assert lib.assertMsg (lib.intersectAttrs shared permission == { })
   "${name}: permission rules set twice: ${toString (lib.attrNames (lib.intersectAttrs shared permission))}";
 {
-  inherit profile renderRoles leadRoles;
+  inherit
+    profile
+    renderRoles
+    leadRoles
+    v2OnlyTools
+    ;
   kategory = shellCheck.writeShellApplication {
     inherit name;
     runtimeInputs = profile.runtime ++ [
