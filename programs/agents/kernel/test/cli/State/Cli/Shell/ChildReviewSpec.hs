@@ -1204,4 +1204,4 @@ reviewedCleanly world parent = do
                     (encodeUtf8 (cleanHandback tasks reviewer))
                     ["handback", reviewerRole reviewer, "--reviewer", reviewer]
         )
-        ["house-rules", "G1"]
+        ["house-rules", "blockers", "G1"]

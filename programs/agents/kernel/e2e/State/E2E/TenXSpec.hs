@@ -740,6 +740,7 @@ spec = stateSpec $ \bin hookBin -> do
             for_
                 [ ["gather.enough"]
                 , ["gather/notes.done"]
+                , ["skip_derisk.run"]
                 , ["derisk.enough"]
                 , ["derisk/notes.done"]
                 , ["plan.done", plan]
@@ -784,6 +785,7 @@ spec = stateSpec $ \bin hookBin -> do
                     questioned =
                         [ ["gather.enough"]
                         , ["gather/notes.done"]
+                        , ["skip_derisk.run"]
                         , ["derisk.enough"]
                         , ["derisk/notes.done"]
                         , ["plan.done", plan]

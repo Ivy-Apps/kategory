@@ -296,7 +296,7 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> Text.pack plan
                                     <> ": gone or unreadable, no artifact logged"
                                ]
-                           , ["recorded 7 plan.done -> skip_refine"]
+                           , ["recorded 8 plan.done -> skip_refine"]
                            )
 
     it
@@ -416,7 +416,7 @@ spec = stateSpec $ \bin hookBin -> do
             `shouldBe` ( 2
                        ,
                            [ "state override: override to nowhere - the flow has no single state of that name"
-                           , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe visual simplify_pr await_ci fix_pr ready gaps"
+                           , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps"
                            ]
                        )
 

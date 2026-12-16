@@ -411,7 +411,10 @@ library category-testlib
   import:             shared-properties
   hs-source-dirs:     test/category
   build-tool-depends: hspec-discover:hspec-discover
-  exposed-modules:    CategorySpecs
+  exposed-modules:
+    CategorySpecs
+    State.Category.FuelGen
+
   other-modules:
     State.ArchitectureSpec
     State.Category.FuelSpec
@@ -455,6 +458,7 @@ library flows-testlib
     , hspec
     , hspec-hedgehog
     , kategory:category
+    , kategory:category-testlib
     , kategory:flows
     , text
 

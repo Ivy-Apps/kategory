@@ -818,12 +818,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                ]
 
         it "refuses a plan past the reviewer cap at its Fuel" $ \world -> do
-            atShardsAt "low" world
+            let shards = "seams" : ["m" <> Text.pack (show n) | n <- [1 .. 6 :: Int]]
+                fileOf shard = "src/" <> shard <> ".hs"
+            atPlanWithDiff "low" world (map fileOf shards)
+            for_ shards $ \shard -> succeeded =<< addShard world shard [fileOf shard]
 
             refusedPlanOf
                 world
-                ["--changes-model", "--changes-tests"]
-                "state record: review_plan.done - its plants leave 11 live reviewers, past the cap of 8 at the run's Fuel: 12 files fit, in 1 shard of 12"
+                []
+                "state record: review_plan.done - its plants leave 12 live reviewers, past the cap of 8 at the run's Fuel: 48 files fit, in 4 shards of 12"
 
         it
             "refuses a port outside the checkout, tells blockers a shard's ports and house-rules both its shards"
@@ -1404,6 +1407,43 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     `shouldBe` [Just (Aeson.String "await")]
                 brief
                     `shouldContain` ["Files still to read, the others read already: src/Ui.hs"]
+
+        it "takes a READY that left assigned files unread at Low, handing nothing over" $ \world -> do
+            atShardsAt "low" world
+            for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+            _ <- succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs"]
+            _ <- succeeded =<< addShard world "seams" ["src/Wire.hs"]
+            _ <- succeeded =<< planShards world
+            spawnReviewer world "a1" "blockers@api"
+            _ <-
+                succeeded
+                    =<< hook
+                        world
+                        "handback"
+                        (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+            rows <- logRows world
+
+            map
+                (payloadAt "handback_token")
+                (ofType "span_ended" (pastGather (.eventType) rows))
+                `shouldBe` [Just (Aeson.String "ready")]
+
+        it
+            "plants house-rules and blockers alone at Low, on a sensitive diff that changes the model"
+            $ \world -> do
+                _ <- atPlanAt "low" world ["--pr", prUrl]
+                addRequirements world
+                _ <-
+                    succeeded
+                        =<< state
+                            world
+                            ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
+
+                reviewerLines world
+                    `shouldReturn` [ "reviewer house-rules (locked): planned"
+                                   , "reviewer blockers (locked, deep): planned"
+                                   , "reviewer G1 (group of R1 R2): planned"
+                                   ]
 
     describe "a research loop's enough after its researcher handed back" $ do
         it "is refused in a strict run when the hand-back is READY with no facts" $ \world -> do

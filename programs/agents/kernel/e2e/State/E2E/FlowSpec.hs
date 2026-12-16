@@ -31,7 +31,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 drive
                     bin
                     repo
-                    ( Record ["fuel.set", "low"]
+                    ( Record ["fuel.set", "balanced"]
                         : proposed
                             <> [ Record ["confirm.questions"]
                                , Record ["present.done"]
@@ -44,7 +44,8 @@ spec = stateSpec $ \bin _hookBin -> do
             (adjusted, filter (Text.isInfixOf "Re-plan for") atGather, confirmed)
                 `shouldBe` ( [ "fuel.set -> gather"
                              , "gather.enough -> gather/notes"
-                             , "gather/notes.done -> derisk"
+                             , "gather/notes.done -> skip_derisk"
+                             , "skip_derisk.run -> derisk"
                              , "derisk.enough -> derisk/notes"
                              , "derisk/notes.done -> plan"
                              ]
@@ -56,7 +57,8 @@ spec = stateSpec $ \bin _hookBin -> do
                                    ]
                            , ["  Re-plan for: one module, not two"]
                            , [ "gather.enough -> gather/notes"
-                             , "gather/notes.done -> derisk"
+                             , "gather/notes.done -> skip_derisk"
+                             , "skip_derisk.run -> derisk"
                              , "derisk.enough -> derisk/notes"
                              , "derisk/notes.done -> plan"
                              ]
@@ -64,34 +66,36 @@ spec = stateSpec $ \bin _hookBin -> do
                                 <> ["confirm.confirmed -> draft"]
                            )
 
-    it "still asks Confirm after the 10th question round, its cap shown beside it" $ \repo -> do
-        _ <-
-            drive
-                bin
-                repo
-                ( Record ["fuel.set", "low"]
-                    : throughDerisk
-                        <> [Planned]
-                        <> refinePasses
-                        <> concat (replicate 10 [Record ["confirm.questions"], Record ["present.done"]])
-                )
-        atCap <- succeeded =<< state bin repo ["next"]
-        (take 1 atCap, filter (Text.isInfixOf "Questions: ") atCap)
-            `shouldBe` ( ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
-                       , ["  Questions: 10 of 10 used, none left"]
-                       )
-        -- The user asks questions first: extend, then the 11th round, with Confirm asked once.
-        _ <-
-            driveOn
-                bin
-                repo
-                [ AskUser "Confirm" ["the", "plan", "holds?"]
-                , Record ["extend", "the", "user", "asks", "questions", "first"]
-                ]
-        extended <- succeeded =<< state bin repo ["next"]
-        path <- driveOn bin repo [Record ["confirm.questions"]]
-        (filter (Text.isPrefixOf "ASK") extended, path)
-            `shouldBe` ([], ["confirm.questions -> present"])
+    it
+        "still asks Confirm after the 20th question round at Balanced, its cap shown beside it"
+        $ \repo -> do
+            _ <-
+                drive
+                    bin
+                    repo
+                    ( Record ["fuel.set", "balanced"]
+                        : throughDerisk
+                            <> [Planned]
+                            <> refinePasses
+                            <> concat (replicate 20 [Record ["confirm.questions"], Record ["present.done"]])
+                    )
+            atCap <- succeeded =<< state bin repo ["next"]
+            (take 1 atCap, filter (Text.isInfixOf "Questions: ") atCap)
+                `shouldBe` ( ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
+                           , ["  Questions: 20 of 20 used, none left"]
+                           )
+            -- The user asks questions first: extend, then the 21st round, with Confirm asked once.
+            _ <-
+                driveOn
+                    bin
+                    repo
+                    [ AskUser "Confirm" ["the", "plan", "holds?"]
+                    , Record ["extend", "the", "user", "asks", "questions", "first"]
+                    ]
+            extended <- succeeded =<< state bin repo ["next"]
+            path <- driveOn bin repo [Record ["confirm.questions"]]
+            (filter (Text.isPrefixOf "ASK") extended, path)
+                `shouldBe` ([], ["confirm.questions -> present"])
 
     it
         "runs a user's round on an existing PR: GitHub's PR is its draft, unasked, and ready is skipped"
@@ -248,7 +252,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 driveOn
                     bin
                     repo
-                    ( [ Record ["fuel.set", "low"]
+                    ( [ Record ["fuel.set", "balanced"]
                       , Record ["detect.done"]
                       , Record ["mode.bootstrap"]
                       ]
@@ -266,7 +270,8 @@ spec = stateSpec $ \bin _hookBin -> do
                              , "detect.done -> mode"
                              , "mode.bootstrap -> gather"
                              , "gather.enough -> gather/notes"
-                             , "gather/notes.done -> derisk"
+                             , "gather/notes.done -> skip_derisk"
+                             , "skip_derisk.run -> derisk"
                              , "derisk.enough -> derisk/notes"
                              , "derisk/notes.done -> plan"
                              ]
@@ -397,7 +402,7 @@ spec = stateSpec $ \bin _hookBin -> do
         take 1 done `shouldBe` ["DONE " <> prUrl]
 
     it
-        "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines"
+        "runs the engineer flow at Low from init to its end with one researcher, the kernel recording each skip: derisk, refine, refactor and polish"
         $ \repo -> do
             transcript <- drive bin repo lowPath
             transcript `shouldBe` lowTranscript
@@ -524,7 +529,7 @@ spec = stateSpec $ \bin _hookBin -> do
         $ \repo -> do
             let proposed = throughDerisk <> [Planned] <> refinePasses
                 askDesign what = succeeded =<< state bin repo ["ask", "--kind", "Design", "which", what]
-            _ <- drive bin repo (Record ["fuel.set", "low"] : proposed)
+            _ <- drive bin repo (Record ["fuel.set", "balanced"] : proposed)
             _ : planning <- askDesign "store?"
             _ <- driveOn bin repo [Record ["confirm.confirmed"]]
             asked : confirmed <- askDesign "queue?"

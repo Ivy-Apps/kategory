@@ -2,7 +2,7 @@ module State.Category.FuelSpec (spec) where
 
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Hedgehog (forAll, tripping)
+import Hedgehog (assert, forAll, tripping)
 import Hedgehog.Gen qualified as Gen
 import State.Category.Fuel (
     Area (..),
@@ -17,7 +17,9 @@ import State.Category.Fuel (
     parseFuel,
     skepticCalls,
     skipsAtMost,
+    unreadFiles,
  )
+import State.Category.FuelGen (genSkipWhen)
 import State.Golden (golden)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -46,15 +48,38 @@ spec = describe "State.Category.Fuel" $ do
             `shouldBe` [True, False, False]
 
     it
-        "orders skips: never skipping is below every rule, a smaller line count below a larger one"
+        "orders skips: never skipping is below every rule, a smaller line count below a larger one, always skipping above every rule"
         $ [(a, b) | a <- skipWhens, b <- skipWhens, skipsAtMost a b]
             `shouldBe` [ (Never, Never)
                        , (Never, AtOrBelow 50)
                        , (Never, AtOrBelow 100)
+                       , (Never, Always)
                        , (AtOrBelow 50, AtOrBelow 50)
                        , (AtOrBelow 50, AtOrBelow 100)
+                       , (AtOrBelow 50, Always)
                        , (AtOrBelow 100, AtOrBelow 100)
+                       , (AtOrBelow 100, Always)
+                       , (Always, Always)
                        ]
+
+    it "skips_at_most_is_reflexive: every rule skips at most where it skips"
+        . hedgehog
+        $ do
+            a <- forAll genSkipWhen
+            assert (skipsAtMost a a)
+
+    it "skips_at_most_is_transitive: a below b below c puts a below c" . hedgehog $ do
+        a <- forAll genSkipWhen
+        b <- forAll genSkipWhen
+        c <- forAll genSkipWhen
+        assert (not (skipsAtMost a b && skipsAtMost b c) || skipsAtMost a c)
+
+    it
+        "skips_at_most_is_bounded: never skipping is the bottom, always skipping the top"
+        . hedgehog
+        $ do
+            a <- forAll genSkipWhen
+            assert (skipsAtMost Never a && skipsAtMost a Always)
 
     it
         "reviews data model and auth fixes in full below Max, and interface ones too at Max"
@@ -72,6 +97,10 @@ spec = describe "State.Category.Fuel" $ do
     it
         "skeptic_calls_is_monotone: each level gives the skeptic at least the calls of the one below"
         $ monotone (<=) skepticCalls `shouldBe` True
+
+    it
+        "unread_files_is_monotone: no level leaves unread the files a level below hands on"
+        $ monotone (<=) unreadFiles `shouldBe` True
   where
     levels = [minBound .. maxBound]
-    skipWhens = [Never, AtOrBelow 50, AtOrBelow 100]
+    skipWhens = [Never, AtOrBelow 50, AtOrBelow 100, Always]

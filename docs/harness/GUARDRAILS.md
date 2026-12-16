@@ -28,8 +28,11 @@ flowchart LR
 Fuel is a run's effort level: `low`, `balanced` or `max` (the default), set
 by `state record fuel.set <level>` at the run's first step. It decides:
 
-- **Skips**: which optional steps run (the `refine` block, `refactor`).
+- **Skips**: which optional blocks run (`derisk`, `refine`, `refactor`,
+  `polish`). Low runs none of them.
   See [FLOWS: where Fuel skips a step](FLOWS.md#where-fuel-skips-a-step).
+- **Review lanes and coverage**: Low seeds house-rules and blockers alone,
+  and leaves a reviewer's unread files unread, listed in the review.
 - **Caps**: how far each loop may go (below).
 - **Full review**: which areas a fix gets a full review on: data model and
   auth, plus interface at Max
@@ -41,7 +44,7 @@ A cap is a **meter** on one step: what that step's outcomes spend (each
 ([`Limit`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Meter.hs#L54)).
 The kernel only counts a `one per group` limit; it refuses nothing there.
 
-The twelve meters, and one cap of the whole run:
+The thirteen meter rows, and one cap of the whole run:
 
 | Meter | Step that spends it | Flow | Low | Balanced | Max | At the cap |
 |---|---|---|---|---|---|---|
@@ -56,6 +59,7 @@ The twelve meters, and one cap of the whole run:
 | Re-reviews | `pick.loop` | engineer | 1 | 6 | 8 | Refuse: only `pick.final` is left |
 | CI fixes | `fix_pr.done` | engineer | 5 | 5 | 5 | Stop |
 | Derisk researchers | `research` (risk) | review | 1, the skeptic alone | 5 | half the open groups | Stop: a review asks no user to go on, as a headless one has none |
+| Derisk researchers | `research` (derisk) | engineer, 10x, architect, upgrader | skipped: Low skips derisk | 5 | half the open groups | Extend |
 | Regroups | `triage.regroup` | review | 1 | 2 | 3 | Stop: at the cap a stale plan's `triage.done` is refused too, so refusing the regroup would leave no way out |
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 

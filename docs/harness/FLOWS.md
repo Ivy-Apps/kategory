@@ -26,7 +26,8 @@ Three kinds of state stand out. Every other state keeps the plain look.
 
 The recommended flow for one task. From a task to a ready pull request:
 
-1. Set the Fuel.
+1. Set the Fuel. It decides which optional blocks run
+   ([Fuel skips](#where-fuel-skips-a-step)): Low runs none of them.
 2. **Agree** on a plan: gather facts, interview the user, derisk, plan,
    refine, present, confirm. Derisk is a second research loop: a skeptic
    runs a pre-mortem on the notes, researchers answer what it opens, then
@@ -71,9 +72,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -117,7 +120,9 @@ stateDiagram-v2
   fix --> re_review: done
   re_review --> describe: clean
   re_review --> pick: rows
-  describe --> visual: done
+  describe --> skip_polish: done
+  skip_polish --> visual: run
+  skip_polish --> await_ci: skip
   visual --> simplify_pr: done
   simplify_pr --> await_ci: done
   await_ci --> ready: green
@@ -136,8 +141,9 @@ stateDiagram-v2
 ```
 
 Read it as: each box is a state, each arrow is labelled with the outcome
-the run records to take it (`state record pick.loop`). `skip_refine`
-and `skip_refactor` are where Fuel decides (see [Fuel skips](#where-fuel-skips-a-step)).
+the run records to take it (`state record pick.loop`). `skip_derisk`,
+`skip_refine`, `skip_refactor` and `skip_polish` are where Fuel decides
+(see [Fuel skips](#where-fuel-skips-a-step)).
 Three kinds of state go on with no record. The
 [legend at the top](#flows) styles those that schedule work, start child
 runs or join:
@@ -183,9 +189,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -263,7 +271,7 @@ stateDiagram-v2
   architect --> discuss: discuss
   architect --> architect__researchers: enough
   architect --> explain: explain
-  architect --> derisk: finalize
+  architect --> skip_derisk: finalize
   architect --> prompt_kind: prompt
   architect --> architect__research: research
   architect --> review__review_code: review
@@ -274,6 +282,8 @@ stateDiagram-v2
   discuss --> architect: asked
   explain --> architect: done
   review__review_code --> architect: spawned
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -293,7 +303,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> deliver: done
   deliver --> doc: doc
   deliver --> ticket: issue
@@ -347,9 +357,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -369,7 +381,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> ticket: done
   ticket --> 10x__brief: written
   10x__brief --> [*]: written
@@ -381,6 +393,10 @@ stateDiagram-v2
 One review of a PR, or of the diff from a base, led by the review-lead:
 
 1. Set the Fuel. It sizes the caps and the lanes; it never skips a stage.
+   Low seeds house-rules and blockers alone, on every tier. At Low a
+   reviewer's unread files stay unread and the report lists them; above
+   Low a fresh successor reads them (continuing the same reviewer is the
+   separate task `reviewer-resume`).
 2. **Gather**: `state next` logs the PR, its diff and the repo's rules.
    The `risk` loop is the risk block the engineer's `derisk` shares. A
    standalone run spawns the skeptic, and its hand-back with facts is
@@ -558,23 +574,37 @@ see [ARCHITECTURE](ARCHITECTURE.md)).
 
 ## Where Fuel skips a step
 
-| Step | Low | Balanced | Max | Also skipped when |
-|---|---|---|---|---|
-| `refine` (`simplify_plan`, `generalize_plan`, `standards_plan`, `align_plan`) | runs | runs | runs | never: a child run whose parent decided its plan still runs it; only its `present` and `confirm` settle without the user |
-| `refactor` | skipped at 100 changed lines or fewer | skipped at 100 changed lines or fewer | runs | - |
-| `derisk`, `describe`, `visual`, `simplify_pr`, `ready`, `gaps` | never skipped | never skipped | never skipped | - |
+Four blocks are optional, each behind its own `skip_*` state:
+
+| Block | Its steps | In flows |
+|---|---|---|
+| `derisk` | `derisk` and its research, so the skeptic too | engineer, 10x, architect, upgrader |
+| `refine` | `simplify_plan`, `generalize_plan`, `standards_plan`, `align_plan` | engineer, 10x, architect, upgrader |
+| `refactor` | `refactor` | engineer |
+| `polish` | `visual`, `simplify_pr` | engineer |
+
+When each runs, by Fuel, is a row of the lead's rendered Fuel table: the
+Derisk, Refine, Refactor and Polish rows of the
+[engineer's Fuel rows](../../programs/agents/skills/custom/engineer/SKILL.md#fuel-rows).
+The `rendered` check below holds that table equal to the kernel, so this
+page does not copy its cells. Every other step runs at every Fuel, `review`, `describe` and `gaps` among them (the
+Keep law in [CATEGORY-THEORY](CATEGORY-THEORY.md#fuel)).
 
 Fuel, the run's effort level ([GUARDRAILS](GUARDRAILS.md#fuel-and-caps)),
 sizes every cap ([The caps](#the-caps)) and decides the skips. At a `skip_*` state
 the kernel records `run` or `skip` itself from the Fuel and the changed lines;
-the agent decides only when the kernel cannot read the changed lines.
+the agent decides only when the kernel cannot read the changed lines. A
+live `state record` of the block's first step at its `skip_*` state is
+refused, as is a `run` the Fuel always skips. A log stored before a block
+became optional still replays: the fold reads that first step's event at
+the `skip_*` state as its `run`.
 
-Sources: [`propose`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L169) and
-[`refine`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L180) for
-the `refine` block; [`build`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L190)
-for `refactor`; [`settledSkips`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L1171)
-for the settled plan; the kernel takes the skip in
-[`due`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L360).
+Sources: `lowSkips` in
+[`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs),
+each block's `skippableBlock` in
+[`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs), and
+`due` in [`Advice.hs`](../../programs/agents/kernel/protocol/State/Protocol/Advice.hs),
+where the kernel takes the skip.
 A run that never set its Fuel counts as Max.
 
 ## The caps

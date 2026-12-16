@@ -19,11 +19,14 @@ module State.Category.Fuel (
     monotone,
     SkipWhen (..),
     skipsAtMost,
+    lowSkips,
     Area (..),
     everyArea,
     fullReview,
     largeFixWidens,
     skepticCalls,
+    UnreadFiles (..),
+    unreadFiles,
 ) where
 
 import Data.Set (Set)
@@ -96,17 +99,30 @@ monotone :: (a -> a -> Bool) -> PerFuel a -> Bool
 monotone atMost values = atMost values.low values.balanced && atMost values.balanced values.max
 
 {- | When a level lets an 'State.Flow.Combinator.skippable' block be skipped. 'AtOrBelow'
-counts the branch's changed lines, and the kernel records that skip itself.
+counts the branch's changed lines; 'Always' skips whatever the branch holds. The
+kernel records either skip itself.
 -}
-data SkipWhen = Never | AtOrBelow Natural
+data SkipWhen = Never | AtOrBelow Natural | Always
     deriving stock (Eq, Show)
 
--- | @skipsAtMost a b@: @a@ skips in no case where @b@ runs. A 'PerFuel' 'SkipWhen' is monotone by its flip.
+{- | @skipsAtMost a b@: @a@ skips in no case where @b@ runs. A 'PerFuel' 'SkipWhen' is monotone by its flip.
+A bounded preorder: 'Never' at the bottom, 'Always' at the top.
+-}
 skipsAtMost :: SkipWhen -> SkipWhen -> Bool
 skipsAtMost a b = case (a, b) of
     (Never, _) -> True
+    (AtOrBelow _, Always) -> True
+    (Always, Always) -> True
     (AtOrBelow _, Never) -> False
     (AtOrBelow n, AtOrBelow n') -> n <= n'
+    (Always, Never) -> False
+    (Always, AtOrBelow _) -> False
+
+{- | Off the Low line: skipped at Low, run at Balanced and Max. One value, so
+every block Low drops (refine, derisk, polish) names the same rule.
+-}
+lowSkips :: PerFuel SkipWhen
+lowSkips = PerFuel Always Never Never
 
 -- | The areas whose fix gets a full review rather than a quick one.
 data Area = Interface | DataModel | Auth
@@ -138,3 +154,16 @@ its brief says so: nothing counts its calls. Monotone by @<=@.
 -}
 skepticCalls :: PerFuel Natural
 skepticCalls = PerFuel 8 15 40
+
+{- | What becomes of the files a review reviewer reports @READY@ with and
+left unread: left unread and listed in the review, or handed to a successor
+that reads them. Ordered by spend.
+-}
+data UnreadFiles = LeaveUnread | HandToSuccessor
+    deriving stock (Eq, Ord, Show)
+
+{- | Low leaves a reviewer's unread files unread; Balanced and Max hand them
+to a successor. Monotone by @<=@.
+-}
+unreadFiles :: PerFuel UnreadFiles
+unreadFiles = PerFuel LeaveUnread HandToSuccessor HandToSuccessor

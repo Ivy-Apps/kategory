@@ -64,10 +64,29 @@ spec = describe "lockedReviewers" $ do
         (fuel, tier, facts, groups) <- seeding
         assert (all (spawnable . laneOf) (lockedReviewers fuel tier facts groups))
 
-    it "seeds at Low as at Balanced" . hedgehog $ do
-        (_, tier, facts, groups) <- seeding
-        lockedReviewers Low tier facts groups
-            === lockedReviewers Balanced tier facts groups
+    it "seeds at Low only house-rules and blockers, whatever the facts and groups"
+        . hedgehog
+        $ do
+            (_, tier, facts, groups) <- seeding
+            fmap laneOf (lockedReviewers Low tier facts groups)
+                === HouseRulesLane :| [BlockersLane]
+
+    describe "at Low" $ do
+        it "seeds house-rules and standard blockers on a code diff with a model change" $
+            lockedReviewers
+                Low
+                Code
+                noFacts {changesModel = True, changesTests = True}
+                (GroupCount 0)
+                `shouldBe` HouseRules :| [Blockers Standard]
+
+        it "seeds house-rules and deep blockers on a sensitive diff" $
+            lockedReviewers
+                Low
+                Sensitive
+                noFacts {changesModel = True}
+                (GroupCount 0)
+                `shouldBe` HouseRules :| [Blockers Deep]
 
     describe "at Balanced" $ do
         it "seeds regressions on code only with no requirement group" $

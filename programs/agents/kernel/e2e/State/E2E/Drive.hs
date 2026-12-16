@@ -795,7 +795,8 @@ balancedTranscript =
     , "gather/research.handed_back -> gather"
     , "span_ended -> gather"
     , "gather.enough -> gather/notes"
-    , "gather/notes.done -> derisk"
+    , "gather/notes.done -> skip_derisk"
+    , "skip_derisk.run -> derisk"
     , "derisk.enough -> derisk/notes"
     , "derisk/notes.done -> plan"
     ]
@@ -804,7 +805,8 @@ balancedTranscript =
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
-           , "describe.done -> visual"
+           , "describe.done -> skip_polish"
+           , "skip_polish.run -> visual"
            , "visual.done -> simplify_pr"
            , "simplify_pr.done -> await_ci"
            , "await_ci.green -> ready"
@@ -837,7 +839,8 @@ cleanTranscript =
     , "gather/research.handed_back -> gather"
     , "span_ended -> gather"
     , "gather.enough -> gather/notes"
-    , "gather/notes.done -> derisk"
+    , "gather/notes.done -> skip_derisk"
+    , "skip_derisk.run -> derisk"
     , "derisk.enough -> derisk/notes"
     , "derisk/notes.done -> plan"
     ]
@@ -846,7 +849,8 @@ cleanTranscript =
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
-           , "describe.done -> visual"
+           , "describe.done -> skip_polish"
+           , "skip_polish.run -> visual"
            , "visual.done -> simplify_pr"
            , "simplify_pr.done -> await_ci"
            , "await_ci.green -> ready"
@@ -854,7 +858,9 @@ cleanTranscript =
            , "gaps.done -> out"
            ]
 
--- | Low: the agent gathers nothing, the refine passes run, and the kernel skips the refactor of a small diff.
+{- | Low: its one researcher, then the kernel skips derisk (so no skeptic),
+the refine passes, the refactor and the PR's polish (visual, simplify_pr).
+-}
 lowPath :: [Act]
 lowPath =
     lowPlanned
@@ -865,8 +871,16 @@ lowPath =
 -- | 'lowPath' from its Fuel to the plan confirmed.
 lowPlanned :: [Act]
 lowPlanned =
-    Record ["fuel.set", "low"]
-        : throughDerisk <> [Planned] <> refinePasses <> [Record ["confirm.confirmed"]]
+    [ Record ["fuel.set", "low"]
+    , Record ["gather.research"]
+    , Spawn "researcher"
+    , HandsBack "researcher" researched
+    , Record ["gather.enough"]
+    , Record ["gather/notes.done"]
+    , Planned
+    , Record ["present.done"]
+    , Record ["confirm.confirmed"]
+    ]
 
 -- | 'lowPath' from its first commit to CI green.
 lowBuilt :: [Act]
@@ -876,27 +890,31 @@ lowBuilt =
             <> [ ChildReview [] 0 []
                , Record ["pick.final"]
                , Handback "pr-describer" ready
-               , Handback "pr-visualizer" ready
-               , Handback "pr-simplifier" simplified
                , Record ["await_ci.green"]
                ]
 
+-- | Each step Low skips is a skip the kernel records, never a step it visits.
 lowTranscript :: [Text]
 lowTranscript =
     [ "fuel.set -> gather"
+    , "gather.research -> gather/research"
+    , "gather/research.spawned -> gather"
+    , "gather/research.handed_back -> gather"
+    , "span_ended -> gather"
     , "gather.enough -> gather/notes"
-    , "gather/notes.done -> derisk"
-    , "derisk.enough -> derisk/notes"
-    , "derisk/notes.done -> plan"
+    , "gather/notes.done -> skip_derisk"
+    , "skip_derisk.skip -> plan"
+    , "artifact -> plan"
+    , "plan.done -> skip_refine"
+    , "skip_refine.skip -> present"
+    , "present.done -> confirm"
+    , "confirm.confirmed -> draft"
     ]
-        <> refinedTranscript
-        <> ["confirm.confirmed -> draft"]
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
-           , "describe.done -> visual"
-           , "visual.done -> simplify_pr"
-           , "simplify_pr.done -> await_ci"
+           , "describe.done -> skip_polish"
+           , "skip_polish.skip -> await_ci"
            , "await_ci.green -> ready"
            , "ready.done -> gaps"
            , "gaps.done -> out"
