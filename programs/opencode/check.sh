@@ -110,10 +110,13 @@ for role in $(jq -r 'keys[]' <<<"$tiers"); do
 done
 jq -e 'all(.[]; .id != "leak")' agents.json >/dev/null || fail "the agent from ~/.config/opencode loaded"
 
-# One scripted run. The lead loads a skill, reads a.txt and x.py twice, runs
-# past 300k of context, and spawns three workers: an implementer, which
-# probes its shell, reads CI twice and reads x.py in its own session, and
-# the read-only role and the reviewer, which only answer.
+# One scripted run. The lead loads a skill that leads no flow, so the
+# kernel's gate holds none of its spawns (check-headless-review.sh asserts
+# that gate), reads a.txt and x.py twice, runs past 300k of context, and
+# spawns three workers: an implementer, which probes its shell, reads CI
+# twice and reads x.py in its own session, and the read-only role and the
+# reviewer, which only answer. A worker whose tier inherits runs on the
+# lead's model, so each worker is scripted on both.
 # shellcheck disable=SC2016 # expanded by the shell OpenCode runs
 probe='printf "%s\n" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$STATE_SESSION" "$STATE_SPAWNER"
 for program in state ctx qa-node; do command -v "$program" >/dev/null && echo "$program"; done
@@ -125,11 +128,13 @@ spawn() {
   jq -cn --arg agent "$1" '{tool: "subagent", args: {description: $agent, prompt: ("SCRIPTED " + $agent), agent: $agent}}'
 }
 gh_status='gh run view 1'
+lead_brief="run the scripted check"
 lead_turns=(
-  '{"tool": "skill", "args": {"id": "engineer"}}'
+  '{"tool": "skill", "args": {"id": "report"}}'
   "$(read_turn a.txt)"
   "$(read_turn x.py)"
   "$(read_turn x.py | jq -c '. + {prompt_tokens: 305000}')"
+  "$(read_turn a.txt | jq -c '. + {prompt_tokens: 306000}')"
   "$(read_turn a.txt | jq -c '. + {prompt_tokens: 306000}')"
   "$(spawn implementer)"
   "$(spawn read-only)"
@@ -143,23 +148,21 @@ implementer_turns=(
   "$(read_turn x.py)"
   '{"text": "probed"}'
 )
-jq -n --arg lead "$lead_model" --arg worker "$worker_model" \
+jq -n --arg lead "$lead_model" --arg worker "$worker_model" --arg brief "$lead_brief" \
   --argjson lead_turns "$(printf '%s\n' "${lead_turns[@]}" | jq -s .)" \
   --argjson implementer_turns "$(printf '%s\n' "${implementer_turns[@]}" | jq -s .)" \
-  '{agents: [
-    {model: $lead, match: "", turns: $lead_turns},
-    {model: $worker, match: "SCRIPTED implementer", turns: $implementer_turns},
-    {model: $worker, match: "SCRIPTED", turns: [{text: "answered"}]}
-  ]}' >"$work/script.json"
+  '{agents: ([{model: $lead, match: $brief, turns: $lead_turns}] + ([$lead, $worker] | map(
+    {model: ., match: "SCRIPTED implementer", turns: $implementer_turns},
+    {model: ., match: "SCRIPTED", turns: [{text: "answered"}]})))}' >"$work/script.json"
 start_model "$work/script.json"
-scripted_run "$kategory" "run the scripted check"
+scripted_run "$kategory" "$lead_brief"
 grep -qF SCRIPTED-DONE "$work/run.out" || fail "run did not print the final text: $(tail -c 2000 "$work/run.out")"
 
 # The tool results each agent's last request holds, and its tools.
 last_of() {
   jq -sc --arg match "$1" '[.[] | select(.brief | contains($match))] | last' "$work/requests"
 }
-lead=$(jq -sc --arg model "$lead_model" '[.[] | select(.model == $model)] | last' "$work/requests")
+lead=$(last_of "$lead_brief")
 implementer=$(last_of "SCRIPTED implementer")
 result() {
   jq -r --argjson n "$2" '.results[$n]' <<<"$1"
@@ -174,7 +177,7 @@ missing=$(jq -c --argjson want "$skills" --argjson denied "$denied" '$want - . -
 jq -e 'index("leak-claude") == null and index("leak-agents") == null' <<<"$skill_ids" >/dev/null ||
   fail "a skill from ~/.claude or ~/.agents loaded: $skill_ids"
 jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the project's .agents/skills skill is not listed"
-[[ "$(result "$lead" 0)" == *engineer* ]] || fail "the lead cannot load the engineer skill: $(result "$lead" 0)"
+[[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
 
 # The roles that may not: the read-only one runs no shell, edits and spawns
 # nothing, and the reviewer edits nothing.
@@ -201,9 +204,12 @@ diff want.out "$HOME/shell.out" || fail "a shell sees the XDG dirs, root session
 [[ "$(result "$implementer" 2)" == *"a subagent never waits on CI"* ]] ||
   fail "a subagent read CI twice: $(result "$implementer" 2)"
 # The session's model calls reach the context guard: it speaks as the context
-# crosses 300k, not again while it stays past.
-[[ "$(result "$lead" 3)" == *"Context 305k"* ]] || fail "crossing 300k told the lead nothing: $(result "$lead" 3)"
-[[ "$(result "$lead" 4)" != *Context* ]] || fail "the lead was told again past 300k: $(result "$lead" 4)"
+# crosses 300k, not again while it stays past. It counts a call once it
+# finishes, which may be after the call's own tool ran: the notice reaches
+# that tool's result or the next one's.
+told=$(jq -c '[.results[1:6][] | select(test("Context [0-9]+k"))]' <<<"$lead")
+jq -e 'length == 1 and (.[0] | contains("Context 305k"))' <<<"$told" >/dev/null ||
+  fail "the lead was not told once as it crossed 300k: $told"
 # The project's .claude/rules reach the tool result that touches a file they
 # name, labelled as OpenCode labels instructions, once per session.
 rule_py="Instructions from: $project/.claude/rules/py.md"
