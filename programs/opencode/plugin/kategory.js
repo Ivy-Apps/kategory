@@ -50,22 +50,35 @@
 // own process, awaited, so hooks of concurrent sessions do not queue behind
 // each other.
 //
-// Known gaps, as docs/KATEGORY.md says:
+// Known gaps in the hooks and usage rows, as docs/KATEGORY.md lists them (its
+// skills and rules gaps are there too):
 // - No agent can stop another: OpenCode has no such tool.
 // - A child starts at its first model request and stops when its end reaches
 //   its parent: close to Claude Code's SubagentStart and Stop, not the same.
 // - The context guard counts only finished model calls: OpenCode counts a
 //   message's tokens once it completes.
 // - A tool call that fails gets no after-hooks, as no afterTool follows one.
+// - `opencode debug agent --tool` runs no tool hook.
+// - A subagent from an earlier OpenCode run, resumed by its task id, counts
+//   as a lead.
+// - No transcript: OpenCode writes no transcript file.
+// - No launch_dir: a run has no origin. OpenCode never relays.
+// - No response_model: a message's model is the one OpenCode asked for.
 // - No sessionEnded: OpenCode 2.5.1 has no event when a session ends.
 // - No promptExpansion: OpenCode 2.5.1 has no hook for a typed command.
+// - A headless lead's agentError may be lost: a failure comes only as
+//   session.execution.failed, an event no hook waits for, and `run` exits
+//   about 25 ms later, often before the event loop below hands it on.
 // - No retry waits: an agentStop's waits is always empty.
-// - No response_model: a message's model is the one OpenCode asked for.
 // - The lead keeps the agent its first request ran as: a TUI switch to another
 //   agent later is not seen.
 // - A session resumed by a new OpenCode process gets its rules again.
+// - A usage row has no effort: OpenCode does not report it.
+// - Title and compaction requests store no row: a plugin sees only their sum.
+// - A request that fails stores no row: OpenCode reports no tokens for it.
 // - A lead that is killed or fails never goes idle: its usage rows are lost.
-//   Title and compaction requests store none: a plugin sees only their sum.
+// - A subagent that fails stores no rows, even for its calls that succeeded:
+//   its agentError carries no requests (issue #109).
 // - A plugin reload between a compaction and the next stop loses the rows of
 //   the messages it dropped since the stop before: only memory held them.
 import { spawn } from "node:child_process";
