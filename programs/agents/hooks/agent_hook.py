@@ -65,7 +65,8 @@ they name several; `null` when unknown. A wire that leaves it out reads as
 
 An agentStop also lists the model requests the agent made (`requests`), one
 item per request, the lead's too, [] when the backend cannot tell; a wire
-that leaves it out or `null` reads as []. The session and the agent are the
+that leaves it out or `null` reads as [], and an item that is no request is
+left out, so one bad item never fails the stop. The session and the agent are the
 stop's own, so no item names them:
 
     requests: [{request_id, time, model, source, effort?,
@@ -1121,14 +1122,27 @@ def parse_wait(wait: Json) -> WatchdogWait:
 
 
 def parse_requests(requests: Json) -> tuple[Request, ...]:
-    """An agentStop's requests: none for a wire that leaves them out."""
+    """An agentStop's requests: none for a wire that leaves them out. An item
+    that is no request is left out, as the kernel does, so one bad item never
+    fails the stop. The kernel reads the same wire and counts the bad ones."""
     match requests:
         case None:
             return ()
         case list():
-            return tuple(parse_request(request) for request in requests)
+            return tuple(
+                request
+                for item in requests
+                if (request := readable_request(item)) is not None
+            )
         case _:
             raise ValueError(f"not a list of requests: {requests!r}")
+
+
+def readable_request(request: Json) -> Request | None:
+    try:
+        return parse_request(request)
+    except ValueError:
+        return None
 
 
 def parse_request(request: Json) -> Request:

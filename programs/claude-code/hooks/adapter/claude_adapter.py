@@ -682,7 +682,7 @@ class ModelLine:
     itself; `request` the call in the contract's per-request terms, None
     when the line lacks a fact it needs."""
 
-    request_id: str | None
+    request_id: RequestId | None
     usage: Usage
     context: int
     tool_uses: list[ToolUse]
@@ -881,8 +881,8 @@ def shell_command(use: ToolUse, tools: ToolNames) -> Iterator[str]:
 def context_size(lines: list[ModelLine]) -> ContextSize | None:
     """The newest call's context, and that of the last call before it that ran
     a tool: the last one a tool result followed, so the last a hook saw."""
-    sizes: dict[str, int] = {}
-    ran_tool: set[str] = set()
+    sizes: dict[RequestId, int] = {}
+    ran_tool: set[RequestId] = set()
     for line in reversed(lines):
         match line:
             case ModelLine(str() as request_id, _, tokens, uses) if tokens > 0:
@@ -909,7 +909,9 @@ def parse_model_line(line: bytes) -> ModelLine | None:
         case {"type": "assistant", "message": dict() as message} as logged:
             request_id = logged.get("requestId")
             return ModelLine(
-                request_id if isinstance(request_id, str) and request_id else None,
+                RequestId(request_id)
+                if isinstance(request_id, str) and request_id
+                else None,
                 request_usage(message.get("usage")),
                 context_tokens(message.get("usage")),
                 [

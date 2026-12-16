@@ -1060,6 +1060,19 @@ def test_a_request_logged_with_no_time_or_model_is_left_out() -> None:
     assert requests_of(SUBAGENT_STOP, disk) == ()
 
 
+def test_a_request_lacking_a_count_is_left_out_and_the_rest_kept() -> None:
+    lacking = logged_call(
+        "req_04",
+        "2026-12-16T15:03:56.000Z",
+        without_key(every_count(1, 2, 3, 4), "output_tokens"),
+        THINKING,
+    )
+    turn = [*REQUESTS_TURN[:3], lacking, *REQUESTS_TURN[3:]]
+    disk = transcripts({WORKER_TRANSCRIPT: turn})
+
+    assert requests_of(SUBAGENT_STOP, disk) == LOGGED_REQUESTS
+
+
 ONE_CALL = logged_call(
     "m1", "2026-12-16T15:00:00.000Z", every_count(1, 2, 3, 4), THINKING
 )

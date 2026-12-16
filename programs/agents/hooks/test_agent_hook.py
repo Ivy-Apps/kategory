@@ -560,38 +560,6 @@ def without(wire: dict[str, Json], key: str) -> Json:
         ),
         pytest.param(AGENT_STOP | {"requests": {}}, id="requests not a list"),
         pytest.param(
-            AGENT_STOP | {"requests": [without(REQUEST, "request_id")]},
-            id="a request with no id",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"model": ""}]},
-            id="a request with an empty model",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [without(REQUEST, "output_tokens")]},
-            id="a request with no output count",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"cache_read_input_tokens": None}]},
-            id="a request with a null cache read count",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"reasoning_output_tokens": -1}]},
-            id="a negative reasoning count",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"time": "2026-12-16T15:03:54Z"}]},
-            id="a request time not to the millisecond",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"source": "otel"}]},
-            id="a request source no adapter sends",
-        ),
-        pytest.param(
-            AGENT_STOP | {"requests": [REQUEST | {"source": "plugin"}]},
-            id="a plugin request naming an effort",
-        ),
-        pytest.param(
             SESSION_START | {"provider_name": "anthropic"},
             id="a provider with no model",
         ),
@@ -718,6 +686,38 @@ def test_a_stop_reads_its_requests_as_the_wire_names_them() -> None:
             output=5,
         ),
     )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(without(REQUEST, "request_id"), id="no id"),
+        pytest.param(REQUEST | {"model": ""}, id="an empty model"),
+        pytest.param(without(REQUEST, "output_tokens"), id="no output count"),
+        pytest.param(
+            REQUEST | {"cache_read_input_tokens": None}, id="a null cache read count"
+        ),
+        pytest.param(
+            REQUEST | {"reasoning_output_tokens": -1}, id="a negative reasoning count"
+        ),
+        pytest.param(
+            REQUEST | {"time": "2026-12-16T15:03:54Z"},
+            id="a time not to the millisecond",
+        ),
+        pytest.param(REQUEST | {"source": "otel"}, id="a source no adapter sends"),
+        pytest.param(REQUEST | {"source": "plugin"}, id="a plugin naming an effort"),
+        pytest.param("req_01", id="not an object"),
+    ],
+)
+def test_a_stop_leaves_out_a_bad_request_and_keeps_the_rest(bad: Json) -> None:
+    good = [REQUEST, REQUEST | {"request_id": "req_02"}]
+    stop = AGENT_STOP | {"usage": {"input_tokens": 12}}
+
+    read = parse_event(json.dumps(stop | {"requests": [good[0], bad, good[1]]}))
+
+    assert read == parse_event(json.dumps(stop | {"requests": good}))
+    assert isinstance(read, AgentStop)
+    assert [request.id for request in read.requests] == ["req_01", "req_02"]
 
 
 @pytest.mark.parametrize(

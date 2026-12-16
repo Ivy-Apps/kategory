@@ -151,12 +151,13 @@ def logged_call(
     message: JsonObject = cast("JsonObject", line["message"]) | {
         "model": "claude-opus-5-5"
     }
-    logged: JsonObject = line | {
+    extra: JsonObject = {
         "message": message,
         "effort": "medium",
         "perTurnEffort": "medium",
         "isSidechain": True,
     }
+    logged = line | extra
     return logged if at is None else logged | {"timestamp": at}
 
 
