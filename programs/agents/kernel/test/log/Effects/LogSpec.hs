@@ -46,6 +46,7 @@ import Effects.Log qualified as Log
 import Effects.Store.Connection (
     Bound (..),
     Durability (Full),
+    OnStale (Refresh),
     patience,
     withStore,
  )
@@ -116,7 +117,7 @@ spec = describe "Effects.Log" $ do
                     SQLite.execute_ holder "BEGIN IMMEDIATE"
                     -- A zero bound gives up at the first busy wait's end.
                     Exception.try @IOException
-                        (withStore (Bound 0) Full path (Log.projected shipped) deciding)
+                        (withStore (Bound 0) Refresh Full path (Log.projected shipped) deciding)
 
                 either (Just . ioeGetErrorString) (const Nothing) failed
                     `shouldSatisfy` maybe False ("the run store: SQLite3 returned ErrorBusy" `isPrefixOf`)
@@ -241,6 +242,7 @@ inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \d
     -- Raw rows through the store's own write, past the domain's mapping.
     withStore
         patience
+        Refresh
         Full
         (dir </> "state" </> "kernel-v2.db")
         (Log.projected upcasts)

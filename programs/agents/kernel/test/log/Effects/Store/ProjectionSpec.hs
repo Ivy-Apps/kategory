@@ -91,7 +91,14 @@ import Database.SQLite.Simple (
     query_,
  )
 import Database.SQLite.Simple qualified as SQLite
-import Effects.Store.Connection (Store (..))
+import Effects.Store.Connection (
+    Durability (Unsynced),
+    OnStale (RefuseStale),
+    OpenRefusal (StaleProjections),
+    Store (..),
+    patience,
+    withStore,
+ )
 import Effects.Store.Fixtures (
     appended,
     appendedAll,
@@ -249,6 +256,7 @@ import State.Run.Stopgap (Stopgap (..), StopgapAt (..))
 import State.Run.Tier (Tier (..))
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
+import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (
     Spec,
@@ -325,6 +333,39 @@ spec = describe "Effects.Store.Projection" $ do
                 raw dir (`query_` "SELECT DISTINCT version FROM projection_versions")
                     `shouldReturn` [Only (fromIntegral version :: Int)]
                 rowsIn dir `shouldReturn` before
+
+    describe "at an open that refuses stale projections" $ do
+        it "runs the action when the projections are current" $
+            withRun $ \dir before ->
+                refusingStale dir shippedProjections (projectionRows . (.connection))
+                    `shouldReturn` Right before
+
+        it "refuses differing versions, up or down, and rebuilds nothing" $
+            withRun $ \dir before ->
+                for_ [99, 0] $ \version -> do
+                    let versions =
+                            raw dir (`query_` "SELECT DISTINCT version FROM projection_versions") ::
+                                IO [Only Int]
+                    stored <- versions
+                    unchanged <- schemaVersion dir
+                    refusingStale dir (at version) (const (pure ()))
+                        `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
+                    versions `shouldReturn` stored
+                    schemaVersion dir `shouldReturn` unchanged
+                    rowsIn dir `shouldReturn` before
+
+        it "refuses a projection whose DDL text differs, and rebuilds nothing" $
+            withRun $ \dir _ -> do
+                raw dir $ \c ->
+                    mapM_
+                        (execute_ c)
+                        [ "DROP TABLE round_problems"
+                        , "CREATE TABLE round_problems (run_id TEXT) STRICT"
+                        ]
+                unchanged <- schemaVersion dir
+                refusingStale dir shippedProjections (const (pure ()))
+                    `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
+                schemaVersion dir `shouldReturn` unchanged
 
     it
         "rebuilds once when two processes open a stale store at once, foreign keys on"
@@ -1060,6 +1101,11 @@ withRun act = withSystemTempDirectory "state-store" $ \dir -> do
     rows <- rowsIn dir
     rows `shouldSatisfy` (not . null)
     act dir rows
+
+-- | The store under this directory, open for one action without refreshing these projections.
+refusingStale ::
+    FilePath -> Projections -> (Store -> IO a) -> IO (Either OpenRefusal a)
+refusingStale dir = withStore patience RefuseStale Unsynced (dir </> "kernel-v2.db")
 
 rowsIn :: FilePath -> IO (Set Row)
 rowsIn dir = opened dir shippedProjections (projectionRows . (.connection))

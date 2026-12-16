@@ -92,6 +92,7 @@ import Effectful.Error.Static (Error, throwError)
 import Effects.Environment (Environment, lookupEnv)
 import Effects.Store.Connection (
     Durability,
+    OnStale (Refresh),
     OpenRefusal,
     Store (..),
     patience,
@@ -401,7 +402,14 @@ runLogIO upcasts durability = interpret $ \_ op -> do
                 )
         Just db ->
             liftIO
-                (withStore patience durability db (projected upcasts) (onStore upcasts db op))
+                ( withStore
+                    patience
+                    Refresh
+                    durability
+                    db
+                    (projected upcasts)
+                    (onStore upcasts db op)
+                )
                 >>= either throwError pure
 
 onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a

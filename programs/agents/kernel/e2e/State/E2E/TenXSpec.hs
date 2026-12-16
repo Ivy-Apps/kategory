@@ -9,7 +9,12 @@ import Data.Payload.Upcast (shipped)
 import Data.Text qualified as Text
 import Data.Traversable (for)
 import Effects.Log (projected)
-import Effects.Store.Connection (Durability (Unsynced), patience, withStore)
+import Effects.Store.Connection (
+    Durability (Unsynced),
+    OnStale (Refresh),
+    patience,
+    withStore,
+ )
 import Effects.Store.Events qualified as Store
 import State.Category.Fuel (Fuel (Low))
 import State.E2E.Drive
@@ -31,6 +36,7 @@ spec = stateSpec $ \bin hookBin -> do
             listed <-
                 withStore
                     patience
+                    Refresh
                     Unsynced
                     (storeOf repo)
                     (projected shipped)
@@ -59,6 +65,7 @@ spec = stateSpec $ \bin hookBin -> do
             listed <-
                 withStore
                     patience
+                    Refresh
                     Unsynced
                     (storeOf repo)
                     (projected shipped)
