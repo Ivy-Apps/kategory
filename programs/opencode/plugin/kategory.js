@@ -20,6 +20,7 @@
 //
 // The skills: OpenCode loads the user's own from ~/.agents, with no switch to
 // stop it. The plugin removes them; the project's .agents/skills still load.
+// It removes one tool too, opencode_worktree_remove, as said where it does.
 //
 // The profile's hooks: each OpenCode hook below runs agent-hook-opencode
 // (hooks/opencode_adapter.py) with one envelope on stdin, and does what it
@@ -549,6 +550,11 @@ export default {
         ? failed(`child deadline passed: ${result.error.message}`)
         : result;
     };
+
+    // A tool 1.19.6 did not offer, as flavor.nix denies the rest: OpenCode
+    // checks this one's `edit` permission, not its name, so no rule can deny
+    // it alone. Its tool transform ran before this one.
+    await ctx.tool.transform((tools) => tools.remove("opencode_worktree_remove"));
 
     await ctx.tool.transform((tools) =>
       tools.add({

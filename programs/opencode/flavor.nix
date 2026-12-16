@@ -102,7 +102,20 @@ let
     # script tool, whose calls the hooks would see as that tool alone. No
     # role allows it, and OpenCode puts these rules on every agent.
     execute = "deny";
-  };
+  }
+  # The tools OpenCode 2.5.1 adds that 1.19.6 did not offer, off so the
+  # agents keep the tool set the harness was built on. A denied tool leaves
+  # every request. The plugin removes opencode_worktree_remove, which OpenCode
+  # checks against `edit`.
+  // lib.genAttrs v2OnlyTools (_: "deny");
+  v2OnlyTools = [
+    "automation_*"
+    "classify"
+    "generate_image"
+    "generate_video"
+    "opencode_session_*"
+    "opencode_worktree_*"
+  ];
 
   renderRoles = import ./codegen/role.nix {
     inherit
