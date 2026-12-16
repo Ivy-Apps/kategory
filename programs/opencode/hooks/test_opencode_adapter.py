@@ -620,6 +620,11 @@ def test_a_running_or_failed_child_gives_no_event(state: str) -> None:
     assert parse_opencode(ended(state, [CHILD_CALL]), TOOLS) == ()
 
 
+def test_a_child_end_state_opencode_does_not_name_is_refused() -> None:
+    with pytest.raises(ValueError, match="paused"):
+        _ = parse_opencode(ended("paused", [CHILD_CALL]), TOOLS)
+
+
 def test_a_child_with_no_finished_model_call_hands_back_nothing_and_spent_none() -> (
     None
 ):
@@ -1165,22 +1170,33 @@ def stop_of(payload: JsonObject) -> AgentStop:
 @given(
     st.sampled_from(["completed", "cancelled"]), st.lists(finished_messages, max_size=4)
 )
-def test_a_childs_stop_spends_the_sum_of_its_requests(
+def test_a_childs_stop_spends_the_sum_of_its_messages_counts(
     state: str, messages: list[Json]
 ) -> None:
+    # The oracle reads the drawn messages' own counts, not the parsed requests.
+    counts = [
+        cast("JsonObject", cast("JsonObject", message)["tokens"])
+        for message in messages
+    ]
+    caches = [cast("JsonObject", tokens["cache"]) for tokens in counts]
+    sent = [cast("int", tokens["input"]) for tokens in counts]
+    read = [cast("int", cache["read"]) for cache in caches]
+    written = [cast("int", cache["write"]) for cache in caches]
+    output = [cast("int", tokens["output"]) for tokens in counts]
+    reasoning = [cast("int", tokens["reasoning"]) for tokens in counts]
+    context = [s + r + w for s, r, w in zip(sent, read, written, strict=True)]
+
     stop = stop_of(ended(state, messages))
-    requests = stop.requests
-    context = [r.input + r.cache_read + r.cache_write for r in requests]
 
     assert stop.usage == (
         Usage(
-            input=sum(context),
-            output=sum(r.output + (r.reasoning or 0) for r in requests),
-            cache_read=sum(r.cache_read for r in requests),
-            cache_write=sum(r.cache_write for r in requests),
+            input=sum(sent) + sum(read) + sum(written),
+            output=sum(output) + sum(reasoning),
+            cache_read=sum(read),
+            cache_write=sum(written),
             context_peak=max(context),
         )
-        if requests
+        if messages
         else None
     )
 
