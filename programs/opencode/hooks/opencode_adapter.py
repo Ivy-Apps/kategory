@@ -125,8 +125,10 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from functools import reduce
 from pathlib import Path
+from typing import assert_never
 
 from agent_hook import (
     AfterTool,
@@ -213,6 +215,15 @@ class ModelCall:
         """The tokens of context it sent, as Claude Code's adapter counts
         them: input and cache, not output."""
         return self.input + self.cache_read + self.cache_write
+
+
+class ChildEnd(StrEnum):
+    """A child's state in session.synthetic's metadata, in OpenCode's words."""
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    ERROR = "error"
+    CANCELLED = "cancelled"
 
 
 # What an envelope asks: a tool call to judge, or events the hooks only
@@ -473,7 +484,8 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
                 session,
                 cwd,
                 Agent(AgentId(child), optional_role(agent)),
-                state,
+                # An unknown state is refused here: ChildEnd raises ValueError.
+                ChildEnd(state),
                 running_ids(running),
                 messages,
             )
@@ -812,7 +824,7 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
     session: SessionId,
     cwd: Path,
     child: Agent,
-    state: str,
+    state: ChildEnd,
     running: tuple[AgentId, ...],
     messages: list[Json],
 ) -> tuple[Event, ...]:
@@ -835,9 +847,9 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
         requests=plugin_requests(calls),
     )
     match state:
-        case "running" | "error":
+        case ChildEnd.RUNNING | ChildEnd.ERROR:
             return ()
-        case "completed":
+        case ChildEnd.COMPLETED:
             handback = BeforeTool(
                 session,
                 cwd,
@@ -848,10 +860,10 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
                 usage=usage,
             )
             return (handback, stopped)
-        case "cancelled":
+        case ChildEnd.CANCELLED:
             return (stopped,)
         case _:
-            raise ValueError(f"not a child's end state: {state!r}")
+            assert_never(state)
 
 
 def last_reply(messages: list[Json]) -> str:

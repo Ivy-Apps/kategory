@@ -654,23 +654,23 @@ export default {
     await ctx.tool.hook("execute.after", async (call) => {
       const before = held.get(call.id);
       held.delete(call.id);
+      // The subagent tool runs its child in the background.
+      if (call.status === "completed" && call.tool === taskTool) {
+        running.set(call.result.metadata.sessionID, call.sessionID);
+      }
+      const said = await ask(call.sessionID, "after", {
+        tool: call.tool,
+        args: call.input,
+        callID: call.id,
+        status: call.status,
+        result: call.result,
+        messages: await assistantMessages(call.sessionID),
+      });
       switch (call.status) {
-        // The adapter tells the hooks nothing of a failed call.
+        // A failed call has no result to carry notes.
         case "error":
           return;
         case "completed": {
-          // The subagent tool runs its child in the background.
-          if (call.tool === taskTool) {
-            running.set(call.result.metadata.sessionID, call.sessionID);
-          }
-          const said = await ask(call.sessionID, "after", {
-            tool: call.tool,
-            args: call.input,
-            callID: call.id,
-            status: call.status,
-            result: call.result,
-            messages: await assistantMessages(call.sessionID),
-          });
           const notes = [
             before,
             said.context,
