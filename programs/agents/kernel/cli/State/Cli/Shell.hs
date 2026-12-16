@@ -351,6 +351,7 @@ import State.Protocol.Record (
     recordGone,
     reviewPlanDone,
  )
+import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement (Requirements)
@@ -5705,21 +5706,17 @@ childrenTold g say state new = printed (foldMap childText children) <> underStat
             [ maybe (Left w) (Right . (w,)) (Advice.childBudget g state w.envelope.event)
             | w <- new
             ]
-    childText (w, budget) = Text.unlines ("recorded event " <> movedLine w : map ("  " <>) budget)
+    childText (w, budget) =
+        Text.unlines
+            ("recorded event " <> Recorded.movedText (writtenMove w) : map ("  " <>) budget)
     underState (Output text handback down) = Output (Text.unlines (map ("state: " <>) (Text.lines text))) handback down
 
--- | A line per event written, each with where that event left the run.
+-- | A line per run of like events written, each with where it left the run.
 recordedLines :: [Written] -> Text
-recordedLines = foldMap (\w -> "recorded " <> movedLine w <> "\n")
+recordedLines = Recorded.recordedText . map writtenMove
 
--- | @3 research.spawned -> gather@: the event's number and name, and where it left the run.
-movedLine :: Written -> Text
-movedLine w =
-    tshow w.envelope.seq
-        <> " "
-        <> eventType w.envelope.event
-        <> " -> "
-        <> stateNameText w.reached
+writtenMove :: Written -> Recorded.Moved
+writtenMove w = Recorded.Moved w.envelope.seq (eventType w.envelope.event) w.reached
 
 -- | A line written, and where the run is just after it.
 data Written = Written {envelope :: Envelope, reached :: StateName}
