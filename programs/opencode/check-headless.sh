@@ -77,10 +77,10 @@ jq -n --arg lead "$lead_model" --arg worker "$worker_model" \
   --arg command "echo $marker > marker.txt" --arg final "$final_text" \
   '{agents: [
     {model: $lead, match: "", turns: [
-      {tool: "task", args: {description: "the scripted review", prompt: "Run the scripted command.", subagent_type: "reviewer"}},
+      {tool: "subagent", args: {description: "the scripted review", prompt: "Run the scripted command.", agent: "reviewer"}},
       {text: $final}]},
     {model: $worker, match: "", turns: [
-      {tool: "bash", args: {command: $command, description: "the scripted command"}},
+      {tool: "shell", args: {command: $command, description: "the scripted command"}},
       {text: "The scripted command ran."}]}
   ]}' >"$work/script.json"
 start_model "$work/script.json"

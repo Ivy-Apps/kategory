@@ -113,9 +113,9 @@ review_world() {
   git -C "$work/repo" checkout -q --detach origin/say-bye
 }
 
-# A scripted turn: a bash call of command $1.
-bash_turn() {
-  jq -cn --arg command "$1" '{tool: "bash", args: {command: $command, description: "the scripted step"}}'
+# A scripted turn: a shell call of command $1.
+shell_turn() {
+  jq -cn --arg command "$1" '{tool: "shell", args: {command: $command, description: "the scripted step"}}'
 }
 
 # A scripted turn: a spawner call ($spawner) that starts agents $1, a JSON list.
