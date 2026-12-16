@@ -10,6 +10,7 @@ import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Network.HTTP.Types (Header, Status (statusCode))
 import State.Cli.Listener
+import State.Protocol.Usage (OtlpUsage (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -64,7 +65,7 @@ spec = do
                 forAll (Gen.element [empty, envelopeError, "{\"resourceLogs\":[]}", "nonsense"])
             batch Gzip (GZip.compress body) === batch Identity body
         it "reads an empty export as no rows" $
-            batch Identity empty `shouldSatisfy` either (const False) (const True)
+            batch Identity empty `shouldBe` Right OtlpUsage {rows = [], rejected = 0}
         it "refuses a body that is not OTLP as its envelope error" $
             batch Identity envelopeError `shouldSatisfy` \case
                 Left (BadEnvelope _) -> True

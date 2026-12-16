@@ -135,7 +135,7 @@ import State.Category.Step (
     spawnedOutcome,
     stateNameText,
  )
-import State.Cli.Listener (Port, defaultPort, parsePort)
+import State.Cli.Listener (Port, defaultPort, parsePort, portText)
 import State.Cli.Query (
     Group,
     Range (..),
@@ -1290,7 +1290,14 @@ commandInfo steps scope argv =
                 "Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage row"
                 ( maybe (Right (Listen defaultPort)) (fmap Listen . portOf)
                     <$> optional
-                        (textOption "port" "<port>" "the port, 1 to 65535; else 4318, OTLP/HTTP's")
+                        ( textOption
+                            "port"
+                            "<port>"
+                            ( "the port, 1 to 65535; else "
+                                <> Text.unpack (portText defaultPort)
+                                <> ", OTLP/HTTP's"
+                            )
+                        )
                 )
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))

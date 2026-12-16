@@ -44,20 +44,21 @@ import Test.Hspec (
     it,
     shouldBe,
     shouldContain,
+    shouldReturn,
  )
 
 spec :: Spec
 spec = stateSpec $ \bin _ -> describe "state listener" $ do
     it "stores each api_request once, a repeat adding no row" $ \repo ->
         listening bin repo $ \port _ -> do
-            posted port exported `shouldReturn'` 200
-            posted port exported `shouldReturn'` 200
-            stored bin repo `shouldReturn'` ["req_011CVe2e\totel"]
+            posted port exported `shouldReturn` 200
+            posted port exported `shouldReturn` 200
+            stored bin repo `shouldReturn` ["req_011CVe2e\totel"]
 
     it "answers each refused request its status and stores nothing" $ \repo ->
         listening bin repo $ \port _ -> do
-            for_ (refused port) $ \(request, status) -> exchange port request `shouldReturn'` status
-            stored bin repo `shouldReturn'` []
+            for_ (refused port) $ \(request, status) -> exchange port request `shouldReturn` status
+            stored bin repo `shouldReturn` []
 
     it "exits 1 naming the port when another listener holds it" $ \repo ->
         listening bin repo $ \port _ -> do
@@ -70,12 +71,11 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
             SQLite.withConnection
                 (storeOf repo)
                 (`SQLite.execute_` "PRAGMA user_version = 9999")
-            posted port exported `shouldReturn'` 503
+            posted port exported `shouldReturn` 503
             (code, err) <- ended
             code `shouldBe` ExitFailure 2
             err `shouldContain` "schema version 9999"
   where
-    shouldReturn' act expected = act >>= (`shouldBe` expected)
     shouldContain' haystack needle = Text.unpack haystack `shouldContain` Text.unpack needle
 
 {- | The listener on a free port of this repo's store, for one action, which

@@ -37,6 +37,7 @@ import Data.Char (toLower)
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word16)
 import Network.HTTP.Types (
     Header,
@@ -145,7 +146,7 @@ decide port request = either Refuse Accept $ do
     valuesOf :: HeaderName -> [ByteString]
     valuesOf name = [value | (key, value) <- request.headers, key == name]
     loopbackHosts =
-        [ name <> ":" <> BS8.pack (show (portNumber port))
+        [ name <> ":" <> encodeUtf8 (portText port)
         | name <- ["127.0.0.1", "localhost"]
         ]
     mediaType = lowered . BS8.takeWhile (/= ';')
@@ -246,7 +247,16 @@ reply = \case
                 status415
                 [(hAcceptEncoding, "gzip")]
                 "Content-Encoding must be gzip or identity"
-        TooLarge -> refused status413 [] "the body is over 16 MiB, or over 64 MiB inflated"
+        TooLarge ->
+            refused
+                status413
+                []
+                ( "the body is over "
+                    <> mebibytes wireCap
+                    <> ", or over "
+                    <> mebibytes inflatedCap
+                    <> " inflated"
+                )
         CorruptGzip -> refused status400 [] "the gzip body does not inflate"
         BadEnvelope why -> refused status400 [] (envelopeErrorText why)
         StoreUnavailable -> refused status503 [] "the run store cannot take the batch now: retry"
@@ -254,3 +264,4 @@ reply = \case
     refused status extra message = json status extra (object ["message" .= (message :: Text)])
     json status extra value =
         Reply status ((hContentType, "application/json") : extra) (encode value)
+    mebibytes bytes = Text.pack (show (bytes `div` (1024 * 1024))) <> " MiB"

@@ -285,10 +285,9 @@ def listening(store: Path) -> Generator[int]:
     """Runs `state listener` on a free port of 127.0.0.1, its store under
     `store`, until the block ends, and yields the port."""
     port = free_port()
-    env = {"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(store)}
     with subprocess.Popen(
         ["state", "listener", "--port", str(port)],
-        env=env,
+        env=state_env(store),
         stdin=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -362,7 +361,7 @@ def usage_rows(store: Path) -> list[RequestIds]:
     line, NULL as `\\N`."""
     result = subprocess.run(
         ["state", "sql", USAGE_QUERY],
-        env={"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(store)},
+        env=state_env(store),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -373,6 +372,11 @@ def usage_rows(store: Path) -> list[RequestIds]:
         RequestIds(request, session, None if agent == "\\N" else agent)
         for request, session, agent in rows
     ]
+
+
+def state_env(store: Path) -> dict[str, str]:
+    """The env of a `state` call on the run store under `store`."""
+    return {"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(store)}
 
 
 PROBE_AGENTS = {
