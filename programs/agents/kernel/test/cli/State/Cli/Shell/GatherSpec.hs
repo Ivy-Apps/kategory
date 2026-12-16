@@ -170,8 +170,6 @@ spec = describe "State.Cli.Shell gather" $ do
                            , "causes_listed -> risk/notes"
                            , "risk/notes.done -> review_plan"
                            , "reviewer_planted -> review_plan"
-                           , "reviewer_planted -> review_plan"
-                           , "reviewer_planted -> review_plan"
                            , "review_plan.done -> review_agents"
                            , "triaged -> triage"
                            , "triage.done -> handback"
@@ -217,6 +215,27 @@ spec = describe "State.Cli.Shell gather" $ do
                            , "### linked_issue"
                            , "### similar_prs"
                            ]
+    it
+        "prints the record at review_plan with one line for all the reviewers it plants"
+        $ do
+            world <- newWorld
+            modifyIORef' world onGitHub
+            let ran = World.succeeded <=< World.state world
+            _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
+            World.addRequirements world
+            _ <- ran ["record", "fuel.set", "max"]
+            _ <- ran ["next"]
+            _ <- World.researchedLoops world
+            planned <- ran ["record", "review_plan.done", "code", "R1,R2"]
+            planted <- filter (== "reviewer_planted") <$> World.loggedEvents world
+            length planted `shouldSatisfy` (>= 3)
+            -- One line, its range the first and last planted event's numbers.
+            [ map (read @Int . Text.unpack) (Text.splitOn "-" range)
+              | "recorded" : range : "reviewer_planted" : _ <- map Text.words planned
+              ]
+                `shouldSatisfy` \case
+                    [[from, to]] -> to - from + 1 == length planted
+                    _ -> False
     it
         "counts a PR review's changed lines from the PR's base commit, its base branch gone"
         $ do

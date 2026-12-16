@@ -177,6 +177,7 @@ library protocol
     State.Protocol.Hook
     State.Protocol.Ready
     State.Protocol.Record
+    State.Protocol.Recorded
     State.Protocol.Relay
     State.Protocol.Usage
 
@@ -568,6 +569,7 @@ library protocol-testlib
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.ReadySpec
+    State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
     State.Protocol.UsageSpec
     State.Run.Work.TaskSpec
