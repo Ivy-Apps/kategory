@@ -10,7 +10,9 @@ shipped `withHooks`, so it sees each Claude event our hooks use, with the
 shipped matchers and timeouts. It rewrites three inputs, and the mock sees
 whether the rewrites reached the next turn. A scripted shell call fails, for
 the PostToolUseFailure and its error's first line; a subagent the mock fails
-ends in a StopFailure.
+ends in a StopFailure. The settings' telemetry goes to a `state listener` of
+the run's own, and each request the transcripts name must have its one usage
+row there, under the same session and agent.
 
     probe.py record <settings.json> <out.json>  one offline run, as snapshot.json holds it
     probe.py compare <snapshot.json> <observed.json>  print the diff and the summary line
@@ -23,12 +25,19 @@ ends in a StopFailure.
 import difflib
 import json
 import os
+import re
+import socket
+import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+import time
+from collections import Counter
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit, urlunsplit
 
 import live
 from client import ClaudeFailedError, claude, claude_version, hook, read_jsonl
@@ -37,6 +46,7 @@ from model import (
     FAILING_SUBAGENT_TYPE,
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
+    REQUEST_ID_PREFIX,
     REWRITE_TAG,
     SPAWN_TAG,
     SUBAGENT_MARKER,
@@ -61,16 +71,41 @@ HOOK_LOG = "PROBE_HOOK_LOG"
 # A project command, so the typed prompt fires UserPromptExpansion. No `!`
 # line: Claude Code 2.1.346 `-p` exits 1 on one.
 COMMAND = "probecmd"
+# The settings key telemetry.nix points at `state listener`.
+ENDPOINT = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
+LISTENER_START_SECONDS = 10
+# Claude Code's model on the transcript lines it writes itself, such as an API
+# error's: no request it made.
+SYNTHETIC_MODEL = "<synthetic>"
+USAGE_QUERY = "SELECT request_id, session_id, agent_id FROM usage WHERE source = 'otel'"
+
+
+@dataclass(frozen=True, slots=True)
+class RequestIds:
+    """One model request as a transcript or a usage row names it. The agent is
+    None for the lead's."""
+
+    request_id: str
+    session_id: str
+    agent_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class Logs:
-    """What one probe run left: the repo it ran in, every hook payload, and
-    what the mock saw of every request."""
+    """What one probe run left: the repo it ran in, every hook payload, what
+    the mock saw of every request, each request the transcripts name, and the
+    listener's usage rows."""
 
     repo: Path
     hooks: list[Payload]
     requests: list[Payload]
+    transcript: list[RequestIds]
+    otel: list[RequestIds]
+
+
+class ListenerFailedError(Exception):
+    def __init__(self, stderr: str) -> None:
+        super().__init__(f"`state listener` did not start:\n{stderr}")
 
 
 class UnscriptedCallError(Exception):
@@ -131,7 +166,7 @@ def record_offline(settings: Path, out: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="probe-agents-hooks-") as work:
         try:
             observed = record(run(Path(work), settings))
-        except (ClaudeFailedError, UnscriptedCallError) as error:
+        except (ClaudeFailedError, UnscriptedCallError, ListenerFailedError) as error:
             print(error, file=sys.stderr)
             print(f"probe-agents-hooks: claude-code {claude_version()} FAIL")
             return 1
@@ -165,61 +200,179 @@ def diff(expected: Json, observed: Json) -> list[str]:
 
 def run(work: Path, settings: Path) -> Logs:
     repo, config, home = work / "repo", work / "config", work / "home"
+    store, exporting = work / "state", work / "settings.json"
     commands = repo / ".claude" / "commands"
     for directory in (repo / "sub", commands, config, home):
         directory.mkdir(parents=True)
     _ = (commands / f"{COMMAND}.md").write_text("Run the probe.\n")
     hooks_log, requests_log = work / "hooks.jsonl", work / "requests.jsonl"
-    server = serve(requests_log)
-    try:
-        env = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(home),
-            "CLAUDE_CONFIG_DIR": str(config),
-            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",
-            "ANTHROPIC_API_KEY": "probe-dummy-key",
-            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-            # The local classifier, not the server's review, which the mock
-            # cannot answer: its result schema is undocumented. The probe's
-            # alone, never shipped. Claude Code says it stops working on
-            # 2027-02-16.
-            "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
-            HOOK_LOG: str(hooks_log),
-        }
-        # Auto mode, not a bypass: Claude Code 2.1.314 offers a subagent
-        # SubagentHandback only there. Its classifier is asked about the calls
-        # no rule below allows, and the mock allows only the scripted ones.
-        base = ["claude", "-p", "--output-format", "json", "--permission-mode", "auto"]
-        base += ["--setting-sources", "project", "--settings", str(settings)]
-        session = claude(
-            [
-                *base,
-                "--agents",
-                json.dumps(PROBE_AGENTS),
-                "--allowedTools",
-                "Bash(echo *)",
-                "Bash(cd *)",
-                "Bash(pwd)",
-                "--",
-                f"/{COMMAND}",
-            ],
-            repo,
-            env,
-            TIMEOUT_SECONDS,
-        )
-        _ = claude([*base, "--resume", session, "/compact"], repo, env, TIMEOUT_SECONDS)
-    finally:
-        server.shutdown()
-        # Even when `claude` failed: a blocked call likely made it fail, and
-        # naming the call is the clearer report.
-        refuse_blocked(read_jsonl(requests_log))
-    return Logs(repo, read_jsonl(hooks_log), read_jsonl(requests_log))
+    with listening(store) as port:
+        shipped = cast("Payload", json.loads(settings.read_text()))
+        _ = exporting.write_text(json.dumps(exporting_to(port, shipped)))
+        server = serve(requests_log)
+        try:
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": str(home),
+                "CLAUDE_CONFIG_DIR": str(config),
+                "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",
+                "ANTHROPIC_API_KEY": "probe-dummy-key",
+                # Telemetry is still exported with it (2.1.348). Without it
+                # auto mode leaves the spawns unchecked and the run fails.
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                # The local classifier, not the server's review, which the mock
+                # cannot answer: its result schema is undocumented. The probe's
+                # alone, never shipped. Claude Code says it stops working on
+                # 2027-02-16.
+                "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
+                HOOK_LOG: str(hooks_log),
+            }
+            # Auto mode, not a bypass: Claude Code 2.1.314 offers a subagent
+            # SubagentHandback only there. Its classifier is asked about the calls
+            # no rule below allows, and the mock allows only the scripted ones.
+            base = [
+                "claude",
+                "-p",
+                "--output-format",
+                "json",
+                "--permission-mode",
+                "auto",
+            ]
+            base += ["--setting-sources", "project", "--settings", str(exporting)]
+            session = claude(
+                [
+                    *base,
+                    "--agents",
+                    json.dumps(PROBE_AGENTS),
+                    "--allowedTools",
+                    "Bash(echo *)",
+                    "Bash(cd *)",
+                    "Bash(pwd)",
+                    "--",
+                    f"/{COMMAND}",
+                ],
+                repo,
+                env,
+                TIMEOUT_SECONDS,
+            )
+            _ = claude(
+                [*base, "--resume", session, "/compact"], repo, env, TIMEOUT_SECONDS
+            )
+        finally:
+            server.shutdown()
+            # Even when `claude` failed: a blocked call likely made it fail, and
+            # naming the call is the clearer report.
+            refuse_blocked(read_jsonl(requests_log))
+    # The listener answers only once the rows are stored, and Claude Code
+    # flushes its telemetry before it exits.
+    return Logs(
+        repo,
+        read_jsonl(hooks_log),
+        read_jsonl(requests_log),
+        transcript_requests(config),
+        usage_rows(store),
+    )
 
 
 def refuse_blocked(requests: list[Payload]) -> None:
     calls = [str(call) for request in requests if (call := request.get("blocked"))]
     if calls:
         raise UnscriptedCallError(calls)
+
+
+@contextmanager
+def listening(store: Path) -> Generator[int]:
+    """Runs `state listener` on a free port of 127.0.0.1, its store under
+    `store`, until the block ends, and yields the port."""
+    port = free_port()
+    env = {"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(store)}
+    with subprocess.Popen(
+        ["state", "listener", "--port", str(port)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as listener:
+        try:
+            wait_until_open(port, listener)
+            yield port
+        finally:
+            listener.terminate()
+
+
+def free_port() -> int:
+    """A port the kernel picks as free. Another process may take it before
+    the listener binds: the listener then exits naming it, and the run fails."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(cast("tuple[str, int]", probe.getsockname())[1])
+
+
+def wait_until_open(port: int, listener: subprocess.Popen[str]) -> None:
+    deadline = time.monotonic() + LISTENER_START_SECONDS
+    while listener.poll() is None and time.monotonic() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        except ConnectionRefusedError:
+            time.sleep(0.05)
+        else:
+            return
+    listener.kill()
+    raise ListenerFailedError(listener.communicate()[1])
+
+
+def exporting_to(port: int, settings: Payload) -> Payload:
+    """The settings with their telemetry endpoint on `port`, its path kept."""
+    match settings:
+        case {"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": str(endpoint), **env}}:
+            moved = urlunsplit(urlsplit(endpoint)._replace(netloc=f"127.0.0.1:{port}"))
+            return {**settings, "env": {**env, ENDPOINT: moved}}
+        case _:
+            raise ValueError(f"the probe's settings name no {ENDPOINT}")
+
+
+def transcript_requests(config: Path) -> list[RequestIds]:
+    """Each request the session's and its subagents' transcripts name, once:
+    a request's content blocks are lines of their own."""
+    found = (
+        transcript_request(line)
+        for path in sorted(config.glob("projects/**/*.jsonl"))
+        for line in read_jsonl(path)
+    )
+    return list(dict.fromkeys(request for request in found if request))
+
+
+def transcript_request(line: Payload) -> RequestIds | None:
+    match line:
+        case {
+            "requestId": str(request),
+            "sessionId": str(session),
+            "message": {"model": str(model)},
+        } if model != SYNTHETIC_MODEL:
+            agent = line.get("agentId")
+            return RequestIds(
+                request, session, agent if isinstance(agent, str) else None
+            )
+        case _:
+            return None
+
+
+def usage_rows(store: Path) -> list[RequestIds]:
+    """The listener's rows, read back with `state sql` as TSV under a header
+    line, NULL as `\\N`."""
+    result = subprocess.run(
+        ["state", "sql", USAGE_QUERY],
+        env={"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(store)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rows = (line.split("\t") for line in result.stdout.splitlines()[1:])
+    return [
+        RequestIds(request, session, None if agent == "\\N" else agent)
+        for request, session, agent in rows
+    ]
 
 
 PROBE_AGENTS = {
@@ -286,7 +439,39 @@ def record(logs: Logs) -> Json:
             for payload in logs.hooks
             if payload.get("hook_event_name") in UNORDERED
         ],
+        "otel": joined(logs.transcript, logs.otel),
     }
+
+
+def joined(transcript: list[RequestIds], otel: list[RequestIds]) -> Json:
+    """How each transcript request meets the listener's rows, counted by who
+    sent it: a healthy one has `one row`, under its session and agent."""
+    counts = Counter(
+        ("lead" if request.agent_id is None else "subagent", join(request, otel))
+        for request in transcript
+    )
+    shown: dict[str, Json] = {}
+    for (who, outcome), count in sorted(counts.items()):
+        shown[who] = {**cast("Payload", shown.get(who, {})), outcome: count}
+    return shown
+
+
+def join(request: RequestIds, otel: list[RequestIds]) -> str:
+    match [row for row in otel if row.request_id == request.request_id]:
+        case [row]:
+            return ", ".join(
+                [
+                    "one row",
+                    *(
+                        ["another session"]
+                        if row.session_id != request.session_id
+                        else []
+                    ),
+                    *(["another agent"] if row.agent_id != request.agent_id else []),
+                ]
+            )
+        case rows:
+            return f"{len(rows)} rows"
 
 
 def offered(requests: list[Payload], speaker: str) -> Json:
@@ -329,9 +514,12 @@ def event(payload: Payload, repo: Path) -> Json:
             pass
     match payload:
         # The timing log reads a shell exit code from this line; the rest is
-        # the shell's own words.
+        # the shell's own words. A failed subagent's names the mock's request
+        # id, which counts every request the run made.
         case {"hook_event_name": "PostToolUseFailure", "error": str(error)}:
-            shown["error_first_line"] = error.partition("\n")[0]
+            shown["error_first_line"] = re.sub(
+                rf"{REQUEST_ID_PREFIX}\d+", "<request id>", error.partition("\n")[0]
+            )
         case _:
             pass
     return shown

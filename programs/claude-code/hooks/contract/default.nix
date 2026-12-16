@@ -30,13 +30,15 @@ let
 in
 {
   # `vocabulary`: the hook vocabulary programs/agents exposes as
-  # `hooks.vocabulary`.
+  # `hooks.vocabulary`. `state`: its kernel, whose `state listener` takes the
+  # run's telemetry.
   check =
-    vocabulary:
+    { vocabulary, state }:
     let
       # The recording hook on every vocabulary event and every tool, through
       # the shipped withHooks: the probe sees each Claude event our hooks
-      # register, with their matchers and timeouts.
+      # register, with their matchers and timeouts. The shipped telemetry env
+      # too, its endpoint the probe repoints at its own listener.
       hookSettings = import ../../codegen/hooks.nix {
         inherit lib;
         inherit (vocabulary) sources;
@@ -46,12 +48,15 @@ in
           hookSettings.withHooks {
             type = "command";
             command = "${python} ${src}/probe.py hook";
-          } (lib.genAttrs vocabulary.events (_: [ { tools = null; } ])) { }
+          } (lib.genAttrs vocabulary.events (_: [ { tools = null; } ])) { env = import ../../telemetry.nix; }
         )
       );
 
       observed = pkgs.runCommand "probe-agents-hooks-observed" {
-        nativeBuildInputs = [ claude-code ];
+        nativeBuildInputs = [
+          claude-code
+          state
+        ];
         env = probeEnv // {
           settings = "${settings}";
         };

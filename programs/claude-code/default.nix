@@ -44,14 +44,7 @@ let
     inherit (agents) state;
   };
 
-  # Claude Code exports each model request as an OTLP log event to `state
-  # listener`, which stores its exact usage. 4318 is the OTLP/HTTP default.
-  telemetryEnv = {
-    CLAUDE_CODE_ENABLE_TELEMETRY = "1";
-    OTEL_LOGS_EXPORTER = "otlp";
-    OTEL_EXPORTER_OTLP_LOGS_PROTOCOL = "http/json";
-    OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = "http://127.0.0.1:4318/v1/logs";
-  };
+  telemetryEnv = import ./telemetry.nix;
   # codegen whose settings run the lead's sleeper sleeping `seconds`: the
   # flavors' at `wakeSleep`, kategory's at its own.
   mkCodegen =

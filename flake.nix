@@ -307,14 +307,20 @@
           # model: see programs/claude-code/hooks/contract/default.nix. Linux
           # only, as CI is.
           probe-agents-hooks =
+            let
+              agents = import ./adapters/agents.nix {
+                inherit inputs pkgs;
+                root = self;
+              };
+            in
             (import ./programs/claude-code/hooks/contract {
               inherit pkgs;
               inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
             }).check
-              (import ./adapters/agents.nix {
-                inherit inputs pkgs;
-                root = self;
-              }).hooks.vocabulary;
+              {
+                inherit (agents.hooks) vocabulary;
+                inherit (agents) state;
+              };
         }
         // import ./programs/tech-checks {
           inherit pkgs;

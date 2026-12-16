@@ -42,6 +42,8 @@ HANDBACK_MESSAGE = "PROBE-HANDBACK"
 # A call the probe's settings allow that fails: the client sends a
 # PostToolUseFailure for it, its error's first line the exit code.
 FAILING_COMMAND = "cd missing"
+# Every request id the mock sends starts with it.
+REQUEST_ID_PREFIX = "req_011CProbe"
 
 
 class Speaker(Enum):
@@ -312,6 +314,11 @@ def response(turn: Turn, request: dict[str, Json], turn_id: str) -> tuple[str, b
             return "application/json", json.dumps(message).encode()
 
 
+def request_id(turn_id: str) -> str:
+    """Shaped as the API's: `req_011C` and 22 more characters."""
+    return f"{REQUEST_ID_PREFIX}{turn_id:0>17}"
+
+
 def stream(message: dict[str, Json], block: dict[str, Json]) -> bytes:
     """https://docs.anthropic.com/en/api/messages-streaming: the block opens
     empty and its one delta carries the whole text or input."""
@@ -378,25 +385,31 @@ def serve(log: Path) -> ThreadingHTTPServer:
                 turn_id = str(next(counter))
             match reply(request) if self.path.startswith("/v1/messages") else None:
                 case Text() | ToolUse() as turn:
-                    self.send(200, *response(turn, request, turn_id))
+                    self.send(turn_id, 200, *response(turn, request, turn_id))
                 case Unscripted(who, step):
                     self.fail(
-                        f"the probe's mock has no turn {step} for the {who.value}"
+                        turn_id,
+                        f"the probe's mock has no turn {step} for the {who.value}",
                     )
                 case Rejected(reason):
-                    self.fail(reason)
+                    self.fail(turn_id, reason)
                 case None:
-                    self.fail(f"the probe's mock does not serve {self.path}")
+                    self.fail(turn_id, f"the probe's mock does not serve {self.path}")
 
-        def fail(self, message: str) -> None:
+        def fail(self, turn_id: str, message: str) -> None:
             error = {
                 "type": "error",
                 "error": {"type": "invalid_request_error", "message": message},
             }
-            self.send(400, "application/json", json.dumps(error).encode())
+            self.send(turn_id, 400, "application/json", json.dumps(error).encode())
 
-        def send(self, status: int, content_type: str, body: bytes) -> None:
+        def send(
+            self, turn_id: str, status: int, content_type: str, body: bytes
+        ) -> None:
             self.send_response(status)
+            # The API names every response, errors too: the client logs it as
+            # the transcript's `requestId` and the OTel event's `request_id`.
+            self.send_header("request-id", request_id(turn_id))
             self.send_header("content-type", content_type)
             self.send_header("content-length", str(len(body)))
             self.end_headers()

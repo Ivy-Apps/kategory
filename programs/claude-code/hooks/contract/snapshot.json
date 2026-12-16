@@ -761,7 +761,7 @@
         "subagent_type": "probe-failing",
         "run_in_background": false
       },
-      "error_first_line": "Agent terminated early due to an API error: API Error: 400 the probe's failing subagent fails every request (error type unknown, HTTP 400, model sent to the API: claude-opus-5-5)"
+      "error_first_line": "Agent terminated early due to an API error: API Error: 400 the probe's failing subagent fails every request (error type unknown, HTTP 400, request id <request id>, model sent to the API: claude-opus-5-5)"
     },
     {
       "event": "Stop",
@@ -887,5 +887,13 @@
       "hook_runs_in_cwd": true,
       "agent_type": "probe-failing"
     }
-  ]
+  ],
+  "otel": {
+    "lead": {
+      "one row": 7
+    },
+    "subagent": {
+      "one row": 4
+    }
+  }
 }
