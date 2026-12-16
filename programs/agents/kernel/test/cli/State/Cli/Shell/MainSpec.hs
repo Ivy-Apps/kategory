@@ -262,7 +262,7 @@ spec = describe "state over the doubles" $ do
                                ]
 
             it
-                "runs the engineer flow at Low from init to its end, the refactor skipped by its changed lines"
+                "runs the engineer flow at Low from init to its end, the kernel recording each skip: derisk, refine, refactor and polish"
                 $ \world -> do
                     transcript <- drive world lowPath
 
@@ -278,12 +278,12 @@ spec = describe "state over the doubles" $ do
                             world
                             ([Record ["fuel.set", fuel]] <> throughDerisk <> [Planned] <> refinePasses)
 
-                    drop 5 transcript `shouldBe` refinedTranscript
+                    drop 6 transcript `shouldBe` refinedTranscript
 
             -- No level leaves a skip to the agent. A Confirm asked once the plan is confirmed stays with the run.
-            for_ ["low", "balanced", "max"] $ \fuel ->
+            for_ [("low", lowPlanned <> [OpenPr, Commit] <> oneSlice), ("balanced", toImplement), ("max", toImplement)] $ \(fuel, toBuilt) ->
                 it ("leaves no skip to the agent, and asks Confirm, at " <> Text.unpack fuel) $ \world -> do
-                    outs <- driveOut world (Record ["fuel.set", fuel] : toImplement)
+                    outs <- driveOut world (Record ["fuel.set", fuel] : toBuilt)
                     _ : confirm <-
                         succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
 
@@ -743,7 +743,7 @@ spec = describe "state over the doubles" $ do
                     `shouldBe` ( 2
                                ,
                                    [ "state override: override to nowhere - the flow has no single state of that name"
-                                   , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe visual simplify_pr await_ci fix_pr ready gaps"
+                                   , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps"
                                    ]
                                )
 
@@ -1741,6 +1741,8 @@ spec = describe "state over the doubles" $ do
                             _ <- childRun world parent "/child" "t1"
                             _ <- succeeded =<< state world ["record", "gather.enough"]
                             _ <- succeeded =<< state world ["record", "gather/notes.done"]
+                            -- At the child's Fuel the kernel runs derisk: its next records the skip's run.
+                            _ <- succeeded =<< state world ["next"]
                             _ <- succeeded =<< state world ["record", "derisk.enough"]
                             _ <- succeeded =<< state world ["record", "derisk/notes.done"]
                             putFile world "/child/plan.md" "the plan"
@@ -2677,7 +2679,8 @@ balancedTranscript =
     , "gather/research.spawned -> gather"
     , "gather/research.handed_back -> gather"
     , "gather.enough -> gather/notes"
-    , "gather/notes.done -> derisk"
+    , "gather/notes.done -> skip_derisk"
+    , "skip_derisk.run -> derisk"
     , "derisk.enough -> derisk/notes"
     , "derisk/notes.done -> plan"
     ]
@@ -2686,7 +2689,8 @@ balancedTranscript =
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
-           , "describe.done -> visual"
+           , "describe.done -> skip_polish"
+           , "skip_polish.run -> visual"
            , "visual.done -> simplify_pr"
            , "simplify_pr.done -> await_ci"
            , "await_ci.green -> ready"
@@ -2694,41 +2698,50 @@ balancedTranscript =
            , "gaps.done -> out"
            ]
 
--- | Low: the agent gathers nothing, the refine passes run, and the kernel skips the refactor of one changed line.
+{- | Low: the agent gathers nothing, then the kernel skips derisk, the
+refine passes, the refactor of one changed line and the PR's polish.
+-}
 lowPath :: [Act]
 lowPath =
     Record ["fuel.set", "low"]
-        : throughDerisk
-            <> [Planned]
-            <> refinePasses
-            <> [Record ["confirm.confirmed"], OpenPr, Commit]
-            <> oneSlice
-            <> [ ChildReview [] 0 []
-               , Record ["pick.final"]
-               , Handback "pr-describer" ready
-               , Handback "pr-visualizer" ready
-               , Handback "pr-simplifier" simplified
-               , Record ["await_ci.green"]
-               , Record ["ready.done", prUrl]
-               , Record ["gaps.done"]
-               ]
+        : lowPlanned
+        <> [OpenPr, Commit]
+        <> oneSlice
+        <> [ ChildReview [] 0 []
+           , Record ["pick.final"]
+           , Handback "pr-describer" ready
+           , Record ["await_ci.green"]
+           , Record ["ready.done", prUrl]
+           , Record ["gaps.done"]
+           ]
+
+-- | 'lowPath' after its Fuel, to the plan confirmed.
+lowPlanned :: [Act]
+lowPlanned =
+    [ Record ["gather.enough"]
+    , Record ["gather/notes.done"]
+    , Planned
+    , Record ["present.done"]
+    , Record ["confirm.confirmed"]
+    ]
 
 lowTranscript :: [Text]
 lowTranscript =
     [ "fuel.set -> gather"
     , "gather.enough -> gather/notes"
-    , "gather/notes.done -> derisk"
-    , "derisk.enough -> derisk/notes"
-    , "derisk/notes.done -> plan"
+    , "gather/notes.done -> skip_derisk"
+    , "skip_derisk.skip -> plan"
+    , "artifact -> plan"
+    , "plan.done -> skip_refine"
+    , "skip_refine.skip -> present"
+    , "present.done -> confirm"
+    , "confirm.confirmed -> draft"
     ]
-        <> refinedTranscript
-        <> ["confirm.confirmed -> draft"]
         <> oneSliceTranscript
         <> [ "skip_refactor.skip -> spawn_review"
            , "pick.final -> describe"
-           , "describe.done -> visual"
-           , "visual.done -> simplify_pr"
-           , "simplify_pr.done -> await_ci"
+           , "describe.done -> skip_polish"
+           , "skip_polish.skip -> await_ci"
            , "await_ci.green -> ready"
            , "ready.done -> gaps"
            , "gaps.done -> out"

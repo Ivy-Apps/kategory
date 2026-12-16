@@ -50,12 +50,14 @@ import State.Category.Graph (
     Cap (..),
     Edge (..),
     GroupAt (..),
+    Metered (..),
     Node (..),
     OpenGraph (..),
     Place (..),
     eventLabel,
     placeName,
     places,
+    reachable,
     shownOrder,
  )
 import State.Category.Meter (Limit (..), SomeMeter (..), someMeterName)
@@ -208,16 +210,26 @@ fuelTables = \case
 {- | The meters a level caps differently, read off the flow's graph, which
 carries its term's budgets: a meter is a row by its name, in the flow's
 order, a choice's actions in the order the term declares them. One capped
-alike at every level is no row.
+alike at every level is no row. At a level whose skips leave its state
+unreached, such as Low's derisk, its cell says so.
 -}
 meterRows :: OpenGraph -> [FuelRow]
 meterRows g =
     [ FuelRow
         (someMeterName cap.meter)
-        (byLevel (\level -> meterCell cap.meter level (atFuel level cap.limit)))
-    | (_, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
+        ( byLevel
+            ( \level ->
+                if Set.member metered.place (reachedAt level)
+                    then meterCell cap.meter level (atFuel level cap.limit)
+                    else "skipped"
+            )
+        )
+    | (metered, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
     , varies cap.limit
     ]
+  where
+    reachedAt level =
+        reachable g.inPort (Map.filterWithKey (\(from, event) _ -> Role.fuelTakes level from.name event) g.edges)
 
 {- | When each optional block runs, by level, one row per block the flow
 draws as optional ('State.Flow.Combinator.skippable'), titled by its name:

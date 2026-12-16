@@ -213,7 +213,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers\n"
+                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
                         )
                 first.out `shouldSatisfy` not . any (Text.isInfixOf "updatedInput")
                 length once `shouldSatisfy` (> length before')
@@ -1142,6 +1142,7 @@ spec = describe "state-hook over the doubles" $ do
                                        , "fuel.set"
                                        , "gather.enough"
                                        , "gather/notes.done"
+                                       , "skip_derisk.run"
                                        , "derisk.enough"
                                        , "derisk/notes.done"
                                        , "span_started"
@@ -1167,7 +1168,7 @@ spec = describe "state-hook over the doubles" $ do
                     contextOf bound
                         `shouldSatisfy` maybe
                             False
-                            ( "state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers"
+                            ( "state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
                     (length once, length twice) `shouldBe` (length before' + 2, length once)
@@ -1263,7 +1264,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers\n"
+                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
                         )
 
             it

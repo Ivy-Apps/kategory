@@ -351,8 +351,8 @@ spawn or ask, by your run's Fuel.
 | Researchers | up to 10 | up to 60 | up to 200 |
 | Discussion questions | up to 50 | up to 200 | up to 500 |
 | Reviewers | up to 2 | up to 10 | up to 30 |
-| Derisk researchers | the skeptic alone | up to 5 | half the open groups |
-| Derisk questions | up to 5 | up to 10 | up to 25 |
+| Derisk researchers | skipped | up to 5 | half the open groups |
+| Derisk questions | skipped | up to 10 | up to 25 |
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Derisk | never | always | always |

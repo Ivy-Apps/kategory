@@ -111,8 +111,8 @@ your run's Fuel.
 |---|---|---|---|
 | Researchers | 1 for all | up to 10 | one per group |
 | Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | the skeptic alone | up to 5 | half the open groups |
-| Derisk questions | up to 5 | up to 10 | up to 25 |
+| Derisk researchers | skipped | up to 5 | half the open groups |
+| Derisk questions | skipped | up to 10 | up to 25 |
 | Questions | up to 10 | up to 20 | up to 50 |
 | Plan rounds | up to 5 | up to 10 | up to 30 |
 | Rounds | up to 9 | up to 15 | up to 50 |
