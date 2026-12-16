@@ -25,6 +25,7 @@ import Effects.Log (projected)
 import Effects.Store.Connection (
     Durability (Unsynced),
     Foreign (..),
+    OnStale (..),
     OpenRefusal (..),
     Store (..),
     patience,
@@ -75,6 +76,21 @@ spec = describe "Effects.Store.Migration" $ do
                 `shouldReturn` (2, before, 0)
             before `shouldBe` [1, 1, 1]
 
+    it "upgrades a version 1 store at an open that refuses stale projections" $
+        withSystemTempDirectory "state-store" $ \dir -> do
+            let path = dir </> "kernel-v2.db"
+            onStore dir $ \conn -> do
+                execute_ conn "DROP TABLE usage"
+                execute_ conn "PRAGMA user_version = 1"
+            withStore
+                patience
+                RefuseStale
+                Unsynced
+                path
+                (projected shipped)
+                (\store -> pragma store.connection "user_version")
+                `shouldReturn` Right 2
+
     describe "refuses each bad row by its CHECK's name" $
         for_ badRows $ \(name, statement) ->
             it name $ withSystemTempDirectory "state-store" $ \dir -> do
@@ -97,20 +113,21 @@ spec = describe "Effects.Store.Migration" $ do
                     withConnection path (`execute_` "PRAGMA application_id = 42")
                     untouched
                         path
-                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
+                        (withStore patience Refresh Unsynced path (projected shipped) (const (pure ())))
                         `shouldReturn` Left (NotAStateStore path (ApplicationId 42))
 
-            it "a newer kernel's store" $
-                withSystemTempDirectory "state-store" $ \dir -> do
-                    let path = dir </> "newer.db"
-                    withConnection path $ \conn ->
-                        mapM_
-                            (execute_ conn)
-                            ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 3"]
-                    untouched
-                        path
-                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
-                        `shouldReturn` Left (NewerSchema path 3 2)
+            describe "a newer kernel's store" $
+                for_ [Refresh, RefuseStale] $ \onStale ->
+                    it (show onStale) $ withSystemTempDirectory "state-store" $ \dir -> do
+                        let path = dir </> "newer.db"
+                        withConnection path $ \conn ->
+                            mapM_
+                                (execute_ conn)
+                                ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 3"]
+                        untouched
+                            path
+                            (withStore patience onStale Unsynced path (projected shipped) (const (pure ())))
+                            `shouldReturn` Left (NewerSchema path 3 2)
 
             it "a file that is no SQLite database" $
                 withSystemTempDirectory "state-store" $ \dir -> do
@@ -118,7 +135,7 @@ spec = describe "Effects.Store.Migration" $ do
                     BS.writeFile path (BS.replicate 4096 0x61)
                     untouched
                         path
-                        (withStore patience Unsynced path (projected shipped) (const (pure ())))
+                        (withStore patience Refresh Unsynced path (projected shipped) (const (pure ())))
                         `shouldReturn` Left (NotAStateStore path NotSQLite)
 
 -- | The action's result, failing the example when it changed the file's bytes.
@@ -136,6 +153,7 @@ onStore :: FilePath -> (Connection -> IO a) -> IO a
 onStore dir act =
     withStore
         patience
+        Refresh
         Unsynced
         (dir </> "kernel-v2.db")
         (projected shipped)

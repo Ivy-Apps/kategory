@@ -2387,7 +2387,10 @@ atFanOut = \case
     Out -> False
     Exit -> False
 
--- | A store that is not this kernel's, or a newer kernel's, is bad input: the user moves or upgrades.
+{- | A store that is not this kernel's, or a newer kernel's, or with other
+projections than a refusing open allows, is bad input: the user moves,
+upgrades or restarts.
+-}
 refusalAware ::
     (Error OpenRefusal :> es) =>
     Eff es (Either Failure a) -> Eff es (Either Failure a)
@@ -2419,6 +2422,12 @@ refusalAware act = catchError act (\_ refusal -> pure (Left (refused refusal)))
                     <> ")"
                 )
                 (pure "upgrade state")
+        StaleProjections path ->
+            Failure
+                BadInput
+                (Text.pack path)
+                "projections differ from this state's, and this open rebuilds none"
+                (pure "restart the process with the state now installed: its open rebuilds them")
 
 -- | A disk or process error is the outage exit, never a crash.
 outageAware :: Eff es (Either Failure a) -> Eff es (Either Failure a)
