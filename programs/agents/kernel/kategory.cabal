@@ -636,6 +636,7 @@ library log-testlib
     Effects.Store.MigrationSpec
     Effects.Store.ProjectionSpec
     Effects.Store.ReadSpec
+    Effects.Store.UsageViewSpec
     State.Cli.QuerySpec
     State.Run.FoldSpec
 

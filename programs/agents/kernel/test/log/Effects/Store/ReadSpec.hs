@@ -14,7 +14,7 @@ import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
 import Effects.Log (Log, locked)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (asking, atStore, contextRun)
+import Effects.Store.Fixtures (asking, atStore, cellsOf, column, contextRun)
 import Hedgehog (evalIO, forAll, (===))
 import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..), parseSince)
@@ -441,15 +441,5 @@ linkedRow gap status pr text =
     , text
     ]
 
--- | A report's lines, each split into its cells: no cell holds a raw tab.
-cellsOf :: Text -> [[Text]]
-cellsOf = map (Text.splitOn "\t") . Text.lines
-
 headOf :: Text -> [Text]
 headOf = concat . take 1 . cellsOf
-
--- | A column's cells, under its header.
-column :: Text -> Text -> [Text]
-column name table = case cellsOf table of
-    header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
-    [] -> []

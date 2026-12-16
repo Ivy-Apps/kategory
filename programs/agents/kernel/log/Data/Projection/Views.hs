@@ -12,7 +12,17 @@ import Data.Text qualified as Text
 
 -- | Every view, each after the views and tables it reads.
 views :: [Text]
-views = [sessions, signals, steps, spans, coverage, findings, reviews, sliceMerges]
+views =
+    [ sessions
+    , signals
+    , steps
+    , spans
+    , coverage
+    , findings
+    , reviews
+    , sliceMerges
+    , usage
+    ]
 
 statement :: [Text] -> Text
 statement = Text.intercalate "\n"
@@ -206,4 +216,79 @@ sliceMerges =
         , "                                        -- lines removed, counted alike"
         , "FROM events"
         , "WHERE type = 'slice_merged'"
+        ]
+
+{- | The best-source law: a request's OTel row wins over its hook's or
+plugin's, an estimate, by an explicit rank, so a row stored later never
+displaces it. OTel sends no reasoning, so the estimate's fills it in.
+
+A row finds its run when read, never when written: an agent's row by the
+span of its harness agent id started by then, with no end bound, as
+SendMessage continues an agent past its span's end. A lead's row, or one no span claims, goes to the
+latest root run its session was in by the row's time: a session's subagents
+share it, and one session drives runs one after another. A row neither
+finds is in no run.
+
+Each lookup reads a CTE materialized once: read per row, @v_sessions@ would
+group every event again for each request.
+-}
+usage :: Text
+usage =
+    statement
+        [ "CREATE VIEW v_usage AS"
+        , "-- One row per model request: its best usage row, and the run it belongs to."
+        , "WITH"
+        , "  roots AS MATERIALIZED ("
+        , "    SELECT sessions.session_id, sessions.run_id, sessions.started_at FROM v_sessions AS sessions"
+        , "    JOIN runs ON runs.id = sessions.run_id"
+        , "    WHERE runs.parent_run_id IS NULL"
+        , "  ),"
+        , "  agents AS MATERIALIZED ("
+        , "    SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL"
+        , "  ),"
+        , "  ranked AS ("
+        , "    SELECT"
+        , "      usage.*,"
+        , "      row_number() OVER ("
+        , "        PARTITION BY request_id"
+        , "        ORDER BY CASE source WHEN 'otel' THEN 0 ELSE 1 END, source"
+        , "      ) AS rank,                        -- 1: the request's best row. A hook and a plugin never share a request"
+        , "      max(reasoning_output_tokens) OVER (PARTITION BY request_id) AS reported_reasoning"
+        , "    FROM usage"
+        , "  )"
+        , "SELECT"
+        , "  ranked.source,                        -- otel, hook or plugin: whose counts these are"
+        , "  ranked.request_id,                    -- the provider's id of the request"
+        , "  ranked.session_id,                    -- the harness session that sent it"
+        , "  ranked.agent_id,                      -- the harness agent that sent it. NULL: the session's lead"
+        , "  ranked.parent_agent_id,               -- the agent that spawned it. NULL: none known"
+        , "  ranked.time,                          -- when the request ran"
+        , "  ranked.model,                         -- the model that answered"
+        , "  ranked.effort,                        -- the effort level it named. NULL: none sent"
+        , "  ranked.input_tokens,                  -- every input token, the cache's reads and writes included"
+        , "  ranked.cache_read_input_tokens,       -- input tokens read from the cache"
+        , "  ranked.cache_write_input_tokens,      -- input tokens written to the cache"
+        , "  ranked.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown"
+        , "  ranked.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown"
+        , "  ranked.output_tokens,                 -- every output token, the reasoning included"
+        , "  coalesce(ranked.reasoning_output_tokens, ranked.reported_reasoning) AS reasoning_output_tokens,"
+        , "                                        -- the row's own, else another source's for the request. NULL: none reported"
+        , "  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
+        , "  coalesce(span.run_id, ("
+        , "    SELECT roots.run_id FROM roots"
+        , "    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
+        , "    ORDER BY roots.started_at DESC"
+        , "    LIMIT 1"
+        , "  )) AS run_id,                         -- the run of the agent's span, else the latest root run the session was in"
+        , "                                        -- by then. NULL: in no run"
+        , "  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent"
+        , "  span.step                             -- the step the agent was spawned at. NULL: no span, or none recorded"
+        , "FROM ranked"
+        , "LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
+        , "  SELECT run_id, id FROM agents"
+        , "  WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time"
+        , "  ORDER BY started_at DESC"
+        , "  LIMIT 1"
+        , ")                                       -- a continued agent has several spans: the latest started by the row's time"
+        , "WHERE ranked.rank = 1"
         ]

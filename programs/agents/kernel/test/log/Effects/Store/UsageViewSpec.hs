@@ -1,0 +1,219 @@
+-- | @v_usage@: each request's best usage row, and the run it belongs to.
+module Effects.Store.UsageViewSpec (spec) where
+
+import Data.Either (isRight)
+import Data.Foldable (toList, traverse_)
+import Data.List (nub, sort)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
+import Database.SQLite.Simple qualified as SQLite
+import Effects.Log (locked)
+import Effects.Log qualified as Log
+import Effects.Store.Fixtures (atStore, column, contextRun)
+import Hedgehog (Gen, assert, evalIO, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
+import State.Protocol.UsageGen (genRaw)
+import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
+import State.Run.Event (Event (Started), SessionId (..), Start (..), runIdText)
+import State.Run.Event qualified as Event
+import State.Run.EventGen (run, runId, start)
+import State.Step.Artifact (Shape (OwnPr))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
+
+spec :: Spec
+spec = describe "v_usage" $ do
+    modifyMaxSuccess (const 30) $ do
+        it "reads the same whatever order its rows were stored in" . hedgehog $ do
+            rows <- forAll genRequests
+            shuffled <- forAll (Gen.shuffle rows)
+            inOrder <- evalIO (viewOf rows)
+            reordered <- evalIO (viewOf shuffled)
+            inOrder === reordered
+
+        it "reads the same after rows are sent again" . hedgehog $ do
+            rows <- forAll genRequests
+            again <- forAll (Gen.subsequence rows)
+            once <- evalIO (viewOf rows)
+            twice <- evalIO (viewOf (rows <> again))
+            once === twice
+
+        it
+            "keeps a request's OTel row over a hook's or a plugin's, stored before or after"
+            . hedgehog
+            $ do
+                rows <- forAll genRequests
+                view <- evalIO (viewOf rows)
+                let otel = [raw.requestId | raw@Raw {source = Otel _} <- rows]
+                    kept = zip (column "request_id" view) (column "source" view)
+                zip (map fst kept) (column "estimated" view)
+                    === [(request, if request `elem` otel then "0" else "1") | (request, _) <- kept]
+                [request | (request, "otel") <- kept] === sort (nub otel)
+
+        it "holds one row per request" . hedgehog $ do
+            rows <- forAll genRequests
+            view <- evalIO (viewOf rows)
+            column "request_id" view === sort (nub [raw.requestId | raw <- rows])
+
+        it "keeps each token subset within its total" . hedgehog $ do
+            rows <- forAll genRequests
+            view <- evalIO (viewOf rows)
+            let tokens name = map count (column name view)
+                within cacheRead cacheWrite input = ((+) <$> cacheRead <*> cacheWrite) <= input
+            traverse_
+                assert
+                ( zipWith3
+                    within
+                    (tokens "cache_read_input_tokens")
+                    (tokens "cache_write_input_tokens")
+                    (tokens "input_tokens")
+                    <> zipWith
+                        (\part whole -> maybe True ((<= whole) . Just) part)
+                        (tokens "reasoning_output_tokens")
+                        (tokens "output_tokens")
+                    <> zipWith3
+                        ( \fiveMinutes oneHour whole -> maybe True ((== whole) . Just) ((+) <$> fiveMinutes <*> oneHour)
+                        )
+                        (tokens "cache_write_5m_input_tokens")
+                        (tokens "cache_write_1h_input_tokens")
+                        (tokens "cache_write_input_tokens")
+                )
+
+    it "takes an OTel row's reasoning from the request's hook row" $ do
+        view <-
+            viewOf
+                [lead "r1" "s1" 0 (Otel Nothing), lead "r1" "s1" 0 (Hook Nothing (Just 7))]
+        map (`column` view) ["source", "reasoning_output_tokens"]
+            `shouldBe` [["otel"], ["7"]]
+
+    it
+        "puts a lead's row in the latest root run its session was in by the row's time"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $
+                traverse_
+                    (\(ofRun, at, principal) -> locked ofRun (const ([begin ofRun at principal], ())))
+                    [ (first, 0, ByUser OwnPr)
+                    , (second, 100, ByUser OwnPr)
+                    , (child, 150, ByRole (Parent second Direct) OwnPr minBound)
+                    ]
+            view <-
+                viewAt
+                    dir
+                    [ lead "before" "s1" (-10) (Hook Nothing Nothing)
+                    , lead "in-first" "s1" 50 (Hook Nothing Nothing)
+                    , lead "in-second" "s1" 200 (Hook Nothing Nothing)
+                    , lead "other-session" "s2" 200 (Hook Nothing Nothing)
+                    ]
+            zip (column "request_id" view) (column "run_id" view)
+                `shouldBe` [ ("before", "\\N")
+                           , ("in-first", runIdText first)
+                           , ("in-second", runIdText second)
+                           , ("other-session", "\\N")
+                           ]
+
+    it
+        "puts an agent's row in its span's run, with the span's role and step, past the span's end"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir (locked run (const (toList contextRun, ())))
+            -- No line records a harness agent id yet: set it as bind-bugs will.
+            SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
+                SQLite.execute_
+                    c
+                    "UPDATE spans SET harness_agent_id = 'a0123456789abcdef' WHERE id = 3"
+            view <-
+                viewAt
+                    dir
+                    [ (lead "r1" "s9" 100000 (Hook Nothing Nothing))
+                        { agent = Just "a0123456789abcdef"
+                        }
+                    ]
+            map (`column` view) ["run_id", "role", "step"]
+                `shouldBe` [[runIdText run], ["researcher"], ["research"]]
+  where
+    first = runId "ra1"
+    second = runId "rb2"
+    child = runId "rc3"
+    -- A run's first line, written in session s1 this many seconds after 'epoch'.
+    begin ofRun at principal =
+        Event.Envelope
+            Event.Cli
+            1
+            (addUTCTime at epoch)
+            ofRun
+            Nothing
+            (Just (SessionId "s1"))
+            (Started start {principal})
+
+{- | Requests in any order, each sent by one or two sources with the same
+counts: OTel, and a hook or a plugin, never both.
+-}
+genRequests :: Gen [Raw]
+genRequests = do
+    n <- Gen.int (Range.linear 1 6)
+    requests <- traverse request [1 .. n]
+    Gen.shuffle (concat requests)
+  where
+    request :: Int -> Gen [Raw]
+    request i = Gen.filter (all (isRight . parseUsageRow)) $ do
+        counts <- genRaw
+        let (effort, reasoning) = case counts.source of
+                Otel sent -> (sent, Nothing)
+                Hook sent reported -> (sent, reported)
+                Plugin reported -> (Nothing, reported)
+        sources <-
+            Gen.element
+                [ [Otel effort]
+                , [Hook effort reasoning]
+                , [Plugin reasoning]
+                , [Otel effort, Hook effort reasoning]
+                , [Otel effort, Plugin reasoning]
+                ]
+        pure
+            [counts {requestId = "req-" <> Text.pack (show i), source} | source <- sources]
+
+-- | A request of a session's lead, this many seconds after 'epoch'.
+lead :: Text -> Text -> NominalDiffTime -> Source Text -> Raw
+lead requestId session at source =
+    Raw
+        { requestId
+        , session
+        , agent = Nothing
+        , parentAgent = Nothing
+        , time = addUTCTime at epoch
+        , model = "claude-opus-4-5"
+        , source
+        , input = 100
+        , cacheRead = 10
+        , cacheWrite = 0
+        , cacheWrite5m = Nothing
+        , cacheWrite1h = Nothing
+        , output = 20
+        }
+
+epoch :: UTCTime
+epoch = UTCTime (fromGregorian 2026 1 1) 0
+
+-- | v_usage, by request, after these rows are stored one by one in a new store.
+viewOf :: [Raw] -> IO Text
+viewOf rows = withSystemTempDirectory "state-usage" (`viewAt` rows)
+
+viewAt :: FilePath -> [Raw] -> IO Text
+viewAt dir rows =
+    atStore dir $ do
+        traverse_
+            (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
+            rows
+        either (error . show) id <$> Log.sql "SELECT * FROM v_usage ORDER BY request_id"
+
+-- | A count's cell; NULL is none.
+count :: Text -> Maybe Integer
+count "\\N" = Nothing
+count cell = Just (read (Text.unpack cell))

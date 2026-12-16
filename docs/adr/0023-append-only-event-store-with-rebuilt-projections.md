@@ -14,6 +14,8 @@ once.
 state command --append, one transaction--> runs, events, blobs   permanent, append-only
 events        --decode, fold------------> trace                  pure
 trace         --rows, same transaction--> projections            rebuilt, never written by hand
+hook, listener --a request's counts-----> usage                  permanent, append-only, never folded
+usage, projections --best row, its run--> v_usage                a view, resolved when read
 ```
 
 ## Decision
@@ -31,13 +33,31 @@ trace         --rows, same transaction--> projections            rebuilt, never 
   So two processes never give two events the same seq. A batch's seqs
   follow the log's densely from 1: a duplicate or a gap throws, as a
   writer's bug.
-- **Three permanent tables.** `events` is the only truth: one row per
-  event, its envelope as columns and its payload as `data`, one JSON
+- **Four permanent tables.** `events` is the only truth of a run: one row
+  per event, its envelope as columns and its payload as `data`, one JSON
   object. `runs` is a write-once index of each run's first event, inserted
   in that event's transaction. `blobs` holds file content by sha256.
-  Triggers make all three append-only: UPDATE, DELETE and
-  `INSERT OR REPLACE` abort. A wrong line is voided by a new event
-  (ADR 0014).
+  `usage` holds one model request's token counts per source (`otel`,
+  `hook`, `plugin`), unique on (`request_id`, `source`): a request sent
+  again is a no-op. It is the one permanent table outside every run's log:
+  hooks and the OTel listener write it, nothing folds it, and a row finds
+  its run only when read. Triggers make all four append-only: UPDATE,
+  DELETE and `INSERT OR REPLACE` abort. A wrong line is voided by a new
+  event (ADR 0014).
+- **The best-source law.** The view `v_usage` holds one row per request:
+  its OTel row when one exists, else its hook's or plugin's, marked
+  `estimated`. An explicit rank decides, so no row stored later displaces
+  an OTel row, and the view is the same whatever order the rows came in.
+  OTel reports no reasoning, so an OTel row takes the request's reasoning
+  from its estimate's row. The run is resolved when read: an agent's row
+  by its span's harness agent id, else the latest root run its session was
+  in by the row's time.
+- **Harness token quirks live in one kernel module.** Each harness counts
+  tokens its own way. `State.Protocol.Usage` normalizes every source to
+  the OpenTelemetry GenAI conventions (input includes the cache, output
+  the reasoning) and holds the harness event names. This deviates from the
+  kernel's vendor-free rule (`.claude/rules/agents-kernel.md`) on purpose:
+  one module owns the quirks, so the rows mean one thing whoever sent them.
 - **A file of our own.** The first migration sets `application_id`
   1263685196 (the bytes `KRNL`), and `user_version` counts the migrations
   applied. Open refuses a file with another `application_id` or a newer

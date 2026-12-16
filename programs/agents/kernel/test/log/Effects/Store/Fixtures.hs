@@ -13,6 +13,8 @@ module Effects.Store.Fixtures (
     fileRef,
     asking,
     stopgapPool,
+    cellsOf,
+    column,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -21,6 +23,8 @@ import Data.Map.Strict qualified as Map
 import Data.Payload.Event (eventRow, runRow)
 import Data.Payload.Upcast (Upcasts, shipped)
 import Data.Projection (Projections)
+import Data.Text (Text)
+import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQLite
 import Doubles.Environment (runEnvironmentGiven)
@@ -421,3 +425,13 @@ atStoreWith upcasts dir program =
             $ program
         )
         >>= either (fail . show) pure
+
+-- | A report's lines, each split into its cells: no cell holds a raw tab.
+cellsOf :: Text -> [[Text]]
+cellsOf = map (Text.splitOn "\t") . Text.lines
+
+-- | A column's cells, under its header.
+column :: Text -> Text -> [Text]
+column name table = case cellsOf table of
+    header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
+    [] -> []
