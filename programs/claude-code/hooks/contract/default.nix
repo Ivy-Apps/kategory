@@ -21,6 +21,12 @@ let
       ./model.py
     ];
   };
+
+  # check.sh's inputs, shared by its two modes.
+  probeEnv = {
+    inherit python;
+    probe = "${src}/probe.py";
+  };
 in
 {
   # `vocabulary`: the hook vocabulary programs/agents exposes as
@@ -46,17 +52,19 @@ in
 
       observed = pkgs.runCommand "probe-agents-hooks-observed" {
         nativeBuildInputs = [ claude-code ];
-      } ''${python} ${src}/probe.py record ${settings} "$out"'';
+        env = probeEnv // {
+          settings = "${settings}";
+        };
+      } "bash ${./check.sh} record";
     in
-    pkgs.runCommand "probe-agents-hooks"
-      {
-        nativeBuildInputs = [ claude-code ];
-        passthru = { inherit observed; };
-      }
-      ''
-        set -o pipefail
-        ${python} ${src}/probe.py compare ${./snapshot.json} ${observed} | tee "$out"
-      '';
+    pkgs.runCommand "probe-agents-hooks" {
+      nativeBuildInputs = [ claude-code ];
+      env = probeEnv // {
+        snapshot = "${./snapshot.json}";
+        observed = "${observed}";
+      };
+      passthru = { inherit observed; };
+    } "bash ${./check.sh} compare";
 
   runner = shellCheck.writeShellApplication {
     name = "probe-agents-hooks";
