@@ -98,18 +98,31 @@ let
     execute = "deny";
   }
   # The tools OpenCode 2.5.1 adds that 1.19.6 did not offer, off so the
-  # agents keep the tool set the harness was built on. A denied tool leaves
-  # every request. The plugin removes opencode_worktree_remove, which OpenCode
-  # checks against `edit`.
+  # agents keep the tool set the harness was built on: every tool its binary
+  # registers, diffed against 1.19.6's, renames (bash, task, apply_patch) and
+  # MCP servers' tools aside. Most sit behind an experimental flag or a
+  # desktop app. A denied tool leaves every request. The plugin removes
+  # opencode_worktree_remove, which OpenCode checks against `edit`.
   // lib.genAttrs v2OnlyTools (_: "deny");
   v2OnlyTools = [
     "automation_*"
+    # The desktop app's browser tabs.
+    "browser_*"
+    # Code Mode's: stops a background job.
+    "cancel"
+    # A session's working directory, which may move to another machine.
+    "cd"
     "classify"
+    "console_watch_*"
     "generate_image"
     "generate_video"
-    # Its sessions, worktrees, models and MCP events and resources: no tool
-    # 1.19.6 offered starts with opencode_.
+    # The other machines: list, copy, move, forward and unforward. A path
+    # guard never sees a path on another machine.
+    "machine_*"
+    # Its sessions, worktrees, models, artifacts and MCP events and resources:
+    # no tool 1.19.6 offered starts with opencode_.
     "opencode_*"
+    "request_secret"
   ];
 
   renderRoles = import ./codegen/role.nix {
