@@ -33,7 +33,6 @@ from agent_hook import (
     Model,
     ModelId,
     Origin,
-    PromptExpansion,
     ProviderName,
     Request,
     RequestId,
@@ -41,7 +40,6 @@ from agent_hook import (
     Root,
     SessionId,
     SessionStart,
-    SkillName,
     Source,
     Spawned,
     Tool,
@@ -111,10 +109,6 @@ def idle(running: Sequence[str] = (), messages: Sequence[Json] = ()) -> JsonObje
 
 def failed(error: Json) -> JsonObject:
     return envelope("failed", error=error)
-
-
-def command(name: str) -> JsonObject:
-    return envelope("command", command=name)
 
 
 def judged(payload: JsonObject) -> Judged:
@@ -774,19 +768,6 @@ def test_a_later_message_starts_nothing() -> None:
     assert parse_opencode(message(first=False, created=False), TOOLS) == ()
 
 
-def test_a_command_expands_a_skill() -> None:
-    assert parse_opencode(command("engineer"), TOOLS) == (
-        PromptExpansion(
-            SESSION,
-            CWD,
-            BUILD_LEAD,
-            SkillName("engineer"),
-            None,
-            harness=HARNESS,
-        ),
-    )
-
-
 def test_the_root_going_idle_stops_the_lead_with_its_running_children() -> None:
     assert parse_opencode(idle([CHILD]), TOOLS) == (
         AgentStop(SESSION, CWD, BUILD_LEAD, (AgentId(CHILD),), harness=HARNESS),
@@ -1095,7 +1076,6 @@ well_formed = st.builds(
         st.builds(spawned, st.just(SPAWN_ARGS), ids),
         st.builds(ended_of, end_states, any_messages, st.lists(ids), st.none() | ids),
         st.builds(message_of, st.booleans(), st.booleans(), asked_models),
-        st.builds(command, st.text()),
         st.builds(idle, st.lists(ids), any_messages),
         st.builds(failed, json_values),
     ),
@@ -1158,7 +1138,6 @@ FIELDS = [
     "messages",
     "first",
     "created",
-    "command",
     "running",
     "metadata",
     "error",

@@ -11,7 +11,7 @@ their vendor-free name; the manifest is the hooks, each event's in order.
 The envelope, one JSON object, for OpenCode 2.5's V2 plugin API. Ids are
 OpenCode's session ids:
 
-    hook       before | after | message | command | idle | ended | failed
+    hook       before | after | message | idle | ended | failed
     sessionID  the session that called
     rootID     its root session, the lead's: sessionID itself for the lead
     agent      the calling session's agent name, null when not yet known; the
@@ -41,8 +41,7 @@ OpenCode's session ids:
                                        this OpenCode process saw
                created                 whether this process saw session.created
                model                   the ModelRef it runs on, null when unknown
-    command:   command                 the typed command's name
-    idle:      running                 experimental.idle: the session's
+    idle:     running                 experimental.idle: the session's
                messages                background children still running, and
                                        its assistant messages
     ended:     metadata                a child's end, session.synthetic's
@@ -162,7 +161,6 @@ from agent_hook import (
     SessionEnded,
     SessionId,
     SessionStart,
-    SkillName,
     Source,
     Spawned,
     Tool,
@@ -393,7 +391,7 @@ def table_tools(entry: Json) -> list[Json]:
             raise ValueError(f"not a tool table entry: {entry!r}")
 
 
-def parse_opencode(payload: Json, tools: ToolNames) -> Asked:  # noqa: PLR0911 - one return per envelope
+def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
     match payload:
         case {"directory": str(directory)}:
             session, caller = parse_caller(payload)
@@ -482,19 +480,6 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:  # noqa: PLR0911 -
         case {"hook": "failed", "error": error}:
             kind, detail = execution_error(error)
             return (AgentError(session, cwd, caller, kind, detail, harness=HARNESS),)
-        case {"hook": "command", "command": str(command)}:
-            # The plugin passes only the command's name: its arguments are
-            # unknown here, so no goal is captured from them.
-            return (
-                PromptExpansion(
-                    session,
-                    cwd,
-                    caller,
-                    SkillName(command),
-                    None,
-                    harness=HARNESS,
-                ),
-            )
         case {
             "hook": "idle",
             "running": list() as running,
@@ -504,7 +489,7 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:  # noqa: PLR0911 -
                 session, cwd, caller, running_ids(running), model_calls(messages)
             )
         case _:
-            kinds = "before, after, message, command, idle, ended or failed"
+            kinds = "before, after, message, idle, ended or failed"
             raise ValueError(f"not a {kinds} envelope with its fields")
 
 
@@ -565,7 +550,7 @@ def vendor_free(tools: ToolNames, name: str) -> Tool:
 
 
 def tool_cwd(cwd: Path, tool: Tool, args: JsonObject) -> Path:
-    """Where the call runs: a bash call's `workdir`, relative to the instance
+    """Where the call runs: a shell call's `workdir`, relative to the instance
     directory, else that directory. The kernel tells a run by it."""
     match tool, args.get("workdir"):
         case Tool.SHELL, str(workdir):
