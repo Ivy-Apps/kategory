@@ -5,7 +5,8 @@ and obvious negligence, nothing else. `none` is a good answer.
 
 **Precision over recall: report only what is not arguable.** A false
 finding costs more trust than a missed one: when unsure, stay quiet or rate
-lower. Test each finding: if the author said "that's fine", would we argue?
+lower. House-rule and data-model findings are exempt from "stay quiet":
+report them. Test each finding: if the author said "that's fine", would we argue?
 A bug or data-model finding we would argue about is reported, as Potential.
 Any other point we would argue about is dropped. One override: a plain
 contradiction of a written **house rule** is a finding, quoted verbatim -
@@ -31,8 +32,8 @@ engineering instructions and the `ui-coding` skill.
   never fail, or a bug fix with no test that was red before it.
 - **Minor** - any other plain violation of a written house rule, DRY and the
   test rules included, or an approach no competent engineer would choose that
-  still works. A repo rule is rated by its harm. An engineering rule is
-  Minor at most, except the bar's Major cases.
+  still works. A broken repo or engineering rule takes the `category` Rule
+  cap below, except the bar's Major cases.
 - **Nit** - only nearly free and plainly right: a user-facing typo, an unused
   import the diff added. Raise no pure-taste nitpick. A placeholder or test
   constant is a Nit at most.
