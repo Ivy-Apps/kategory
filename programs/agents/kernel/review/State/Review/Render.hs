@@ -542,7 +542,7 @@ summaryParts commentsOf view =
     (unverified, dropped) =
         partitionEithers
             [ case why of
-                DroppedUnsettled _ -> Left line
+                DroppedUnsettled _ _ -> Left line
                 DroppedUnproven _ -> Right line
                 DroppedDisproven _ -> Right line
             | kept <- keptAll
@@ -618,7 +618,7 @@ unsettledBlocking :: [Kept] -> [FindingId]
 unsettledBlocking keptAll =
     [ kept.finding.id
     | kept <- keptAll
-    , Treatment.Collapsed (DroppedUnsettled severity) <- [kept.treatment]
+    , Treatment.Collapsed (DroppedUnsettled severity _) <- [kept.treatment]
     , Right _ <- [blocking severity]
     ]
 
@@ -947,7 +947,7 @@ droppedLine kept why =
     label = case why of
         DroppedUnproven _ -> "Unproven"
         DroppedDisproven _ -> "Disproven"
-        DroppedUnsettled _ -> "Not verified"
+        DroppedUnsettled _ _ -> "Not verified"
 
 discardLabel :: Discard -> Text
 discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))

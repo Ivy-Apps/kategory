@@ -19,7 +19,7 @@ import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
-import State.Review.Clamp (capSourceName)
+import State.Review.Clamp (Capped (..), capSourceName)
 import State.Review.Finding (
     Category (..),
     Confidence (..),
@@ -89,25 +89,27 @@ import State.Review.Report (
     Reported (..),
     ReviewReport (..),
     Shown (..),
-    checkingName,
     level,
     printed,
     progressOf,
     reported,
     runFacts,
+    verificationName,
  )
 import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
-    Checking (..),
+    Dropped (..),
     Evidence (..),
     FixVerdict (..),
     GroupStanding (..),
     Quote (..),
     Reason (..),
+    Treatment (..),
     Unchecked (..),
+    Unverdicted (..),
     Verification (..),
  )
 import State.Run.Event (
@@ -194,6 +196,11 @@ spec = describe "State.Review.Report" $ do
                         Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
                     }
                 `shouldBe` Just [Just (Aeson.String "unproven")]
+
+        it "names a pr-review Major no verifier settled placement unsettled" $
+            placementsOf
+                (finished [findingAt "2.blockers.1" inHunk Major]) {flow = PrReview}
+                `shouldBe` Just [Just (Aeson.String "unsettled")]
 
         it "locates a Proven finding at its evidence's line, its fingerprint unchanged" $ do
             let raised = findingAt "2.blockers.1" outsideHunk Major
@@ -475,17 +482,13 @@ spec = describe "State.Review.Report" $ do
                     , "cappedBy" .= map capSourceName [minBound .. maxBound]
                     , "verification"
                         .= map
-                            checkingName
-                            ( map
-                                Checked
-                                [ provenAt Major
-                                , Unproven (Reason (text "No trace found."))
-                                , Disproven
-                                    (Reason (text "It holds."))
-                                    (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
-                                ]
-                                <> [Pending, NotChecked VerifierGaveNone]
-                            )
+                            verificationName
+                            [ Counts Major Uncapped (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            , Collapsed (DroppedUnproven Major)
+                            , Collapsed (DroppedDisproven Major)
+                            , Collapsed (DroppedUnsettled Major AwaitingVerdict)
+                            , Collapsed (DroppedUnsettled Major (NoVerdict VerifierGaveNone))
+                            ]
                     ]
                 )
                 <> "\n"

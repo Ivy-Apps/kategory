@@ -25,7 +25,7 @@ module State.Review.Report (
     KeptWeighed (..),
     DroppedWeighed (..),
     reported,
-    checkingName,
+    verificationName,
     schemaName,
 ) where
 
@@ -125,12 +125,11 @@ import State.Review.Render (
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
-    Checking (..),
     Dropped (..),
     Treatment (..),
-    checking,
+    Unverdicted (..),
+    VerificationCase (..),
     shownSeverity,
-    verificationCase,
     verificationCaseText,
  )
 import State.Run.Event (
@@ -528,9 +527,9 @@ weighedProperties = \case
     Posted _ _ KeptUnweighed -> []
     Suppressed _ DroppedUnweighed -> []
     Suppressed _ (WeighedDropped stated) -> [exposureJson stated]
-    Posted _ _ (WeighedKept stated checked treatment) ->
+    Posted _ _ (WeighedKept stated treatment) ->
         exposureJson stated
-            : ("verification" .= checkingName checked)
+            : ("verification" .= verificationName treatment)
             : clamped treatment
   where
     exposureJson stated = "exposure" .= statedName stated
@@ -630,15 +629,25 @@ placementName = \case
     Posted _ (Posts Summary) _ -> Just "summary"
     Posted _ (CollapsedAs (DroppedDisproven _)) _ -> Just "disproved"
     Posted _ (CollapsedAs (DroppedUnproven _)) _ -> Just "unproven"
-    Posted _ (CollapsedAs (DroppedUnsettled _)) _ -> Just "unsettled"
+    Posted _ (CollapsedAs (DroppedUnsettled _ _)) _ -> Just "unsettled"
     Suppressed _ _ -> Nothing
 
--- | Where a kept finding's verification stands: the verifier's verdict, else @pending@ or @not_checked@.
-checkingName :: Checking -> Text
-checkingName = \case
-    Checked verification -> verificationCaseText (verificationCase verification)
-    Pending -> "pending"
-    NotChecked _ -> "not_checked"
+{- | Where a kept finding's verification stands, as its treatment holds it:
+the verifier's verdict, else @pending@ or @not_checked@.
+-}
+verificationName :: Treatment -> Text
+verificationName = \case
+    Counts {} -> verificationCaseText ProvenCase
+    Flagged _ -> verificationCaseText UnprovenCase
+    Collapsed (DroppedUnproven _) -> verificationCaseText UnprovenCase
+    Collapsed (DroppedDisproven _) -> verificationCaseText DisprovenCase
+    CountsPending _ -> pending
+    Collapsed (DroppedUnsettled _ AwaitingVerdict) -> pending
+    CountsUnchecked _ _ -> notChecked
+    Collapsed (DroppedUnsettled _ (NoVerdict _)) -> notChecked
+  where
+    pending = "pending"
+    notChecked = "not_checked"
 
 verdictName :: Verdict -> Text
 verdictName = \case
@@ -737,10 +746,10 @@ before pr-review clamped severities.
 data KeptWeighed
     = -- | An engineer's child review's finding.
       KeptUnweighed
-    | {- | A pr-review finding: the exposure its reviewer stated, where its
-      verification stands, and how the review treats it.
+    | {- | A pr-review finding: the exposure its reviewer stated, and how the
+      review treats it, which holds where its verification stands.
       -}
-      WeighedKept Stated Checking Treatment
+      WeighedKept Stated Treatment
     deriving stock (Eq, Show)
 
 -- | How the review weighed a dropped finding: of a pr-review, by the exposure its reviewer stated.
@@ -775,11 +784,7 @@ reported hunks view (finding, decision) = case (origin current finding.id, decis
                 (placement hunks current held)
                 ( case view.flow of
                     Review -> KeptUnweighed
-                    PrReview ->
-                        WeighedKept
-                            finding.exposure
-                            (checking view.verifications view.standings finding.id)
-                            held.treatment
+                    PrReview -> WeighedKept finding.exposure held.treatment
                 )
             )
     suppressedAs baseline reason =

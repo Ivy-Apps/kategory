@@ -24,6 +24,7 @@ module State.Review.Verification (
     stageOf,
     Treatment (..),
     Dropped (..),
+    Unverdicted (..),
     treatment,
     prTreatment,
     countedSeverity,
@@ -213,12 +214,17 @@ data Treatment
 {- | Why a kept finding collapses, and the severity it shows at, so every
 'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
 Disproven one. An unsettled one, which no verifier gave a verdict in a
-pr-review, shows triage's under the caps of its own facts ('clamp').
+pr-review, shows triage's under the caps of its own facts ('clamp'), and
+whether a verifier may still give one.
 -}
 data Dropped
     = DroppedUnproven Severity
     | DroppedDisproven Severity
-    | DroppedUnsettled Severity
+    | DroppedUnsettled Severity Unverdicted
+    deriving stock (Eq, Show)
+
+-- | Why a pr-review finding has no verdict: one may still come, or none ever will, and why.
+data Unverdicted = AwaitingVerdict | NoVerdict Unchecked
     deriving stock (Eq, Show)
 
 {- | A kept finding's treatment in an engineer's child review, from triage's
@@ -261,12 +267,12 @@ prTreatment codeOf stated category reviewed triaged = \case
             evidence
     Checked (Unproven _) -> Collapsed (DroppedUnproven triaged)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
-    NotChecked _ -> unsettled
-    Pending -> unsettled
+    NotChecked why -> unsettled (NoVerdict why)
+    Pending -> unsettled AwaitingVerdict
   where
     unsettled =
         Collapsed
-            (DroppedUnsettled (clamp triaged stated category (codeOf reviewed :| [])))
+            . DroppedUnsettled (clamp triaged stated category (codeOf reviewed :| []))
 
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
@@ -287,7 +293,7 @@ shownSeverity = \case
     Flagged BlockingMajor -> Major
     Collapsed (DroppedUnproven severity) -> severity
     Collapsed (DroppedDisproven severity) -> severity
-    Collapsed (DroppedUnsettled severity) -> severity
+    Collapsed (DroppedUnsettled severity _) -> severity
 
 -- | Why the kernel refuses one verdict.
 data VerifyRefusal
