@@ -792,7 +792,10 @@ priorityOf = \case
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
     Judged verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
-    Incomplete _ -> "## ❓ Review incomplete"
+    Incomplete _ -> "## ❓ " <> incompleteTitle
+
+incompleteTitle :: Text
+incompleteTitle = "Review incomplete"
 
 verdictEmoji :: MergeVerdict -> Text
 verdictEmoji = \case
@@ -1052,11 +1055,11 @@ legend =
     [ "- "
         <> severityLabel severity
         <> ": "
-        <> Text.toLower (verdictTitle (severityVerdict severity))
+        <> mergeVerdictText (severityVerdict severity)
     | severity <- worstFirst
     ]
         <> [ "- A requirement not met: "
-                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
+                <> mergeVerdictText (judgementVerdict NotMet)
            , confidenceLine
            , "- No verdict while a reviewer failed or the review read under "
                 <> tshow coveragePercent
@@ -1078,25 +1081,19 @@ incomplete review's reasons are 'shortfallList', above it.
 firedRule :: Verdict -> [Severity] -> Text
 firedRule verdict severities = case verdict of
     Judged DontMerge ->
-        provenCount DontMerge
-            <> ". Any "
-            <> provenTrigger DontMerge
-            <> " means "
-            <> mergeVerdictText DontMerge
-            <> "."
+        provenCount DontMerge <> ". Any " <> means DontMerge
     Judged ChangesNeeded ->
         provenCount ChangesNeeded
             <> " and no "
             <> provenTrigger DontMerge
             <> ". A "
-            <> provenTrigger ChangesNeeded
-            <> " means "
-            <> mergeVerdictText ChangesNeeded
-            <> "."
+            <> means ChangesNeeded
     Judged Mergeable ->
         "No " <> provenBlocking <> ". Unproven findings are listed but never count."
     Incomplete _ ->
-        "No verdict: data a verdict needs is missing, as listed above. Missing data never reads as "
+        "No verdict: "
+            <> missingData
+            <> ", as listed above. Missing data never reads as "
             <> verdictTitle Mergeable
             <> "."
   where
@@ -1106,6 +1103,7 @@ firedRule verdict severities = case verdict of
                 (length (filter (`elem` trigger) severities))
                 (provenTrigger merge)
                 (proven ((<> "s") . severityName) trigger)
+    means merge = provenTrigger merge <> " means " <> mergeVerdictText merge <> "."
 
 -- | One short line on what each verdict but this one needs, worst first.
 otherVerdicts :: Verdict -> Text
@@ -1113,16 +1111,21 @@ otherVerdicts fired =
     "Other verdicts: "
         <> Text.unwords
             ( [needs merge | merge <- reverse [minBound .. maxBound], Judged merge /= fired]
-                <> [ "Review incomplete means data a verdict needs is missing."
+                <> [ incompleteTitle <> " means " <> missingData <> "."
                    | Judged _ <- [fired]
                    ]
             )
   where
     needs merge =
         verdictTitle merge <> case merge of
-            DontMerge -> " needs a " <> provenTrigger DontMerge <> "."
-            ChangesNeeded -> " needs a " <> provenTrigger ChangesNeeded <> "."
+            DontMerge -> needsTrigger merge
+            ChangesNeeded -> needsTrigger merge
             Mergeable -> " needs no " <> provenBlocking <> "."
+    needsTrigger merge = " needs a " <> provenTrigger merge <> "."
+
+-- | Why a review gives no verdict, in running text.
+missingData :: Text
+missingData = "data a verdict needs is missing"
 
 -- | @proven blocker@: what this verdict takes ('verdictTrigger').
 provenTrigger :: MergeVerdict -> Text

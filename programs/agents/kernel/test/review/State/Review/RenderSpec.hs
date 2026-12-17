@@ -2129,7 +2129,7 @@ viewWith current findings =
         { flow = Review
         , round = current
         , pr = prUrl
-        , headSha = Just (Sha "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")
+        , headSha = Just headOf
         , fuel = Max
         , ran =
             RunFacts
