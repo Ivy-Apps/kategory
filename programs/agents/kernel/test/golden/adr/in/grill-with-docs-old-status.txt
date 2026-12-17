@@ -1,0 +1,7 @@
+---
+status: superseded by ADR-0004
+---
+
+# Use a REST API between Ordering and Billing
+
+Ordering calls Billing over HTTP after checkout, because it is the simplest thing that works today.

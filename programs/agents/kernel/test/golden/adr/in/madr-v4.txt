@@ -1,0 +1,25 @@
+---
+# These are optional metadata elements. Feel free to remove any of them.
+status: "accepted"
+date: 2024-09-17
+decision-makers: Alice, Bob
+---
+
+# Use YAML front matter for metadata
+
+## Context and Problem Statement
+
+Where do status, date and decision-makers live?
+
+## Considered Options
+
+* YAML front matter
+* Bullet list under the title
+
+## Decision Outcome
+
+Chosen option: "YAML front matter", because tools can read it.
+
+### Consequences
+
+* Good, because it is machine-readable.

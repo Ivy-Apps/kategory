@@ -293,7 +293,11 @@ marker = \case
             , gradleLine (contains "pitest")
             ]
 
--- | Where ADRs live: Nygard's docs/adr, adr-tools' doc/adr and MADR's docs/decisions.
+{- | Where ADRs live: Nygard's docs/adr, adr-tools' doc/adr and MADR's docs/decisions.
+The review's ADR index keeps its own, wider list in
+'State.Review.Adr.fallbackDirs': it finds one ADR directory to index, this
+one every directory to scan, and neither program depends on the other.
+-}
 adrDirs :: [RepoPath]
 -- Each name is relative and non-empty, so 'repoPath' drops none.
 adrDirs = mapMaybe repoPath ["docs/adr", "docs/decisions", "doc/adr"]

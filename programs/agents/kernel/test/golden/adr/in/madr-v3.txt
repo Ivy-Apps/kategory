@@ -1,0 +1,20 @@
+---
+status: superseded by [ADR-0007](0007-use-madr-4.md)
+date: 2022-11-05
+deciders: Alice
+---
+# Use Markdown Any Decision Records
+
+## Context and Problem Statement
+
+We want to record any decisions made in this project.
+Which format and structure should these records follow?
+
+## Considered Options
+
+* MADR 3.0.0
+* Michael Nygard's template
+
+## Decision Outcome
+
+Chosen option: "MADR 3.0.0", because it is lean.

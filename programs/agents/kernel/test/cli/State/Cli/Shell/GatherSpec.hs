@@ -15,20 +15,35 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
 import Effects.Ctx (CtxDiff (..))
+import Effects.Git (Git (ListBlobs))
 import State.Category.Flow (Branches (End), Flow (..))
 import State.Category.Graph (Node (At), OpenGraph (..), graph)
 import State.Category.Meter (AtCap (Stop))
 import State.Cli.Shell qualified as Shell
-import State.Cli.Shell.World (World (..), headOf, inWorld, newWorld, onGitHub)
+import State.Cli.Shell.World (
+    World (..),
+    headOf,
+    inWorld,
+    newWorld,
+    onGitHub,
+    withChanges,
+ )
 import State.Cli.Shell.World qualified as World
 import State.Flow.Block qualified as Block
 import State.FlowName (ReviewedFlow (..))
 import State.LineCounts (Lines (..))
 import State.Protocol.Advice (Readiness (IsReady))
-import State.Review.Finding (Finding (..), findingIdText)
+import State.Review.Adr (BlobId (..))
+import State.Review.Adr qualified as Adr
+import State.Review.Finding (Finding (..), Path, findingIdText)
+import State.Review.Fixtures qualified as Fixtures
 import State.Review.Gather (similarPrsQuery)
 import State.Review.Log qualified as Log
+import State.Review.Render (Hunk (..))
 import State.Run.Event (
     Branch (..),
     Event (..),
@@ -40,6 +55,7 @@ import State.Run.Event (
 import State.Run.EventGen (logOf, start, started)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.Fold qualified as Fold
+import State.Show (tshow)
 import State.Step.Artifact (ReviewTarget (..), parseRepo, shaText)
 import State.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -123,6 +139,87 @@ spec = describe "State.Cli.Shell gather" $ do
         gatherWith (\w -> w {originShas = []}) >>= (`shouldSatisfy` isLeft)
     it "fails, logging nothing, when ctx fails" $
         gatherWith (\w -> w {ctxDiffs = []}) >>= (`shouldSatisfy` isLeft)
+    -- These ADRs sit in docs/adrs, as the adr-refs check reads a numbered
+    -- path in docs/adr as a reference to one of this repo's own ADRs.
+    it "logs the ADR index at the PR head, marking each ADR the PR changes" $ do
+        gathered <-
+            gatherWith
+                ( withChanges [(Fixtures.path "docs/adrs/0002-y.md", Hunk 1 1)]
+                    . atHead
+                        [ ("docs/adrs/0001-use-x.md", "# Use X\n")
+                        , ("docs/adrs/0002-y.md", "# Y\n")
+                        , ("CONTEXT.md", "Terms.\n")
+                        ]
+                )
+        fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
+            `shouldBe` Right
+                ( Just
+                    ( Text.intercalate
+                        "\n"
+                        [ adrHeading
+                        , "- docs/adrs/0002-y.md - Y [changed in this PR]"
+                        , "- docs/adrs/0001-use-x.md - Use X"
+                        , "Glossary: CONTEXT.md"
+                        ]
+                    )
+                , []
+                )
+    it "reads the ADRs in the directory .adr-dir names" $ do
+        gathered <-
+            gatherWith
+                ( atHead
+                    [(".adr-dir", "decisions\n"), ("decisions/0001-a.md", "# A\n")]
+                )
+        fmap (lookup "adr_index" . sourcesOf . fst) gathered
+            `shouldBe` Right (Just (adrHeading <> "\n- decisions/0001-a.md - A"))
+    it "reads the fallback directory when .adr-dir names one outside the repo" $ do
+        gathered <-
+            gatherWith
+                (atHead [(".adr-dir", "../x\n"), ("docs/adrs/0001-a.md", "# A\n")])
+        fmap (lookup "adr_index" . sourcesOf . fst) gathered
+            `shouldBe` Right (Just (adrHeading <> "\n- docs/adrs/0001-a.md - A"))
+    it "logs no ADR index for a repo with no ADR, and says nothing" $ do
+        gathered <- gatherWith id
+        fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
+            `shouldBe` Right (Nothing, [])
+    it
+        "still gathers when git cannot list the head, logging no ADR index and saying why"
+        $ do
+            world <- newWorld
+            modifyIORef' world (atHead [("docs/adrs/0001-a.md", "# A\n")] . onGitHub)
+            gathered <-
+                inWorld world (failingListing (Shell.gatherSources (atGather (ReviewsPr pr))))
+            fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
+                `shouldBe` Right
+                    ( Nothing
+                    , ["ADR index skipped: user error (git ls-tree: fatal: not a tree object)"]
+                    )
+    it "reads only the newest ADRs, never the blob of one past the most it reads" $ do
+        world <- newWorld
+        let adrs =
+                [ ( "docs/adrs/" <> Text.justifyRight 4 '0' (tshow n) <> "-a.md"
+                  , "# A " <> tshow n <> "\n"
+                  )
+                | n <- [1 .. Adr.maxRead + 1]
+                ]
+        modifyIORef' world (atHead adrs . onGitHub)
+        gathered <-
+            inWorld
+                world
+                ( unreadableBlob
+                    (Fixtures.path "docs/adrs/0001-a.md")
+                    (Shell.gatherSources (atGather (ReviewsPr pr)))
+                )
+        fmap
+            ( bimap
+                ( fmap (Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines)
+                    . lookup "adr_index"
+                    . sourcesOf
+                )
+                (filter adrLine)
+            )
+            gathered
+            `shouldBe` Right (Just True, [])
     it
         "walks a review run by state next from its gather, through review_plan, its reviewers and triage, to its hand-back"
         $ do
@@ -391,6 +488,37 @@ injection =
 -- | GitHub's Gather reply with this PR body.
 withBody :: Text -> World -> World
 withBody body w = w {graphql = [(query, World.prReplyOf body []) | (query, _) <- w.graphql]}
+
+-- | The repo holding these files, by path, at the PR's head.
+atHead :: [(Text, Text)] -> World -> World
+atHead files w = w {committed = [((World.prHead, path), text) | (path, text) <- files]}
+
+-- | The ADR index's first line.
+adrHeading :: Text
+adrHeading =
+    "ADRs at the PR head: read one at the head before raising a finding on it; raise a deviation as `Rule <path>`."
+
+-- | Whether a told line is about the ADR index.
+adrLine :: Text -> Bool
+adrLine = Text.isPrefixOf "ADR index"
+
+-- | Git whose @ls-tree@ fails, as on a commit whose trees are gone; every other call as before.
+failingListing :: (Git :> es) => Eff es a -> Eff es a
+failingListing = interpose $ \env -> \case
+    ListBlobs _ _ -> throwIO (userError "git ls-tree: fatal: not a tree object")
+    other -> passthrough env other
+
+{- | Git whose blob at this path does not read, as one @ls-tree@ lists but
+@cat-file@ cannot read; every other call as before.
+-}
+unreadableBlob :: (Git :> es) => Path -> Eff es a -> Eff es a
+unreadableBlob at = interpose $ \env -> \case
+    ListBlobs sha specs -> map broken <$> passthrough env (ListBlobs sha specs)
+    other -> passthrough env other
+  where
+    broken file
+        | file.path == at = file {Adr.blob = BlobId "dead"}
+        | otherwise = file
 
 -- | Each diff index's lines, in order.
 diffLines :: [Event] -> [Maybe Lines]

@@ -1,0 +1,7 @@
+# Ordering and Billing talk through domain events
+
+Ordering emits `OrderPlaced`; Billing consumes it to raise an invoice. We chose events over synchronous HTTP so Billing can be down without blocking checkout.
+
+## Considered Options
+
+- Synchronous HTTP from Ordering to Billing: dropped, it couples their uptime.
