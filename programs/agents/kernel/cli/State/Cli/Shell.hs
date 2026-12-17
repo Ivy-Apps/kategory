@@ -132,6 +132,7 @@ import State.Cli.Command (
     answeredQid,
     anyEvent,
     argvText,
+    briefCommand,
     explain,
     explainRefusal,
     failureText,
@@ -200,7 +201,6 @@ import State.Cli.View (
     Holding (..),
     WorkerBegin (..),
     beginText,
-    briefCommand,
     briefPart,
     epicRow,
     jobsAt,
@@ -1983,7 +1983,8 @@ runAnswer steps call found want = case want of
         tool <- spawnerTool
         checked <-
             traverse (\started -> (started,) <$> spawnCheckout steps found started) spawn
-        let spawnLogged stamp run =
+        let refusedText run refusal = failureText "spawn" (explainIn run.g run.state refusal)
+            spawnLogged stamp run =
                 -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
                 let opening =
                         [ (Cli, event)
@@ -1995,37 +1996,43 @@ runAnswer steps call found want = case want of
                             (const [])
                             (map (.envelope) . fst)
                             (commit stamp run (spanStarted run parent checked))
-                        , failureText "spawn" (explainIn run.g run.state refusal)
+                        , refusedText run refusal
                         )
-                 in case ( reviewerSpent run spawn
-                         , reviewerUnplanned run spawn
-                         , commit
-                            stamp
-                            run
-                            (opening <> spanStarted run parent checked <> sliceSent run spawn)
-                         ) of
-                        (Just refusal, _, _) -> ([], failureText "spawn" (explainIn run.g run.state refusal))
-                        {- A refused opening (a budget used up), slice's worker or
-                        reviewer's slot still records its span: the agent runs either way. -}
-                        (Nothing, Just refusal, _) -> spanAlone refusal
-                        (Nothing, Nothing, Left refusal) -> spanAlone refusal
-                        (Nothing, Nothing, Right (written, after)) ->
-                            let opened = take (length opening) written
-                                (new, advice, out) = adviceOf steps facts told Nothing tool stamp after
-                                warning = case (advice.action, spawned) of
-                                    (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
-                                    _ -> Nothing
-                                {- A recorded spawn tells its child's budget, and a spawn at a
-                                fan-out's await what it recorded, instead of the advice:
-                                parallel spawns would each repeat it. Its events are still written. -}
-                                shown = case (opened, atFanOut after.state.at) of
-                                    ([], False) -> out.text
-                                    ([], True) -> recordedLines written
-                                    (_ : _, _) ->
-                                        (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
-                             in ( map (.envelope) written <> new
-                                , shown <> foldMap (<> "\n") warning
-                                )
+                 in case verifierUnbriefed spawn of
+                        {- Denied, so the lead spawns it again on its brief: a verifier
+                        run on the lead's own prompt lacks the sources it checks against. -}
+                        Just refusal ->
+                            let denied = refusedText run refusal in ([], Denies denied denied)
+                        Nothing ->
+                            Says <$> case ( reviewerSpent run spawn
+                                          , reviewerUnplanned run spawn
+                                          , commit
+                                                stamp
+                                                run
+                                                (opening <> spanStarted run parent checked <> sliceSent run spawn)
+                                          ) of
+                                (Just refusal, _, _) -> ([], refusedText run refusal)
+                                {- A refused opening (a budget used up), slice's worker or
+                                reviewer's slot still records its span: the agent runs either way. -}
+                                (Nothing, Just refusal, _) -> spanAlone refusal
+                                (Nothing, Nothing, Left refusal) -> spanAlone refusal
+                                (Nothing, Nothing, Right (written, after)) ->
+                                    let opened = take (length opening) written
+                                        (new, advice, out) = adviceOf steps facts told Nothing tool stamp after
+                                        warning = case (advice.action, spawned) of
+                                            (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
+                                            _ -> Nothing
+                                        {- A recorded spawn tells its child's budget, and a spawn at a
+                                        fan-out's await what it recorded, instead of the advice:
+                                        parallel spawns would each repeat it. Its events are still written. -}
+                                        shown = case (opened, atFanOut after.state.at) of
+                                            ([], False) -> out.text
+                                            ([], True) -> recordedLines written
+                                            (_ : _, _) ->
+                                                (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
+                                     in ( map (.envelope) written <> new
+                                        , shown <> foldMap (<> "\n") warning
+                                        )
             {- The ready list before this spawn admits it, read under the lock its span
             is logged under, so two starts of one slot never both pass. A hook fired
             again for a spawn it admitted finds that spawn's own span: admitted. -}
@@ -2045,28 +2052,29 @@ runAnswer steps call found want = case want of
                                 <$> spawn
                             )
         onHook facts.pr $ \stamp run ->
-            Says <$> case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
+            case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
                 <|> unadmitted stamp run of
                 {- The route hook denies a relay's refusal, the spawn hook the ready list's
                 ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
                 Just why ->
-                    either
-                        (\refusal -> ([], failureText "spawn" (explainIn run.g run.state refusal)))
-                        (\(written, _) -> (map (.envelope) written, recordedLines written))
-                        ( commit
-                            stamp
-                            run
-                            [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
-                              , SelfResumed refusal
-                              )
-                            | let refusal = SpawnRefused spawned why
-                            ]
-                        )
+                    Says
+                        <$> either
+                            (\refusal -> ([], refusedText run refusal))
+                            (\(written, _) -> (map (.envelope) written, recordedLines written))
+                            ( commit
+                                stamp
+                                run
+                                [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
+                                  , SelfResumed refusal
+                                  )
+                                | let refusal = SpawnRefused spawned why
+                                ]
+                            )
                 {- No agent runs a call an earlier hook denied, and no event tells of it
                 again: a span or step logged for it would stay open for good. -}
                 Nothing -> case earlier of
                     EarlierAllowed -> spawnLogged stamp run
-                    EarlierDenied -> ([], "")
+                    EarlierDenied -> ([], Says "")
     StartsSpan spawn -> do
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn
@@ -2326,6 +2334,13 @@ runAnswer steps call found want = case want of
     spawnSlot spawn = do
         started <- spawn
         Reviewer.briefSlot (familyOf steps started.role) started.brief
+    {- A verifier spawned on a prompt the lead wrote itself, not its brief as
+    printed, refused as it starts and never logged: the lead's own brief
+    drops the gathered sources the verifier checks against. -}
+    verifierUnbriefed spawn = do
+        started <- spawn
+        Fold.VerifierUnbriefed
+            <$> Verifier.unbriefed (familyOf steps started.role) started.brief
     {- The caller's own span is the parent only in this run: a span names none
     of another. Its step is the run's before the batch: the step that
     spawned it, not one the spawn's own events move to. -}
@@ -2862,7 +2877,7 @@ verdictsChecked runId groupIn message =
                                         (ReviewLog.triagedDecisions state.review)
                                         (Set.fromList (toList findings))
                                     )
-                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf message).verdicts))
+                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf findings message).verdicts))
                                 )
                     _ -> pure (Attempt.Unread "the review logged no reviewed head")
 

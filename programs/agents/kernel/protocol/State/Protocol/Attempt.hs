@@ -15,7 +15,7 @@ module State.Protocol.Attempt (
 
 import Data.Foldable (toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -29,6 +29,7 @@ import State.Protocol.Handback (
     parseHandback,
     proseLines,
     refusalText,
+    tokenPayload,
  )
 import State.Requirement.Id (RequirementId)
 import State.Review.Finding (Finding (..), FindingId, Path, findingIdText)
@@ -250,9 +251,19 @@ settleVerdicts findings logged message = \case
             (Just (Left refusal), _) -> renderRefusal refusal
             (_, Just line) -> "its line does not fit the grammar: " <> line
             _ -> "no verdict"
-    VerdictBlock written errors = verdictsOf message
+    VerdictBlock written errors = verdictsOf findings message
     malformed = [(fid, line) | MalformedVerdict fid line <- errors]
 
--- | A verifier's verdicts below its hand-back's line 1 ('parseVerdicts').
-verdictsOf :: Text -> VerdictBlock
-verdictsOf = parseVerdicts . Text.unlines . proseLines
+{- | A verifier group's verdicts in its hand-back ('parseVerdicts'): below
+line 1, then line 1's text after its token word as a fallback.
+-}
+verdictsOf :: NonEmpty FindingId -> Text -> VerdictBlock
+verdictsOf findings message =
+    parseVerdicts
+        (sole findings)
+        (fromMaybe "" (tokenPayload message))
+        (Text.unlines (proseLines message))
+  where
+    sole = \case
+        fid :| [] -> Just fid
+        _ :| (_ : _) -> Nothing

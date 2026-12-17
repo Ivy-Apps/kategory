@@ -2642,11 +2642,16 @@ atLine steps g state action more = case state.at of
                 )
                 :| ( "next: the await ends by itself once every verifier group is done"
                         : batchLines Verifier.kind.noun
-                            <> [ "each verifier's brief holds the line "
+                            <> [ "each verifier's prompt is the whole output of state brief "
+                                    <> spawnedRole
+                                    <> " --verifier "
+                                    <> slotName IdSlot
+                                    <> ", pasted as printed: the spawn hook refuses any other prompt"
+                               , "its line "
                                     <> Verifier.briefPrefix
                                     <> " "
                                     <> slotName IdSlot
-                                    <> ", the group SPAWN names: its spawn and hand-back move that group"
+                                    <> " names the group SPAWN names: its spawn and hand-back move that group"
                                ]
                    )
             , -- The spawn hook alone records a verifier's span: no command records it by hand.

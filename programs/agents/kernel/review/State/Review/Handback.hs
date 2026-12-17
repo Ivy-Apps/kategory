@@ -819,31 +819,60 @@ A quote may hold double quotes: it ends at the first @"@ whose rest reads.
 A line the grammar does not fit is read once more with its syntax slips
 repaired ('normalised'), and a verdict read so is 'Reread'. Only a read
 verdict counts as a finding's first.
+
+Line 1's text after its token word is read last, so a verdict below it
+stands first; a verdict read there is 'Reread', as the grammar puts none
+there. For a group of one finding, line 1's verdict with its id left out
+or stood for by a place names that finding. A line below line 1 names one
+only by its id: it may quote another place's verdict, as an echo of a
+planted line in the code under review.
 -}
-parseVerdicts :: Text -> VerdictBlock
-parseVerdicts =
+parseVerdicts ::
+    -- | The group's finding, when it has only one.
+    Maybe FindingId ->
+    -- | Line 1's text after its token word, empty where it has none.
+    Text ->
+    -- | The hand-back below line 1.
+    Text ->
+    VerdictBlock
+parseVerdicts sole payload body =
     finish
-        . foldl' add (VerdictBlock Map.empty [])
-        . filter (\line -> not (Text.null line || fence line))
-        . map (unbulleted . Text.strip)
-        . Text.lines
+        ( foldl'
+            add
+            (VerdictBlock Map.empty [])
+            ( map (BelowLineOne,) (unfenced (map (unbulleted . Text.strip) (Text.lines body)))
+                <> lineOne
+            )
+        )
   where
+    lineOne = [(OnLineOne, line) | let line = Text.strip payload, not (Text.null line)]
     finish block = block {errors = reverse block.errors}
-    add block line = case verdictLine line of
+    add block (at, line) = case verdictLine sole at line of
         Nothing -> failed (StrayVerdict line)
         Just (fid, _) | Map.member fid block.verdicts -> failed (RepeatedVerdict fid)
-        Just (fid, Just verdict) -> block {verdicts = Map.insert fid verdict block.verdicts}
+        Just (fid, Just verdict) -> block {verdicts = Map.insert fid (onLine at verdict) block.verdicts}
         Just (fid, Nothing) -> failed (MalformedVerdict fid line)
       where
         failed err = block {errors = err : block.errors}
+        onLine = \case
+            OnLineOne -> \(ReadVerdict verdict _) -> ReadVerdict verdict (Reread line)
+            BelowLineOne -> id
+
+-- | Where a verdict line stands, which says whether anything may stand for its id.
+data VerdictAt = OnLineOne | BelowLineOne
+
+-- | Each line that is neither blank nor a code fence's own.
+unfenced :: [Text] -> [Text]
+unfenced = filter (\line -> not (Text.null line || fence line))
 
 {- | The finding a line names and its verdict if it reads: as written, else
 once 'normalised'. A reread verdict counts only where the quotes it reads
 are the ones its repair quoted, each a span of the line as written: so a
 repair never reaches into a quote.
 -}
-verdictLine :: Text -> Maybe (FindingId, Maybe ReadVerdict)
-verdictLine line = case (asRead line, reread) of
+verdictLine ::
+    Maybe FindingId -> VerdictAt -> Text -> Maybe (FindingId, Maybe ReadVerdict)
+verdictLine sole at line = case (asRead line, reread) of
     (Just (fid, Just verdict), _) -> Just (fid, Just (ReadVerdict verdict AsWritten))
     (_, Just (fid, Just verdict)) -> Just (fid, Just (ReadVerdict verdict (Reread line)))
     (written, unread) -> (,Nothing) . fst <$> (written <|> unread)
@@ -851,7 +880,10 @@ verdictLine line = case (asRead line, reread) of
     asRead text' = case word text' of
         (raw, rest) -> (,findingVerdictOf rest) <$> parseFindingId raw
     -- Every way names the same id: a repair after the verdict word never changes it.
-    readings = mapMaybe rereadAs (normalised line)
+    readings = mapMaybe rereadAs (normalised (standIn =<< sole) line)
+    standIn fid = case at of
+        OnLineOne -> Just fid
+        BelowLineOne -> Nothing
     reread = find (isJust . snd) readings <|> listToMaybe readings
     rereadAs (Rereading repaired' quotes) =
         fmap (mfilter ((== quotes) . quotesOf)) <$> asRead repaired'
@@ -983,20 +1015,41 @@ close gives one way, the earliest first. Only the id, the verdict word,
 * punctuation at the line's end;
 * @fix:@ for @fix@, an unquoted fix text, and a missing fix as @fix kept@;
 * an unquoted unproven or disproven reason;
-* a line range as the evidence's place.
+* a line range as the evidence's place;
+* a missing @at@ before a proven verdict's place, and a dash between a
+  place and its quote;
+* on line 1, for the group's sole finding, no id or a place where the id
+  goes before a verdict word.
 -}
-normalised :: Text -> [Rereading]
-normalised line =
+normalised ::
+    -- | The group's sole finding, which line 1's verdict may leave its id out for.
+    Maybe FindingId ->
+    Text ->
+    [Rereading]
+normalised standIn line =
     [ Rereading
-        (Text.unwords (unlettered (bareWord idWord) : verdict : map tokenText body))
+        (Text.unwords (idText : verdict : map tokenText body))
         [quote | Quoted quote <- body]
     | spans <- tokens maxQuotes rest
-    , let body = maybe id repaired (parseByName verificationCaseText verdict) spans
+    , let body = maybe id repaired (verdictCase verdictWord) spans
     ]
   where
-    (idWord, afterId) = word (unlisted (Text.dropWhileEnd unended line))
-    (verdictWord, rest) = word (unseparated afterId)
-    verdict = Text.toLower (bareWord verdictWord)
+    unmarked = unlisted (Text.dropWhileEnd unended line)
+    (idWord, afterId) = word unmarked
+    (idText, (verdictWord, rest)) = case stoodFor =<< standIn of
+        Just (fid, afterSlot) -> (findingIdText fid, word (unseparated afterSlot))
+        Nothing -> (unlettered (bareWord idWord), word (unseparated afterId))
+    stoodFor fid = forPlace fid <|> ((fid, unmarked) <$ guard (namesVerdict idWord))
+    forPlace fid =
+        (fid, afterId)
+            <$ guard
+                ( isAtLines (readLocation idWord)
+                    && namesVerdict (fst (word (unseparated afterId)))
+                )
+    namesVerdict = isJust . verdictCase
+    verdictCase = parseByName verificationCaseText . lowered
+    verdict = lowered verdictWord
+    lowered = Text.toLower . bareWord
     unended c = isSpace c || endPunctuation c
     unlisted text' = case word text' of
         (marker, listed) | orderedMarker marker -> listed
@@ -1073,7 +1126,7 @@ endPunctuation = (`elem` (".,;:!?" :: String))
 
 -- | The words and quotes after a verdict word, each slip repaired.
 repaired :: VerificationCase -> [Token] -> [Token]
-repaired verdict = reasoned . placed . map spelled
+repaired verdict = reasoned . placed . undashed . keyed . map spelled
   where
     reasoned = case verdict of
         ProvenCase -> withFix
@@ -1082,6 +1135,24 @@ repaired verdict = reasoned . placed . map spelled
     spelled = \case
         Word written | written == fixKeyword <> ":" -> Word fixKeyword
         token -> token
+    keyed = case verdict of
+        ProvenCase -> atAdded
+        UnprovenCase -> id
+        DisprovenCase -> id
+    -- A proven verdict's severity then its place, with no @at@ between.
+    atAdded = \case
+        severity@(Word written) : place@(Word written') : rest
+            | isJust (parseSeverity written)
+            , isAtLines (readLocation written') ->
+                severity : Word atKeyword : place : rest
+        tokens' -> tokens'
+    undashed = \case
+        Word keyword : place@(Word _) : Word dash : quote@(Quoted _) : rest
+            | keyword == atKeyword
+            , dash `elem` ["-", "\x2013", "\x2014"] ->
+                Word keyword : place : undashed (quote : rest)
+        token : more -> token : undashed more
+        [] -> []
     -- Only the place right before a quote is the evidence's: a reach reads its own ranges.
     placed = \case
         Word keyword : Word place : quote@(Quoted _) : rest
@@ -1094,6 +1165,13 @@ repaired verdict = reasoned . placed . map spelled
         Just (AtLines path lines') -> locationText (atLine path (linesStart lines'))
         Just (InFile _) -> place
         Nothing -> place
+
+-- | Whether a place cites lines, as a verdict's evidence does.
+isAtLines :: Maybe Location -> Bool
+isAtLines = \case
+    Just (AtLines _ _) -> True
+    Just (InFile _) -> False
+    Nothing -> False
 
 -- | A proven verdict's fix: its text quoted, or @fix kept@ where it has none.
 withFix :: [Token] -> [Token]

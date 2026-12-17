@@ -11,7 +11,6 @@ module State.Cli.View (
     gapHeadline,
     BriefRefusal (..),
     briefPart,
-    briefCommand,
     brief,
     briefSection,
     taskBrief,
@@ -170,7 +169,7 @@ import State.Run.Gap (
     severityText,
  )
 import State.Run.Gap qualified as Gap
-import State.Run.Id (SliceId, SpanId, eventRefText, numberedText, sliceIdText)
+import State.Run.Id (SliceId, SpanId, eventRefText, numberedText)
 import State.Run.Job (BriefPart (..), Found (..), Job (..))
 import State.Run.Job qualified as Job
 import State.Run.Observation (observationLine)
@@ -464,18 +463,6 @@ briefPart steps g state worktree agent = \case
     OfVerifier group -> verifierBrief steps g state agent group
     Section name -> Bifunctor.first (NoSuchSection name) (briefSection steps agent name)
 
-{- | The @state brief@ line that prints this part of a role's brief, as a
-refusal's @fix:@ names it.
--}
-briefCommand :: AgentRole -> BriefPart -> Text
-briefCommand agent part =
-    "state brief " <> roleText agent <> case part of
-        Whole task -> foldMap ((" --task " <>) . taskIdText) task
-        OfSlice slice -> " --slice " <> sliceIdText slice
-        OfReviewer slot -> " --reviewer " <> slotText slot
-        OfVerifier group -> " --verifier " <> Verifier.groupText group
-        Section name -> " --section " <> stateNameText name
-
 {- | A role's brief skeleton: its 'stepBrief'; then the rule its hand-back
 follows. A role that leads a flow, or runs the children of the run's fork
 and leads their flow ('forkedFlowOf': a review-lead at a review fork or the
@@ -587,7 +574,7 @@ verifierBrief steps g state agent group = do
                     | Just why <- [Verifier.lastRejection group state.verifiers]
                     ]
                 <> [ ""
-                   , "The findings to check:"
+                   , Verifier.briefMarker
                    , -- A verdict line has no Exposure slot: an extra word there fails its parse.
                      "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                    ]

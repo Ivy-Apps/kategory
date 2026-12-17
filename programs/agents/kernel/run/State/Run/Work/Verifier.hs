@@ -29,12 +29,15 @@ module State.Run.Work.Verifier (
     groupFindings,
     lastRejection,
     briefPrefix,
+    briefMarker,
     briefGroup,
+    unbriefed,
     groupText,
     parseGroup,
 ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Either (fromRight, isRight)
 import Data.Foldable (toList)
 import Data.List (partition, sortOn)
@@ -47,6 +50,7 @@ import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Void (Void, absurd)
 import Numeric.Natural (Natural)
 import State.Category.Flow (AgentRole)
@@ -401,6 +405,21 @@ groupText (VerifierGroup n) = tshow n
 -- | The group a worker of this family checks, by its first @Verifier: <group>@ line.
 briefGroup :: AgentRole -> Text -> Maybe VerifierGroup
 briefGroup = Work.briefNode kind briefPrefix parseGroup
+
+{- | The line only the kernel's brief holds, above the findings it lists. A
+spawn prompt without it is a brief the lead wrote itself, which drops the
+gathered sources the verifier checks against.
+-}
+briefMarker :: Text
+briefMarker = "The findings to check:"
+
+{- | The group of a verifier spawn whose prompt is not the brief @state brief@
+prints ('briefMarker'): its spawn is refused. None for a briefed spawn or
+another role's.
+-}
+unbriefed :: AgentRole -> Text -> Maybe VerifierGroup
+unbriefed family brief =
+    briefGroup family brief <* guard (not (briefMarker `Text.isInfixOf` brief))
 
 -- | A group by the number 'groupText' prints: groups count from 1.
 parseGroup :: Text -> Maybe VerifierGroup
