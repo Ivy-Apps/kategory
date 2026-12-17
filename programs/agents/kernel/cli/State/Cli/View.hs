@@ -555,7 +555,7 @@ the fence; its title, why and fix are a reviewer's words, so they sit in an
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
 gathered sources a verifier reads, fenced as a reviewer's
 ('State.Review.Packet.readerSources'), the conversation without our own
-words and its threads on the group's files first
+words and its threads on the group's files before its timeline
 ('State.Review.Conversation.forVerifier'), and the step's brief where the
 run is.
 Refused for a group the run never planted.

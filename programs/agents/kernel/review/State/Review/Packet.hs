@@ -32,7 +32,7 @@ import State.Review.BodyKind (
     sourceBudget,
  )
 import State.Review.Cause (Cause (..), causeIdText, causes, ownedBy)
-import State.Review.Conversation (forVerifier, render)
+import State.Review.Conversation (forVerifier, render, renderView)
 import State.Review.Finding (Path, pathText)
 import State.Review.Log (
     Refusal (UnknownShard),
@@ -282,12 +282,13 @@ gatheredText log' kind = case Map.lookup (BodyOf kind) log'.sources of
     Nothing -> Nothing
 
 {- | The text of this kind a verifier of findings on these files reads: the
-conversation as 'forVerifier' leaves it, and an older log's conversation,
+conversation as 'forVerifier' leaves it, its threads on these files before
+the timeline so a cut to its share keeps them, and an older log's conversation,
 logged as text with our findings in it, not at all.
 -}
 verifierText :: Set Path -> ReviewLog -> BodyKind -> Maybe Text
 verifierText own log' kind = case Map.lookup (BodyOf kind) log'.sources of
-    Just (_, Conversation conversation) -> Just (render (forVerifier own conversation))
+    Just (_, Conversation conversation) -> Just (renderView (forVerifier own conversation))
     Just (_, Body _ text) -> case kind of
         EarlierThreads -> Nothing
         PrBody -> Just text

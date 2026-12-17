@@ -236,7 +236,7 @@ spec = describe "State.Review.Gather" $ do
         it
             "files a thread under the repo-relative path a finding on its file names, so a verifier gets it first"
             $ map (.file)
-                . (.threads)
+                . (\v -> v.ownThreads <> v.rest.threads)
                 . Conversation.forVerifier
                     (Set.singleton (Finding.locationPath (atLine (path "src/limiter.ts") (line 42))))
                 <$> gathered

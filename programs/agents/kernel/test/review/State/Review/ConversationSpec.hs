@@ -1,7 +1,7 @@
 module State.Review.ConversationSpec (spec) where
 
 import Data.Char (isSpace)
-import Data.List (isSubsequenceOf, sortOn)
+import Data.List (isSubsequenceOf)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -18,9 +18,11 @@ import State.Review.Conversation (
     Entry (..),
     ReviewThread (..),
     ThreadFile (..),
+    VerifierView (..),
     capped,
     forVerifier,
     render,
+    renderView,
     trustedValue,
  )
 import State.Review.ConversationGen (
@@ -54,7 +56,7 @@ spec = describe "State.Review.Conversation" $ do
     describe "forVerifier" $ do
         it "keeps no comment of ours, and every other comment" . hedgehog $ do
             (own, c) <- forAll genOwn
-            let viewed = forVerifier own c
+            let viewed = whole (forVerifier own c)
                 humans = filter ((/= Viewer) . (.author))
             cover
                 30
@@ -65,11 +67,11 @@ spec = describe "State.Review.Conversation" $ do
             [x | x <- humans (allComments c), x `notElem` allComments viewed] === []
 
         modifyMaxSuccess (const 500)
-            . it "puts the threads on the files given first, each part in its order"
+            . it "holds the threads on the files given apart, each part in its order"
             . hedgehog
             $ do
                 (own, c) <- forAll genOwn
-                let viewed = (forVerifier own c).threads
+                let viewed = forVerifier own c
                     onOwn t = case t.file of
                         AtPath p -> Set.member p own
                         AtOddPath _ -> False
@@ -78,9 +80,17 @@ spec = describe "State.Review.Conversation" $ do
                     2
                     "a thread on the files given follows another"
                     (or (zipWith (<) (map onOwn c.threads) (drop 1 (map onOwn c.threads))))
-                Hedgehog.assert (map onOwn viewed == sortOn not (map onOwn viewed))
-                places (filter onOwn viewed) === places (filter onOwn c.threads)
-                places (filter (not . onOwn) viewed) === places (filter (not . onOwn) c.threads)
+                places viewed.ownThreads === places (filter onOwn c.threads)
+                places viewed.rest.threads === places (filter (not . onOwn) c.threads)
+
+        it "renders a view whole: each body it keeps cut to the cap, the fence closing once" . hedgehog $ do
+            (own, c) <- forAll genOwn
+            let viewed = forVerifier own c
+                text = renderView viewed
+            cover 10 "a thread on the files given" (not (null viewed.ownThreads))
+            annotate (Text.unpack text)
+            [b | b <- conversationBodies (whole viewed), not (capped b `Text.isInfixOf` text)] === []
+            closingTags (fenced "earlier_threads" text) === 1
 
         it
             "only drops: each entry and each thread's comments come from the input, in order"
@@ -88,8 +98,9 @@ spec = describe "State.Review.Conversation" $ do
             $ do
                 (own, c) <- forAll genOwn
                 let viewed = forVerifier own c
-                Hedgehog.assert (viewed.entries `isSubsequenceOf` c.entries)
-                length viewed.threads === length c.threads
+                    threads' = (whole viewed).threads
+                Hedgehog.assert (viewed.rest.entries `isSubsequenceOf` c.entries)
+                length threads' === length c.threads
                 Hedgehog.assert
                     ( and
                         [ any
@@ -98,13 +109,14 @@ spec = describe "State.Review.Conversation" $ do
                                     && v.comments `isSubsequenceOf` t.comments
                             )
                             c.threads
-                        | v <- viewed.threads
+                        | v <- threads'
                         ]
                     )
 
         it "is idempotent" . hedgehog $ do
             (own, c) <- forAll genOwn
-            forVerifier own (forVerifier own c) === forVerifier own c
+            let viewed = forVerifier own c
+            forVerifier own (whole viewed) === viewed
 
 {- | A conversation and the files of a verifier's group: some of its
 threads' paths, and maybe one no thread is on.
@@ -115,6 +127,10 @@ genOwn = do
     picked <- Gen.subsequence [p | AtPath p <- map (.file) c.threads]
     other <- Gen.list (Range.linear 0 1) genPath
     pure (Set.fromList (picked <> other), c)
+
+-- | A view as one conversation, its threads on the files given first.
+whole :: VerifierView -> Conversation
+whole v = v.rest {threads = v.ownThreads <> v.rest.threads}
 
 -- | Every comment of a conversation, top-level and in threads.
 allComments :: Conversation -> [Comment]

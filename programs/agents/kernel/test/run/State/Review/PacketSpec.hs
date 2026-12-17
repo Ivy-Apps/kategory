@@ -23,6 +23,16 @@ import State.Review.BodyKind (
     sourceBudget,
  )
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation (
+    Association (Member),
+    Author (Login),
+    Comment (..),
+    Entry (..),
+    EntryKind (PrComment),
+    Visibility (Shown),
+    trusted,
+    trustedValue,
+ )
 import State.Review.Conversation qualified as Conversation (
     Conversation (entries, threads),
  )
@@ -235,7 +245,7 @@ spec = describe "State.Review.Packet" $ do
                        , said <- humansSaid <> oursSaid
                        ]
 
-    it "puts the threads on a verifier's files first, the rest in their order" $
+    it "puts the threads on a verifier's files before the timeline, the rest in their order" $
         let reversed =
                 limiterConversation {Conversation.threads = reverse limiterConversation.threads}
             headingsFor own =
@@ -256,12 +266,44 @@ spec = describe "State.Review.Packet" $ do
                                ]
                            ,
                                [ "## Gathered sources"
-                               , "## Conversation, oldest first"
                                , "## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1, outdated"
                                , "## Thread on `src/limiter.ts:42`, resolved"
+                               , "## Conversation, oldest first"
                                , "## Thread on `docs/rate limits.md`"
                                ]
                            )
+
+    it "keeps a verifier's threads on its files whole past a trusted comment near the cap" $
+        let opening = case limiterConversation.entries of
+                e : _ -> trustedValue e.comment
+                [] -> error "the limiter's conversation opens with a comment"
+            long =
+                fromMaybe (error "a member's comment is trusted") $
+                    trusted
+                        id
+                        Comment
+                            { author = Login "dave"
+                            , association = Member
+                            , createdAt = opening.createdAt
+                            , body = Text.replicate (bodyCap - 10) "y"
+                            , visibility = Shown
+                            }
+            chatty =
+                limiterConversation
+                    { Conversation.entries = Entry PrComment long : limiterConversation.entries
+                    }
+            shown =
+                Text.unlines
+                    ( readerSources
+                        Verifier
+                        theRun
+                        (verifierText (Set.singleton (path "src/limiter.ts")) (logged (conversedWith chatty)))
+                    )
+         in [ said
+            | said <- ["Rename it to `RateLimiter`.", "Done.", "It is fine for now."]
+            , not (inFence "earlier_threads" said shown)
+            ]
+                `shouldBe` []
 
     it
         "cuts the lead's conversation to its share, names the cut and where it is whole, and keeps the ADR index"

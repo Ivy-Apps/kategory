@@ -27,7 +27,9 @@ module State.Review.Conversation (
     Owner (..),
     Readback (..),
     render,
+    VerifierView (..),
     forVerifier,
+    renderView,
 
     -- * Text
     stampedText,
@@ -39,7 +41,7 @@ module State.Review.Conversation (
     paragraphs,
 ) where
 
-import Data.List (sortOn)
+import Data.List (partition)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -235,9 +237,20 @@ each thing left out. A body is data: whatever it holds, the text stays
 whole and the fence around it is the reader's.
 -}
 render :: Conversation -> Text
-render c =
+render = renderLed []
+
+{- | A verifier's view as one text: its threads on the group's files first,
+so a cut to its share keeps them, then the rest as 'render' lays it out.
+-}
+renderView :: VerifierView -> Text
+renderView v = renderLed v.ownThreads v.rest
+
+-- | The conversation as one text, these threads before its timeline.
+renderLed :: [ReviewThread] -> Conversation -> Text
+renderLed leading c =
     paragraphs
-        ( timelinePart
+        ( concatMap threadPart leading
+            <> timelinePart
             <> concatMap threadPart c.threads
             <> [ "## Summary bullets not read as findings\n\n" <> paragraphs c.bulletsNotRead
                | not (null c.bulletsNotRead)
@@ -259,23 +272,37 @@ render c =
                 <> notReadLine t.notRead "comment" "comments"
                 <> untrustedLine t.untrusted
 
+{- | What a verifier of findings on some files reads: the threads on those
+files, each part in its order, held apart from the rest of the conversation.
+-}
+data VerifierView = VerifierView
+    { ownThreads :: [ReviewThread]
+    , rest :: Conversation
+    }
+    deriving stock (Eq, Show)
+
 {- | The conversation a verifier of findings on these files reads: no text
 of ours, so a finding's own words never confirm it, and the threads on
-these files first, the rest in their order. Our thread keeps its heading,
-which names its finding, and the humans' replies. Any workflow on the
-repository's token comments as us: its text goes too.
+these files apart from the rest. Our thread keeps its heading, which names
+its finding, and the humans' replies. Any workflow on the repository's
+token comments as us: its text goes too.
 -}
-forVerifier :: Set Path -> Conversation -> Conversation
+forVerifier :: Set Path -> Conversation -> VerifierView
 forVerifier own c =
-    c
-        { entries = filter (byOthers . (.comment)) c.entries
-        , threads =
-            sortOn
-                (not . onOwn . (.file))
-                (map (\t -> t {comments = filter byOthers t.comments}) c.threads)
-        , bulletsNotRead = []
+    VerifierView
+        { ownThreads
+        , rest =
+            c
+                { entries = filter (byOthers . (.comment)) c.entries
+                , threads = otherThreads
+                , bulletsNotRead = []
+                }
         }
   where
+    (ownThreads, otherThreads) =
+        partition
+            (onOwn . (.file))
+            (map (\t -> t {comments = filter byOthers t.comments}) c.threads)
     byOthers comment = case (trustedValue comment).author of
         Viewer -> False
         Login _ -> True
