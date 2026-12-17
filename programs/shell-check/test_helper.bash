@@ -51,15 +51,25 @@ stop_background() {
 # A process that was killed stays a zombie until reaped, so check its state.
 # shellcheck disable=SC2312 # a process gone mid-read fails the comparison, as it should
 alive() { [ -e "/proc/$1" ] && [ "$(cut -d " " -f 3 "/proc/$1/stat")" != Z ]; }
+dead() { ! alive "$1"; }
 
-# Whether $1 appears within ten seconds. Exported: a stub can wait on the test.
-wait_for() {
-  local tries
-  for ((tries = 0; tries < 1000; tries++)); do
-    [ ! -e "$1" ] || return 0
-    sleep 0.01
+# How long wait_until waits: wall-clock, so a loaded runner gets the same time,
+# and generous, since only a broken test reaches it.
+export wait_until_seconds=30
+
+# Runs the command "$@" until it succeeds, or fails naming it once
+# wait_until_seconds pass. It runs in this shell, so it can be a function, but
+# never `!`: negate with a named function, as `dead` does. Exported, with
+# wait_for: a stub can wait on the test.
+wait_until() {
+  local deadline=$((SECONDS + wait_until_seconds))
+  until "$@" >/dev/null; do
+    [ "$SECONDS" -lt "$deadline" ] || {
+      echo "not within ${wait_until_seconds}s: $*" >&2
+      return 1
+    }
+    sleep 0.02
   done
-  echo "never appeared: $1" >&2
-  return 1
 }
-export -f wait_for
+wait_for() { wait_until test -e "$1"; }
+export -f wait_until wait_for

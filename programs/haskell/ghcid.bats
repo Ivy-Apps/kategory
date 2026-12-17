@@ -64,6 +64,8 @@ while :; do
   until [ "$outf" -nt "$trigger" ]; do touch "$outf"; sleep 0.01; done
 done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
   daemon=$!
+  # Until the fork execs bash, its command line is this test's.
+  wait_until pgrep -f "$daemon_match"
   version=1
   echo "$version" >"$stamp"
   respawn_on=()
@@ -96,7 +98,7 @@ done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
 }
 
 # A stand-in for ghcid with one load running: it snapshots src/A.hs as the
-# load starts and writes that snapshot a moment later, after the test's edit.
+# load starts and writes that snapshot once the test has edited it.
 # Then every trigger change after a load starts makes one more load, which
 # snapshots and writes the same way. Each write is re-touched until it is
 # newer than the trigger, whatever the clock's granularity.
@@ -105,7 +107,8 @@ slow_daemon() {
 outf=$1 trigger=$2 seen=""
 snap=$(<src/A.hs)
 touch "$3"
-sleep 0.5
+edited() { [ "$(<src/A.hs)" != "$snap" ]; }
+wait_until edited
 while :; do
   printf "%s\n" "$snap" >"$outf"
   until [ "$outf" -nt "$trigger" ]; do sleep 0.01; touch "$outf"; done
@@ -272,10 +275,13 @@ quick_test_checkout() {
 }
 
 # A daemon launch with nix and the watchdog stubbed to record their arguments.
+# Each record lands whole, by a rename, since the test reads it once it exists.
 launch_daemon() {
   root=$BATS_TEST_TMPDIR
-  stub nix 'printf "%s\n" "$*" >"$BATS_TEST_TMPDIR/nix.args"'
-  stub kernel-ghcid-watchdog 'printf "%s\n" "$@" >"$BATS_TEST_TMPDIR/watchdog.args"'
+  stub nix 'printf "%s\n" "$*" >"$BATS_TEST_TMPDIR/nix.args.tmp"
+mv "$BATS_TEST_TMPDIR/nix.args.tmp" "$BATS_TEST_TMPDIR/nix.args"'
+  stub kernel-ghcid-watchdog 'printf "%s\n" "$@" >"$BATS_TEST_TMPDIR/watchdog.args.tmp"
+mv "$BATS_TEST_TMPDIR/watchdog.args.tmp" "$BATS_TEST_TMPDIR/watchdog.args"'
   stub systemd-escape 'echo "escaped$2" | tr / -'
   stub systemd-run 'printf "%s\n" "$*" >"$BATS_TEST_TMPDIR/systemd-run.args"
 while [ "$1" != nix ]; do shift; done
@@ -283,16 +289,6 @@ exec "$@"'
   start_daemon
   wait_for "$BATS_TEST_TMPDIR/nix.args"
   wait_for "$BATS_TEST_TMPDIR/watchdog.args"
-}
-
-# Whether process $1 ends within ten seconds.
-ended() {
-  local _
-  for _ in $(seq 100); do
-    alive "$1" || return 0
-    sleep 0.1
-  done
-  return 1
 }
 
 @test "on the factory the daemon runs in a capped scope under ghci.slice" {
@@ -319,6 +315,8 @@ ended() {
   local daemon
   bash -c 'sleep 1000; :' "ghcid --outputfile $outf" >/dev/null 2>&1 3>&- &
   daemon=$!
+  # Until the fork execs bash, its command line is this test's.
+  wait_until pgrep -f "$daemon_match"
   touch "$lastuse"
   # One watchdog tick, then its loop ends: one that missed the removal returns
   # with the daemon alive. Any other sleep is a real one.
@@ -328,5 +326,5 @@ ended() {
 [ ! -e "$BATS_TEST_TMPDIR/slept" ] || exit 1
 touch "$BATS_TEST_TMPDIR/slept"'
   run_ghcid_watchdog "$state" "$BATS_TEST_TMPDIR/removed"
-  ended "$daemon"
+  wait_until dead "$daemon"
 }

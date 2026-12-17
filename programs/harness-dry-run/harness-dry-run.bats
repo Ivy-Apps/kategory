@@ -198,10 +198,7 @@ detached() { harness_dry_run --detach "$@" 3>&-; }
   run --separate-stderr detached smoke Max
   [ "$status" -eq 0 ]
   run=$(run_dir)
-  for _ in $(seq 100); do
-    [ -e "$BATS_TEST_TMPDIR/started" ] && break
-    sleep 0.1
-  done
+  wait_for "$BATS_TEST_TMPDIR/started"
   run --separate-stderr detached smoke Max
   [ "$status" -eq 1 ]
   [[ $stderr == *"another run"* ]]
@@ -732,10 +729,13 @@ $(root_is "active	0	merge	")"
   [ "$(jq -r '.reviews[0].state' "$(run_dir)/gh/prs/1.json")" = APPROVED ]
 }
 
-# A session snippet line: waits up to ten seconds for main's warn limit to be
-# $1, then keeps the limits as $2.
+# A session snippet line: waits for main's warn limit to be $1, then keeps the
+# limits as $2. A session runs under `env -i`, so it has no wait_until: the
+# loop is inline, with its deadline.
 main_warn_becomes() {
-  printf 'for _ in $(seq 100); do [ "$(jq .main.warn "$AGENT_CONTEXT_LIMITS")" != %s ] || break; sleep 0.1; done; cp "$AGENT_CONTEXT_LIMITS" "$t/%s"' "$1" "$2"
+  # shellcheck disable=SC2154 # test_helper.bash sets wait_until_seconds
+  printf 'deadline=$((SECONDS + %s)); until [ "$(jq .main.warn "$AGENT_CONTEXT_LIMITS")" = %s ]; do [ "$SECONDS" -lt "$deadline" ] || { echo "main warn limit not %s within %ss" >&2; exit 1; }; sleep 0.1; done; cp "$AGENT_CONTEXT_LIMITS" "$t/%s"' \
+    "$wait_until_seconds" "$1" "$1" "$wait_until_seconds" "$2"
 }
 
 @test "in a 10x run the watcher lowers main's warn limit once a child is at work, and restores it once the drain started" {
