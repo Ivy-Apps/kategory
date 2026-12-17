@@ -1618,7 +1618,8 @@ resumesLapsed now logged state advice =
   where
     lapsed action = case action of
         ResumeReviewer _ slot files
-            | windowPassed now logged state slot -> reviewerWorker slot (Attempt.Successor files)
+            | windowPassed now logged state slot ->
+                reviewerWorker slot (Attempt.Successor files)
         ResumeReviewer {} -> action
         Spawn {} -> action
         Ask {} -> action

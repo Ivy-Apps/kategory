@@ -491,7 +491,8 @@ recorded ::
 recorded fuel reviewer move work = case (move, moved fuel reviewer move work) of
     (ReviewerSent, Left (SpanRefused (Work.OutOfAttempts _ _))) -> Right work
     (ReviewerSent, Left (SpanRefused (Work.VersionDone _ _)))
-        | Attempt {origin = Continued _} : _ <- reverse (Work.attemptsOf work reviewer) -> Right work
+        | Attempt {origin = Continued _} : _ <- reverse (Work.attemptsOf work reviewer) ->
+            Right work
     (ReviewerHandedBack _ _, Left (SpanRefused (Work.EndedAlready _ _)))
         | Just (AttemptsSpent _) <- closedAt fuel work reviewer -> Right work
     (_, result) -> result

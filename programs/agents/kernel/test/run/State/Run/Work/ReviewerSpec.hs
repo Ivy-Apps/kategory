@@ -55,8 +55,8 @@ import State.Run.Event (
     ReviewerMove (..),
     SpanEnding (..),
     SpanId (..),
-    Told (..),
     TokenWord (AwaitWord),
+    Told (..),
  )
 import State.Run.EventGen (
     genFacts,
@@ -562,25 +562,30 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         >>= Reviewer.sent Low testsSlot (SpanId 2)
                     )
                 `shouldBe` Right 2
-        it "spends none of its 4 workers on a continuation: 3 sent and 1 resumed take a 4th" $ do
-            let sentEnded n ending = [Reviewer.sent Low testsSlot (SpanId n), Reviewer.ended testsSlot (SpanId n) ending]
-            handedOver <-
-                either (fail . show) pure $
-                    foldM
-                        (\work op -> op work)
-                        (planted [Locked Tests])
-                        ( sentEnded 1 (NoHandback Nothing)
-                            <> sentEnded 2 (NoHandback Nothing)
-                            <> sentEnded 3 (WithHandback (Told AwaitWord) "")
+        it
+            "spends none of its 4 workers on a continuation: 3 sent and 1 resumed take a 4th"
+            $ do
+                let sentEnded n ending =
+                        [ Reviewer.sent Low testsSlot (SpanId n)
+                        , Reviewer.ended testsSlot (SpanId n) ending
+                        ]
+                handedOver <-
+                    either (fail . show) pure $
+                        foldM
+                            (\work op -> op work)
+                            (planted [Locked Tests])
+                            ( sentEnded 1 (NoHandback Nothing)
+                                <> sentEnded 2 (NoHandback Nothing)
+                                <> sentEnded 3 (WithHandback (Told AwaitWord) "")
+                            )
+                resumed <-
+                    maybe (fail "not resumed") pure $
+                        Reviewer.continued Low testsSlot (SpanId 3) (SpanId 4) handedOver
+                length . (`Work.attemptsOf` testsSlot)
+                    <$> ( Reviewer.ended testsSlot (SpanId 4) (NoHandback Nothing) resumed
+                            >>= Reviewer.sent Low testsSlot (SpanId 5)
                         )
-            resumed <-
-                maybe (fail "not resumed") pure $
-                    Reviewer.continued Low testsSlot (SpanId 3) (SpanId 4) handedOver
-            length . (`Work.attemptsOf` testsSlot)
-                <$> ( Reviewer.ended testsSlot (SpanId 4) (NoHandback Nothing) resumed
-                        >>= Reviewer.sent Low testsSlot (SpanId 5)
-                    )
-                `shouldBe` Right 5
+                    `shouldBe` Right 5
 
     describe "over the run's log" $ do
         it "folds plants and drops into the run's reviewers" $
