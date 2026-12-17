@@ -126,8 +126,8 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   - **Fresh successor as fallback**, told which files are left: where the
     harness continues no agent (OpenCode), when the agent was resumed
     once already, or when the resume did not hand back within 10 minutes
-    of the hand-back that left the files. Past that window `state await` records `reviewer_stopped`, and
-    a late hand-back changes nothing.
+    of the hand-back that left the files. Past that window `state await`
+    records `reviewer_stopped`, and a late hand-back changes nothing.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
   Not met requirement makes it at least Changes needed. Unverified sets
   nothing. In `pr-review` only a verifier's proof blocks: a proven finding

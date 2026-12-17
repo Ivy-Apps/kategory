@@ -1541,7 +1541,7 @@ reviewerWorker slot = \case
   where
     spawn = Spawn (Reviewer.roleOf slot.reviewer) (Just (ForReviewer slot))
 
--- | The wait on a resumed reviewer's hand-back, as @state await@ runs it, and the remedy that refuses leaving it.
+-- | The wait on a resumed reviewer's hand-back, as @state await@ runs it.
 awaitResumes :: NonEmpty Option
 awaitResumes =
     one

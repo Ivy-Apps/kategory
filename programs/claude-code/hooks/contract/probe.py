@@ -59,6 +59,7 @@ from model import (
     SUBLEAD_TYPE,
     Json,
     Payload,
+    Speaker,
     serve,
 )
 
@@ -66,7 +67,7 @@ from model import (
 # and compactor's requests are the client's business.
 CONVERSATIONS = ("lead", "subagent")
 # The resume scenario's agent types, each with its speaker in model.py.
-RESUMING = {SUBLEAD_TYPE: "subagent lead", RESUMED_TYPE: "resumed subagent"}
+RESUMING = {SUBLEAD_TYPE: Speaker.SUBLEAD.value, RESUMED_TYPE: Speaker.RESUMED.value}
 # A failed subagent's StopFailure hook runs while the lead goes on, so its
 # line lands before or after the lead's PostToolUseFailure for the spawn
 # (2.1.348): a race the record keeps out of the ordered events.
@@ -518,7 +519,9 @@ def resume(logs: Logs) -> Json:
     first appearance in the run, its hook events and its requests' tools
     and witnesses. One id and the lead's session pin that a resume
     continues the same agent, which the kernel binds by both."""
-    sessions = list(dict.fromkeys(str(payload.get("session_id")) for payload in logs.hooks))
+    sessions = list(
+        dict.fromkeys(str(payload.get("session_id")) for payload in logs.hooks)
+    )
     ids = {
         str(payload.get("agent_id"))
         for payload in logs.hooks
@@ -530,7 +533,10 @@ def resume(logs: Logs) -> Json:
         shown[agent_type] = {
             "agent_ids": len({payload.get("agent_id") for payload in payloads}),
             "sessions": names(
-                {f"session {sessions.index(str(p.get('session_id'))) + 1}" for p in payloads}
+                {
+                    f"session {sessions.index(str(p.get('session_id'))) + 1}"
+                    for p in payloads
+                }
             ),
             "offered": offered(logs.requests, speaker),
             "witnesses": [

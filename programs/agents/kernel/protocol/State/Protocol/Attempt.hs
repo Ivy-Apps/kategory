@@ -141,22 +141,13 @@ cover ::
     [Work.Attempt] ->
     Set Path ->
     Cover
-cover row continues agents attempts files = case (row, continues, resumable) of
+cover row continues agents attempts files = case (row, continues, resumed) of
     (Fuel.LeaveUnread, _, _) -> LeaveUnread
     (Fuel.HandToSuccessor, CannotContinue, _) -> Successor files
     (Fuel.HandToSuccessor, CanContinue, Nothing) -> Successor files
     (Fuel.HandToSuccessor, CanContinue, Just agent) -> Resume agent files
   where
-    resumable = case reverse attempts of
-        Work.Attempt {life, origin = Work.Sent span'} : _ -> case life of
-            Work.Over _ Work.HandedOver -> Map.lookup span' agents
-            Work.Over _ Work.Completed -> Nothing
-            Work.Over _ Work.Failed -> Nothing
-            Work.Over _ Work.Halted -> Nothing
-            Work.Runs -> Nothing
-        Work.Attempt {origin = Work.Recorded} : _ -> Nothing
-        Work.Attempt {origin = Work.Continued _} : _ -> Nothing
-        [] -> Nothing
+    resumed = (\(span', _) -> Map.lookup span' agents) =<< Work.resumable attempts
 
 {- | How an attempt settles: its hand-back taken, with the events its block
 adds, in order, the token its end records and what of it the kernel did not

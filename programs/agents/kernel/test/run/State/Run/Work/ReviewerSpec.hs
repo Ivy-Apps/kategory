@@ -847,30 +847,22 @@ operated fuel n op work = case op of
         Right
             ( fromMaybe work $
                 (\old -> Reviewer.continued fuel reviewer old (SpanId n) work)
-                    =<< lastSpan sentSpan reviewer
+                    =<< Reviewer.lastSent work reviewer
             )
     StopResumed reviewer ending ->
         maybe
             (Right work)
             (\span' -> Reviewer.ended reviewer span' ending work)
-            (lastSpan continuedSpan reviewer)
+            ( listToMaybe
+                (reverse (mapMaybe (continuedSpan . (.origin)) (Work.attemptsOf work reviewer)))
+            )
     Restart -> Right (Work.restarted work)
   where
     spanned = either (Left . SpanRefused) Right
-    lastSpan spanOf reviewer =
-        listToMaybe
-            (reverse (mapMaybe (spanOf . (.origin)) (Work.attemptsOf work reviewer)))
     eventOf now = \case
         ReviewerPlanted placed -> Reviewer.planted n placed now
         ReviewerDropped reviewer -> Reviewer.dropped reviewer now
         other -> error ("a regroup logs reviewers' events only: " <> show other)
-
--- | The span a sent worker started as, if the hook saw it.
-sentSpan :: Work.Origin -> Maybe SpanId
-sentSpan = \case
-    Work.Sent span' -> Just span'
-    Work.Recorded -> Nothing
-    Work.Continued _ -> Nothing
 
 -- | The span a resumed worker continues as.
 continuedSpan :: Work.Origin -> Maybe SpanId

@@ -1304,9 +1304,8 @@ spec = describe "State.Protocol.Advice" $ do
                 freshFor gone resumed === []
 
     describe "the reviewers' await" $ do
-        let workerOf ops fuel events = take 4 (Text.words (deliverAt ops fuel events))
-            workerOfAt ops = deliverAt ops Balanced
-            deliverAt ops fuel events = deliver Map.empty state.start advice.action
+        let workerOf ops fuel events =
+                take 4 (Text.words (deliver Map.empty state.start advice.action))
               where
                 state = reviewersAt ops fuel events
                 advice = advise steps reviewGraph noFacts state
@@ -1336,7 +1335,7 @@ spec = describe "State.Protocol.Advice" $ do
             workerOf continues Low handedOver `shouldBe` reviewerSpawned
         it
             "has the lead wait with state await, not end its turn, while a resumed agent works"
-            $ take 3 (Text.words (workerOfAt continues (handedOver <> [continuation])))
+            $ take 3 (workerOf continues Balanced (handedOver <> [continuation]))
                 `shouldBe` ["RUN", "state", "await"]
         it "has the lead await, not resume again, once it sent the RESUME" $
             let state = reviewersAt continues Balanced handedOver

@@ -313,16 +313,21 @@ def speaker(request: dict[str, Json]) -> Speaker:
             return Speaker.CLASSIFIER
         case _ if "<summary>" in last_user_text(request):
             return Speaker.COMPACT
-        case _ if SUBAGENT_MARKER in text_of(request.get("system")):
-            return Speaker.SUBAGENT
-        case _ if FAILING_SUBAGENT_MARKER in text_of(request.get("system")):
-            return Speaker.FAILING_SUBAGENT
-        case _ if SUBLEAD_MARKER in text_of(request.get("system")):
-            return Speaker.SUBLEAD
-        case _ if RESUMED_MARKER in text_of(request.get("system")):
-            return Speaker.RESUMED
         case _:
-            return Speaker.LEAD
+            system = text_of(request.get("system"))
+            return next(
+                (who for marker, who in MARKED_SUBAGENTS if marker in system),
+                Speaker.LEAD,
+            )
+
+
+# Each subagent by the marker its system prompt holds, the first match wins.
+MARKED_SUBAGENTS = (
+    (SUBAGENT_MARKER, Speaker.SUBAGENT),
+    (FAILING_SUBAGENT_MARKER, Speaker.FAILING_SUBAGENT),
+    (SUBLEAD_MARKER, Speaker.SUBLEAD),
+    (RESUMED_MARKER, Speaker.RESUMED),
+)
 
 
 def last_user_text(request: dict[str, Json]) -> str:

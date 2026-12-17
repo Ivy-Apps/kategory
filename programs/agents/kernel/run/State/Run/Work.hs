@@ -91,6 +91,7 @@ module State.Run.Work (
     retried,
     ended,
     continued,
+    resumable,
     continuationEnded,
     toldEnding,
     spanEnding,
@@ -929,10 +930,10 @@ continued ::
     Work i a s n ->
     Maybe (Work i a s n)
 continued kind fuel node old new work =
-    case ( reverse (attemptsOf work node)
+    case ( resumable (attemptsOf work node)
          , closed kind fuel work node (versionOf work node)
          ) of
-        (Attempt briefed (Over _ HandedOver) (Sent handedOver) : _, Nothing)
+        (Just (handedOver, briefed), Nothing)
             | handedOver == old ->
                 Just
                     work
@@ -944,7 +945,23 @@ continued kind fuel node old new work =
                         }
         _ -> Nothing
 
-{- | The continuation span ended so: its own 'Continued' attempt ends,
+{- | The span the last of these attempts was sent as, and the version it was
+briefed at, when it handed over: the one worker a continuation may resume
+('continued').
+-}
+resumable :: [Attempt] -> Maybe (SpanId, Revision)
+resumable attempts = case reverse attempts of
+    Attempt {briefed, life, origin = Sent span'} : _ -> case life of
+        Over _ HandedOver -> Just (span', briefed)
+        Over _ Completed -> Nothing
+        Over _ Failed -> Nothing
+        Over _ Halted -> Nothing
+        Runs -> Nothing
+    Attempt {origin = Recorded} : _ -> Nothing
+    Attempt {origin = Continued _} : _ -> Nothing
+    [] -> Nothing
+
+{- | The continuation span ended so:its own 'Continued' attempt ends,
 counted toward the version it was briefed at, and never another worker's.
 One halted or ended already holds, so a late hand-back moves nothing.
 -}
