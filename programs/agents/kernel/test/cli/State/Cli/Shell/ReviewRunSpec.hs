@@ -2384,6 +2384,24 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (markdown.code, markdown.err) `shouldBe` (0, [])
             pure (golden "report/review-summary.md" (decodeUtf8 markdown.stdout))
 
+        it "explains a finished pr-review's verdict by the rule that gave it, exit 0" $ \world -> do
+            atVerifying [major] world
+            verifierHandsBack world "v1" "1" (verdictsOf [proven major])
+            _ <- succeeded =<< state world ["record", "handback.done"]
+            markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
+            let why =
+                    takeWhile (/= "</details>")
+                        . drop 1
+                        . dropWhile (/= "<details><summary>Why this verdict</summary>")
+                        $ Text.lines (decodeUtf8 markdown.stdout)
+
+            (markdown.code, markdown.err) `shouldBe` (0, [])
+            filter (not . Text.null) why
+                `shouldBe` [ "- No proven blocker or major. Unproven findings are listed but never count."
+                           , "- Other verdicts: Don't merge needs a proven blocker. Changes needed needs a proven major. Review incomplete means data a verdict needs is missing."
+                           , "- Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption."
+                           ]
+
         it "prints an unfinished review's report and says why it is not final, exit 3" $ \world -> do
             atTriage world
             run <- runOf world

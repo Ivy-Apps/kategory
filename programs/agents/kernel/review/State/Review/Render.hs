@@ -45,7 +45,7 @@ module State.Review.Render (
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
-import Data.Either (partitionEithers)
+import Data.Either (isRight, partitionEithers)
 import Data.Foldable (toList)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -121,6 +121,7 @@ import State.Review.Finding (
     readLines,
     renderMarker,
     roundText,
+    severityName,
     severityText,
     severityVerdict,
     verdictFrom,
@@ -479,7 +480,7 @@ summaryParts commentsOf view =
     , Stays
         ( impactOf
             verdict
-            (countedSeverities keptAll)
+            counts
             (countedJudgements view)
         )
     ]
@@ -504,7 +505,9 @@ summaryParts commentsOf view =
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
            , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section (Collapsed "Why this verdict") (legend view.flow)
+           , section
+                (Collapsed "Why this verdict")
+                (whyThisVerdict view.flow verdict counts)
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
@@ -530,6 +533,7 @@ summaryParts commentsOf view =
   where
     verdict = verdictOf view
     keptAll = keptFindings view
+    counts = countedSeverities keptAll
     onShelf shelf =
         [ detailed kept
         | kept <- sortOn keptOrder keptAll
@@ -859,42 +863,121 @@ requirementLines requirements =
     | (rid, (judgement, why)) <- Map.toList requirements
     ]
 
-{- | What each severity and, in an engineer's child review, a requirement not
-met say about merging, worst first ('countedJudgements').
+{- | The summary's "Why this verdict": an engineer's child review lists the
+whole 'legend'; a pr-review states the rule that gave this verdict, then what
+each other verdict needs.
 -}
-legend :: ReviewedFlow -> [Text]
-legend flow =
+whyThisVerdict :: ReviewedFlow -> Verdict -> [Severity] -> [Text]
+whyThisVerdict flow verdict severities = case flow of
+    Review -> legend
+    PrReview ->
+        [ "- " <> firedRule verdict severities
+        , "- " <> otherVerdicts verdict
+        , confidenceLine
+        ]
+
+{- | What each severity and a requirement not met say about merging, worst
+first ('countedJudgements'), in an engineer's child review.
+-}
+legend :: [Text]
+legend =
     [ "- "
         <> severityLabel severity
         <> ": "
         <> Text.toLower (verdictTitle (severityVerdict severity))
-    | severity <- reverse [minBound .. maxBound]
+    | severity <- worstFirst
     ]
-        <> requirementLine
-        <> [ "- "
-                <> Text.unwords
-                    [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
-                    | confidence <- [minBound .. maxBound]
-                    ]
-           , noVerdictLine
-           ]
-  where
-    requirementLine = case flow of
-        Review ->
-            [ "- A requirement not met: "
+        <> [ "- A requirement not met: "
                 <> Text.toLower (verdictTitle (judgementVerdict NotMet))
+           , confidenceLine
+           , "- No verdict while a reviewer failed or the review read under "
+                <> tshow coveragePercent
+                <> "% of its files."
+           ]
+
+confidenceLine :: Text
+confidenceLine =
+    "- "
+        <> Text.unwords
+            [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
+            | confidence <- [minBound .. maxBound]
             ]
-        PrReview -> []
-    noVerdictLine = case flow of
-        Review ->
-            "- No verdict while a reviewer failed or the review read under "
-                <> readShare
-                <> "."
-        PrReview ->
-            "- No verdict while a reviewer failed, the review read under "
-                <> readShare
-                <> " or a blocker or major went unverified."
-    readShare = tshow coveragePercent <> "% of its files"
+
+{- | The rule that gave a pr-review this verdict, with the counted (proven)
+severities that fired it. 'impactOf' says what to do; this says why. An
+incomplete review's reasons are 'shortfallList', above it.
+-}
+firedRule :: Verdict -> [Severity] -> Text
+firedRule verdict severities = case verdict of
+    Judged DontMerge ->
+        provenCount DontMerge
+            <> ". Any "
+            <> provenTrigger DontMerge
+            <> " means "
+            <> mergeVerdictText DontMerge
+            <> "."
+    Judged ChangesNeeded ->
+        provenCount ChangesNeeded
+            <> " and no "
+            <> provenTrigger DontMerge
+            <> ". A "
+            <> provenTrigger ChangesNeeded
+            <> " means "
+            <> mergeVerdictText ChangesNeeded
+            <> "."
+    Judged Mergeable ->
+        "No " <> provenBlocking <> ". Unproven findings are listed but never count."
+    Incomplete _ ->
+        "No verdict: data a verdict needs is missing, as listed above. Missing data never reads as "
+            <> verdictTitle Mergeable
+            <> "."
+  where
+    provenCount merge =
+        let trigger = verdictTrigger merge
+         in counted
+                (length (filter (`elem` trigger) severities))
+                (provenTrigger merge)
+                (proven ((<> "s") . severityName) trigger)
+
+-- | One short line on what each verdict but this one needs, worst first.
+otherVerdicts :: Verdict -> Text
+otherVerdicts fired =
+    "Other verdicts: "
+        <> Text.unwords
+            ( [needs merge | merge <- reverse [minBound .. maxBound], Judged merge /= fired]
+                <> [ "Review incomplete means data a verdict needs is missing."
+                   | Judged _ <- [fired]
+                   ]
+            )
+  where
+    needs merge =
+        verdictTitle merge <> case merge of
+            DontMerge -> " needs a " <> provenTrigger DontMerge <> "."
+            ChangesNeeded -> " needs a " <> provenTrigger ChangesNeeded <> "."
+            Mergeable -> " needs no " <> provenBlocking <> "."
+
+-- | @proven blocker@: what this verdict takes ('verdictTrigger').
+provenTrigger :: MergeVerdict -> Text
+provenTrigger = proven severityName . verdictTrigger
+
+-- | The severities whose proof gives this verdict, worst first ('severityVerdict').
+verdictTrigger :: MergeVerdict -> [Severity]
+verdictTrigger merge = filter ((== merge) . severityVerdict) worstFirst
+
+-- | @proven blocker or major@: the severities that would block, had they been proven ('blocking').
+provenBlocking :: Text
+provenBlocking = proven severityName (filter (isRight . blocking) worstFirst)
+
+-- | @proven blocker or major@: these severities, each spelt by this noun.
+proven :: (Severity -> Text) -> [Severity] -> Text
+proven noun = ("proven " <>) . Text.intercalate " or " . map noun
+
+-- | A merge verdict in running text: @don't merge@.
+mergeVerdictText :: MergeVerdict -> Text
+mergeVerdictText = Text.toLower . verdictTitle
+
+worstFirst :: [Severity]
+worstFirst = reverse [minBound .. maxBound]
 
 {- | The files to review no reviewer read: those the counts line leaves
 unread ('toCover' less those read), less those out of the plan, which the
