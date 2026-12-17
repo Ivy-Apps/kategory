@@ -675,12 +675,17 @@ spec = describe "State.Review.Gather" $ do
                 `shouldSatisfy` Text.isSuffixOf
                     "- #1 Add a limiter now ! (open) https://github.com/acme/api/pull/1"
 
-        it "writes exactly one line per distinct PR" $ hedgehog $ do
+        it "writes exactly one line per distinct PR, and no line a title broke" $ hedgehog $ do
             commits <- forAll (Gen.list (Range.linear 0 10) genCommitWithPr)
-            let prLines = filter ("- #" `Text.isPrefixOf`) (Text.lines (similarPrsBody commits))
+            let written = Text.lines (similarPrsBody commits)
+                prLines = filter ("- #" `Text.isPrefixOf`) written
                 numbers = nubOrdOn id [p.number | (_, Just p) <- commits]
             sort (map (Text.takeWhile (/= ' ') . Text.drop 3) prLines)
                 === sort (map tshow numbers)
+            filter
+                (\l -> not (Text.null l || any (`Text.isPrefixOf` l) ["- #", "- `", "Earlier "]))
+                written
+                === []
 
     describe "the diff index" $ do
         it
@@ -1216,13 +1221,15 @@ genJunk =
                 )
         ]
 
--- | A commit with no PR, or with one of a few numbers and any title.
+-- | A commit with no PR, or with one of a few numbers and any title, line breaks likely.
 genCommitWithPr :: Gen (SimilarCommit, Maybe SimilarPr)
 genCommitWithPr = do
     found <-
         Gen.maybe
             ( titled
-                <$> Gen.text (Range.linear 0 12) Gen.unicode
+                <$> Gen.text
+                    (Range.linear 0 12)
+                    (Gen.choice [Gen.unicode, Gen.element @[] "\n\r\x2028 "])
                 <*> Gen.integral (Range.linear 1 5)
                 <*> pure Open
             )
