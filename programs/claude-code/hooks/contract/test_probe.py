@@ -442,3 +442,55 @@ def test_a_subagent_start_with_no_whole_line_0_records_none(
 
     assert isinstance(shown, dict)
     assert shown["line_0"] is None
+
+
+def test_a_resume_under_the_same_agent_and_session_records_one_of_each() -> None:
+    shown = resumed(resumed_run("a1", "s1"))
+
+    assert (shown["agent_ids"], shown["sessions"]) == (1, ["session 1"])
+
+
+def test_a_resume_under_a_new_agent_id_shows_in_the_record() -> None:
+    assert resumed(resumed_run("a2", "s1"))["agent_ids"] == 2
+
+
+def test_a_resume_under_a_new_session_shows_in_the_record() -> None:
+    assert resumed(resumed_run("a1", "s2"))["sessions"] == ["session 1", "session 2"]
+
+
+def test_the_resumed_agent_id_its_lead_sends_to_is_out_of_the_record() -> None:
+    assert record(resumed_run("ab12", "s1", "ab12")) == record(
+        resumed_run("cd34", "s1", "cd34")
+    )
+
+
+def resumed(run: Logs) -> Payload:
+    return as_dict(as_dict(as_dict(record(run))["resume"])["probe-resumed"])
+
+
+def resumed_run(again: str, session: str, first: str = "a1") -> Logs:
+    """The lead in session s1 spawns a subagent lead, which sends to its
+    subagent `first`; that subagent then starts again as `again` in
+    `session`."""
+
+    def start(agent: str, in_session: str) -> Payload:
+        return {
+            "hook_event_name": "SubagentStart",
+            "session_id": in_session,
+            "agent_id": agent,
+            "agent_type": "probe-resumed",
+            "cwd": str(REPO),
+        }
+
+    send: Payload = {
+        "hook_event_name": "PreToolUse",
+        "session_id": "s1",
+        "agent_id": "lead-1",
+        "agent_type": "probe-sublead",
+        "cwd": str(REPO),
+        "tool_name": "SendMessage",
+        "tool_input": {"to": first, "message": "Resume the probe."},
+    }
+    lead: Payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(REPO)}
+    hooks = [lead, start(first, "s1"), send, start(again, session)]
+    return Logs(REPO, hooks, [], [], [])
