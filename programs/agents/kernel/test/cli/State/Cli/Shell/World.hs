@@ -1008,6 +1008,7 @@ reviewSources events =
     bodyOf = \case
         Log.Body _ text -> text
         Log.Conversation c -> Conversation.render c
+        Log.Description _ _ text -> text
         Log.DiffIndex _ -> ""
 
 prUrl :: Text
@@ -1056,6 +1057,10 @@ prReplyOf body reviews =
                         , "pullRequest"
                             .= object
                                 [ "title" .= ("Parse the config" :: Text)
+                                , "viewerDidAuthor" .= False
+                                , "author" .= object ["login" .= ("dev" :: Text)]
+                                , "authorAssociation" .= ("MEMBER" :: Text)
+                                , "createdAt" .= ("2026-01-01T00:00:00Z" :: Text)
                                 , "body" .= body
                                 , "baseRefOid" .= hexBase
                                 , "headRefOid" .= hexHead

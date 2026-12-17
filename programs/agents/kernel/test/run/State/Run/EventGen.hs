@@ -164,7 +164,7 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
-import State.Review.ConversationGen (genConversation)
+import State.Review.ConversationGen (genAssociation, genAuthor, genConversation)
 import State.Review.FindingGen (requirementId)
 import State.Review.FindingGen qualified as Review
 import State.Review.Fixtures qualified as ReviewFixture
@@ -887,7 +887,7 @@ genSource = Gen.enumBounded >>= genSourceOf
 
 {- | A source of the kind: the diff's index of a few files, or a text, empty
 too. Earlier threads are a text, as an older kernel logged them, or the
-conversation.
+conversation; the PR body a text so, or the description with its author.
 -}
 genSourceOf :: Log.SourceKind -> Gen Log.Source
 genSourceOf = \case
@@ -904,6 +904,11 @@ genSourceOf = \case
         Gen.choice
             [ Log.Body Log.EarlierThreads <$> genText
             , Log.Conversation <$> genConversation genText
+            ]
+    Log.BodyOf Log.PrBody ->
+        Gen.choice
+            [ Log.Body Log.PrBody <$> genText
+            , Log.Description <$> genAuthor <*> genAssociation <*> genText
             ]
     Log.BodyOf kind -> Log.Body kind <$> genText
 

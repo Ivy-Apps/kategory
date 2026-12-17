@@ -48,11 +48,18 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   repo's rules, the code context, the linked issue, the similar PRs, the
   earlier threads, the ADR index. The plan lead reads them all. A
   reviewer's packet holds all but the similar PRs. A verifier reads the
-  repo's rules, the earlier threads and the ADR index, never the PR body:
-  its author may be anyone. Its earlier threads are its own view: only
-  trusted humans' text, the threads on its group's files first
-  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs)).
-  A source cut at its reader's cap names the `state sql` that reads it.
+  PR body only when its author is trusted (capped at 1500 chars), then the
+  repo's rules, the earlier threads and the ADR index (3433 each), 12600 in
+  all. Its earlier threads are its own view: the threads on its group's
+  files first, then the rest in time order, then app bots' comments. Ours
+  and the bots' are labelled unverified automated claims, quoted line by
+  line and capped at 600 chars. The view is fitted to its share before it
+  is fenced: claims drop first, then the longest human body is cut, then
+  humans drop
+  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs),
+  [`Conversation.hs`](../../programs/agents/kernel/review/State/Review/Conversation.hs)).
+  Only a quoted code line proves a finding. A source cut at its reader's
+  cap names the `state sql` that reads it.
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
   ([`Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).

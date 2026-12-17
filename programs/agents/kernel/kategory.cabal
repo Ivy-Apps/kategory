@@ -102,6 +102,7 @@ library review
     State.Review.Cause
     State.Review.Clamp
     State.Review.Conversation
+    State.Review.Fence
     State.Review.Finding
     State.Review.Gather
     State.Review.Handback

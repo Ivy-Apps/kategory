@@ -1551,7 +1551,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: Stored" : fenced)
 
         it
-            "lists the repo's rules, the earlier threads (none in the doubles) and the ADR index in the verifier's brief, fenced, and never the PR body"
+            "lists the trusted author's PR body, the repo's rules, the earlier threads (none in the doubles) and the ADR index in the verifier's brief, fenced"
             $ \world -> do
                 atVerifying [major] world
                 unindexed <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
@@ -1566,9 +1566,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
                 filter ("### " `Text.isPrefixOf`) unindexed
-                    `shouldBe` ["### repo_rules", "### earlier_threads"]
+                    `shouldBe` ["### pr_body", "### repo_rules", "### earlier_threads"]
                 filter ("### " `Text.isPrefixOf`) brief
-                    `shouldBe` ["### repo_rules", "### earlier_threads", "### adr_index"]
+                    `shouldBe` ["### pr_body", "### repo_rules", "### earlier_threads", "### adr_index"]
                 brief
                     `shouldContain` [ "### adr_index"
                                     , ""
@@ -1579,6 +1579,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                     ]
                 filter ("<untrusted-data source=" `Text.isPrefixOf`) brief
                     `shouldBe` [ "<untrusted-data source=\"finding\">"
+                               , "<untrusted-data source=\"pr_body\">"
                                , "<untrusted-data source=\"repo_rules\">"
                                , "<untrusted-data source=\"adr_index\">"
                                ]

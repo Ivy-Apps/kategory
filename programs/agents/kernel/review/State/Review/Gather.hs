@@ -15,6 +15,7 @@ module State.Review.Gather (
     Page (..),
     Issue (..),
     Thread (..),
+    Posted (..),
     parseGather,
     Readable (..),
     ErrorType (..),
@@ -57,7 +58,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Text.Read (decimal)
-import Data.Time (Day, utctDay)
+import Data.Time (Day, UTCTime, utctDay)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Traversable (for)
 import Numeric (readOct)
@@ -66,6 +67,7 @@ import State.Review.BodyKind (BodyKind (..))
 import State.Review.Conversation (
     Anchor (..),
     Author (..),
+    BotComment (..),
     Comment (..),
     Conversation (..),
     Entry (..),
@@ -80,6 +82,7 @@ import State.Review.Conversation (
     associationOf,
     capped,
     leftOutLine,
+    lfBreaks,
     notReadLine,
     notTrusted,
     paragraphs,
@@ -161,7 +164,7 @@ gatherDocument =
         , "  repository(owner: $owner, name: $name) {"
         , "    nameWithOwner"
         , "    pullRequest(number: $number) {"
-        , "      title body baseRefOid headRefOid"
+        , "      title baseRefOid headRefOid " <> authorFields
         , "      " <> commentsField 100
         , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
             <> "repository { nameWithOwner } "
@@ -193,7 +196,8 @@ commentFields = authorFields <> " isMinimized minimizedReason"
 
 -- | An issue's, which GitHub never hides: no @isMinimized@.
 authorFields :: Text
-authorFields = "viewerDidAuthor author { login } authorAssociation createdAt body"
+authorFields =
+    "viewerDidAuthor author { __typename login } authorAssociation createdAt body"
 
 {- | The PR GitHub links each commit to, one alias per commit, in one call:
 only what a link line needs, never its description or discussion. An earlier
@@ -243,12 +247,13 @@ data GatherReply = GatherReply
     { repository :: Repo
     -- ^ The PR's repository, from GitHub's @nameWithOwner@.
     , title :: Text
-    , body :: Text
+    , opening :: Comment
+    -- ^ The PR's author and description: GitHub's PR is a comment too.
     , baseOid :: Sha
     , headOid :: Sha
-    , comments :: Page Comment
+    , comments :: Page Posted
     , issues :: Readable (Page Issue)
-    , reviews :: Page Comment
+    , reviews :: Page Posted
     , threads :: Page Thread
     }
     deriving stock (Eq, Show)
@@ -323,9 +328,22 @@ data Thread = Thread
     , anchor :: Anchor
     , resolved :: Bool
     , outdated :: Bool
-    , comments :: Page Comment
+    , comments :: Page Posted
     }
     deriving stock (Eq, Show)
+
+{- | A PR's comment, review or thread comment: an app bot's, or one by an
+account 'trusted' judges. Ours first: under the workflow token our own
+comments are a bot's too. Only an author whose @__typename@ is exactly
+@Bot@ is a bot; an unknown or missing one is judged as before.
+-}
+data Posted = ByBot BotComment | ByAccount Comment
+    deriving stock (Eq, Show)
+
+postedAt :: Posted -> UTCTime
+postedAt = \case
+    ByBot b -> b.createdAt
+    ByAccount c -> c.createdAt
 
 {- | 'gatherQuery''s reply. A reply of another shape is a bug or an outage:
 'Left'. So is an execution error anywhere but under the linked issues,
@@ -341,12 +359,12 @@ parseGather value = do
         GatherReply
             <$> repoNamed repo
             <*> pr .: "title"
-            <*> bodyOf pr
+            <*> commentOf pr
             <*> (pr .: "baseRefOid" >>= named "commit sha" parseSha)
             <*> (pr .: "headRefOid" >>= named "commit sha" parseSha)
-            <*> commentsOf pr
+            <*> postsOf pr
             <*> for linked (\() -> pr .: "closingIssuesReferences" >>= page issue)
-            <*> (pr .: "reviews" >>= page comment)
+            <*> (pr .: "reviews" >>= page (withObject "comment" postedOf))
             <*> threadsOf pr
   where
     issue = withObject "issue" $ \o ->
@@ -360,7 +378,12 @@ parseGather value = do
     repoNamed o = o .: "nameWithOwner" >>= named "repo" parseRepo
 
 commentsOf :: Object -> Parser (Page Comment)
-commentsOf o = oldestFirst <$> (o .: "comments" >>= page comment)
+commentsOf o = oldestFirst (.createdAt) <$> (o .: "comments" >>= page comment)
+
+postsOf :: Object -> Parser (Page Posted)
+postsOf o =
+    oldestFirst postedAt
+        <$> (o .: "comments" >>= page (withObject "comment" postedOf))
 
 threadsOf :: Object -> Parser (Page Thread)
 threadsOf o = o .: "reviewThreads" >>= page thread
@@ -371,13 +394,13 @@ threadsOf o = o .: "reviewThreads" >>= page thread
             <*> (anchorOf <$> t .:? "subjectType" <*> t .:? "diffSide" <*> t .:? "line")
             <*> t .: "isResolved"
             <*> t .: "isOutdated"
-            <*> commentsOf t
+            <*> postsOf t
 
 {- | Sorted in code, not trusted to GitHub's order. A stable sort: comments
 stamped alike keep GitHub's order.
 -}
-oldestFirst :: Page Comment -> Page Comment
-oldestFirst p = p {nodes = sortOn (.createdAt) p.nodes}
+oldestFirst :: (a -> UTCTime) -> Page a -> Page a
+oldestFirst at p = p {nodes = sortOn at p.nodes}
 
 comment :: Value -> Parser Comment
 comment = withObject "comment" commentOf
@@ -405,6 +428,23 @@ commentOf o = do
             , visibility
             }
 
+-- | A comment, by an app bot when its author's @__typename@ is @Bot@ and not ours.
+postedOf :: Object -> Parser Posted
+postedOf o = do
+    c <- commentOf o
+    typename <- o .:? "author" >>= fmap join . traverse (.:? "__typename")
+    pure $ case (c.author, typename :: Maybe Text) of
+        (Login login, Just "Bot") ->
+            ByBot
+                BotComment
+                    { login
+                    , createdAt = c.createdAt
+                    , body = c.body
+                    , visibility = c.visibility
+                    }
+        (Login _, _) -> ByAccount c
+        (Viewer, _) -> ByAccount c
+
 {- | A deleted account's comments have a null author, which GitHub shows as
 @ghost@.
 -}
@@ -426,9 +466,11 @@ objectAt keys start = foldl step (pure start) keys
   where
     step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
 
--- | A body with LF line ends: bodies edited on github.com end theirs in CRLF.
+{- | A body with LF line ends: bodies edited on github.com end theirs in
+CRLF, and 'lfBreaks' maps every other break too.
+-}
 bodyOf :: Object -> Parser Text
-bodyOf o = Text.replace "\r\n" "\n" <$> o .: "body"
+bodyOf o = lfBreaks <$> o .: "body"
 
 {- | The PR's three sources, and our earlier findings: what triage decides
 this round.
@@ -463,7 +505,8 @@ fromPr reply =
     FromPr
         { sources =
             [ case source of
-                Description -> Body (prKind source) (prBody reply)
+                Description ->
+                    Log.Description reply.opening.author reply.opening.association (prBody reply)
                 Issues ->
                     Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
                 Talk -> Log.Conversation (conversationOf reply unread)
@@ -487,7 +530,7 @@ fromPr reply =
                 [posted | ((_, posted), _) <- threads]
                     <> [b.posted | b <- bullets]
                     <> [ markerRound marker
-                       | Comment {author = Viewer, body} <- reply.reviews.nodes
+                       | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes
                        , Just marker <- [parseMarker body]
                        ]
         }
@@ -501,7 +544,9 @@ fromPr reply =
     (unread, bullets) =
         partitionEithers
             ( concat
-                [parseBullets body | Comment {author = Viewer, body} <- reply.reviews.nodes]
+                [ parseBullets body
+                | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes
+                ]
             )
     later a b = if a.posted >= b.posted then a else b
     inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
@@ -520,9 +565,12 @@ prKind = \case
 prKinds :: [BodyKind]
 prKinds = map prKind [minBound .. maxBound]
 
--- | Our thread's first comment and the marker it ends in.
+-- | Our thread's first comment and the marker it ends in: none when a bot opened it.
 ourMarker :: Thread -> Maybe (Text, (FindingId, Round))
-ourMarker thread = firstMarker thread.comments.nodes
+ourMarker thread = case thread.comments.nodes of
+    ByAccount c : _ -> firstMarker [c]
+    ByBot _ : _ -> Nothing
+    [] -> Nothing
 
 {- | Who opened a thread of these comments, oldest first: ours when the first
 is ours and ends in a finding's marker. The log's decoder rebuilds it from
@@ -564,12 +612,15 @@ summaryFinding b =
     sentence = knownNonBlank
 
 {- | The title and the description: the conversation is its own source. The
-description is the PR author's, whoever that is.
+description is the PR author's, whoever that is: the log keeps the author,
+so a reader that must trust it checks.
 -}
 prBody :: GatherReply -> Text
 prBody reply =
     paragraphs
-        (["# " <> reply.title] <> [capped reply.body | not (Text.null reply.body)])
+        (["# " <> reply.title] <> [capped body | not (Text.null body)])
+  where
+    body = reply.opening.body
 
 {- | What 'trusted' lets through of every comment, review with a body and
 review thread, with the summary bullets given that did not read back.
@@ -581,20 +632,29 @@ conversationOf reply unread =
     Conversation
         { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
         , threads = map reviewThread reply.threads.nodes
+        , bots =
+            sortOn
+                (.createdAt)
+                ( timelineBots
+                    <> [b | thread <- reply.threads.nodes, b <- botsOf thread.comments.nodes]
+                )
         , bulletsNotRead = unread
         , commentsNotRead = notRead reply.comments
         , reviewsNotRead = notRead reply.reviews
         , threadsNotRead = notRead reply.threads
-        , untrusted
+        , untrusted = untrusted + fromIntegral (length timelineBots)
         }
   where
+    timelineBots = botsOf reply.comments.nodes <> botsOf (filter hasBody reply.reviews.nodes)
     (entries, untrusted) =
         keepTrusted
             Entry
-            ( map (PrComment,) reply.comments.nodes
-                <> [ (ReviewBody, r) | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))
-                   ]
+            ( map (PrComment,) (accounts reply.comments.nodes)
+                <> [(ReviewBody, r) | r <- accounts (filter hasBody reply.reviews.nodes)]
             )
+    hasBody = \case
+        ByBot b -> not (Text.null (Text.strip b.body))
+        ByAccount c -> not (Text.null (Text.strip c.body))
 
 -- | A thread with its path parsed, its owner read and its comments judged.
 reviewThread :: Thread -> ReviewThread
@@ -610,10 +670,21 @@ reviewThread thread =
           owner = threadOwner (map trustedValue comments)
         , comments
         , notRead = notRead thread.comments
-        , untrusted
+        , untrusted = untrusted + fromIntegral (length (botsOf thread.comments.nodes))
         }
   where
-    (comments, untrusted) = trustedComments thread.comments.nodes
+    (comments, untrusted) = trustedComments (accounts thread.comments.nodes)
+
+-- | The comments not by an app bot: 'trusted' judges them.
+accounts :: [Posted] -> [Comment]
+accounts posts = [c | ByAccount c <- posts]
+
+{- | The app bots' comments. A conversation counts them among those it left
+out too, as 'trusted' did before bots were told apart, so a reader that
+never sees them reads the same text.
+-}
+botsOf :: [Posted] -> [BotComment]
+botsOf posts = [b | ByBot b <- posts]
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
 comments. Another repository's issue is left out: anyone

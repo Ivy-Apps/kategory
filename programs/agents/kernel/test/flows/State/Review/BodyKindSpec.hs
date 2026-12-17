@@ -2,9 +2,11 @@ module State.Review.BodyKindSpec (spec) where
 
 import State.Review.BodyKind (
     BodyKind (..),
+    Budget (..),
     Reader (..),
     readBy,
     requiredAtGather,
+    sourceBudget,
  )
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -28,8 +30,12 @@ spec = describe "State.Review.BodyKind" $ do
             `shouldBe` [PrBody, Risk, RepoRules, CodeContext, LinkedIssue, EarlierThreads, AdrIndex]
 
     it
-        "has a verifier read the rules, earlier threads and the ADR index, never the PR body"
-        $ readBy Verifier `shouldBe` [RepoRules, EarlierThreads, AdrIndex]
+        "has a verifier read the PR body, the rules, earlier threads and the ADR index"
+        $ readBy Verifier `shouldBe` [PrBody, RepoRules, EarlierThreads, AdrIndex]
+
+    it
+        "keeps a verifier's sources within the 12600 characters they had before the PR body"
+        $ sourceBudget Verifier `shouldBe` Capped 12599
 
     it
         "requires every kind at gather but the ADR index, which a repo without ADRs never logs"
