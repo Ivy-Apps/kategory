@@ -110,9 +110,10 @@ spec = describe "State.Review.TestCode" $ do
                 [ "+#[cfg(not(test))]"
                 , "+#[cfg(any(test, feature = \"x\"))]"
                 , "+#[cfg_attr(test, derive(Debug))]"
-                , "+#[cfg(test)] mod tests {"
                 ]
-                `shouldBe` [[], [], [], []]
+                `shouldBe` [[], [], []]
+        it "opens no span at a one-line #[cfg(test)] mod tests {, a known recall gap" $
+            spansOf "" ["+#[cfg(test)] mod tests {", "+}"] `shouldBe` []
         it "opens no span at a #[cfg(test)] item that is no module" $
             spansOf "" ["+#[cfg(test)]", "+fn helper() {", "+}"] `shouldBe` []
         it "opens no span at a deleted #[cfg(test)]" $
@@ -129,6 +130,53 @@ spec = describe "State.Review.TestCode" $ do
                 , "pub(in crate::a) mod tests {"
                 ]
                 `shouldBe` replicate 5 [lines' 10 12]
+        -- The two hunks below are git's own output: it names a hunk by the last
+        -- funcname line above it, so a hunk after a closed test module still
+        -- carries its heading.
+        it "spans an edit deep in a test module that the hunk shows closing" $
+            rustTestSpans
+                HunkText
+                    { newStart = 8
+                    , funcname = "mod tests {"
+                    , body =
+                        [ "     #[test]"
+                        , "     fn b() {"
+                        , "         let x = 1;"
+                        , "-        let y = 2;"
+                        , "+        let y = 22;"
+                        , "     }"
+                        , " }"
+                        , " "
+                        ]
+                    }
+                `shouldBe` [lines' 8 13]
+        it "spans no production edit after a closed test module under its heading" $
+            map
+                ( markedCode
+                    noMarks
+                        { testSpans =
+                            rustTestSpans
+                                HunkText
+                                    { newStart = 8
+                                    , funcname = "mod tests {"
+                                    , body =
+                                        [ " "
+                                        , " fn prod() {"
+                                        , "     let x = 1;"
+                                        , "-    let y = 2;"
+                                        , "+    let y = 20;"
+                                        , "     let z = 3;"
+                                        , " }"
+                                        , " "
+                                        ]
+                                    }
+                        }
+                    . AtLines (path "src/lib.rs")
+                )
+                [lines' 11 11, lines' 8 15]
+                `shouldBe` [Production, Production]
+        it "spans no hunk under a test module heading that it does not show closing" $
+            spansOf "mod tests {" ["     #[test]", "+    fn a() {}"] `shouldBe` []
         it "spans no hunk under another or a nested heading" $
             map
                 (\header -> spansOf header ["+    fn a() {}", " }"])

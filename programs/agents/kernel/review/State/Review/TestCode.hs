@@ -122,22 +122,35 @@ data HunkText = HunkText {newStart :: Natural, funcname :: Text, body :: [Text]}
 context and added lines count: a deleted line never opens a span.
 
 A span opens at a line that is exactly @#[cfg(test)]@, trimmed, when further
-@#[@ lines lead to a @mod <name> {@ line; or at the hunk's start when its
-funcname is a top-level @mod test {@ or @mod tests {@, as git names the
-enclosing module of an edit deep inside one. It closes at the first @}@ at
-the module line's indent, or at the hunk's end.
+@#[@ lines lead to a @mod <name> {@ line, and closes at the first @}@ at the
+module line's indent, or at the hunk's end.
+
+A hunk whose funcname is a top-level @mod test {@ or @mod tests {@ may sit
+deep inside that module, or after it: git names a hunk by the last funcname
+line above it, so an edit to a production fn below a closed test module
+carries the same funcname. Such a hunk spans from its start only when its
+first non-blank line at indent 0 is a @}@, the module's own close, and the
+span ends there. A hunk that shows no such @}@ gets no span from its funcname:
+precision over recall.
 
 @#[cfg(not(test))]@, @#[cfg(any(test, ...))]@ and @cfg_attr@ open none: they
-build into production. Nested modules, @#![cfg(test)]@ and loose @#[test]@
-functions are not seen.
+build into production. Known gaps, all recall loss: Rust doctests, a test
+module whose close the hunk does not show, a one-line
+@#[cfg(test)] mod tests {@, nested test modules, @#![cfg(test)]@, loose
+@#[test]@ functions, and a repo with a @diff=rust@ driver, whose funcname is
+the enclosing @fn@. git reads the funcname from the old file, so a renamed
+test module may still mark its hunk.
 -}
 rustTestSpans :: HunkText -> [Lines]
-rustTestSpans hunk = mapMaybe toLines $ case (testModHeader, newLines) of
-    (True, (first, _) : _) -> closing first first 0 newLines
-    _ -> spansFrom newLines
+rustTestSpans hunk = mapMaybe toLines $
+    case (testModHeader, break (topLevel . snd) newLines) of
+        (True, (_, (close, text) : rest))
+            | "}" `Text.isPrefixOf` text -> (hunk.newStart, close) : spansFrom rest
+        _ -> spansFrom newLines
   where
     newLines = zip [hunk.newStart ..] (mapMaybe newSide hunk.body)
     testModHeader = modName hunk.funcname `elem` [Just "test", Just "tests"]
+    topLevel text = indent text == 0 && not (Text.null (Text.strip text))
     toLines (from, to) = spanning <$> lineFrom from <*> lineFrom to
 
 -- | A body line's text on the new side, without its prefix.
