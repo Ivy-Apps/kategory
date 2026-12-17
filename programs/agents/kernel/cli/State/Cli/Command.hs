@@ -3326,6 +3326,11 @@ explain g strict fuel at = \case
             ("leaving " <> atText at)
             (tshow open <> " spawned here have yet to hand back")
             goOn
+    ResumeRuns ->
+        refused
+            ("leaving " <> atText at)
+            "a resumed reviewer works: its hand-back lands in this review"
+            ("state await" `commented` "waits for it, then prints the next step")
     NothingToExtend ->
         refused
             "extend"
@@ -4421,6 +4426,7 @@ refusalCode =
             NotSkippable {} -> "not_skippable"
             OutOfBudget {} -> "out_of_budget"
             StillOpen {} -> "still_open"
+            ResumeRuns -> "resume_runs"
             NothingToExtend -> "nothing_to_extend"
             NoSingleState {} -> "no_single_state"
             AskedTwice {} -> "asked_twice"
