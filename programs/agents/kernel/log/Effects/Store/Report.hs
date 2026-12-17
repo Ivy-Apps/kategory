@@ -59,15 +59,14 @@ the log and them. A gap is open when its status is one of these spellings:
 the caller passes the one open-gap rule (ruling 1a136e0a:2.9). @--since@ is
 by the run's last event.
 
-A run's tokens are its spans' totals plus the requests no span of it
-counts: its lead's (@v_usage@'s @lead@), and an agent's that bound no span,
-as OpenCode's with two spans open. Not the latter in a run whose span's end
-reported totals, as a log from before @span_bound@: that span bound no
-agent, and its end's totals count its agent's requests already. A
-@span_ended@ now reports none. A child run's lead's requests count in
-both runs, in the parent's by the span that spawned it. That is on purpose:
-each run's total covers its own tree, what that run cost, so a sum over runs
-counts a child twice.
+A run's tokens are its requests', each in the one run @v_usage@ gives it,
+so a sum over runs counts each request once: a child run's lead's count in
+the child, not in the parent whose span spawned it. A span's end that
+reported totals, as a log from before @v_usage@ has, counts them in its run
+when no request of that span is in @v_usage@. In such a run an agent's
+requests that bound no span are not counted: as a log from before
+@span_bound@, that span bound no agent, and its end's totals count its
+agent's requests already. A @span_ended@ now reports none.
 -}
 runs :: [Text] -> ReadOnly -> Filter -> IO Result
 runs open ro window = do
@@ -76,14 +75,19 @@ runs open ro window = do
         ro
         [ "WITH last (run_id, last_event_at, event_count) AS ("
         , "  SELECT run_id, max(time), count(*) FROM events GROUP BY run_id),"
+        , "requests AS MATERIALIZED ("
+        , "  SELECT run_id, span_run_id, span_id, lead, input_tokens, output_tokens FROM v_usage),"
         , "tokens (run_id, input_tokens, output_tokens) AS ("
         , "  SELECT run_id, sum(input_tokens), sum(output_tokens) FROM ("
-        , "    SELECT run_id, total_input_tokens AS input_tokens, total_output_tokens AS output_tokens FROM v_spans"
-        , "    UNION ALL"
-        , "    SELECT run_id, input_tokens, output_tokens FROM v_usage"
-        , "    WHERE lead OR (span_id IS NULL AND NOT EXISTS ("
+        , "    SELECT run_id, input_tokens, output_tokens FROM requests"
+        , "    WHERE lead OR span_id IS NOT NULL OR NOT EXISTS ("
         , "      SELECT 1 FROM spans"
-        , "      WHERE spans.run_id = v_usage.run_id AND spans.input_tokens IS NOT NULL)))"
+        , "      WHERE spans.run_id = requests.run_id AND spans.input_tokens IS NOT NULL)"
+        , "    UNION ALL"
+        , "    SELECT run_id, input_tokens, output_tokens FROM spans"
+        , "    WHERE input_tokens IS NOT NULL AND NOT EXISTS ("
+        , "      SELECT 1 FROM requests"
+        , "      WHERE requests.span_run_id = spans.run_id AND requests.span_id = spans.id))"
         , "  GROUP BY run_id)"
         , "SELECT"
         , "  runs.id AS run_id,"
@@ -250,7 +254,7 @@ no request is kept. A request is kept by its time, at or after the filter's
 and before this exclusive until, as the store spells times; one no run
 claims is in no report. A cache split or a reasoning count sums the requests
 that report it, NULL when none does. @estimated@ is 1 when any request of
-the group is an estimate. The sums take short names, @input@ for
+the group is an estimate. A lead no span spawned has the role @lead@. The sums take short names, @input@ for
 @input_tokens@ and so on: a report column is read by a person.
 -}
 usage :: [Text] -> ReadOnly -> Filter -> Maybe Text -> IO Result
@@ -268,7 +272,14 @@ usage groups ro window before = do
           , "  sum(output_tokens) AS output,"
           , "  sum(reasoning_output_tokens) AS reasoning,"
           , "  max(estimated) AS estimated"
-          , "FROM v_usage"
+          , "FROM ("
+          , "  SELECT"
+          , "    time, run_id, step, model, effort, input_tokens, cache_read_input_tokens,"
+          , "    cache_write_input_tokens, cache_write_5m_input_tokens, cache_write_1h_input_tokens,"
+          , "    output_tokens, reasoning_output_tokens, estimated,"
+          -- A lead with no span is named lead; an agent no span binds stays NULL, apart from it.
+          , "    coalesce(role, CASE WHEN lead THEN 'lead' END) AS role"
+          , "  FROM v_usage)"
           , "WHERE run_id IS NOT NULL"
           , "  AND (?1 IS NULL OR time >= ?1) AND (?3 IS NULL OR time < ?3) AND "
                 <> inRun "run_id"

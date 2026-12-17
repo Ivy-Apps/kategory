@@ -342,6 +342,25 @@ spec = describe "v_usage" $ do
                 map (`column` runTokens) ["input_tokens", "output_tokens"]
                     `shouldBe` [["500"], ["47"]]
 
+        it
+            "counts a child run's lead's requests in the child run only, and an old log's span totals in its run"
+            $ withSystemTempDirectory "state-usage"
+            $ \dir -> do
+                atStore dir $ do
+                    locked
+                        run
+                        ( const
+                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
+                            , ()
+                            )
+                        )
+                    locked child (const (childLedBy "a0123456789abcdef", ()))
+                stored dir [boundAgentRow]
+                runTokens <-
+                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
+                map (`column` runTokens) ["run_id", "input_tokens", "output_tokens"]
+                    `shouldBe` [[runIdText run, runIdText child], ["300", "100"], ["7", "20"]]
+
     describe "state report usage" $ do
         it "counts a child run's lead's rows in the child run's report" $
             withSystemTempDirectory "state-usage" $
@@ -369,6 +388,26 @@ spec = describe "v_usage" $ do
                         `shouldReturn` Text.unlines
                             [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
                             , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            ]
+
+        it "names the lead's role lead, apart from an agent no span binds" $
+            withSystemTempDirectory "state-usage" $
+                \dir -> do
+                    atStore dir (locked run (const (toList contextRun, ())))
+                    stored
+                        dir
+                        [ boundAgentRow
+                        , lead "lead" "s1" 0 (Hook Nothing Nothing)
+                        , (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
+                        ]
+                    atStore
+                        dir
+                        (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole])
+                        `shouldReturn` Text.unlines
+                            [ "role\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                            , "\\N\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            , "lead\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            , "researcher\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
                             ]
 
         it
