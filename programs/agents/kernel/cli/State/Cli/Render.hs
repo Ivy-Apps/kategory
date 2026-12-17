@@ -353,7 +353,7 @@ spawnRows = \case
                ]
     unreadCell = \case
         LeaveUnread -> "left unread, listed in the review"
-        HandToSuccessor -> "a successor reads them"
+        HandToSuccessor -> "the reviewer is resumed, else a successor reads them"
     fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
     areasText areas =
         Text.intercalate

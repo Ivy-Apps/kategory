@@ -182,8 +182,9 @@ FAILED "<why>" | state handback <role>` if it died with none; a child run's
 init records its own spawn, and a child run whose agent died with none takes
 `state record gone <child run> "<why>"`, never FAILED.
 
-A reviewer's hand-back that reaches you after its review moved on, such as
-a resume past its window, is not yours: end that turn.
+You never spawn a `*-reviewer`. A `*-reviewer`'s hand-back that reaches you
+is a review-lead's, sent late, such as a resume past its window: pipe and
+record nothing, and end the turn without a tool call.
 
 Under a parent, your `state` records your own hand-back in the parent's
 run. `state next`, `state show` and every hook read the PR from GitHub
