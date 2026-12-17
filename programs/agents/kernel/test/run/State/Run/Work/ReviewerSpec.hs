@@ -11,7 +11,7 @@ import Data.Function ((&))
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
@@ -54,6 +54,7 @@ import State.Run.Event (
     Event (ReviewerDropped, ReviewerPlanted, Started),
     ReviewerMove (..),
     SpanEnding (..),
+    SpanId (..),
     Told (..),
  )
 import State.Run.EventGen (
@@ -539,14 +540,14 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         ( concat
                             ( replicate
                                 4
-                                [ Reviewer.sent Low testsSlot
-                                , Reviewer.ended testsSlot (NoHandback Nothing)
+                                [ Reviewer.sent Low testsSlot (SpanId 1)
+                                , Reviewer.ended testsSlot (SpanId 1) (NoHandback Nothing)
                                 ]
                             )
                         )
              in ( map (\work -> Reviewer.lifecycle Low work testsSlot) (drop 6 failing)
                 , Reviewer.reviewerLine Low (last failing) (wholeDiff (Locked Tests))
-                , Reviewer.sent Low testsSlot (last failing)
+                , Reviewer.sent Low testsSlot (SpanId 9) (last failing)
                 )
                     `shouldBe` ( [Planned, Running, Reviewer.Failed]
                                , "tests (locked): failed"
@@ -556,8 +557,8 @@ spec = describe "State.Run.Work.Reviewer" $ do
     describe "a slot's attempts" $
         it "counts a respawn while its worker runs as the slot's next attempt" $
             length . (`Work.attemptsOf` testsSlot)
-                <$> ( Reviewer.sent Low testsSlot (planted [Locked Tests])
-                        >>= Reviewer.sent Low testsSlot
+                <$> ( Reviewer.sent Low testsSlot (SpanId 1) (planted [Locked Tests])
+                        >>= Reviewer.sent Low testsSlot (SpanId 2)
                     )
                 `shouldBe` Right 2
 
@@ -609,7 +610,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                 `shouldBe` [Just (SpanRefused (SpanGraph (Unknown (Slot tests api)))), Nothing]
 
         it "is taken by the fold, which skips a span of a slot the plan lacks" $
-            Reviewer.sent Low (Slot tests api) (planted [Locked Tests])
+            Reviewer.sent Low (Slot tests api) (SpanId 1) (planted [Locked Tests])
                 `shouldBe` Right (planted [Locked Tests])
 
     it
@@ -627,8 +628,8 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         (zip [1 ..] ops)
                 spawn = Reviewer.moved fuel reviewer ReviewerSent
                 handback = Reviewer.moved fuel reviewer (ReviewerHandedBack told Nothing)
-                spanStart = Reviewer.sent fuel reviewer
-                spanEnd = Reviewer.ended reviewer (WithHandback told "")
+                spanStart = Reviewer.sent fuel reviewer (SpanId 1)
+                spanEnd = Reviewer.ended reviewer (SpanId 1) (WithHandback told "")
             cover 10 "a spawn taken" (isRight (spawn work))
             cover 5 "a hand-back taken" (isRight (spawn work >>= handback))
             sameWhereReached (spawn work) (spawn work >>= spawn)
@@ -645,7 +646,10 @@ spec = describe "State.Run.Work.Reviewer" $ do
             -- The agent's stop after the lead piped its hand-back in.
             sameWhereReached
                 (spawn work >>= handback)
-                (spawn work >>= handback >>= Reviewer.ended reviewer (NoHandback Nothing))
+                ( spawn work
+                    >>= handback
+                    >>= Reviewer.ended reviewer (SpanId 1) (NoHandback Nothing)
+                )
 
     it "law: no sequence of operations drops a locked reviewer once planted"
         . hedgehog
@@ -662,7 +666,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
             lockedKept trail
 
     it
-        "law: a slot takes at most 4 workers, its count never drops, and once failed it stays failed"
+        "law: a slot takes at most 4 sent workers, each resumed at most once, its count never drops, and once failed it stays failed"
         . hedgehog
         $ do
             fuel <- forAll Gen.enumBounded
@@ -674,18 +678,31 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         (zip [1 ..] ops)
                 pairs = zip trail (drop 1 trail)
                 attempts work slot = length (Work.attemptsOf work slot)
+                sentTo work slot = length (filter (Work.isSent . (.origin)) (Work.attemptsOf work slot))
+                -- A continuation follows a sent worker's attempt, never another continuation.
+                resumedTwice work slot =
+                    or
+                        [ not (Work.isSent before.origin)
+                        | (before, Work.Attempt {origin = Work.Continued _}) <-
+                            zip (Work.attemptsOf work slot) (drop 1 (Work.attemptsOf work slot))
+                        ]
+                        || not (all (Work.isSent . (.origin)) (take 1 (Work.attemptsOf work slot)))
                 failedIn work slot = Reviewer.lifecycle fuel work slot == Reviewer.Failed
                 twoSlots = [testsSlot, g1]
             cover
                 10
                 "a slot took 4 workers"
-                (any (\slot -> attempts (last trail) slot == 4) twoSlots)
+                (any (\slot -> sentTo (last trail) slot == 4) twoSlots)
             cover 5 "a slot failed" (any (failedIn (last trail)) twoSlots)
             cover 5 "a respawn while a worker runs" (any respawnsRunning (zip trail ops))
-            ( [ (slot, attempts work slot)
+            cover
+                5
+                "a worker resumed"
+                (or [attempts work slot > sentTo work slot | work <- trail, slot <- twoSlots])
+            ( [ (slot, sentTo work slot)
                 | work <- trail
                 , slot <- twoSlots
-                , attempts work slot > 4
+                , sentTo work slot > 4 || resumedTwice work slot
                 ]
                 , [ slot
                   | (before, after) <- pairs
@@ -737,6 +754,10 @@ data Op
       Start Slot
     | -- | A worker's span ended so: its hook's record.
       Stop Slot SpanEnding
+    | -- | The slot's last worker resumed as a continuation span: its hook's record.
+      Resume Slot
+    | -- | The slot's last continuation span ended so: its hook's record.
+      StopResumed Slot SpanEnding
     | -- | The lead's session started afresh.
       Restart
     deriving stock (Show)
@@ -772,6 +793,8 @@ genAttemptOp =
         [ (4, Start <$> genId)
         , (1, Send <$> genId)
         , (3, Stop <$> genId <*> genSpanEnding)
+        , (3, Resume <$> genId)
+        , (2, StopResumed <$> genId <*> genSpanEnding)
         , (1, End <$> genId <*> Gen.element [Completed, Failed, HandedOver, Halted])
         , (1, Halt <$> genId)
         , (1, pure Restart)
@@ -797,6 +820,8 @@ respawnsRunning = \case
     (_, End _ _) -> False
     (_, Halt _) -> False
     (_, Stop _ _) -> False
+    (_, Resume _) -> False
+    (_, StopResumed _ _) -> False
     (_, Restart) -> False
 
 -- | The op on the reviewers at seq @n@: a regroup's events folded in order, refused whole if one is.
@@ -815,18 +840,49 @@ operated fuel n op work = case op of
     Halt reviewer ->
         spanned
             (either (Left . SpanGraph) Right (Work.halt Reviewer.kind reviewer work))
-    Start reviewer -> Reviewer.sent fuel reviewer work
-    Stop reviewer ending -> Reviewer.ended reviewer ending work
+    Start reviewer -> Reviewer.sent fuel reviewer (SpanId n) work
+    Stop reviewer ending -> Reviewer.ended reviewer (SpanId 0) ending work
+    -- The slot's last sent worker resumed: refused moves none, as the fold takes it.
+    Resume reviewer ->
+        Right
+            ( fromMaybe work $
+                (\old -> Reviewer.continued fuel reviewer old (SpanId n) work)
+                    =<< lastSpan sentSpan reviewer
+            )
+    StopResumed reviewer ending ->
+        maybe
+            (Right work)
+            (\span' -> Reviewer.ended reviewer span' ending work)
+            (lastSpan continuedSpan reviewer)
     Restart -> Right (Work.restarted work)
   where
     spanned = either (Left . SpanRefused) Right
+    lastSpan spanOf reviewer =
+        listToMaybe
+            (reverse (mapMaybe (spanOf . (.origin)) (Work.attemptsOf work reviewer)))
     eventOf now = \case
         ReviewerPlanted placed -> Reviewer.planted n placed now
         ReviewerDropped reviewer -> Reviewer.dropped reviewer now
         other -> error ("a regroup logs reviewers' events only: " <> show other)
 
+-- | The span a sent worker started as, if the hook saw it.
+sentSpan :: Work.Origin -> Maybe SpanId
+sentSpan = \case
+    Work.Sent span' -> Just span'
+    Work.Recorded -> Nothing
+    Work.Continued _ -> Nothing
+
+-- | The span a resumed worker continues as.
+continuedSpan :: Work.Origin -> Maybe SpanId
+continuedSpan = \case
+    Work.Continued span' -> Just span'
+    Work.Sent _ -> Nothing
+    Work.Recorded -> Nothing
+
 lockedDrop :: Op -> Bool
 lockedDrop = \case
+    Resume _ -> False
+    StopResumed _ _ -> False
     Drop Slot {reviewer = LaneId _} -> True
     Drop Slot {reviewer = GroupId _} -> False
     Plant _ -> False
@@ -841,6 +897,8 @@ lockedDrop = \case
 regroup :: Op -> Bool
 regroup = \case
     Regroup _ -> True
+    Resume _ -> False
+    StopResumed _ _ -> False
     Plant _ -> False
     Drop _ -> False
     Send _ -> False

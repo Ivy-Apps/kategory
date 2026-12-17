@@ -7,10 +7,18 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Hedgehog (Gen, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import State.Category.Fuel (Fuel (Low), atFuel, unreadFiles)
+import State.Category.Fuel qualified as Fuel
+import State.Protocol.Advice (ToolName (..))
 import State.Protocol.Attempt (
     AttemptCtx (..),
     Checked (..),
+    Cover (..),
     Settled (..),
+    cover,
     settleAttempt,
     settleVerdicts,
  )
@@ -55,9 +63,17 @@ import State.Run.Gap (
     parseGapText,
  )
 import State.Run.Gap qualified as Gap
-import State.Run.Id (ShardId, SpanId (..))
+import State.Run.Id (AgentId (..), ShardId, SpanId (..))
+import State.Run.Work (
+    Attempt (..),
+    Ending (..),
+    Life (..),
+    Origin (..),
+    Revision (..),
+ )
 import State.Step.Artifact (Judgement (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Protocol.Attempt" $ do
@@ -225,6 +241,57 @@ spec = describe "State.Protocol.Attempt" $ do
             map (gapsOf taken) [clean <> gapLine <> "Run: no:run\n", clean]
                 `shouldBe` [[truncates], []]
 
+    describe "who reads the files a reviewer's worker left unread" $ do
+        let continuer = Just (ToolName "continue")
+            -- Spans 5 and 9 are bound to agents; span 6 is not.
+            bound = Map.fromList [(SpanId 5, AgentId "a5"), (SpanId 9, AgentId "a9")]
+            unread = Set.fromList [path "src/a.hs", path "src/b.hs"]
+            coverOf = cover Fuel.HandToSuccessor
+        it "leaves them unread at a level that leaves them so" $
+            cover Fuel.LeaveUnread continuer bound [handedOver (Sent (SpanId 5))] unread
+                `shouldBe` LeaveUnread
+        it "hands them to a successor when the harness continues no agent" $
+            coverOf Nothing bound [handedOver (Sent (SpanId 5))] unread
+                `shouldBe` Successor unread
+        it "resumes the agent of the worker sent last" $
+            coverOf continuer bound [handedOver (Sent (SpanId 5))] unread
+                `shouldBe` Resume (AgentId "a5") unread
+        it "hands them to a successor once that agent was resumed" $
+            coverOf
+                continuer
+                bound
+                [handedOver (Sent (SpanId 5)), handedOver (Continued (SpanId 7))]
+                unread
+                `shouldBe` Successor unread
+        it "resumes a successor's agent after its predecessor's resume" $
+            coverOf
+                continuer
+                bound
+                [ handedOver (Sent (SpanId 5))
+                , handedOver (Continued (SpanId 7))
+                , handedOver (Sent (SpanId 9))
+                ]
+                unread
+                `shouldBe` Resume (AgentId "a9") unread
+        it "hands them to a successor when the last worker's agent is unknown" $
+            coverOf continuer bound [handedOver (Sent (SpanId 6))] unread
+                `shouldBe` Successor unread
+        it
+            "hands them to a successor when the last worker was recorded by hand, with no span"
+            $ coverOf
+                continuer
+                bound
+                [handedOver (Sent (SpanId 5)), handedOver Recorded]
+                unread
+                `shouldBe` Successor unread
+        it "hands them to a successor when no worker was sent" $
+            coverOf continuer bound [] unread `shouldBe` Successor unread
+        it "leaves them unread at Low for any continuer and any history" . hedgehog $ do
+            tool <-
+                forAll (Gen.maybe (ToolName <$> Gen.element ["continue", "SendMessage"]))
+            attempts <- forAll (Gen.list (Range.linear 0 6) genAttempt)
+            cover (atFuel Low unreadFiles) tool bound attempts unread === LeaveUnread
+
     describe "a verifier group's verdicts" $ do
         it
             "settle READY once each finding has one, logged before or passed here, logging only the new"
@@ -387,3 +454,19 @@ raised fid location severity title =
         , why = text "it breaks"
         , fix = text "mend it"
         }
+
+-- | A worker of the slot's first version, which handed over as this origin tells.
+handedOver :: Origin -> Attempt
+handedOver = Attempt (Revision 1) (Over (Revision 1) HandedOver)
+
+-- | Any attempt of a slot: running or ended, sent, recorded or continued.
+genAttempt :: Gen Attempt
+genAttempt =
+    Attempt (Revision 1)
+        <$> Gen.choice
+            [ pure Runs
+            , Over (Revision 1) <$> Gen.element [Completed, Failed, HandedOver, Halted]
+            ]
+        <*> Gen.choice [Sent <$> genSpan, pure Recorded, Continued <$> genSpan]
+  where
+    genSpan = SpanId <$> Gen.integral (Range.linear 5 9)

@@ -2608,7 +2608,8 @@ runAnswer steps call found want = case want of
         listToMaybe
             [ Fold.ReviewerRefused refusal
             | Just slot <- [spawnSlot spawn]
-            , Left refusal <- [Reviewer.sent (Fold.fuelOf run.state) slot run.state.reviewers]
+            , Just refusal <-
+                [Reviewer.spent (Fold.fuelOf run.state) slot run.state.reviewers]
             ]
     spawnSlot spawn = do
         started <- spawn
@@ -4701,6 +4702,7 @@ reviewerAlready ::
     Map Review.Slot NonBlank -> Review.Slot -> ReviewerMove -> Plan
 reviewerAlready rejected reviewer move = case (move, Map.lookup reviewer rejected) of
     (ReviewerSent, _) -> heldAlready (named "spawned")
+    (ReviewerStopped, _) -> heldAlready (named "has no worker running to stop")
     (ReviewerHandedBack _ _, Nothing) -> heldAlready (named "has no worker running, its hand-back recorded")
     (ReviewerHandedBack _ _, Just why) ->
         Plan
