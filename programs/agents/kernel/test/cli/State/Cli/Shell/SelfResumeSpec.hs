@@ -8,11 +8,12 @@ module State.Cli.Shell.SelfResumeSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
-import Data.IORef (IORef, modifyIORef')
+import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time (diffUTCTime)
 import Numeric.Natural (Natural)
 import State.Cli.Shell.World
 import State.Run.RunGen (breakdownArgs, plainTask, resumeTail)
@@ -714,6 +715,59 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
                 filter (relayDir run `Text.isInfixOf`) relayed
                     `shouldBe` ["successor dir: " <> relayDir run]
+
+    describe
+        "state relay await, as the relay's end step waits before it ends the predecessor"
+        $ do
+            it "exits 0 for bound once the successor's state init bound the run" $ \world -> do
+                run <- relayLaunched world
+                exported world "STATE_SESSION" "s2"
+                resumed <- succeeded =<< state world ["init", "--resume", run]
+                _ <-
+                    succeeded
+                        =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+
+                awaited <- succeeded =<< state world (awaitFor "bound" 60)
+
+                awaited `shouldBe` ["the successor bound the run"]
+
+            it
+                "waits out its seconds for bound, then exits 1, while only the old session came back by hand"
+                $ \world -> do
+                    _ <- relayLaunched world
+                    _ <- succeeded =<< hook world "resume" (asSession "s1" sessionStart)
+                    called <- (.clock) <$> readIORef world
+
+                    awaited <- state world (awaitFor "bound" 5)
+
+                    returned <- (.clock) <$> readIORef world
+                    (awaited.code, awaited.err, diffUTCTime returned called)
+                        `shouldBe` (1, ["the successor did not bind the run in 5s"], 5)
+
+            it "exits 0 for idle once the predecessor's turn end armed its wake" $ \world -> do
+                _ <- relayLaunched world
+                _ <- succeeded =<< state world ["wake", "arm"]
+
+                awaited <- succeeded =<< state world (awaitFor "idle" 30)
+
+                awaited `shouldBe` ["the predecessor's turn ended"]
+
+            it "never counts the successor's turn end as the predecessor idle" $ \world -> do
+                _ <- relayLaunched world
+                exported world "STATE_SESSION" "s2"
+                _ <- succeeded =<< state world ["wake", "arm"]
+
+                awaited <- state world (awaitFor "idle" 3)
+
+                (awaited.code, awaited.err)
+                    `shouldBe` (1, ["the predecessor's turn did not end in 3s"])
+
+            it "refuses a wait it does not know, exit 2" $ \world -> do
+                _ <- relayLaunched world
+
+                refused <- state world ["relay", "await", "ready", "--seconds", "5"]
+
+                refused.code `shouldBe` 2
   where
     selfResume = (`elem` selfResumeTypes)
     selfResumeTypes =
@@ -775,6 +829,23 @@ bridgeLead world = do
     _ <- succeeded =<< state world goal
     _ <- succeeded =<< state world userHandover
     runOf world
+
+{- | The lead, its shell in session @s1@, handed its run over and the
+launcher started its successor: the run's id.
+-}
+relayLaunched :: IORef World -> IO Text
+relayLaunched world = do
+    run <- boundLead world
+    sessionExported world
+    drained world
+    _ <- succeeded =<< state world goal
+    _ <- succeeded =<< state world userHandover
+    _ <- succeeded =<< state world relaySuccessor
+    pure run
+
+-- | @state relay await@ for this wait, at most these seconds.
+awaitFor :: Text -> Natural -> [Text]
+awaitFor wait seconds = ["relay", "await", wait, "--seconds", Text.pack (show seconds)]
 
 -- | The relay's own worktree of the run 'bridgeLead' started, in the repo at @/work@.
 relayDir :: Text -> Text

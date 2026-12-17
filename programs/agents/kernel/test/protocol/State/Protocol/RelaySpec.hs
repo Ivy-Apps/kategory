@@ -32,6 +32,7 @@ import State.Run.Event (
 import State.Run.EventGen (
     absolutePath,
     genAbsPath,
+    genEnvelope,
     genEvent,
     genSelfResume,
     genStanding,
@@ -42,9 +43,12 @@ import State.Run.EventGen (
     genVerbatim,
     genWorker,
     line,
+    titled,
  )
 import State.Run.Fold (Standing (..))
+import State.Run.Observation (Observation (..), Quiet (..))
 import State.Run.SelfResume (
+    Launch (..),
     RelayRefusal (..),
     SelfResume (..),
     SpawnRefusal (..),
@@ -52,6 +56,7 @@ import State.Run.SelfResume (
     Tokens (..),
  )
 import State.Run.Trigger (Trigger (..))
+import State.Run.Trigger qualified as Trigger
 import State.Step.Artifact (parseNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -374,6 +379,67 @@ spec = describe "State.Protocol.Relay" $ do
                     (ShownRoom {}, ShownDrain {}) -> pure ()
                     (ShownDrain {}, ShownDrain {}) -> pure ()
                     other -> annotateShow other >> failure
+
+    describe "endWaitHolds" $ do
+        it "holds for neither before any launch" $
+            map (`endWaitHolds` [bind, armedBy predecessor]) [Bound, Idle]
+                `shouldBe` [False, False]
+
+        it "holds Bound once a session's state init binds the run after the launch" $
+            endWaitHolds Bound [launchedBy (Just predecessor), bind] `shouldBe` True
+
+        it
+            "never holds Bound for a session its harness resumed, as the old one revived by hand"
+            $ endWaitHolds Bound [launchedBy (Just predecessor), resumedSession]
+                `shouldBe` False
+
+        it "never holds Bound for a bind before the newest launch" $
+            endWaitHolds
+                Bound
+                [launchedBy (Just predecessor), bind, launchedBy (Just successorSession)]
+                `shouldBe` False
+
+        it
+            "holds Idle once the launching session's turn end arms its wake after the launch"
+            $ endWaitHolds Idle [launchedBy (Just predecessor), armedBy predecessor]
+                `shouldBe` True
+
+        it "never holds Idle for another session's wake, as the successor's" $
+            endWaitHolds Idle [launchedBy (Just predecessor), armedBy successorSession]
+                `shouldBe` False
+
+        it "never holds Idle for the predecessor's wake before the launch" $
+            endWaitHolds Idle [armedBy predecessor, launchedBy (Just predecessor)]
+                `shouldBe` False
+
+        it "never holds Idle for a launch no session logged" $
+            endWaitHolds Idle [launchedBy Nothing, armedBy predecessor] `shouldBe` False
+
+        it "keeps either answer whatever unrelated line joins the log, wherever"
+            . hedgehog
+            $ do
+                wait <- forAll Gen.enumBounded
+                logged <- forAll genWaitLog
+                unrelated <- forAll genUnrelated
+                at <- forAll (Gen.int (Range.linear 0 (length logged)))
+                let (before, after) = splitAt at logged
+                cover 10 "holds" (endWaitHolds wait logged)
+                endWaitHolds wait (before <> [unrelated] <> after) === endWaitHolds wait logged
+
+        it "holds for neither after a new launch, until a line it waits for follows it"
+            . hedgehog
+            $ do
+                wait <- forAll Gen.enumBounded
+                logged <- forAll genWaitLog
+                launcher <- forAll genWaitSession
+                quiet <- forAll (Gen.list (Range.linear 0 4) genUnrelated)
+                let relaunched = logged <> [launchedBy (Just launcher)] <> quiet
+                    awaited = case wait of
+                        Bound -> bind
+                        Idle -> armedBy launcher
+                cover 10 "held before the launch" (endWaitHolds wait logged)
+                endWaitHolds wait relaunched === False
+                endWaitHolds wait (relaunched <> [awaited] <> quiet) === True
   where
     count (Tokens tokens) = tokens
     granted = \case
@@ -508,6 +574,73 @@ numbered = zipWith line [1 ..]
 predecessor, successorSession :: SessionId
 predecessor = SessionId "predecessor"
 successorSession = SessionId "successor"
+
+-- | A successor launched by @state relay successor@ in this session, or in none.
+launchedBy :: Maybe SessionId -> Envelope
+launchedBy session =
+    (line 1 (SelfResumed (SuccessorLaunched (Launch successor 1)))) {session}
+  where
+    successor = Successor (titled "run-1") (titled "run-1") (titled "linux")
+
+-- | The successor's @state init@, its bind.
+bind :: Envelope
+bind = (line 1 (startedIn Nothing)) {session = Just successorSession}
+
+-- | The predecessor revived by hand, its harness's own resume.
+resumedSession :: Envelope
+resumedSession =
+    ( line
+        1
+        ( SessionStarted
+            ( Session
+                (Harness "claude-code")
+                Nothing
+                Nothing
+                (ByHarness Trigger.Resumed)
+                Nothing
+            )
+        )
+    )
+        { session = Just predecessor
+        }
+
+-- | This session's turn ended: its Stop hook armed the wake.
+armedBy :: SessionId -> Envelope
+armedBy session = (line 1 (Observed (WakeArmed (Quiet 1800)))) {session = Just session}
+
+genWaitSession :: Gen SessionId
+genWaitSession = Gen.element [predecessor, successorSession]
+
+-- | A log of launches, each followed by binds, revivals and turn ends by a few sessions, among other lines.
+genWaitLog :: Gen [Envelope]
+genWaitLog = (<>) <$> lines' <*> (concat <$> Gen.list (Range.linear 0 4) launched)
+  where
+    launched = (:) . launchedBy <$> Gen.maybe genWaitSession <*> lines'
+    lines' =
+        Gen.list
+            (Range.linear 0 4)
+            ( Gen.frequency
+                [ (2, pure bind)
+                , (1, pure resumedSession)
+                , (3, armedBy <$> genWaitSession)
+                , (2, genUnrelated)
+                ]
+            )
+
+{- | A line neither wait reads: no launch, no bind and no turn end. A session
+its harness started is among them.
+-}
+genUnrelated :: Gen Envelope
+genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
+  where
+    related event =
+        not
+            ( null
+                ( [() | SelfResumed (SuccessorLaunched _) <- [event]]
+                    <> [() | SessionStarted Session {trigger = ByInit _} <- [event]]
+                    <> [() | Observed (WakeArmed _) <- [event]]
+                )
+            )
 
 genSuccessor :: Gen Successor
 genSuccessor = Successor <$> nonBlank <*> nonBlank <*> nonBlank

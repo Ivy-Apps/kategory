@@ -31,6 +31,9 @@ module State.Protocol.Relay (
     endingCommand,
     relayLogged,
     predecessorEnded,
+    EndWait (..),
+    endWaitName,
+    endWaitHolds,
     origin,
     restarts,
     maxRestarts,
@@ -82,6 +85,7 @@ import State.Run.Event (
     Envelope (..),
     Event (
         HandedOver,
+        Observed,
         Restarted,
         SelfResumed,
         SessionStarted,
@@ -96,6 +100,7 @@ import State.Run.Event (
     TaskRef (..),
  )
 import State.Run.Fold (RunState (..), Standing (..), Worker)
+import State.Run.Observation (Observation (WakeArmed))
 import State.Run.SelfResume (
     Launch (..),
     RelayRefusal (..),
@@ -106,6 +111,7 @@ import State.Run.SelfResume (
  )
 import State.Run.Strictness (Strictness)
 import State.Run.Tier (tierChoice)
+import State.Run.Trigger (Trigger (..))
 import State.Run.Work (Work (..))
 import State.Show (tshow)
 
@@ -200,6 +206,47 @@ predecessorEnded events =
     | find (`elem` [Launched, Ended]) (marksOf events)
         == Just Launched
     ]
+
+{- | What the relay's end step waits for before it ends the predecessor
+(@state relay await@): its successor bound the run, then the predecessor's
+turn ended, so the end interrupts no turn.
+-}
+data EndWait = Bound | Idle
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | An 'EndWait' as @state relay await@ takes it.
+endWaitName :: EndWait -> Text
+endWaitName = \case
+    Bound -> "bound"
+    Idle -> "idle"
+
+{- | Whether what the end step waits for holds, from the run's lines
+(oldest first), since the newest @successor_launched@: an earlier launch's
+answer is no answer for this one.
+
+* 'Bound': a @session_started@ by @state init@. Only another session logs
+one ("State.Protocol.Hook"), and a session revived by hand logs its
+harness's start instead.
+* 'Idle': a @wake_armed@ by the session that launched the successor. Its
+lead's every turn end logs one, while the run is live.
+-}
+endWaitHolds :: EndWait -> [Envelope] -> Bool
+endWaitHolds wait envelopes = case break launched (reverse envelopes) of
+    (_, []) -> False
+    (since, launch : _) -> any (holds launch.session) since
+  where
+    launched envelope = not (null [() | SelfResumed (SuccessorLaunched _) <- [envelope.event]])
+    holds predecessor envelope = case wait of
+        Bound -> or [byInit session.trigger | SessionStarted session <- [envelope.event]]
+        Idle ->
+            or
+                [ Just armer == predecessor
+                | Observed (WakeArmed _) <- [envelope.event]
+                , Just armer <- [envelope.session]
+                ]
+    byInit = \case
+        ByInit _ -> True
+        ByHarness _ -> False
 
 {- | Where the run's lead was launched, its successor's directory: the
 launch dir of the run's first @session_started@ that names one. Every

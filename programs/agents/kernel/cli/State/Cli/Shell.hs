@@ -639,7 +639,8 @@ data Told
     | -- | Wake the lead, exit 2: what to tell it, on stderr, as its hook hands it back.
       Woken Text
     | {- | No live run to arm a sleeper for or to check, no child ended since
-      the arm, or a wake that failed, exit 1: why, on stderr.
+      the arm, a wake that failed, or a relay await out of time, exit 1:
+      why, on stderr.
       -}
       Unwatched Text
     | {- | A review run's report, on stdout, while the run has not finished,
@@ -2791,6 +2792,7 @@ execute steps = \case
     HandOver handover review -> saying $ handOver steps handover review
     RelaySuccessor successor -> saying $ relaySuccessor steps successor
     RelayEnded -> saying relayEnded
+    RelayAwait wait seconds -> relayAwait wait seconds
     ShowArtifact ref -> saying $ showArtifact ref
     ChangeGap ref change -> saying $ changeGap ref change
     OnRun (Record (NeedDone ref note)) -> saying $ closeNeed ref note
@@ -4289,6 +4291,34 @@ relayEnded =
                         )
                     Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
             )
+
+{- | @state relay await bound|idle --seconds N@: polls the worktree's run
+every 'relayPoll' until what the relay's end step waits for holds
+('Relay.endWaitHolds'), exit 0, or the seconds run out, exit 1. It logs
+nothing. Each poll takes the run's lock and releases it before it sleeps:
+the sessions it waits on log meanwhile.
+-}
+relayAwait ::
+    (Shell es) => Relay.EndWait -> Natural -> Eff es (Either Failure Told)
+relayAwait wait seconds = Clock.now >>= poll . addUTCTime (fromIntegral seconds)
+  where
+    poll ends =
+        onRun (\_ run -> ([], Right (Relay.endWaitHolds wait (keptLines run)))) >>= \case
+            NoRun -> pure (Left noRun)
+            Ran (Left failure) -> pure (Left failure)
+            Ran (Right True) -> pure (Right (Said (held <> "\n")))
+            Ran (Right False) -> do
+                at <- Clock.now
+                if at >= ends
+                    then pure (Right (Unwatched (notYet <> " in " <> tshow seconds <> "s\n")))
+                    else Clock.sleep (min relayPoll (diffUTCTime ends at)) *> poll ends
+    (held, notYet) = case wait of
+        Relay.Bound -> ("the successor bound the run", "the successor did not bind the run")
+        Relay.Idle -> ("the predecessor's turn ended", "the predecessor's turn did not end")
+
+-- | How long @state relay await@ sleeps between two polls of the run.
+relayPoll :: NominalDiffTime
+relayPoll = 1
 
 {- | @state wake arm|ended|check@, on the run 'resumedRun' names: the
 session's, else the worktree's. Arming logs @wake_armed@ in a live run; a run
