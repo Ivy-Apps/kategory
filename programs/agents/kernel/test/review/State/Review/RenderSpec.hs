@@ -1297,7 +1297,7 @@ spec = describe "State.Review.Render" $ do
                     ]
                     `shouldBe` [True, True]
         it "judges with an unverified finding its caps leave a Minor" $
-            verdictOf (unsettledView PrReview (Kept Major Design) Unstated)
+            verdictOf unsettledMajorView
                 `shouldBe` Judged Mergeable
         it
             "never lets a requirement not met alone change the verdict, as a child review does"
@@ -2157,18 +2157,20 @@ prReviewView =
             )
         ]
 
-{- | A view of one finding in production code no verifier settled, so
-decided and stated, in this flow.
+{- | A pr-review of one Major Design finding in production code, its
+exposure unstated, that no verifier settled.
 -}
-unsettledView :: ReviewedFlow -> Decision -> Stated -> ReviewView
-unsettledView flow decision exposure =
+unsettledMajorView :: ReviewView
+unsettledMajorView =
     ( viewWith
         (round' 1)
-        [(resets {id = findingId "1.regressions.1", exposure}, decision)]
+        [(resets {id = unsettled, exposure = Unstated}, Kept Major Design)]
     )
-        { flow
-        , standings = Map.singleton (findingId "1.regressions.1") Settled
+        { flow = PrReview
+        , standings = Map.singleton unsettled Settled
         }
+  where
+    unsettled = findingId "1.regressions.1"
 
 -- | One requirement, not met.
 notMet :: Map RequirementId (Judgement, Maybe NonBlank)

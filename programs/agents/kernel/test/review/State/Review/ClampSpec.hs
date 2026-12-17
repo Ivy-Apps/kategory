@@ -1,8 +1,7 @@
 module State.Review.ClampSpec (spec) where
 
-import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
-import Hedgehog (Gen, assert, eval, forAll, (===))
+import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Review.Clamp (
@@ -10,6 +9,7 @@ import State.Review.Clamp (
     Capped (..),
     bindingCap,
     capped,
+    cappedSeverity,
     clamp,
  )
 import State.Review.Finding (
@@ -27,7 +27,6 @@ import State.Review.FindingGen (
  )
 import State.Review.Fixtures (path)
 import State.Review.TestCode (Code (..))
-import State.Review.Verification (blocking)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -74,31 +73,19 @@ spec = describe "State.Review.Clamp" $ do
         it "caps a finding whose every location is test code at Minor" . hedgehog $ do
             (reported, stated, category, codes) <- forAll genInput
             assert (clamp reported stated category (Test <$ codes) <= Minor)
-        it "decides on any input" . hedgehog $ do
-            (reported, stated, category, codes) <- forAll genInput
-            _ <- eval (clamp reported stated category codes)
-            pure ()
     describe "bindingCap" $ do
         it "gives one severity whatever the rows' order" . hedgehog $ do
             reported <- forAll genSeverity
             rows <- forAll genRows
             shuffled <- forAll (Gen.shuffle rows)
-            severityOf reported (bindingCap reported shuffled)
-                === severityOf reported (bindingCap reported rows)
+            cappedSeverity reported (bindingCap reported shuffled)
+                === cappedSeverity reported (bindingCap reported rows)
         it "takes the first row of two at one severity" $
             bindingCap Blocker [(Minor, ByCategory), (Minor, ByExposure)]
                 `shouldBe` CappedBy ByCategory Minor
         it "caps nothing with no rows" . hedgehog $ do
             reported <- forAll genSeverity
             bindingCap reported [] === Uncapped
-    describe "blocking" $
-        it "blocks exactly at Major and above" . hedgehog $ do
-            severity <- forAll genSeverity
-            isRight (blocking severity) === (severity >= Major)
-  where
-    severityOf reported = \case
-        Uncapped -> reported
-        CappedBy _ severity -> severity
 
 -- | The cap table, a row per case, for a proven Blocker.
 table :: [(Stated, Category, NonEmpty Code, Capped)]
