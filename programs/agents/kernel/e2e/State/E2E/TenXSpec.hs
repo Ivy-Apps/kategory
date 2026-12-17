@@ -9,7 +9,12 @@ import Data.Payload.Upcast (shipped)
 import Data.Text qualified as Text
 import Data.Traversable (for)
 import Effects.Log (projected)
-import Effects.Store.Connection (Durability (Unsynced), patience, withStore)
+import Effects.Store.Connection (
+    Durability (Unsynced),
+    OnStale (Refresh),
+    patience,
+    withStore,
+ )
 import Effects.Store.Events qualified as Store
 import State.Category.Fuel (Fuel (Low))
 import State.E2E.Drive
@@ -31,6 +36,7 @@ spec = stateSpec $ \bin hookBin -> do
             listed <-
                 withStore
                     patience
+                    Refresh
                     Unsynced
                     (storeOf repo)
                     (projected shipped)
@@ -59,6 +65,7 @@ spec = stateSpec $ \bin hookBin -> do
             listed <-
                 withStore
                     patience
+                    Refresh
                     Unsynced
                     (storeOf repo)
                     (projected shipped)
@@ -733,6 +740,7 @@ spec = stateSpec $ \bin hookBin -> do
             for_
                 [ ["gather.enough"]
                 , ["gather/notes.done"]
+                , ["skip_derisk.run"]
                 , ["derisk.enough"]
                 , ["derisk/notes.done"]
                 , ["plan.done", plan]
@@ -753,8 +761,8 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             _ <- childRun bin w1 parent "n1" "t1"
             -- The task's Fuel is the child's from init: it records none.
-            child <- driveOn bin w1 (drop 1 trivialPath)
-            child `shouldBe` drop 1 trivialTranscript
+            child <- driveOn bin w1 (drop 1 lowPath)
+            child `shouldBe` drop 1 lowTranscript
             merging <- succeeded =<< state bin repo ["next"]
             recorded merging `shouldBe` []
             for_
@@ -777,6 +785,7 @@ spec = stateSpec $ \bin hookBin -> do
                     questioned =
                         [ ["gather.enough"]
                         , ["gather/notes.done"]
+                        , ["skip_derisk.run"]
                         , ["derisk.enough"]
                         , ["derisk/notes.done"]
                         , ["plan.done", plan]

@@ -1,0 +1,17 @@
+Usage: state report usage [--since <time>] [--until <time>] [--window 5h|week]
+                          [--run <run>] [--by <group,...>]
+
+  Per group, the tokens of every model request (v_usage), with --run only its
+  tree's; estimated 1: some counts are estimates
+
+Available options:
+  --since <time>           only requests at or after this RFC 3339 time, by each
+                           request's own time
+  --until <time>           only requests before this RFC 3339 time
+  --window 5h|week         only the requests of the last 5 hours or 7 days, not
+                           with --since or --until
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  --by <group,...>         a row per value of these, in this column order: role,
+                           step, model, effort; else one row of every request
+  -h,--help                Show this help text

@@ -45,6 +45,9 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
   the earlier attempt's kernel data. In `pr-review` the kernel re-plants
   findings a verifier left unsettled, under a bound; one still unsettled
   after it, if a triage Blocker or Major, makes the verdict `Incomplete`.
+- **A continuation is no spawn.** A sent worker that is resumed in place
+  (ADR 0025) runs a continued attempt. The cap counts sent workers only,
+  and each sent worker is continued at most once.
 - **A typed regroup.** `triage.regroup` replaces every `override` fix line
   at triage. At its Fuel cap the run stops as a flow failure.
 - **Strict gather.** Planning needs one skeptic hand-back from the `risk`
@@ -65,6 +68,7 @@ Test paths are under `programs/agents/kernel/`.
 | Spawner | only a strict run with a `Spawner` interface spawns by the spawner | `test/run/State/Run/StrictnessSpec.hs` |
 | Replay | strict rules are command refusals; the fold replays old logs | `test/cli/State/Run/ReplaySpec.hs` |
 | Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `test/run/State/Run/Work/ReviewerSpec.hs` |
+| Continuation | a continued attempt follows a sent one, never another continued one | `test/run/State/Run/Work/ReviewerSpec.hs` |
 | Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `ReviewRunSpec.hs` |
 
 ## Consequences

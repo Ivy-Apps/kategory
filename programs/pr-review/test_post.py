@@ -19,7 +19,7 @@ import pytest
 from agent_hook import JsonObject
 from hypothesis import given
 from hypothesis import strategies as st
-from plugin_envelopes import LEAD, after, answer, before, task_output
+from plugin_envelopes import LEAD, after, answer, before, handed_back, spawned
 from post import UsageError, main, provider_key, redact, secrets
 
 # The provider table
@@ -447,7 +447,7 @@ def review_run(
     started = state(*init)
     # The lead's shell call that ran it binds the lead to its run.
     command: JsonObject = {"command": shlex.join(["state", *init])}
-    _ = answer(after("bash", command, started, directory=repo))
+    _ = answer(after("shell", command, started, directory=repo))
     step("fuel.set", "balanced")
     # A strict run plans on research: the risk loop's skeptic hands back READY with facts.
     step("risk.research")
@@ -474,35 +474,36 @@ def review_run(
 
 
 def research(repo: Path, role: str) -> None:
-    """The risk loop's agent of `role` spawned by its task call, then
+    """The risk loop's agent of `role` spawned by its subagent call, then
     handing back READY with facts after its line 1."""
     args: JsonObject = {
         "description": role,
         "prompt": "Fuel: Balanced\nResearch the diff.",
-        "subagent_type": role,
+        "agent": role,
     }
-    _ = answer(before("task", args, directory=repo, call=f"call_{role}"))
-    text = task_output("completed", "READY\nThe facts.\n", child=f"ses_{role}")
-    _ = answer(after("task", args, text, directory=repo, call=f"call_{role}"))
+    _ = answer(before("subagent", args, directory=repo, call=f"call_{role}"))
+    _ = answer(spawned(args, f"ses_{role}", f"call_{role}", repo))
+    _ = answer(handed_back("READY\nThe facts.\n", f"ses_{role}", role, repo))
 
 
 def review(repo: Path, batch: dict[str, str]) -> None:
-    """Spawn every reviewer of `batch` at once, as parallel task calls, then
-    take each one's hand-back: a task's end tells its hand-back, then its bind."""
+    """Spawn every reviewer of `batch` at once, as parallel subagent calls,
+    each binding its child as it starts, then take each one's hand-back."""
     calls = {slot: reviewer_call(slot, role) for slot, role in batch.items()}
     for slot, args in calls.items():
-        _ = answer(before("task", args, directory=repo, call=f"call_{slot}"))
-    for slot, args in calls.items():
-        text = task_output("completed", handback(slot), child=f"ses_{slot}")
-        _ = answer(after("task", args, text, directory=repo, call=f"call_{slot}"))
+        call = f"call_{slot}"
+        _ = answer(before("subagent", args, directory=repo, call=call))
+        _ = answer(spawned(args, f"ses_{slot}", call, repo))
+    for slot, role in batch.items():
+        _ = answer(handed_back(handback(slot), f"ses_{slot}", role, repo))
 
 
 def reviewer_call(slot: str, role: str) -> JsonObject:
-    """A reviewer's task call: its brief's `Reviewer:` line names its slot."""
+    """A reviewer's subagent call: its brief's `Reviewer:` line names its slot."""
     return {
         "description": slot,
         "prompt": f"Fuel: Balanced\nReviewer: {slot}\nReview the diff.",
-        "subagent_type": role,
+        "agent": role,
     }
 
 

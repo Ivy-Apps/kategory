@@ -8,6 +8,7 @@ module State.Cli.Shell.ChildReviewSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
+import Data.Functor ((<&>))
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -27,11 +28,14 @@ import State.Review.Render (Hunk (..))
 import State.Run.Event (
     Branch (..),
     Envelope (..),
-    Event,
+    Event (SpanEnded),
     Judgement (..),
     Label (..),
     Picks (..),
     RunId,
+    SpanEnding (..),
+    TokenWord (ReadyWord),
+    Told (..),
     VerdictKey (Keyed),
     parseRunId,
     runIdText,
@@ -86,7 +90,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
     it "refuses a triage lacking a verdict on a parent's requirement" $ \world -> do
         engineer <- engineerWithRequirements world
-        houseRulesAlone world engineer
+        reviewedCleanly world engineer
         partial <- state world ["record", "triage.done", "--verdict", "R1=met"]
         (partial.code, any ("R2" `Text.isInfixOf`) partial.err) `shouldBe` (2, True)
 
@@ -107,7 +111,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             -- 'reviewUnder' moves it by state override.
             reviewUnder world engineer "low"
             _ <-
-                succeeded =<< state world ["record", "review_plan.done", "code", "--trivial"]
+                succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
             advice <- succeeded =<< state world ["next"]
             sent <- state world ["reviewer", "spawned", "house-rules"]
             handed <-
@@ -120,7 +124,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 state world ["void", Text.pack (show lastSeq), "a", "wrong", "hand-back"]
 
             filter ("  if a hook missed: " `Text.isPrefixOf`) advice
-                `shouldBe` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned house-rules once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback house-rules-reviewer --reviewer house-rules, or echo FAILED \"<why>\" | state handback house-rules-reviewer --reviewer house-rules if it died with none"
+                `shouldBe` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned <id> once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback <role> --reviewer <id>, or echo FAILED \"<why>\" | state handback <role> --reviewer <id> if it died with none"
                            ]
             map (\ran -> (ran.code, ran.err)) [sent, handed, voided]
                 `shouldBe` [(0, []), (0, []), (0, [])]
@@ -128,7 +132,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
     describe "the parent reads the child's judgement" $ do
         it "as the child's triage derived it" $ \world -> do
             engineer <- engineerWithRequirements world
-            houseRulesAlone world engineer
+            reviewedCleanly world engineer
             _ <-
                 succeeded
                     =<< state
@@ -156,7 +160,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "as none before the child triaged" $ \world -> do
             engineer <- engineerWithRequirements world
-            houseRulesAlone world engineer
+            reviewedCleanly world engineer
             judged <- inWorld world (Shell.childJudgement engineer)
             judged `shouldBe` Right Nothing
 
@@ -590,6 +594,40 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 w <- readIORef world
                 (stopped.code, stopped.out) `shouldBe` (0, [])
                 ownWorktreeGone w child
+
+        it "ends its lead's span with its hand-back, sent once its worktree is gone" $ \world -> do
+            engineer <- engineerAtReview world
+            _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
+            _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+            child <- reviewOver world engineer
+            leadBound world child
+            cdInto world "/work"
+
+            _ <-
+                succeeded
+                    =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+            _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
+
+            spanEndings world
+                `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
+
+        it
+            "ends its foreground lead's span with its hand-back, stashed until the spawner's bind after its stop"
+            $ \world -> do
+                engineer <- engineerAtReview world
+                _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
+                child <- reviewOver world engineer
+                leadBound world child
+                cdInto world "/work"
+
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+                _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
+                _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+
+                spanEndings world
+                    `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
 
         it
             "keeps its worktree once its lead ends with it over while another live run works there"
@@ -1044,6 +1082,26 @@ leadBound world child = do
                 (initRan "review-lead" "r1" ("started " <> child <> "\nrun " <> child <> "\n"))
     pure ()
 
+{- | A child review of this run judged R1 and R2 met and handed back by its
+own record, which removed its worktree; its id.
+-}
+reviewOver :: IORef World -> Text -> IO Text
+reviewOver world engineer = do
+    child <-
+        childJudged
+            world
+            engineer
+            ["R1,R2"]
+            0
+            ["--verdict", "R1=met", "--verdict", "R2=met"]
+    _ <- succeeded =<< state world ["record", "handback.done"]
+    pure child
+
+-- | How each span the run here logged ended, in order.
+spanEndings :: IORef World -> IO [SpanEnding]
+spanEndings world =
+    logged world <&> \envelopes -> [ending | SpanEnded _ ending _ _ <- map (.event) envelopes]
+
 -- | A child run's own worktree, under the kernel's directory in @HOME@.
 ownWorktreeOf :: Text -> FilePath
 ownWorktreeOf child = "/home/.local/state/state/worktrees/" <> Text.unpack child
@@ -1127,21 +1185,23 @@ reviewUnder world parent fuel = do
             =<< state world ["override", "review_plan", "the sources are gathered"]
     pure ()
 
-{- | A review run under this run at its triage: a trivial diff at Low takes
-no group, so house-rules reviews it alone, cleanly.
+{- | A review run under this run at its triage: a docs-only diff at Low
+in one group, house-rules and the group's reviewer each reviewing it
+cleanly.
 -}
-houseRulesAlone :: IORef World -> RunId -> IO ()
-houseRulesAlone world parent = do
+reviewedCleanly :: IORef World -> RunId -> IO ()
+reviewedCleanly world parent = do
     reviewUnder world parent "low"
-    mapM_
-        (succeeded <=< state world)
-        [ ["record", "review_plan.done", "code", "--trivial"]
-        , ["reviewer", "spawned", "house-rules"]
-        ]
     _ <-
-        succeeded
-            =<< stateIn
-                world
-                (encodeUtf8 (cleanHandback [] "house-rules"))
-                ["handback", reviewerRole "house-rules", "--reviewer", "house-rules"]
-    pure ()
+        succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
+    tasks <- succeeded =<< state world ["tasks"]
+    mapM_
+        ( \reviewer -> do
+            _ <- succeeded =<< state world ["reviewer", "spawned", reviewer]
+            succeeded
+                =<< stateIn
+                    world
+                    (encodeUtf8 (cleanHandback tasks reviewer))
+                    ["handback", reviewerRole reviewer, "--reviewer", reviewer]
+        )
+        ["house-rules", "blockers", "G1"]

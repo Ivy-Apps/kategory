@@ -16,16 +16,21 @@ and that lane's reviewer, `shared/regressions.md` `regressions-reviewer` and
 `requirement-reviewer`.
 
 `shared/common.md` is what every worker needs: asking its caller, the
-hand-back, its checks. No step row names it: the base profile lists it in
-`forRole`, which `renderRole` gives every role and `renderLead` never reads
-(`agents-lib.md`). A rule every agent needs stays in `instructions/agent.md`.
+hand-back, its context budget. No step row names it: the base profile lists
+it in `forRole`, which `renderRole` gives every role and `renderLead` never
+reads (`agents-lib.md`). A rule every agent needs stays in
+`instructions/agent.md`. The Checks block, `instructions/topics/checks.md`,
+reaches only a role whose step rows name it: a builder, `checker`, `spike`,
+`qa-runner` and the leads. The glossary, `instructions/topics/glossary.md`,
+reaches only the leads (`leadProse`, `reviewLeadProse`): a worker's own
+prose defines each term it uses, so a worker never needs it.
 
 - A `role.nix` is a function of `{ role }` returning the identity only:
   `description`, `instructions` (its own `role.md`), `tier`, `effort` and
   `cache` (`default`, or `long` for a role that waits long on its workers),
   and an optional `family`.
   `roles/default.nix` adds the rest from `lib/derive.nix`: `capabilities`
-  (`read edit shell web delegate skill`), `skills`, `operations` and the
+  (`read edit shell web delegate continueAgent skill`), `skills`, `operations` and the
   `prose` fragments, each the union over the steps of `flows/steps.nix` the role
   runs. `mkRole` throws on anything else (`agents-lib.md`).
 - `family` (optional) names the role whose fan this role joins: a

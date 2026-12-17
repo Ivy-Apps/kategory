@@ -11,12 +11,23 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     # Intentionally NOT following nixpkgs: llm-agents tracks nixpkgs-unstable
     # so we always get the latest claude-code release. flake.lock pins the rev.
+    # Only Claude Code comes from this input.
     llm-agents.url = "github:numtide/llm-agents.nix";
+    # The same flake at its own rev, for OpenCode alone, so a Claude Code bump
+    # never moves OpenCode: an OpenCode bump can break its plugin and
+    # pr-review. No follows, for the reason above.
+    llm-agents-opencode.url = "github:numtide/llm-agents.nix";
     # Deslop, the architecture linter `just check` runs. Its own flake packages
     # the prebuilt release binaries. See
     # docs/adr/0008-deslop-enforces-the-architecture.md.
     deslop = {
       url = "github:Ivy-Apps/deslop";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # Only the `state-listener-module` check uses it, to evaluate
+    # homeModules.state-listener; the module itself never sees it.
+    home-manager = {
+      url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -48,6 +59,10 @@
           opencode = args: import ./adapters/opencode.nix (ours args);
           harness-dry-run = args: import ./adapters/harness-dry-run.nix (ours args);
         };
+
+      # `services.state-listener.enable = true` keeps `state listener` running
+      # as the systemd user unit `state-listener.service` (Linux only).
+      homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
@@ -268,7 +283,7 @@
             pkgs.runCommand "flake-lib" { } "touch $out";
         }
         # opencode-kategory run offline against what it promises: see
-        # programs/opencode/check.sh. Where `llm-agents` has an OpenCode.
+        # programs/opencode/check.sh. Where `llm-agents-opencode` has an OpenCode.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory) {
           opencode =
             (import ./adapters/opencode.nix {
@@ -290,6 +305,19 @@
               root = self;
             }).checkReviewClosure;
         }
+        # The pinned OpenCode's hook contract, offline against a scripted
+        # model: see programs/opencode/probe-hooks.py. Linux only, as
+        # probe-agents-hooks.
+        //
+          pkgs.lib.optionalAttrs
+            (pkgs.stdenv.isLinux && self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory)
+            {
+              probe-opencode-hooks =
+                (import ./adapters/opencode.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkProbeHooks;
+            }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded
@@ -298,6 +326,33 @@
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           qa = import ./programs/playwright/qa-check.nix { inherit pkgs; };
+          # The pinned Claude Code's hook contract, offline against a scripted
+          # model: see programs/claude-code/hooks/contract/default.nix. Linux
+          # only, as CI is.
+          probe-agents-hooks =
+            let
+              agents = import ./adapters/agents.nix {
+                inherit inputs pkgs;
+                root = self;
+              };
+            in
+            (import ./programs/claude-code/hooks/contract {
+              inherit pkgs;
+              inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
+            }).check
+              {
+                inherit (agents.hooks) vocabulary;
+                inherit (agents) state;
+              };
+
+          # The generated systemd unit of homeModules.state-listener.
+          state-listener-module = import ./modules/state-listener/check.nix {
+            inherit pkgs;
+            darwinPkgs = inputs.nixpkgs.legacyPackages.aarch64-darwin;
+            inherit (inputs.home-manager.lib) homeManagerConfiguration;
+            module = self.homeModules.state-listener;
+            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) state;
+          };
         }
         // import ./programs/tech-checks {
           inherit pkgs;
@@ -383,13 +438,14 @@
           # programs/pr-review/review-loop.sh.
           review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
         }
-        # `just probe-agents-hooks` runs it, see its default.nix. Not on
+        # `just probe-agents-hooks --live` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.
         // pkgs.lib.optionalAttrs (inputs.llm-agents.packages ? ${system}) {
-          probe-agents-hooks = import ./programs/claude-code/hooks/contract {
-            inherit pkgs;
-            inherit (inputs.llm-agents.packages.${system}) claude-code;
-          };
+          probe-agents-hooks =
+            (import ./programs/claude-code/hooks/contract {
+              inherit pkgs;
+              inherit (inputs.llm-agents.packages.${system}) claude-code;
+            }).runner;
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
           # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
           claude-kategory =

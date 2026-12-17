@@ -288,6 +288,7 @@ in
         claude.factory.wrapper
         claude.factory.relay
         claude.wake
+        claude.listener
       ]
     )
     ++ [

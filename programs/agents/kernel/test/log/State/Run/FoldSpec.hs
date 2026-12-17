@@ -94,10 +94,9 @@ import State.Review.Seed (
     DiffFacts (..),
     Tier (Code),
     Tiered (..),
-    Triviality (NotTrivial),
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..), wholeDiff)
-import State.Role (drawnOutcomes, fuelTakes)
+import State.Role (drawnOutcomes)
 import State.Role qualified as Role
 import State.Run.Ask (
     Above (..),
@@ -116,7 +115,8 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
-import State.Run.Event hiding (Merge)
+import State.Run.Event hiding (Fresh, Merge)
+import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
     absolutePath,
     bareGap,
@@ -205,6 +205,7 @@ import State.Run.RunGen (
 import State.Run.Tier (Tier (..))
 import State.Run.Trigger (Trigger (ByInit))
 import State.Run.Work qualified as Work
+import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Step.Artifact (nonBlankText)
@@ -533,6 +534,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
                 , SpanEnded (SpanId n) (WithHandback told text) unreported Nothing
                 ]
@@ -616,6 +618,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
                 , SpanEnded
                     (SpanId 11)
@@ -626,7 +629,7 @@ spec = describe "State.Run.Fold" $ do
             plan =
                 tookIn
                     mempty
-                    (ReviewPlanDone (Tiered (Code NotTrivial) (DiffFacts False False)) [])
+                    (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
             prNotes = tookIn (scopePath "risk") NotesDone
             prCauses st = [Cause.causeIdText c.id | c <- Cause.causes st.review.causes]
             owned = tookIn mempty OwnersDone
@@ -1174,6 +1177,41 @@ spec = describe "State.Run.Fold" $ do
                 [ ReviewerMoved reviewer ReviewerSent
                 , ReviewerMoved reviewer (ReviewerHandedBack (Told ReadyWord) Nothing)
                 ]
+            reviewerSpan origin =
+                SpanStarted
+                    ( SpanStart
+                        (AgentRole "reviewer")
+                        (AgentRole "reviewer")
+                        (Harness "claude-code")
+                        "Review it.\nReviewer: G2\n"
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                        origin
+                    )
+            -- After planted and g1 reviewed: G2's span 5 hands over, then its agent is resumed as span 7.
+            resumed =
+                [ reviewerSpan Event.Fresh
+                , SpanEnded
+                    (SpanId 5)
+                    (WithHandback (Told AwaitWord) "AWAIT files left")
+                    unreported
+                    Nothing
+                , reviewerSpan (Event.Continues (SpanId 5))
+                ]
+            stateAfter events =
+                replay
+                    (awaitingBy (AgentRole "reviewer") reviewAgents)
+                    (logOf (started :| events))
+            doneAfter events =
+                (\state -> Reviewer.lifecycle Balanced state.reviewers g2) <$> stateAfter events
+            continuationEnds n word =
+                SpanEnded
+                    (SpanId n)
+                    (WithHandback (Told word) "READY reviewed")
+                    unreported
+                    Nothing
         it "stays at the implementers' await while a slice is unsettled" $
             after implementers (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing)])
                 `shouldBe` Right (Just (StateName "implementers"))
@@ -1232,6 +1270,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                   closed message =
                     planted
@@ -1267,6 +1306,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                 endedStopped =
                     [ briefed
@@ -1307,11 +1347,89 @@ spec = describe "State.Run.Fold" $ do
                                         Nothing
                                         Nothing
                                         NoRepo
+                                        Event.Fresh
                                     )
                                ]
                         )
                     )
                 `shouldBe` Right [2]
+        it "does a reviewer by its resumed worker's hand-back" $
+            doneAfter (planted <> reviewed g1 <> resumed <> [continuationEnds 7 ReadyWord])
+                `shouldBe` Right Reviewer.Done
+        it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
+            doneAfter
+                (planted <> reviewed g1 <> resumed <> [ReviewerMoved g2 ReviewerStopped])
+                `shouldBe` Right Reviewer.Planned
+        it "moves nothing by a stopped resumed reviewer's late hand-back" $
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ReviewerMoved g2 ReviewerStopped, continuationEnds 7 ReadyWord]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "leaves the successor of a stopped resumed reviewer running at its late hand-back"
+            $
+            -- The successor is span 9; the late hand-back ends span 7.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan Event.Fresh
+                       , continuationEnds 7 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Running
+        it
+            "logs no rejection on its slot for a stopped resumed reviewer's late hand-back"
+            $ ( (\state -> Map.lookup g2 state.review.rejected)
+                    <$> stateAfter
+                        ( planted
+                            <> reviewed g1
+                            <> resumed
+                            <> [ ReviewerMoved g2 ReviewerStopped
+                               , SpanEnded
+                                    (SpanId 7)
+                                    (WithHandback (Rejected (titled "no Coverage")) "READY")
+                                    unreported
+                                    Nothing
+                               ]
+                        )
+              )
+                `shouldBe` Right Nothing
+        it
+            "keeps the sent span whose resume the kernel stopped, though its continuation never started"
+            $ ( (.stoppedSpans)
+                    <$> stateAfter
+                        (planted <> reviewed g1 <> take 2 resumed <> [ReviewerMoved g2 ReviewerStopped])
+              )
+                `shouldBe` Right (Set.singleton (SpanId 5))
+        it
+            "moves nothing by a continuation that starts after the kernel stopped its resume"
+            $
+            -- The stop is event 7, the continuation span 8.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> take 2 resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan (Event.Continues (SpanId 5))
+                       , continuationEnds 8 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "replays an older log whose lead recorded a resumed reviewer's spawn and hand-back after it ended"
+            $ doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [continuationEnds 7 ReadyWord]
+                    <> reviewed g2
+                )
+                `shouldBe` Right Reviewer.Done
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"
@@ -1327,6 +1445,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
             ended n =
                 SpanEnded
@@ -1349,6 +1468,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
             groupSlot n = Slot (GroupId n) WholeDiff
             afterLog events = replay g (logOf (Started (startOf Engineer (ByUser OwnPr)) :| events))
@@ -1392,6 +1512,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
              in ( \state ->
                     returnOf
@@ -1403,6 +1524,25 @@ spec = describe "State.Run.Fold" $ do
                 )
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it
+            "opens a continuation of a slice's ended span on no plan node, as the same worker again"
+            $ let implementer = AgentRole "implementer"
+                  briefed origin =
+                    SpanStarted
+                        ( SpanStart
+                            implementer
+                            implementer
+                            (Harness "claude-code")
+                            "Slice: s1\nBrief: v1\n"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            origin
+                        )
+               in (`Fold.spanNode` SpanId 3)
+                    <$> afterLog [briefed Event.Fresh, ended 1, briefed (Event.Continues (SpanId 1))]
+                    `shouldBe` Right (Just OnNoNode)
         it
             "ends the span of the reviewer a hand-back by hand names, not an older slot's"
             $ ( \state ->
@@ -1535,6 +1675,7 @@ spec = describe "State.Run.Fold" $ do
                                 Nothing
                                 Nothing
                                 NoRepo
+                                Event.Fresh
                             )
                     handedBack = SpanEnded (SpanId 1) (WithHandback (Told ReadyWord) text) unreported Nothing
                     after events =
@@ -1568,6 +1709,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                 unreportedAfter events = (.endedUnreported) <$> afterLog events
              in map
@@ -2355,7 +2497,8 @@ spec = describe "State.Run.Fold" $ do
     it "logs a session's start and its restart after the run finished, still at out" $
         map
             (fmap (.at) . afterFinish)
-            [ SessionStarted (Session (Harness "claude-code") Nothing Nothing ByInit Nothing)
+            [ SessionStarted
+                (Session (Harness "claude-code") Nothing Nothing (ByInit Nothing) Nothing)
             , Restarted
             ]
             `shouldBe` replicate 2 (Right Out)
@@ -2475,6 +2618,7 @@ spec = describe "State.Run.Fold" $ do
                 Nothing
                 Nothing
                 NoRepo
+                Event.Fresh
             )
 
 -- | The engineer's gather, past its Fuel step.
@@ -2537,12 +2681,7 @@ genCandidate :: Gen [Event]
 genCandidate = do
     fuel <- Gen.enumBounded
     walk <-
-        filter (`Set.notMember` unwalked)
-            <$> genWalk
-                g
-                    { edges =
-                        Map.filterWithKey (\(from, event) _ -> fuelTakes fuel from.name event) g.edges
-                    }
+        filter (`Set.notMember` unwalked) <$> genWalk (Role.fuelGraph fuel g)
     noise <- Gen.element (Set.toList outcomeNames)
     at <- Gen.int (Range.linear 0 (length walk))
     names <- Gen.element [walk, take at walk <> [noise] <> drop at walk]
@@ -2686,7 +2825,9 @@ gatherBudgets = describe "the gather's choice" $ do
             map
                 (fmap atName . replay g . logged Balanced)
                 [waiting, waiting <> [handedBack], waiting <> [handedBack, notesDone]]
-                `shouldBe` map (Right . Just . StateName) ["gather/researchers", "gather/notes", "derisk"]
+                `shouldBe` map
+                    (Right . Just . StateName)
+                    ["gather/researchers", "gather/notes", "skip_derisk"]
 
     it "refuses the notes while a researcher is open" $
         replay
@@ -2887,6 +3028,7 @@ gatherBudgets = describe "the gather's choice" $ do
                 Nothing
                 Nothing
                 NoRepo
+                Event.Fresh
             )
     {- A researcher's return ends its span: the oldest of its role, as a
     hand-back by hand names no agent id ('returnOf'). Its span is known only
@@ -2975,7 +3117,7 @@ architectRun = describe "the architect's run" $ do
             `shouldBe` Right (Just "architect", Just edited)
 
     it
-        "walks finalize through derisk, plan, refine, present and confirm to adopt, then deliver"
+        "walks finalize through skip_derisk, derisk, plan, refine, present and confirm to adopt, then deliver"
         $ map nameAt
             <$> traverse
                 architect
@@ -2987,7 +3129,7 @@ architectRun = describe "the architect's run" $ do
                 , finalized "design.md" <> [Took mempty (pickOf "deliver" "notes")]
                 ]
             `shouldBe` Right
-                [ Just "derisk"
+                [ Just "skip_derisk"
                 , Just "plan"
                 , Just "confirm"
                 , Just "adopt"
@@ -3189,22 +3331,15 @@ proposeWalk = describe "the propose block" $ do
                 )
                 `shouldBe` (True, Right (Just (StateName "confirm")), True)
 
-    it "skips the refine block, straight to present, at Low only" $
-        [ atName <$> planned (ByUser OwnPr) fuel [skipOf "refine"]
-        | fuel <- [minBound .. maxBound]
-        ]
-            `shouldBe` [ Right (Just (StateName "present"))
-                       , Left (NotSkippable "refine")
-                       , Left (NotSkippable "refine")
-                       ]
-
     for_ [minBound .. maxBound] $ \fuel ->
         it
-            ( "still folds an old settled plan's stored refine skip, straight to present, at "
+            ( "still folds a stored refine skip, of an own plan or a settled one, straight to present, at "
                 <> show fuel
             )
-            $ atName <$> planned settled fuel [skipOf "refine"]
-                `shouldBe` Right (Just (StateName "present"))
+            $ [ atName <$> planned principal fuel [skipOf "refine"]
+              | principal <- [ByUser OwnPr, settled]
+              ]
+                `shouldBe` replicate 2 (Right (Just (StateName "present")))
 
     it
         "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
@@ -3219,12 +3354,39 @@ proposeWalk = describe "the propose block" $ do
                 , Right (Just (StateName "simplify_plan"))
                 )
 
-    it "refuses a new refine skip of a settled plan above Low, and takes it at Low" $
-        [ planned settled fuel [] >>= \state -> skipRefused state 9 (Took mempty (skipOf "refine"))
-        | fuel <- [minBound .. maxBound]
+    it "refuses a new refine skip, of an own plan or a settled one, above Low" $
+        [ planned principal fuel [] >>= \state -> skipRefused g state 9 (Took mempty (skipOf "refine"))
+        | principal <- [ByUser OwnPr, settled]
+        , fuel <- [minBound .. maxBound]
         ]
-            `shouldBe` [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")]
+            `shouldBe` concat
+                ( replicate
+                    2
+                    [Right (), Left (NotSkippable "refine"), Left (NotSkippable "refine")]
+                )
+
+    it "refuses a new refine run at Low, which always skips it" $
+        ( planned (ByUser OwnPr) Low [] >>= \state -> skipRefused g state 9 (Took mempty (runOf "refine"))
+        )
+            `shouldSatisfy` refusedNoEdge
+
+    for_ [minBound .. maxBound] $ \fuel ->
+        it
+            ( "refuses a new first refine pass at skip_refine, which only a stored log implies the run of, at "
+                <> show fuel
+            )
+            $ ( planned (ByUser OwnPr) fuel [] >>= \state -> skipRefused g state 9 (stepTook SimplifyPlanDone)
+              )
+                `shouldSatisfy` refusedNoEdge
+
+    it
+        "folds a stored first refine pass at skip_refine as its implied run, as a log from before the skip did"
+        $ atName <$> planned (ByUser OwnPr) Balanced [outcome SimplifyPlanDone]
+            `shouldBe` Right (Just (StateName "generalize_plan"))
   where
+    refusedNoEdge = \case
+        Left (NoEdge _ _) -> True
+        _ -> False
     toConfirm = take 14 happyPath
     -- The engineer's run at its 11th confirm, ten plans adjusted, then these events.
     afterTenAdjusts events =

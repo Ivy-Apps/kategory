@@ -102,7 +102,11 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   plan may plant (refused at `review_plan.done`), the attempts per slot (4)
   and the workers in flight (24). The values are in
   [GUARDRAILS: Fuel and caps](../harness/GUARDRAILS.md#fuel-and-caps).
-  Fuel sizes caps and lanes; it never skips a stage. The kernel's default
+  Fuel sizes caps and lanes; it never skips a stage of a review. Low seeds
+  house-rules and blockers alone, on every tier, sensitive and docs-only
+  too (`lockedReviewers` in
+  [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  The kernel's default
   Fuel is Max; the reusable workflow
   [`pr-review.yml`](../../.github/workflows/pr-review.yml) defaults its
   `fuel` input to `balanced`.
@@ -115,9 +119,27 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   A finding's place reads leniently, a finding with no severity stays
   Minor until triage, and what does not read becomes the slot's concern,
   which the lead raises as findings or drops at triage. A hand-back the
-  log refuses counts as FAILED and is retried. A locked
-  lane's slot on a planned shard that left files unread gets a successor
-  told which ones. Its `Gap:` lines are logged however it settles.
+  log refuses counts as FAILED and is retried. A slot's `Gap:` lines are
+  logged however it settles.
+- **Unread files: Fuel decides whether, the backend decides how.** A
+  locked lane's slot on a planned shard that left files unread is covered
+  at Balanced and Max. At Low the files stay unread: the slot settles, and
+  the rendered review lists them under "Files not read" (`unreadFiles` in
+  [`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
+  `cover` in
+  [`Attempt.hs`](../../programs/agents/kernel/protocol/State/Protocol/Attempt.hs)
+  picks how:
+  - **Resume first.** Where the harness can continue an agent (env
+    `STATE_CONTINUER`, Claude Code's `SendMessage`), the kernel advises
+    `RESUME <agent> --reviewer <slot>` and the message to send: the files
+    left, a fresh tool budget, no finding twice. The same agent keeps its
+    context and cache. Its continuation span lands in the same slot, and
+    the review-lead runs `state await` until it hands back.
+  - **Fresh successor as fallback**, told which files are left: where the
+    harness continues no agent (OpenCode), when the agent was resumed
+    once already, or when the resume did not hand back within 10 minutes
+    of the hand-back that left the files. Past that window `state await`
+    records `reviewer_stopped`, and a late hand-back changes nothing.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
   Not met requirement makes it at least Changes needed in an engineer's
   child review; in `pr-review` it alone never changes the verdict.
@@ -159,6 +181,8 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/run/State/Run/Work/ReviewerSpec.hs` |
 | In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
+| Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `test/run/State/Review/SeedSpec.hs` |
+| Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `test/cli/State/Cli/Shell/ReviewRunSpec.hs`, `test/category/State/Category/FuelSpec.hs` `unread_files_is_monotone` |
 | Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `test/log/State/Run/FoldSpec.hs` |
 | No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
 | Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `ReviewRunSpec.hs` |

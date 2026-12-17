@@ -26,4 +26,4 @@ spec = describe "State.Flow.Combinator" $ do
             'Ctx
     sized =
         choice "size" (#small :-> Id :& #big :-> Id :& End)
-            :> skippableBlock "tidy" (always Skippable) Id
+            :> skippableBlock "tidy" (always (AtOrBelow 100)) Id

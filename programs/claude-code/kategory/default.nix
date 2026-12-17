@@ -28,6 +28,13 @@
   mkRelay,
   # The grep -E pattern a ~/.claude path hits: relocate.sh fails on one left.
   homePathPattern,
+  # The OTLP export env in `settings`, and settings -> settings with the
+  # SessionStart hook that starts `state listener`, which receives it.
+  telemetryEnv,
+  withListener,
+  # Off, neither: programs/harness-dry-run, whose sessions must not start a
+  # listener that writes into its throwaway store and holds the port.
+  telemetry ? true,
 }:
 
 let
@@ -39,13 +46,13 @@ let
 
   # What the user may choose and Claude Code saves to their settings.json.
   # `--settings` outranks that file, so any of these left in would undo the
-  # user's choice on every launch.
+  # user's choice on every launch. Not enabledPlugins: Claude Code merges it
+  # per plugin id, so the harness's plugins and the user's both load.
   userKeys = [
     "model"
     "effortLevel"
     "modelSettings"
     "theme"
-    "enabledPlugins"
   ];
 
   # Each rule naming the ~/.claude config dir, kept and repeated for this
@@ -61,9 +68,15 @@ let
     "Bash(git push -f *)"
   ];
 
+  telemetrySettings =
+    if telemetry then
+      withListener settings
+    else
+      settings // { env = removeAttrs settings.env (lib.attrNames telemetryEnv); };
+
   target = mkTarget wakeSleep {
     inherit name profile;
-    settings = lib.recursiveUpdate (removeAttrs settings userKeys) {
+    settings = lib.recursiveUpdate (removeAttrs telemetrySettings userKeys) {
       permissions.deny = settings.permissions.deny ++ deny ++ forcePushDeny ++ denyHere;
       # The harness's own files: what link.sh writes in the config dir, and
       # the store its skills and roles link into and its instructions name.

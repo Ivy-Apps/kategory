@@ -550,7 +550,7 @@ shell = "State.Cli.Shell"
 isEffects :: String -> Bool
 isEffects = isPrefixOf "Effects."
 
--- | A library module that runs effects: files, processes, the environment, exceptions, effectful.
+-- | A library module that runs effects: files, processes, the environment, exceptions, sockets and HTTP serving, effectful.
 isEffect :: String -> Bool
 isEffect name =
     any
@@ -566,6 +566,8 @@ isEffect name =
         , "GHC.IO"
         , "Data.Text.IO"
         , "Database."
+        , "Network.Wai"
+        , "Network.Socket"
         ]
 
 -- | The module a source file under a feature's dir defines; none for a file not @.hs@.

@@ -14,9 +14,8 @@ pkgs.writeText "opencode-glossary.md" ''
 
   | Claude Code | OpenCode |
   |---|---|
-  | `Agent` (`subagent_type`) | ${name "delegate"} with the same `subagent_type` |
-  | `Agent` with `run_in_background` | ${name "delegate"} with `background: true` |
-  | `SendMessage` to an agent | ${name "delegate"} with that agent's `task_id` |
+  | `Agent` (`subagent_type`), with or without `run_in_background` | ${name "delegate"} with `agent` set to that `subagent_type`. It always runs in the background, even where your instructions say foreground: it returns at once. To wait for it, end your turn: a `<background-result>` message wakes you each time the subagent goes idle, a resumed one too. Never `sleep`, poll or check on it. |
+  | `SendMessage` to an agent | ${name "delegate"} with that agent's `sessionID` |
   | `Skill` | ${name "skill"} |
   | `Bash` | ${name "shell"} |
   | `Read`, `Edit`, `Write` | ${name "read"}, ${name "edit"}, ${name "write"} |

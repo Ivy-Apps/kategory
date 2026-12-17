@@ -36,6 +36,7 @@ module State.Role (
     SkipHere (..),
     skipHere,
     fuelTakes,
+    fuelGraph,
     isPick,
 ) where
 
@@ -43,6 +44,7 @@ import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
 import Data.Function (on)
 import Data.List (find, nub, nubBy)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
 import State.Category.Flow (
@@ -55,10 +57,10 @@ import State.Category.Flow (
 import State.Category.Fuel (
     Fuel,
     PerFuel,
-    SkipWhen (Never),
+    SkipWhen (..),
     atFuel,
  )
-import State.Category.Graph (OpenGraph, graph)
+import State.Category.Graph (OpenGraph (..), Place (..), graph)
 import State.Category.Step (
     EventName (..),
     SomeStep (..),
@@ -239,13 +241,24 @@ skipHere name =
         , stepName s == name
         ]
 
--- | Whether a run at this Fuel takes the event out of the state: a skip its level never makes is no way on.
+{- | Whether a run at this Fuel takes the event out of the state: a skip its
+level never makes, or a run its level never makes, is no way on.
+-}
 fuelTakes :: Fuel -> StateName -> EventName -> Bool
 fuelTakes fuel name event = case skipHere name of
-    Just skip
-        | atFuel fuel skip.when == Never ->
-            event.outcome /= (outcomeEvent skip.skips).outcome
-    _ -> True
+    Just skip -> case atFuel fuel skip.when of
+        Never -> event.outcome /= (outcomeEvent skip.skips).outcome
+        AtOrBelow _ -> True
+        Always -> event.outcome /= (outcomeEvent skip.runs).outcome
+    Nothing -> True
+
+-- | The flow's graph less every edge a run at this Fuel never takes ('fuelTakes').
+fuelGraph :: Fuel -> OpenGraph -> OpenGraph
+fuelGraph fuel g =
+    g
+        { edges =
+            Map.filterWithKey (\(from, event) _ -> fuelTakes fuel from.name event) g.edges
+        }
 
 -- | Whether the flows draw a pick of this name: the agent picks its branch by label.
 isPick :: StateName -> Bool

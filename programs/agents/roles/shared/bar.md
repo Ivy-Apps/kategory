@@ -116,8 +116,9 @@ for what proves the finding wrong. A refuted finding is dropped silently.
   these files are the diff.
 - Generated, vendored and noise files are in no shard: skip them. The
   blockers sweep for secrets still covers every path, these included.
-- Batch: every independent command of a step in one turn. Never read whole
-  large files.
+- Batch every independent command of a step, as Tool calls says: one
+  chained Bash also counts. Read ranges (`rg -n`, then Read with offset and
+  limit), never whole large files.
 - Budget, hard: your 14th tool call is your hand-back; at DEEP depth, your
   25th. Out of budget, return what you have and name what you did not check.
 - Mechanical checks first: an `rg`, the `stat` file, a byte-identical

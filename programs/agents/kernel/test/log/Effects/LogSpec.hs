@@ -46,6 +46,7 @@ import Effects.Log qualified as Log
 import Effects.Store.Connection (
     Bound (..),
     Durability (Full),
+    OnStale (Refresh),
     patience,
     withStore,
  )
@@ -57,6 +58,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
 import State.FlowName (ReviewedFlow (..))
+import State.Protocol.UsageGen (genUsageRow)
 import State.Review.Log qualified as ReviewLog
 import State.Run.Ask (ChildTask (..), Link (..), Parent (..), Principal (..))
 import State.Run.Codec (eventType)
@@ -115,7 +117,7 @@ spec = describe "Effects.Log" $ do
                     SQLite.execute_ holder "BEGIN IMMEDIATE"
                     -- A zero bound gives up at the first busy wait's end.
                     Exception.try @IOException
-                        (withStore (Bound 0) Full path (Log.projected shipped) deciding)
+                        (withStore (Bound 0) Refresh Full path (Log.projected shipped) deciding)
 
                 either (Just . ioeGetErrorString) (const Nothing) failed
                     `shouldSatisfy` maybe False ("the run store: SQLite3 returned ErrorBusy" `isPrefixOf`)
@@ -132,6 +134,14 @@ spec = describe "Effects.Log" $ do
                     "SELECT count(*) FROM blobs WHERE sha256 = ?"
                     (SQLite.Only (sha256Text (blobKey plan)))
                     `shouldReturn` [SQLite.Only (1 :: Int)]
+
+        modifyMaxSuccess (const 30) $
+            it "keeps one usage row of a request sent twice from one source" . hedgehog $ do
+                request <- forAll genUsageRow
+                stored <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
+                    atStore dir (Log.appendUsage (request :| []) >> Log.appendUsage (request :| []))
+                    storeRows dir "SELECT count(*) FROM usage" ()
+                stored === [SQLite.Only (1 :: Int)]
 
         it "throws on a stored blob whose content does not hash to its key" $
             withSystemTempDirectory "state-store" $ \dir -> do
@@ -232,6 +242,7 @@ inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \d
     -- Raw rows through the store's own write, past the domain's mapping.
     withStore
         patience
+        Refresh
         Full
         (dir </> "state" </> "kernel-v2.db")
         (Log.projected upcasts)
@@ -452,6 +463,16 @@ contract on = do
                 replicateM_ fired (locked top hookOnce)
                 locked top (\logged -> ([], fromRight [] (eventsOf logged)))
             map (.source) logged === [Cli, hooked.source]
+
+        it "takes a request's counts sent again and leaves every run's log as it was"
+            . hedgehog
+            $ do
+                requests <- forAll (Gen.nonEmpty (Range.linear 1 5) genUsageRow)
+                logged <- evalIO $ backend [started top, followed top 2] $ do
+                    Log.appendUsage requests
+                    Log.appendUsage requests
+                    locked top (([],) . eventsOf)
+                logged === Right [started top, followed top 2]
 
     it "gives a decision the row it cannot read, naming its seq and type" $ do
         refused <-

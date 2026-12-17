@@ -70,7 +70,7 @@ import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Numeric.Natural (Natural, minusNaturalMaybe)
@@ -90,6 +90,7 @@ import State.Run.Event (
     ),
     Session (..),
     SessionId,
+    SpanOrigin (..),
     SpanStart (..),
     TaskId,
     TaskRef (..),
@@ -333,9 +334,9 @@ tallyOf :: Bool -> Event -> [Tally]
 tallyOf beforeDrain event =
     [Records ref.task | beforeDrain, Spawning ref <- [event]]
         <> [ Pays
-           | SpanStarted start <- [event]
-           , isNothing start.parent
-           , not (spawnsInHandover (Just start.role))
+           | -- A continuation is no spawn: it pays none.
+           SpanStarted SpanStart {role, parent = Nothing, origin = Fresh} <- [event]
+           , not (spawnsInHandover (Just role))
            ]
         <> [Clears | Restarted <- [event]]
 

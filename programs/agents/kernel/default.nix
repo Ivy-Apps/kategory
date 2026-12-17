@@ -93,6 +93,7 @@ let
     {
       mkDerivation,
       aeson,
+      async,
       base,
       bytestring,
       containers,
@@ -106,6 +107,8 @@ let
       hspec-discover,
       hspec-golden,
       hspec-hedgehog,
+      http-types,
+      network,
       network-uri,
       optparse-applicative,
       process,
@@ -115,6 +118,9 @@ let
       text,
       time,
       unix,
+      wai,
+      warp,
+      zlib,
     }:
     mkDerivation {
       pname = "kategory";
@@ -143,6 +149,7 @@ let
       # them and drops the test deps, needs theirs.
       libraryHaskellDepends = [
         aeson
+        async
         base
         bytestring
         containers
@@ -155,6 +162,8 @@ let
         hspec
         hspec-golden
         hspec-hedgehog
+        http-types
+        network
         network-uri
         optparse-applicative
         process
@@ -164,6 +173,9 @@ let
         text
         time
         unix
+        wai
+        warp
+        zlib
       ];
       executableHaskellDepends = [
         base
@@ -177,6 +189,7 @@ let
         effectful
         filepath
         hspec
+        network
         process
         sqlite-simple
         temporary

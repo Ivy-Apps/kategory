@@ -18,14 +18,6 @@
 # and an empty one is unset. They reach OpenCode as OPENCODE_CONFIG_CONTENT,
 # which it merges after every config file, deep-merged into any content the
 # caller already set. Checked before anything is exported.
-#
-# The project's own skills, its .agents/skills by the agentskills.io path,
-# ride the same content as `skills.paths`, relative to where OpenCode starts.
-# Not when OPENCODE_DISABLE_PROJECT_CONFIG is on, read as OpenCode 1.19.6
-# reads it ("1" or "true", any case): the launch does not trust the checkout,
-# as `review` does not trust the pull request it reads. The content is the
-# one config source that flag does not skip, so the gate is here, at run
-# time. Like any `skills.paths` the harness sets, it replaces the caller's.
 
 for var in KATEGORY_LEAD_MODEL KATEGORY_WORKER_MODEL; do
   # A model ID may hold a `/` itself (openrouter/vendor/model): only the
@@ -36,24 +28,16 @@ for var in KATEGORY_LEAD_MODEL KATEGORY_WORKER_MODEL; do
   fi
 done
 
-disable_project_config=${OPENCODE_DISABLE_PROJECT_CONFIG:-}
-case ${disable_project_config,,} in
-  1 | true) project_trusted=false ;;
-  *) project_trusted=true ;;
-esac
-
 # OpenCode also reads JSONC content, which jq cannot merge into. With no model
-# to set, such content passes as given, and the project's skills stay out.
-if [[ -n ${KATEGORY_LEAD_MODEL:-}${KATEGORY_WORKER_MODEL:-} ]] ||
-  { [[ $project_trusted == true ]] && jq empty <<<"${OPENCODE_CONFIG_CONTENT:-}" 2>/dev/null; }; then
-  OPENCODE_CONFIG_CONTENT=$(jq -cn --argjson rungs "$role_rungs" --argjson trusted "$project_trusted" \
+# to set, such content passes as given.
+if [[ -n ${KATEGORY_LEAD_MODEL:-}${KATEGORY_WORKER_MODEL:-} ]]; then
+  OPENCODE_CONFIG_CONTENT=$(jq -cn --argjson rungs "$role_rungs" \
     --arg lead "${KATEGORY_LEAD_MODEL:-}" --arg worker "${KATEGORY_WORKER_MODEL:-}" '
       ({lead: $lead, worker: $worker} | with_entries(select(.value != ""))) as $models
       | ($rungs | with_entries(select($models[.value]) | .value = {model: $models[.value]})) as $agents
       | (env.OPENCODE_CONFIG_CONTENT // "" | if . == "" then {} else fromjson end)
         * (if $models.lead then {model: $models.lead} else {} end)
-        * (if $agents == {} then {} else {agent: $agents} end)
-        * (if $trusted then {skills: {paths: [".agents/skills"]}} else {} end)')
+        * (if $agents == {} then {} else {agent: $agents} end)')
   export OPENCODE_CONFIG_CONTENT
 fi
 

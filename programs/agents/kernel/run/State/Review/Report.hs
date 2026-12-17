@@ -134,9 +134,8 @@ import State.Review.Verification (
  )
 import State.Run.Event (
     Envelope (..),
-    Event (SpanEnded),
     Model (..),
-    Response (..),
+    SpanId,
     SpanStart (..),
     Start (..),
     Usage (..),
@@ -198,8 +197,12 @@ hand-back rules out: only @handback.done@ finishes a review, an override
 never does, and a void that reopens one breaks the replay.
 -}
 reviewReport ::
-    Url -> NonEmpty Envelope -> RunState -> Either Log.Refusal ReviewReport
-reviewReport pr events state =
+    Url ->
+    Map SpanId Usage ->
+    NonEmpty Envelope ->
+    RunState ->
+    Either Log.Refusal ReviewReport
+reviewReport pr totals events state =
     ReviewReport
         state.run
         pr
@@ -232,7 +235,7 @@ reviewReport pr events state =
             flow
             pr
             (fuelOf state)
-            (runFacts events)
+            (runFacts totals events)
             state.assessment
             verdicts
             Log.Staffing
@@ -263,13 +266,13 @@ reviewReport pr events state =
             , (Keyed rid _, judgement) <- Map.toList picks.verdicts
             ]
 
-{- | How the run went, from its whole log. 'spenderOf' says whose spawn
-each span is: each counts, a retry too, in log order. A spender's tokens
-sum the spans whose end reported both counts: a span that reported none,
-as a failed one, adds nothing.
+{- | How the run went, from each span's tokens, as the store's @v_spans@
+derives them, and its whole log. 'spenderOf' says whose spawn each span is:
+each counts, a retry too, in log order. A spender's tokens sum the spans
+with both counts known: a span with none, as a failed one, adds nothing.
 -}
-runFacts :: NonEmpty Envelope -> RunFacts
-runFacts events =
+runFacts :: Map SpanId Usage -> NonEmpty Envelope -> RunFacts
+runFacts totals events =
     RunFacts
         { spent =
             Map.fromListWith
@@ -277,7 +280,7 @@ runFacts events =
                 [ ( spender
                   , Spent
                         { models = (modelName =<< start.model) :| []
-                        , tokens = tokensOf =<< Map.lookup span' usages
+                        , tokens = tokensOf =<< Map.lookup span' totals
                         }
                   )
                 | (span', start) <- spans
@@ -287,11 +290,6 @@ runFacts events =
         }
   where
     spans = spansOf events
-    usages =
-        Map.fromList
-            [ (ended, response.usage)
-            | SpanEnded ended _ response _ <- map (.event) (toList events)
-            ]
     stamps = fmap (.ts) events
     -- Free text a spawn named: its line breaks as spaces, and a blank one names none.
     modelName model =
@@ -304,7 +302,7 @@ spenderOf family brief =
         <|> Verifiers <$ Verifier.briefGroup family brief
         <|> Skeptic <$ guard (family == skeptic)
 
--- | A span's usage as tokens, when it reported both counts.
+-- | A span's total usage as tokens, when both counts are known.
 tokensOf :: Usage -> Maybe Tokens
 tokensOf usage =
     Tokens

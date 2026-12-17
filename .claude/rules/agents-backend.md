@@ -15,11 +15,13 @@ and the agnostic budget live in `programs/agents`
 (`.claude/rules/agents-frontend.md`).** Why: `docs/adr/0011-agent-compiler.md`.
 Two backends today: Claude Code and OpenCode (`programs/opencode`).
 OpenCode reads its config dir from the store, so it has no `link/` or `load/`.
-Its hooks: `plugin/kategory.js` keeps only the memory across calls (sessions,
-bash history, tokens) and runs `hooks/opencode_adapter.py` on each OpenCode
-hook. The adapter owns every mapping to the neutral contract, as
-`claude_adapter.py` does for Claude Code. The gaps are listed in the plugin's
-header and docs/KATEGORY.md.
+Its hooks: `plugin/kategory.js`, an OpenCode 2 plugin (`Plugin.define`), keeps
+only the memory across calls (sessions, shell history) and reads each stop's
+assistant messages with `ctx.session.context()`. It runs
+`hooks/opencode_adapter.py` on each OpenCode hook and event. The adapter owns
+every mapping to the neutral contract, as `claude_adapter.py` does for Claude
+Code: tool names, `STATE_SESSION`, and the usage rows from those messages. The
+gaps are listed in the plugin's header and docs/KATEGORY.md.
 
 A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 

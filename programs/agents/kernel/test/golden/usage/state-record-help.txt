@@ -50,7 +50,6 @@ Available commands:
   re_review.rows           no arguments
   review_plan.done         <docs-only|code|sensitive> [R<number>,... ...]
                            [--changes-model] [--changes-tests] [--sweep-hit]
-                           [--trivial]
   triage.done              [--decide <finding-id>=<decision>]... [--note
                            <finding-id>=<why>]... [--verdict
                            R<number>=<met|not-met|unverified>]...
@@ -84,6 +83,8 @@ Available commands:
   gather.enough            no arguments
   gather.research          no arguments
   gather.interview         no arguments
+  skip_derisk.skip         no arguments
+  skip_derisk.run          no arguments
   derisk.enough            no arguments
   derisk.research          no arguments
   derisk.interview         no arguments
@@ -91,6 +92,8 @@ Available commands:
   skip_refine.run          no arguments
   skip_refactor.skip       no arguments
   skip_refactor.run        no arguments
+  skip_polish.skip         no arguments
+  skip_polish.run          no arguments
   architect.enough         no arguments
   architect.research       no arguments
   architect.discuss        no arguments

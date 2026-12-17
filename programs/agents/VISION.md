@@ -60,6 +60,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The kernel blocks only what it is certain must be blocked, so legitimate work always runs: a force push of a rebased branch, an `rm -rf` the task needs.
   Example: past agent-added hooks that restricted `git push` and merges hurt and protected nothing.
 - **Lean subagents** *(guide)*: each subagent does one small, focused task with a small context, which is fast and cheap and leaves less room for mistakes.
+  The goal: a worker carries only the blocks its role class uses; no Glossary in workers, builder rules only in builders.
   Example: a researcher only finds facts. (`flows/steps.nix`)
 - **Single responsibility** *(guide)*: one role, one job; a lead plans and orchestrates, and its workers do the focused work.
   More single-responsibility steps give better quality, even on weaker models.
@@ -71,6 +72,10 @@ Unranked, save the first: easy work through tools is the core principle, and the
   A repo's setup is part of quality: CI, tooling, tests and agent rules.
   Templates give popular stacks such a setup, and the harness's own repo has an excellent one.
   Example: `ctx diff` replaced hand-typed diff reads, and a CI link check replaced reviewers reading links. (ADR 0013)
+- **Haskell first** *(guide)*: new code is Haskell in the kernel, unless that is much more complex.
+  Haskell is reliable, elegant and close to category theory and math, and it shows far fewer bugs than our Python.
+  Only Claude-Code-specific glue may be Python.
+  The rule for programs: `.claude/rules/languages.md`.
 - **Hooks make the agent deterministic** *(guide)*: the client fires a hook at moments only it sees, a tool call before it runs, a spawn, a hand-back, and the hook calls our lawful, tested code, whether or not the model remembers to.
   Guarantees rest only on the hooks that fire reliably: PreToolUse, SessionStart and Stop.
   Every other hook is best effort, so prose names the fallback.
@@ -96,10 +101,15 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The goal: we own the mechanism, agent- and vendor-agnostic and reliable, and it reads the setups repos already have (Claude rules, Cursor rules, `AGENTS.md`).
   Its exact design is open; today the mechanism is Claude Code's native rules.
   Example: this page loads only when an agent reads a harness file (`.claude/rules/agents-vision.md`).
+- **Built-ins are opt-in** *(guide)*: a vendor built-in reaches an agent only when the harness uses it.
+  We remove the rest by documented settings, never by hacks.
+  The goal: Claude Code's artifacts are off, by `enableArtifact: false`.
 - **Clear output first** *(guide)*: `state` prints the most informative, easiest-to-understand text, clear even to smaller, cheaper agents; within that, the context stays small.
   Example: an advice's first line is the action, and each indented line is one fact in words, never a bare code. (`State/Protocol/Advice.hs`)
 - **Three resources** *(guide)*: a flow spends tokens and time to buy quality, and the goal is to measure all three.
-  Today we measure the time per step and the tokens per subagent span, cache reads and cache creation among them (OpenTelemetry GenAI's `cache_read` and `cache_creation`); a cache miss is expensive.
+  Today we measure the time per step and the tokens per subagent span, cache reads and cache writes among them (OpenTelemetry GenAI's `cache_read` and `cache_write`); a cache miss is expensive.
+  The goal: tokens are measured per request and tied to run, role, step, model and effort.
+  The goal: two sources, the more reliable wins per request, and an estimate is marked as one.
   Tokens: the goal is to see where the context went in each step.
   Time: from the request to a PR ready for review, minus the time the run waits on the user.
   Quality: the user's verdict, a score from 1 to 10 plus optional free text.
@@ -108,6 +118,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Review-finding counts are not quality: agents should find and fix findings, and the count depends on the work.
   A flow change aims for the same quality or better at a lower cost.
   A change whose effect is uncertain is an experiment: a dry run, the harness run unmerged, or merge, test and revert; it stays only when the user's verdicts show it better.
+- **A cut never lowers quality** *(guide)*: a cut to tokens or time ships only when it is certain not to lower quality; an uncertain one is measured first.
 - **Speed over quota** *(guide)*: a confirmed run takes the fastest efficient path from A to B and ignores quota.
   Running out of quota is the user's call.
   The goal: it runs independent tasks in parallel from the dependency graph, at most 10 engineers at once.
@@ -138,6 +149,9 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Example: an agent's error, a session's end, a watchdog wait and a wake decision are observations. (`State/Run/Observation.hs`)
 - **Every loop is bounded** *(law)*: every loop has a budget or a cap, and past it the run ends or asks the user.
   Example: "Researchers: 5 of 30 used". (`State/Category/Meter.hs`)
+- **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
+  The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial, and Low runs the same short line on any task, sensitive or not.
+  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel, and the kernel records every skip itself. (`State/Category/Fuel.hs`, `State/Protocol/Advice.hs`)
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `State/Flow/Role/Engineer.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
@@ -170,6 +184,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Resumable | the next action is a function of the log alone | a run is its log | `State/Cli/Resume.hs`, `state handover` |
 | Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `State/Run/Fold.hs`, `kernel/test/log/State/Run/FoldSpec.hs` |
 | Bounded | every cap refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `State/Category/Meter.hs`, `kernel/test/category/State/Category/FuelSpec.hs` |
+| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/test/cli/State/Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`, `kernel/test/cli/State/Cli/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/test/cli/State/Category/LawsSpec.hs` |
 | Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `State/Run/Ask.hs` |
 | Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `State/Category/Graph.hs`, `State/Run/Fold.hs`, `hooks/guards/wait-guard/` |

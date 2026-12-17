@@ -28,8 +28,11 @@ flowchart LR
 Fuel is a run's effort level: `low`, `balanced` or `max` (the default), set
 by `state record fuel.set <level>` at the run's first step. It decides:
 
-- **Skips**: which optional steps run (the `refine` block, `refactor`).
+- **Skips**: which optional blocks run (`derisk`, `refine`, `refactor`,
+  `polish`). Low runs none of them.
   See [FLOWS: where Fuel skips a step](FLOWS.md#where-fuel-skips-a-step).
+- **Review lanes and coverage**: Low seeds house-rules and blockers alone,
+  and leaves a reviewer's unread files unread, listed in the review.
 - **Caps**: how far each loop may go (below).
 - **Full review**: which areas a fix gets a full review on: data model and
   auth, plus interface at Max
@@ -41,7 +44,7 @@ A cap is a **meter** on one step: what that step's outcomes spend (each
 ([`Limit`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Meter.hs#L54)).
 The kernel only counts a `one per group` limit; it refuses nothing there.
 
-The twelve meters, and one cap of the whole run:
+The thirteen meter rows, and one cap of the whole run:
 
 | Meter | Step that spends it | Flow | Low | Balanced | Max | At the cap |
 |---|---|---|---|---|---|---|
@@ -56,6 +59,7 @@ The twelve meters, and one cap of the whole run:
 | Re-reviews | `pick.loop` | engineer | 1 | 6 | 8 | Refuse: only `pick.final` is left |
 | CI fixes | `fix_pr.done` | engineer | 5 | 5 | 5 | Stop |
 | Derisk researchers | `research` (risk) | review | 1, the skeptic alone | 5 | half the open groups | Stop: a review asks no user to go on, as a headless one has none |
+| Derisk researchers | `research` (derisk) | engineer, 10x, architect, upgrader | skipped: Low skips derisk | 5 | half the open groups | Extend |
 | Regroups | `triage.regroup` | review | 1 | 2 | 3 | Stop: at the cap a stale plan's `triage.done` is refused too, so refusing the regroup would leave no way out |
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
@@ -64,8 +68,8 @@ The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flow
 [`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
-per step. `state render fuel --role <role>` prints a role's Fuel rows,
-caps included: the engineer's per slice, the review-lead's per reviewer.
+per step. A role's Fuel rows hold them too: the engineer's per slice,
+the review-lead's per reviewer.
 
 The caps by Fuel:
 
@@ -110,10 +114,14 @@ A higher Fuel never allows less than a lower one
 - The kernel is the one source: each cap and skip is a `PerFuel` value in
   the flow term
   ([`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
-- `state render fuel --role <role>` prints one role's rows that vary by
-  Fuel. A cap equal at every Fuel, such as CI fixes, is not in it.
-- Each role reads only its own rows, pasted into the skill it preloads. A Nix
-  check fails when a pasted block differs from the render
+- A role's Fuel rows are its steps that vary by Fuel. A cap equal at every
+  Fuel, such as CI fixes, is not in them.
+- Each role reads only its own rows. A lead its own run starts (engineer,
+  10x, architect, upgrader) reads them from `state next` and `state resume`,
+  at its run's Fuel alone. A worker's file pastes its rows from
+  `state render fuel --role <role>`, a column per level: it may run with no
+  run of its own. A Nix check fails when a pasted block differs from the
+  render, or a lead's file holds a table
   ([`rendered.nix`](../../programs/agents/kernel/rendered.nix)).
 - No skill, role or instruction may repeat a Fuel row: the
   [`modes`](../../programs/agents/lib/passes/modes.nix) pass fails the build.
@@ -220,11 +228,11 @@ Seven state hooks, each `state-hook <name>`
 | Hook | Event | Does | Kernel function | Kind |
 |---|---|---|---|---|
 | `state-resume` | session start | records `session_started` (harness, transcript, launch dir, source, model), and `Restarted` if agents were lost; prints `state show` and `state next` | `sessionOf`, `restartOf` | best effort |
-| `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints `state next` and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
+| `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
 | `state-handback` | before a hand-back | records the worker's hand-back. A child run's recorded hand-back settles its parent's await. The child run's lead's own hand-back hook ends the telemetry span its spawn opened. A worker's hand-back whose line 1 opens with no token is **denied** once per agent, telling the worker to call again with a token; its retry goes through | `handbackPlan`, `handbackVerdict` | best effort, denies once |
-| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker; records `session_started` (trigger `init`) when another session bound the run last | `bindOf` | best effort |
+| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when another session bound the run last | `bindOf` | best effort |
 | `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `route`, `gate` | deny |
-| `state-begin-*` | an agent starts, a skill is typed or called | tells the agent how its work begins | `beginText` | best effort |
+| `state-begin-*` | an agent starts, a skill is typed or called | binds a starting worker to the open span whose brief is its prompt and tells the agent how its work begins | `beginText` | best effort |
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 

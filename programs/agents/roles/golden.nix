@@ -12,8 +12,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   checker = {
@@ -23,7 +21,7 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [ ];
+    prose = [ "topics/checks.md" ];
   };
   ci-fixer = {
     capabilities = [
@@ -36,7 +34,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   engineer = {
@@ -68,8 +66,9 @@
     ];
     prose = [
       "topics/engineering.md"
-      "topics/fuel.md"
       "topics/glossary.md"
+      "topics/checks.md"
+      "topics/fuel.md"
       "topics/fuel-lead.md"
       "topics/state-lead.md"
     ];
@@ -85,7 +84,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   implementer = {
@@ -99,7 +98,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   pr-describer = {
@@ -113,7 +112,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   pr-simplifier = {
@@ -127,7 +126,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   pr-visualizer = {
@@ -141,7 +140,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   qa-planner = {
@@ -155,8 +154,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   qa-runner = {
@@ -168,7 +165,10 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [ "topics/engineering.md" ];
+    prose = [
+      "topics/engineering.md"
+      "topics/checks.md"
+    ];
   };
   refactorer = {
     capabilities = [
@@ -181,7 +181,7 @@
     prose = [
       "shared/building.md"
       "topics/engineering.md"
-      "topics/glossary.md"
+      "topics/checks.md"
       "topics/fuel.md"
     ];
   };
@@ -197,7 +197,6 @@
       "shared/researching.md"
       "topics/engineering.md"
       "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   reviewer = {
@@ -210,8 +209,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   verifier = {
@@ -224,8 +221,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   requirement-reviewer = {
@@ -239,8 +234,6 @@
       "shared/bar.md"
       "shared/regressions.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   skill-dry-run = {
@@ -252,8 +245,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   tenx-audit = {
@@ -265,8 +256,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   qa-evidence = {
@@ -278,8 +267,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   blockers-reviewer = {
@@ -293,8 +280,6 @@
       "shared/bar.md"
       "shared/blockers.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   regressions-reviewer = {
@@ -308,8 +293,6 @@
       "shared/bar.md"
       "shared/regressions.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   house-rules-reviewer = {
@@ -322,8 +305,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   data-model-reviewer = {
@@ -337,8 +318,6 @@
       "shared/bar.md"
       "shared/data-model.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   tests-reviewer = {
@@ -351,8 +330,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   review-lead = {
@@ -360,6 +337,7 @@
       "read"
       "shell"
       "delegate"
+      "continueAgent"
     ];
     skills = [ ];
     operations = [
@@ -372,8 +350,9 @@
       "shared/blockers.md"
       "shared/data-model.md"
       "topics/engineering.md"
-      "topics/fuel.md"
       "topics/glossary.md"
+      "topics/checks.md"
+      "topics/fuel.md"
     ];
   };
   simplify-plan = {
@@ -387,8 +366,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   skeptic = {
@@ -402,8 +379,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   spike = {
@@ -418,8 +393,7 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
+      "topics/checks.md"
     ];
   };
   standards-plan = {
@@ -433,8 +407,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
   generalizer = {
@@ -448,8 +420,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/fuel.md"
-      "topics/glossary.md"
     ];
   };
 }

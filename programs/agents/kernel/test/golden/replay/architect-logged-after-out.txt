@@ -22,6 +22,21 @@ DONE /notes/notes.md
 Your context size prints right below this packet.
 resume run 00010203 (architect), finished at out, fuel balanced
 
+Your Fuel rows at Balanced:
+
+| Step | Balanced |
+|---|---|
+| Researchers | up to 60 |
+| Discussion questions | up to 200 |
+| Reviewers | up to 10 |
+| Derisk researchers | up to 5 |
+| Derisk questions | up to 10 |
+| Questions | up to 20 |
+| Plan rounds | up to 10 |
+| Derisk | always |
+| Refine | always |
+
+
 core [1.0]: printed below, ~79 tok
 goal: none - log it: state record instructed goal '<the user's request, word for word>'
 where:

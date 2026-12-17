@@ -15,12 +15,14 @@ import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Projection.Registry qualified as Registry
 import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Time (addUTCTime, diffUTCTime)
 import Data.Traversable (for)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
@@ -50,7 +52,6 @@ import State.Review.Reviewer (Reviewer (Grouped))
 import State.Review.Seed (
     Tier (Code),
     Tiered (..),
-    Triviality (NotTrivial),
     noFacts,
  )
 import State.Review.Slot (wholeDiff)
@@ -94,7 +95,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             advice <- atPlan world ["--pr", prUrl]
             take 1 advice
                 `shouldBe` [ "RUN state record review_plan.done <docs-only|code|sensitive> [R<number>,... ...] "
-                                <> "[--changes-model] [--changes-tests] [--sweep-hit] [--trivial]"
+                                <> "[--changes-model] [--changes-tests] [--sweep-hit]"
                            ]
             advice `shouldContain` ["  it reviews the PR " <> prUrl]
 
@@ -313,7 +314,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 ( appendEvent
                     ( stepTook
                         ( ReviewPlanDone
-                            (Tiered (Code NotTrivial) noFacts)
+                            (Tiered Code noFacts)
                             [requirementId 1 :| [], requirementId 2 :| []]
                         )
                     )
@@ -323,30 +324,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             ran <- state world ["show"]
 
             (ran.code, ran.err) `shouldBe` (0, [])
-
-        it
-            "at Low on a trivial diff, refuses any group, plants house-rules alone and still judges every requirement"
-            $ \world -> do
-                _ <- atPlanAt "low" world ["--pr", prUrl]
-                addRequirements world
-                advice <- succeeded =<< state world ["next"]
-                grouping <-
-                    state world ["record", "review_plan.done", "code", "--trivial", "R1,R2"]
-                _ <-
-                    succeeded =<< state world ["record", "review_plan.done", "code", "--trivial"]
-                listed <- reviewerLines world
-                handsBackReady world "a0" "house-rules"
-                partial <- state world ["record", "triage.done", "--verdict", "R1=met"]
-
-                (grouping.code, take 1 grouping.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: the requirement groups - a trivial diff at Low takes no group: house-rules reviews it alone and you judge every requirement"
-                                   ]
-                               )
-                any ("takes no group: record none" `Text.isInfixOf`) advice `shouldBe` True
-                listed `shouldBe` ["reviewer house-rules (locked): planned"]
-                (partial.code, any ("R2" `Text.isInfixOf`) partial.err) `shouldBe` (2, True)
 
         it
             "stays at review_agents while a reviewer is not done, then moves on to triage by itself"
@@ -861,12 +838,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                ]
 
         it "refuses a plan past the reviewer cap at its Fuel" $ \world -> do
-            atShardsAt "low" world
+            let shards = "seams" : ["m" <> Text.pack (show n) | n <- [1 .. 6 :: Int]]
+                fileOf shard = "src/" <> shard <> ".hs"
+            atPlanWithDiff "low" world (map fileOf shards)
+            for_ shards $ \shard -> succeeded =<< addShard world shard [fileOf shard]
 
             refusedPlanOf
                 world
-                ["--changes-model", "--changes-tests"]
-                "state record: review_plan.done - its plants leave 11 live reviewers, past the cap of 8 at the run's Fuel: 12 files fit, in 1 shard of 12"
+                []
+                "state record: review_plan.done - its plants leave 12 live reviewers, past the cap of 8 at the run's Fuel: 48 files fit, in 4 shards of 12"
 
         it
             "refuses a port outside the checkout, tells blockers a shard's ports and house-rules both its shards"
@@ -1044,20 +1024,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 said `shouldBe` Just brief
 
         it
-            "gives a reviewer started while two reviewers' spans are open the line naming state brief --self"
+            "gives a reviewer started while two reviewers' spans are open its own brief, by its prompt"
             $ \world -> do
                 grouped world
                 _ <- spawn world "r1" "blockers"
                 _ <- spawn world "r2" "G1"
 
-                said <- started world "r1"
-                self <- state world ["brief", "--self"]
+                said <-
+                    contextOf
+                        <$> hook
+                            world
+                            "begin"
+                            (withPrompt "Reviewer: blockers\nReview it.\n" (agentStartedAs "reviewer" "r1"))
 
-                said `shouldSatisfy` maybe False ("`state brief --self`" `Text.isInfixOf`)
-                filter ("fix: " `Text.isPrefixOf`) self.err
-                    `shouldBe` [ "fix: state brief reviewer --reviewer blockers"
-                               , "fix: state brief reviewer --reviewer G1"
-                               ]
+                brief <- briefOf world "blockers"
+                said `shouldBe` Just brief
 
         it
             "gives a respawn every line of its slot's first brief, and what the first attempt left"
@@ -1112,6 +1093,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         fifth.out
                     )
                     `shouldBe` (4, 4, True)
+
+        it
+            "counts a failed reviewer resumed and failing again as one of its slot's workers"
+            $ \world -> do
+                grouped world
+                for_ ["a1", "a2", "a3"] $ \agent -> do
+                    spawnReviewer world agent "G1"
+                    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+
+                _ <- hook world "begin" (agentStartedAs "reviewer" "a3")
+                _ <-
+                    hook world "handback" (handedBackBy "reviewer" "a3" "FAILED\nIt broke again.\n")
+
+                advised <- spawnsAdvised world
+                filter ("--reviewer G1" `Text.isInfixOf`) advised `shouldSatisfy` (not . null)
 
     describe "each reviewer's hand-back, read as it ends" $ do
         it
@@ -1447,6 +1443,92 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     `shouldBe` [Just (Aeson.String "await")]
                 brief
                     `shouldContain` ["Files still to read, the others read already: src/Ui.hs"]
+
+        it
+            "stops waiting on a resumed reviewer once its window ends, and sends its successor"
+            $ \world -> do
+                resume <- filter ("RESUME " `Text.isPrefixOf`) <$> resumeAdvised world
+                modifyIORef' world $ \w -> w {clock = addUTCTime (9 * 60 + 30) w.clock}
+                awaited <- succeeded =<< state world ["await"]
+
+                map (take 4 . Text.words) resume
+                    `shouldBe` [["RESUME", "a1", "--reviewer", "blockers@api"]]
+                count "reviewer_stopped" world `shouldReturn` 1
+                awaited
+                    `shouldContain` ["SPAWN blockers-reviewer --reviewer blockers@api background: no"]
+
+        it
+            "has the lead await again, never resend, while a resumed reviewer's window is open"
+            $ \world -> do
+                _ <- resumeAdvised world
+                awaited <- succeeded =<< state world ["await"]
+
+                (take 1 awaited, filter ("RESUME " `Text.isPrefixOf`) awaited)
+                    `shouldBe` (["RUN state await"], [])
+
+        it "blocks one await call 100 s at most" $ \world -> do
+            _ <- resumeAdvised world
+            called <- (.clock) <$> readIORef world
+            _ <- succeeded =<< state world ["await"]
+            returned <- (.clock) <$> readIORef world
+
+            diffUTCTime returned called `shouldBe` 100
+
+        it "stays at review_agents while a resumed reviewer works, until it hands back" $
+            \world -> do
+                _ <- resumeAdvised world
+                _ <- succeeded =<< hook world "begin" (agentStartedAs "blockers-reviewer" "a1")
+                working <- succeeded =<< state world ["next"]
+                _ <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            ( handedBackBy
+                                "blockers-reviewer"
+                                "a1"
+                                (reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"] "blockers@api")
+                            )
+                landed <- succeeded =<< state world ["await"]
+
+                (take 1 working, take 1 landed) `shouldBe` (["RUN state await"], [triageAdvice])
+
+        it "takes a READY that left assigned files unread at Low, handing nothing over" $ \world -> do
+            atShardsAt "low" world
+            for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+            _ <- succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs"]
+            _ <- succeeded =<< addShard world "seams" ["src/Wire.hs"]
+            _ <- succeeded =<< planShards world
+            spawnReviewer world "a1" "blockers@api"
+            _ <-
+                succeeded
+                    =<< hook
+                        world
+                        "handback"
+                        (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+            rows <- logRows world
+
+            map
+                (payloadAt "handback_token")
+                (ofType "span_ended" (pastGather (.eventType) rows))
+                `shouldBe` [Just (Aeson.String "ready")]
+
+        it
+            "plants house-rules and blockers alone at Low, on a sensitive diff that changes the model"
+            $ \world -> do
+                _ <- atPlanAt "low" world ["--pr", prUrl]
+                addRequirements world
+                _ <-
+                    succeeded
+                        =<< state
+                            world
+                            ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
+
+                reviewerLines world
+                    `shouldReturn` [ "reviewer house-rules (locked): planned"
+                                   , "reviewer blockers (locked, deep): planned"
+                                   , "reviewer G1 (group of R1 R2): planned"
+                                   ]
 
     describe "a research loop's enough after its researcher handed back" $ do
         it "is refused in a strict run when the hand-back is READY with no facts" $ \world -> do
@@ -1807,7 +1889,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 editLog
                     world
                     ( appendEvent
-                        (stepTook (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) []))
+                        (stepTook (ReviewPlanDone (Tiered Code noFacts) []))
                     )
                 ran <-
                     hook world "handback" (handedBackBy "verifier" "v1" (verdictsOf [proven major]))
@@ -2557,6 +2639,29 @@ shards api and ui, and seams, which waits on both.
 atShards :: IORef World -> IO ()
 atShards = atShardsAt "balanced"
 
+{- | A run whose harness continues agents, at review_agents with one shard,
+api, whose blockers reviewer a1 handed back with files unread, its other
+reviewers done, and @state next@ advised a1's RESUME: the lines it printed.
+-}
+resumeAdvised :: IORef World -> IO [Text]
+resumeAdvised world = do
+    modifyIORef' world $ \w -> w {env = Map.insert "STATE_CONTINUER" "SendMessage" w.env}
+    atShards world
+    for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+    _ <-
+        succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
+    _ <- succeeded =<< planShards world
+    spawnReviewer world "a1" "blockers@api"
+    _ <-
+        succeeded
+            =<< hook
+                world
+                "handback"
+                (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+    handsBackReady world "a2" "house-rules@api"
+    handsBackReady world "a3" "G1@api"
+    succeeded =<< state world ["next"]
+
 -- | 'atShards' at this Fuel.
 atShardsAt :: Text -> IORef World -> IO ()
 atShardsAt fuel world = do
@@ -3048,9 +3153,7 @@ cleanReview = reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
 nothing, with G1's verdicts, R1 met and R2 not.
 -}
 reviewOf :: [Text] -> Text -> Text
-reviewOf files slot =
-    Text.unlines
-        (["READY", "## Coverage"] <> files <> ["## Findings", "none"] <> judged)
+reviewOf files slot = readyReview files ["none"] <> Text.unlines judged
   where
     judged
         | "G1" `Text.isPrefixOf` slot =

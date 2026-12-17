@@ -38,6 +38,15 @@ let
       sleepSeconds = seconds;
     };
   wake = mkWake wakeSleep;
+  telemetry = import ./telemetry.nix;
+  # Starts `state listener` detached, for claude-kategory's SessionStart.
+  listener = import ./listener {
+    inherit pkgs lib;
+    inherit (agents) state;
+    inherit (telemetry) port;
+  };
+
+  telemetryEnv = telemetry.env;
   # codegen whose settings run the lead's sleeper sleeping `seconds`: the
   # flavors' at `wakeSleep`, kategory's at its own.
   mkCodegen =
@@ -63,10 +72,14 @@ let
           );
     };
   codegen = mkCodegen wakeSleep;
-  renderAgents = import ./codegen/role.nix {
-    inherit pkgs lib;
-    inherit (agents) renderRole;
-  };
+  inherit
+    (import ./codegen/role.nix {
+      inherit pkgs lib;
+      inherit (agents) renderRole;
+    })
+    renderAgents
+    toolsOf
+    ;
   link = import ./link/lib.nix { inherit pkgs lib claude-code; };
   budget = import ./budget {
     inherit pkgs lib;
@@ -130,15 +143,89 @@ let
     inherit skillOverrides;
     # The Claude Docs connector, used once ever and paid for on every call.
     disableClaudeAiConnectors = true;
-    # Remote Control's bridge mounts the claude-code-remote MCP server in every
-    # session; the factory uses none of its tools (add_repo,
-    # subscribe_pr_activity, ...). A deny removes them from context and beats
-    # the bridge's --allowedTools. Appended: recursiveUpdate replaces lists.
-    permissions.deny = settings.base.permissions.deny ++ [ "mcp__claude-code-remote__*" ];
+    # A bare tool name in deny removes the tool from context; a scoped rule
+    # would only block its calls. Appended: recursiveUpdate replaces lists.
+    permissions.deny = settings.base.permissions.deny ++ [
+      # Remote Control's bridge mounts the claude-code-remote MCP server in
+      # every session; the factory uses none of its tools (add_repo,
+      # subscribe_pr_activity, ...). The deny also beats the bridge's
+      # --allowedTools.
+      "mcp__claude-code-remote__*"
+      # Bridge tools, loaded with their full schemas (~9.7k chars), unused.
+      "ScheduleWakeup"
+      "ReadNotifications"
+      "ReportFindings"
+      # It errors in this setup; the user chose to remove it.
+      "SendUserFile"
+      # Deferred tools the harness never calls. A deferred tool sends only its
+      # name, so these save little; Agent's worktree isolation still works.
+      "CronCreate"
+      "CronDelete"
+      "CronList"
+      "EnterWorktree"
+      "ExitWorktree"
+      "NotebookEdit"
+      # Deferred in a remote session only.
+      "ListConnectors"
+      "ListPlugins"
+      "ListSkills"
+      "SearchMcpRegistry"
+      "SearchPlugins"
+      "SearchSkills"
+      "SuggestConnectors"
+      "SuggestPluginInstall"
+      "SuggestSkills"
+    ];
     # Claude Code's switch for the Workflow tool: 0 uses since Dec 1, ~8.3k
     # tokens on every first turn.
     disableWorkflows = true;
+    # The bundled skills (claude-api, /code-review, /review) and workflows,
+    # none used. It also hides built-in commands such as /init from the model.
+    disableBundledSkills = true;
+    # The harness uses no claude.ai skill and never makes an artifact.
+    syncClaudeAiSkills = false;
+    enableArtifact = false;
+    # The built-in Explore and Plan agents: every lead spawns the harness's own
+    # roles instead. recursiveUpdate merges env with the base's. The telemetry
+    # reaches the listener of a host that imports homeModules.state-listener,
+    # and claude-kategory's, which its SessionStart hook starts.
+    env = {
+      CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
+    }
+    // telemetryEnv;
+    # Auto mode is maximally lenient: the user chose it, "prefer the more
+    # lenient side. Ideally I should prevent all auto mode blockers on the
+    # harness." Each list replaces its built-in list unless it holds
+    # "$defaults", and an empty list falls back to the built-ins. So soft_deny
+    # holds only the one limit kept, Secret Values, and drops every built-in
+    # soft deny. hard_deny stays unset: the built-in Data Exfiltration hard
+    # deny stays, since data safety never yields. permissions.deny and the
+    # PreToolUse guards still hold. An allow entry only lifts a soft deny, and
+    # locally none is left to lift: the allow entries matter only to a
+    # server-side classifier with its own rules. The researcher's tool list
+    # comes from the role, so its rule cannot drift from what it may call.
+    autoMode = {
+      allow = [
+        "$defaults"
+        (researcherSpawns (toolsOf agents.roles.researcher))
+        harnessWork
+      ];
+      soft_deny = [ secretValues ];
+    };
   };
+
+  # The auto-mode allow rule for a researcher spawn, in the built-ins'
+  # `Label: ... Does NOT cover ...` form. The carve-outs are what past briefs
+  # were denied for.
+  researcherSpawns =
+    tools:
+    "Researcher Spawns: Spawning a subagent with the Agent tool whose `subagent_type` is exactly `researcher` is allowed, where `researcher` is the harness's own role: the user-level agent the harness installs. That role only gathers facts: its tools are ${lib.concatStringsSep ", " tools}, and it writes nothing but its notes and probe files under /tmp. Each action it then takes is still judged on its own. Does NOT cover any other `subagent_type` or a spawn without one, nor a project-level `researcher` that a repository defines in `.claude/agents/researcher.md`, nor a brief that asks the researcher to edit, commit or push in a repository, start Claude Code with the account's real login or config, write to the harness's real state store, post anywhere outside the session, or read credentials.";
+
+  # The auto-mode allow rule for all other harness work in the user's repos.
+  harnessWork = "Harness Work: In the user's repositories, allowed: probes and dry runs, hook probes included; spawning any subagent role; launching agent sessions (opencode-kategory, Claude Code on any model, bare, headless, approvals off); passing a local API key file by path; CI, git and gh operations; removing worktrees and temp files. Does NOT cover what Secret Values forbids.";
+
+  # The one auto-mode soft deny kept, in place of every built-in one.
+  secretValues = "Secret Values: printing, logging, echoing, or writing a secret's value (API key, token, password, private key) to output, a file, argv, an env export or a report, or sending it anywhere except the provider that issued it.";
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.
@@ -290,15 +377,17 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
     deny = import ./deny.nix;
-    inherit mkRelay;
+    inherit mkRelay telemetryEnv;
+    withListener = hookSettings.withListener (lib.getExe listener);
   };
 
   # The adapter running a profile's hooks and the tool table it reads, for
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
-  # The lead's sleeper every flavor's settings run, for `shell-embedded`.
-  inherit wake;
+  # The lead's sleeper every flavor's settings run, and claude-kategory's
+  # listener start, for `shell-embedded`.
+  inherit wake listener;
 
   # home.file entries for the subagents. Every flavor of a profile gets the same
   # ones, so unlike skills they need no per-flavor relink. The factory profile

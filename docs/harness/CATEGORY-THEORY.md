@@ -438,7 +438,8 @@ the current test names.
 |---|---|---|
 | Monotone budgets | each level allows at least the spends and runs of the level below, in every role's flow | `LawsSpec` "allows each level at least the spends and runs of the level below, in every role's flow" |
 | Monotone full review | each level reviews in full at least the areas of the level below | `Category/FuelSpec.hs` "full_review_is_monotone: ..." |
-| Keep | in every role's flow, no Fuel skip names `review`, `re_review`, `research`, `describe`, `visual` or `simplify_pr`; the engineer keeps `review` and `describe`, the 10x `engineers` and `merge` | `LawsSpec` "never lets a Fuel level skip a kept step, in every role's flow"; `Flow/Role/EngineerSpec.hs`, `Flow/Role/TenXSpec.hs` `no_mode_skips_kept_steps` |
+| Keep | in every role's flow, no Fuel skip names `review`, `re_review`, `research` or `describe`; the engineer keeps `review`, `describe` and `gaps`, the 10x `engineers` and `merge`. `visual` and `simplify_pr` are not kept: Low skips them as the `polish` block | `LawsSpec` "never lets a Fuel level skip a kept step, in every role's flow"; `Flow/Role/EngineerSpec.hs`, `Flow/Role/TenXSpec.hs` `no_mode_skips_kept_steps` |
+| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself once it reads the changed lines: no agent picks | `Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`; `Cli/Shell/MainSpec.hs` "leaves no skip to the agent, and asks Confirm, at <fuel>" |
 | Stuck | the same problems in two rounds in a row mark a loop stuck; alternating rounds do not | `FoldSpec` `stuck_after_two_same_rounds`, "is not stuck on rows alternating A, B, A, B: only rounds in a row count" |
 
 ### Log

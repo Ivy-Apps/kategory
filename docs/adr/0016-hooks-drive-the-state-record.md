@@ -66,8 +66,10 @@ flowchart LR
   `$XDG_STATE_HOME/state/bindings/<session>/<agent id or main>` holds the
   run id only. The run store places the run at its worktree. An agent
   binds itself by its own `state init`, or by `state init --resume <run>`.
-  A worker is bound by its spawner's after-spawn hook; a hand-back seen
-  before that binding is recorded once it exists. Only the main session
+  A worker binds at its start to the open span of its role whose brief
+  equals its prompt, else at its first later hook that names the prompt;
+  its spawner's after-spawn hook binds it too. A hand-back seen before any
+  binding is recorded once it exists. No hook rewrites the spawn's input. Only the main session
   falls back to its cwd. Every reply names its run: `run <id>: ...`.
 - **Idempotent records.** A hook record is keyed on a hash of its run,
   agent and message, so a hook that fires twice appends once (ADR 0014).

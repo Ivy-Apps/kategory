@@ -1,6 +1,6 @@
 ---
 name: bump-versions
-description: Bumps every dependency of this repository in one PR, with no regressions - every flake input, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. Reads the whole upstream changelog range and the current docs of each agent harness (Claude Code, then OpenCode), maps every change to our files, then proves the bump with the cache guards, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
+description: Bumps every dependency of this repository in one PR, with no regressions - every flake input but OpenCode's, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. OpenCode bumps in its own PR. Reads the whole upstream changelog range and the current docs of each agent harness whose input moves, maps every change to our files, then proves the bump with the cache guards, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
 disable-model-invocation: true
 argument-hint: "[inputs or PRs to focus on] [tips]"
 ---
@@ -10,12 +10,17 @@ argument-hint: "[inputs or PRs to focus on] [tips]"
 Bump everything to its latest stable in one PR, and prove nothing regressed.
 `$ARGUMENTS` (may be empty): inputs or PRs to focus on, or tips.
 
+OpenCode (`llm-agents-opencode`) never rides along: an OpenCode bump can
+break its plugin and pr-review, so a full bump leaves it out. Bump it in its
+own PR, as a partial bump focused on `llm-agents-opencode`.
+
 A focus makes it a partial bump:
 
 - Run `nix flake update <input>` for each named input, never a bare
   `nix flake update`.
 - Touch only those inputs' dependabot groups (`.github/dependabot.yml`):
-  `llm-agents` is in `ai`. Skip the npm files and the action pins unless
+  `llm-agents` (Claude Code) is in `ai`, `llm-agents-opencode` (OpenCode)
+  in `opencode`. Skip the npm files and the action pins unless
   named.
 - The PR supersedes only the dependabot PRs of those groups. Name each one,
   and say the others stay open.
@@ -37,19 +42,22 @@ source, so the PR body can cite it.
   what each one bumps and whether its CI is red.
 - List every flake input and its locked rev (`flake.lock`). Note pins that
   stay on purpose, such as an input held to a tag.
-- For each agent harness, find the old and the new version. `llm-agents`
-  pins them. Read each `hashes.json` at the locked rev and at upstream
-  head (`main`):
+- For each agent harness whose input this bump moves, find the old and the
+  new version. Two inputs of the same flake pin them: `llm-agents` pins
+  Claude Code and `llm-agents-opencode` pins OpenCode, each at its own rev.
+  A full bump moves `llm-agents` only. Read the moving input's
+  `hashes.json` at its locked rev and at upstream head (`main`):
   ```
-  gh api 'repos/numtide/llm-agents.nix/contents/packages/claude-code/hashes.json?ref=<rev>' -q .content | base64 -d
-  gh api 'repos/numtide/llm-agents.nix/contents/packages/opencode/hashes.json?ref=<rev>' -q .content | base64 -d
+  gh api 'repos/numtide/llm-agents.nix/contents/packages/claude-code/hashes.json?ref=<llm-agents rev>' -q .content | base64 -d
+  gh api 'repos/numtide/llm-agents.nix/contents/packages/opencode/hashes.json?ref=<llm-agents-opencode rev>' -q .content | base64 -d
   ```
 - Check the npm dist-tags of Claude Code:
   `curl -s https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags`. Note the `stable` version for step 5.
 
 ## 2. Read every change, per harness
 
-Do Claude Code first, then OpenCode.
+Read only the harnesses whose inputs move: Claude Code in a full bump,
+OpenCode in its own PR.
 
 - Read the whole changelog range from the old to the new version. Every line,
   not a keyword scan: a renamed key hides in a line about something else.
@@ -68,8 +76,11 @@ A change with an effect on us gets a probe in step 4.
 
 ## 3. Bump
 
-- `nix flake update` (a partial bump: `nix flake update <input>`). Keep the
-  inputs that stay on purpose.
+- Update every input but `llm-agents-opencode` (a partial bump:
+  `nix flake update <input>`). Keep the inputs that stay on purpose:
+  ```
+  nix flake update $(nix flake metadata --json | jq -r '.locks.nodes.root.inputs | keys[] | select(. != "llm-agents-opencode")')
+  ```
 - Apply the dependabot npm bumps by hand, then recompute the pnpm hash. The
   rule file says how the workflow does it.
 - Pin each GitHub Action to its latest stable release: the full SHA plus a
@@ -80,18 +91,23 @@ A change with an effect on us gets a probe in step 4.
 ## 4. Prove it
 
 - Run both cache guards.
-- Evaluate every host with the commands in `CLAUDE.md`, Checks step 3: the
-  Macs, the factories and `lenovo-old`. The `macos-work` eval only proves it
-  evaluates. The `macos-main` guard covers the closure the two share
-  (`just/cache-check/cache-check.just`).
-- Run `just probe-agents-hooks --live`. Run the offline probe too where the
-  machine allows it. The rule file says where it does not.
+- Evaluate every host. The hosts live in `ILIYANGERMANOV/nixos`, which
+  consumes this flake as its `kategory` input. There, lock `kategory` to
+  this branch and run the commands in that repo's `CLAUDE.md`, Checks step 3:
+  the Macs, the factories and `lenovo-old`. The `macos-work` eval only proves
+  it evaluates. The `macos-main` guard covers the closure the two share
+  (that repo's `just/cache-check/cache-check.just`).
+- Run the offline probe on Linux: the `probe-agents-hooks` flake check,
+  which `just probe-agents-hooks` builds. It exists only on Linux. Run
+  `just probe-agents-hooks --live` where the real login may be used. The
+  rule file says when to leave it to the owner.
 - Probe every change you mapped in step 2 on the old and the new binary, side
   by side. `${CLAUDE_SKILL_DIR}/references/probe-surfaces.md` lists the
   surfaces and how to probe each one.
 - While iterating on an OpenCode fix, run only its checks:
   `nix build --no-link .#checks.x86_64-linux.opencode
-  .#checks.x86_64-linux.opencode-headless`.
+  .#checks.x86_64-linux.opencode-headless
+  .#checks.x86_64-linux.opencode-review-closure`.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 
@@ -100,24 +116,28 @@ A change with an effect on us gets a probe in step 4.
 1. Fix our backend: read the docs, probe the new behavior, change our code to
    match it. Prove the fix with the same probe that failed.
 2. If that fails, pick a newer version that is stable, preferring the
-   latest. The candidate is the npm `stable` version from step 1, only when
-   it is newer than the locked one. Else keep the old lock: do not bump
-   `llm-agents`.
-3. To pin the candidate, find the `llm-agents` rev that ships it. List the
-   commits that touched the pin, then read `hashes.json` at each rev as in
-   step 1:
+   latest. The candidate, only when it is newer than the locked one:
+   - Claude Code: the npm `stable` version from step 1. Else keep the old
+     lock: do not bump `llm-agents`.
+   - OpenCode: the latest release in the history of its `hashes.json` (step
+     3 lists it) that passes the probes. Else keep the old lock: do not bump
+     `llm-agents-opencode`.
+3. To pin the candidate, find the rev that ships it. List the commits that
+   touched the pin, then read `hashes.json` at each rev as in step 1:
    ```
    gh api 'repos/numtide/llm-agents.nix/commits?path=packages/claude-code/hashes.json' -q '.[].sha'
    nix flake lock --override-input llm-agents github:numtide/llm-agents.nix/<rev>
    ```
-   OpenCode moves with that rev too: rerun its probes.
+   For OpenCode use `packages/opencode/hashes.json` and
+   `llm-agents-opencode`.
 4. Say in the PR why the version is held back.
 
 Never weaken a probe or a check to pass.
 
 ## 6. The PR
 
-- One PR for all bumps. It supersedes the dependabot PRs: name each one.
+- One PR for all bumps but OpenCode, which gets its own. It supersedes the
+  dependabot PRs of what it bumps: name each one.
 - The body holds:
   - a table of old and new versions,
   - the change table from step 2, with the proof of each row,

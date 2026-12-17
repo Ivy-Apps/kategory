@@ -183,7 +183,9 @@ library protocol
     State.Protocol.Hook
     State.Protocol.Ready
     State.Protocol.Record
+    State.Protocol.Recorded
     State.Protocol.Relay
+    State.Protocol.Usage
 
   build-depends:
     , aeson
@@ -226,6 +228,7 @@ library log
     Data.Entity.Blob
     Data.Entity.Event
     Data.Entity.Run
+    Data.Entity.Usage
     Data.Field
     Data.Json
     Data.Payload.Blob
@@ -282,7 +285,9 @@ library cli
     Effects.Ctx
     Effects.Gh
     Effects.Git
+    Effects.Listener
     State.Cli.Command
+    State.Cli.Listener
     State.Cli.Packet
     State.Cli.Poster.Command
     State.Cli.Poster.GitHub
@@ -301,11 +306,13 @@ library cli
   autogen-modules: Paths_kategory
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , directory
     , effectful
     , filepath
+    , http-types
     , kategory:category
     , kategory:effects
     , kategory:flows
@@ -313,11 +320,15 @@ library cli
     , kategory:protocol
     , kategory:review
     , kategory:run
+    , network
     , optparse-applicative
     , process
     , text
     , time
     , unix
+    , wai
+    , warp
+    , zlib
 
 -- The upgrader (upgrader-detect): it reads a repository's git tree and says
 -- which items of the engineering standard it has. Its own feature, on no other:
@@ -389,6 +400,7 @@ library testlib
   hs-source-dirs:  testlib
   exposed-modules:
     Concurrently
+    FreePort
     State.Files
     State.Golden
     TestHook
@@ -398,13 +410,17 @@ library testlib
     , hspec
     , hspec-golden
     , kategory:effects
+    , network
     , text
 
 library category-testlib
   import:             shared-properties
   hs-source-dirs:     test/category
   build-tool-depends: hspec-discover:hspec-discover
-  exposed-modules:    CategorySpecs
+  exposed-modules:
+    CategorySpecs
+    State.Category.FuelGen
+
   other-modules:
     State.ArchitectureSpec
     State.Category.CompactSpec
@@ -449,6 +465,7 @@ library flows-testlib
     , hspec
     , hspec-hedgehog
     , kategory:category
+    , kategory:category-testlib
     , kategory:flows
     , text
 
@@ -561,6 +578,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.Printed
     State.Protocol.SlotFill
+    State.Protocol.UsageGen
 
   other-modules:
     State.Protocol.AdviceLintSpec
@@ -569,7 +587,9 @@ library protocol-testlib
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.ReadySpec
+    State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
+    State.Protocol.UsageSpec
     State.Run.Work.TaskSpec
 
   build-depends:
@@ -646,6 +666,7 @@ library log-testlib
     Effects.Store.MigrationSpec
     Effects.Store.ProjectionSpec
     Effects.Store.ReadSpec
+    Effects.Store.UsageViewSpec
     State.Cli.QuerySpec
     State.Run.FoldSpec
 
@@ -664,6 +685,7 @@ library log-testlib
     , kategory:flows-testlib
     , kategory:log
     , kategory:protocol
+    , kategory:protocol-testlib
     , kategory:review
     , kategory:review-testlib
     , kategory:run
@@ -689,11 +711,14 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
+    Doubles.Listener
     Effects.CtxFolderSpec
     Effects.GhRestSpec
+    Effects.ListenerSpec
     State.Category.LawsSpec
     State.Cli.CodeSpec
     State.Cli.CommandSpec
+    State.Cli.ListenerSpec
     State.Cli.PacketSpec
     State.Cli.Poster.Fixtures
     State.Cli.Poster.GitHubSpec
@@ -738,6 +763,7 @@ library cli-testlib
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , http-types
     , kategory:category
     , kategory:cli
     , kategory:effects
@@ -753,10 +779,12 @@ library cli-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:testlib
+    , network
     , optparse-applicative
     , temporary
     , text
     , time
+    , zlib
 
 library upgrader-testlib
   import:             shared-properties
@@ -903,8 +931,10 @@ test-suite state-e2e
     State.E2E.Harness
     State.E2E.HooksSpansSpec
     State.E2E.HooksSpec
+    State.E2E.ListenerSpec
     State.E2E.PosterSpec
     State.E2E.ResumeSpec
+    State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
     Upgrader.AdrCheckSpec
@@ -930,10 +960,13 @@ test-suite state-e2e
     , kategory:review-testlib
     , kategory:run
     , kategory:run-testlib
+    , kategory:testlib
     , kategory:upgrader
     , kategory:upgrader-testlib
+    , network
     , process
     , sqlite-simple
     , temporary
     , text
     , time
+    , zlib

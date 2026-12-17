@@ -436,7 +436,7 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
                        ]
   where
     engineer = SkillLead EngineerSkill
-    spawned role = SpawnedAgent (Agent Nothing (Just (AgentRole role)))
+    spawned role = SpawnedAgent (Agent Nothing (Just (AgentRole role)) Nothing)
     root = Root . Just . AgentRole
     recordedCommands =
         [ "git commit -m x"

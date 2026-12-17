@@ -213,6 +213,7 @@ import State.Run.Event (
     Source (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     StateName (..),
@@ -288,7 +289,7 @@ import State.Run.SelfResume (
  )
 import State.Run.Stopgap (StopgapAt (..), parseStopgapKey, stopgapKeyText)
 import State.Run.Tier (Tier (..), tierText)
-import State.Run.Trigger (parseTrigger, triggerText)
+import State.Run.Trigger (Trigger (..), parseTrigger, triggerText)
 import State.Step.Artifact (
     areaName,
     named,
@@ -527,6 +528,9 @@ eventData = \case
             <> foldMap (("launch_dir" .=) . absPathText) session.launchDir
             <> "source" .= triggerText session.trigger
             <> modelData session.model
+            <> case session.trigger of
+                ByInit agent -> foldMap (("agent" .=) . (.agentIdText)) agent
+                ByHarness _ -> mempty
     -- The gap is its line's seq in this run, as a void names its line.
     GapMoved n move ->
         "gap" .= n <> case move of
@@ -548,11 +552,13 @@ eventData = \case
             <> modelData start.model
             <> foldMap (\(StateName step) -> "step" .= step) start.step
             <> checkoutData start.checkout
+            <> originData start.origin
     SpanEnded ended ending response head' ->
         "span" .= ended.spanSeq
             <> endingData ending
             <> responseData response
             <> foldMap (("head_revision" .=) . Field.encode Field.sha) head'
+    SpanBound bound agent -> "span" .= bound.spanSeq <> "agent" .= agent.agentIdText
     EpicMoved epic move ->
         "epic" .= Artifact.epicNameText epic <> case move of
             Opens repo branch -> "repo" .= repoText repo <> "branch" .= Artifact.branchText branch
@@ -608,6 +614,7 @@ eventData = \case
         slotData slot <> case move of
             ReviewerSent -> mempty
             ReviewerHandedBack told handback -> toldData told <> foldMap ("handback" .=) handback
+            ReviewerStopped -> mempty
     ReviewGathered origin source ->
         "source" .= sourceKindText (sourceKind source)
             <> "origin" .= sourceOriginText origin
@@ -827,7 +834,9 @@ eventDecoders =
                         <$> (obj .: "harness" >>= named "harness" parseHarness)
                         <*> (obj .:? "transcript_path" >>= traverse pathOf)
                         <*> (obj .:? "launch_dir" >>= traverse pathOf)
-                        <*> (obj .: "source" >>= named "source" parseTrigger)
+                        <*> ( obj .:? "agent"
+                                >>= \agent -> obj .: "source" >>= named "source" (parseTrigger (AgentId <$> agent))
+                            )
                         <*> modelOf obj
                     )
         )
@@ -865,6 +874,7 @@ eventDecoders =
                         <*> modelOf obj
                         <*> (fmap StateName <$> obj .:? "step")
                         <*> checkoutOf obj
+                        <*> (maybe Fresh Continues <$> (obj .:? "continues" >>= traverse spanIdOf))
                     )
         )
     ,
@@ -877,6 +887,10 @@ eventDecoders =
                 <*> ( obj .:? "head_revision"
                         >>= traverse (named "head revision" (Field.decode Field.sha))
                     )
+        )
+    ,
+        ( "span_bound"
+        , \obj -> SpanBound <$> (obj .: "span" >>= spanIdOf) <*> (AgentId <$> obj .: "agent")
         )
     ,
         ( "epic_opened"
@@ -1027,6 +1041,10 @@ eventDecoders =
         )
     , ("reviewer_dropped", fmap ReviewerDropped . slotAt)
     , ("reviewer_spawned", \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerSent)
+    ,
+        ( "reviewer_stopped"
+        , \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerStopped
+        )
     ,
         ( "reviewer_handed_back"
         , \obj ->
@@ -2086,6 +2104,19 @@ checkoutData = \case
         "worktree" .= absPathText worktree
             <> "base_revision" .= Field.encode Field.sha base
 
+{- | How a span began: a spawn writes no key, a continuation @continues@,
+the span it continues, as an OpenTelemetry span Link points at a causally
+related span. A new optional key, so no version bump (ADR 0023). That is
+safe only because the hook logs every continuation's 'SpanBound' right after
+it: an older kernel, which would read the key away and take the
+continuation for a new worker, reads @span_bound@ as unknown and refuses
+to append to or resume the log.
+-}
+originData :: SpanOrigin -> Series
+originData = \case
+    Fresh -> mempty
+    Continues continued -> "continues" .= continued.spanSeq
+
 checkoutOf :: Object -> Parser Checkout
 checkoutOf obj =
     (,) <$> obj .:? "worktree" <*> obj .:? "base_revision"
@@ -2511,6 +2542,7 @@ opText = \case
     Hooks -> "hooks"
     Background -> "background"
     Spawner -> "spawner"
+    Continuer -> "continuer"
 
 {- | The PR's conversation, optional beside the gathered @body@ of
 @earlier_threads@. Each comment's author and association are stored, so the
