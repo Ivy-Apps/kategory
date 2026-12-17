@@ -2860,9 +2860,7 @@ cleanReview = reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
 nothing, with G1's verdicts, R1 met and R2 not.
 -}
 reviewOf :: [Text] -> Text -> Text
-reviewOf files slot =
-    Text.unlines
-        (["READY", "## Coverage"] <> files <> ["## Findings", "none"] <> judged)
+reviewOf files slot = readyReview files ["none"] <> Text.unlines judged
   where
     judged
         | "G1" `Text.isPrefixOf` slot =
