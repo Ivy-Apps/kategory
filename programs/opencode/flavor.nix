@@ -194,7 +194,9 @@ let
           ${leadFile} = pkgs.concatText "${name}-lead.md" (agents.renderLead profile.instructions);
           "plugin/kategory.js" = pkgs.replaceVars ./plugin/kategory.js {
             inherit userXdgVar leadFile;
-            roleLeadFiles = builtins.toJSON roleLeadFiles;
+            # A file: a JSON string literal in the plugin would not survive
+            # its formatter.
+            roleLeadFiles = pkgs.writeText "${name}-role-lead-files.json" (builtins.toJSON roleLeadFiles);
             inherit (tools.delegate) spawner;
             # The subagent tool's id, which the spawner's children's envelopes name.
             taskTool = lib.head tools.delegate.tools;

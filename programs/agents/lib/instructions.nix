@@ -155,11 +155,13 @@ let
         "/t.md"
       ]
     ) "instructions: the role render is not a stable sort by layer";
-    assert lib.assertMsg (
-      renderLeadBeside (append (append a b) c) [ (at "role" "r") ] == [
-        "/c.md"
-      ]
-    ) "instructions: the lead render beside a role holds a fragment the role's render holds, or lost one";
+    assert lib.assertMsg
+      (
+        renderLeadBeside (append (append a b) c) [ (at "role" "r") ] == [
+          "/c.md"
+        ]
+      )
+      "instructions: the lead render beside a role holds a fragment the role's render holds, or lost one";
     assert lib.assertMsg (throws (
       at "chapter" "x"
     )) "instructions: mkFragment accepted an unknown layer";

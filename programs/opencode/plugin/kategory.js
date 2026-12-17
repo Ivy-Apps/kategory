@@ -102,10 +102,9 @@ const leadProse = configFile("@leadFile@");
 // A root running as a role that leads a flow: the lead's prose its own
 // prompt does not already hold, by role.
 const roleLeadProse = new Map(
-  Object.entries(JSON.parse('@roleLeadFiles@')).map(([role, file]) => [
-    role,
-    configFile(file),
-  ]),
+  Object.entries(JSON.parse(readFileSync("@roleLeadFiles@", "utf8"))).map(
+    ([role, file]) => [role, configFile(file)],
+  ),
 );
 
 // Where OpenCode finds the user's own skills, which the plugin removes.
