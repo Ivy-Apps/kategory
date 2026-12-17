@@ -6,7 +6,10 @@ import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Hedgehog (Gen, assert, forAll, (===))
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..), atFuel, monotone)
@@ -21,7 +24,11 @@ import State.Review.Finding (
 import State.Review.FindingGen (genCategory, genFindingId, genSeverity)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
-import State.Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
+import State.Run.Event (
+    Event (Started, VerifierPlanted, VerifiersPastCap),
+    SpanEnding (WithHandback),
+    Told (Rejected),
+ )
 import State.Run.EventGen (logOf, start)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.RunGen (g)
@@ -30,6 +37,7 @@ import State.Run.Work qualified as Work
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
+import State.Step.Artifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -125,12 +133,113 @@ spec = describe "State.Run.Work.Verifier" $ do
                                , Nothing
                                )
 
-        it "law: no event brings a finding back to Open or pending" . hedgehog $ do
-            ops <- forAll (Gen.list (Range.linear 0 30) genOp)
-            let steps = scanl (flip step) Work.empty ops
-            for_ (zip steps (drop 1 steps)) $ \(before, after) ->
-                for_ (Map.toList (standings before)) $ \(finding, was) ->
-                    assert (noWorse was (Map.lookup finding (standings after)))
+        it "stands a finding planted again by its latest group" $
+            let spent = moved [Start 1, End 1 Failed, Start 1, End 1 Failed] (folded planting9)
+                again = moved [Plant 10 [1]] spent
+             in ( Map.lookup (fid 1) (standings again)
+                , Map.lookup (fid 1) (standings (moved [Start 10, End 10 Completed] again))
+                )
+                    `shouldBe` (Just Open, Just Settled)
+
+        it "law: no event but a plant brings a finding back to Open or pending"
+            . hedgehog
+            $ do
+                ops <- forAll (Gen.list (Range.linear 0 30) genOp)
+                let steps = scanl (flip step) Work.empty ops
+                for_ (zip3 ops steps (drop 1 steps)) $ \(op, before, after) -> case op of
+                    Plant _ _ -> pure ()
+                    Cap _ -> unworse before after
+                    Start _ -> unworse before after
+                    End _ _ -> unworse before after
+                    Restart -> unworse before after
+
+    describe "replanting" $ do
+        it
+            "plants a Blocker its spent group left with no verdict again, past the groups"
+            $ replantingThree Set.empty (spendsLast 1 atThree)
+                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 1 :| [])]
+
+        it "plants a Major so too" $
+            replantingThree Set.empty (spendsLast 2 atThree)
+                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 2 :| [])]
+
+        it "plants no finding that has a verdict" $
+            replantingThree (Set.singleton (fid 1)) (spendsLast 1 atThree) `shouldBe` []
+
+        it "plants no Minor finding" $
+            replantingThree Set.empty (spendsLast 3 atThree) `shouldBe` []
+
+        it "plants nothing for a group that settled before the event" $
+            let (_, spent) = spendsLast 1 atThree
+             in replantingThree Set.empty (spent, moved [Start 2] spent) `shouldBe` []
+
+        it "plants a finding again only once" $
+            let (_, spent) = spendsLast 1 atThree
+                again = folded' spent (replantingThree Set.empty (spendsLast 1 atThree))
+             in replantingThree Set.empty (spendsLast 4 again) `shouldBe` []
+
+        it "plants nothing past the cap" $
+            Verifier.replanting
+                Low
+                blockerAndMajors
+                Set.empty
+                (moved [Start 1, End 1 Failed, Start 1] (folded planting9))
+                (moved [Start 1, End 1 Failed, Start 1, End 1 Failed] (folded planting9))
+                `shouldBe` []
+
+        it
+            "plants only blocking findings with no verdict, at most twice each, within the cap, and once folded no more"
+            . hedgehog
+            $ do
+                fuel <- forAll Gen.enumBounded
+                severities <- forAll (Gen.list (Range.linear 1 12) genSeverity)
+                verified <- forAll (Set.fromList . map fid <$> Gen.subsequence [1 .. 12])
+                ops <- forAll (Gen.list (Range.linear 0 60) genSpanOp)
+                let decisions = keeping (zip severities [1 ..])
+                    replants = Verifier.replanting fuel decisions verified
+                    severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
+                    -- Each op as the fold takes it, then the plants it brings, as the shell writes them.
+                    run before op =
+                        let after = step op before
+                         in (before, after, folded' after (replants before after))
+                    trace =
+                        drop
+                            1
+                            ( scanl
+                                (\(_, _, work) -> run work)
+                                (Work.empty, Work.empty, folded (Verifier.planting fuel decisions Work.empty))
+                                ops
+                            )
+                cover
+                    5
+                    "plants a finding again"
+                    (any (\(_, after, planted) -> after /= planted) trace)
+                for_ trace $ \(before, after, planted) -> do
+                    [ finding
+                      | VerifierPlanted _ findings <- replants before after
+                      , finding <- toList findings
+                      , Set.member finding verified
+                            || notElem (severityOf finding) [Just Blocker, Just Major]
+                      ]
+                        === []
+                    replants before planted === []
+                    assert
+                        ( length (Work.nodesOf Verifier.kind planted)
+                            <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan)
+                        )
+                    assert (all (<= 2) (groupsPerFinding planted))
+
+    describe "lastRejection" $ do
+        it "gives a group planted again the rejection its finding's earlier group left" $
+            let again = folded' (snd rejectedSpend) (replantingThree Set.empty rejectedSpend)
+             in Verifier.lastRejection (VerifierGroup 4) again
+                    `shouldBe` Just (knownNonBlank noVerdict)
+
+        it "gives a group its own rejection over its finding's earlier group's" $
+            let again = folded' (snd rejectedSpend) (replantingThree Set.empty rejectedSpend)
+                own = rejectedBy 4 "a misquote" (moved [Start 4] again)
+             in Verifier.lastRejection (VerifierGroup 4) own
+                    `shouldBe` Just (knownNonBlank "a misquote")
 
     describe "over the run's log" $
         it "folds plants and the cap into the run's verifiers" $
@@ -148,14 +257,63 @@ spec = describe "State.Run.Work.Verifier" $ do
 
 -- | One Blocker and eight Majors at Low: the ninth group is past the cap of 8.
 planting9 :: [Event]
-planting9 =
-    Verifier.planting
-        Low
-        (keeping ((Blocker, 1) : [(Major, n) | n <- [2 .. 9]]))
-        Work.empty
+planting9 = Verifier.planting Low blockerAndMajors Work.empty
+
+blockerAndMajors :: Map FindingId Decision
+blockerAndMajors = keeping ((Blocker, 1) : [(Major, n) | n <- [2 .. 9]])
+
+-- | A Blocker, a Major and a Minor, each in its group at Max.
+threeKept :: Map FindingId Decision
+threeKept = keeping [(Blocker, 1), (Major, 2), (Minor, 3)]
+
+atThree :: VerifierWork
+atThree = folded (Verifier.planting Max threeKept Work.empty)
+
+-- | The plants again of 'threeKept' at Max as the work moved from the first to the second.
+replantingThree :: Set FindingId -> (VerifierWork, VerifierWork) -> [Event]
+replantingThree verified (before, after) =
+    Verifier.replanting Max threeKept verified before after
+
+-- | The work before and after the event that ends the group's second failed worker.
+spendsLast :: Integer -> VerifierWork -> (VerifierWork, VerifierWork)
+spendsLast n work =
+    let before = moved [Start n, End n Failed, Start n] work
+     in (before, moved [End n Failed] before)
+
+-- | 'spendsLast' of the Blocker's group in 'atThree', each worker's hand-back rejected.
+rejectedSpend :: (VerifierWork, VerifierWork)
+rejectedSpend =
+    let before = moved [Start 1] (rejectedBy 1 noVerdict (moved [Start 1] atThree))
+     in (before, rejectedBy 1 noVerdict before)
+
+noVerdict :: Text
+noVerdict = "no verdict for 1.blockers.1"
+
+-- | The group's running worker handed back, and the kernel rejected it so.
+rejectedBy :: Integer -> Text -> VerifierWork -> VerifierWork
+rejectedBy n why =
+    Verifier.ended
+        (VerifierGroup (fromInteger n))
+        (WithHandback (Rejected (knownNonBlank why)) "")
+
+-- | How many groups hold each planted finding.
+groupsPerFinding :: VerifierWork -> Map FindingId Int
+groupsPerFinding work =
+    Map.fromListWith
+        (+)
+        [ (finding, 1)
+        | node <- Work.nodesOf Verifier.kind work
+        , finding <- toList node.findings
+        ]
 
 standings :: VerifierWork -> Map FindingId GroupStanding
 standings = Verifier.standings Max
+
+-- | Each finding that stood before stands no worse after.
+unworse :: VerifierWork -> VerifierWork -> PropertyT IO ()
+unworse before after =
+    for_ (Map.toList (standings before)) $ \(finding, was) ->
+        assert (noWorse was (Map.lookup finding (standings after)))
 
 -- | True when a finding that stood so stands now no worse: never back to Open, never pending again.
 noWorse :: GroupStanding -> Maybe GroupStanding -> Bool
@@ -188,6 +346,18 @@ genOp =
   where
     small = Gen.integral (Range.linear 1 4)
 
+-- | A worker's start or end on one of a few groups, most ends failed.
+genSpanOp :: Gen Op
+genSpanOp =
+    Gen.choice
+        [ Start <$> small
+        , End
+            <$> small
+            <*> Gen.frequency [(3, pure Failed), (1, Gen.element [Completed, HandedOver])]
+        ]
+  where
+    small = Gen.integral (Range.linear 1 6)
+
 -- | An op as the fold would take it: a span refused moves nothing.
 step :: Op -> VerifierWork -> VerifierWork
 step op work = case op of
@@ -210,7 +380,10 @@ moved ops work = foldl (flip step) work ops
 
 -- | The events of a planting, as the fold takes them.
 folded :: [Event] -> VerifierWork
-folded = foldl take' Work.empty
+folded = folded' Work.empty
+
+folded' :: VerifierWork -> [Event] -> VerifierWork
+folded' = foldl take'
   where
     take' work = \case
         VerifierPlanted group findings -> Verifier.planted 0 group findings work
