@@ -2,7 +2,12 @@
 module State.Review.GatherSpec (spec) where
 
 import Control.Monad (when)
-import Data.Aeson (Value (Null, Number, Object, String), object, toJSON, (.=))
+import Data.Aeson (
+    Value (Bool, Null, Number, Object, String),
+    object,
+    toJSON,
+    (.=),
+ )
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.Containers.ListUtils (nubOrdOn)
@@ -18,6 +23,7 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Review.Finding (
     Finding (..),
     FindingId,
@@ -36,12 +42,15 @@ import State.Review.Gather (
     Anchor (..),
     DiffFolder (..),
     Earlier (..),
+    ErrorType (..),
     FromPr (..),
     GatherReply (..),
     GraphQl (..),
     Page (..),
+    PrStatus (..),
     Readable (..),
     SimilarCommit (..),
+    SimilarPr (SimilarPr, number),
     Thread (..),
     Variable (..),
     bodyCap,
@@ -527,15 +536,38 @@ spec = describe "State.Review.Gather" $ do
             let commits =
                     SimilarCommit shaA "Add a limiter"
                         :| [SimilarCommit shaB "Fix it", SimilarCommit shaA "Again"]
-            fmap (map (isJust . snd))
-                <$> parseSimilarPrs
-                    commits
-                    (similarAnswer [withPrs [similarPr], Null, withPrs []])
-                `shouldBe` Right (Readable [True, False, False])
+            fmap
+                (map (isJust . snd))
+                (parseSimilarPrs commits (similarAnswer [withPrs [similarPr], Null, withPrs []]))
+                `shouldBe` Readable [True, False, False]
+
+        it
+            "reads each PR as a link with its state, and its merge day only when GitHub gives a readable one"
+            $ fmap
+                (map snd)
+                ( parseSimilarPrs
+                    ( SimilarCommit shaA "a"
+                        :| [SimilarCommit shaB "b", SimilarCommit shaA "c", SimilarCommit shaB "d"]
+                    )
+                    ( similarAnswer
+                        [ withPrs [similarPr]
+                        , withPrs [prState "MERGED" Null]
+                        , withPrs [prState "MERGED" (String "yesterday")]
+                        , withPrs [prState "DRAFT" Null]
+                        ]
+                    )
+                )
+                `shouldBe` Readable
+                    [ Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    , Just (pr 12 (Merged Nothing))
+                    , Just (pr 12 (Merged Nothing))
+                    , Just (pr 12 StatusUnknown)
+                    ]
 
         it "gives the similar PRs GitHub would not show an empty body with a note" $
-            readableBody similarPrsBody
-                <$> parseSimilarPrs
+            readableBody
+                similarPrsBody
+                ( parseSimilarPrs
                     (SimilarCommit shaA "Add a limiter" :| [SimilarCommit shaB "Fix it"])
                     ( withErrors
                         [ gitHubError
@@ -549,10 +581,11 @@ spec = describe "State.Review.Gather" $ do
                         ]
                         (similarAnswer [withPrs [similarPr], withPrs [Null]])
                     )
-                `shouldBe` Right "not readable: FORBIDDEN"
+                )
+                `shouldBe` "not readable: FORBIDDEN"
 
         it
-            "refuses a similar PRs error outside the commits, or with the repository nulled"
+            "reads a similar PRs error outside the commits, or a reply with no repository, as not readable"
             $ do
                 let commits = SimilarCommit shaA "Add a limiter" :| []
                 parseSimilarPrs
@@ -561,89 +594,93 @@ spec = describe "State.Review.Gather" $ do
                         [gitHubError "NOT_FOUND" [String "repository"]]
                         (similarAnswer [Null])
                     )
-                    `shouldSatisfy` isLeft
+                    `shouldBe` Unreadable Nothing
+                parseSimilarPrs commits (object ["data" .= object ["repository" .= Null]])
+                    `shouldBe` Unreadable Nothing
                 parseSimilarPrs
                     commits
                     ( withErrors
                         [gitHubError "FORBIDDEN" [String "repository", String "c0"]]
                         (object ["data" .= object ["repository" .= Null]])
                     )
-                    `shouldSatisfy` isLeft
+                    `shouldBe` Unreadable (Just (ErrorType "FORBIDDEN"))
 
-        it "writes each commit with its PR, and nothing when there is none" $ do
-            similarPrsBody [] `shouldBe` ""
-            similarPrsBody [(SimilarCommit shaA "Fix it", Nothing)]
-                `shouldSatisfy` Text.isInfixOf "- `aaaaaaa` Fix it: no PR"
-
-        it "writes each PR once, with its description, comments and review threads" $
-            readableBody similarPrsBody
-                <$> parseSimilarPrs
-                    (SimilarCommit shaA "Add a limiter" :| [SimilarCommit shaB "Fix the limiter"])
-                    (similarAnswer [withPrs [similarPr], withPrs [similarPr]])
-                `shouldBe` Right
-                    ( Text.intercalate
-                        "\n\n"
-                        [ "Earlier commits on the changed paths, newest first, each with the first PR that carries it:\n\n- `aaaaaaa` Add a limiter: #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12\n- `bbbbbbb` Fix the limiter: #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12"
-                        , "## #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12"
-                        , "Counts in memory."
-                        , "**@alice** (2026-01-02T03:04:05Z, comment): Ship it."
-                        , "**@alice** (2026-01-02T03:04:05Z, thread on `src/limiter.ts:42`, resolved): Why a map?"
-                        , "**us** (2026-01-02T03:04:05Z, thread on `src/limiter.ts:42`, resolved): It is small."
-                        ]
+        it "never throws on any reply" $ hedgehog $ do
+            answer <- forAll genSimilarReply
+            _ <-
+                Hedgehog.eval
+                    ( length
+                        ( show
+                            (parseSimilarPrs (SimilarCommit shaA "a" :| [SimilarCommit shaB "b"]) answer)
+                        )
                     )
+            Hedgehog.success
 
-        it "names the comments and threads a similar PR's pages left out" $ do
-            let body =
-                    readableBody similarPrsBody
-                        <$> parseSimilarPrs
-                            (SimilarCommit shaA "Add a limiter" :| [])
-                            ( similarAnswer
-                                [ withPrs
-                                    [ object
-                                        [ "number" .= (12 :: Int)
-                                        , "title" .= ("Add a limiter" :: Text)
-                                        , "url" .= ("https://github.com/acme/api/pull/12" :: Text)
-                                        , "state" .= ("MERGED" :: Text)
-                                        , "body" .= ("" :: Text)
-                                        , "comments" .= connection 12 [theirs "Ship it."]
-                                        , "reviewThreads"
-                                            .= connection
-                                                14
-                                                [thread' ["comments" .= connection 7 [theirs "Why?"]] []]
-                                        ]
-                                    ]
-                                ]
-                            )
-            fmap
-                ( \b ->
-                    map
-                        (`Text.isInfixOf` b)
-                        [ "11 more comments not read."
-                        , "6 more comments in thread `src/limiter.ts:42` not read."
-                        , "13 more review threads not read."
-                        ]
-                )
-                body
-                `shouldBe` Right [True, True, True]
+        it "gives a commit whose PR node is malformed no PR" $ hedgehog $ do
+            node <- forAll genMalformedPr
+            parseSimilarPrs (SimilarCommit shaA "a" :| []) (similarAnswer [withPrs [node]])
+                === Readable [(SimilarCommit shaA "a", Nothing)]
 
-        it
-            "gives a similar PR's conversation oldest first, losing and repeating no comment"
-            $ hedgehog
-            $ do
-                given <- forAll genConversation
-                let body =
-                        either Text.pack (readableBody similarPrsBody) $
-                            parseSimilarPrs
-                                (SimilarCommit shaA "Add a limiter" :| [])
-                                ( similarAnswer
-                                    [ withPrs
-                                        [ similarPrWith
-                                            (stampedComments given.comments)
-                                            (map (thread . stampedComments) given.threads)
-                                        ]
-                                    ]
-                                )
-                body `isTimelineOf` (given.comments <> concat given.threads)
+        it "asks GitHub for no description, comment or review thread" $ do
+            let document = (similarPrsQuery (Repo "acme" "api") (shaA :| [])).document
+            map
+                (`Text.isInfixOf` document)
+                ["body", "comments", "reviewThreads", "mergedAt"]
+                `shouldBe` [False, False, False, True]
+
+        it "writes each PR once as a link line, then the commits with no PR" $ do
+            similarPrsBody [] `shouldBe` ""
+            similarPrsBody
+                [
+                    ( SimilarCommit shaA "Add a limiter"
+                    , Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    )
+                ,
+                    ( SimilarCommit shaB "Fix the limiter"
+                    , Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    )
+                , (SimilarCommit shaA "Tidy", Nothing)
+                , (SimilarCommit shaB "Rework", Just (pr 9 Open))
+                ]
+                `shouldBe` Text.intercalate
+                    "\n"
+                    [ "Earlier PRs on the changed paths, newest first:"
+                    , ""
+                    , "- #12 Add a limiter (merged 2026-01-02) https://github.com/acme/api/pull/12"
+                    , "- #9 Add a limiter (open) https://github.com/acme/api/pull/9"
+                    , ""
+                    , "Earlier commits on the changed paths, newest first:"
+                    , ""
+                    , "- `aaaaaaa` Tidy"
+                    ]
+
+        it "names each state, and none it does not know" $
+            map
+                (\s -> similarPrsBody [(SimilarCommit shaA "a", Just (pr 1 s))])
+                [Merged Nothing, Closed, StatusUnknown]
+                `shouldBe` map
+                    ("Earlier PRs on the changed paths, newest first:\n\n- #1 Add a limiter" <>)
+                    [ " (merged) https://github.com/acme/api/pull/1"
+                    , " (closed) https://github.com/acme/api/pull/1"
+                    , " https://github.com/acme/api/pull/1"
+                    ]
+
+        it "keeps a title with line breaks on one line" $
+            similarPrsBody
+                [
+                    ( SimilarCommit shaA "a"
+                    , Just (titled "Add\na\r\nlimiter\x2028 now\x85!" 1 Open)
+                    )
+                ]
+                `shouldSatisfy` Text.isSuffixOf
+                    "- #1 Add a limiter now ! (open) https://github.com/acme/api/pull/1"
+
+        it "writes exactly one line per distinct PR" $ hedgehog $ do
+            commits <- forAll (Gen.list (Range.linear 0 10) genCommitWithPr)
+            let prLines = filter ("- #" `Text.isPrefixOf`) (Text.lines (similarPrsBody commits))
+                numbers = nubOrdOn id [p.number | (_, Just p) <- commits]
+            sort (map (Text.takeWhile (/= ' ') . Text.drop 3) prLines)
+                === sort (map tshow numbers)
 
     describe "the diff index" $ do
         it
@@ -1075,32 +1112,121 @@ similarAnswer commits =
     object
         [ "data"
             .= object
-                ["repository" .= object (zipWith (.=) ["c0", "c1", "c2"] commits)]
+                ["repository" .= object (zipWith (.=) ["c0", "c1", "c2", "c3"] commits)]
         ]
 
 -- | A commit's object, linked to the PRs given.
 withPrs :: [Value] -> Value
 withPrs prs = object ["associatedPullRequests" .= object ["nodes" .= prs]]
 
--- | PR #12, merged, with a comment and a resolved thread.
+-- | PR #12, merged on 2026-01-02, as GitHub answers it.
 similarPr :: Value
 similarPr =
-    similarPrWith
-        [theirs "Ship it."]
-        [thread' ["isResolved" .= True] [theirs "Why a map?", ours "It is small."]]
-
--- | PR #12, merged, with the comments and threads given.
-similarPrWith :: [Value] -> [Value] -> Value
-similarPrWith comments threads =
     object
         [ "number" .= (12 :: Int)
         , "title" .= ("Add a limiter" :: Text)
         , "url" .= ("https://github.com/acme/api/pull/12" :: Text)
         , "state" .= ("MERGED" :: Text)
-        , "body" .= ("Counts in memory." :: Text)
-        , "comments" .= connection (length comments) comments
-        , "reviewThreads" .= connection (length threads) threads
+        , "mergedAt" .= ("2026-01-02T03:04:05Z" :: Text)
         ]
+
+-- | 'similarPr' in the state given, merged at the value given.
+prState :: Text -> Value -> Value
+prState state mergedAt = case similarPr of
+    Object o ->
+        Object
+            (KeyMap.insert "state" (String state) (KeyMap.insert "mergedAt" mergedAt o))
+    other -> error ("not a PR: " <> show other)
+
+-- | PR @n@, titled "Add a limiter", in the status given.
+pr :: Natural -> PrStatus -> SimilarPr
+pr = titled "Add a limiter"
+
+-- | PR @n@ with the title and status given.
+titled :: Text -> Natural -> PrStatus -> SimilarPr
+titled title n = SimilarPr n title ("https://github.com/acme/api/pull/" <> tshow n)
+
+{- | 'similarPr' with one required field dropped or of the wrong type: no
+reading of it is a PR.
+-}
+genMalformedPr :: Gen Value
+genMalformedPr = case similarPr of
+    Object o -> do
+        (key, wrong) <-
+            Gen.element
+                [ ("number", String "12")
+                , ("number", Number (-1))
+                , ("title", Number 1)
+                , ("url", Null)
+                , ("state", Bool True)
+                ]
+        Object <$> Gen.element [KeyMap.delete key o, KeyMap.insert key wrong o]
+    other -> error ("not a PR: " <> show other)
+
+{- | A SimilarPrs reply of any shape: each level GitHub's own or any JSON,
+with or without execution errors under the commits or elsewhere.
+-}
+genSimilarReply :: Gen Value
+genSimilarReply = do
+    answer <- orJunk (one "data" <$> orJunk (one "repository" <$> orJunk commits))
+    errors <-
+        Gen.list
+            (Range.linear 0 2)
+            (gitHubError "FORBIDDEN" <$> Gen.list (Range.linear 0 3) genSegment')
+    pure $ case (errors, answer) of
+        (_ : _, Object _) -> withErrors errors answer
+        _ -> answer
+  where
+    one key value = object [key .= value]
+    orJunk g = Gen.frequency [(1, genJunk), (4, g)]
+    commits =
+        object . zipWith (.=) ["c0", "c1"]
+            <$> Gen.list
+                (Range.linear 0 2)
+                (orJunk (withPrs <$> Gen.list (Range.linear 0 2) (orJunk node)))
+    node =
+        fmap (object . map (uncurry (.=)))
+            . traverse (traverse (\v -> Gen.frequency [(4, pure v), (1, genJunk)]))
+            =<< Gen.subsequence
+                [ ("number", Number 12)
+                , ("title", String "Add a limiter")
+                , ("url", String "https://github.com/acme/api/pull/12")
+                , ("state", String "MERGED")
+                , ("mergedAt", String "2026-01-02T03:04:05Z")
+                ]
+    genSegment' = String <$> Gen.element ["repository", "c0", "c1", "pullRequest"]
+
+-- | Any small JSON value.
+genJunk :: Gen Value
+genJunk =
+    Gen.recursive
+        Gen.choice
+        [ pure Null
+        , Bool <$> Gen.bool
+        , Number . fromIntegral <$> Gen.int (Range.linearFrom 0 (-3) 3)
+        , String <$> Gen.text (Range.linear 0 5) Gen.unicode
+        ]
+        [ toJSON <$> Gen.list (Range.linear 0 3) genJunk
+        , object
+            <$> Gen.list
+                (Range.linear 0 3)
+                ( (.=)
+                    <$> Gen.element ["data", "repository", "c0", "nodes", "number", "state"]
+                    <*> genJunk
+                )
+        ]
+
+-- | A commit with no PR, or with one of a few numbers and any title.
+genCommitWithPr :: Gen (SimilarCommit, Maybe SimilarPr)
+genCommitWithPr = do
+    found <-
+        Gen.maybe
+            ( titled
+                <$> Gen.text (Range.linear 0 12) Gen.unicode
+                <*> Gen.integral (Range.linear 1 5)
+                <*> pure Open
+            )
+    pure (SimilarCommit shaA "a", found)
 
 -- * The diff
 
