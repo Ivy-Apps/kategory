@@ -15,6 +15,7 @@ import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (
     Category (..),
@@ -138,6 +139,7 @@ import State.Review.Seed (
  )
 import State.Review.Skip (Filter (..), Skip (..))
 import State.Review.Slot (Slot (..), placedSlot)
+import State.Review.TestCode (noMarks)
 import State.Run.Event (Event (ReviewerPlanted))
 import State.Run.EventGen (
     Split (..),
@@ -928,7 +930,8 @@ spec = describe "State.Review.Log" $ do
                 )
                 `shouldBe` Right
                     ReviewView
-                        { round = round' 1
+                        { flow = Review
+                        , round = round' 1
                         , pr = prUrl
                         , headSha = Just (Sha "9f8e7d6")
                         , fuel = Balanced
@@ -949,6 +952,7 @@ spec = describe "State.Review.Log" $ do
                         , shortfalls = []
                         , verifications = Map.empty
                         , standings = Map.empty
+                        , testMarks = Map.fromList [(file, noMarks) | file <- [limiter, api, lockfile]]
                         }
 
         it "shows a file read for context, outside the diff, as no file checked" $
@@ -1025,6 +1029,7 @@ spec = describe "State.Review.Log" $ do
             $ fmap
                 (.requirements)
                 ( reviewView
+                    Review
                     prUrl
                     Balanced
                     bareRun
@@ -1061,6 +1066,7 @@ spec = describe "State.Review.Log" $ do
             fmap
                 (.uncovered)
                 ( reviewView
+                    Review
                     prUrl
                     Balanced
                     bareRun
@@ -1247,6 +1253,7 @@ spec = describe "State.Review.Log" $ do
   where
     view =
         reviewView
+            Review
             prUrl
             Balanced
             bareRun

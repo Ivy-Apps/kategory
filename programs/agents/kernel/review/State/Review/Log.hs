@@ -92,7 +92,7 @@ module State.Review.Log (
 ) where
 
 import Data.Either (partitionEithers, rights)
-import Data.Foldable (find, maximumBy, toList)
+import Data.Foldable (maximumBy, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -103,6 +103,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Fuel (Fuel)
+import State.FlowName (ReviewedFlow)
 import State.LineCounts (Lines)
 import State.Requirement.Id (RequirementId)
 import State.Review.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
@@ -132,7 +133,6 @@ import State.Review.Finding (
     findingNosPast,
     firstRound,
     lineAt,
-    locationPath,
     newDecision,
     nextRound,
     parseNewDecision,
@@ -145,7 +145,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
-import State.Review.TestCode (Code, TestMarks, markedCode, noMarks)
+import State.Review.TestCode (Code, TestMarks, codeIn)
 import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
@@ -977,15 +977,16 @@ data SlotStanding
       LiveUnsettled
     deriving stock (Eq, Show)
 
-{- | The view the posted review shows: the PR, the fuel, the run's facts,
-the lead's assessment, the requirements' verdicts and the review's staffing,
-given, and the rest, the round too, from the log. A verdict shows the reason
-of the latest reviewer that judged its requirement ('judged'), alone when
-none did. Refused, as
+{- | The view the posted review shows: the flow, the PR, the fuel, the run's
+facts, the lead's assessment, the requirements' verdicts and the review's
+staffing, given, and the rest, the round too, from the log. A verdict shows
+the reason of the latest reviewer that judged its requirement ('judged'),
+alone when none did. Refused, as
 'settled' is, while any finding or concern has no decision: the review shows
 a decision on each, so no 'Shortfall' names an undecided one.
 -}
 reviewView ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -994,14 +995,16 @@ reviewView ::
     Staffing ->
     ReviewLog ->
     Either Refusal ReviewView
-reviewView pr fuel ran assessment verdicts staffing log' =
-    viewOf pr fuel ran assessment verdicts staffing log' . decided <$> settled log'
+reviewView flow pr fuel ran assessment verdicts staffing log' =
+    viewOf flow pr fuel ran assessment verdicts staffing log' . decided
+        <$> settled log'
 
 {- | The view as far as the review got: 'reviewView''s, with the findings
 the lead decided so far alone. Never refused, so an unfinished run shows its
 latest stage; a finding raised after triage is undecided, so never shown.
 -}
 latestView ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -1010,8 +1013,9 @@ latestView ::
     Staffing ->
     ReviewLog ->
     ReviewView
-latestView pr fuel ran assessment verdicts staffing log' =
+latestView flow pr fuel ran assessment verdicts staffing log' =
     viewOf
+        flow
         pr
         fuel
         ran
@@ -1022,6 +1026,7 @@ latestView pr fuel ran assessment verdicts staffing log' =
         (rights (map decisionOf (Map.elems log'.found)))
 
 viewOf ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -1031,9 +1036,10 @@ viewOf ::
     ReviewLog ->
     [(Finding FindingId, Decision)] ->
     ReviewView
-viewOf pr fuel ran assessment verdicts staffing log' findings =
+viewOf flow pr fuel ran assessment verdicts staffing log' findings =
     ReviewView
-        { round = currentRound log'
+        { flow
+        , round = currentRound log'
         , pr
         , headSha = reviewedHead log'
         , fuel
@@ -1059,6 +1065,7 @@ viewOf pr fuel ran assessment verdicts staffing log' findings =
         , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
         , verifications = log'.verifications
         , standings = staffing.standings
+        , testMarks = fileMarks (diffFiles log')
         }
   where
     -- The diff's files alone: a file read for context is no changed file checked.
@@ -1233,10 +1240,11 @@ data DiffFile = DiffFile
 the diff. A path outside the diff has none: its path alone decides.
 -}
 locationCode :: [DiffFile] -> Location -> Code
-locationCode files location =
-    markedCode
-        (maybe noMarks (.marks) (find ((== locationPath location) . (.path)) files))
-        location
+locationCode = codeIn . fileMarks
+
+-- | What marks each diff file's test code, by its path.
+fileMarks :: [DiffFile] -> Map Path TestMarks
+fileMarks files = Map.fromList [(file.path, file.marks) | file <- files]
 
 -- | A file's change as @git diff --name-status@ tells it: a rename or copy from its source path.
 data Change = Added | Modified | Deleted | Renamed Path | Copied Path | TypeChanged

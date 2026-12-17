@@ -35,7 +35,7 @@ module State.Run.Work.Verifier (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Either (fromRight)
+import Data.Either (fromRight, isRight)
 import Data.Foldable (toList)
 import Data.List (partition, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -54,11 +54,13 @@ import State.Category.Fuel (Fuel, PerFuel (..), atFuel)
 import State.Review.Finding (
     Decision (..),
     FindingId,
-    MergeVerdict (..),
     Severity,
-    severityVerdict,
  )
-import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
+import State.Review.Verification (
+    GroupStanding (..),
+    VerifierGroup (..),
+    blocking,
+ )
 import State.Run.Event (
     ChildTask (..),
     Event (VerifierPlanted, VerifiersPastCap),
@@ -157,10 +159,7 @@ verifyGroups decisions =
 
 -- | Whether a finding of this severity alone keeps the PR from merging.
 blocks :: Severity -> Bool
-blocks severity = case severityVerdict severity of
-    DontMerge -> True
-    ChangesNeeded -> True
-    Mergeable -> False
+blocks = isRight . blocking
 
 {- | The events that plant the groups of these decisions' kept findings no
 group or cap took yet: the first groups within the cap at this Fuel,

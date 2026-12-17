@@ -63,7 +63,9 @@ import Numeric.Natural (Natural)
 import State.Artifact (sha256Of, sha256Text)
 import State.Category.Compact (compact, percent)
 import State.Category.Fuel (Fuel, fuelLabel, parseByName)
+import State.FlowName (ReviewedFlow (..))
 import State.Requirement.Id (RequirementId, requirementIdText)
+import State.Review.Clamp (cappedSeverity)
 import State.Review.Finding (
     Category (..),
     CategoryCase (..),
@@ -124,18 +126,22 @@ import State.Review.Handback (Concern, concernItems)
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
+import State.Review.TestCode (TestMarks, codeIn)
 import State.Review.Verification (
     Checking (..),
     Dropped (..),
     Evidence (..),
     GroupStanding,
+    NonBlocking (..),
     Quote (..),
     Treatment,
     Unchecked (..),
     Verification (..),
     VerificationCase,
+    blocking,
     checking,
     countedSeverity,
+    prTreatment,
     shownSeverity,
     stageOf,
     treatment,
@@ -176,7 +182,9 @@ lead's assessment and the findings of this round and earlier ones, each
 with the lead's decision. The counts the summary shows derive from these.
 -}
 data ReviewView = ReviewView
-    { round :: Round
+    { flow :: ReviewedFlow
+    -- ^ The review's flow, which decides how each kept finding is treated ('keptFinding').
+    , round :: Round
     , pr :: Url
     -- ^ The PR under review, whose diff the summary's bullets link into.
     , headSha :: Maybe Sha
@@ -206,6 +214,8 @@ data ReviewView = ReviewView
     -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
     , standings :: Map FindingId GroupStanding
     -- ^ The standing of the verifier group each grouped finding sits in.
+    , testMarks :: Map Path TestMarks
+    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('codeIn').
     }
     deriving stock (Eq, Show)
 
@@ -336,29 +346,33 @@ viewStage judgement view =
 
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
-    [ keptFinding view.verifications view.standings finding severity category
+    [ keptFinding view finding severity category
     | (finding, Kept severity category) <- view.findings
     ]
 
-{- | The one point a kept finding meets its verification: its 'treatment',
-and a Proven one's location moved to its evidence's line, which the
-verifier quoted. Every other finding keeps the reviewer's location.
+{- | The one point a kept finding meets its verification: its treatment by
+the view's flow ('treatment', 'prTreatment'), and a Proven one's location
+moved to its evidence's line, which the verifier quoted. Every other
+finding keeps the reviewer's location.
 -}
-keptFinding ::
-    Map FindingId Verification ->
-    Map FindingId GroupStanding ->
-    Finding FindingId ->
-    Severity ->
-    Category ->
-    Kept
-keptFinding verdicts standings finding severity category =
+keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
+keptFinding view finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
-        , treatment = treatment severity checked
+        , treatment = case view.flow of
+            Review -> treatment severity checked
+            PrReview ->
+                prTreatment
+                    (codeIn view.testMarks)
+                    finding.exposure
+                    category
+                    finding.location
+                    severity
+                    checked
         , category
         }
   where
-    checked = checking verdicts standings finding.id
+    checked = checking view.verifications view.standings finding.id
     location = case checked of
         Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
         Checked (Unproven _) -> finding.location
@@ -383,7 +397,7 @@ inline body within 'bodyLimit'.
 -}
 placement :: Hunks -> Round -> Kept -> Posting
 placement hunks current kept = case kept.treatment of
-    Treatment.Counts _ _ -> posts
+    Treatment.Counts {} -> posts
     Treatment.CountsPending _ -> posts
     Treatment.CountsUnchecked _ _ -> posts
     Treatment.Flagged _ -> posts
@@ -471,11 +485,11 @@ summaryParts commentsOf view =
         <> [Stays line | Just line <- [commitLine view.pr view.headSha]]
         <> [ Stays
                 ( countsLine
-                    (length blocking + length flagged + length others)
+                    (length blockers + length flagged + length others)
                     (length nits)
                     view.filesRead
                 )
-           , Section (Open (titled "Blocking" blocking)) blocking
+           , Section (Open (titled "Blocking" blockers)) blockers
            , Section (Open (titled "Unverified, not blocking" flagged)) flagged
            , section (Collapsed (titled "Files not read" unread)) unread
            , section (Collapsed (titled "Skipped noise files" noise)) noise
@@ -518,7 +532,7 @@ summaryParts commentsOf view =
         | kept <- sortOn keptOrder keptAll
         , shelfOf kept.treatment == Just shelf
         ]
-    blocking = onShelf Blocks
+    blockers = onShelf Blocks
     flagged = onShelf Flags
     others = onShelf Lists
     nits = onShelf Nits
@@ -557,17 +571,16 @@ data Shelf
 -- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
 shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
-    Treatment.Counts severity _ -> Just (bySeverity severity)
+    Treatment.Counts severity cap _ -> Just (bySeverity (cappedSeverity severity cap))
     Treatment.CountsPending severity -> Just (bySeverity severity)
     Treatment.CountsUnchecked severity _ -> Just (bySeverity severity)
     Treatment.Flagged _ -> Just Flags
     Treatment.Collapsed _ -> Nothing
   where
-    bySeverity = \case
-        Blocker -> Blocks
-        Major -> Blocks
-        Minor -> Lists
-        Nit -> Nits
+    bySeverity severity = case blocking severity of
+        Right _ -> Blocks
+        Left NonBlockingMinor -> Lists
+        Left NonBlockingNit -> Nits
 
 {- | What the counted findings and the requirement verdicts say about
 merging, or none while the review falls short ('verdictFrom'). Proof before
@@ -598,7 +611,7 @@ comment is the one the user wants posted whatever else is cut.
 -}
 priorityOf :: Treatment -> Priority
 priorityOf = \case
-    Treatment.Counts severity _ -> case severity of
+    Treatment.Counts severity cap _ -> case cappedSeverity severity cap of
         Blocker -> ProvenFinding
         Major -> ProvenFinding
         Minor -> ProvenFinding
@@ -873,6 +886,7 @@ droppedLine kept why =
     label = case why of
         DroppedUnproven _ -> "Unproven"
         DroppedDisproven _ -> "Disproven"
+        DroppedUnsettled _ -> "Not verified"
 
 discardLabel :: Discard -> Text
 discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))
@@ -1334,7 +1348,7 @@ impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ evidence -> Just (evidenceLine evidence)
+    Treatment.Counts _ _ evidence -> Just (evidenceLine evidence)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)

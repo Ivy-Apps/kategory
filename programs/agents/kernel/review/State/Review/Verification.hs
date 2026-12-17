@@ -28,6 +28,7 @@ module State.Review.Verification (
     blocking,
     Dropped (..),
     treatment,
+    prTreatment,
     countedSeverity,
     shownSeverity,
     VerifyRefusal (..),
@@ -36,13 +37,15 @@ module State.Review.Verification (
     renderRefusal,
 ) where
 
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import State.Review.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import State.Review.Finding (
+    Category,
     Decision (..),
     FindingId,
     Line,
@@ -50,12 +53,14 @@ import State.Review.Finding (
     Path,
     Severity (..),
     Stage (..),
+    Stated,
     atLine,
     lineAt,
     locationText,
     pathText,
     severityText,
  )
+import State.Review.TestCode (Code)
 import State.Step.Artifact (NonBlank, nonBlankText)
 
 {- | What a verifier found. The severity is its own; a change from triage's
@@ -190,19 +195,19 @@ stageOf judgement standings verdicts kept = case (judgement, any pending kept) o
     pending fid = checking verdicts standings fid == Pending
 
 {- | How the posted review treats a kept finding, from its checking: the
-one carrier of the severity it shows. Proof before blocking: only the two
+one carrier of the severity it shows. Proof before blocking: only the
 counted cases reach the merge verdict.
 -}
 data Treatment
-    = -- | Proven, at the verifier's severity, by its evidence.
-      Counts Severity Evidence
+    = -- | Proven, at the verifier's severity as the caps left it ('Capped'), by its evidence.
+      Counts Severity Capped Evidence
     | -- | Not checked yet, at triage's severity.
       CountsPending Severity
     | -- | Never checked, at triage's severity, and why.
       CountsUnchecked Severity Unchecked
     | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
       Flagged Blocking
-    | -- | Disproven, or an Unproven Minor or Nit: out of the findings the review posts.
+    | -- | Out of the findings the review posts, and why.
       Collapsed Dropped
     deriving stock (Eq, Show)
 
@@ -222,29 +227,68 @@ blocking = \case
     Minor -> Left NonBlockingMinor
     Nit -> Left NonBlockingNit
 
-{- | Why a verdict collapses a kept finding, at triage's severity. A
-Disproven one keeps it too, so every 'Treatment' shows one ('shownSeverity').
+{- | Why a kept finding collapses, and the severity it shows at, so every
+'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
+Disproven one. An unsettled one, which no verifier gave a verdict in a
+pr-review, shows triage's under the caps of its own facts ('clamp').
 -}
-data Dropped = DroppedUnproven NonBlocking | DroppedDisproven Severity
+data Dropped
+    = DroppedUnproven Severity
+    | DroppedDisproven Severity
+    | DroppedUnsettled Severity
     deriving stock (Eq, Show)
 
--- | A kept finding's treatment, from triage's severity and its checking.
+{- | A kept finding's treatment in an engineer's child review, from triage's
+severity and its checking: no cap, and a finding no verifier settled counts.
+-}
 treatment :: Severity -> Checking -> Treatment
 treatment triaged = \case
-    Checked (Proven verified evidence _ _) -> Counts verified evidence
-    Checked (Unproven _) -> case triaged of
-        Blocker -> Flagged BlockingBlocker
-        Major -> Flagged BlockingMajor
-        Minor -> Collapsed (DroppedUnproven NonBlockingMinor)
-        Nit -> Collapsed (DroppedUnproven NonBlockingNit)
+    Checked (Proven verified evidence _ _) -> Counts verified Uncapped evidence
+    Checked (Unproven _) -> case blocking triaged of
+        Right severity -> Flagged severity
+        Left _ -> Collapsed (DroppedUnproven triaged)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
     NotChecked why -> CountsUnchecked triaged why
     Pending -> CountsPending triaged
 
+{- | A kept finding's treatment in a pr-review: only a Proven one counts, at
+the verifier's severity under the caps of the finding's stated exposure,
+its category and the code of the reviewer's location and the evidence's.
+Every other one collapses: one no verifier settled at triage's severity
+under the same caps, its reviewer's location alone.
+-}
+prTreatment ::
+    (Location -> Code) ->
+    Stated ->
+    Category ->
+    Location ->
+    Severity ->
+    Checking ->
+    Treatment
+prTreatment codeOf stated category reviewed triaged = \case
+    Checked (Proven verified evidence _ _) ->
+        Counts
+            verified
+            ( capped
+                verified
+                stated
+                category
+                (codeOf <$> reviewed :| [atLine evidence.path evidence.line])
+            )
+            evidence
+    Checked (Unproven _) -> Collapsed (DroppedUnproven triaged)
+    Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
+    NotChecked _ -> unsettled
+    Pending -> unsettled
+  where
+    unsettled =
+        Collapsed
+            (DroppedUnsettled (clamp triaged stated category (codeOf reviewed :| [])))
+
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
 countedSeverity = \case
-    Counts severity _ -> Just severity
+    Counts severity cap _ -> Just (cappedSeverity severity cap)
     CountsPending severity -> Just severity
     CountsUnchecked severity _ -> Just severity
     Flagged _ -> Nothing
@@ -253,14 +297,14 @@ countedSeverity = \case
 -- | The severity a treatment shows the finding at.
 shownSeverity :: Treatment -> Severity
 shownSeverity = \case
-    Counts severity _ -> severity
+    Counts severity cap _ -> cappedSeverity severity cap
     CountsPending severity -> severity
     CountsUnchecked severity _ -> severity
     Flagged BlockingBlocker -> Blocker
     Flagged BlockingMajor -> Major
-    Collapsed (DroppedUnproven NonBlockingMinor) -> Minor
-    Collapsed (DroppedUnproven NonBlockingNit) -> Nit
+    Collapsed (DroppedUnproven severity) -> severity
     Collapsed (DroppedDisproven severity) -> severity
+    Collapsed (DroppedUnsettled severity) -> severity
 
 -- | Why the kernel refuses one verdict.
 data VerifyRefusal
@@ -286,11 +330,9 @@ verdictRefusal decision verification = case decision of
 -- | A Proven Major or Blocker must say how input reaches it.
 reachRefusal :: Verification -> Maybe VerifyRefusal
 reachRefusal = \case
-    Proven severity _ Nothing _ -> case severity of
-        Nit -> Nothing
-        Minor -> Nothing
-        Major -> Just (NoReach severity)
-        Blocker -> Just (NoReach severity)
+    Proven severity _ Nothing _ -> case blocking severity of
+        Left _ -> Nothing
+        Right _ -> Just (NoReach severity)
     Proven _ _ (Just _) _ -> Nothing
     Unproven _ -> Nothing
     Disproven _ _ -> Nothing
