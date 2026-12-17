@@ -173,15 +173,22 @@ session_env() {
 # Code exits 0 on it, in a terminal and as a Remote Control server's child,
 # whose server archives it only on exit 0. SIGTERM, which archives a terminal
 # session but leaves a server's child listed, only if SIGINT did not end it.
-# Never SIGKILL: nothing is archived then.
+# Never SIGKILL: nothing is archived then. A predecessor gone before a wait or
+# a signal is already ended: the rest is skipped, as its pid may by then name
+# another process.
 end_predecessor() {
   local pid=$1 signal now
-  await_end bound "$bind_seconds"
-  await_end idle "$idle_seconds"
+  # shellcheck disable=SC2310 # a predicate
+  running "$pid" && await_end bound "$bind_seconds"
+  # shellcheck disable=SC2310 # a predicate
+  running "$pid" && await_end idle "$idle_seconds"
   for signal in INT TERM; do
-    now=$(date -u +%FT%TZ)
-    echo "$now claude-relay: SIG$signal to $pid"
-    kill "-$signal" "$pid" 2>/dev/null || true
+    # shellcheck disable=SC2310 # a predicate
+    if running "$pid"; then
+      now=$(date -u +%FT%TZ)
+      echo "$now claude-relay: SIG$signal to $pid"
+      kill "-$signal" "$pid" 2>/dev/null || true
+    fi
     # shellcheck disable=SC2310 # a predicate
     if gone "$pid"; then
       state relay ended
@@ -204,10 +211,15 @@ await_end() {
   fi
 }
 
+running() {
+  kill -0 "$1" 2>/dev/null
+}
+
 # gone <pid>: whether <pid> exits within end_seconds.
 gone() {
   local waited=0
-  while kill -0 "$1" 2>/dev/null; do
+  # shellcheck disable=SC2310 # a predicate
+  while running "$1"; do
     [ "$waited" -lt "$end_seconds" ] || return 1
     sleep 1
     waited=$((waited + 1))

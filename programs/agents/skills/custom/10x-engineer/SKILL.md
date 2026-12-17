@@ -516,8 +516,13 @@ it. Parked work is never discarded: keep its branch and PR.
 
 `/10x-engineer resume [run]` is no new task. No run named: take the
 unfinished one under `~/.10x/` with the latest date in its name.
-New names end with the date, older ones start with it.
-`state resume` in its directory names the run. Several candidates: ask.
+
+- Run `state resume` in each run directory: its header names the run and
+  says active, stopped or finished. Active and stopped runs are unfinished.
+- Compare the yyyy-mm-dd at the end of a new name or the start of an old
+  one. Never sort the names as text.
+- Two or more unfinished runs share that latest date: ask.
+
 `state` refusing an older `state`'s log fixes it
 with a new run in a new run directory. Subagents and CI waits die
 with the session, so:
