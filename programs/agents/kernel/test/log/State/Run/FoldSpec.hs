@@ -1391,6 +1391,30 @@ spec = describe "State.Run.Fold" $ do
                         (planted <> reviewed g1 <> take 2 resumed <> [ReviewerMoved g2 ReviewerStopped])
               )
                 `shouldBe` Right (Set.singleton (SpanId 5))
+        it
+            "moves nothing by a continuation that starts after the kernel stopped its resume"
+            $
+            -- The stop is event 7, the continuation span 8.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> take 2 resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan (Event.Continues (SpanId 5))
+                       , continuationEnds 8 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "replays an older log whose lead recorded a resumed reviewer's spawn and hand-back after it ended"
+            $ doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [continuationEnds 7 ReadyWord]
+                    <> reviewed g2
+                )
+                `shouldBe` Right Reviewer.Done
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"

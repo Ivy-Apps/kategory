@@ -478,7 +478,9 @@ moved fuel reviewer move work =
 but a worker past the slot's cap of workers moves none, as 'spanned': not
 its send, nor its hand-back once every counted worker ended. The shell
 refuses such a record as the lead makes it ('moved'), so only an older log
-holds one, written under looser caps: it replays.
+holds one, written under looser caps: it replays. A log from before a
+resumed worker worked its slot ('continued') may record that worker's
+send after its continuation did the slot: that send moves none either.
 -}
 recorded ::
     Fuel ->
@@ -488,6 +490,8 @@ recorded ::
     Either Refusal ReviewerWork
 recorded fuel reviewer move work = case (move, moved fuel reviewer move work) of
     (ReviewerSent, Left (SpanRefused (Work.OutOfAttempts _ _))) -> Right work
+    (ReviewerSent, Left (SpanRefused (Work.VersionDone _ _)))
+        | Attempt {origin = Continued _} : _ <- reverse (Work.attemptsOf work reviewer) -> Right work
     (ReviewerHandedBack _ _, Left (SpanRefused (Work.EndedAlready _ _)))
         | Just (AttemptsSpent _) <- closedAt fuel work reviewer -> Right work
     (_, result) -> result
