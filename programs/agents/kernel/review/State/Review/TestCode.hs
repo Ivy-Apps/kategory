@@ -1,0 +1,174 @@
+{- | Whether a finding's location is test code, for any language.
+
+What decides, first match winning:
+
+1. The file's @review-test@ attribute: set is test code, unset is
+   production, whatever the rules below say.
+2. Lines that one Rust test span gather saw in the diff holds: test code.
+3. The path, by each ecosystem's own test file convention.
+
+A location outside the diff has no attribute or span gather read: 'noMarks'.
+-}
+module State.Review.TestCode (
+    Code (..),
+    TestMarks (..),
+    noMarks,
+    markedCode,
+    testPath,
+    HunkText (..),
+    rustTestSpans,
+) where
+
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
+import Data.Char (isAlphaNum, isSpace)
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Numeric.Natural (Natural)
+import State.Review.Finding (
+    Lines,
+    Location (..),
+    lineFrom,
+    linesEnd,
+    linesStart,
+    locationPath,
+    spanning,
+ )
+import State.Review.Noise (AttrState (..), Segments (..), overriding, segments)
+
+data Code = Test | Production
+    deriving stock (Eq, Show)
+
+{- | What gather read of one diff file that marks test code: its @review-test@
+attribute, and the new-side lines its hunks show as Rust test modules.
+-}
+data TestMarks = TestMarks {testAttr :: AttrState, testSpans :: [Lines]}
+    deriving stock (Eq, Show)
+
+noMarks :: TestMarks
+noMarks = TestMarks {testAttr = Unspecified, testSpans = []}
+
+markedCode :: TestMarks -> Location -> Code
+markedCode marks location =
+    if overriding
+        marks.testAttr
+        (inSpan || testPath (segments (locationPath location)))
+        then Test
+        else Production
+  where
+    inSpan = case location of
+        AtLines _ lines' -> any (`holds` lines') marks.testSpans
+        InFile _ -> False
+    holds span' lines' =
+        linesStart span' <= linesStart lines' && linesEnd lines' <= linesEnd span'
+
+{- | A test file by its ecosystem's convention: Go's @_test.go@, pytest's
+discovery, Jest and Vitest, Cargo's @tests\/@, Gradle's test source sets,
+RSpec and hspec-discover's @Spec.hs@. Exact segments and affixes only, so
+@contest\/@, @testing\/@ or @attestation.rs@ stay production.
+-}
+testPath :: Segments -> Bool
+testPath (Segments dirs name) =
+    any (`elem` dirs) ["test", "tests", "__tests__", "__mocks__", "testdata"]
+        || any testSourceSet (zip dirs (drop 1 dirs))
+        || ("spec" `elem` dirs && ".rb" `Text.isSuffixOf` name)
+        || testName name
+
+-- | A Gradle source set of tests: @src\/commonTest@, @src\/jvmTest@, @src\/testFixtures@.
+testSourceSet :: (Text, Text) -> Bool
+testSourceSet = \case
+    ("src", "testFixtures") -> True
+    ("src", dir) -> maybe False (not . Text.null) (Text.stripSuffix "Test" dir)
+    _ -> False
+
+testName :: Text -> Bool
+testName name =
+    any
+        (`Text.isSuffixOf` name)
+        ["_test.go", "_test.py", "_spec.rb", "_test.rb", "Spec.hs"]
+        || ("test_" `Text.isPrefixOf` name && ".py" `Text.isSuffixOf` name)
+        || name == "conftest.py"
+        || jsTest (reverse (Text.splitOn "." name))
+  where
+    jsTest = \case
+        ext : kind : _ : _ -> kind `elem` ["test", "spec"] && ext `elem` jsExtensions
+        _ -> False
+    jsExtensions = ["js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts"]
+
+{- | One hunk of a unified diff: the new side's start line from its header,
+the funcname text git prints after the header's closing @\@\@ @, and the
+body lines, each with its @+@, @-@ or space prefix.
+-}
+data HunkText = HunkText {newStart :: Natural, funcname :: Text, body :: [Text]}
+    deriving stock (Eq, Show)
+
+{- | The new-side lines of a Rust hunk that sit in a test module. Only
+context and added lines count: a deleted line never opens a span.
+
+A span opens at a line that is exactly @#[cfg(test)]@, trimmed, when further
+@#[@ lines lead to a @mod <name> {@ line; or at the hunk's start when its
+funcname is a top-level @mod test {@ or @mod tests {@, as git names the
+enclosing module of an edit deep inside one. It closes at the first @}@ at
+the module line's indent, or at the hunk's end.
+
+@#[cfg(not(test))]@, @#[cfg(any(test, ...))]@ and @cfg_attr@ open none: they
+build into production. Nested modules, @#![cfg(test)]@ and loose @#[test]@
+functions are not seen.
+-}
+rustTestSpans :: HunkText -> [Lines]
+rustTestSpans hunk = mapMaybe toLines $ case (testModHeader, newLines) of
+    (True, (first, _) : _) -> closing first first 0 newLines
+    _ -> spansFrom newLines
+  where
+    newLines = zip [hunk.newStart ..] (mapMaybe newSide hunk.body)
+    testModHeader = modName hunk.funcname `elem` [Just "test", Just "tests"]
+    toLines (from, to) = spanning <$> lineFrom from <*> lineFrom to
+
+-- | A body line's text on the new side, without its prefix.
+newSide :: Text -> Maybe Text
+newSide line = case Text.uncons line of
+    Just (' ', text) -> Just text
+    Just ('+', text) -> Just text
+    _ -> Nothing
+
+-- | The spans that @#[cfg(test)]@ lines open among these numbered lines.
+spansFrom :: [(Natural, Text)] -> [(Natural, Natural)]
+spansFrom = \case
+    [] -> []
+    (n, text) : rest -> case span (Text.isPrefixOf "#[" . Text.strip . snd) rest of
+        (_, (modAt, modLine) : inside)
+            | Text.strip text == "#[cfg(test)]"
+            , Just _ <- modName (Text.stripStart modLine) ->
+                closing n modAt (indent modLine) inside
+        _ -> spansFrom rest
+
+{- | The span from a line to the first @}@ at this indent among the lines, or
+to the last line; then the spans after it. The span already runs to @end@.
+-}
+closing ::
+    Natural -> Natural -> Int -> [(Natural, Text)] -> [(Natural, Natural)]
+closing from end' at = go end'
+  where
+    go end = \case
+        [] -> [(from, end)]
+        (n, text) : rest
+            | indent text == at && "}" `Text.isPrefixOf` Text.stripStart text ->
+                (from, n) : spansFrom rest
+            | otherwise -> go n rest
+
+indent :: Text -> Int
+indent = Text.length . Text.takeWhile isSpace
+
+-- | The module a line opens, @(pub(...) )?mod <name> {@, from its first column.
+modName :: Text -> Maybe Text
+modName line = do
+    rest <- Text.stripPrefix "mod " (withoutVisibility (Text.stripEnd line))
+    name <- Text.stripSuffix " {" rest
+    guard (not (Text.null name) && Text.all (\c -> isAlphaNum c || c == '_') name)
+    pure name
+  where
+    withoutVisibility text =
+        fromMaybe text $
+            Text.stripPrefix "pub " text
+                <|> (Text.stripPrefix "pub(" text >>= Text.stripPrefix ") " . snd . Text.breakOn ")")
