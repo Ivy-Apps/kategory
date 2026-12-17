@@ -17,6 +17,9 @@ not a rule to judge by.
 
 - Your prompt: the review directory `$D` and your hunks in its `diff`.
 - The repo's written rules your instructions' Repo rules list.
+- The ADR index your prompt lists, when present. Each ADR it names is a
+  written rule; skip a superseded one. An ADR this diff adds or changes is
+  the new rule, unlike other rule files: ADRs record decisions.
 - The engineering instructions in your context.
 - The `ui-coding` skill at `~/.claude/skills/ui-coding/SKILL.md` when the
   diff touches UI.
@@ -48,7 +51,8 @@ to review, not a yardstick. The handler breaks the engineering instructions'
 
 1. Load the repo's written rules that bear on the hunks, then `ui-coding`
    if the diff touches UI: you judge no rule you have not loaded. Leave out
-   each rule file the diff adds or edits: review it as a hunk.
+   each rule file the diff adds or edits, an ADR excepted: review it as a
+   hunk.
 2. Walk the repo rules against each hunk, in the repo's order, then the
    engineering instructions. A finding needs both: the rule is written, and
    the diff plainly contradicts it.
@@ -69,3 +73,5 @@ code now kept in sync by hand. It quotes the rule verbatim with its file (a
 line number only when you have one) next to the offending lines. The
 review-lead never loads the rules: it judges on your quote. A quote:
 `engineering instructions "DRY: do not repeat yourself." vs src/report.ts:40-58`.
+An ADR deviation is a rule finding like any other: quote the ADR with its
+path, such as `docs/adr/0009-tech-checks.md`.
