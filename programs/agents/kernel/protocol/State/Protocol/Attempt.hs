@@ -11,6 +11,8 @@ module State.Protocol.Attempt (
     verdictsOf,
     Checked (..),
     settleVerdicts,
+    Cover (..),
+    cover,
 ) where
 
 import Data.Foldable (toList)
@@ -23,7 +25,9 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Category.Fuel (Fuel, UnreadFiles (..), atFuel, unreadFiles)
+import State.Category.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
+import State.Category.Fuel qualified as Fuel
+import State.Protocol.Advice (ToolName)
 import State.Protocol.Handback (
     lineOneWord,
     messageGaps,
@@ -56,6 +60,7 @@ import State.Run.Event (
     Told (..),
  )
 import State.Run.Gap (GapArea)
+import State.Run.Id (AgentId)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
@@ -97,10 +102,44 @@ attemptCtx fuel log' work slot by =
                 Grouped _ requirements -> Set.fromList (toList requirements)
             , freshIds = Log.freshFindingIds slot.reviewer log'
             , handover = case atFuel fuel unreadFiles of
-                LeaveUnread -> Log.NeverHandsOver
-                HandToSuccessor -> Log.remaining slot log'
+                Fuel.LeaveUnread -> Log.NeverHandsOver
+                Fuel.HandToSuccessor -> Log.remaining slot log'
             , by
             }
+
+{- | Who reads the files a reviewer's worker handed over unread: none, at
+a level that leaves them unread ('unreadFiles'); a fresh successor; or
+that worker's agent, resumed with its context kept.
+-}
+data Cover = LeaveUnread | Successor (Set Path) | Resume AgentId (Set Path)
+    deriving stock (Eq, Show)
+
+{- | Who reads these files the slot's last worker left unread, by the
+'unreadFiles' row at the run's Fuel, the harness's tool that continues an
+agent, if it offers one, the agent bound to each span, and the slot's
+attempts, oldest first. Its agent is resumed when that worker was sent as a
+span bound to a known agent; a resumed worker that hands over again takes a
+successor, so each agent is resumed once. The resume window's expiry is the
+caller's to apply.
+-}
+cover ::
+    UnreadFiles ->
+    Maybe ToolName ->
+    Map SpanId AgentId ->
+    [Work.Attempt] ->
+    Set Path ->
+    Cover
+cover row continuer agents attempts files = case (row, continuer, resumable) of
+    (Fuel.LeaveUnread, _, _) -> LeaveUnread
+    (Fuel.HandToSuccessor, Nothing, _) -> Successor files
+    (Fuel.HandToSuccessor, Just _, Nothing) -> Successor files
+    (Fuel.HandToSuccessor, Just _, Just agent) -> Resume agent files
+  where
+    resumable = case reverse attempts of
+        Work.Attempt {origin = Work.Sent span'} : _ -> Map.lookup span' agents
+        Work.Attempt {origin = Work.Recorded} : _ -> Nothing
+        Work.Attempt {origin = Work.Continued _} : _ -> Nothing
+        [] -> Nothing
 
 {- | How an attempt settles: its hand-back taken, with the events its block
 adds, in order, the token its end records and what of it the kernel did not
