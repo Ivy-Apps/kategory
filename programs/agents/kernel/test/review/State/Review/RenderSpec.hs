@@ -2,6 +2,7 @@
 module State.Review.RenderSpec (spec) where
 
 import Control.Monad (guard)
+import Data.ByteString qualified as ByteString
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit)
 import Data.Foldable (for_, toList)
 import Data.List (sort)
@@ -14,6 +15,7 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text (decodeUtf8, encodeUtf8)
 import Hedgehog (Gen, annotate, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -34,6 +36,7 @@ import State.Review.Finding (
     Exposure (..),
     Finding (..),
     FindingId (..),
+    Line,
     Location (..),
     Marker (..),
     MergeVerdict (..),
@@ -52,13 +55,16 @@ import State.Review.Finding (
     linesEnd,
     linesStart,
     linesText,
+    locationText,
     oneLine,
     parseMarker,
     parsePath,
     pathText,
+    readLocation,
     renderMarker,
     roundNumber,
     spanning,
+    titleKey,
  )
 import State.Review.FindingGen (
     genCategory,
@@ -98,9 +104,11 @@ import State.Review.Render (
     Hunks,
     InlineComment (..),
     Item (..),
+    Kept (..),
     Part (..),
     Placement (..),
     PostedBullet (PostedBullet),
+    Posting (..),
     Priority (..),
     ReviewPart (..),
     ReviewView (..),
@@ -111,11 +119,14 @@ import State.Review.Render (
     anchored,
     codeSpan,
     fitParts,
+    keptFinding,
     markdownText,
     parseBullets,
     parseHeader,
     parseInline,
     partsText,
+    permalink,
+    placement,
     reviewParts,
     verdictOf,
  )
@@ -1366,7 +1377,102 @@ spec = describe "State.Review.Render" $ do
                 for_ ([added | not (null findings)] <> [lifted]) $ \(before, after) ->
                     assert (verdictOf after `noLaxerThan` verdictOf before)
 
+    describe "grouping in a pr-review" $ do
+        it
+            "links a file at a commit, its path encoded, its lines as GitHub anchors them"
+            $ map
+                (permalink (Url "https://github.com/o/r") headOf)
+                [ InFile (path "docs/\252#1.md")
+                , atLine limiter (line 3)
+                , limiterAt 3 5
+                ]
+                `shouldBe` [ "https://github.com/o/r/blob/" <> sha <> "/docs/%C3%BC%231.md?plain=1"
+                           , "https://github.com/o/r/blob/" <> sha <> "/src/limiter.ts?plain=1#L3"
+                           , "https://github.com/o/r/blob/" <> sha <> "/src/limiter.ts?plain=1#L3-L5"
+                           ]
+        it "law: a permalink reads back as its location" $ hedgehog $ do
+            location <-
+                forAll
+                    ( Gen.choice
+                        [ InFile <$> genHostilePath
+                        , AtLines <$> genHostilePath <*> (spanning <$> genAnyLine <*> genAnyLine)
+                        ]
+                    )
+            let link = permalink (Url "https://github.com/o/r") headOf location
+                (encoded, fragment) =
+                    Text.breakOn
+                        "?plain=1"
+                        (Text.drop (Text.length ("https://github.com/o/r/blob/" <> sha <> "/")) link)
+                lines' = Text.replace "-L" "-" (Text.drop (Text.length "?plain=1#L") fragment)
+            -- A colon ends the path, so a path holding @#L1@ never reads as lines.
+            readLocation (percentDecoded encoded <> ":" <> lines')
+                === Just location
+        it "law: posts the same comments whatever the findings' order" $ hedgehog $ do
+            (hunks, view) <- forAll genRepeats
+            shuffled <- forAll (Gen.shuffle view.findings)
+            commentsIn (rendered hunks view {findings = shuffled})
+                === commentsIn (rendered hunks view)
+        it "law: keeps every place, listed or counted, all listed up to 20" $ hedgehog $ do
+            (hunks, view) <- forAll genRepeats
+            let places = map (placesIn . snd) (commentsIn (rendered hunks view))
+                posted = [codeSpan (locationText kept.finding.location) | kept <- postedIn hunks view]
+                listed = concatMap fst places
+            cover 20 "a group of two or more" (any ((> 1) . length . fst) places)
+            cover 3 "a group past 20 places" (any ((> 0) . snd) places)
+            sum [length shownPlaces + more | (shownPlaces, more) <- places]
+                === length posted
+            if all ((== 0) . snd) places
+                then sort listed === sort posted
+                else assert (all (`elem` posted) listed)
+        it "law: posts one comment per category and title, read back as its anchor" $
+            hedgehog $ do
+                (hunks, view) <- forAll genRepeats
+                let comments = commentsIn (rendered hunks view)
+                    keys =
+                        [ (kind, titleKey finding.title)
+                        | (_, body) <- comments
+                        , Just (finding, _) <- [parseInline body]
+                        , Just (_, kind, _) <- [parseHeader (Text.takeWhile (/= '\n') body)]
+                        ]
+                length keys === length comments
+                Set.size (Set.fromList keys) === length keys
+        it "law: a finding alone in its key posts the comment it would with no repeat" $
+            hedgehog $ do
+                (hunks, view) <- forAll genRepeats
+                let singles =
+                        [ (finding.id, body)
+                        | (_, body) <- commentsIn (rendered hunks view)
+                        , not ("**Found in " `Text.isInfixOf` body)
+                        , Just (finding, _) <- [parseInline body]
+                        ]
+                    apart fid =
+                        view
+                            { findings =
+                                [ if f.id == fid
+                                    then (f, d)
+                                    else (f {title = text (nonBlankText f.title <> " zq" <> Text.pack (show k))}, d)
+                                | (k, (f, d)) <- zip [1 :: Int ..] view.findings
+                                ]
+                            }
+                for_ singles $ \(fid, body) ->
+                    assert (body `elem` map snd (commentsIn (rendered hunks (apart fid))))
+        it "law: every comment fits the body limit, whatever the titles and paths" $
+            hedgehog $ do
+                (hunks, view) <- forAll genRepeats
+                for_ (commentsIn (rendered hunks view)) $ \(_, body) ->
+                    assert (bodyBytes body <= bodyLimit)
+        it "lists no more places than fit, a long path's group within the body limit" $
+            let long k = path (Text.replicate 400 "d/" <> "f" <> Text.pack (show k) <> ".ts")
+                many = [repeatAt (long k) 1 k "The limit resets." | k <- [1 .. 30]]
+                review =
+                    rendered
+                        (Map.fromList [(long k, [Hunk 1 5]) | k <- [1 .. 30 :: Natural]])
+                        (repeatsView many)
+             in map (bodyBytes . snd) (commentsIn review) `shouldSatisfy` all (<= bodyLimit)
+
     describe "golden" $ do
+        it "renders a pr-review's repeats as one comment listing both places" $
+            goldenReview "review/pr-review-grouped.md" groupedHunks groupedView
         it "renders a clean review" $
             goldenReview "review/clean.md" Map.empty cleanView
         it "renders a review whose verdict is Changes needed" $
@@ -1591,6 +1697,183 @@ codeSpanContent spanText = do
             && Text.any (/= ' ') inner
             then Text.drop 1 (Text.dropEnd 1 inner)
             else inner
+
+-- | Each comment's place and body, sorted: what a reader sees, whatever the order posted.
+commentsIn :: Rendered -> [(Text, Text)]
+commentsIn review =
+    sort
+        ( [ (pathText c.path <> ":" <> linesText c.lines, markdownText c.body)
+          | c <- review.inline
+          ]
+            <> [(pathText c.path, markdownText c.body) | c <- review.fileLevel]
+        )
+
+{- | A comment's places: each listed one's link text, and how many more it
+counts. A single finding's comment lists its own location alone.
+-}
+placesIn :: Text -> ([Text], Int)
+placesIn body = case filter ("**Found in " `Text.isPrefixOf`) (Text.splitOn "\n\n" body) of
+    block : _ ->
+        let items = drop 1 (Text.lines block)
+         in ( [ Text.drop 3 (fst (Text.breakOn "](" item))
+              | item <- items
+              , "- [" `Text.isPrefixOf` item
+              ]
+            , sum
+                [ n
+                | item <- items
+                , Just rest <- [Text.stripPrefix "- and " item]
+                , (n, _) : _ <- [reads (Text.unpack rest)]
+                ]
+            )
+    [] ->
+        ( maybe
+            []
+            (\(finding, _) -> [codeSpan (locationText finding.location)])
+            (parseInline body)
+        , 0
+        )
+
+-- | The kept findings that post a comment, inline or on a file.
+postedIn :: Hunks -> ReviewView -> [Kept]
+postedIn hunks view =
+    [ kept
+    | (f, Kept severity category) <- view.findings
+    , let kept = keptFinding view f severity category
+    , Posts placed <- [placement hunks view.round kept]
+    , case placed of
+        Inline _ _ -> True
+        FileLevel _ -> True
+        Summary -> False
+    ]
+
+-- | RFC 3986 percent-encoding undone, the bytes read as UTF-8.
+percentDecoded :: Text -> Text
+percentDecoded = Text.decodeUtf8 . ByteString.pack . bytes . Text.unpack
+  where
+    bytes = \case
+        '%' : a : b : rest | [(n, "")] <- readHex [a, b] -> n : bytes rest
+        c : rest -> ByteString.unpack (Text.encodeUtf8 (Text.singleton c)) <> bytes rest
+        [] -> []
+
+-- | The commit 'viewWith' reviews.
+headOf :: Sha
+sha :: Text
+(headOf, sha) = (Sha hex, hex)
+  where
+    hex = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
+
+genAnyLine :: Gen Line
+genAnyLine = line <$> Gen.integral (Range.linear 1 40)
+
+{- | A pr-review whose findings, mostly Proven, reuse two titles in case and
+space variants, now and then any title, on a few files: groups of repeats,
+now and then one past 20 places, some in the summary alone.
+-}
+genRepeats :: Gen (Hunks, ReviewView)
+genRepeats = do
+    current <- round' <$> Gen.integral (Range.linear 1 2)
+    paths <- Gen.list (Range.linear 1 3) genHostilePath
+    hunks <-
+        Map.fromList
+            <$> traverse (\p -> (p,) . pure . Hunk 1 <$> Gen.integral (Range.linear 0 40)) paths
+    -- Now and then one group past 20: one title and category, all posted.
+    past20 <- Gen.frequency [(4, pure False), (1, pure True)]
+    raw <-
+        if past20
+            then
+                Gen.list
+                    (Range.linear 21 26)
+                    (genRepeat ["The limit resets."] [Bug Confirmed] 0 paths)
+            else
+                Gen.list
+                    (Range.linear 0 8)
+                    (genRepeat titles [Bug Confirmed, Bug Potential, Design] 1 (docs : paths))
+    findings <-
+        traverse
+            ( \(k, (finding, decision, verification)) -> do
+                raised <-
+                    if past20
+                        then pure current
+                        else round' <$> Gen.integral (Range.linear 1 (roundNumber current))
+                pure
+                    ( (finding {id = FindingId raised (LaneId TestsLane) (no k)}, decision)
+                    , verification
+                    )
+            )
+            (zip [1 ..] raw)
+    pure
+        ( hunks
+        , (viewWith current (map fst findings))
+            { flow = PrReview
+            , verifications = Map.fromList [(f.id, v) | ((f, _), v) <- findings]
+            }
+        )
+  where
+    titles = ["The limit resets.", "Bursts pass the limit."]
+    -- The weight of any title and of an Unproven verdict, against 5.
+    genRepeat bases categories rare places = do
+        title <-
+            Gen.frequency [(5, Gen.element bases >>= respelled), (rare, genReviewText)]
+        category <- Gen.element categories
+        triaged <- genSeverity
+        at <- Gen.element places
+        n <- Gen.integral (Range.linear 1 45)
+        verification <-
+            Gen.frequency
+                [
+                    ( 5
+                    , (\severity -> Proven severity (quoted (pathText at) n "x") Nothing FixKept)
+                        <$> genSeverity
+                    )
+                , (rare, pure (Unproven (reason "No path shown.")))
+                ]
+        finding <- genFinding (pure (findingId "1.tests.1")) (pure (atLine at (line n)))
+        pure (finding {title}, Kept triaged category, verification)
+    respelled raw =
+        text
+            <$> Gen.element [raw, Text.toUpper raw, "  " <> raw, Text.replace " " "   " raw]
+
+{- | Two Proven Bugs whose titles differ in case and space alone, on a
+@__init__@ file and a path with a star: one comment, both places.
+-}
+groupedView :: ReviewView
+groupedView =
+    repeatsView
+        [ repeatAt (path "src/__init__.py") 3 1 "The limit resets."
+        , repeatAt (path "src/a*b.py") 7 2 "the  LIMIT resets."
+        ]
+
+groupedHunks :: Hunks
+groupedHunks =
+    Map.fromList
+        [(path "src/__init__.py", [Hunk 1 20]), (path "src/a*b.py", [Hunk 1 20])]
+
+-- | A pr-review of these findings, each Proven a Major on its own line.
+repeatsView :: [(Finding FindingId, Decision)] -> ReviewView
+repeatsView findings =
+    (viewWith (round' 1) findings)
+        { flow = PrReview
+        , verifications =
+            Map.fromList
+                [ (f.id, Proven Major (quoted (pathText at) n "x") Nothing FixKept)
+                | (f, _) <- findings
+                , AtLines at lines' <- [f.location]
+                , let n = lineNumber (linesStart lines')
+                ]
+        }
+
+-- | A Major Bug of this title on a line, numbered @1.tests.k@.
+repeatAt :: Path -> Natural -> Natural -> Text -> (Finding FindingId, Decision)
+repeatAt at n k title =
+    ( resets
+        { id = FindingId (round' 1) (LaneId TestsLane) (no k)
+        , location = atLine at (line n)
+        , title = text title
+        , exposure = Stated Exposed
+        }
+    , Kept Major (Bug Confirmed)
+    )
 
 -- * Generators
 

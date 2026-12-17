@@ -66,6 +66,7 @@ import State.Review.Finding (
     roundText,
     severityText,
     spanning,
+    titleKey,
  )
 import State.Review.FindingGen (
     genFinding,
@@ -523,6 +524,14 @@ spec = describe "State.Review.Finding" $ do
                 )
                 -- printf 'src/a.ts\0requirements\0leaks the key' | sha256sum
                 `shouldBe` "179db7f084faf9fb7285330019382de87911456b893e77d247c6f1dfda8421bd"
+
+    describe "titleKey" $
+        it "folds case and collapses spaces, as the fingerprint reads a title" $
+            map (titleKey . text) ["  Leaks   the KEY ", "leaks the key", "Leaks the keys"]
+                `shouldBe` [ titleKey (text "leaks the key")
+                           , titleKey (text "leaks the key")
+                           , titleKey (text "leaks the keys")
+                           ]
 
     describe "origin" $ do
         it "is this round for an id raised in it, else the round that raised it" $ do

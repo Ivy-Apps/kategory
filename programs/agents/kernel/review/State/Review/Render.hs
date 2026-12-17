@@ -30,6 +30,7 @@ module State.Review.Render (
     placement,
     anchored,
     codeSpan,
+    permalink,
     PostedBullet (..),
     parseBullets,
     parseInline,
@@ -404,11 +405,11 @@ placesBlock link (anchor :| members) = case members of
                 "\n"
                 ( ("**Found in " <> tshow (length group) <> " places:**")
                     : listed
-                    <> [ "- and "
-                        <> counted (length group - length listed) "more place" "more places"
-                        <> ", listed in the summary"
-                       | length listed < length group
-                       ]
+                        <> [ "- and "
+                                <> counted (length group - length listed) "more place" "more places"
+                                <> ", listed in the summary"
+                           | length listed < length group
+                           ]
                 )
             )
   where
@@ -978,7 +979,9 @@ data Side = L | R
 -- | @L3@, or @L3-L5@ for more than one line: GitHub's line fragment, with no @#@.
 lineAnchor :: Side -> Lines -> Text
 lineAnchor side lines' =
-    letter <> lineText (linesStart lines') <> foldMap (("-" <>) . (letter <>) . lineText) (rangeEnd lines')
+    letter
+        <> lineText (linesStart lines')
+        <> foldMap (("-" <>) . (letter <>) . lineText) (rangeEnd lines')
   where
     letter = case side of
         L -> "L"
