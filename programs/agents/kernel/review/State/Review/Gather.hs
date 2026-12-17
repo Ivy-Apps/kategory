@@ -35,6 +35,7 @@ module State.Review.Gather (
     SimilarCommit (..),
     parseSimilarCommits,
     SimilarPr (..),
+    PrStatus (..),
     parseSimilarPrs,
     similarPrsBody,
     similarCommitsBody,
@@ -52,7 +53,7 @@ import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.ByteString qualified as ByteString
 import Data.Char (isOctDigit, ord)
 import Data.Containers.ListUtils (nubOrdOn)
-import Data.Either (partitionEithers)
+import Data.Either (fromRight, partitionEithers)
 import Data.List (isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -62,7 +63,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Text.Read (decimal)
-import Data.Time (UTCTime)
+import Data.Time (Day, UTCTime, utctDay)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Traversable (for)
 import Numeric (readOct)
@@ -143,7 +144,9 @@ gatherDocument =
             <> commentsField 100
             <> " } }"
         , "      reviews(first: 100) { totalCount nodes { " <> commentFields <> " } }"
-        , "      " <> threadsField 100 100
+        , "      reviewThreads(first: 100) { totalCount nodes { path line subjectType diffSide isResolved isOutdated "
+            <> commentsField 100
+            <> " } }"
         , "    }"
         , "  }"
         , "}"
@@ -161,21 +164,11 @@ commentsField n =
 commentFields :: Text
 commentFields = "viewerDidAuthor author { login } authorAssociation createdAt body"
 
--- | A PR's first review threads, this many, each with its first comments, this many.
-threadsField :: Natural -> Natural -> Text
-threadsField threads comments =
-    "reviewThreads(first: "
-        <> tshow threads
-        <> ") { totalCount nodes { path line subjectType diffSide isResolved isOutdated "
-        <> commentsField comments
-        <> " } }"
-
-{- | The PR GitHub links each commit to, one alias per commit, in one call,
-with its description, comments and review threads. Each sha is a variable of
-its own: no sha text is spliced into the document. ctx names at most 10
-commits, so at most 10 PRs. Their pages are small: an earlier PR is context,
-not the PR under review, and at 100 per page GitHub answered a heavy PR with
-a 502. 10 comments, 10 threads of 5 comments: at most 700 comments in all.
+{- | The PR GitHub links each commit to, one alias per commit, in one call:
+only what a link line needs, never its description or discussion. An earlier
+PR is context the lead opens only when a finding hinges on it. Each sha is a
+variable of its own: no sha text is spliced into the document. ctx names at
+most 10 commits, so at most 10 PRs.
 -}
 similarPrsQuery :: Repo -> NonEmpty Sha -> GraphQl
 similarPrsQuery repo shas =
@@ -191,11 +184,7 @@ similarPrsQuery repo shas =
                             <> c
                             <> ": object(oid: $"
                             <> c
-                            <> ") { ... on Commit { associatedPullRequests(first: 1) { nodes { number title url state body "
-                            <> commentsField 10
-                            <> " "
-                            <> threadsField 10 5
-                            <> " } } } }"
+                            <> ") { ... on Commit { associatedPullRequests(first: 1) { nodes { number title url state mergedAt } } } }"
                        | c <- aliases
                        ]
                     <> ["  }", "}"]
@@ -781,36 +770,48 @@ parseSimilarCommits = traverse row . filter (not . Text.null) . Text.lines
         (raw, subject) | Just sha <- parseSha raw -> Right (SimilarCommit sha (Text.drop 1 subject))
         _ -> Left ("not a similar commit: " <> Text.unpack line)
 
--- | An earlier PR, with what was said on it.
+-- | An earlier PR, as a link: its discussion stays on GitHub.
 data SimilarPr = SimilarPr
     { number :: Natural
     , title :: Text
     , url :: Text
-    , state :: Text
-    , body :: Text
-    , comments :: Page Comment
-    , threads :: Page Thread
+    , status :: PrStatus
     }
     deriving stock (Eq, Show)
 
-{- | 'similarPrsQuery''s reply, each commit with its PR. A commit GitHub does
-not know is null and one it links to no PR has none: both have no PR. An
-execution error under a commit leaves the whole source unread; one
-elsewhere is 'Left'.
+{- | Where an earlier PR stands. A merged PR's day is 'Nothing' when GitHub
+gave no readable @mergedAt@. A @state@ GitHub may add later is
+'StatusUnknown', its text never echoed.
+-}
+data PrStatus = Merged (Maybe Day) | Open | Closed | StatusUnknown
+    deriving stock (Eq, Show)
+
+{- | 'similarPrsQuery''s reply, each commit with its PR. Total: an earlier
+PR is context, so a bad reply never fails the gather. A commit GitHub does
+not know is null, one it links to no PR has none and one whose PR node is
+malformed is skipped: all three have no PR. An execution error under a
+commit leaves the whole source unread, named by its kind; any other error,
+or a reply with no repository object, leaves it unread with no kind.
 -}
 parseSimilarPrs ::
     NonEmpty SimilarCommit ->
     Value ->
-    Either String (Readable [(SimilarCommit, Maybe SimilarPr)])
-parseSimilarPrs commits value = do
-    readable <- optionalErrors [["repository", alias] | (alias, _) <- aliased] value
-    flip parseEither value $ withObject "reply" $ \reply -> do
-        repo <- objectAt ["data", "repository"] reply
-        for readable $ \() -> for aliased $ \(alias, commit) -> do
-            object <- repo .: Key.fromText alias
-            (commit,) . join <$> traverse firstPr object
+    Readable [(SimilarCommit, Maybe SimilarPr)]
+parseSimilarPrs commits value =
+    fromRight (Unreadable Nothing) $
+        optionalErrors [["repository", alias] | (alias, _) <- aliased] value >>= \case
+            Unreadable kind -> Right (Unreadable kind)
+            Readable () -> flip parseEither value $ withObject "reply" $ \reply -> do
+                repo <- objectAt ["data", "repository"] reply
+                Readable
+                    <$> for
+                        aliased
+                        (\(alias, commit) -> (commit,) <$> (prOf repo alias <|> pure Nothing))
   where
     aliased = zip commitAliases (NonEmpty.toList commits)
+    prOf repo alias = do
+        object <- repo .: Key.fromText alias
+        join <$> traverse firstPr object
     firstPr = withObject "commit" $ \o -> do
         prs <- o .: "associatedPullRequests" >>= (.: "nodes")
         traverse pr (listToMaybe prs)
@@ -819,35 +820,54 @@ parseSimilarPrs commits value = do
             <$> o .: "number"
             <*> o .: "title"
             <*> o .: "url"
-            <*> o .: "state"
-            <*> bodyOf o
-            <*> commentsOf o
-            <*> threadsOf o
+            <*> (o .: "state" >>= statusOf o)
+    statusOf o = \case
+        "MERGED" -> Merged <$> ((fmap utctDay <$> o .:? "mergedAt") <|> pure Nothing)
+        "OPEN" -> pure Open
+        "CLOSED" -> pure Closed
+        (_ :: Text) -> pure StatusUnknown
 
-{- | Each commit, newest first, with its PR. GitHub lists a commit's PRs
-oldest first, so the PR is the first to carry the commit, usually the one
-that merged it. Then each PR once, with its description and its comments
-and review threads as one 'timeline': untrusted text, never a finding.
+{- | Each earlier PR once, as one link line, in the order of the newest
+commit that carries it. GitHub lists a commit's PRs oldest first, so a
+commit's PR is the first to carry it, usually the one that merged it. Then
+the commits with no PR. A title is untrusted text: its line breaks become
+spaces, so one PR is one line.
 -}
 similarPrsBody :: [(SimilarCommit, Maybe SimilarPr)] -> Text
-similarPrsBody = \case
-    [] -> ""
-    commits ->
-        paragraphs $
-            Text.intercalate
-                "\n"
-                ( "Earlier commits on the changed paths, newest first, each with the first PR that carries it:\n"
-                    : [commitLine c <> ": " <> maybe "no PR" prLine found | (c, found) <- commits]
-                )
-                : concatMap prPart (nubOrdOn (.number) (mapMaybe snd commits))
+similarPrsBody commits =
+    paragraphs . filter (not . Text.null) $
+        [ case nubOrdOn (.number) (mapMaybe snd commits) of
+            [] -> ""
+            prs ->
+                Text.intercalate "\n" $
+                    "Earlier PRs on the changed paths, newest first:\n" : map prLine prs
+        , similarCommitsBody [c | (c, Nothing) <- commits]
+        ]
   where
     prLine pr =
-        "#" <> tshow pr.number <> " " <> pr.title <> " (" <> pr.state <> ") " <> pr.url
-    prPart pr =
-        ("## " <> prLine pr)
-            : [capped pr.body | not (Text.null pr.body)]
-                <> timeline pr.comments [] pr.threads.nodes
-                <> unreadLine pr.threads "review thread" "review threads"
+        "- #"
+            <> tshow pr.number
+            <> " "
+            <> oneLine pr.title
+            <> statusText pr.status
+            <> " "
+            <> oneLine pr.url
+    statusText = \case
+        Merged (Just day) -> " (merged " <> Text.pack (iso8601Show day) <> ")"
+        Merged Nothing -> " (merged)"
+        Open -> " (open)"
+        Closed -> " (closed)"
+        StatusUnknown -> ""
+
+{- | Text on one line: each run of whitespace one space. 'Data.Char.isSpace'
+misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR, which some renderers
+still break on.
+-}
+oneLine :: Text -> Text
+oneLine =
+    Text.unwords
+        . Text.words
+        . Text.map (\c -> if c `elem` ['\x85', '\x2028', '\x2029'] then ' ' else c)
 
 -- | Each commit, newest first, with no PR looked up: a diff with no PR asks GitHub nothing.
 similarCommitsBody :: [SimilarCommit] -> Text
