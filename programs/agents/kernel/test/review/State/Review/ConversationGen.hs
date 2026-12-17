@@ -30,7 +30,12 @@ import State.Review.Conversation (
     trusted,
     trustedValue,
  )
-import State.Review.Finding (Marker (FindingMarker), Stated (Unstated), atLine, renderMarker)
+import State.Review.Finding (
+    Marker (FindingMarker),
+    Stated (Unstated),
+    atLine,
+    renderMarker,
+ )
 import State.Review.FindingGen (genFindingId, genPath, genRound)
 import State.Review.Fixtures (findingId, line, path, round')
 import State.Review.Gather (threadOwner)
@@ -83,7 +88,8 @@ genThread genBody = do
     genOurs =
         Gen.choice
             [ pure limiterInline
-            , (\body fid posted -> body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated))
+            , ( \body fid posted -> body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated)
+              )
                 <$> genBody
                 <*> genFindingId
                 <*> genRound
