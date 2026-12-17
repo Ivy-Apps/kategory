@@ -365,7 +365,9 @@ renderRefusal = \case
     NoReach severity ->
         "a Proven "
             <> severityText severity
-            <> " needs a reach: the locations from an entry point to the flagged line"
+            <> " needs a reach: the locations from an entry point to the flagged line. \
+               \An entry point with no caller, such as a CLI or a script, is its own reach: \
+               \the lines that read argv or main, or the workflow step or cron line that runs it"
     QuoteNotAt evidence ->
         "the quote `"
             <> quoteText evidence.quote

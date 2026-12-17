@@ -71,6 +71,7 @@ import State.Run.Event (
     stepTook,
  )
 import State.Run.EventGen (plannedShard, requirementId, shardId)
+import State.Run.Work.Verifier qualified as Verifier
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.ReviewRun (Outcome (ReviewPlanDone))
 import System.FilePath ((</>))
@@ -1511,6 +1512,29 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             advised <- succeeded =<< state world ["next"]
 
             take 1 advised `shouldBe` ["RUN wait for each verifier"]
+
+        it
+            "refuses a verifier spawn whose prompt lacks the kernel's brief, naming the line that prints it"
+            $ \world -> do
+                atVerifying [major] world
+                before' <- count "span_started" world
+                started <-
+                    hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
+                after' <- count "span_started" world
+
+                ( fmap
+                        ("fix: state brief verifier --verifier 1" `Text.isInfixOf`)
+                        (denialOf started)
+                    , after'
+                    )
+                    `shouldBe` (Just True, before')
+
+        it "admits a verifier spawn whose prompt is its brief as printed" $ \world -> do
+            atVerifying [major] world
+            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            started <- hook world "spawn" (spawnedWith "verifier" "v1" (Text.unlines brief))
+
+            denialOf started `shouldBe` Nothing
 
         it "fences each finding's title, why and fix in the verifier's brief" $ \world -> do
             atVerifying [major] world
@@ -3264,7 +3288,10 @@ putApiAtHead world =
                 }
         )
 
--- | The lead spawns verifier @agent@ on this group, its spawner's hook binding it.
+{- | The lead spawns verifier @agent@ on this group, its spawner's hook
+binding it. Its prompt holds the line only the kernel's brief holds, so the
+spawn hook admits it.
+-}
 spawnVerifier :: IORef World -> Text -> Text -> IO ()
 spawnVerifier world agent group = do
     _ <-
@@ -3272,7 +3299,11 @@ spawnVerifier world agent group = do
             =<< hook
                 world
                 "spawn"
-                (spawnedWith "verifier" agent ("Verifier: " <> group <> "\nCheck it.\n"))
+                ( spawnedWith
+                    "verifier"
+                    agent
+                    (Text.unlines ["Verifier: " <> group, Verifier.briefMarker, "Check it."])
+                )
     _ <- succeeded =<< hook world "bind" (spawnResultOf "verifier" agent)
     pure ()
 

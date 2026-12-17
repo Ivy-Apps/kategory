@@ -222,8 +222,11 @@ spec = describe "State.Review.Verification" $ do
             renderRefusal (QuoteNotAt (evidenceAt 3 "  x = 1 "))
                 `shouldBe` "the quote `x = 1` is not on src/a.hs:3"
 
-        it "names the severity that needs a reach" $
-            renderRefusal (NoReach Blocker) `shouldSatisfy` Text.isInfixOf "Blocker"
+        it "names the severity that needs a reach and an entry point's own reach" $
+            renderRefusal (NoReach Blocker)
+                `shouldBe` "a Proven Blocker needs a reach: the locations from an entry point to the flagged line. \
+                           \An entry point with no caller, such as a CLI or a script, is its own reach: \
+                           \the lines that read argv or main, or the workflow step or cron line that runs it"
 
         it "names the file read for a missing file or base" $
             map renderRefusal [FileAbsent (evidenceAt 3 "x"), NoBase (evidenceAt 3 "x")]

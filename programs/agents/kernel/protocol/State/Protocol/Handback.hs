@@ -16,6 +16,7 @@ module State.Protocol.Handback (
     areaNames,
     parseHandback,
     proseLines,
+    tokenPayload,
     lineOneWord,
     messageGaps,
     messageGapLines,
@@ -304,6 +305,12 @@ proseLines message = filter (not . readsLine) $ case tokenWordOf first of
     Nothing -> first : rest
   where
     (first, rest) = lineOne message
+
+-- | Line 1's text after its token word, when it opens with one: prose 'proseLines' leaves out.
+tokenPayload :: Text -> Maybe Text
+tokenPayload message = snd (tokenSplit first) <$ tokenWordOf first
+  where
+    first = fst (lineOne message)
 
 -- | Whether 'parseHandback' reads this line, below line 1: a trailer, a @Gap:@ line or a ruling.
 readsLine :: Text -> Bool

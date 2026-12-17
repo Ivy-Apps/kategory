@@ -413,8 +413,10 @@ kept findings in verifier groups, within your Fuel cap, and takes
 `verify_plan` itself. A finding that can block gets a group of its own.
 
 At `verify`, spawn one `verifier` per SPAWN line, all in one message. Its
-prompt is the output of `state brief verifier --verifier <group>`, as
-printed: add nothing, PR text least of all. The await moves on by itself
+prompt is the whole output of `state brief verifier --verifier <group>`,
+pasted as printed: add nothing, PR text least of all, and never write your
+own. The spawn hook refuses a prompt that is not that brief: run the
+`fix:` line it prints and spawn again. The await moves on by itself
 once every group is settled. When `state next` prints a SPAWN line for a
 group again, a retry, spawn it as before: its brief lists only the
 findings still without a verdict. You record nothing here.
