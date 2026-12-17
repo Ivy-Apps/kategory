@@ -93,6 +93,19 @@ It is built for the author's headless "software factory" server. On a laptop
 the factory-only parts do not apply: push notifications and PR-activity
 wake-ups.
 
+### Headless `claude -p`
+
+After each turn a sleeper waits about 30 minutes, then nudges a stalled
+lead. It is on by default. In a headless `claude -p` run it keeps the
+process open after the last answer, until the sleep ends. Turn it off for
+such a run:
+
+```sh
+KATEGORY_WAKE=off claude-kategory -p "<prompt>"
+```
+
+Only the exact value `off` turns it off.
+
 ## What you can change
 
 - **Yours, kept across launches:** login, `settings.json` (`/model`,
@@ -201,11 +214,11 @@ export DEEPSEEK_API_KEY=<your key>
 nix run "github:Ivy-Apps/kategory#opencode-kategory"
 ```
 
-Every skill is also a command. Arguments pass through to `opencode`. Run one
-headless, with no UI:
+Every skill is also a command. Arguments pass through to `opencode`. Run a
+lead agent headless, with no UI:
 
 ```sh
-opencode-kategory run --command engineer "<task>"
+opencode-kategory run --agent engineer "<task>"
 ```
 
 In a CI runner such as GitHub Actions, use the headless flavor below.

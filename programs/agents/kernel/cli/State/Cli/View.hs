@@ -184,6 +184,7 @@ import State.Run.Work.Verifier qualified as Verifier
 import State.Show (timeText, tshow)
 import State.Step.Artifact (
     Base (..),
+    DraftPr (..),
     EpicName,
     baseText,
     epicNameText,
@@ -708,9 +709,13 @@ reviewBrief state worktree flow =
             <> " && "
             <> Text.stripEnd (initLine state flow "<dir>" Nothing)
             <> " "
-            <> maybe "--base <branch>" (("--pr " <>) . urlText) (Fold.recordedPr state)
+            <> reviewed
         , fuelStep flow
         ]
+  where
+    reviewed = case Fold.recordedPrUrl state of
+        Just pr -> "--pr " <> urlText pr
+        Nothing -> "--base " <> maybe "<branch>" (branchText . (.base)) state.drafted
 
 -- | A brief for a child engineer or 10x that takes no task.
 requestBrief :: RunState -> FlowName -> Text

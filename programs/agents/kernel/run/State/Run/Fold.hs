@@ -99,6 +99,7 @@ module State.Run.Fold (
     standingOf,
     over,
     recordedPr,
+    recordedPrUrl,
     forks,
     awaitedOpen,
     awaitedBy,
@@ -320,7 +321,7 @@ import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
-import State.Step.Artifact (NonBlank, Sha)
+import State.Step.Artifact (NonBlank, Sha, parsePrUrl, urlText)
 import State.Step.Build (BuildStep, Outcome (..))
 import State.Step.Catalog (AnyOutcome (..), AnyStep (..), Layer (..), stepNamed)
 import State.Step.Fan (
@@ -3545,6 +3546,12 @@ nodeName = \case
 -- | The PR the run recorded last: the one it published, else its draft.
 recordedPr :: RunState -> Maybe Url
 recordedPr state = state.published <|> (.url) <$> state.drafted
+
+{- | 'recordedPr' when it is a GitHub PR URL. Nothing for a draft that only
+names a word, as @draft.done local@ records.
+-}
+recordedPrUrl :: RunState -> Maybe Url
+recordedPrUrl state = parsePrUrl . urlText =<< recordedPr state
 
 standingOf :: RunState -> Standing
 standingOf state = case (state.stopped, state.at) of

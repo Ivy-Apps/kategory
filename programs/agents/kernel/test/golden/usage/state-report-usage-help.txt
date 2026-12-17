@@ -1,8 +1,8 @@
 Usage: state report usage [--since <time>] [--until <time>] [--window 5h|week]
                           [--run <run>] [--by <group,...>]
 
-  Per group, the tokens of the model requests runs claim (v_usage); estimated 1:
-  some counts are estimates
+  Per group, the tokens of every model request (v_usage), with --run only its
+  tree's; estimated 1: some counts are estimates
 
 Available options:
   --since <time>           only requests at or after this RFC 3339 time, by each

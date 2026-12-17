@@ -279,8 +279,8 @@ export default {
       const said = await askEnded(parent, end, assistantMessages(end.childID));
       queue(parent, said.context);
     };
-    // A child no longer running at its parent's idle whose notice has not
-    // reached the plugin yet: events lag the hooks, and `run` may exit first.
+    // A child no longer running at its parent's idle or model request whose
+    // notice has not reached the plugin yet: events lag the hooks, and `run` may exit first.
     const endFinished = async (parent, childID) => {
       const { agent, outcome } = await ctx.session.get({ sessionID: childID });
       const state = endStates[outcome];
@@ -288,6 +288,14 @@ export default {
         await endChild(parent, { childID, agent: agent ?? null, state });
       }
     };
+    // Each finished child of the subagent tool under `parent`, but those in
+    // `live`, which the caller knows still run.
+    const endFinishedUnder = (parent, live) =>
+      Promise.all(
+        runningUnder(parent)
+          .filter((child) => !spawned.has(child) && !live.includes(child))
+          .map((child) => endFinished(parent, child)),
+      );
 
     // Transforms run in the order they were registered, and OpenCode registers
     // the one adding the user's skills after every plugin's. So each catalog
@@ -661,6 +669,9 @@ export default {
         });
         queue(sessionID, said.context);
       }
+      // A finished child's hand-back reaches this request, whether or not
+      // its session.synthetic came.
+      await endFinishedUnder(sessionID, []);
       if ((await rootOf(sessionID)) === sessionID) {
         request.system.push(textPart(leadProse));
       }
@@ -749,11 +760,7 @@ export default {
       const children = idle.background
         .filter((job) => job.kind === "subagent" && job.sessionID === sessionID)
         .map((job) => job.childSessionID);
-      await Promise.all(
-        runningUnder(sessionID)
-          .filter((child) => !spawned.has(child) && !children.includes(child))
-          .map((child) => endFinished(sessionID, child)),
-      );
+      await endFinishedUnder(sessionID, children);
       const said = await ask(sessionID, "idle", {
         running: children,
         messages: await assistantMessages(sessionID),

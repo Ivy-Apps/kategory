@@ -66,6 +66,7 @@ import State.Run.Observation (
 import State.Run.RunGen (forkGraph, g, happyPath, loadSteps, runAt, toSlice)
 import State.Run.SelfResume (Tokens (..))
 import State.Run.Tier (Tier (..))
+import State.Step.Artifact (Branch (..), DraftPr (..), Url (..))
 import State.Step.Build (Outcome (SliceDone))
 import State.Step.Catalog (outcome)
 import State.Table (Steps, agentRoles)
@@ -397,6 +398,26 @@ spec = describe "the texts that need no run" $ do
                                 <> " && state init --notes <dir> --flow review --parent "
                                 <> runIdText run.run
                                 <> " --base <branch>"
+                            )
+                        )
+
+        it
+            "gives a review-lead under a run drafted locally the line that reviews its diff from the drafted base"
+            $ do
+                let (kids, forked) = forkedAt (Agents (AgentRole "review-lead"))
+                    run =
+                        forked
+                            { drafted = Just (DraftPr (Url "local") (Branch "epic/base") (Branch "feature"))
+                            }
+                (Text.lines <$> briefAt steps kids run (AgentRole "review-lead") Nothing)
+                    `shouldSatisfy` either
+                        (const False)
+                        ( elem
+                            ( "cd "
+                                <> Text.pack (absPathText run.start.worktree)
+                                <> " && state init --notes <dir> --flow review --parent "
+                                <> runIdText run.run
+                                <> " --base epic/base"
                             )
                         )
 
