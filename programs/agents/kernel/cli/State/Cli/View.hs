@@ -82,6 +82,7 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
+import State.Review.BodyKind (Reader (Verifier))
 import State.Review.Finding (
     Decision (..),
     Finding (..),
@@ -90,7 +91,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
-import State.Review.Packet (fenced, packet)
+import State.Review.Packet (fenced, packet, sources)
 import State.Review.Reviewer (ReviewerId (..), originText)
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
@@ -551,7 +552,9 @@ hand-back was rejected. A finding's id, place and kept severity stay outside
 the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
-step's brief where the run is. Refused for a group the run never planted.
+gathered sources a verifier reads, fenced as a reviewer's
+('State.Review.Packet.sources'), and the step's brief where the run is.
+Refused for a group the run never planted.
 -}
 verifierBrief ::
     Steps ->
@@ -581,6 +584,9 @@ verifierBrief steps g state agent group = do
                         (`Map.lookup` state.review.found)
                         (filter (`Map.notMember` state.review.verifications) (toList found.findings))
                     )
+                <> case sources Verifier state.review of
+                    [] -> []
+                    gathered -> "" : gathered
             )
             <> fold (stepBrief steps g state agent)
         )

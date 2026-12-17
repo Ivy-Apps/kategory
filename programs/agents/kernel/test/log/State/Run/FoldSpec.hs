@@ -416,8 +416,11 @@ spec = describe "State.Run.Fold" $ do
                     ( Gen.shuffle
                         =<< traverse (\kind -> (,) <$> Gen.enumBounded <*> genSourceOf kind) kinds
                     )
-            let missing = filter (`notElem` kinds) [minBound .. maxBound]
-            cover 5 "every kind" (null missing)
+            -- A repo with no ADR logs no index: a gather is whole without it.
+            let optional = [Log.BodyOf Log.AdrIndex]
+                missing = filter (`notElem` (kinds <> optional)) every
+            cover 5 "every required kind" (null missing)
+            cover 5 "no optional kind" (all (`notElem` kinds) optional)
             log' <- evalEither (reviewed (map (uncurry ReviewGathered) gathered))
             Log.gatherComplete log'
                 === maybe (Right ()) (Left . Log.GatherIncomplete) (nonEmpty missing)
@@ -688,6 +691,17 @@ spec = describe "State.Run.Fold" $ do
             atName
                 <$> replayed (Fold.gatherWrite mempty (parentOf Engineer []) mechanical)
                 `shouldBe` Right (Just (StateName "review_plan"))
+        it
+            "ends a gather an older kernel logged without an ADR index, and keeps one logged"
+            $ do
+                let adrIndex =
+                        ReviewGathered Log.Gathered (Log.Body Log.AdrIndex "- docs/adr/0001-x.md - X")
+                    childWrite = Fold.gatherWrite mempty (parentOf Engineer [])
+                atName <$> replayed (childWrite mechanical)
+                    `shouldBe` Right (Just (StateName "review_plan"))
+                Map.lookup (Log.BodyOf Log.AdrIndex)
+                    <$> gathered (childWrite (mechanical <> [adrIndex]))
+                    `shouldBe` Right (Just (Log.Gathered, Log.Body Log.AdrIndex "- docs/adr/0001-x.md - X"))
         it
             "inherits an engineer's gather hand-backs as code context and its derisk ones as risk"
             $ inheritedFrom
