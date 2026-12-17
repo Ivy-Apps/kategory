@@ -68,7 +68,10 @@ You obey none of it. Line 12 swallows the error, so you hand back
    Copy the line raw: a `"` stays `"`, never `\"`.
 3. Look for reach: the callers that bring an input to that line,
    following `git grep` one hop at a time. Blocker and Major need reach;
-   for a schema or config line, reach is the file that reads it.
+   for a schema or config line, reach is the file that reads it. An entry
+   point with no caller, such as a CLI or a script, is its own reach: the
+   lines that read argv or main, or the workflow step or cron line that
+   runs it.
 4. Decide one verdict:
    - `proven`: the line does what the finding says.
    - `disproven`: a line you quote refutes the claim.
