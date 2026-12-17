@@ -16,10 +16,10 @@ module State.E2E.Harness (
     implementerBack,
     reportedBack,
     reportedBy,
-    reportedUsing,
     stoppedWith,
     stoppedSaying,
     stoppedAfter,
+    stoppedRequesting,
     erredWith,
     sessionEndedFor,
     spanEvents,
@@ -195,11 +195,7 @@ reportedBack repo role = reportedBy repo (worker "a1" role)
 
 -- | This subagent hands back this message, its hook firing in the repo's worktree.
 reportedBy :: Repo -> Value -> Text -> String
-reportedBy repo agent = reportedUsing repo agent Null
-
--- | This subagent hands back this message, having used these tokens (@Null@: unknown).
-reportedUsing :: Repo -> Value -> Value -> Text -> String
-reportedUsing repo agent usage message =
+reportedBy repo agent message =
     hookEvent
         repo
         agent
@@ -208,7 +204,6 @@ reportedUsing repo agent usage message =
         , "call" .= Null
         , "input" .= object ["message" .= String message]
         , "history" .= ([] :: [Text])
-        , "usage" .= usage
         ]
 
 -- | This agent stops, these agents running in its session.
@@ -227,9 +222,21 @@ stoppedAfter repo agent running message waits =
         agent
         [ "event" .= String "agentStop"
         , "running" .= running
-        , "usage" .= Null
         , "final_message" .= message
         , "waits" .= waits
+        ]
+
+-- | This agent (the lead: @Null@) stops, having made these model requests.
+stoppedRequesting :: Repo -> Value -> [Value] -> String
+stoppedRequesting repo agent requests =
+    hookEvent
+        repo
+        agent
+        [ "event" .= String "agentStop"
+        , "running" .= ([] :: [Text])
+        , "final_message" .= Null
+        , "waits" .= ([] :: [Value])
+        , "requests" .= requests
         ]
 
 -- | This agent's request failing for good, of this neutral kind, with this text.
@@ -296,7 +303,6 @@ spawnedWith repo role child prompt =
         , "call" .= spawnCall child
         , "input" .= object ["subagent_type" .= role, "prompt" .= prompt]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 {- | This agent (the lead: @Null@) spawns a subagent of this role that will
@@ -317,7 +323,6 @@ spawnFields role child =
     , "call" .= spawnCall child
     , "input" .= object ["subagent_type" .= role, "prompt" .= String "state brief"]
     , "history" .= ([] :: [Text])
-    , "usage" .= Null
     ]
 
 {- | The tool call spawning this child: its spawn and its result share it.
@@ -552,7 +557,6 @@ ranIn repo agent command =
         , "call" .= Null
         , "input" .= object ["command" .= command]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 -- | The lead typing @/<skill>@.
@@ -578,7 +582,6 @@ edited repo agent =
         , "call" .= Null
         , "input" .= object ["file_path" .= String "README.md"]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 -- | The lead's event, its root session started as this role (@claude --agent <role>@): its @lead_role@.

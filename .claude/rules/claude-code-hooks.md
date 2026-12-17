@@ -81,20 +81,21 @@ the raw `tool_name`, `duration_ms`, a Bash `command` cut to 200 characters,
 line of `error`, `interrupted` from `is_interrupt`, else `_OTHER`. A line it
 cannot write is lost silently: the answer and exit stay the same. A
 `SubagentHandback` call
-and a `SubagentStop` carry the subagent's `usage`: the sum over its whole
-transcript (`subagents/agent-<id>.jsonl`), each request once by its last
-line per `requestId`, `input_tokens` with what the cache read and wrote. Not
-the `Agent` result's `usage`: per the hooks docs it covers the final request
-only. They carry its `response_model` too: the last `message.model` of that
-transcript, skipping `<synthetic>`, which Claude writes on lines it made
-itself, with no `requestId`. A `SubagentStop` and the lead's `Stop` carry
-`requests`: each request of the agent's whole transcript, the lead's its own
-file, from the same per-request lines. They are Claude's raw counts:
-`input_tokens` without the cache, unlike `usage`'s, the cache writes and their
-5m/1h split, `output_tokens` with the thinking, and the thinking from
+and a `SubagentStop` carry the subagent's `response_model`: the last
+`message.model` of its whole transcript (`subagents/agent-<id>.jsonl`),
+skipping `<synthetic>`, which Claude writes on lines it made itself, with no
+`requestId`. A `SubagentStop` and the lead's `Stop` carry `requests`: each
+request of the agent's whole transcript, the lead's its own file, once by
+its last line per `requestId`. They are Claude's raw counts: `input_tokens`
+without the cache, the cache writes and their 5m/1h split, `output_tokens`
+with the thinking, and the thinking from
 `output_tokens_details.thinking_tokens`, beside `timestamp`, `message.model`
-and `effort`. A line lacking a time, model or count is no request. The lead's
-`usage` stays null: its requests ride beside it. A
+and `effort`. A line lacking a time, model or count is no request. No event
+carries a summed `usage`: a span's and a run's token totals derive from
+`v_usage`, so the `Agent` result's `usage`, which per the hooks docs covers
+the final request only, is never read. A log from before `v_usage` keeps
+the totals its `span_ended` events stored, and `v_spans` falls back to them
+per span. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
 `$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
 

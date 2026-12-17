@@ -408,9 +408,13 @@ spec = describe "the hooks" $ do
                         noRequests
                     )
 
-        it "ignores the summed usage an older adapter still sends: v_usage sums the requests" $
-            parseHookEvent
-                (edited (KeyMap.insert "usage" (object ["input_tokens" .= (1200 :: Int)])) (agentStop Null []))
+        it
+            "ignores the summed usage an older adapter still sends: v_usage sums the requests"
+            $ parseHookEvent
+                ( edited
+                    (KeyMap.insert "usage" (object ["input_tokens" .= (1200 :: Int)]))
+                    (agentStop Null [])
+                )
                 `shouldBe` parseHookEvent (agentStop Null [])
 
         it

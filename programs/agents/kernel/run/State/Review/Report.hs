@@ -179,7 +179,11 @@ hand-back rules out: only @handback.done@ finishes a review, an override
 never does, and a void that reopens one breaks the replay.
 -}
 reviewReport ::
-    Url -> Map SpanId Usage -> NonEmpty Envelope -> RunState -> Either Log.Refusal ReviewReport
+    Url ->
+    Map SpanId Usage ->
+    NonEmpty Envelope ->
+    RunState ->
+    Either Log.Refusal ReviewReport
 reviewReport pr totals events state =
     ReviewReport
         state.run

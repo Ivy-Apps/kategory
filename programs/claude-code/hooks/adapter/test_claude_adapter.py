@@ -1031,11 +1031,10 @@ def test_a_subagents_stop_carries_each_request_once_as_claude_counted_it() -> No
     assert requests_of(SUBAGENT_STOP, disk) == LOGGED_REQUESTS
 
 
-def test_the_leads_stop_carries_its_requests_but_still_no_usage() -> None:
+def test_the_leads_stop_carries_its_requests() -> None:
     disk = transcripts({MAIN_TRANSCRIPT: REQUESTS_TURN})
 
     assert requests_of(LEAD_STOP, disk) == LOGGED_REQUESTS
-    assert usage_of(LEAD_STOP, disk) is None
 
 
 def test_a_request_logged_with_no_time_or_model_is_left_out() -> None:
@@ -1260,10 +1259,19 @@ def test_the_closing_message_claude_names_reaches_the_wire_verbatim(said: str) -
     assert json.loads(emit_event(event))["final_message"] == said
 
 
-def test_only_a_hand_back_carries_usage() -> None:
-    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR})
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(HANDBACK, id="a hand-back"),
+        pytest.param(SUBAGENT_STOP, id="a subagent's stop"),
+        pytest.param(LEAD_STOP, id="the lead's stop"),
+        pytest.param(SHELL_CALL, id="a shell call"),
+    ],
+)
+def test_no_event_carries_a_summed_usage(payload: JsonObject) -> None:
+    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR, MAIN_TRANSCRIPT: WORKER_SO_FAR})
 
-    assert usage_of(SHELL_CALL, disk) is None
+    assert "usage" not in json.loads(emit_event(parse_claude(payload, TOOLS, disk)))
 
 
 @pytest.mark.parametrize("session", ["abc123", "a b", "it's", "$HOME `ls`", "a\nb"])
@@ -1572,24 +1580,6 @@ def test_the_built_adapter_hands_a_subagents_hook_its_recent_shell_commands(
     assert echoed(done) == ["git status", "gh pr checks 7"]
 
 
-def test_the_built_adapter_sums_a_hand_backs_whole_transcript(
-    tmp_path: Path,
-) -> None:
-    worker_transcript = tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl"
-    write_transcript(worker_transcript, WORKER_SO_FAR, filler=TAIL_BYTES)
-
-    done = adapter(tmp_path, {"beforeTool": [echo("usage")]}, at(tmp_path, HANDBACK))
-
-    # The filler's own request, 1,000 tokens, lies before the last TAIL_BYTES.
-    assert echoed(done) == {
-        "input_tokens": 1_000 + 170_000,
-        "output_tokens": 4 * 99,
-        "cache_read_input_tokens": 987 + 169_961,
-        "cache_write_input_tokens": 4 * 10,
-        "context_peak_tokens": 70_000,
-    }
-
-
 def test_the_built_adapter_exports_the_session_to_claudes_env_file(
     tmp_path: Path,
 ) -> None:
@@ -1718,7 +1708,6 @@ def test_the_built_adapter_runs_an_agent_stops_hook_and_lets_the_agent_stop(
         "transcript_path": "/home/u/.claude/projects/p/abc123.jsonl",
         "launch_dir": None,
         "running": ["b1"],
-        "usage": None,
         "response_model": None,
         "final_message": None,
         "waits": [],

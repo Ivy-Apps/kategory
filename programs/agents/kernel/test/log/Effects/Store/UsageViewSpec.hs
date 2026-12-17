@@ -18,7 +18,12 @@ import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Cli.Query (Bounds (..), Group (ByEffort, ByStep), Report (RunsReport), Window (..))
+import State.Cli.Query (
+    Bounds (..),
+    Group (ByEffort, ByStep),
+    Report (RunsReport),
+    Window (..),
+ )
 import State.Cli.Query qualified as Query
 import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
@@ -204,19 +209,36 @@ spec = describe "v_usage" $ do
 
         it "shows the totals a span's end stored when no request of it is in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList (endedWith 4 (Event.Usage (Just 300) (Just 7) (Just 30) (Just 3) (Just 90))), ())))
+                atStore
+                    dir
+                    ( locked
+                        run
+                        ( const
+                            ( toList
+                                (endedWith 4 (Event.Usage (Just 300) (Just 7) (Just 30) (Just 3) (Just 90)))
+                            , ()
+                            )
+                        )
+                    )
                 spanTotals dir
                     `shouldReturn` [ ["3", "\\N", "\\N", "\\N", "\\N"]
                                    , ["4", "300", "7", "30", "3"]
                                    ]
 
         modifyMaxSuccess (const 30)
-            $ it "shows the same totals for a span from its requests as for an old log's span that stored their sums"
+            $ it
+                "shows the same totals for a span from its requests as for an old log's span that stored their sums"
                 . hedgehog
             $ do
                 requests <- forAll (Gen.list (Range.linear 1 5) genCounts)
                 let rows =
-                        [ boundAgentRow {requestId = "r" <> Text.pack (show i), input, cacheRead, cacheWrite, output}
+                        [ boundAgentRow
+                            { requestId = "r" <> Text.pack (show i)
+                            , input
+                            , cacheRead
+                            , cacheWrite
+                            , output
+                            }
                         | (i, (input, cacheRead, cacheWrite, output)) <- zip [1 :: Int ..] requests
                         ]
                     summed f = Just (fromIntegral (sum (map f requests)))
@@ -240,7 +262,16 @@ spec = describe "v_usage" $ do
     describe "state report runs" $
         it "counts a run's tokens as its spans' totals plus its lead's requests" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing)), ())))
+                atStore
+                    dir
+                    ( locked
+                        run
+                        ( const
+                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
+                            , ()
+                            )
+                        )
+                    )
                 stored dir [boundAgentRow, lead "lead" "s1" 0 (Hook Nothing Nothing)]
                 runTokens <-
                     atStore dir (Log.report RunsReport (Window Nothing Nothing))
@@ -337,7 +368,9 @@ spec = describe "v_usage" $ do
             ( \logged -> case logged.event of
                 SpanEnded spanId ending _ sha
                     | spanId == SpanId n ->
-                        logged {Event.event = SpanEnded spanId ending (Event.Response reported Nothing) sha}
+                        logged
+                            { Event.event = SpanEnded spanId ending (Event.Response reported Nothing) sha
+                            }
                 _ -> logged
             )
             contextRun

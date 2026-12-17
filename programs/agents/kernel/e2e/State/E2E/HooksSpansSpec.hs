@@ -35,23 +35,39 @@ spec = stateSpec $ \bin hookBin -> do
                         spawn agent = succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" agent)
                         bind agent =
                             succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" agent)
-                        handBack agent usage message =
+                        handBack agent message =
                             succeeded
-                                =<< hook hookBin repo "handback" (reportedUsing repo (explorer agent) usage message)
-                        tokens =
+                                =<< hook hookBin repo "handback" (reportedBy repo (explorer agent) message)
+                        request requestId input output =
                             object
-                                [ "input_tokens" .= (1200 :: Int)
-                                , "output_tokens" .= (300 :: Int)
-                                , "context_peak_tokens" .= (900 :: Int)
+                                [ "request_id" .= String requestId
+                                , "time" .= String "2999-01-01T00:00:01.000Z"
+                                , "model" .= String "claude-opus-5-5"
+                                , "source" .= String "hook"
+                                , "input_tokens" .= (input :: Int)
+                                , "cache_read_input_tokens" .= (0 :: Int)
+                                , "cache_write_input_tokens" .= (0 :: Int)
+                                , "output_tokens" .= (output :: Int)
                                 ]
                     for_ ["e1", "e2", "e3", "e4", "e1"] spawn
                     for_ ["e1", "e2", "e3"] bind
-                    _ <- handBack "e1" tokens (ready "")
-                    _ <- handBack "e1" tokens (ready "")
-                    _ <- handBack "e2" Null "BLOCKED no access\n"
-                    _ <- handBack "e3" Null researched
-                    early <- handBack "e4" Null (ready "")
+                    _ <- handBack "e1" (ready "")
+                    _ <- handBack "e1" (ready "")
+                    _ <- handBack "e2" "BLOCKED no access\n"
+                    _ <- handBack "e3" researched
+                    early <- handBack "e4" (ready "")
                     bound <- bind "e4"
+                    _ <-
+                        succeeded
+                            =<< hook
+                                hookBin
+                                repo
+                                "stop"
+                                ( stoppedRequesting
+                                    repo
+                                    (explorer "e1")
+                                    [request "req_1" 1000 200, request "req_2" 200 100]
+                                )
 
                     spans <- spanEvents repo run
                     (early, bound) `shouldSatisfy` \case
@@ -67,25 +83,21 @@ spec = stateSpec $ \bin hookBin -> do
                                    , [Just "ok", Just "ready", Just (String researched)]
                                    , [Just "ok", Just "ready", Just (String (ready ""))]
                                    ]
-                    [ map
-                        (`field` payload)
-                        [ "input_tokens"
-                        , "output_tokens"
-                        , "cache_read_input_tokens"
-                        , "context_peak_tokens"
-                        ]
-                      | ("span_ended", payload) <- take 5 spans
-                      ]
-                        `shouldBe` [[Just (Number 1200), Just (Number 300), Nothing, Just (Number 900)]]
+                    -- A span's tokens are its agent's requests: its end reports none.
                     ( succeeded
                             =<< state
                                 bin
                                 repo
                                 [ "sql"
-                                , "SELECT agent_role, count(*) AS spans, max(context_peak_tokens) AS peak FROM spans GROUP BY agent_role"
+                                , "SELECT harness_agent_id, total_input_tokens, total_output_tokens, context_peak_tokens FROM v_spans ORDER BY harness_agent_id"
                                 ]
                         )
-                        `shouldReturn` ["agent_role\tspans\tpeak", "Explore\t4\t900"]
+                        `shouldReturn` [ "harness_agent_id\ttotal_input_tokens\ttotal_output_tokens\tcontext_peak_tokens"
+                                       , "e1\t1200\t300\t\\N"
+                                       , "e2\t\\N\t\\N\t\\N"
+                                       , "e3\t\\N\t\\N\t\\N"
+                                       , "e4\t\\N\t\\N\t\\N"
+                                       ]
                     [field "brief" payload | ("span_started", payload) <- take 1 spans]
                         `shouldBe` [Just "state brief"]
 
@@ -293,7 +305,6 @@ spec = stateSpec $ \bin hookBin -> do
                                                     , "model" .= String "deepseek-v4"
                                                     ]
                                           , "history" .= ([] :: [Text])
-                                          , "usage" .= Null
                                           ]
                                             <> provider
                                         )
@@ -319,22 +330,7 @@ spec = stateSpec $ \bin hookBin -> do
                     stops <-
                         either fail pure =<< Aeson.eitherDecodeFileStrict "test/golden/usage/stops.json"
                     for_ (stops :: [[Value]]) $ \requests ->
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "stop"
-                                ( hookEvent
-                                    repo
-                                    Null
-                                    [ "event" .= String "agentStop"
-                                    , "running" .= ([] :: [Text])
-                                    , "usage" .= Null
-                                    , "final_message" .= Null
-                                    , "waits" .= ([] :: [Value])
-                                    , "requests" .= requests
-                                    ]
-                                )
+                        succeeded =<< hook hookBin repo "stop" (stoppedRequesting repo Null requests)
                     let report by =
                             succeeded
                                 =<< state

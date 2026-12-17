@@ -274,7 +274,8 @@ totalsIn upcasts run store =
                 (count "cache_write_input_tokens")
                 (count "context_peak_tokens")
           )
-        | Insert {table = "spans", values} <- (Log.projected upcasts).refold (rowsIn run store)
+        | Insert {table = "spans", values} <-
+            (Log.projected upcasts).refold (rowsIn run store)
         , let cell name = lookup name (toList values)
               count name = case cell name of
                 Just (SqlInteger n) -> Just (fromIntegral n)

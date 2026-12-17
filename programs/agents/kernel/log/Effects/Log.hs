@@ -459,7 +459,8 @@ onStore upcasts path op store = case op of
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
     SpanTotals run ->
-        Map.fromList . map totalsOf <$> Sql.readOnly path (Report.spanTotals (runIdText run))
+        Map.fromList . map totalsOf
+            <$> Sql.readOnly path (Report.spanTotals (runIdText run))
     OpenGaps ->
         Sql.readOnly path (Report.openGaps Gaps.openStatuses)
             >>= either (throwIO . userError) pure . traverse openRootRead

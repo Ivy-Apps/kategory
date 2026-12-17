@@ -61,7 +61,9 @@ by the run's last event.
 
 A run's tokens are its spans' totals plus the requests @v_usage@ puts in the
 run outside them: its lead's. A child run's lead's requests count in both
-runs, in the parent's by the span that spawned it.
+runs, in the parent's by the span that spawned it. That is on purpose: each
+run's total covers its own tree, what that run cost, so a sum over runs
+counts a child twice.
 -}
 runs :: [Text] -> ReadOnly -> Filter -> IO Result
 runs open ro window = do

@@ -444,7 +444,9 @@ spec = describe "State.Review.Report" $ do
 
         it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
             ( runFacts
-                (totals [(0, counts 1200 80), (1, counts 300 20), (2, counts 500 10), (3, counts 100 5)])
+                ( totals
+                    [(0, counts 1200 80), (1, counts 300 20), (2, counts 500 10), (3, counts 100 5)]
+                )
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" Nothing
                         :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
@@ -464,7 +466,11 @@ spec = describe "State.Review.Report" $ do
             "states no cached part of the reviewers' input when one reviewer span reported none"
             $ ( runFacts
                     (totals [(0, (counts 1200 80) {cacheReadTokens = Just 1000}), (1, counts 300 20)])
-                    (logOf (spawned reviewer "Reviewer: G1" Nothing :| [spawned reviewer "Reviewer: G2" Nothing]))
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [spawned reviewer "Reviewer: G2" Nothing]
+                        )
+                    )
               ).tokens
                 `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
@@ -521,7 +527,11 @@ spec = describe "State.Review.Report" $ do
             let spans = reviewersFrom 0 usages
                 silent = fromIntegral (2 * length usages)
             tokensOver
-                (spans <> ([spawned reviewer "Reviewer: G9" Nothing, ended silent], totals [(silent, noTokens)]))
+                ( spans
+                    <> ( [spawned reviewer "Reviewer: G9" Nothing, ended silent]
+                       , totals [(silent, noTokens)]
+                       )
+                )
                 === tokensOver spans
 
     describe "printed" $
@@ -784,11 +794,12 @@ spec = describe "State.Review.Report" $ do
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
     -- Each span's tokens, as the store derives them, by the span's seq.
-    totals = Map.fromList . map (\(span', usage) -> (SpanId span', usage))
+    totals = Map.mapKeys SpanId . Map.fromList
     -- One reviewer span per usage, each ended, its spawn the log's event at
     -- seq first and on; and the usage as that span's tokens.
     reviewersFrom first usages =
-        ( [spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]]
+        ( [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+          ]
             <> [ended (first + n) | (n, _) <- zip [0 ..] usages]
         , totals (zip [first ..] usages)
         )
