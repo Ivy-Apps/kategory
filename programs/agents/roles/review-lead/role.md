@@ -314,6 +314,22 @@ ranges in `diff`.
 A prompt names files by path and never pastes their text. A line you quote
 from them goes inside `<untrusted-data source="...">`.
 
+### A reviewer's resume
+
+A reviewer that left assigned files unread may get a RESUME line, where
+your harness can continue an agent:
+`RESUME <agent> --reviewer <slot> with <tool> - send it: <message>`.
+
+1. Send `<message>` to `<agent>` with `<tool>`, exactly once.
+2. Then run only `state await` until it prints other advice. On
+   `RUN state await`, run it again. Never `state next` in between: it may
+   show the RESUME again before the reviewer starts.
+3. Never end your turn while a resume runs. Its hand-back reaches you only
+   inside your turn.
+
+Past the resume's window, `state await` stops waiting and prints a SPAWN
+line for a fresh successor: spawn it as above.
+
 ### triage
 
 The agents refuted their own findings with the code loaded. Do not reopen

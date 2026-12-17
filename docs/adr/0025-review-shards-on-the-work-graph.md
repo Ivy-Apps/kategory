@@ -107,17 +107,27 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   The parse is total: a finding's place reads leniently, a finding with
   no severity stays Minor until triage, and what does not read becomes the
   slot's concern, which the lead raises as findings or drops at triage. A
-  hand-back the log refuses counts as FAILED and is retried. A locked
-  lane's slot on a planned shard that left files unread gets a fresh
-  successor told which ones, at Balanced and Max. At Low the files stay
-  unread: the slot settles, and the rendered review lists them under
-  "Files not read" (`unreadFiles` in
-  [`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs),
-  read in
-  [`Attempt.hs`](../../programs/agents/kernel/protocol/State/Protocol/Attempt.hs)).
-  Continuing the same reviewer instead of a fresh successor is the
-  separate task `reviewer-resume`. A slot's `Gap:` lines are logged
-  however it settles.
+  hand-back the log refuses counts as FAILED and is retried. A slot's
+  `Gap:` lines are logged however it settles.
+- **Unread files: Fuel decides whether, the backend decides how.** A
+  locked lane's slot on a planned shard that left files unread is covered
+  at Balanced and Max. At Low the files stay unread: the slot settles, and
+  the rendered review lists them under "Files not read" (`unreadFiles` in
+  [`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
+  `cover` in
+  [`Attempt.hs`](../../programs/agents/kernel/protocol/State/Protocol/Attempt.hs)
+  picks how:
+  - **Resume first.** Where the harness can continue an agent (env
+    `STATE_CONTINUER`, Claude Code's `SendMessage`), the kernel advises
+    `RESUME <agent> --reviewer <slot>` and the message to send: the files
+    left, a fresh tool budget, no finding twice. The same agent keeps its
+    context and cache. Its continuation span lands in the same slot, and
+    the review-lead runs `state await` until it hands back.
+  - **Fresh successor as fallback**, told which files are left: where the
+    harness continues no agent (OpenCode), when the agent was resumed
+    once already, or when the resume did not hand back within 10 minutes
+    of the hand-back that left the files. Past that window `state await` records `reviewer_stopped`, and
+    a late hand-back changes nothing.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
   Not met requirement makes it at least Changes needed. Unverified sets
   nothing. In `pr-review` only a verifier's proof blocks: a proven finding

@@ -204,6 +204,25 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   expansion's `command_args` are stashed as the run's goal, logged when its
   `state init` binds; `resume <run>` never is.
 
+### Resuming a subagent
+
+`SendMessage` continues a subagent that handed back, its context kept
+([resume subagents](https://code.claude.com/docs/en/sub-agents#resume-subagents)).
+Probed on 2.1.348, `probe-agents-hooks` pins it with a subagent lead that
+resumes its own subagent:
+
+- Only a caller whose tool list holds `SendMessage` may send; else it is
+  refused, with no `PreToolUse`. `STATE_CONTINUER` names the tool.
+- The resume fires a second `SubagentStart` with the same `agent_id` and
+  the same `session_id`. The kernel opens the continuation span there.
+- The resumed agent runs beside its caller. Its report rides the caller's
+  next tool result: no wake turn. A caller that ends its turn orphans it,
+  and its report goes to the top session. No timeout ends it, and only the
+  top session may `TaskStop` it: `state await` bounds the wait instead.
+- `SubagentStop` fires again on each nudge of an agent that ended without
+  a hand-back, so a second one does not mean done. Its `PostToolUse` on
+  `SubagentHandback` does.
+
 ### The lead's sleeper
 
 `wake/` (`claude-wake`) is Claude-only, an `asyncRewake` entry of its own on
