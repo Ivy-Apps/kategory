@@ -60,8 +60,10 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `span_ended` stores no tokens. `v_spans` sums each span's `v_usage` rows,
   else falls back to the totals an old `span_ended` stored, per span, since
   a run may straddle the change. A run's total is its spans' totals plus
-  its lead's own rows. A span's context peak is not derived: a new span
-  leaves it null. The old keys still decode, so no event version changes.
+  its lead's own rows plus the rows of its agents that no span binds. A
+  run whose span ended with stored totals, from an old log, skips that
+  last part, so no row counts twice. A span's context peak is not
+  derived: a new span leaves it null. The old keys still decode, so no event version changes.
 - **Harness token quirks live in one kernel module.** Each harness counts
   tokens its own way. `State.Protocol.Usage` normalizes every source to
   the OpenTelemetry GenAI conventions (input includes the cache, output
