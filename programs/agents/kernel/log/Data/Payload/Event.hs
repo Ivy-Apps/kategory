@@ -91,7 +91,14 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding qualified as Review
-import State.Review.Handback (Concern (..), concernItems)
+import State.Review.Handback (
+    Concern (..),
+    Repair (..),
+    RepairCase (..),
+    concernItems,
+    repairCase,
+    repairCaseText,
+ )
 import State.Review.Log (
     Change (..),
     ChangeCase (..),
@@ -641,6 +648,7 @@ eventData = \case
             <> "title" .= Artifact.nonBlankText finding.title
             <> "why" .= Artifact.nonBlankText finding.why
             <> "fix" .= Artifact.nonBlankText finding.fix
+            <> exposureData finding.exposure
     FindingTriaged fid decision ->
         findingIdData fid
             <> "decision" .= Review.decisionCaseText (Review.decisionCase decision)
@@ -1092,6 +1100,7 @@ eventDecoders =
                     <*> nonBlankAt "title" obj
                     <*> nonBlankAt "why" obj
                     <*> nonBlankAt "fix" obj
+                    <*> exposureAt obj
             FindingRaised <$> raiseAt finding.id obj <*> pure finding
         )
     ,
@@ -1193,6 +1202,15 @@ eventDecoders =
                     <*> (obj .:? "span" >>= traverse spanIdOf)
                     <*> handbackRefusalOf obj
                     <*> obj .: "handback"
+        )
+    ,
+        ( "handback_repaired"
+        , \obj ->
+            fmap Observed $
+                HandbackRepaired . AgentRole
+                    <$> obj .: "role"
+                    <*> findingIdAt obj
+                    <*> repairOf obj
         )
     , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
     , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
@@ -1403,6 +1421,8 @@ observationData = \case
             <> foldMap (("span" .=) . (.spanSeq)) refusedSpan
             <> handbackRefusalData refusal
             <> "handback" .= handback
+    HandbackRepaired (AgentRole role) finding repair ->
+        "role" .= role <> findingIdData finding <> repairData repair
   where
     agentData = \case
         Main -> mempty
@@ -1435,6 +1455,17 @@ handbackRefusalOf obj =
                 <$> obj .: "awaited"
                 <*> (obj .:? "run" >>= traverse runIdOf)
         WhyCase -> HandbackRefusal.Why <$> obj .: "detail"
+
+-- | What the kernel repaired to read a finding: its case under @repair@, and the case's own fields.
+repairData :: Repair -> Series
+repairData repair =
+    "repair" .= repairCaseText (repairCase repair) <> case repair of
+        ExposureUnread word -> "word" .= word
+
+repairOf :: Object -> Parser Repair
+repairOf obj =
+    obj .: "repair" >>= named "repair" (parseByName repairCaseText) >>= \case
+        ExposureUnreadCase -> ExposureUnread <$> obj .: "word"
 
 -- | A self-resume step's payload ('State.Run.SelfResume').
 selfResumeData :: SelfResume -> Series
@@ -1617,6 +1648,21 @@ concernIdNamed = named "concern id, <round>.<reviewer>.c<n>" Review.parseConcern
 
 findingSeverityAt :: Object -> Parser Review.Severity
 findingSeverityAt obj = obj .: "severity" >>= named "severity" (parseByName Review.severityName)
+
+{- | A raised finding's Exposure under an optional @exposure@: 'Review.Unstated'
+writes none, so a line from before the key reads as 'Review.Unstated'.
+-}
+exposureData :: Review.Stated -> Series
+exposureData = \case
+    Review.Stated exposure -> "exposure" .= Review.exposureName exposure
+    Review.Unstated -> mempty
+
+exposureAt :: Object -> Parser Review.Stated
+exposureAt obj =
+    maybe Review.Unstated Review.Stated
+        <$> ( obj .:? "exposure"
+                >>= traverse (named "exposure" (parseByName Review.exposureName))
+            )
 
 {- | A kept finding's category, flat: its case under @category@, beside it
 the case's data: @confidence@, @cwe@ (optional), @requirement@ or @rule_path@.
