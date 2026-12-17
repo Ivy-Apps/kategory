@@ -556,6 +556,50 @@ spec = describe "State.Review.Report" $ do
                     , (Verifiers, [Just (text "claude-haiku-4-5")])
                     ]
 
+        it "counts a resumed reviewer as one spawn, its tokens over both spans" $
+            runFacts
+                (totals [(0, counts 1200 80), (2, counts 300 20)])
+                ( logOf
+                    ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                        :| [ ended 0
+                           , continued 0 "Reviewer: G1" (Just "claude-opus-4-5")
+                           , ended 2
+                           ]
+                    )
+                )
+                `shouldBe` RunFacts
+                    { spent =
+                        Map.singleton
+                            Reviewers
+                            Spent
+                                { models = Just (text "claude-opus-4-5") :| []
+                                , tokens = Just (Tokens 1500 Nothing 100)
+                                }
+                    , wallTime = 3
+                    }
+
+        it "law: a continuation adds its tokens and no spawn nor model" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            usage <- forAll genUsage
+            let (events, spanTotals) = reviewersFrom 0 usages
+                at = fromIntegral (length events)
+                factsOf extra =
+                    runFacts
+                        (spanTotals <> totals [(at, usage)])
+                        (logOf (NonEmpty.fromList (events <> extra)))
+                before = factsOf []
+                after = factsOf [continued 0 "Reviewer: G1" Nothing]
+                -- The usage's tokens, as a lone spawn spends them.
+                alone =
+                    tokensIn
+                        ( runFacts
+                            (totals [(0, usage)])
+                            (logOf (spawned reviewer "Reviewer: G1" Nothing :| []))
+                        )
+            modelsIn after === modelsIn before
+            Map.lookup Reviewers (tokensIn after)
+                === Map.lookup Reviewers (tokensIn before) <> Map.lookup Reviewers alone
+
         it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
             tokensIn
                 ( runFacts
@@ -967,19 +1011,20 @@ spec = describe "State.Review.Report" $ do
                 , standings = Map.singleton unchecked.id PastCap
                 }
     reviewer = AgentRole "reviewer"
-    spawned role brief model =
-        SpanStarted
-            ( SpanStart
-                role
-                role
-                (Harness "claude-code")
-                brief
-                Nothing
-                ((`Model` Nothing) <$> model)
-                Nothing
-                NoRepo
-                Fresh
-            )
+    spawned role brief model = SpanStarted (spanStart role brief model Fresh)
+    -- A reviewer resumed in place, continuing the span at this seq.
+    continued span' brief model =
+        SpanStarted (spanStart reviewer brief model (Continues (SpanId span')))
+    spanStart role brief model =
+        SpanStart
+            role
+            role
+            (Harness "claude-code")
+            brief
+            Nothing
+            ((`Model` Nothing) <$> model)
+            Nothing
+            NoRepo
     ended span' =
         SpanEnded
             (SpanId span')

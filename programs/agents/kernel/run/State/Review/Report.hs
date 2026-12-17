@@ -139,6 +139,7 @@ import State.Run.Event (
     SpanStart (..),
     Start (..),
     Usage (..),
+    isSpawn,
     spansOf,
  )
 import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
@@ -267,29 +268,33 @@ reviewReport pr totals events state =
             ]
 
 {- | How the run went, from each span's tokens, as the store's @v_spans@
-derives them, and its whole log. 'spenderOf' says whose spawn each span is:
-each counts, a retry too, in log order. A spender's tokens sum the spans
+derives them, and its whole log. 'spenderOf' says whose span each is. Each
+spawn counts, a retry too, in log order; a continuation counts as none
+('isSpawn'), its tokens join its spender's. A spender's tokens sum the spans
 with both counts known: a span with none, as a failed one, adds nothing.
 -}
 runFacts :: Map SpanId Usage -> NonEmpty Envelope -> RunFacts
 runFacts totals events =
     RunFacts
-        { spent =
-            Map.fromListWith
-                (flip (<>))
-                [ ( spender
-                  , Spent
-                        { models = (modelName =<< start.model) :| []
-                        , tokens = tokensOf =<< Map.lookup span' totals
-                        }
-                  )
-                | (span', start) <- spans
-                , Just spender <- [spenderOf start.family start.brief]
-                ]
+        { spent = foldl' continue spawned continued
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
         }
   where
-    spans = spansOf events
+    spawned =
+        Map.fromListWith
+            (flip (<>))
+            [ (spender, Spent {models = (modelName =<< start.model) :| [], tokens})
+            | (spender, start, tokens) <- spends
+            , isSpawn start
+            ]
+    continued = [(spender, tokens) | (spender, start, tokens) <- spends, not (isSpawn start)]
+    continue spent (spender, tokens) =
+        Map.adjust (\was -> was {tokens = was.tokens <> tokens}) spender spent
+    spends =
+        [ (spender, start, tokensOf =<< Map.lookup span' totals)
+        | (span', start) <- spansOf events
+        , Just spender <- [spenderOf start.family start.brief]
+        ]
     stamps = fmap (.ts) events
     -- Free text a spawn named: its line breaks as spaces, and a blank one names none.
     modelName model =

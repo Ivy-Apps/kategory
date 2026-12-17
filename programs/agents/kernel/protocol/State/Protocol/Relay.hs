@@ -90,10 +90,10 @@ import State.Run.Event (
     ),
     Session (..),
     SessionId,
-    SpanOrigin (..),
     SpanStart (..),
     TaskId,
     TaskRef (..),
+    isSpawn,
  )
 import State.Run.Fold (RunState (..), Standing (..), Worker)
 import State.Run.SelfResume (
@@ -334,8 +334,8 @@ tallyOf :: Bool -> Event -> [Tally]
 tallyOf beforeDrain event =
     [Records ref.task | beforeDrain, Spawning ref <- [event]]
         <> [ Pays
-           | -- A continuation is no spawn: it pays none.
-           SpanStarted SpanStart {role, parent = Nothing, origin = Fresh} <- [event]
+           | SpanStarted start@SpanStart {role, parent = Nothing} <- [event]
+           , isSpawn start
            , not (spawnsInHandover (Just role))
            ]
         <> [Clears | Restarted <- [event]]
