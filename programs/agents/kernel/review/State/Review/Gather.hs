@@ -73,6 +73,7 @@ import State.Review.Finding (
     FindingId,
     Marker (..),
     Round,
+    Stated (..),
     findingIdText,
     locationText,
     markerRound,
@@ -568,6 +569,7 @@ summaryFinding b =
         , title = b.title
         , why = sentence ("Raised in round " <> roundText b.posted <> " summary.")
         , fix = sentence ("See round " <> roundText b.posted <> " summary.")
+        , exposure = Unstated
         }
   where
     sentence = knownNonBlank

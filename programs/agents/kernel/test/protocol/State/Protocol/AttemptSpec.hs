@@ -20,6 +20,7 @@ import State.Review.Finding (
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     spanning,
  )
@@ -386,4 +387,5 @@ raised fid location severity title =
         , title = text title
         , why = text "it breaks"
         , fix = text "mend it"
+        , exposure = Unstated
         }

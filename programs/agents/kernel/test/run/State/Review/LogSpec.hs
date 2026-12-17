@@ -584,9 +584,11 @@ spec = describe "State.Review.Log" $ do
                     (distinct <$> Gen.list (Range.linear 1 4) (genFinding genFindingId genLocation))
             ours <-
                 forAll
-                    ( traverse (\f -> (,thisRound (round' 2) f) <$> genSplitRef split)
+                    -- Distinct after the round is set: two rounds' F8 are one finding in round 2.
+                    ( traverse (\f -> (,f) <$> genSplitRef split)
                         . filter (\f -> f.id `notElem` map (.id) earlier)
                         . distinct
+                        . map (thisRound (round' 2))
                         =<< Gen.list (Range.linear 0 4) (genFinding genFindingId genLocation)
                     )
             steps <-

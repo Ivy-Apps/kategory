@@ -50,6 +50,7 @@ import State.Review.Finding (
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     findingIdText,
     findingNoFrom,
@@ -350,6 +351,7 @@ findingOf known header body = do
                 fromMaybe (knownNonBlank "The reviewer gave no fix.") $ case fixLines of
                     fixLine : more -> joined (Text.drop (Text.length "Fix:") fixLine : more)
                     [] -> Nothing
+            , exposure = Unstated
             }
         , rating
         )
@@ -563,6 +565,7 @@ exampleBlock =
                     text
                         "Confirmed: the new arm matches only a missing name, so a blank one reaches the last arm and throws."
                 , fix = text "Match a blank name in the fallback arm again."
+                , exposure = Unstated
                 }
             ]
         , requirements =

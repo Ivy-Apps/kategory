@@ -9,6 +9,12 @@ module State.Review.Finding (
     severityText,
     parseSeverity,
     severityName,
+    Exposure (..),
+    exposureText,
+    exposureName,
+    exposureOf,
+    Stated (..),
+    bareWord,
     Round,
     roundFrom,
     firstRound,
@@ -122,7 +128,7 @@ module State.Review.Finding (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Char (isSpace)
+import Data.Char (isAlphaNum, isSpace)
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -172,6 +178,51 @@ parseSeverity = parseByNameAnyCase severityText
 -- | As the log and the store spell it, lowercase: @major@.
 severityName :: Severity -> Text
 severityName = Text.toLower . severityText
+
+{- | Who the flaw reaches if it ships, as the reviewer judged it. Clamp caps
+the severity by it; the first case that holds wins, in this order.
+-}
+data Exposure
+    = -- | Only test code: no build ships it.
+      Unshipped
+    | -- | An outsider with no repo access or secrets can trigger it or read the leak.
+      Exposed
+    | -- | Data outlives the process: a database, file, device storage, queue or log.
+      Stored
+    | -- | Outside code or an older deployed build calls or parses it: an HTTP API, events, a public library, a CLI.
+      Published
+    | -- | None of the above.
+      Internal
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | As a hand-back and a brief spell it: @Stored@.
+exposureText :: Exposure -> Text
+exposureText = \case
+    Unshipped -> "Unshipped"
+    Exposed -> "Exposed"
+    Stored -> "Stored"
+    Published -> "Published"
+    Internal -> "Internal"
+
+-- | As the log spells it, lowercase: @stored@.
+exposureName :: Exposure -> Text
+exposureName = Text.toLower . exposureText
+
+{- | The name in any case, markdown and punctuation around it dropped:
+@**stored**.@ reads as 'Stored'. Any other word, a synonym too, reads as nothing.
+-}
+exposureOf :: Text -> Maybe Exposure
+exposureOf = parseByNameAnyCase exposureText . bareWord
+
+{- | The 'Exposure' a reviewer wrote for a finding, or none. Stored as said:
+'Unshipped' too, though clamp derives it from the code itself.
+-}
+data Stated = Stated Exposure | Unstated
+    deriving stock (Eq, Show)
+
+-- | A word a model wrote, without the markdown and punctuation around it: @**Major**,@ is @Major@.
+bareWord :: Text -> Text
+bareWord = Text.dropAround (not . isAlphaNum)
 
 -- | A review round of one PR, from 1. Built by 'roundFrom' and 'parseRound' alone.
 newtype Round = Round Natural
@@ -441,6 +492,7 @@ data Finding i = Finding
     , title :: NonBlank
     , why :: NonBlank
     , fix :: NonBlank
+    , exposure :: Stated
     }
     deriving stock (Eq, Show, Functor)
 

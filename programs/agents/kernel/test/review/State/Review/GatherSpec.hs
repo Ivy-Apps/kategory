@@ -24,6 +24,7 @@ import State.Review.Finding (
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     pathText,
     roundNumber,
@@ -426,6 +427,7 @@ spec = describe "State.Review.Gather" $ do
                         , title = text "No test covers the 429 reply."
                         , why = text "Raised in round 1 summary."
                         , fix = text "See round 1 summary."
+                        , exposure = Unstated
                         }
                     ]
 
@@ -1009,6 +1011,7 @@ resets =
         , title = text "The limit resets."
         , why = text "The counter lives in memory."
         , fix = text "Keep the counter in Redis."
+        , exposure = Unstated
         }
 
 summaryWithTestGap :: Text

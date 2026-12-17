@@ -28,6 +28,8 @@ import State.Review.Finding (
     cweIdFrom,
     cweIdText,
     enoughCoverage,
+    exposureOf,
+    exposureText,
     findingIdText,
     fingerprint,
     fingerprintText,
@@ -219,6 +221,28 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads no severity from a part of the word" $
             parseSeverity "maj" `shouldBe` Nothing
+
+        it
+            "reads an Exposure in any case, through the markdown and punctuation around it"
+            . hedgehog
+            $ do
+                exposure <- forAll Gen.enumBounded
+                let word = exposureText exposure
+                spelled <- forAll (Gen.element [word, Text.toLower word, Text.toUpper word])
+                before <- forAll genWrapper
+                after <- forAll genWrapper
+                exposureOf (before <> spelled <> after) === Just exposure
+
+        it "reads an Exposure only from a text that holds its name" . hedgehog $ do
+            junk <- forAll (Gen.text (Range.linear 0 24) Gen.unicode)
+            case exposureOf junk of
+                Just exposure ->
+                    assert (Text.toLower (exposureText exposure) `Text.isInfixOf` Text.toLower junk)
+                Nothing -> pure ()
+
+        it "reads no Exposure from a synonym, a part, a phrase or nothing" $
+            map exposureOf ["public", "Store", "Stored data", "**", ""]
+                `shouldBe` replicate 5 Nothing
 
         it "reads a confidence back in any case" . hedgehog $ do
             confidence <- forAll Gen.enumBounded
@@ -480,6 +504,11 @@ sameRule :: ReviewerId -> Gen ReviewerId
 sameRule = \case
     LaneId lane -> pure (LaneId lane)
     GroupId _ -> GroupId <$> Gen.integral (Range.linear 1 12)
+
+-- | The markdown and punctuation a model writes around a word: @**@, a backtick, an escaped quote, a full stop.
+genWrapper :: Gen Text.Text
+genWrapper =
+    Gen.text (Range.linear 0 4) (Gen.element ("*_`~.,;:!?()[]<>\"'\\ \t" :: String))
 
 -- | A reviewer of another rule.
 otherRule :: ReviewerId -> Gen ReviewerId

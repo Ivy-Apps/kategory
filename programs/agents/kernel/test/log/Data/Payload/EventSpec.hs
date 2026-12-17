@@ -700,6 +700,16 @@ spec = describe "Data.Payload.Event" $ do
             "reads a finding logged before the posted and from_concern keys as raised this round by a reviewer"
             $ decoded ("{" <> fields <> "}")
                 `shouldBe` Right (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raised)
+        it
+            "reads a finding logged before the exposure key as Unstated, and the key as the Exposure stated"
+            $ map
+                decoded
+                ["{" <> fields <> "}", "{" <> fields <> ",\"exposure\":\"stored\"}"]
+                `shouldBe` map
+                    (Right . FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)))
+                    [ raised {Review.exposure = Review.Unstated}
+                    , raised {Review.exposure = Review.Stated Review.Stored}
+                    ]
         it "reads the span of the reviewer that raised a finding this round" $
             decoded ("{" <> fields <> ",\"shard\":\"api\",\"span\":5}")
                 `shouldBe` Right
@@ -1602,6 +1612,7 @@ enumSpellings =
         , map sourceKindText [minBound ..]
         , map changeCaseText [minBound ..]
         , map severityName [minBound ..]
+        , map Review.exposureName [minBound ..]
         , map dropReasonCaseText [minBound ..]
         , map categoryCaseText [minBound ..]
         , map confidenceText [minBound ..]
@@ -2182,6 +2193,16 @@ eventGoldens =
            , FindingRaised
                 (Log.FromConcern (Review.no 1))
                 (raisedAt "1.blockers.3" (InFile (Review.path "src/Main.hs")))
+           ]
+        <> [ FindingRaised
+                (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+                (raisedAt fid (InFile (Review.path "src/Main.hs")))
+                    { Review.exposure = Review.Stated exposure
+                    }
+           | (fid, exposure) <-
+                zip
+                    ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7", "1.blockers.8"]
+                    [minBound .. maxBound]
            ]
     , FindingTriaged
         (Review.findingId "1.blockers.1")

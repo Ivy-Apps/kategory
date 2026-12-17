@@ -17,6 +17,7 @@ import State.Review.Finding (
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     findingNoText,
     pathText,
@@ -217,6 +218,7 @@ spec = describe "State.Review.Handback" $ do
                                 , title = text "A blank name throws"
                                 , why = text "Why."
                                 , fix = text "Fall back."
+                                , exposure = Unstated
                                 }
                             ]
                         , requirements = Map.fromList [(rid "R1", (NotMet, text "A blank name throws."))]
@@ -246,6 +248,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Long"
                             , why = text "One two."
                             , fix = text "Three four."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -375,6 +378,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Typo"
                             , why = text "Why."
                             , fix = text "Fix."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -655,6 +659,7 @@ spec = describe "State.Review.Handback" $ do
                                 , title = text "Typo"
                                 , why = text "Why."
                                 , fix = text "Fix."
+                                , exposure = Unstated
                                 }
                             ]
                         , requirements = Map.empty
@@ -801,6 +806,7 @@ blankName =
         , title = text "A blank name no longer falls back"
         , why = text "The new arm matches only a missing name."
         , fix = text "Match a blank name again."
+        , exposure = Unstated
         }
 
 -- | @F1 src/a.ts Nit Typo@, its why @Why.@ and its fix @Fix.@
@@ -813,6 +819,7 @@ typo =
         , title = text "Typo"
         , why = text "Why."
         , fix = text "Fix."
+        , exposure = Unstated
         }
 
 verdicts :: [Text]
@@ -889,13 +896,16 @@ genBlock = do
     covered <- Gen.list (Range.linear 1 4) genPath
     numbers <- Set.toList <$> Gen.set (Range.linear 0 4) genFindingNo
     findings <-
-        Gen.shuffle =<< traverse (\k -> genFinding (pure k) (placeIn covered)) numbers
+        Gen.shuffle
+            =<< traverse (\k -> unstated <$> genFinding (pure k) (placeIn covered)) numbers
     requirements <-
         Gen.map
             (Range.linear 0 4)
             ((,) <$> genRequirementId <*> ((,) <$> Gen.enumBounded <*> genReason))
     pure ReviewBlock {coverage = covered, findings, requirements}
   where
+    -- The grammar does not carry the Exposure yet.
+    unstated given = given {exposure = Unstated}
     -- A word first: the lenient parser drops a separator leading the reason (@Met - why@).
     genReason = knownNonBlank . ("why " <>) . nonBlankText <$> genReviewText
     placeIn covered =

@@ -639,6 +639,7 @@ eventData = \case
             <> "title" .= Artifact.nonBlankText finding.title
             <> "why" .= Artifact.nonBlankText finding.why
             <> "fix" .= Artifact.nonBlankText finding.fix
+            <> exposureData finding.exposure
     FindingTriaged fid decision ->
         findingIdData fid
             <> "decision" .= Review.decisionCaseText (Review.decisionCase decision)
@@ -1090,6 +1091,7 @@ eventDecoders =
                     <*> nonBlankAt "title" obj
                     <*> nonBlankAt "why" obj
                     <*> nonBlankAt "fix" obj
+                    <*> exposureAt obj
             FindingRaised <$> raiseAt finding.id obj <*> pure finding
         )
     ,
@@ -1615,6 +1617,21 @@ concernIdNamed = named "concern id, <round>.<reviewer>.c<n>" Review.parseConcern
 
 findingSeverityAt :: Object -> Parser Review.Severity
 findingSeverityAt obj = obj .: "severity" >>= named "severity" (parseByName Review.severityName)
+
+{- | A raised finding's Exposure under an optional @exposure@: 'Review.Unstated'
+writes none, so a line from before the key reads as 'Review.Unstated'.
+-}
+exposureData :: Review.Stated -> Series
+exposureData = \case
+    Review.Stated exposure -> "exposure" .= Review.exposureName exposure
+    Review.Unstated -> mempty
+
+exposureAt :: Object -> Parser Review.Stated
+exposureAt obj =
+    maybe Review.Unstated Review.Stated
+        <$> ( obj .:? "exposure"
+                >>= traverse (named "exposure" (parseByName Review.exposureName))
+            )
 
 {- | A kept finding's category, flat: its case under @category@, beside it
 the case's data: @confidence@, @cwe@ (optional), @requirement@ or @rule_path@.
