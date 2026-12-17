@@ -19,8 +19,9 @@
 # `offFlow` is a `role`'s work outside the flows: the
 # kernel never sees it, and only the derivation reads it.
 #
-# `securityReferences` is the deep-security references' rendered lines
-# (skills/custom/deep-security/references.nix), which every verifier's task names.
+# `references`, on the reviewers step only, is the deep-security references'
+# rendered lines (skills/custom/deep-security/references.nix): the kernel
+# prints them in a deep blockers reviewer's brief and in every verifier's.
 { securityReferences }:
 let
   # The flows that gather, derisk and plan before they deliver: the planning
@@ -294,6 +295,7 @@ let
         prose = reviewerProse "reviewer";
         lead = "Review: spawn the role each SPAWN line names, as its line says, all in one message, its prompt as your role's review_group says. The await moves on by itself once each handed back. Each reviewer's task:";
         task = "Review the diff for the lane or requirement group your prompt names, as your role and prompt say, and hand back as the bar's Return says: `READY`, then the Coverage, Findings and Requirements block.";
+        references = securityReferences;
       };
       triage = reviewStep {
         task = "Review: triage the reviewers' findings and settle each requirement as your role's triage says. Then run `state record triage.done` with: one `--decide` for each finding the run logged, by the id `state next` lists, a reviewer's or an earlier review's on the PR; and one `--verdict` for each live requirement. The kept findings are the rows. `state next` lists every form a decision takes. A dispute's why goes in `dropped:disputed:<why>`; `--note <finding-id>=<why>` adds an optional note to any discard. Only an earlier round's finding is dropped as fixed or refuted. Settle each reviewer's concern `state next` lists first: `state concern raise` its findings, or drop it with `--decide <concern-id>=dropped:<reason>`. A refusal names each logged finding and concern still undecided.";
@@ -309,10 +311,7 @@ let
         prose = reviewProse [ ];
         flows = [ "pr-review" ];
         lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the whole output of `state brief verifier --verifier <group>`, pasted as printed: the spawn hook refuses any other prompt. The await moves on by itself once each group is settled. Each verifier's task:";
-        task = ''
-          Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.
-          For a security finding, read the reference whose "read when" matches it:
-          ${securityReferences}'';
+        task = "Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.";
       };
       verified = reviewStep {
         flows = [ "pr-review" ];

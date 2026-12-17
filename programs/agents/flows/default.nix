@@ -4,7 +4,8 @@
 # is for the derivation.
 #
 # A step's runner is a sum: an `inline` step has no `lead`, a role's step
-# must have one. Like lib/role.nix, anything unknown or missing throws.
+# must have one. A step may add `references`, lines its briefs print. Like
+# lib/role.nix, anything unknown or missing throws.
 {
   pkgs,
   lib,
@@ -43,8 +44,13 @@ let
   };
   flowNames = lib.attrNames leads;
 
-  # The fields a step must have: a role's step adds `lead`.
-  stepShape = step: stepFields ++ lib.optional (step.runner or null != "inline") "lead";
+  # The fields a step must have: a role's step adds `lead`, and a step may
+  # add `references`.
+  stepShape =
+    step:
+    stepFields
+    ++ lib.optional (step.runner or null != "inline") "lead"
+    ++ lib.optional (step ? references) "references";
 
   fieldProblems =
     fields: row:
@@ -109,6 +115,9 @@ let
       rejected = written: !(builtins.tryEval (builtins.deepSeq (load written) null)).success;
     in
     assert lib.assertMsg (!rejected valid) "load refused a valid table";
+    assert lib.assertMsg (
+      !rejected (withStep (agent // { references = [ "- a.md - always" ]; }))
+    ) "load refused a step with references";
     assert lib.assertMsg (rejected (
       withStep (inline // { lead = "Spawn one."; })
     )) "load accepted an inline step with a lead";

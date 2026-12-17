@@ -1,12 +1,11 @@
 # The deep-security references a reviewer reads, in the order a brief lists
 # them, each with when to read it. The kernel's deep blockers brief and every
-# verifier brief name them by store path (kernel/default.nix's
-# STATE_DEEP_SECURITY, flows/steps.nix's verify task): never a path in the
-# agent's home config, which the kernel must not print. This file ships in the
-# skill folder, whose build refuses any text naming that home path.
+# verifier brief name them by store path (the reviewers step's `references`
+# in flows/steps.nix): never a path in the agent's home config, which the
+# kernel must not print. This file ships in the skill folder, whose build
+# refuses any text naming that home path.
 #
-# `text` is the rendered lines, `file` the same text in the store, `check`
-# the laws of the set check below.
+# `lines` is the rendered lines, `check` the laws of the set check below.
 { lib }:
 let
   references = [
@@ -56,16 +55,15 @@ let
       "deep-security/references.nix: listed but not in references/: [${toString missing}]; in references/ but not listed: [${toString unlisted}]";
     entries;
 
-  render =
-    entries: lib.concatMapStringsSep "\n" (entry: "- ${entry.file} - ${entry.when}") (checked entries);
+  render = entries: map (entry: "- ${entry.file} - ${entry.when}") (checked entries);
 
-  text = render references;
+  lines = render references;
 
   check =
     let
       throws = import ../../../lib/throws.nix;
     in
-    assert lib.assertMsg (!throws text) "deep-security references: the list as written is refused";
+    assert lib.assertMsg (!throws lines) "deep-security references: the list as written is refused";
     assert lib.assertMsg (throws (
       render (
         references
@@ -84,6 +82,5 @@ let
     builtins.toFile "deep-security-references-check" "";
 in
 {
-  inherit text check;
-  file = builtins.toFile "deep-security-references" text;
+  inherit lines check;
 }

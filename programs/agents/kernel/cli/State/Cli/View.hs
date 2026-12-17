@@ -10,7 +10,6 @@ module State.Cli.View (
     answerLine,
     gapHeadline,
     BriefRefusal (..),
-    SecurityReferences (..),
     briefPart,
     brief,
     briefSection,
@@ -214,6 +213,7 @@ import State.Table (
     prVisualizer,
     refactorer,
     row,
+    securityReferences,
     stepsRunBy,
  )
 
@@ -451,20 +451,11 @@ data BriefRefusal
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
 
-{- | The deep-security references' lines as the build renders them
-(skills/custom/deep-security/references.nix), each a reference's path and
-when to read it. The kernel decides nothing from them: a deep blockers
-reviewer's brief prints them as they are.
--}
-newtype SecurityReferences = SecurityReferences Text
-    deriving stock (Eq, Show)
-
 {- | The part of a role's brief named: the one renderer @state brief@ and
 a worker's start share.
 -}
 briefPart ::
     Steps ->
-    SecurityReferences ->
     OpenGraph ->
     RunState ->
     -- | The worktree the run works at, where a child review run starts.
@@ -472,10 +463,10 @@ briefPart ::
     AgentRole ->
     BriefPart ->
     Either BriefRefusal Text
-briefPart steps references g state worktree agent = \case
+briefPart steps g state worktree agent = \case
     Whole task -> brief steps g state worktree agent task
     OfSlice slice -> sliceBrief steps g state agent slice
-    OfReviewer slot -> reviewerBrief steps references g state agent slot
+    OfReviewer slot -> reviewerBrief steps g state agent slot
     OfVerifier group -> verifierBrief steps g state agent group
     Section name -> Bifunctor.first (NoSuchSection name) (briefSection steps agent name)
 
@@ -550,9 +541,10 @@ sliceBrief steps g state agent slice =
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
 {- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
-and hand-back hooks read, where it reads the diff, then each finding of the
-group with no verdict yet: on a retry, the findings left and why the last
-hand-back was rejected. A finding's id, place and kept severity stay outside
+and hand-back hooks read, where it reads the diff, the security references
+(above the findings, so a cut paste keeps them), on a retry why the last
+hand-back was rejected, then each finding of the group with no verdict yet. A
+finding's id, place and kept severity stay outside
 the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
@@ -584,6 +576,9 @@ verifierBrief steps g state agent group = do
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
                 <> reviewDirLine (Log.diffOf state.review)
+                <> ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
+                        : securityReferences steps
+                   )
                 <> concat
                     [ "The last hand-back was rejected:"
                         : Text.lines (fenced "rejection" (nonBlankText why))
@@ -657,13 +652,12 @@ prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
-    SecurityReferences ->
     OpenGraph ->
     RunState ->
     AgentRole ->
     Slot ->
     Either BriefRefusal Text
-reviewerBrief steps (SecurityReferences references) g state agent slot = do
+reviewerBrief steps g state agent slot = do
     found <-
         Bifunctor.first
             (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
@@ -697,8 +691,8 @@ reviewerBrief steps (SecurityReferences references) g state agent slot = do
     -- Every reference, as the kernel knows the tier, not which of them the diff touches.
     securityLines = \case
         Locked (Blockers Deep) ->
-            "Deep-security references: read common-attacks first, then each whose \"read when\" matches the diff:"
-                : Text.lines references
+            "Before the Blockers sweep, read common-attacks.md in full, then read each reference below whose \"read when\" matches the diff:"
+                : securityReferences steps
         Locked (Blockers Standard) -> []
         Locked Regressions -> []
         Locked HouseRules -> []
@@ -1029,12 +1023,8 @@ start: a review-lead at a review fork. Stated as facts, as imperative text
 in a hook's context can read as an injected order.
 -}
 beginText ::
-    Steps ->
-    SecurityReferences ->
-    Maybe (OpenGraph, RunState, AbsPath, WorkerBegin) ->
-    Begin ->
-    Text
-beginText steps references run = \case
+    Steps -> Maybe (OpenGraph, RunState, AbsPath, WorkerBegin) -> Begin -> Text
+beginText steps run = \case
     SpawnedLead -> leadBegins
     SpawnedWorker _ -> case run of
         Nothing -> ""
@@ -1056,7 +1046,7 @@ beginText steps references run = \case
         "state: this skill begins with `state`: `state init ...`, then `state next`.\n"
     -- A job whose brief does not render, or names no part, leaves the spawner's prompt the brief.
     jobText g state worktree job = case job.part of
-        Just part -> case briefPart steps references g state worktree job.role part of
+        Just part -> case briefPart steps g state worktree job.role part of
             Right text
                 | utf16Units text <= contextCap -> text
                 | otherwise -> printedBy (briefCommand job.role part)

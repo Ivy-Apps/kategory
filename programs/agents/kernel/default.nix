@@ -38,9 +38,6 @@
   # skills/custom/upgrader: the suite holds each detector stack to its
   # reference table there, and each table to its stack.
   upgraderSkill,
-  # skills/custom/deep-security/references.nix's rendered file: the lines a
-  # deep blockers reviewer's brief names its references by.
-  securityReferences,
 }:
 let
   inherit (pkgs) lib;
@@ -53,7 +50,6 @@ let
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
       UPGRADER_SKILL = upgraderSkill;
-      STATE_DEEP_SECURITY = securityReferences;
     };
     bins = {
       STATE_BIN = "state";
@@ -287,7 +283,6 @@ pkgs.runCommand "state"
       makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
         --set STATE_STEPS ${steps} \
         --set STATE_ROLES ${roles} \
-        --set STATE_DEEP_SECURITY ${securityReferences} \
         --set-default AGENT_CONTEXT_LIMITS ${contextLimits} \
         --suffix PATH : ${fallbackPath}
     done

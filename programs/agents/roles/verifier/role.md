@@ -102,6 +102,9 @@ the shape the rule forbids. You hand back
 
 ### Security findings
 
+Before you rule on a security finding, Read in full the reference your
+brief names whose "read when" matches it, and apply its refutation.
+
 A security finding is `proven` only when you show every link:
 
 - A source an attacker controls, reached from an entry point: a route, a
@@ -112,8 +115,7 @@ A security finding is `proven` only when you show every link:
 - An attacker with less access than the exploit grants, and the gain named.
   Reach only by a key-holder or an admin is `disproven` or `unproven`.
 
-Read the reference your brief names whose "read when" matches the finding,
-and apply its refutation. Any link unshown: `unproven`, never `proven`.
+Any link unshown: `unproven`, never `proven`.
 `disproven` quotes the check that stops it.
 
 ## Output

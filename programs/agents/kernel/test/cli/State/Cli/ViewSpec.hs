@@ -20,7 +20,6 @@ import State.Cli.Render qualified as Render
 import State.Cli.View (
     BriefRefusal (..),
     Holding (..),
-    SecurityReferences (..),
     WorkerBegin (..),
     beginText,
     brief,
@@ -88,10 +87,8 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "the texts that need no run" $ do
     steps <- runIO loadSteps
-    -- No spec here briefs a deep blockers reviewer, the one brief that prints them.
-    let references = SecurityReferences ""
-        -- The steps a role runs, as a section it does not run names them.
-        stepsOf role = fromLeft [] (briefSection steps role (StateName "no such step"))
+    -- The steps a role runs, as a section it does not run names them.
+    let stepsOf role = fromLeft [] (briefSection steps role (StateName "no such step"))
 
     describe "a role's brief" $ do
         it
@@ -257,13 +254,12 @@ spec = describe "the texts that need no run" $ do
             "gives a step runner with no run in its worktree nothing, for every step runner"
             $ for_ (filter (isNothing . leads) (agentRoles steps))
             $ \role ->
-                beginText steps references Nothing (SpawnedWorker role) `shouldBe` ""
+                beginText steps Nothing (SpawnedWorker role) `shouldBe` ""
 
         it "gives an align-plan spawned alone at align_plan that step's brief" $ do
             let state = spawned atAlignPlanEvents [(alignPlan, "Check the plan.")]
             beginText
                 steps
-                references
                 (begun steps state alignPlan (Unlinked mempty Unprompted))
                 (SpawnedWorker alignPlan)
                 `shouldBe` fromRight "" (briefSection steps alignPlan (StateName "align_plan"))
@@ -272,7 +268,6 @@ spec = describe "the texts that need no run" $ do
             "gives a reviewer spawned beside the advice, at a step it does not run, no brief"
             $ beginText
                 steps
-                references
                 ( begun
                     steps
                     (spawned atReviewEvents [(reviewer, "Look.")])
@@ -286,7 +281,6 @@ spec = describe "the texts that need no run" $ do
             "tells a worker with no open span of its role nothing: its prompt is its brief"
             $ beginText
                 steps
-                references
                 (begun steps (runAt atAlignPlanEvents) alignPlan (Unlinked mempty Unprompted))
                 (SpawnedWorker alignPlan)
                 `shouldBe` ""
@@ -295,7 +289,6 @@ spec = describe "the texts that need no run" $ do
             "tells an unprompted one of two implementers both unheld nothing"
             $ beginText
                 steps
-                references
                 (begun steps twoSlices implementer (Unlinked mempty Unprompted))
                 (SpawnedWorker implementer)
                 `shouldBe` ""
@@ -303,7 +296,6 @@ spec = describe "the texts that need no run" $ do
         it "gives one of two implementers both unheld the slice its prompt briefed" $
             beginText
                 steps
-                references
                 ( begun
                     steps
                     twoSlices
@@ -316,7 +308,6 @@ spec = describe "the texts that need no run" $ do
         it "gives an implementer the slice whose span no other agent holds" $
             beginText
                 steps
-                references
                 ( begun
                     steps
                     twoSlices
@@ -328,7 +319,6 @@ spec = describe "the texts that need no run" $ do
                     ""
                     ( briefPart
                         steps
-                        references
                         g
                         twoSlices
                         twoSlices.start.worktree
@@ -345,7 +335,6 @@ spec = describe "the texts that need no run" $ do
                         _ -> False
                 beginText
                     steps
-                    references
                     (begun steps twoSlices implementer (Linked firstSpan))
                     (SpawnedWorker implementer)
                     `shouldSatisfy` Text.isPrefixOf "Slice: s1\n"
@@ -353,7 +342,6 @@ spec = describe "the texts that need no run" $ do
         it "tells an agent linked to a span that ended nothing" $
             beginText
                 steps
-                references
                 (begun steps twoSlices implementer (Linked (SpanId 999)))
                 (SpawnedWorker implementer)
                 `shouldBe` ""
@@ -365,7 +353,6 @@ spec = describe "the texts that need no run" $ do
                         sliced (Text.replicate 5000 "\x1F600") [(implementer, "Slice: s1\nBrief: v1")]
                 beginText
                     steps
-                    references
                     (begun steps state implementer (Unlinked mempty Unprompted))
                     (SpawnedWorker implementer)
                     `shouldBe` "state: this worker's brief is printed by `state brief implementer --slice s1`.\n"
@@ -396,32 +383,29 @@ spec = describe "the texts that need no run" $ do
                                     [pure Unprompted, Briefed . Set.fromList <$> Gen.subsequence spans]
                             ]
                         )
-                let told =
-                        beginText steps references (begun steps state role holding) (SpawnedWorker role)
+                let told = beginText steps (begun steps state role holding) (SpawnedWorker role)
                 assert (length (filter ("## " `Text.isPrefixOf`) (Text.lines told)) <= 1)
                 assert (BS.length (encodeUtf16LE told) `div` 2 <= 10000)
 
         it
             "tells a spawned engineer its run starts at the init line of its prompt, then state next"
-            $ beginText steps references Nothing SpawnedLead `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init` line", "`state next`"]
+            $ beginText steps Nothing SpawnedLead `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init` line", "`state next`"]
 
         it
             "tells a worker at a fork of child runs of the flow its role leads its run starts as a lead's"
             $ beginText
                 steps
-                references
                 (atKids steps (ChildRuns ReviewFlow) (AgentRole "review-lead"))
                 (SpawnedWorker (AgentRole "review-lead"))
-                `shouldBe` beginText steps references Nothing SpawnedLead
+                `shouldBe` beginText steps Nothing SpawnedLead
 
         it
             "tells a worker at a fork of agents of its role, a role that leads a flow, its run starts as a lead's"
             $ beginText
                 steps
-                references
                 (atKids steps (Agents (AgentRole "review-lead")) (AgentRole "review-lead"))
                 (SpawnedWorker (AgentRole "review-lead"))
-                `shouldBe` beginText steps references Nothing SpawnedLead
+                `shouldBe` beginText steps Nothing SpawnedLead
 
         it
             "gives a review-lead at a fork of agents of its role the line that starts its review run under this run"
@@ -480,17 +464,16 @@ spec = describe "the texts that need no run" $ do
             "tells a worker at a fork of agents of a role that leads no flow no lead's start"
             $ beginText
                 steps
-                references
                 (atKids steps (Agents (AgentRole "researcher")) (AgentRole "researcher"))
                 (SpawnedWorker (AgentRole "researcher"))
-                `shouldNotBe` beginText steps references Nothing SpawnedLead
+                `shouldNotBe` beginText steps Nothing SpawnedLead
 
         it
             "tells a lead skill it begins with state init, then state next, typed or called alike"
             $ do
-                beginText steps references Nothing (TypedSkill EngineerSkill Nothing)
-                    `shouldBe` beginText steps references Nothing (CalledSkill TenXSkill)
-                beginText steps references Nothing (TypedSkill EngineerSkill Nothing) `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init ...`", "`state next`"]
+                beginText steps Nothing (TypedSkill EngineerSkill Nothing)
+                    `shouldBe` beginText steps Nothing (CalledSkill TenXSkill)
+                beginText steps Nothing (TypedSkill EngineerSkill Nothing) `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init ...`", "`state next`"]
   where
     -- The brief of a run that works where it started.
     briefAt steps graph run = brief steps graph run run.start.worktree

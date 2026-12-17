@@ -72,10 +72,11 @@ import State.Run.Event (
     stepTook,
  )
 import State.Run.EventGen (plannedShard, requirementId, shardId)
+import State.Run.RunGen (loadSteps)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.ReviewRun (Outcome (ReviewPlanDone))
-import System.Environment (getEnv)
+import State.Table qualified as Table
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -1005,7 +1006,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     )
                     `shouldBe` ( [ "Reviewer: blockers"
                                  , "Reviews: locked, deep"
-                                 , "Deep-security references: read common-attacks first, then each whose \"read when\" matches the diff:"
+                                 , "Before the Blockers sweep, read common-attacks.md in full, then read each reference below whose \"read when\" matches the diff:"
                                  ]
                                     <> references
                                , True
@@ -1651,13 +1652,18 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             denialOf started `shouldBe` Nothing
 
-        it "names each deep-security reference in the verifier's brief" $ \world -> do
-            atVerifying [major] world
-            references <- securityReferences
+        it
+            "names each deep-security reference in the verifier's brief, above the findings"
+            $ \world -> do
+                atVerifying [major] world
+                references <- securityReferences
 
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
-            brief `shouldContain` references
+                takeWhile (/= Verifier.briefMarker) brief
+                    `shouldContain` ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
+                                        : references
+                                    )
 
         it "fences each finding's title, why and fix in the verifier's brief" $ \world -> do
             atVerifying [major] world
@@ -2940,9 +2946,9 @@ plantedAt tier argv world = do
     _ <- succeeded =<< state world ["record", "review_plan.done", tier, "R1,R2"]
     pure ()
 
--- | The deep-security references' lines the build renders (@STATE_DEEP_SECURITY@, kernel/default.nix).
+-- | The deep-security references' lines the build's step table carries on its reviewers step.
 securityReferences :: IO [Text]
-securityReferences = Text.lines . decodeUtf8 <$> (BS.readFile =<< getEnv "STATE_DEEP_SECURITY")
+securityReferences = Table.securityReferences <$> loadSteps
 
 -- | The reviewers 'grouped' plants, each by the agent the tests send: house-rules, blockers and G1, of R1 and R2.
 groupedReviewers :: [(Text, Text)]
