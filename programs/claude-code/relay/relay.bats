@@ -195,9 +195,11 @@ trust_dir() {
 @test "end: a predecessor that exits on SIGINT gets nothing more, and the run's log tells its end" {
   # Job control, so the background predecessor does not ignore SIGINT.
   set -m
-  sleep 600 &
+  sleep 600 3>&- &
   predecessor=$!
   set +m
+  # Time for a loaded runner to deliver SIGINT, under relay's 30 s guard.
+  end_seconds=10
 
   run relay end "$predecessor"
 
@@ -208,7 +210,7 @@ trust_dir() {
 }
 
 @test "end: a predecessor that ignores SIGINT gets SIGTERM and ends" {
-  bash -c 'trap "" INT; exec sleep 600' &
+  bash -c 'trap "" INT; exec sleep 600' 3>&- &
   predecessor=$!
 
   run relay end "$predecessor"
