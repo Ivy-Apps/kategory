@@ -9,7 +9,8 @@ Only the waits report's rest time and a run's tree, by "Data.Report", and
 each gap's cluster status, by "State.Run.GapReport", are computed outside SQL,
 from rows read back here.
 
-The open gaps @state record gap@ compares a new gap with are read back here too.
+The open gaps @state record gap@ compares a new gap with, and the spans'
+tokens @state report review@ sums, are read back here too.
 -}
 module Effects.Store.Report (
     Filter (..),
@@ -20,6 +21,8 @@ module Effects.Store.Report (
     feedback,
     waits,
     usage,
+    StoredTotals (..),
+    spanTotals,
     StoredOpen (..),
     openGaps,
 ) where
@@ -268,6 +271,35 @@ usage groups ro window before = do
                      in ["GROUP BY " <> keys, "ORDER BY " <> keys]
         )
         (params <> [maybe SQLNull SQLText before])
+
+-- | A span's tokens as @v_spans@ derives them: NULL is none known.
+data StoredTotals = StoredTotals
+    { spanId :: Natural
+    , input :: Maybe Natural
+    , output :: Maybe Natural
+    , cacheRead :: Maybe Natural
+    , cacheWrite :: Maybe Natural
+    , contextPeak :: Maybe Natural
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+-- | Each span of this run, with its tokens.
+spanTotals :: Text -> ReadOnly -> IO [StoredTotals]
+spanTotals run ro =
+    readBack
+        ro
+        [ "SELECT json_group_array(json_object("
+        , "  'spanId', id,"
+        , "  'input', total_input_tokens,"
+        , "  'output', total_output_tokens,"
+        , "  'cacheRead', total_cache_read_input_tokens,"
+        , "  'cacheWrite', total_cache_write_input_tokens,"
+        , "  'contextPeak', context_peak_tokens))"
+        , "FROM v_spans"
+        , "WHERE run_id = ?1"
+        ]
+        [SQLText run]
 
 {- | An open gap as the store holds it, its cells as @gaps@ spells them,
 and its run's repository as @run_states@ spells it, when the run named one.

@@ -74,8 +74,10 @@ import State.Run.Event (
     RunFlow (Reviews),
     RunId,
     Start (flow),
+    Usage (Usage),
     runIdText,
  )
+import State.Run.Id (SpanId (..))
 
 {- | Each run as the store keeps it, in the order they started, as the
 store's rowid keeps them, and the store's blobs by key.
@@ -150,6 +152,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , reviewed == pr
                     ]
                 )
+    -- This double keeps no usage row, so a span's totals are what its end stored.
+    SpanTotals run -> totalsIn upcasts run <$> get
     OpenGaps ->
         get
             >>= either (throwIO . userError) pure
@@ -257,6 +261,26 @@ openIn upcasts store =
     , Just (SqlText source) <- [cell "source"]
     , Just (SqlText text) <- [cell "text"]
     ]
+
+-- | Each span of the run and its token columns, as the store's @spans@ rows hold them, folded from the run's rows.
+totalsIn :: Upcasts -> RunId -> Runs -> Map SpanId Usage
+totalsIn upcasts run store =
+    Map.fromList
+        [ ( SpanId (fromIntegral span')
+          , Usage
+                (count "input_tokens")
+                (count "output_tokens")
+                (count "cache_read_input_tokens")
+                (count "cache_write_input_tokens")
+                (count "context_peak_tokens")
+          )
+        | Insert {table = "spans", values} <- (Log.projected upcasts).refold (rowsIn run store)
+        , let cell name = lookup name (toList values)
+              count name = case cell name of
+                Just (SqlInteger n) -> Just (fromIntegral n)
+                _ -> Nothing
+        , Just (SqlInteger span') <- [cell "id"]
+        ]
 
 -- | The runs 'placedIn' this worktree and active.
 activeIn :: FilePath -> Runs -> [RunId]

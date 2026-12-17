@@ -7,6 +7,7 @@ import Data.Either (isRight)
 import Data.Foldable (toList, traverse_)
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
@@ -190,6 +191,16 @@ spec = describe "v_usage" $ do
                     `shouldReturn` [ ["3", "200", "40", "20", "0"]
                                    , ["4", "\\N", "\\N", "\\N", "\\N"]
                                    ]
+
+        it "reads each span's totals of a run back for state report review" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked run (const (toList contextRun, ())))
+                stored dir [boundAgentRow]
+                atStore dir (Log.spanTotals run)
+                    `shouldReturn` Map.fromList
+                        [ (SpanId 3, Event.Usage (Just 100) (Just 20) (Just 10) (Just 0) Nothing)
+                        , (SpanId 4, Event.noTokens)
+                        ]
 
         it "shows the totals a span's end stored when no request of it is in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do

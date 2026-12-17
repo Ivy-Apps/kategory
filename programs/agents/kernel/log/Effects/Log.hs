@@ -29,6 +29,7 @@ module Effects.Log (
     lastAt,
     placeOf,
     latestReviewOf,
+    spanTotals,
     openGaps,
     openRootRead,
     report,
@@ -57,6 +58,8 @@ import Data.Field qualified as Field
 import Data.Int (Int64)
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Payload.Blob (blobOf, blobRow)
 import Data.Payload.Event (
@@ -134,13 +137,14 @@ import State.Run.Event (
     ModelId (..),
     RunId,
     Url (..),
+    Usage (Usage),
     parseRunId,
     runIdText,
  )
 import State.Run.Gap (gapSourceText, parseGapText)
 import State.Run.GapReport (Format, ReportedGap, ofRepo)
 import State.Run.GapSimilar (OpenRoot (..))
-import State.Run.Id (AgentId (..), EventRef (..))
+import State.Run.Id (AgentId (..), EventRef (..), SpanId (..))
 import State.Step.Artifact (Repo, parseRepo)
 
 data Log :: Effect where
@@ -171,6 +175,10 @@ data Log :: Effect where
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    {- | Each span of the run and its tokens: its requests' sums, else what
+    its end reported, as a log from before the usage rows has it.
+    -}
+    SpanTotals :: RunId -> Log m (Map SpanId Usage)
     -- | Every open gap of every run, without the write lock.
     OpenGaps :: Log m [OpenRoot]
     {- | A fixed report over every run, as TSV. Only the real store answers
@@ -348,6 +356,10 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
 
+-- | Each span of the run and its tokens, as @v_spans@ derives them.
+spanTotals :: (Log :> es) => RunId -> Eff es (Map SpanId Usage)
+spanTotals = send . SpanTotals
+
 {- | Every open gap of every run, as the projections hold it, in no order.
 Each is a root, as a linked gap is not open ('Gaps.openStatuses'). A gap
 logged after this read is not among them, so read it before the lock of a
@@ -446,6 +458,8 @@ onStore upcasts path op store = case op of
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    SpanTotals run ->
+        Map.fromList . map totalsOf <$> Sql.readOnly path (Report.spanTotals (runIdText run))
     OpenGaps ->
         Sql.readOnly path (Report.openGaps Gaps.openStatuses)
             >>= either (throwIO . userError) pure . traverse openRootRead
@@ -617,6 +631,12 @@ writeOf new@(head1 :| _) = case runRow head1 of
 
 runIds :: [Text] -> IO [RunId]
 runIds = traverse runIdIn
+
+totalsOf :: Report.StoredTotals -> (SpanId, Usage)
+totalsOf row =
+    ( SpanId row.spanId
+    , Usage row.input row.output row.cacheRead row.cacheWrite row.contextPeak
+    )
 
 runIdIn :: Text -> IO RunId
 runIdIn raw =

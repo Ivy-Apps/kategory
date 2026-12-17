@@ -3227,10 +3227,12 @@ reportReview pr format =
                         (pure (reviewInitFix Review))
                     )
                 )
-        Just run -> (>>= reportOf run) <$> wholeLog run
+        Just run -> do
+            totals <- Log.spanTotals run
+            (>>= reportOf run totals) <$> wholeLog run
   where
-    reportOf run events = told run events . snd =<< replayed run events
-    told run events state = case Review.reviewReport pr events state of
+    reportOf run totals events = told run totals events . snd =<< replayed run events
+    told run totals events state = case Review.reviewReport pr totals events state of
         Left refusal ->
             Left
                 ( Failure
