@@ -68,8 +68,8 @@ The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flow
 [`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
-per step. `state render fuel --role <role>` prints a role's Fuel rows,
-caps included: the engineer's per slice, the review-lead's per reviewer.
+per step. A role's Fuel rows hold them too: the engineer's per slice,
+the review-lead's per reviewer.
 
 The caps by Fuel:
 
@@ -114,10 +114,14 @@ A higher Fuel never allows less than a lower one
 - The kernel is the one source: each cap and skip is a `PerFuel` value in
   the flow term
   ([`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
-- `state render fuel --role <role>` prints one role's rows that vary by
-  Fuel. A cap equal at every Fuel, such as CI fixes, is not in it.
-- Each role reads only its own rows, pasted into the skill it preloads. A Nix
-  check fails when a pasted block differs from the render
+- A role's Fuel rows are its steps that vary by Fuel. A cap equal at every
+  Fuel, such as CI fixes, is not in them.
+- Each role reads only its own rows. A lead its own run starts (engineer,
+  10x, architect, upgrader) reads them from `state next` and `state resume`,
+  at its run's Fuel alone. A worker's file pastes its rows from
+  `state render fuel --role <role>`, a column per level: it may run with no
+  run of its own. A Nix check fails when a pasted block differs from the
+  render, or a lead's file holds a table
   ([`rendered.nix`](../../programs/agents/kernel/rendered.nix)).
 - No skill, role or instruction may repeat a Fuel row: the
   [`modes`](../../programs/agents/lib/passes/modes.nix) pass fails the build.

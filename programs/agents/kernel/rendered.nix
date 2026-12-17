@@ -14,8 +14,9 @@
   engineer,
   tenX,
   architect,
-  # Each Fuel role's SKILL.md or role.md, by role: it pastes the role's rows,
-  # and a lead's file its flow's states and init line.
+  # Each Fuel role's SKILL.md or role.md, by role: it pastes the role's rows
+  # when the kernel renders them as a table, and a lead's file its flow's
+  # states and init line.
   fuelSkills,
   # Each flow by its wire name, and the role that leads it.
   leads,
@@ -51,8 +52,22 @@ pkgs.runCommand "agents-rendered" { nativeBuildInputs = [ state ]; } ''
   block ${engineer}/references/blockers.md plan-wrong
   block ${engineer}/references/blockers.md kinds
   block ${tenX}/SKILL.md kinds
+  # A role's rows as the kernel serves them. A render holding a table is
+  # pasted; any other says `state next` prints the rows at the run's Fuel,
+  # so the file holds no Fuel table to drift.
+  fuelRows() {
+    state render fuel --role "$2" > rendered
+    if grep -q '^|' rendered; then
+      block "$1" "fuel --role $2"
+    elif grep -q '^| Step |' "$1"; then
+      echo "$1 holds a Fuel table, but \`state render fuel --role $2\` prints none:" >&2
+      cat rendered >&2
+      exit 1
+    fi
+  }
+
   ${pkgs.lib.concatLines (
-    pkgs.lib.mapAttrsToList (role: skill: ''block ${skill} "fuel --role ${role}"'') fuelSkills
+    pkgs.lib.mapAttrsToList (role: skill: "fuelRows ${skill} ${role}") fuelSkills
   )}
   block ${agent} gaps
   block ${bar} review-handback

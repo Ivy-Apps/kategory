@@ -18,6 +18,28 @@ DONE https://github.com/o/r/pull/1
 Your context size prints right below this packet.
 resume run 00010203 (engineer), finished at out, fuel low
 
+Your Fuel rows at Low:
+
+| Step | Low |
+|---|---|
+| Researchers | 1 for all |
+| Interview questions | up to 15 |
+| Derisk researchers | skipped |
+| Derisk questions | skipped |
+| Questions | up to 10 |
+| Plan rounds | up to 5 |
+| Re-reviews | up to 1, blockers and Not met fixed only |
+| Derisk | never |
+| Refine | never |
+| Refactor | never |
+| Polish | never |
+| Skill dry run | new or rewritten skill |
+| Slices per plan | up to 36 |
+| Retries per slice | up to 1 |
+| Successors per slice | up to 3 |
+| Full review of a fix to | data model, auth |
+
+
 core [1.0]: printed below, ~79 tok
 goal: none - log it: state record instructed goal '<the user's request, word for word>'
 where:

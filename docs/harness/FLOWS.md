@@ -583,11 +583,11 @@ Four blocks are optional, each behind its own `skip_*` state:
 | `refactor` | `refactor` | engineer |
 | `polish` | `visual`, `simplify_pr` | engineer |
 
-When each runs, by Fuel, is a row of the lead's rendered Fuel table: the
-Derisk, Refine, Refactor and Polish rows of the
-[engineer's Fuel rows](../../programs/agents/skills/custom/engineer/SKILL.md#fuel-rows).
-The `rendered` check below holds that table equal to the kernel, so this
-page does not copy its cells. Every other step runs at every Fuel, `review`, `describe` and `gaps` among them (the
+When each runs, by Fuel, is a row of the lead's Fuel rows: the Derisk,
+Refine, Refactor and Polish rows of the
+[engineer's Fuel rows](../../programs/agents/skills/custom/engineer/SKILL.md#fuel-rows),
+which `state next` prints at the run's Fuel. The kernel is their one
+source, so this page does not copy their cells. Every other step runs at every Fuel, `review`, `describe` and `gaps` among them (the
 Keep law in [CATEGORY-THEORY](CATEGORY-THEORY.md#fuel)).
 
 Fuel, the run's effort level ([GUARDRAILS](GUARDRAILS.md#fuel-and-caps)),

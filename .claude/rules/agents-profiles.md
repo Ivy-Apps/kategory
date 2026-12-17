@@ -12,8 +12,8 @@ secret name) and `hooks` (hook module files, `agents-frontend.md`). Profiles are
 flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
 
 - `base` - every flavor: the shared skills, `agent.md`, `roles/shared/common.md`
-  in `forRole` for every subagent role, `lead.md`, `fuel.md`, `fuel-lead.md`,
-  `glossary.md`, `state-lead.md`, `runtime` (listed in `base/profile.nix`)
+  in `forRole` for every subagent role, `lead.md`, `checks.md`, `fuel.md`,
+  `fuel-lead.md`, `glossary.md`, `state-lead.md`, `runtime` (listed in `base/profile.nix`)
   and the state hooks (`kernel/hooks.nix`).
 - `qa` - /qa's browser tooling on PATH (`qa-node`, `qa-mp4`, ~2.3 GiB) and
   its wallet key's `secretFiles`: every flavor but the OpenCode review one.

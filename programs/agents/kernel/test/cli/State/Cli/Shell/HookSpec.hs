@@ -21,9 +21,12 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (absPath)
 import State.Category.Flow (scopePath)
+import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Step (StateName (..))
+import State.Cli.Render qualified as Render
 import State.Cli.Shell.World
 import State.Protocol.Advice (Readiness (..))
+import State.Role (FlowName (EngineerFlow), leadOf)
 import State.Run.Event (
     AgentId (..),
     AgentRole (..),
@@ -93,6 +96,16 @@ spec = describe "state-hook over the doubles" $ do
 
                 (said.code, said.err) `shouldBe` (0, [])
                 contextOf said `shouldSatisfy` maybe False ("step: gather" `Text.isInfixOf`)
+
+            it "tells a resumed session its lead's Fuel rows at the run's level" $ \world -> do
+                _ <- drive world [Record ["fuel.set", "balanced"], Record ["gather.enough"]]
+
+                said <- hook world "resume" sessionStart
+
+                let block =
+                        "Your Fuel rows at Balanced:\n\n"
+                            <> Render.fuelAt Balanced (Render.Lead (leadOf EngineerFlow))
+                contextOf said `shouldSatisfy` maybe False (block `Text.isInfixOf`)
 
             it "logs the session's start, by its harness, transcript, launch dir and source" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]

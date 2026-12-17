@@ -67,8 +67,8 @@ who owns each decision.
   diff against `origin/<base>`: the refactorer gets that base ref,
   the review-lead the PR URL, the pr-* roles the base ref. Every prompt
   you write carries the worktree path and the base.
-- **Fuel** is in your instructions. Your Fuel rows, below, say what each
-  step runs. A run you start stops at `fuel` first: a `Fuel:` line in
+- **Fuel** is in your instructions. Your Fuel rows say what each step
+  runs: see Fuel rows below. A run you start stops at `fuel` first: a `Fuel:` line in
   your prompt is `state record fuel.set <level>`. Else ask Fuel in one
   `Confirm` question, Max recommended; a re-plan keeps it. A child run
   whose `state init` line names `--task` starts at `gather`, its Fuel already
@@ -109,27 +109,10 @@ who owns each decision.
 
 ## Fuel rows
 
-Your Fuel rows: how many agents, questions and rounds each step gets, and
-which steps run, by the Fuel your run records.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | 1 for all | up to 10 | one per group |
-| Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | skipped | up to 5 | half the open groups |
-| Derisk questions | skipped | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |
-| Derisk | never | always | always |
-| Refine | never | always | always |
-| Refactor | never | above about 100 changed lines | always |
-| Polish | never | always | always |
-| Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |
-| Slices per plan | up to 36 | up to 48 | up to 150 |
-| Retries per slice | up to 1 | up to 2 | up to 5 |
-| Successors per slice | up to 3 | up to 6 | up to 20 |
-| Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |
+Your Fuel rows say how many agents, questions and rounds each step gets,
+and which steps run. `state next` prints them once, when the run records
+its Fuel. `state resume` and a compaction print them again. No file holds
+them, so note them.
 
 ## States
 
