@@ -22,7 +22,7 @@ import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time (addUTCTime)
+import Data.Time (addUTCTime, diffUTCTime)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Protocol.Hook (spanEndedSource)
@@ -1448,6 +1448,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 (take 1 awaited, filter ("RESUME " `Text.isPrefixOf`) awaited)
                     `shouldBe` (["RUN state await"], [])
 
+        it "blocks one await call 100 s at most" $ \world -> do
+            _ <- resumeAdvised world
+            called <- (.clock) <$> readIORef world
+            _ <- succeeded =<< state world ["await"]
+            returned <- (.clock) <$> readIORef world
+
+            diffUTCTime returned called `shouldBe` 100
+
         it "stays at review_agents while a resumed reviewer works, until it hands back" $
             \world -> do
                 _ <- resumeAdvised world
@@ -2852,9 +2860,7 @@ cleanReview = reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
 nothing, with G1's verdicts, R1 met and R2 not.
 -}
 reviewOf :: [Text] -> Text -> Text
-reviewOf files slot =
-    Text.unlines
-        (["READY", "## Coverage"] <> files <> ["## Findings", "none"] <> judged)
+reviewOf files slot = readyReview files ["none"] <> Text.unlines judged
   where
     judged
         | "G1" `Text.isPrefixOf` slot =

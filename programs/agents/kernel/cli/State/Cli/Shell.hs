@@ -50,7 +50,7 @@ import Data.Text.Encoding (
     encodeUtf8,
  )
 import Data.Text.IO qualified as TextIO
-import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (
     Error,
@@ -4309,7 +4309,7 @@ awaitResumes steps = Clock.now >>= saying . poll . addUTCTime awaitFor
                 at <- Clock.now
                 if at >= ends
                     then next
-                    else Clock.sleep awaitPoll *> poll ends
+                    else Clock.sleep (min awaitPoll (diffUTCTime ends at)) *> poll ends
     next = nextStep steps Advice.resumesSent NextLines
     polled stamp run = case Advice.awaitStep stamp.ts run.logged run.state of
         Advice.Landed -> ([], Right (Just ""))
@@ -4363,8 +4363,9 @@ nextStep steps shown format = do
                                         )
                     )
 
-{- | The longest one @state await@ blocks: under Bash's 120 s default
-timeout, which moves a command to the background rather than ending it.
+{- | The longest one @state await@ blocks: under a typical agent shell's
+foreground timeout, so the call returns in the foreground and the lead
+calls it again.
 -}
 awaitFor :: NominalDiffTime
 awaitFor = 100
@@ -5940,7 +5941,14 @@ settledAdvice steps facts stamp run =
                 (not . Fold.leadsChildRuns settled.g . (.family))
                 (Hook.atWork steps settled.state)
             )
-            (researchStoppedIf (advise steps settled.g facts settled.state))
+            ( researchStoppedIf
+                ( Advice.resumesLapsed
+                    stamp.ts
+                    settled.logged
+                    settled.state
+                    (advise steps settled.g facts settled.state)
+                )
+            )
         )
     )
   where

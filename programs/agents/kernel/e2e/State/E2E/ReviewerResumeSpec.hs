@@ -11,7 +11,7 @@ import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Cli.Shell.World (plantedReviewers, reviewerRole)
+import State.Cli.Shell.World (plantedReviewers, readyReview, reviewerRole)
 import State.E2E.Harness
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
@@ -37,7 +37,7 @@ spec = stateSpec $ \bin hookBin -> do
                         ( reportedBy
                             repo
                             blockers
-                            ( review
+                            ( readyReview
                                 ["src/Ui.hs", "src/Wire.hs"]
                                 [ "F1 src/Ui.hs:1 Minor the label is cut"
                                 , "   a long name overflows"
@@ -149,11 +149,6 @@ skippedFiles bin hookBin repo = do
             ( reportedBy
                 repo
                 (worker agent role)
-                (review read' ["none"] <> Text.unlines judged)
+                (readyReview read' ["none"] <> Text.unlines judged)
             )
     pure run
-
--- | A reviewer's READY hand-back that read these files and lists these finding lines.
-review :: [Text] -> [Text] -> Text
-review files findings =
-    Text.unlines (["READY", "## Coverage"] <> files <> ["## Findings"] <> findings)

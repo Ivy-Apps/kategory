@@ -1272,15 +1272,19 @@ applyArm g state n = \case
     and the drain count it. A reviewer's worker that handed over, resumed,
     works its slot again as a continued attempt ('Reviewer.continued'): it
     spends no budget, and its end moves its slot. Any other is on no plan
-    node, so its end moves or fails none. -}
+    node, so its end moves or fails none: a resume the kernel stopped
+    ('stoppedSpans') too, though it starts before the successor does. -}
     SpanStarted start@SpanStart {origin = Continues old} ->
-        let continuedOn = case briefedNode state.slices start.family start.brief of
-                OnReviewer reviewer ->
+        let continuedOn = case ( Set.member old state.stoppedSpans
+                               , briefedNode state.slices start.family start.brief
+                               ) of
+                (True, _) -> Nothing
+                (False, OnReviewer reviewer) ->
                     (\reviewers -> (OnReviewer reviewer, state {reviewers}))
                         <$> Reviewer.continued (fuelOf state) reviewer old (SpanId n) state.reviewers
-                OnSlice _ -> Nothing
-                OnVerifier _ -> Nothing
-                OnNoNode -> Nothing
+                (False, OnSlice _) -> Nothing
+                (False, OnVerifier _) -> Nothing
+                (False, OnNoNode) -> Nothing
             (node, moved) = fromMaybe (OnNoNode, state) continuedOn
          in going
                 (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
