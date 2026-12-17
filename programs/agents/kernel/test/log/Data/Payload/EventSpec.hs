@@ -605,6 +605,18 @@ spec = describe "Data.Payload.Event" $ do
                         ] -> True
                     _ -> False
 
+        it
+            "reads the token counts a line from before the kernel derived them wrote"
+            $ endedAs
+                "{\"span\":1,\"status_code\":\"error\",\"error_type\":\"no_handback\",\"input_tokens\":1200,\"context_peak_tokens\":900}"
+                `shouldBe` Right
+                    ( SpanEnded
+                        (SpanId 1)
+                        (NoHandback Nothing)
+                        (Response (Usage (Just 1200) Nothing Nothing Nothing (Just 900)) Nothing)
+                        Nothing
+                    )
+
         it "a_count_or_model_not_reported_is_left_out_never_0" . hedgehog $ do
             response <- forAll genResponse
             let usage = response.usage

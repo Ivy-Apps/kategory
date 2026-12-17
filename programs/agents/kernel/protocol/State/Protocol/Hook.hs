@@ -178,7 +178,6 @@ import State.Run.Codec (
     ijsonNatural,
     modelOf,
     responseModelOf,
-    usageOf,
     watchdogWaitOf,
  )
 import State.Run.Event (
@@ -575,11 +574,10 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
     tool o = o .: "tool" >>= named "tool" toolName
     contextSize c = Tokens <$> c .: "tokens"
     toolCall o = fmap ToolCallId <$> o .: "call"
-    -- A usage left out, or a count left out of it, is not reported, never 0.
-    response o =
-        Response
-            <$> (o .: "usage" >>= maybe (pure noTokens) (withObject "usage" usageOf))
-            <*> responseModelOf o
+    -- No hook event carries a summed usage: v_usage sums the agent's
+    -- requests, so a span records none, and the key an older adapter
+    -- still sends is ignored.
+    response o = Response noTokens <$> responseModelOf o
     -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
     -- prompt is optional: left out, as a harness that reads none sends it, is none.
     callerOf = \case

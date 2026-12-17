@@ -407,6 +407,11 @@ spec = describe "the hooks" $ do
                         noRequests
                     )
 
+        it "ignores the summed usage an older adapter still sends: v_usage sums the requests" $
+            parseHookEvent
+                (edited (KeyMap.insert "usage" (object ["input_tokens" .= (1200 :: Int)])) (agentStop Null []))
+                `shouldBe` parseHookEvent (agentStop Null [])
+
         it
             "reads the model that answered an agent's stop or hand-back, none when left out or null, an empty one refused"
             $ map
@@ -1480,7 +1485,6 @@ beforeTool tool agent input =
                 , ("call", Null)
                 , ("input", input)
                 , ("history", Array mempty)
-                , ("usage", Null)
                 ]
         )
 
@@ -1547,7 +1551,6 @@ agentStopWith agent running said =
             <> KeyMap.fromList
                 [ ("event", "agentStop")
                 , ("running", toJSON running)
-                , ("usage", Null)
                 , ("final_message", said)
                 , ("waits", toJSON ([] :: [Value]))
                 ]

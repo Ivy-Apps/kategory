@@ -51,7 +51,6 @@ import State.Run.Event (
     SpanStart (..),
     TokenWord (ReadyWord),
     Told (Told),
-    Usage (..),
     tookIn,
     verbatimText,
  )
@@ -543,7 +542,7 @@ spec = describe "state-hook over the doubles" $ do
                         shown `shouldContain` ["step: pick"]
 
                 it
-                    "ends its lead's span with the lead's usage and model at its own stop hook, after the child handed back"
+                    "ends its lead's span with the lead's model at its own stop hook, after the child handed back"
                     $ \world -> do
                         engineer <- reviewSpawned world
                         _ <-
@@ -559,19 +558,11 @@ spec = describe "state-hook over the doubles" $ do
                                 =<< hook
                                     world
                                     "stop"
-                                    ( agentStopUsing
-                                        "review-lead"
-                                        "a1"
-                                        (object ["input_tokens" .= (1200 :: Int)])
-                                        "claude-opus-4-5"
-                                        []
-                                    )
+                                    (agentStopAnsweredBy "review-lead" "a1" "claude-opus-4-5" [])
 
                         events <- logged world
-                        [ (response.usage.inputTokens, response.responseModel)
-                          | SpanEnded _ _ response _ <- map (.event) events
-                          ]
-                            `shouldBe` [(Just 1200, Just (ModelId "claude-opus-4-5"))]
+                        [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
+                            `shouldBe` [Just (ModelId "claude-opus-4-5")]
 
                 it
                     "ends the await, and no lead's span, with a child's hand-back while two leads of its role are at work"
@@ -616,7 +607,7 @@ spec = describe "state-hook over the doubles" $ do
                     done <- succeeded =<< state world ["next"]
                     take 1 done `shouldBe` ["HANDBACK READY " <> prUrl]
 
-                it "keeps the review-leads' span ends and usage after the run finished" $ \world -> do
+                it "keeps the review-leads' span ends after the run finished" $ \world -> do
                     _ <- startedIn world ["--child"]
                     _ <- driveOn world (Record ["fuel.set", "balanced"] : toImplement)
                     for_ ["a1", "a2"] $ \lead -> do
@@ -640,20 +631,14 @@ spec = describe "state-hook over the doubles" $ do
                         hook
                             world
                             "stop"
-                            ( agentStopUsing
-                                "review-lead"
-                                "a2"
-                                (object ["input_tokens" .= (1200 :: Int)])
-                                Null
-                                []
-                            )
+                            (agentStopAnsweredBy "review-lead" "a2" "claude-opus-4-5" [])
 
                     events <- drop (length finished) <$> logged world
-                    -- a2's own end keeps its tokens; a1, no longer running, ends with none.
+                    -- a2's own end keeps its model; a1, no longer running, ends with none.
                     ( stopped.code
-                        , [response.usage.inputTokens | SpanEnded _ _ response _ <- map (.event) events]
+                        , [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
                         )
-                        `shouldBe` (0, [Just 1200, Nothing])
+                        `shouldBe` (0, [Just (ModelId "claude-opus-4-5"), Nothing])
 
                 it
                     "ends no other lead's span by the fallback for a child that handed back already"
