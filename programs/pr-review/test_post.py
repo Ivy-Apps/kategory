@@ -17,7 +17,7 @@ from typing import cast
 
 import pytest
 from agent_hook import JsonObject
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from plugin_envelopes import LEAD, after, answer, before, handed_back, spawned
 from post import UsageError, main, provider_key, redact, secrets
@@ -289,9 +289,6 @@ def test_a_redacted_text_file_never_holds_the_secret(
         st.tuples(st.text(max_size=30), st.text(max_size=30)), min_size=1, max_size=5
     ),
 )
-# Each example writes and redacts a live SQLite store on disk: a loaded CI
-# runner took 393ms against the 200ms default deadline.
-@settings(deadline=None)
 def test_a_redacted_store_never_holds_the_secret(
     secret: str, rows: list[tuple[str, str]]
 ) -> None:
