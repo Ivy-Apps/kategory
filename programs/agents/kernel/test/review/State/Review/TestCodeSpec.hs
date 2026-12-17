@@ -12,11 +12,13 @@ import State.Review.Finding (
     lineNumber,
     linesEnd,
     linesStart,
+    locationPath,
     parsePath,
     spanning,
  )
-import State.Review.FindingGen (genLines, genLocation)
-import State.Review.Fixtures (line, path)
+import State.Review.FindingGen (genLocation, genPath, genTestMarks)
+import State.Review.Fixtures (diffFile, line, path)
+import State.Review.Log (Change (Modified), DiffFile (..), locationCode)
 import State.Review.Noise (AttrState (..))
 import State.Review.TestCode (
     Code (..),
@@ -44,11 +46,11 @@ spec = describe "State.Review.TestCode" $ do
             markedCode noMarks {testSpans = [lines' 1 100]} (InFile (path "src/lib.rs"))
                 `shouldBe` Production
         it "marks every location test code when review-test is set" . hedgehog $ do
-            marks <- forAll genMarks
+            marks <- forAll genTestMarks
             location <- forAll genTestLocation
             markedCode marks {testAttr = Set} location === Test
         it "marks no location test code when review-test is unset" . hedgehog $ do
-            marks <- forAll genMarks
+            marks <- forAll genTestMarks
             location <- forAll genTestLocation
             markedCode marks {testAttr = Unset} location === Production
         it "decides on any path" . hedgehog $ do
@@ -59,7 +61,7 @@ spec = describe "State.Review.TestCode" $ do
                         (Gen.text (Range.linear 0 40) (Gen.choice [Gen.unicode, pure '/']))
                     )
             location <- forAll (Gen.element [InFile p, AtLines p (lines' 1 1)])
-            marks <- forAll genMarks
+            marks <- forAll genTestMarks
             _ <- eval (markedCode marks location)
             pure ()
     describe "rustTestSpans" $ do
@@ -152,6 +154,35 @@ spec = describe "State.Review.TestCode" $ do
             body <- forAll (Gen.shuffle (hunk.body <> deleted))
             let kept = filter newSide body
             rustTestSpans hunk {body = body} === rustTestSpans hunk {body = kept}
+    describe "locationCode" $ do
+        it "reads a location by the marks of its own file in the diff" $ do
+            let lib =
+                    (diffFile (path "src/lib.rs") Modified Nothing [])
+                        { marks = noMarks {testSpans = [lines' 10 20]}
+                        }
+                main = diffFile (path "src/main.rs") Modified Nothing []
+            map
+                (locationCode [lib, main])
+                [ AtLines (path "src/lib.rs") (lines' 12 14)
+                , AtLines (path "src/main.rs") (lines' 12 14)
+                ]
+                `shouldBe` [Test, Production]
+        it "reads a location by its own file's marks, whatever the other files"
+            . hedgehog
+            $ do
+                location <- forAll genTestLocation
+                marks <- forAll genTestMarks
+                others <- forAll (genOtherFiles location)
+                files <-
+                    forAll
+                        ( Gen.shuffle
+                            ((diffFile (locationPath location) Modified Nothing []) {marks} : others)
+                        )
+                locationCode files location === markedCode marks location
+        it "reads a location outside the diff by its path alone" . hedgehog $ do
+            location <- forAll genTestLocation
+            others <- forAll (genOtherFiles location)
+            locationCode others location === markedCode noMarks location
   where
     codeOf = markedCode noMarks . InFile . path
     spansOf header body = rustTestSpans HunkText {newStart = 10, funcname = header, body}
@@ -205,9 +236,6 @@ paths =
     , ("Test/x.go", Production)
     ]
 
-genMarks :: Gen TestMarks
-genMarks = TestMarks <$> Gen.enumBounded <*> Gen.list (Range.linear 0 3) genLines
-
 -- | A location whose path the test rules often match.
 genTestLocation :: Gen Location
 genTestLocation =
@@ -217,6 +245,16 @@ genTestLocation =
             raw <- Gen.element (map fst paths)
             Gen.element [InFile (path raw), AtLines (path raw) (lines' 1 3)]
         ]
+
+-- | Marked diff files at paths other than the location's.
+genOtherFiles :: Location -> Gen [DiffFile]
+genOtherFiles location =
+    Gen.list
+        (Range.linear 0 4)
+        ( (\p marks -> (diffFile p Modified Nothing []) {marks})
+            <$> Gen.filter (/= locationPath location) genPath
+            <*> genTestMarks
+        )
 
 genHunk :: Gen Text -> Gen HunkText
 genHunk genLine' =

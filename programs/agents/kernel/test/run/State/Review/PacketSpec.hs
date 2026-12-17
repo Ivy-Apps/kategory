@@ -16,12 +16,11 @@ import State.Golden (golden)
 import State.Review.BodyKind (Reader (PlanLead), readBy)
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (Location (..), Severity (..), atLine)
-import State.Review.Fixtures (findingAt, line, path, text)
+import State.Review.Fixtures (diffFile, findingAt, line, path, text)
 import State.Review.Log (
     BodyKind (..),
     Change (..),
     Diff (..),
-    DiffFile (..),
     Raise (..),
     RaisedIn (..),
     Refusal (UnknownShard),
@@ -307,9 +306,9 @@ gathersSimilar similar =
                 , lastPosted = Nothing
                 , lines = Nothing
                 , files =
-                    [ DiffFile (path "src/Api.hs") Modified Nothing [Hunk 3 5, Hunk 20 1]
-                    , DiffFile (path "src/Ui.hs") (Renamed (path "src/View.hs")) Nothing [Hunk 1 4]
-                    , DiffFile (path "src/Ui/Store.hs") Added (Just Generated) [Hunk 1 40]
+                    [ diffFile (path "src/Api.hs") Modified Nothing [Hunk 3 5, Hunk 20 1]
+                    , diffFile (path "src/Ui.hs") (Renamed (path "src/View.hs")) Nothing [Hunk 1 4]
+                    , diffFile (path "src/Ui/Store.hs") Added (Just Generated) [Hunk 1 40]
                     ]
                 }
         , Body

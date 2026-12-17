@@ -13,6 +13,7 @@ module State.Review.TestCode (
     Code (..),
     TestMarks (..),
     noMarks,
+    readMarks,
     markedCode,
     testPath,
     HunkText (..),
@@ -29,10 +30,12 @@ import Numeric.Natural (Natural)
 import State.Review.Finding (
     Lines,
     Location (..),
+    Path,
     lineFrom,
     linesEnd,
     linesStart,
     locationPath,
+    pathText,
     spanning,
  )
 import State.Review.Noise (AttrState (..), Segments (..), overriding, segments)
@@ -48,6 +51,19 @@ data TestMarks = TestMarks {testAttr :: AttrState, testSpans :: [Lines]}
 
 noMarks :: TestMarks
 noMarks = TestMarks {testAttr = Unspecified, testSpans = []}
+
+{- | The marks of a diff file: its @review-test@ attribute, and the test spans
+its hunks show when it is a Rust file.
+-}
+readMarks :: AttrState -> Path -> [HunkText] -> TestMarks
+readMarks attr path hunks =
+    TestMarks
+        { testAttr = attr
+        , testSpans =
+            if ".rs" `Text.isSuffixOf` pathText path
+                then concatMap rustTestSpans hunks
+                else []
+        }
 
 markedCode :: TestMarks -> Location -> Code
 markedCode marks location =
