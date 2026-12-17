@@ -690,7 +690,7 @@ reviewerBrief steps g state agent slot = do
     -- Every reference, as the kernel knows the tier, not which of them the diff touches.
     securityLines = \case
         Locked (Blockers Deep) ->
-            "Before the Blockers sweep, read common-attacks.md in full, then read each reference below whose \"read when\" matches the diff:"
+            "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
                 : securityReferences steps
         Locked (Blockers Standard) -> []
         Locked Regressions -> []

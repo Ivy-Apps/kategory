@@ -165,7 +165,7 @@ data Written = Written
     , task :: Text
     , flows :: [Text]
     , ops :: [Text]
-    , references :: [Text]
+    , references :: Maybe [Text]
     }
 
 instance FromJSON Written where
@@ -176,7 +176,7 @@ instance FromJSON Written where
             <*> obj .: "task"
             <*> obj .: "flows"
             <*> (fromMaybe [] <$> obj .:? "ops")
-            <*> (fromMaybe [] <$> obj .:? "references")
+            <*> obj .:? "references"
 
 {- | The table, or every way it differs from the layers' steps. The layers
 are checked too, as the table is read: step and outcome wire names are each
@@ -243,13 +243,31 @@ check ::
     Roles -> Map StateName Written -> AnyStep -> Either [Text] (StateName, Row)
 check roles rows (AnyStep _ (SomeStep s)) = case Map.lookup name rows of
     Nothing -> Left [label <> ": no row"]
-    Just written -> case (runnerOf written.runner written.lead, roleProblems roles written) of
+    Just written -> case ( runnerOf written.runner written.lead
+                         , roleProblems roles written <> referencesProblems name written.references
+                         ) of
         (Right runner, []) ->
             Right
-                (name, Row runner written.task ("notify" `elem` written.ops) written.references)
+                ( name
+                , Row
+                    runner
+                    written.task
+                    ("notify" `elem` written.ops)
+                    (fromMaybe [] written.references)
+                )
         (runner, found) -> Left (map ((label <> ": ") <>) (lefts [runner] <> found))
   where
     name@(StateName label) = stepName s
+
+{- | The reviewers step alone may list references: 'securityReferences'
+reads them there, so a list on any other step would be lost.
+-}
+referencesProblems :: StateName -> Maybe [Text] -> [Text]
+referencesProblems name references =
+    [ "only the reviewers step lists references"
+    | name /= stepName ReviewGroup
+    , Just _ <- [references]
+    ]
 
 {- | Every way a row's roles miss the registry ("State.Role") and the
 families: each flow it names is a flow, its runner is spawned leading no

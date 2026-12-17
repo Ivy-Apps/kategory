@@ -1006,7 +1006,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     )
                     `shouldBe` ( [ "Reviewer: blockers"
                                  , "Reviews: locked, deep"
-                                 , "Before the Blockers sweep, read common-attacks.md in full, then read each reference below whose \"read when\" matches the diff:"
+                                 , "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
                                  ]
                                     <> references
                                , True
