@@ -293,19 +293,22 @@ runFacts totals events =
     spends =
         [ (spender, start, tokensOf =<< Map.lookup span' totals)
         | (span', start) <- spansOf events
-        , Just spender <- [spenderOf start.family start.brief]
+        , Just spender <- [spenderOf start.role start.family start.brief]
         ]
     stamps = fmap (.ts) events
     -- Free text a spawn named: its line breaks as spaces, and a blank one names none.
     modelName model =
         parseNonBlank (Text.map (\c -> if breaksLine c then ' ' else c) model.name)
 
--- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none for any other span.
-spenderOf :: AgentRole -> Text -> Maybe Spender
-spenderOf family brief =
+{- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none
+for any other span. A skeptic is known by its role: it joins the researchers'
+fan, so its family is theirs.
+-}
+spenderOf :: AgentRole -> AgentRole -> Text -> Maybe Spender
+spenderOf role family brief =
     Reviewers <$ Reviewer.briefSlot family brief
         <|> Verifiers <$ Verifier.briefGroup family brief
-        <|> Skeptic <$ guard (family == skeptic)
+        <|> Skeptic <$ guard (role == skeptic)
 
 -- | A span's total usage as tokens, when both counts are known.
 tokensOf :: Usage -> Maybe Tokens
