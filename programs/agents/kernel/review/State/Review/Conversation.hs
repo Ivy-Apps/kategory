@@ -35,6 +35,7 @@ module State.Review.Conversation (
     capped,
     notReadLine,
     leftOutLine,
+    untrustedLine,
     notTrusted,
     paragraphs,
 ) where
@@ -257,7 +258,6 @@ render c =
             : map (stampedText []) t.comments
                 <> notReadLine t.notRead "comment" "comments"
                 <> untrustedLine t.untrusted
-    untrustedLine left = leftOutLine left ("comment " <> notTrusted) ("comments " <> notTrusted)
 
 {- | The conversation a verifier of findings on these files reads: no text
 of ours, so a finding's own words never confirm it, and the threads on
@@ -373,6 +373,10 @@ leftOutLine left one many = case left of
     0 -> []
     1 -> ["1 " <> one <> " left out."]
     _ -> [tshow left <> " " <> many <> " left out."]
+
+-- | A line naming how many comments 'trusted' left out, if any.
+untrustedLine :: Natural -> [Text]
+untrustedLine left = leftOutLine left ("comment " <> notTrusted) ("comments " <> notTrusted)
 
 -- | Why the gather left a text out: 'trusted' did not let its author through.
 notTrusted :: Text

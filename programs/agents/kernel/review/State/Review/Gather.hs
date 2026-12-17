@@ -85,6 +85,7 @@ import State.Review.Conversation (
     stampedText,
     trusted,
     trustedValue,
+    untrustedLine,
  )
 import State.Review.Finding (
     Finding (..),
@@ -471,7 +472,7 @@ fromPr reply =
                     inlineText
                     ( Map.fromListWith
                         later
-                        [(f.id, Earlier posted f) | (_, (_, posted), Just f) <- threads]
+                        [(f.id, Earlier posted f) | ((_, posted), Just f) <- threads]
                     )
                     ( Map.fromListWith
                         later
@@ -480,7 +481,7 @@ fromPr reply =
                 )
         , lastPosted =
             fmap maximum . NonEmpty.nonEmpty $
-                [posted | (_, (_, posted), _) <- threads]
+                [posted | ((_, posted), _) <- threads]
                     <> [b.posted | b <- bullets]
                     <> [ markerRound marker
                        | Comment {author = Viewer, body} <- reply.reviews.nodes
@@ -490,7 +491,7 @@ fromPr reply =
   where
     -- The comment's own location marker places it, not the line GitHub shows it on, which an outdated thread loses.
     threads =
-        [ (thread, marker, fst <$> parseInline first)
+        [ (marker, fst <$> parseInline first)
         | thread <- reply.threads.nodes
         , Just (first, marker) <- [ourMarker thread]
         ]
@@ -580,15 +581,15 @@ reviewThread thread =
                     posted
                     (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
             Nothing -> Others
-        , comments = map snd kept
+        , comments
         , notRead = notRead thread.comments
         , untrusted
         }
   where
-    (kept, untrusted) = keepTrusted (,) [((), c) | c <- thread.comments.nodes]
+    (comments, untrusted) = trustedComments thread.comments.nodes
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
-comments as a 'timeline'. Another repository's issue is left out: anyone
+comments. Another repository's issue is left out: anyone
 may write one, and @Fixes other/repo#1@ links it. An issue 'trusted' does
 not let through keeps only its number and its trusted comments.
 -}
@@ -632,11 +633,15 @@ untrusted ones.
 -}
 issueComments :: Page Comment -> [Text]
 issueComments comments =
-    map (stampedText ["comment"] . snd) kept
+    map (stampedText ["comment"]) kept
         <> unreadLine comments "comment" "comments"
-        <> leftOutLine left ("comment " <> notTrusted) ("comments " <> notTrusted)
+        <> untrustedLine left
   where
-    (kept, left) = keepTrusted (,) [((), c) | c <- comments.nodes]
+    (kept, left) = trustedComments comments.nodes
+
+-- | The comments 'trusted' lets through, and how many it left out.
+trustedComments :: [Comment] -> ([Trusted Comment], Natural)
+trustedComments = keepTrusted (const id) . map ((),)
 
 -- | The comments 'trusted' lets through, each made with its label, and how many it left out.
 keepTrusted ::
