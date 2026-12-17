@@ -11,7 +11,13 @@ module State.Cli.Render (
     fuelRoleName,
     FuelRow (..),
     FuelTable (..),
+    FuelSource (..),
+    fuelSource,
+    fuelRendered,
+    fuelBlock,
     fuel,
+    fuelAt,
+    fuelColumns,
     fuelTables,
     workCaps,
     table,
@@ -27,6 +33,7 @@ module State.Cli.Render (
 import Data.Char (toUpper)
 import Data.Foldable (toList)
 import Data.List (nub, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -85,6 +92,7 @@ import State.Role (
     graphOf,
     leadFlows,
     leadName,
+    leadOf,
     leadRoles,
     role,
     roleText,
@@ -175,19 +183,79 @@ holds its depth, alike in every flow.
 data FuelTable = FuelTable {flow :: Maybe FlowName, rows :: [FuelRow]}
     deriving stock (Eq, Show)
 
-{- | The role's Fuel tables under the table's header, as its skill pastes
-them. A lead of several flows reads one per flow, each captioned by its
-flow's name.
+{- | Where a role reads its Fuel rows: pasted in its file, a column per
+level, or printed by @state next@ and @state resume@ at its run's level
+alone. A lead its own run starts reads them printed. A role spawned as a
+worker may run with no run of its own, so its file is its only source.
 -}
+data FuelSource = Pasted | Printed
+    deriving stock (Eq, Show)
+
+fuelSource :: FuelRole -> FuelSource
+fuelSource = \case
+    Lead lead -> if lead `elem` printedLeads then Printed else Pasted
+    Researcher -> Pasted
+    Refactorer -> Pasted
+  where
+    printedLeads = [leadOf flow | flow <- [minBound .. maxBound], Printed <- [flowSource flow]]
+
+{- | Where the lead of a flow reads its rows: exhaustive, so a new flow
+decides. The review-lead is spawned as a worker, often with no
+@state next@ of its own to print them.
+-}
+flowSource :: FlowName -> FuelSource
+flowSource = \case
+    EngineerFlow -> Printed
+    TenXFlow -> Printed
+    ArchitectFlow -> Printed
+    UpgraderFlow -> Printed
+    ReviewFlow -> Pasted
+    PrReviewFlow -> Pasted
+
+{- | What @state render fuel --role@ prints: the tables the role's file
+pastes, or for a role whose rows @state next@ prints, a line saying its
+file pastes none.
+-}
+fuelRendered :: FuelRole -> Text
+fuelRendered fuelRole = case fuelSource fuelRole of
+    Pasted -> fuel fuelRole
+    Printed ->
+        "state next prints the "
+            <> fuelRoleName fuelRole
+            <> " Fuel rows at the run's Fuel: its file pastes none\n"
+
+{- | The block @state next@ and @state resume@ print for a run of this flow
+at its level: its lead's rows at that level alone, when its file pastes none.
+-}
+fuelBlock :: FlowName -> Fuel -> Maybe Text
+fuelBlock flow level = case fuelSource lead of
+    Printed ->
+        Just ("Your Fuel rows at " <> fuelLabel level <> ":\n\n" <> fuelAt level lead)
+    Pasted -> Nothing
+  where
+    lead = Lead (leadOf flow)
+
+-- | The role's Fuel tables with a column per level, as its file pastes them.
 fuel :: FuelRole -> Text
-fuel fuelRole = case fuelTables fuelRole of
+fuel = fuelColumns (minBound :| [succ minBound .. maxBound])
+
+-- | The role's Fuel tables with one level's column alone.
+fuelAt :: Fuel -> FuelRole -> Text
+fuelAt level = fuelColumns (level :| [])
+
+{- | The role's Fuel tables under the table's header, a column per level
+given, in that order. A lead of several flows reads one per flow, each
+captioned by its flow's name.
+-}
+fuelColumns :: NonEmpty Fuel -> FuelRole -> Text
+fuelColumns levels fuelRole = case fuelTables fuelRole of
     [one] -> fuelTable one.rows
     several -> Text.intercalate "\n" (map captioned several)
   where
     fuelTable shown =
         table
-            ("Step" : map fuelLabel [minBound .. maxBound])
-            [r.name : toList r.cells | r <- shown]
+            ("Step" : map fuelLabel (toList levels))
+            [r.name : [atFuel level r.cells | level <- toList levels] | r <- shown]
     captioned one =
         foldMap (\flow -> "In the `" <> flowText flow <> "` flow:\n\n") one.flow
             <> fuelTable one.rows

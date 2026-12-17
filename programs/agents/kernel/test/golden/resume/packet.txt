@@ -1,5 +1,20 @@
 Your context size prints right below this packet.
 resume run 00010203 (10x), active at engineers, fuel max
+
+Your Fuel rows at Max:
+
+| Step | Max |
+|---|---|
+| Researchers | one per group |
+| Interview questions | up to 200 |
+| Derisk researchers | half the open groups |
+| Derisk questions | up to 25 |
+| Questions | up to 50 |
+| Plan rounds | up to 30 |
+| Rounds | up to 50 |
+| Derisk | always |
+| Refine | always |
+
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
 core [1.0]: printed below, ~396 tok
