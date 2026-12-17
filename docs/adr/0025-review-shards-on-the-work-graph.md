@@ -164,11 +164,11 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `ReviewRunSpec.hs` |
 | Readers | the plan lead reads the similar PRs, a reviewer never | `test/flows/State/Review/BodyKindSpec.hs`, `test/run/State/Review/PacketSpec.hs` |
 | Pure packet | the same log gives a slot the same packet | `PacketSpec.hs` |
-| Verdict | the worst kept severity sets the verdict; Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
+| Verdict | the worst kept severity sets the verdict; in a `review`, Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
 | Total parse | any text reads as a block and its errors; every finding bullet is kept as a finding or as an error | `test/run/State/Review/HandbackSpec.hs` |
-| Only quieter | in `pr-review` the clamp never raises a finding's severity | `test/review/State/Review/FindingSpec.hs` |
-| Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `FindingSpec.hs` |
-| Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/VerificationSpec.hs` |
+| Only quieter | in `pr-review` the clamp never raises a finding's severity | `test/review/State/Review/ClampSpec.hs` |
+| Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `ClampSpec.hs`, `FindingSpec.hs` |
+| Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/RenderSpec.hs` |
 | Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `test/review/State/Review/RenderSpec.hs` |
 | Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
