@@ -222,7 +222,12 @@ sliceMerges =
 plugin's, an estimate, by an explicit rank, so a row stored later never
 displaces it. OTel sends no reasoning, so the estimate's fills it in.
 
-A row finds its run when read, never when written: an agent's row by the
+A row finds its run when read, never when written. An agent that bound a
+child run's session by @state init@ (its @session_started@ names it) is that
+child's lead: its rows go to that child run, the latest it bound by the
+row's time, else the first, as it reads its brief before it binds. Its span
+lives in the parent run, so the role, step and span still come from the span
+lookup. Any other agent's row goes by the
 span of its harness agent id started by then, with no end bound, as
 SendMessage continues an agent past its span's end. A lead's row, or one no span claims, goes to the
 root run of its session whose events span the row's time, the latest started
@@ -247,6 +252,10 @@ usage =
         , "  ),"
         , "  agents AS MATERIALIZED ("
         , "    SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL"
+        , "  ),"
+        , "  leads AS MATERIALIZED ("
+        , "    SELECT data ->> '$.agent' AS harness_agent_id, run_id, time FROM events"
+        , "    WHERE type = 'session_started' AND data ->> '$.agent' IS NOT NULL"
         , "  ),"
         , "  ranked AS ("
         , "    SELECT"
@@ -276,7 +285,17 @@ usage =
         , "  coalesce(ranked.reasoning_output_tokens, ranked.reported_reasoning) AS reasoning_output_tokens,"
         , "                                        -- the row's own, else another source's for the request. NULL: none reported"
         , "  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
-        , "  coalesce(span.run_id, ("
+        , "  coalesce(("
+        , "    SELECT leads.run_id FROM leads"
+        , "    WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time"
+        , "    ORDER BY leads.time DESC"
+        , "    LIMIT 1"
+        , "  ), ("
+        , "    SELECT leads.run_id FROM leads"
+        , "    WHERE leads.harness_agent_id = ranked.agent_id"
+        , "    ORDER BY leads.time"
+        , "    LIMIT 1"
+        , "  ), span.run_id, ("
         , "    SELECT roots.run_id FROM roots"
         , "    WHERE roots.session_id = ranked.session_id"
         , "      AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
@@ -287,11 +306,13 @@ usage =
         , "    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
         , "    ORDER BY roots.started_at DESC"
         , "    LIMIT 1"
-        , "  )) AS run_id,                         -- the run of the agent's span, else the latest root run whose session's"
-        , "                                        -- events span the row's time, else the latest the session was in by then."
-        , "                                        -- NULL: in no run"
+        , "  )) AS run_id,                         -- the child run the agent leads, else the run of the agent's span, else"
+        , "                                        -- the latest root run whose session's events span the row's time, else"
+        , "                                        -- the latest the session was in by then. NULL: in no run"
         , "  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent"
-        , "  span.step                             -- the step the agent was spawned at. NULL: no span, or none recorded"
+        , "  span.step,                            -- the step the agent was spawned at. NULL: no span, or none recorded"
+        , "  span.id AS span_id                    -- the agent's span, in the run that started it: a child run's lead's"
+        , "                                        -- is in the parent run, so pair it with agent_id. NULL: no span"
         , "FROM ranked"
         , "LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
         , "  SELECT run_id, id FROM agents"

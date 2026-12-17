@@ -100,6 +100,7 @@ spec = describe "state-hook over the doubles" $ do
                                             (absPath "/work")
                                             (ByHarness Startup)
                                             Nothing
+                                            Nothing
                                         )
                                    ]
                                )

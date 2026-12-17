@@ -139,7 +139,10 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   prints. The run store places the run at its worktree, and no pointer file
   exists. `PostToolUse` on `Bash` binds the caller
   when the command ran `state init`, `state init --resume <run>` too, and
-  records `session_started` (trigger `init`) when another session bound the run last; on `Agent`, `tool_response.agentId` binds a spawned worker to
+  records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
+  the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
+  same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
+  named; on `Agent`, `tool_response.agentId` binds a spawned worker to
   its spawner's run and links it to the span its spawn's `tool_use_id`
   opened. It fires at launch for a background spawn, after the
   hand-back for a foreground one, so a hand-back seen first is stashed in

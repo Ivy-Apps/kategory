@@ -1347,7 +1347,14 @@ spec = describe "Data.Payload.Event" $ do
                 reviewRows
                     { event =
                         SessionStarted
-                            (Session (Harness "opencode") Nothing Nothing (ByHarness Trigger.Resumed) Nothing)
+                            ( Session
+                                (Harness "opencode")
+                                Nothing
+                                Nothing
+                                (ByHarness Trigger.Resumed)
+                                Nothing
+                                Nothing
+                            )
                     }
                 `replacing` ("\"harness\":\"opencode\"", "\"harness\":\"\"")
             )
@@ -1365,6 +1372,7 @@ spec = describe "Data.Payload.Event" $ do
                                 Nothing
                                 (ByHarness Trigger.Resumed)
                                 (Just (Model "glm-5" (Just (Provider "zhipuai"))))
+                                Nothing
                             )
                     }
                 `replacing` ("\"request_model\":\"glm-5\",", "")
@@ -1896,9 +1904,17 @@ eventGoldens =
             (Just (absolutePath "/home/u/repo"))
             (ByHarness Startup)
             (Just (Model "opus" (Just (Provider "anthropic"))))
+            Nothing
         )
         :| [ SessionStarted
-                (Session (Harness "opencode") Nothing Nothing (ByHarness Trigger.Resumed) Nothing)
+                ( Session
+                    (Harness "opencode")
+                    Nothing
+                    Nothing
+                    (ByHarness Trigger.Resumed)
+                    Nothing
+                    Nothing
+                )
            , SessionStarted
                 ( Session
                     (Harness "opencode")
@@ -1906,6 +1922,16 @@ eventGoldens =
                     Nothing
                     (ByHarness Trigger.Resumed)
                     (Just (Model "glm-5" Nothing))
+                    Nothing
+                )
+           , SessionStarted
+                ( Session
+                    (Harness "claude-code")
+                    Nothing
+                    Nothing
+                    ByInit
+                    Nothing
+                    (Just (AgentId "a1b2c3"))
                 )
            ]
     , SpanStarted
