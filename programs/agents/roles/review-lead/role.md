@@ -370,7 +370,7 @@ every file; weigh what came back:
    integrity or security category carries the bar's Proof word, a
    requirement one its `R<n>` and a rule one the rule file's path, or
    `rule:engineering` when it cites your instructions, which have none. Keep
-   a bar Major case's bug or tests category, as the bar says. Discard
+   a bar Major case in its bug or tests category, as the bar says. Discard
    only with a listed reason: `dropped:disputed:<why>`,
    `dropped:false_positive:<path>:<line>`, `dropped:duplicate:<id>` or
    `dropped:outside_diff`. `--note <id>=<text>` adds an optional note to
@@ -395,8 +395,8 @@ Exceptions:
   list names, as `dropped:disputed:<why>`.
 - **Requirement findings** skip step 2. A `Not met` verdict comes with
   the agent's Major finding: keep it Major by default. Carry every verdict
-  through, Met included. What the verdict counts follows the bar's verdict
-  rule.
+  through, Met included. The bar's verdict rule says what the verdict
+  counts.
 
 A **concern** is a reviewer's text the kernel did not read. `state next`
 lists each by its id, `<round>.<reviewer>.c<k>`, and the triage is refused
