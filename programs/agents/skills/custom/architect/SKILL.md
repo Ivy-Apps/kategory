@@ -330,7 +330,7 @@ with them.
 - **Facts.** Record `user_needed`, `instructed` and `stopgap` as
   `state record --help` says.
 - **Fuel** is in your instructions: a `Fuel:` line you are given is
-  `fuel.set`. Your Fuel rows, below, cap the talk.
+  `fuel.set`. Your Fuel rows cap the talk: see Fuel rows below.
 - **Writing.** Follow "Writing for people". Code blocks stay under ~45
   characters wide.
 
@@ -345,20 +345,9 @@ init records its own spawn, and a child run whose agent died with none takes
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers, questions and reviewers the talk may
-spawn or ask, by your run's Fuel.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | up to 10 | up to 60 | up to 200 |
-| Discussion questions | up to 50 | up to 200 | up to 500 |
-| Reviewers | up to 2 | up to 10 | up to 30 |
-| Derisk researchers | skipped | up to 5 | half the open groups |
-| Derisk questions | skipped | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Derisk | never | always | always |
-| Refine | never | always | always |
+Your Fuel rows say how many researchers, questions and reviewers the talk
+may spawn or ask. `state next` prints them at your run's Fuel once the run
+records it, and `state resume` prints them again. No file holds them.
 
 ## States
 

@@ -61,8 +61,8 @@ let
     rendered = lib.attrValues fuelSkills;
   };
   # Each Fuel role's SKILL.md or role.md, by its `state render fuel --role`
-  # name: the file pastes that role's rows, and kernel/rendered.nix holds them
-  # equal.
+  # name: the file pastes that role's rows when the kernel renders a table,
+  # and kernel/rendered.nix holds them equal.
   # Literal file paths, so deslop can resolve each one.
   fuelSkills = {
     engineer = ./skills/custom/engineer/SKILL.md;

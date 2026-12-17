@@ -28,9 +28,11 @@ paths:
   the lead and every role that writes, reviews or researches code (all but
   `checker`). Its `@tests@` becomes the store path of
   `topics/engineering/tests.md` through `replaceVars`.
-- `topics/fuel.md` holds no rows: each role's Fuel rows are pasted into the
-  skill it preloads from `state render fuel --role`, the only place a Fuel
-  changes a step.
+- `topics/fuel.md` holds no rows: the kernel is the only place a Fuel
+  changes a step. A lead's rows (engineer, 10x, architect, upgrader) are
+  printed by `state next` and `state resume` at its run's Fuel. A worker's
+  (researcher, refactorer, review-lead) are pasted into its role from
+  `state render fuel --role`, which prints a table only for these.
 
 ### Laws (`lib/`)
 
@@ -55,8 +57,8 @@ paths:
   still holds a skill twice or one file at two layers, across all three sets.
 - `passes/modes.nix` - a guard: it throws if a skill, role or instructions
   file holds a Fuel table row, a `<level>:` branch or a
-  self-activation phrase. The six skills that paste Fuel rows may hold the
-  rendered header line only.
+  self-activation phrase. The `fuelSkills` files may hold the rendered
+  header line only; `kernel/rendered.nix` fails a table in a lead's.
 - `passes/sections.nix` - a guard: a prompt file is read whole, so it throws if
   a role, skill, instruction, profile or `flows/steps.nix` says to read only a
   section of one, or an allowlist entry (`{ file; phrase; task; }`) is stale.

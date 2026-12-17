@@ -32,9 +32,9 @@ detect     standard items, stacks, UI
 mode       bootstrap | stop
 gather     interview: VISION.md,
            toolchain, commands, shape
-derisk     skeptic + researchers (not at Low)
+derisk     skeptic + researchers (Derisk row)
 plan       missing items by priority
-refine     four passes (not at Low)
+refine     four passes (Refine row)
 present    the plan
 confirm    "Yes, file it"
 adopt      record done
@@ -378,19 +378,10 @@ missing.
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers and questions the run may spawn or
-ask, by your run's Fuel.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | 1 for all | up to 10 | one per group |
-| Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | skipped | up to 5 | half the open groups |
-| Derisk questions | skipped | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Derisk | never | always | always |
-| Refine | never | always | always |
+Your Fuel rows say how many researchers and questions the run may spawn or
+ask. They also say whether derisk and refine run. `state next` prints them
+at your run's Fuel once the run records it, and `state resume` prints them
+again. No file holds them.
 
 ## States
 
