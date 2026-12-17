@@ -1,0 +1,18 @@
+# Use PostgreSQL for the write model
+
+* Status: accepted
+* Deciders: Alice, Bob
+* Date: 2021-04-12
+
+## Context and Problem Statement
+
+Which database stores the write model?
+
+## Considered Options
+
+* PostgreSQL
+* MongoDB
+
+## Decision Outcome
+
+Chosen option: "PostgreSQL", because it gives us transactions.

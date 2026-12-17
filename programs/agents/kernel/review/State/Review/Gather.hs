@@ -30,6 +30,7 @@ module State.Review.Gather (
     prKinds,
     bodyCap,
     capped,
+    leftOutLine,
 
     -- * Similar PRs
     SimilarCommit (..),

@@ -1,0 +1,13 @@
+docs/adr/0001-record-architecture-decisions.md | 1. Record architecture decisions | current (accepted)
+docs/adr/0002-use-mysql.md | 2. Use MySQL | dropped
+docs/adr/0003-use-postgresql-for-the-write-model.md | Use PostgreSQL for the write model | current (accepted)
+docs/adr/0004-use-markdown-any-decision-records.md | Use Markdown Any Decision Records | dropped
+docs/adr/0005-use-yaml-front-matter.md | Use YAML front matter for metadata | current (accepted)
+docs/adr/0006-use-dashes-in-filenames.md | Use dashes in filenames | current
+docs/adr/0007-ordering-and-billing-events.md | Ordering and Billing talk through domain events | current
+docs/adr/0008-use-a-rest-api.md | Use a REST API between Ordering and Billing | dropped
+docs/adr/0009-tech-checks.md | Scripts get checks per technology | current
+docs/adr/0014-pure-core-event-sourced-flow.md | A run is a pure fold over its event log | current
+docs/adr/20201030-draft-adr.md | Draft ADR | current (draft)
+docs/adr/20201103-use-lunr-for-search.md | Use Lunr for search | dropped
+docs/adr/0000-index.md | Architecture decisions | current

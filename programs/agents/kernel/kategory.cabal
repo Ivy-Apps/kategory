@@ -97,6 +97,7 @@ library review
   import:          shared-properties
   hs-source-dirs:  review
   exposed-modules:
+    State.Review.Adr
     State.Review.Cause
     State.Review.Finding
     State.Review.Gather
@@ -455,6 +456,7 @@ library review-testlib
     State.Review.Fixtures
 
   other-modules:
+    State.Review.AdrSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec

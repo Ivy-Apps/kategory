@@ -45,6 +45,7 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effects.FileSystem (RoFileSystem, procHere)
 import Numeric.Natural (Natural)
 import State.LineCounts (LineCounts, lineCountsOf)
+import State.Review.Adr (BlobId (..))
 import State.Review.Finding (FileAt (..), Path, pathText)
 import State.Run.Event (Branch (..), Sha (..))
 import State.Show (firstLine, tshow)
@@ -237,9 +238,6 @@ exitOne args =
         Right out -> pure (Just out)
         Left (1, _) -> pure Nothing
         Left (_, why) -> liftIO (throwIO (userError (Text.unpack why)))
-
--- | A blob's object name, as @git ls-tree@ prints it.
-newtype BlobId = BlobId Text
 
 -- | A blob's bytes, as they are: git's own output is text, a file's need not be.
 blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
