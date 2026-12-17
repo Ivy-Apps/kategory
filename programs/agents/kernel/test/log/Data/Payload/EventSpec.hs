@@ -1051,6 +1051,24 @@ spec = describe "Data.Payload.Event" $ do
                 "{\"source\":\"risk\",\"origin\":\"gathered\",\"body\":\"x\",\"author\":{\"viewer\":true,\"association\":\"NONE\"}}"
                 `shouldSatisfy` malformed
 
+    describe "a gathered conversation with app bots' comments" $ do
+        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
+            bot = Conversation.BotComment "renovate" (UTCTime (fromGregorian 2026 1 3) 0) "Bumps express." (Conversation.Hidden (Just (Conversation.Reason "outdated")))
+            withBots = limiterConversation {Conversation.bots = [bot]}
+            row = eventRow (gatheredAs (Log.Conversation withBots))
+            decodedWith payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
+            withoutBots = case payloadValue row.payload of
+                Object o -> Object (KeyMap.delete "bots" o)
+                other -> other
+            botsIn = fmap $ \case
+                ReviewGathered _ (Log.Conversation c) -> c.bots
+                _ -> []
+        it "reads its bots back, and none from a line without the key" $
+            (botsIn (decodedWith row.payload), botsIn (decodedWith (jsonText withoutBots)))
+                `shouldBe` (Right [bot], Right [])
+        it "writes the rest as before, so an older kernel reads the line as the conversation without them" $
+            withoutBots `shouldBe` payloadValue (eventRow (gatheredAs (Log.Conversation limiterConversation))).payload
+
     describe "a shard's scope" $ do
         let shard scope =
                 ShardPlanned

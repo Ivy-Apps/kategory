@@ -407,6 +407,40 @@ spec = describe "State.Review.Gather" $ do
                 `shouldSatisfy` Text.isInfixOf
                     "1 comment not by us or an owner, member or collaborator left out."
 
+        describe
+            "gives an app bot's text to the verifier alone, and the rest the text an untrusted account's gave"
+            $ for_
+                [ ("a comment", \c -> (["comments" .= connection 1 [c]], [], []))
+                , ("a review body", \c -> ([], [c], []))
+                , ("a thread's opening comment", \c -> ([], [], [thread [c]]))
+                , ("a thread's reply", \c -> ([], [], [thread [theirs "Rename it.", c]]))
+                ]
+            $ \(source, placed) ->
+                it source $ do
+                    let bot = commentAs "NONE" False "renovate" 1 "Bumps express."
+                        conversation c = let (changed, reviews, threads) = placed c in gathered changed reviews threads
+                        asBot = conversation (typed "Bot" bot)
+                    ( (.bots) <$> asBot
+                        , render <$> asBot
+                        )
+                        `shouldBe` ( Just [Conversation.BotComment "renovate" (addUTCTime 1 epoch) "Bumps express." Conversation.Shown]
+                                   , render <$> conversation (typed "User" bot)
+                                   )
+
+        it "keeps a Bot comment we wrote as ours, never an app bot's" $
+            ( (.bots) <$> gathered ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]] [] []
+            , conversationText ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]] [] []
+            )
+                `shouldBe` (Just [], "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read.")
+
+        it "drops a User comment by an untrusted account, and counts it" $
+            ( (.bots) <$> gathered ["comments" .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]] [] []
+            , conversationText ["comments" .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]] [] []
+            )
+                `shouldBe` ( Just []
+                           , "## Conversation, oldest first\n\n1 comment not by us or an owner, member or collaborator left out.\n\n3 more review threads not read."
+                           )
+
         it "leaves out a linked issue of another repository, and says so" $
             issuesOf
                 ( reply'
@@ -1111,6 +1145,13 @@ hidden c reason = case c of
 -- | A comment by the login given, a member, written that many seconds after 'epoch'.
 comment :: Bool -> Text -> Integer -> Text -> Value
 comment = commentAs "MEMBER"
+
+-- | The comment given, its author of GitHub's type given (@User@, @Bot@).
+typed :: Text -> Value -> Value
+typed typename = \case
+    Object o | Just (Object a) <- KeyMap.lookup "author" o ->
+        Object (KeyMap.insert "author" (Object (KeyMap.insert "__typename" (toJSON typename) a)) o)
+    other -> error ("not a comment with an author: " <> show other)
 
 -- | A comment by the login given, of the author association given.
 commentAs :: Text -> Bool -> Text -> Integer -> Text -> Value
