@@ -1470,11 +1470,13 @@ repairData :: Repair -> Series
 repairData repair =
     "repair" .= repairCaseText (repairCase repair) <> case repair of
         ExposureUnread word -> "word" .= word
+        VerdictReread line -> "line" .= line
 
 repairOf :: Object -> Parser Repair
 repairOf obj =
     obj .: "repair" >>= named "repair" (parseByName repairCaseText) >>= \case
         ExposureUnreadCase -> ExposureUnread <$> obj .: "word"
+        VerdictRereadCase -> VerdictReread <$> obj .: "line"
 
 -- | A self-resume step's payload ('State.Run.SelfResume').
 selfResumeData :: SelfResume -> Series

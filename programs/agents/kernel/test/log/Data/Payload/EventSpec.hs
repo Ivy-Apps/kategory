@@ -2110,7 +2110,13 @@ eventGoldens =
             (Review.findingId "1.blockers.4")
             (ExposureUnread "publik")
         )
-        :| []
+        :| [ Observed
+                ( HandbackRepaired
+                    (AgentRole "verifier")
+                    (Review.findingId "1.blockers.4")
+                    (VerdictReread "1.blockers.4 unproven no caller reaches it")
+                )
+           ]
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)

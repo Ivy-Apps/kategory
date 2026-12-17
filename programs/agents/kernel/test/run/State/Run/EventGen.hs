@@ -462,7 +462,7 @@ genObservation =
 
 -- | Any repair, of every case.
 genRepair :: Gen Repair
-genRepair = ExposureUnread <$> genText
+genRepair = Gen.choice [ExposureUnread <$> genText, VerdictReread <$> genText]
 
 -- | The main agent or a subagent.
 genKey :: Gen Key

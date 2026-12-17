@@ -1563,22 +1563,40 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
-            "retries a bad quote's group with its reason, then reports it not checked once spent"
+            "retries a bad quote's group with its reason, then plants its Major once more, the brief giving that reason"
             $ \world -> do
                 atVerifying [major] world
                 verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
                 retried <- spawnsAdvised world
                 brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
                 verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
-                advised <- succeeded =<< state world ["next"]
-                count' <- count "verified" world
-                report <- state world ["report", "review", "--pr", prUrl, "--json"]
+                replanted <- spawnsAdvised world
+                replantedBrief <-
+                    succeeded =<< state world ["brief", "verifier", "--verifier", "2"]
+                rows <- logRows world
 
                 retried `shouldBe` ["SPAWN verifier --verifier 1 background: no"]
                 brief
                     `shouldContain` rejectedFenced "1.blockers.1: the quote `tail xs` is not on src/Api.hs:2"
+                replanted `shouldBe` ["SPAWN verifier --verifier 2 background: no"]
+                replantedBrief
+                    `shouldContain` rejectedFenced "1.blockers.1: the quote `tail xs` is not on src/Api.hs:2"
+                map (payloadAt "findings") (ofType "verifier_planted" rows)
+                    `shouldBe` replicate 2 (Just (Aeson.toJSON ["1.blockers.1" :: Text]))
+
+        it
+            "reports a re-planted Major not checked once its second group spent too, planting no third"
+            $ \world -> do
+                atVerifying [major] world
+                spentGroup world "1" (misquoted major)
+                spentGroup world "2" (misquoted major)
+                advised <- succeeded =<< state world ["next"]
+                count' <- count "verified" world
+                planted <- count "verifier_planted" world
+                report <- state world ["report", "review", "--pr", prUrl, "--json"]
+
                 take 1 advised `shouldBe` [handbackAdvice]
-                count' `shouldBe` 0
+                (count', planted) `shouldBe` (0, 2)
                 -- No verdict, yet verified: the spent group's finding is NotChecked, not Pending.
                 (lookup "progress" =<< reportFields report)
                     `shouldBe` Just
@@ -1587,6 +1605,51 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                             , "stage" Aeson..= ("verified" :: Text)
                             ]
                         )
+
+        it
+            "sends no verifier to a re-planted group once a late hand-back verified its finding"
+            $ \world -> do
+                atVerifying [major] world
+                verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
+                spawnVerifier world "v2" "1"
+                _ <- succeeded =<< hook world "stop" (agentStop "verifier" "v2" [])
+                replanted <- spawnsAdvised world
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "verifier" "v2" (verdictsOf [proven major]))
+                advised <- succeeded =<< state world ["next"]
+
+                replanted `shouldBe` ["SPAWN verifier --verifier 2 background: no"]
+                count "verified" world `shouldReturn` 1
+                take 1 advised `shouldBe` [handbackAdvice]
+
+        it "plants no group past the cap at Fuel low when a Major's group spent" $ \world -> do
+            atVerifiable "low" majors world
+            putApiAtHead world
+            _ <- succeeded =<< state world (triagedKeeping majors)
+            spentGroup world "1" (misquoted (apiFinding Major 1))
+            planted <- count "verifier_planted" world
+
+            planted `shouldBe` 8
+
+        it "plants no Minor again when its group spent" $ \world -> do
+            atVerifying [minor 1] world
+            spentGroup world "1" (misquoted (minor 1))
+            advised <- succeeded =<< state world ["next"]
+            planted <- count "verifier_planted" world
+
+            (take 1 advised, planted) `shouldBe` ([handbackAdvice], 1)
+
+        it "plants no Major again past the child deadline" $ \world -> do
+            exported world "REVIEW_DEADLINE" "1794542400"
+            atVerifying [major] world
+            verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
+            -- Three and a half hours in: past the child deadline at three, before the run's at four.
+            later world (3.5 * 3600)
+            verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
+            planted <- count "verifier_planted" world
+
+            planted `shouldBe` 1
 
         it "keeps a mixed batch's good verdicts, its retry listing only the rest" $ \world -> do
             atVerifying [minor 1, minor 2] world
@@ -3078,6 +3141,12 @@ verifierHandsBack world agent group report = do
     spawnVerifier world agent group
     _ <- succeeded =<< hook world "handback" (handedBackBy "verifier" agent report)
     pure ()
+
+-- | Both attempts at this group hand back this one verdict line, which the kernel rejects.
+spentGroup :: IORef World -> Text -> Text -> IO ()
+spentGroup world group line =
+    for_ ["a", "b"] $ \attempt ->
+        verifierHandsBack world ("v" <> group <> attempt) group (verdictsOf [line])
 
 -- | A verifier's READY hand-back of these verdict lines.
 verdictsOf :: [Text] -> Text
