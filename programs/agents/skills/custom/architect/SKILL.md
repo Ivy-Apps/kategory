@@ -346,8 +346,9 @@ init records its own spawn, and a child run whose agent died with none takes
 ## Fuel rows
 
 Your Fuel rows say how many researchers, questions and reviewers the talk
-may spawn or ask. `state next` prints them at your run's Fuel once the run
-records it, and `state resume` prints them again. No file holds them.
+may spawn or ask. `state next` prints them once, when the run records its
+Fuel. `state resume` and a compaction print them again. No file holds them,
+so note them.
 
 ## States
 

@@ -380,8 +380,8 @@ missing.
 
 Your Fuel rows say how many researchers and questions the run may spawn or
 ask. They also say whether derisk and refine run. `state next` prints them
-at your run's Fuel once the run records it, and `state resume` prints them
-again. No file holds them.
+once, when the run records its Fuel. `state resume` and a compaction print
+them again. No file holds them, so note them.
 
 ## States
 

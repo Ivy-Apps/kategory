@@ -99,5 +99,5 @@ Edit here: `path:141`
 - <what, why>
 ```
 
-Give `Edit here` only when a slice will touch that line. The hand-back is
+Give `Edit here` only when the planned change will touch that line. The hand-back is
 the Index, ranked, then Unknown and Not checked, plus the notes path.

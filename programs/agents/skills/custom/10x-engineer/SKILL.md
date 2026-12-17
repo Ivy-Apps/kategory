@@ -105,8 +105,9 @@ Intake -> Gather -> Propose the breakdown -> user confirms
 ## Fuel rows
 
 Your Fuel rows say how many researchers, questions and rounds your run
-gets. `state next` prints them at your run's Fuel once the run records it,
-and `state resume` prints them again. No file holds them.
+gets. `state next` prints them once, when the run records its Fuel.
+`state resume` and a compaction print them again. No file holds them, so
+note them.
 
 ## States
 
