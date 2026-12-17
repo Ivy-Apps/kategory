@@ -16,17 +16,19 @@ repo as an import edge and checks the resulting graph against rules.
 - **Imports flow one way:**
 
   ```
-  flake.nix -> lib/, shells/ and adapters/ -> programs/
+  flake.nix -> lib/, shells/ and adapters/ -> modules/ and programs/
+  modules/ -> programs/
   ```
 
 - **`adapters/` is its own layer.** An adapter takes `inputs`, picks what a
-  program needs (packages, `flake = false` sources) and calls the program's
+  program or module needs (packages, `flake = false` sources) and calls its
   `default.nix`. It assembles nothing, so it does not belong in `lib/`.
 - **The rules.** `programs-are-host-agnostic`, `programs-are-isolated`,
   `agents-name-no-vendor`, `roles-climb-the-ladder`, `adapters-are-thin`
-  (an adapter imports only flake inputs, other adapters and a program's
-  `default.nix`), `lib-is-private-to-the-flake` and
-  `nothing-imports-the-flake`.
+  (an adapter imports only flake inputs, other adapters and a program's or
+  module's `default.nix`), `modules-use-only-programs` (a module imports
+  only its own folder and a program's `default.nix`, ADR 0030),
+  `lib-is-private-to-the-flake` and `nothing-imports-the-flake`.
 - **`deslop/rules/tests.yaml` makes every script keep its test.** Deslop lists
   every file as a module, so `exists` rules can ask for a companion. It has no
   baseline entries: a gap is an exclude with a reason.

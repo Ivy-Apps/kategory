@@ -112,6 +112,77 @@ New commits land on `main` often. One command takes the latest:
 | Installed | `nix profile upgrade --refresh claude-kategory` |
 | Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
 
+## Run the usage listener (Home Manager)
+
+`claude-kategory` makes Claude Code export each model request over
+OpenTelemetry. `state listener` receives it on `127.0.0.1` and logs its exact
+token counts as a `usage` row.
+
+- **Who needs it:** `claude-kategory` already starts a listener at each
+  session start. You need the unit only for an always-on listener, such as
+  for Claude Code sessions that run as systemd units.
+- **Linux only.** Enabling it on macOS fails an assertion, so you never get
+  a silent no-op.
+
+Add kategory as an input of your host flake:
+
+```nix
+inputs.kategory.url = "github:Ivy-Apps/kategory";
+```
+
+Then import the module and enable it in your Home Manager configuration:
+
+```nix
+imports = [ inputs.kategory.homeModules.state-listener ];
+services.state-listener.enable = true;
+```
+
+- `services.state-listener.package` is optional. It defaults to this flake's
+  `state`. Keep it the same `state` your sessions use: one binary, one store
+  schema.
+- It adds the systemd user unit `state-listener.service`. It runs
+  `state listener` on the OTLP/HTTP default port, restarts always and starts
+  with your user session.
+
+### Order your sessions after it
+
+For each session unit:
+
+```nix
+systemd.user.services.<session>.Unit = {
+  Wants = [ "state-listener.service" ];
+  After = [ "state-listener.service" ];
+};
+```
+
+- `Wants=` starts the listener with any session.
+- `After=` makes it bind first, so the session's first request lands.
+
+### Verify
+
+After one model request in a session started after the listener:
+
+```sh
+systemctl --user status state-listener
+state sql "select request_id, session_id, input_tokens, output_tokens
+           from usage where source = 'otel' order by time desc limit 5"
+```
+
+A row per request means it works.
+
+### Troubleshoot
+
+No rows: read `journalctl --user -u state-listener`.
+
+- **Exit 1, the port is held.** Something else listens on the OTLP/HTTP
+  default port. The unit restarts every 5 seconds until that holder exits.
+- **Exit 2, a newer `state` took the store.** The unit runs an older `state`
+  than your sessions. It loops until the host switches to the new `state`:
+  update the kategory input and apply your Home Manager configuration.
+- **Exit 0 after six hours idle** is on purpose. The unit restarts it.
+- A listener that is down loses no run data. Sessions fall back to hook rows,
+  marked `estimated`. Claude Code does not retry a refused export.
+
 ## OpenCode: opencode-kategory
 
 > [!NOTE]

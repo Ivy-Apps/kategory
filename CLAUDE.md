@@ -7,9 +7,10 @@ Entry point: `flake.nix`.
 ## Directory Structure
 
 ```
-flake.nix       - outputs: packages, apps, devShells, checks
+flake.nix       - outputs: packages, apps, devShells, checks, homeModules
 lib/            - flake helpers (systems, binary caches)
-adapters/       - bind flake inputs to host-agnostic programs (agents.nix, claude-code.nix)
+adapters/       - bind flake inputs to host-agnostic programs and modules (agents.nix, claude-code.nix)
+modules/        - Home Manager modules a host imports (state-listener)
 programs/       - reusable, host-agnostic program configs
 programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
@@ -31,20 +32,23 @@ Everything else is untouched. Applying twice equals applying once.**
 - Untouched: never written.
 
 Effect scripts never branch on prior state or on run order. Details:
-`.claude/rules/reproducibility.md`, loaded under `programs/`.
+`.claude/rules/reproducibility.md`, loaded under `programs/` and `modules/`.
 
 ## Architecture
 
 Imports flow one way: `flake.nix` -> `lib/`, `shells/` and `adapters/` ->
-`programs/`. `just check` enforces it with
+`modules/` and `programs/`, with `modules/` -> `programs/`. `just check` enforces it with
 [Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`;
 see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 
 - `programs/`: plain Nix functions returning an attrset of derivations. They
   know nothing of hosts, users or activation, so any flake can reuse them.
 - `adapters/`: a program never sees `inputs`. An adapter takes `inputs`,
-  picks the packages and `flake = false` sources a program needs, and calls
-  that program's `default.nix`. No logic, no other imports.
+  picks the packages and `flake = false` sources a program or module needs,
+  and calls its `default.nix`. No logic, no other imports.
+- `modules/`: Home Manager modules, exported as `homeModules.<name>`. They
+  take part in a host's activation, so `programs/` need not; each imports
+  only `programs/` (`docs/adr/0030-modules-layer.md`).
 - `shells/`: dev shells, composed from `programs/`.
 - `lib/`: only `flake.nix` imports it; everything else is handed what it needs.
 
@@ -60,6 +64,7 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
    and `just tech ts` for `programs/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
+   A `modules/<x>` edit builds its check the same way (`state-listener-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and
    `just tech shell`.
