@@ -402,7 +402,6 @@ def test_shell_call(project: Project, want: Decision, given: str) -> None:
     assert decision(project.shell(given)) == want
 
 
-@settings(deadline=None)  # Each example runs the guard.
 @given(
     st.sampled_from([command for _, command in TRACKED_PRINTS]),
     st.sampled_from(["| cat", "> out", "2>&1 | rg x"]),
@@ -551,7 +550,7 @@ callers = st.one_of(
 )
 
 
-@settings(deadline=None, max_examples=30)  # Each example runs the guard.
+@settings(max_examples=30)  # Each example runs the guard.
 @given(callers)
 def test_the_byte_cap_holds_in_every_role(project: Project, caller: Caller) -> None:
     told = (
