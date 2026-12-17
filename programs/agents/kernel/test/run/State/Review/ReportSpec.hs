@@ -80,14 +80,15 @@ import State.Review.Render (
  )
 import State.Review.Report (
     BaselineState (..),
+    DroppedWeighed (..),
     Format (..),
+    KeptWeighed (..),
     Latest (..),
     Level (..),
     Outcome (..),
     Reported (..),
     ReviewReport (..),
     Shown (..),
-    Weighed (..),
     checkingName,
     level,
     printed,
@@ -147,26 +148,22 @@ spec = describe "State.Review.Report" $ do
                                 New
                                 Major
                                 inHunk
-                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
-                                Unweighed
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed)
                            , Reported
                                 New
                                 Major
                                 outsideHunk
-                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
-                                Unweighed
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed)
                            , Reported
                                 New
                                 Major
                                 (InFile (path "src/a.ts"))
-                                (Posted Other (Posts (FileLevel (path "src/a.ts"))))
-                                Unweighed
+                                (Posted Other (Posts (FileLevel (path "src/a.ts"))) KeptUnweighed)
                            , Reported
                                 New
                                 Major
                                 (InFile (path "src/b.ts"))
-                                (Posted Other (Posts Summary))
-                                Unweighed
+                                (Posted Other (Posts Summary) KeptUnweighed)
                            ]
 
         it
@@ -246,7 +243,7 @@ spec = describe "State.Review.Report" $ do
                     , Kept Major Other
                     )
               ).shown
-                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4))))
+                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed
 
         it
             "states a range posted over its lines, or on the hunk line nearest its end across hunks"
@@ -261,8 +258,11 @@ spec = describe "State.Review.Report" $ do
                     ).shown
                 )
                 [lines' 3 4, lines' 4 8]
-                `shouldBe` [ Posted Other (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
-                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8))))
+                `shouldBe` [ Posted
+                                Other
+                                (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
+                                KeptUnweighed
+                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8)))) KeptUnweighed
                            ]
 
         it
@@ -310,7 +310,7 @@ spec = describe "State.Review.Report" $ do
                 Map.empty
                 Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
-                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff) Unweighed
+                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff DroppedUnweighed)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
@@ -319,8 +319,8 @@ spec = describe "State.Review.Report" $ do
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary)) Unweighed
-                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary)) Unweighed
+                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary) KeptUnweighed)
+                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary) KeptUnweighed)
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
@@ -334,9 +334,9 @@ spec = describe "State.Review.Report" $ do
                         (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
-                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed) Unweighed
-                           , Reported Unchanged Major inHunk (Suppressed Refuted) Unweighed
-                           , Reported Unchanged Major inHunk (Suppressed outsideDiff) Unweighed
+                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed DroppedUnweighed)
+                           , Reported Unchanged Major inHunk (Suppressed Refuted DroppedUnweighed)
+                           , Reported Unchanged Major inHunk (Suppressed outsideDiff DroppedUnweighed)
                            ]
 
     describe "a finding's SARIF result" $ do

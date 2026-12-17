@@ -387,8 +387,19 @@
             "reportedSeverity": ["verification"],
             "verification": ["exposure"]
           },
-          "$comment": "Each category and discard reason that carries data always writes it.",
+          "$comment": "Each category and discard reason that carries data always writes it. A proven finding, and only one, states its reportedSeverity, so its cappedBy too.",
           "allOf": [
+            {
+              "if": { "required": ["reportedSeverity"] },
+              "then": { "properties": { "verification": { "const": "proven" } } }
+            },
+            {
+              "if": {
+                "required": ["verification"],
+                "properties": { "verification": { "const": "proven" } }
+              },
+              "then": { "required": ["reportedSeverity"] }
+            },
             {
               "if": {
                 "required": ["category"],

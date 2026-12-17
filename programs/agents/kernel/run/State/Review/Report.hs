@@ -22,7 +22,8 @@ module State.Review.Report (
     level,
     Shown (..),
     Reported (..),
-    Weighed (..),
+    KeptWeighed (..),
+    DroppedWeighed (..),
     reported,
     checkingName,
     schemaName,
@@ -482,7 +483,7 @@ findingJson finding stated =
                   ]
                     <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
                     <> shownProperties stated.shown
-                    <> weighedProperties stated.weighed
+                    <> weighedProperties stated.shown
                 )
         ]
             <> taxa stated.shown
@@ -493,7 +494,7 @@ values the log's wire names.
 -}
 shownProperties :: Shown -> [(Aeson.Key, Value)]
 shownProperties = \case
-    Posted category _ ->
+    Posted category _ _ ->
         ("category" .= categoryCaseText (categoryCase category)) : case category of
             Bug confidence -> [confidenceJson confidence]
             Security confidence _ -> [confidenceJson confidence]
@@ -504,7 +505,7 @@ shownProperties = \case
             Rule path -> ["rulePath" .= pathText path]
             Tests -> []
             Other -> []
-    Suppressed reason ->
+    Suppressed reason _ ->
         ("discardReason" .= dropReasonCaseText (dropReasonCase reason)) : case reason of
             Discarded discard -> case discard.reason of
                 Duplicate fid -> ["duplicateOf" .= findingIdText fid]
@@ -522,11 +523,12 @@ reviewer stated, and of a kept one the verifier's word on it and, of a
 proven one, the severity it proved and the cap that lowered it, if any.
 The result's @severity@ and @level@ are the one shown, after the caps.
 -}
-weighedProperties :: Weighed -> [(Aeson.Key, Value)]
+weighedProperties :: Shown -> [(Aeson.Key, Value)]
 weighedProperties = \case
-    Unweighed -> []
-    WeighedDropped stated -> [exposureJson stated]
-    WeighedKept stated checked treatment ->
+    Posted _ _ KeptUnweighed -> []
+    Suppressed _ DroppedUnweighed -> []
+    Suppressed _ (WeighedDropped stated) -> [exposureJson stated]
+    Posted _ _ (WeighedKept stated checked treatment) ->
         exposureJson stated
             : ("verification" .= checkingName checked)
             : clamped treatment
@@ -547,7 +549,7 @@ the CWE taxonomy by its name, the id the CWE's number.
 -}
 taxa :: Shown -> [(Aeson.Key, Value)]
 taxa = \case
-    Posted category _ -> case category of
+    Posted category _ _ -> case category of
         Security _ (Just cwe) ->
             [ "taxa"
                 .= [ object
@@ -565,7 +567,7 @@ taxa = \case
         Rule _ -> []
         Tests -> []
         Other -> []
-    Suppressed _ -> []
+    Suppressed _ _ -> []
 
 locationJson :: Location -> Value
 locationJson location =
@@ -589,8 +591,8 @@ lineRegion start end =
 -- | A suppressed finding's one suppression: the lead's drop, with its reason.
 suppressions :: Shown -> [Value]
 suppressions = \case
-    Posted _ _ -> []
-    Suppressed reason ->
+    Posted {} -> []
+    Suppressed reason _ ->
         [ object
             [ "kind" .= ("external" :: Text)
             , "status" .= ("accepted" :: Text)
@@ -623,13 +625,13 @@ summary with no marker; none for a dropped one.
 -}
 placementName :: Shown -> Maybe Text
 placementName = \case
-    Posted _ (Posts (Inline _ _)) -> Just "inline"
-    Posted _ (Posts (FileLevel _)) -> Just "file_level"
-    Posted _ (Posts Summary) -> Just "summary"
-    Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
-    Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
-    Posted _ (CollapsedAs (DroppedUnsettled _)) -> Just "unsettled"
-    Suppressed _ -> Nothing
+    Posted _ (Posts (Inline _ _)) _ -> Just "inline"
+    Posted _ (Posts (FileLevel _)) _ -> Just "file_level"
+    Posted _ (Posts Summary) _ -> Just "summary"
+    Posted _ (CollapsedAs (DroppedDisproven _)) _ -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedUnproven _)) _ -> Just "unproven"
+    Posted _ (CollapsedAs (DroppedUnsettled _)) _ -> Just "unsettled"
+    Suppressed _ _ -> Nothing
 
 -- | Where a kept finding's verification stands: the verifier's verdict, else @pending@ or @not_checked@.
 checkingName :: Checking -> Text
@@ -704,11 +706,14 @@ level severity = case blocking severity of
     Left NonBlockingMinor -> Warning
     Left NonBlockingNit -> Note
 
-{- | Where the report shows a finding: kept in its category and posted where
-'placement' put it, or suppressed by the lead's drop, with its reason, and
-posted nowhere.
+{- | Where the report shows a finding, with how its review weighed it: kept
+in its category and posted where 'placement' put it, or suppressed by the
+lead's drop, with its reason, and posted nowhere. Each carries its own
+weighing, so a kept finding never holds a dropped one's and back.
 -}
-data Shown = Posted Category Posting | Suppressed DropReason
+data Shown
+    = Posted Category Posting KeptWeighed
+    | Suppressed DropReason DroppedWeighed
     deriving stock (Eq, Show)
 
 {- | A finding as the report states it. The severity is the one its level
@@ -722,23 +727,27 @@ data Reported = Reported
     , severity :: Severity
     , location :: Location
     , shown :: Shown
-    , weighed :: Weighed
     }
     deriving stock (Eq, Show)
 
-{- | How a pr-review weighed a finding beyond its shown severity. An
+{- | How the review weighed a kept finding beyond its shown severity. An
 engineer's child review states none of it, so its report reads as it did
 before pr-review clamped severities.
 -}
-data Weighed
+data KeptWeighed
     = -- | An engineer's child review's finding.
-      Unweighed
-    | -- | A pr-review finding the lead dropped, by the exposure its reviewer stated.
-      WeighedDropped Stated
-    | {- | A pr-review finding the lead kept: the exposure its reviewer stated,
-      where its verification stands, and how the review treats it.
+      KeptUnweighed
+    | {- | A pr-review finding: the exposure its reviewer stated, where its
+      verification stands, and how the review treats it.
       -}
       WeighedKept Stated Checking Treatment
+    deriving stock (Eq, Show)
+
+-- | How the review weighed a dropped finding: of a pr-review, by the exposure its reviewer stated.
+data DroppedWeighed
+    = -- | An engineer's child review's finding.
+      DroppedUnweighed
+    | WeighedDropped Stated
     deriving stock (Eq, Show)
 
 reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
@@ -761,22 +770,27 @@ reported hunks view (finding, decision) = case (origin current finding.id, decis
             baseline
             (shownSeverity held.treatment)
             held.finding.location
-            (Posted held.category (placement hunks current held))
-            ( case view.flow of
-                Review -> Unweighed
-                PrReview ->
-                    WeighedKept
-                        finding.exposure
-                        (checking view.verifications view.standings finding.id)
-                        held.treatment
+            ( Posted
+                held.category
+                (placement hunks current held)
+                ( case view.flow of
+                    Review -> KeptUnweighed
+                    PrReview ->
+                        WeighedKept
+                            finding.exposure
+                            (checking view.verifications view.standings finding.id)
+                            held.treatment
+                )
             )
     suppressedAs baseline reason =
         Reported
             baseline
             finding.severity
             finding.location
-            (Suppressed reason)
-            ( case view.flow of
-                Review -> Unweighed
-                PrReview -> WeighedDropped finding.exposure
+            ( Suppressed
+                reason
+                ( case view.flow of
+                    Review -> DroppedUnweighed
+                    PrReview -> WeighedDropped finding.exposure
+                )
             )

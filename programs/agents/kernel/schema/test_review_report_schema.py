@@ -397,6 +397,28 @@ def test_a_pr_review_finding_short_of_what_a_property_implies_is_invalid(
     assert not valid(run_report), f"{implied_by} without {dropped_key}"
 
 
+@pytest.mark.parametrize(
+    "verification", ["unproven", "disproven", "pending", "not_checked"]
+)
+def test_an_unproven_finding_with_a_reported_severity_is_invalid(
+    verification: str,
+) -> None:
+    run_report = report()
+    kept(run_report).update(PR_REVIEW_KEPT | {"verification": verification})
+
+    assert not valid(run_report)
+
+
+def test_a_proven_finding_without_its_reported_severity_is_invalid() -> None:
+    run_report = report()
+    properties = kept(run_report)
+    properties.update(PR_REVIEW_KEPT)
+    del properties["reportedSeverity"]
+    del properties["cappedBy"]
+
+    assert not valid(run_report)
+
+
 @pytest.mark.parametrize("key", ["verification", "reportedSeverity", "cappedBy"])
 def test_a_dropped_finding_with_a_verification_fact_is_invalid(key: str) -> None:
     run_report = report()
