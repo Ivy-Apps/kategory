@@ -435,38 +435,21 @@ spec = describe "State.Review.Gather" $ do
                                    )
 
         it "keeps a Bot comment we wrote as ours, never an app bot's" $
-            ( (.bots)
-                <$> gathered
-                    ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
-                    []
-                    []
-            , conversationText
-                ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
-                []
-                []
-            )
-                `shouldBe` ( Just []
-                           , "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read."
-                           )
+            let changed = ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
+             in ((.bots) <$> gathered changed [] [], conversationText changed [] [])
+                    `shouldBe` ( Just []
+                               , "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read."
+                               )
 
         it "drops a User comment by an untrusted account, and counts it" $
-            ( (.bots)
-                <$> gathered
+            let changed =
                     [ "comments"
                         .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]
                     ]
-                    []
-                    []
-            , conversationText
-                [ "comments"
-                    .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]
-                ]
-                []
-                []
-            )
-                `shouldBe` ( Just []
-                           , "## Conversation, oldest first\n\n1 comment not by us or an owner, member or collaborator left out.\n\n3 more review threads not read."
-                           )
+             in ((.bots) <$> gathered changed [] [], conversationText changed [] [])
+                    `shouldBe` ( Just []
+                               , "## Conversation, oldest first\n\n1 comment not by us or an owner, member or collaborator left out.\n\n3 more review threads not read."
+                               )
 
         it "leaves out a linked issue of another repository, and says so" $
             issuesOf

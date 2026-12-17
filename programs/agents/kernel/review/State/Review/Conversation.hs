@@ -382,14 +382,10 @@ voiceCap = \case
 ours labelled and its body quoted line by line (OWASP LLM01:2025).
 -}
 voicedText :: [Text] -> Trusted Comment -> Text
-voicedText labels (Trusted c) = case voice of
-    HumanVoice -> stampedText labels (Trusted c)
-    OurVoice ->
+voicedText labels comment@(Trusted c) = case c.author of
+    Login _ -> stampedText labels comment
+    Viewer ->
         claimText OurVoice (authorText c.author) labels c.createdAt c.visibility c.body
-    BotVoice ->
-        claimText BotVoice (authorText c.author) labels c.createdAt c.visibility c.body
-  where
-    voice = voiceOf c.author
 
 -- | An app bot's comment, by @login[bot]@, never @\@login@: no mention.
 botText :: BotComment -> Text
