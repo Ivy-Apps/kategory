@@ -38,11 +38,9 @@ let
     {
       "*" = "deny";
     }
-    // lib.genAttrs
-      (lib.concatMap (
-        capability: lib.optionals (tools.${capability} != null) tools.${capability}.permission
-      ) capabilities)
-      (_: "allow")
+    // lib.genAttrs (lib.concatMap (
+      capability: lib.optionals (tools.${capability} != null) tools.${capability}.permission
+    ) capabilities) (_: "allow")
     // {
       inherit (shared) external_directory;
     }
