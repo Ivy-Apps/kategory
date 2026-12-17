@@ -1535,7 +1535,9 @@ bindAnswer steps name call bind slot bound = case bind of
 never moved: its start bound it by its prompt, and a spawn of the same
 prompt may have started that span, so its slot keeps its newest bind. An
 unbound one is bound, under the lock, to the span this call started, its
-'SpanBound' logged once ('boundLine'). Nothing when the call started none.
+'SpanBound' logged once ('boundLine'), unless another agent's start took
+that span by its prompt: then its own start binds it later. Nothing when
+the call started none.
 Its failure to read is told.
 -}
 linkSpan :: (Shell es) => RunId -> AgentId -> Slot -> ToolCallId -> Eff es Text
@@ -1548,9 +1550,12 @@ linkSpan run agent at toolCall =
     linking stamp loaded =
         case (boundTo loaded.logged, spanOfCall run toolCall loaded.logged) of
             (Just bound, _) -> ([], Right (Just (SpanLink run bound)))
-            (Nothing, Just started) ->
-                let link = SpanLink run started
-                 in (Just link <$) <$> boundLine agent link stamp loaded
+            (Nothing, Just started)
+                | started `Set.member` boundToOthers (AgentKey agent) loaded.logged ->
+                    ([], Right Nothing)
+                | otherwise ->
+                    let link = SpanLink run started
+                     in (Just link <$) <$> boundLine agent link stamp loaded
             (Nothing, Nothing) -> ([], Right Nothing)
     boundTo logged =
         listToMaybe
@@ -2127,13 +2132,7 @@ bindStarting steps agent role slot =
                 Keeps _ -> unbound
                 Continuing _ -> unbound
                 Unresolved -> unbound
-    othersBound run =
-        Set.fromList
-            [ spanId
-            | e <- toList run.logged
-            , SpanBound spanId bound <- [e.event]
-            , AgentKey bound /= keyOf agent
-            ]
+    othersBound run = boundToOthers (keyOf agent) run.logged
     promptedIn run = case (.prompt) =<< agent of
         Just given ->
             Job.Briefed
@@ -2141,6 +2140,16 @@ bindStarting steps agent role slot =
                     [spanId | (spanId, start) <- spansOf run.logged, start.brief == given]
                 )
         Nothing -> Job.Unprompted
+
+-- | The spans these lines bind to an agent other than this one: theirs to keep.
+boundToOthers :: (Foldable t) => Key -> t Envelope -> Set SpanId
+boundToOthers key logged =
+    Set.fromList
+        [ spanId
+        | e <- toList logged
+        , SpanBound spanId bound <- [e.event]
+        , AgentKey bound /= key
+        ]
 
 -- | A worker's start at a run, holding its span or not.
 workerAt ::

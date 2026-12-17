@@ -944,6 +944,21 @@ spec = describe "state-hook over the doubles" $ do
                                    , atStart
                                    )
 
+            it
+                "binds no worker by its spawn's call to the span another worker's start took, as its call ends before it starts"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+                    -- i1's start takes the newest span, the one i2's call started.
+                    _ <- startedBy world "i1" (slicePrompt "s1")
+                    _ <- hook world "bind" (spawnResultOf "implementer" "i2")
+                    _ <- startedBy world "i2" (slicePrompt "s1")
+
+                    spans <- spanStarts world
+                    spanBinds world
+                        `shouldReturn` [(span', AgentId agent) | (span', agent) <- zip (reverse spans) ["i1", "i2"]]
+
             it "logs a worker's bind once when its start and its spawn's call both link it" $ \world -> do
                 _ <- drive world twoSlices
                 _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
