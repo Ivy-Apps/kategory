@@ -112,6 +112,77 @@ New commits land on `main` often. One command takes the latest:
 | Installed | `nix profile upgrade --refresh claude-kategory` |
 | Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
 
+## Run the usage listener (Home Manager)
+
+`claude-kategory` makes Claude Code export each model request over
+OpenTelemetry. `state listener` receives it on `127.0.0.1` and logs its exact
+token counts as a `usage` row.
+
+- **Who needs it:** `claude-kategory` already starts a listener at each
+  session start. You need the unit only for an always-on listener, such as
+  for Claude Code sessions that run as systemd units.
+- **Linux only.** Enabling it on macOS fails an assertion, so you never get
+  a silent no-op.
+
+Add kategory as an input of your host flake:
+
+```nix
+inputs.kategory.url = "github:Ivy-Apps/kategory";
+```
+
+Then import the module and enable it in your Home Manager configuration:
+
+```nix
+imports = [ inputs.kategory.homeModules.state-listener ];
+services.state-listener.enable = true;
+```
+
+- `services.state-listener.package` is optional. It defaults to this flake's
+  `state`. Keep it the same `state` your sessions use: one binary, one store
+  schema.
+- It adds the systemd user unit `state-listener.service`. It runs
+  `state listener` on the OTLP/HTTP default port, restarts always and starts
+  with your user session.
+
+### Order your sessions after it
+
+For each session unit:
+
+```nix
+systemd.user.services.<session>.Unit = {
+  Wants = [ "state-listener.service" ];
+  After = [ "state-listener.service" ];
+};
+```
+
+- `Wants=` starts the listener with any session.
+- `After=` makes it bind first, so the session's first request lands.
+
+### Verify
+
+After one model request in a session started after the listener:
+
+```sh
+systemctl --user status state-listener
+state sql "select request_id, session_id, input_tokens, output_tokens
+           from usage where source = 'otel' order by time desc limit 5"
+```
+
+A row per request means it works.
+
+### Troubleshoot
+
+No rows: read `journalctl --user -u state-listener`.
+
+- **Exit 1, the port is held.** Something else listens on the OTLP/HTTP
+  default port. The unit restarts every 5 seconds until that holder exits.
+- **Exit 2, a newer `state` took the store.** The unit runs an older `state`
+  than your sessions. It loops until the host switches to the new `state`:
+  update the kategory input and apply your Home Manager configuration.
+- **Exit 0 after six hours idle** is on purpose. The unit restarts it.
+- A listener that is down loses no run data. Sessions fall back to hook rows,
+  marked `estimated`. Claude Code does not retry a refused export.
+
 ## OpenCode: opencode-kategory
 
 > [!NOTE]
@@ -371,9 +442,10 @@ the lead's model. The roles keep theirs.
 ### Isolation
 
 - OpenCode's own data, state and cache live in `~/.opencode-kategory`.
-- It never reads `~/.claude`, `~/.agents` or `~/.config/opencode`.
+- It never reads `~/.claude` or `~/.config/opencode`. OpenCode lists the
+  skills in `~/.agents`, and the plugin removes them all.
 - Its config is read-only dirs in the Nix store: the harness config and an
-  empty global config dir. So OpenCode installs no npm package on launch.
+  empty global config dir.
 - Your project's `CLAUDE.md` still loads. It stacks with an `AGENTS.md`.
 - Your project's skills in `.agents/skills` are listed beside the harness's.
 - Your project's `.claude/rules` load as Claude Code's
@@ -422,7 +494,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     its caller. A subagent's last reply is its hand-back.
   - The context guard acts only once OpenCode has reported a model call's
     tokens.
-  - A tool call that fails runs no after-hook.
+  - A tool call that fails runs no after-hook: OpenCode sends no
+    `afterTool` for it.
   - `opencode debug agent --tool` runs no tool hook.
   - A subagent from an earlier OpenCode run, resumed by its task id, counts
     as a lead.
@@ -430,23 +503,24 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     and no transcript artifact.
   - The adapter reports no `launch_dir`: a run has no origin, so a relay
     would start its successor in the run's worktree. OpenCode never relays.
-  - A subagent's tokens count only the model calls this OpenCode process
-    saw.
-  - A span names no `response_model`. OpenCode's message `modelID` is the
+  - A span names no `response_model`. OpenCode's message model is the
     model it asked for, not the one the provider says answered.
-  - No hook runs when a request fails for good or a session ends: OpenCode
-    sends neither `agentError` nor `sessionEnded`.
+  - No hook runs when a session ends: OpenCode 2 has no such event, so
+    `sessionEnded` never fires.
+  - No hook runs on a typed command: OpenCode 2 has no hook for one, so
+    `promptExpansion` never fires.
+  - A headless lead's (`opencode run`) `agentError` may be lost. OpenCode
+    reports a failed session only as an event, with no hook that waits.
+    `run` exits about 25 ms later, often before the plugin hands the event
+    to the adapter.
   - A stop sends no retry waits: its `waits` is always empty.
   - The lead keeps the agent its first message ran as. Switching agents
     later in the TUI does not change its `lead_role`.
 - **A project's skills and rules load from where OpenCode starts.**
   - A session started in a subdirectory misses them.
-  - A session started in `~` lists `~/.agents/skills`. It loads no rules
-    there.
+  - A session started in `~` lists no skills from `~/.agents/skills`: the
+    plugin removes every skill under `~/.agents`. It loads no rules there.
   - A project skill with a harness skill's name replaces it.
-  - The harness's `skills.paths` replaces a project's own
-    `skills.paths` in its `opencode.json`, and one set in
-    `OPENCODE_CONFIG_CONTENT`.
   - A pathed rule loads only for a file inside that directory. Claude Code
     has the same limit.
   - A rule loads on a tool call that names one file: read, edit or write. A
@@ -457,11 +531,19 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     rule when `.claude/rules` itself links outside the project.
   - A session resumed by a new OpenCode process gets its rules again.
 - **`~/.opencode` is always read.** OpenCode has no switch to turn it off.
-- **A writable `.opencode/` costs an npm install.** OpenCode runs
-  `npm install @opencode-ai/plugin` in every config dir it can write: a
-  project's `.opencode/` or `~/.opencode`, where one exists. Online that
-  takes seconds. Offline it waits about 70 seconds. In GitHub Actions, cache
-  that dir's `node_modules` or make the dir read-only.
+- **Usage rows miss some requests.** The plugin stores one `plugin` usage
+  row per assistant message, read at each stop.
+  - A row has no effort: OpenCode does not report it.
+  - Title and compaction requests store no row: a plugin sees only their
+    session's total, with no request id.
+  - A request that fails stores no row: OpenCode reports no tokens for it.
+  - A lead that is killed or fails stores no rows: its stop never runs.
+  - A subagent that fails stores no rows, even for its calls that
+    succeeded: its agent error carries no requests
+    ([#109](https://github.com/Ivy-Apps/kategory/issues/109)).
+  - A compaction drops a session's earlier messages from what OpenCode
+    shows a plugin. The plugin keeps them in memory until the next stop
+    stores them. A plugin reload in between loses their rows.
 - **Headless answers log as the user's.** `state` has no answerer but the
   user, so the headless lead's own answers are recorded as `by: user`. Its
   final text names them as its own. A `review` run is the exception: its

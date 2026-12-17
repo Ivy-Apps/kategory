@@ -24,6 +24,12 @@
       url = "github:Ivy-Apps/deslop";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Only the `state-listener-module` check uses it, to evaluate
+    # homeModules.state-listener; the module itself never sees it.
+    home-manager = {
+      url = "github:nix-community/home-manager/release-26.05";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -53,6 +59,10 @@
           opencode = args: import ./adapters/opencode.nix (ours args);
           harness-dry-run = args: import ./adapters/harness-dry-run.nix (ours args);
         };
+
+      # `services.state-listener.enable = true` keeps `state listener` running
+      # as the systemd user unit `state-listener.service` (Linux only).
+      homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
@@ -295,6 +305,19 @@
               root = self;
             }).checkReviewClosure;
         }
+        # The pinned OpenCode's hook contract, offline against a scripted
+        # model: see programs/opencode/probe-hooks.py. Linux only, as
+        # probe-agents-hooks.
+        //
+          pkgs.lib.optionalAttrs
+            (pkgs.stdenv.isLinux && self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory)
+            {
+              probe-opencode-hooks =
+                (import ./adapters/opencode.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkProbeHooks;
+            }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded
@@ -321,6 +344,15 @@
                 inherit (agents.hooks) vocabulary;
                 inherit (agents) state;
               };
+
+          # The generated systemd unit of homeModules.state-listener.
+          state-listener-module = import ./modules/state-listener/check.nix {
+            inherit pkgs;
+            darwinPkgs = inputs.nixpkgs.legacyPackages.aarch64-darwin;
+            inherit (inputs.home-manager.lib) homeManagerConfiguration;
+            module = self.homeModules.state-listener;
+            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) state;
+          };
         }
         // import ./programs/tech-checks {
           inherit pkgs;

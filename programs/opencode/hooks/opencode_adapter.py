@@ -8,43 +8,64 @@ through the frontend's dispatcher (agent_hook.py), and prints what the plugin
 does with the result. `tools.json` is codegen/tools.nix, OpenCode's tools by
 their vendor-free name; the manifest is the hooks, each event's in order.
 
-The envelope, one JSON object. Ids are OpenCode's session ids:
+The envelope, one JSON object, for OpenCode 2.5's V2 plugin API. Ids are
+OpenCode's session ids:
 
-    hook       before | after | message | command | idle
+    hook       before | after | message | idle | ended | failed
     sessionID  the session that called
     rootID     its root session, the lead's: sessionID itself for the lead
     agent      the calling session's agent name, null when not yet known; the
                lead's is the one its first message ran as, the lead's
                `lead_role` on every event of the lead
-    directory  OpenCode's instance directory
-    before:    tool, args, callID      tool.execute.before's
+    directory  OpenCode's instance directory, ctx.location.directory
+    before:    tool, args, callID      tool execute.before's tool, input, id
                origin                  "spawner" on an envelope the plugin's
                                        spawner tool sends for a child it starts,
                                        left out on the agent's own call
-               history                 the session's earlier bash commands, oldest first
-               model                   the {providerID, modelID} of the session's
-                                       newest model call, null when none yet
-               agentModels             {agent name: provider/model}, each agent's
-                                       configured model, as the config hook saw them
-    after:     tool, args, callID      tool.execute.after's
-               output                  its {title, output, metadata}
-               tokens                  the `tokens` of the session's last model
-                                       calls, oldest first, as OpenCode reports them
-               running                 the background children still running
-               spent                   {sessionID: tokens}, each child session's
-                                       own model calls' `tokens` summed, its
-                                       children's aside
-    message:   first                   whether it is the session's first
-                                       chat.message this OpenCode process saw
+               history                 the session's earlier shell commands,
+                                       oldest first, each as the agent wrote it
+               model                   the ModelRef {providerID, id, variant?} of
+                                       the session's newest model call, null
+                                       when none yet
+               agentModels             {agent name: ModelRef}, each agent's
+                                       configured model (Agent.Info.model)
+    after:     tool, args, callID      tool execute.after's tool, input, id
+               origin                  as before's
+               status                  "completed" | "error", execute.after's
+               result                  on completed: its {output?, content,
+                                       metadata?}; a subagent's (and the
+                                       spawner's for each child) names the child
+                                       as metadata.sessionID
+               messages                the session's assistant messages
+    message:   first                   whether it is the session's first prompt
+                                       this OpenCode process saw
                created                 whether this process saw session.created
-               parts                   chat.message's parts
-               model                   the {providerID, modelID} the message asks
-                                       for, its `message.model`; null when none
-               agents                  {sessionID: agent name}, every session seen
-               running
-               spent
-    command:   command                 command.execute.before's
-    idle:      running                 session.idle: the session went idle
+               model                   the ModelRef it runs on, null when unknown
+    idle:     running                 experimental.idle: the session's
+               messages                background children still running, and
+                                       its assistant messages
+    ended:     metadata                a child's end, session.synthetic's
+                                       metadata {source: "subagent", childID,
+                                       agent, state: running | completed |
+                                       error | cancelled}; the spawner sends the
+                                       same for a child it waited on. sessionID
+                                       is the parent's
+               running                 the parent's children still running
+               messages                the child's assistant messages
+    failed:    error                   session.execution.failed's error
+
+`messages` is ctx.session.context()'s assistant messages, oldest first, each as
+OpenCode gives it plus the model that answered it:
+
+    {id, time: {created, completed?}, model: ModelRef,
+     tokens?: {input, output, reasoning, cache: {read, write}},
+     content?: [{type: "text", text} | ...]}
+
+Each message with `tokens` and `time.completed` (epoch ms) is one model call:
+an in-flight or failed one is no call. A stop lists each call as a request
+with OpenCode's own counts, keyed by the message id; a child's stop and
+hand-back carry their sum, and an after its context size. A child's hand-back
+is the text of its last message.
 
 It prints, for the plugin:
 
@@ -66,19 +87,33 @@ read, when OPENCODE_DISABLE_PROJECT_CONFIG is on in the environment OpenCode
 hands the plugin's spawns: the launch does not trust the checkout.
 
 OpenCode has no hand-back tool: a subagent's last reply is its hand-back. A
-task's `<task state="completed">` result, which the parent sees as the tool's
-output or, from a background task, as a synthetic part of a chat.message,
-becomes the child's `handback` call and its `agentStop`, as Claude Code sends
-them, with the tokens the child spent; the hand-back names no call, as no
-tool call made it. Its `agentStop` names no `final_message`: the last reply
-is the hand-back already. The session is the root's, so a child's bindings sit beside its lead's;
-the child is the agent, named by its own session id.
+child's `ended` envelope in state `completed` becomes the child's `handback`
+call and its `agentStop`, as Claude Code sends them; the hand-back names no
+call, as no tool call made it. Its `agentStop` names no `final_message`: the
+last reply is the hand-back already. A `cancelled` child only stops. An
+`error` one gives no event: its own `failed` envelope is its agentError, and
+no agentStop follows one. A lead stops when it goes idle, with its requests
+and no usage, as Claude Code's lead. The session is the root's, so a child's
+bindings sit beside its lead's; the child is the agent, named by its own
+session id.
+
+Every `subagent` call runs in the background (OpenCode 2.5.1): the lead's own
+call reaches the hooks with `run_in_background` true. A subagent's own, whose
+child wakes it again when it ends, and the spawner's, which waits on its child,
+come with false. Its result names the child as `agentId`. A shell call's
+`background` reaches them as `run_in_background`.
+A tool call that failed (`status` error) gives no afterTool.
 
 A lead's sessionStart names the model its first message asks for. A spawn's
 beforeTool names the model its child runs on as `input.model`, as Claude
 Code's `Agent` call does, with its provider: the agent's configured model,
-else the spawner's own, as the task tool picks it. That model is the
-adapter's, never the agent's argument: a rewrite hands it back to no one.
+else the spawner's own. That model is the adapter's, never the agent's own
+`model` argument, which the hooks do not see and a rewrite keeps.
+
+A shell call's answer always carries its args, the command prefixed with
+`export STATE_SESSION=<root>; `: the kernel reads the root session from its
+shell, and OpenCode 2.5.1 tells the shell's environment hook no session. The
+after envelope's command carries that prefix; the hooks see it without.
 
 Input it cannot read exits 1 with the error on stderr: the plugin lets the call
 go on. A hook's own failure is the dispatcher's, and becomes context.
@@ -87,11 +122,15 @@ go on. A hook's own failure is the dispatcher's, and becomes context.
 import json
 import os
 import re
+import shlex
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from functools import reduce
 from pathlib import Path
+from typing import assert_never
 
 from agent_hook import (
     AfterTool,
@@ -102,10 +141,12 @@ from agent_hook import (
     AgentStop,
     Allow,
     BeforeTool,
+    ByPlugin,
     Caller,
     CallId,
     ContextSize,
     Deny,
+    ErrorKind,
     Event,
     Harness,
     Json,
@@ -114,14 +155,16 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    Origin,
     PromptExpansion,
     ProviderName,
+    Request,
+    RequestId,
     Role,
     Root,
     SessionEnded,
     SessionId,
     SessionStart,
-    SkillName,
     Source,
     Spawned,
     Tool,
@@ -144,51 +187,114 @@ from rule_match import Loaded, ReadFailure, Rule, load_rules
 # OpenCode's tool id -> its vendor-free name.
 type ToolNames = Mapping[str, Tool]
 
+
+@dataclass(frozen=True, slots=True)
+class Judged:
+    """A tool call to judge. `kept` are the call's own args the hooks do not
+    see, which a rewrite hands back to OpenCode as they were."""
+
+    event: BeforeTool
+    kept: JsonObject
+
+
+@dataclass(frozen=True, slots=True)
+class ModelCall:
+    """One finished model call, an assistant message, in OpenCode's own
+    counts: `input` leaves out what the cache read and wrote, `output` the
+    reasoning (session.ts getUsage)."""
+
+    id: RequestId
+    completed: datetime
+    model: ModelId
+    input: int
+    output: int
+    reasoning: int
+    cache_read: int
+    cache_write: int
+
+    @property
+    def context(self) -> int:
+        """The tokens of context it sent, as Claude Code's adapter counts
+        them: input and cache, not output."""
+        return self.input + self.cache_read + self.cache_write
+
+
+class ChildEnd(StrEnum):
+    """A child's state in session.synthetic's metadata, in OpenCode's words."""
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+class CallStatus(StrEnum):
+    """How a tool call ended, execute.after's `status`."""
+
+    COMPLETED = "completed"
+    ERROR = "error"
+
+
 # What an envelope asks: a tool call to judge, or events the hooks only
 # observe. A synthesized hand-back is among the latter: its child has stopped,
 # so its verdict comes too late to deny anything.
-type Asked = BeforeTool | tuple[Event, ...]
+type Asked = Judged | tuple[Event, ...]
 
 # OpenCode's argument names -> the neutral input's, which are Claude Code's:
-# the kernel and the guards read `file_path`, `skill`, `run_in_background`.
+# the kernel and the guards read `file_path`, `skill`, `subagent_type`,
+# `run_in_background`.
 # Keyed by vendor-free tool, as OpenCode has one tool per renamed name.
 NEUTRAL_KEYS: Mapping[Tool, Mapping[str, str]] = {
-    Tool.READ: {"filePath": "file_path"},
+    Tool.READ: {"path": "file_path"},
     Tool.EDIT: {
-        "filePath": "file_path",
+        "path": "file_path",
         "oldString": "old_string",
         "newString": "new_string",
         "replaceAll": "replace_all",
     },
-    Tool.WRITE: {"filePath": "file_path"},
-    Tool.SKILL: {"name": "skill"},
-    Tool.DELEGATE: {"background": "run_in_background"},
+    Tool.SHELL: {"background": "run_in_background"},
+    Tool.WRITE: {"path": "file_path"},
+    Tool.SKILL: {"id": "skill"},
+    Tool.DELEGATE: {"agent": "subagent_type"},
 }
 
-# The keys the adapter adds to a tool's neutral input, which OpenCode's tool
-# takes no argument for: a hook's rewrite hands them back to no one.
-ADDED_KEYS: Mapping[Tool, frozenset[str]] = {Tool.DELEGATE: frozenset({"model"})}
+# The keys the adapter sets in a tool's neutral input, never the agent's: the
+# agent's own argument of that name is hidden from the hooks and kept on a
+# rewrite (Judged.kept), the adapter's hands back to no one.
+ADDED_KEYS: Mapping[Tool, frozenset[str]] = {
+    Tool.DELEGATE: frozenset({"model", "run_in_background"})
+}
 
 HARNESS = Harness("opencode")
 
-# A header of apply_patch's patch (OpenCode 1.19.5, patch/index.ts parsePatch):
-# the file it adds, updates, deletes or moves one to. Every other line of a
-# hunk starts with a space, +, - or @@, so none is a header.
+# A header of the patch tool's patch (OpenCode 2.5.1, tool/patch.ts): the file
+# it adds, updates, deletes or moves one to. Every other line of a hunk
+# starts with a space, +, - or @@, so none is a header.
 PATCH_FILE = re.compile(
     r"^\*\*\* (?:Add File|Update File|Delete File|Move to):(.*)$", re.MULTILINE
 )
 
-# The task tool's output (OpenCode 1.19.5, tool/task.ts renderOutput). The
-# result text may hold anything, a closing tag too: it runs to the block's end.
-TASK = re.compile(
-    r"""
-    <task\ id="([^"]+)"\ state="(running|completed|error)">\n
-    (?:<summary>.*?</summary>\n)?
-    <(?:task_result|task_error)>\n(.*)\n</(?:task_result|task_error)>\n
-    </task>
-    """,
-    re.DOTALL | re.VERBOSE,
-)
+# How OpenCode 2.5.1 names the failure of a session's execution
+# (session.execution.failed's `error.type`) -> the neutral kind. Any other is
+# unknown.
+OPENCODE_ERRORS: Mapping[str, ErrorKind] = {
+    "provider.rate-limit": ErrorKind.RATE_LIMITED,
+    "provider.auth": ErrorKind.AUTH_FAILED,
+    "provider.go-access": ErrorKind.AUTH_FAILED,
+    "provider.quota": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.free-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.budget-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.model-budget-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.go-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.chatgpt-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.chatgpt-workspace-limit": ErrorKind.ACCOUNT_BLOCKED,
+    "provider.invalid-request": ErrorKind.INVALID_REQUEST,
+    "provider.unsupported-operation": ErrorKind.INVALID_REQUEST,
+    "provider.internal": ErrorKind.SERVER_ERROR,
+    "output-limit": ErrorKind.OUTPUT_LIMIT,
+}
+
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def main() -> None:
@@ -211,11 +317,11 @@ def answer(manifest: Manifest, asked: Asked, rules: Loaded) -> JsonObject:
     """`rules` ride on the answer to the events an envelope observes; a before
     envelope loads none (project_rules)."""
     match asked:
-        case BeforeTool() as event:
+        case Judged(event=event) as judged:
             verdict = dispatch_verdict(
                 hooks_for(manifest, event), event, run_verdict_hook
             )
-            return verdict_to_opencode(verdict, event.tool)
+            return verdict_to_opencode(verdict, judged)
         case tuple() as events:
             observed = reduce(
                 combine_notes,
@@ -275,7 +381,7 @@ def observe(manifest: Manifest, event: Event) -> Note:
         case BeforeTool():
             _ = dispatch_verdict(hooks, event, run_verdict_hook)
             return Note()
-        # OpenCode sends no agentError or sessionEnded (docs/KATEGORY.md).
+        # OpenCode 2.5.1 sends no sessionEnded (docs/KATEGORY.md).
         case AgentStop() | AgentError() | SessionEnded():
             _ = dispatch_note(hooks, event, run_note_hook)
             return Note()
@@ -325,116 +431,147 @@ def parse_opencode(payload: Json, tools: ToolNames) -> Asked:
             "agentModels": dict() as agent_models,
         }:
             tool = vendor_free(tools, name)
-            spawner = model_ref(model)
+            origin = parse_origin(payload.get("origin"))
             called = BeforeTool(
                 session,
                 tool_cwd(cwd, tool, args),
                 caller,
                 tool,
-                neutral_input(tool, args),
+                neutral_input(tool, args, origin, caller),
                 tuple(as_str(command) for command in history)
                 if tool == Tool.SHELL
                 else (),
                 harness=HARNESS,
                 call=CallId(call),
-                origin=parse_origin(payload.get("origin")),
+                origin=origin,
             )
-            return with_model(
-                called,
-                spawned_model(tool, args.get("subagent_type"), agent_models, spawner),
+            spawned = spawned_model(
+                tool, args.get("agent"), agent_models, model_ref(model)
             )
+            return Judged(with_model(called, spawned), hidden_args(tool, args))
         case {
             "hook": "after",
             "tool": str(name),
             "args": dict() as args,
             "callID": str(call),
-            "output": dict() as output,
-            "tokens": list() as tokens,
-            "running": list() as running,
-            "spent": dict() as spent,
+            "status": str(status),
+            "messages": list() as messages,
         }:
             tool = vendor_free(tools, name)
+            unprefixed = without_session(tool, args, session)
             ran = AfterTool(
                 session,
-                tool_cwd(cwd, tool, args),
+                tool_cwd(cwd, tool, unprefixed),
                 caller,
                 tool,
-                neutral_input(tool, args),
-                output,
-                context_size(tokens),
+                neutral_input(
+                    tool, unprefixed, parse_origin(payload.get("origin")), caller
+                ),
+                None,
+                context_size(model_calls(messages)),
                 harness=HARNESS,
                 call=CallId(call),
             )
-            return tool_ran(ran, output.get("output"), running_ids(running), spent)
+            # An unknown status is refused here: CallStatus raises ValueError.
+            return tool_ran(ran, CallStatus(status), payload.get("result"))
         case {
             "hook": "message",
             "first": bool(first),
             "created": bool(created),
-            "parts": list() as parts,
             "model": model,
-            "agents": dict() as agents,
-            "running": list() as running,
-            "spent": dict() as spent,
         }:
-            still = running_ids(running)
-            asked = model_ref(model)
             return started(
-                session, cwd, caller, asked, first=first, created=created
-            ) + tuple(
-                event
-                for result in background_results(parts)
-                for event in task_ended(
-                    session,
-                    cwd,
-                    result,
-                    optional_role(agents.get(result.child)),
-                    still,
-                    spent,
-                )
+                session, cwd, caller, model_ref(model), first=first, created=created
             )
-        case {"hook": "command", "command": str(command)}:
-            # The plugin passes only the command's name: its arguments are
-            # unknown here, so no goal is captured from them.
-            return (
-                PromptExpansion(
-                    session,
-                    cwd,
-                    caller,
-                    SkillName(command),
-                    None,
-                    harness=HARNESS,
-                ),
+        case {
+            "hook": "ended",
+            "metadata": {
+                "source": "subagent",
+                "childID": str(child),
+                "agent": agent,
+                "state": str(state),
+            },
+            "running": list() as running,
+            "messages": list() as messages,
+        }:
+            return child_ended(
+                session,
+                cwd,
+                Agent(AgentId(child), optional_role(agent)),
+                # An unknown state is refused here: ChildEnd raises ValueError.
+                ChildEnd(state),
+                running_ids(running),
+                messages,
             )
-        case {"hook": "idle", "running": list() as running}:
-            return idled(session, cwd, caller, running_ids(running))
+        case {"hook": "failed", "error": error}:
+            kind, detail = execution_error(error)
+            return (AgentError(session, cwd, caller, kind, detail, harness=HARNESS),)
+        case {
+            "hook": "idle",
+            "running": list() as running,
+            "messages": list() as messages,
+        }:
+            return idled(
+                session, cwd, caller, running_ids(running), model_calls(messages)
+            )
         case _:
-            raise ValueError(
-                "not a before, after, message, command or idle envelope with its fields"
-            )
+            kinds = "before, after, message, idle, ended or failed"
+            raise ValueError(f"not a {kinds} envelope with its fields")
 
 
-def tool_ran(
-    ran: AfterTool, output: Json, running: tuple[AgentId, ...], spent: JsonObject
-) -> tuple[Event, ...]:
-    """The output as the kernel reads it: a shell's `stdout`, a spawn's
-    `agentId`, after the events of the spawned child's end. Any other tool's
-    is OpenCode's own."""
-    match ran.tool:
+def tool_ran(ran: AfterTool, status: CallStatus, result: Json) -> tuple[Event, ...]:
+    """A failed call ran nothing the hooks follow."""
+    match status:
+        case CallStatus.ERROR:
+            return ()
+        case CallStatus.COMPLETED:
+            return (replace(ran, output=tool_output(ran.tool, result)),)
+
+
+def tool_output(tool: Tool, result: Json) -> JsonObject:
+    """A completed call's result as the kernel reads it: a shell's `stdout`,
+    a spawn's `agentId`, any other tool's OpenCode's own."""
+    match tool:
         case Tool.SHELL:
-            return (replace(ran, output={"stdout": as_str(output)}),)
+            match result:
+                case {"content": list() as content}:
+                    return {"stdout": content_text(content)}
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
         case Tool.DELEGATE:
-            result = parse_task(as_str(output))
-            ended = task_ended(
-                ran.session,
-                ran.cwd,
-                result,
-                optional_role(ran.input.get("subagent_type")),
-                running,
-                spent,
-            )
-            return (*ended, replace(ran, output={"agentId": result.child}))
+            match result:
+                case {"metadata": {"sessionID": str(child)}}:
+                    return {"agentId": child}
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
+            match result:
+                case dict():
+                    return result
+                case _:
+                    raise ValueError(f"not a {tool} call's result: {result!r}")
+
+
+def content_text(content: list[Json]) -> str:
+    """The text parts of OpenCode's Content list, in order."""
+    return "\n".join(text for part in content for text in part_text(part))
+
+
+def part_text(part: Json) -> list[str]:
+    match part:
+        case {"type": "text", "text": str(text)}:
+            return [text]
         case _:
-            return (ran,)
+            return []
 
 
 def parse_caller(payload: JsonObject) -> tuple[SessionId, Caller]:
@@ -462,36 +599,115 @@ def vendor_free(tools: ToolNames, name: str) -> Tool:
 
 
 def tool_cwd(cwd: Path, tool: Tool, args: JsonObject) -> Path:
-    """Where the call runs: a bash call's `workdir`, relative to the instance
+    """Where the call runs: a shell call's `workdir`, relative to the instance
     directory, else that directory. The kernel tells a run by it."""
-    match tool, args.get("workdir"):
-        case Tool.SHELL, str(workdir):
-            return cwd / workdir
-        case _:
+    match tool:
+        case Tool.SHELL:
+            match args.get("workdir"):
+                case str(workdir):
+                    return cwd / workdir
+                case _:
+                    return cwd
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return cwd
 
 
-def neutral_input(tool: Tool, args: JsonObject) -> JsonObject:
+def neutral_input(
+    tool: Tool, args: JsonObject, origin: Origin, caller: Caller
+) -> JsonObject:
     named = renamed(args, NEUTRAL_KEYS.get(tool, {}))
-    match tool, args.get("patchText"):
-        case Tool.EDIT, str(patch):
-            return named | patched_file(patch)
-        # OpenCode 1.19.6's task tool runs in the foreground when `background`
-        # is missing. Saying so keeps the vendor-free wait-guard, which denies a
-        # subagent's spawn without an explicit false, from denying it. A key
-        # the call sent keeps its place, so the event reads as Claude's does.
-        case Tool.DELEGATE, _:
-            return named | {"run_in_background": named.get("run_in_background", False)}
-        case _:
+    match tool:
+        case Tool.EDIT:
+            match args.get("patchText"):
+                case str(patch):
+                    return named | patched_file(patch)
+                case _:
+                    return named
+        case Tool.DELEGATE:
+            shown = {k: v for k, v in named.items() if k not in ADDED_KEYS[tool]}
+            return shown | {"run_in_background": returns_at_once(origin, caller)}
+        case (
+            Tool.SHELL
+            | Tool.READ
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return named
 
 
+def returns_at_once(origin: Origin, caller: Caller) -> bool:
+    """Whether a subagent call returns while its child runs, as Claude's
+    background spawn, whose child dies at its caller's hand-back. OpenCode
+    2.5.1's subagent tool always returns at once, but a child's own child
+    outlives its report and wakes it again (session/background.ts), so the
+    child waits on it, as on Claude's foreground spawn, and its spawn goes on
+    as on 1.19.6. The spawner waits on the child it starts."""
+    match origin, caller:
+        case Origin.AGENT, Root():
+            return True
+        case Origin.AGENT, Spawned():
+            return False
+        case Origin.SPAWNER, _:
+            return False
+
+
+def hidden_args(tool: Tool, args: JsonObject) -> JsonObject:
+    """The call's own args under a name the adapter sets in the neutral input."""
+    added = ADDED_KEYS.get(tool, frozenset())
+    return {key: value for key, value in args.items() if key in added}
+
+
+# How the answer to a shell call sets the root session in its shell. The
+# kernel's own STATE_SESSION; shlex quotes it as POSIX sh reads it.
+def session_export(session: SessionId) -> str:
+    return f"export STATE_SESSION={shlex.quote(session)}; "
+
+
+def without_session(tool: Tool, args: JsonObject, session: SessionId) -> JsonObject:
+    """A shell call's args as the agent wrote them: the plugin ran the command
+    the before answer prefixed."""
+    match tool:
+        case Tool.SHELL:
+            match args.get("command"):
+                case str(command):
+                    prefix = session_export(session)
+                    return args | {"command": command.removeprefix(prefix)}
+                case _:
+                    return args
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
+            return args
+
+
 def patched_file(patch: str) -> JsonObject:
-    """apply_patch, OpenCode's edit on gpt- models, as the `file_path` the
+    """The patch tool, OpenCode's edit on gpt- models, as the `file_path` the
     kernel gates an edit by: the one file its patch changes. A patch naming
     several has none, which the kernel takes for a file outside the
     architect's notes dir. A hook's rewrite of it reaches OpenCode as a
-    `filePath` apply_patch ignores."""
+    `path` the patch tool ignores."""
     files = {str(found[1]).strip() for found in PATCH_FILE.finditer(patch)} - {""}
     match sorted(files):
         case [file]:
@@ -518,16 +734,30 @@ def optional_role(agent: Json) -> Role | None:
 
 
 def spawned_model(
-    tool: Tool, subagent_type: Json, agent_models: JsonObject, spawner: Model | None
+    tool: Tool, agent: Json, agent_models: JsonObject, spawner: Model | None
 ) -> Model | None:
-    """The model a spawn's child runs on, as OpenCode 1.19.6's task tool
-    picks it (tool/task.ts): its agent's configured model, else the spawner's.
-    None for any other tool."""
-    match tool, subagent_type:
-        case Tool.DELEGATE, str(role):
-            configured = model_ref(agent_models.get(role))
-            return spawner if configured is None else configured
-        case _:
+    """The model a spawn's child runs on: its agent's configured model, else
+    the spawner's. None for any other tool. An agent's own `model` argument
+    is not followed: kategory's roles each name their model."""
+    match tool:
+        case Tool.DELEGATE:
+            match agent:
+                case str(role):
+                    configured = model_ref(agent_models.get(role))
+                    return spawner if configured is None else configured
+                case _:
+                    return None
+        case (
+            Tool.SHELL
+            | Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ):
             return None
 
 
@@ -542,22 +772,13 @@ def with_model(called: BeforeTool, model: Model | None) -> BeforeTool:
 
 
 def model_ref(ref: Json) -> Model | None:
-    """A model as OpenCode names it: a message's {providerID, modelID}, or
-    config's `provider/model`. That splits at its first `/`, as OpenCode
-    1.19.6's parseModel does (provider/provider.ts), so a model id may hold
-    one: openrouter's `openrouter/anthropic/claude-x`. A later OpenCode that
-    also cuts a `#variant` off must be followed here."""
+    """A model as OpenCode 2.5.1 names it, a ModelRef {providerID, id,
+    variant?}. The variant is a setting of the model, not another model."""
     match ref:
         case None:
             return None
-        case {"providerID": str(provider), "modelID": str(name)}:
+        case {"providerID": str(provider), "id": str(name)} if provider and name:
             return Model(ModelId(name), ProviderName(provider))
-        case str():
-            match ref.partition("/"):
-                case str(provider), "/", str(name) if provider and name:
-                    return Model(ModelId(name), ProviderName(provider))
-                case _:
-                    raise ValueError(f"model {ref!r} is not provider/model")
         case _:
             raise ValueError(f"not a model: {ref!r}")
 
@@ -590,21 +811,114 @@ def idled(
     cwd: Path,
     caller: Caller,
     running: tuple[AgentId, ...],
+    calls: Sequence[ModelCall],
 ) -> tuple[Event, ...]:
-    """Only the lead going idle is a stop: a child stops when its result
-    reaches its parent (task_ended)."""
+    """Only the lead going idle is a stop: a child stops when its end reaches
+    its parent (child_ended). The lead's stop names its requests but no
+    usage, as Claude Code's lead does."""
     match caller:
         case Root():
-            return (AgentStop(session, cwd, caller, running, harness=HARNESS),)
+            return (
+                AgentStop(
+                    session,
+                    cwd,
+                    caller,
+                    running,
+                    harness=HARNESS,
+                    requests=plugin_requests(calls),
+                ),
+            )
         case Spawned():
             return ()
 
 
-def context_size(tokens: list[Json]) -> ContextSize | None:
-    """The context the newest model call sent, and the one before it. A call
-    still streaming, or one that failed, has counted none yet: it is skipped."""
-    counted = [count for count in map(context_tokens, tokens) if count > 0]
-    *_, previous, newest = [None, None, *counted]
+# ---- Model calls ---------------------------------------------------------------------
+
+
+def model_calls(messages: list[Json]) -> list[ModelCall]:
+    return [call for message in messages for call in model_call(message)]
+
+
+def model_call(message: Json) -> list[ModelCall]:
+    """A message with tokens and a completion time is a call; an in-flight or
+    failed one, which lacks either, is none yet. One with both that does not
+    read is refused."""
+    match message:
+        case {
+            "id": str(id_),
+            "time": {"completed": int(completed)},
+            "model": model,
+            "tokens": {
+                "input": int(sent),
+                "output": int(output),
+                "reasoning": int(reasoning),
+                "cache": {"read": int(read), "write": int(write)},
+            },
+        }:
+            match model_ref(model):
+                case None:
+                    raise ValueError(f"a model call names no model: {message!r}")
+                case Model(name=name):
+                    return [
+                        ModelCall(
+                            RequestId(id_),
+                            EPOCH + timedelta(milliseconds=completed),
+                            name,
+                            sent,
+                            output,
+                            reasoning,
+                            read,
+                            write,
+                        )
+                    ]
+        case {"id": str(), "time": dict() as time} if (
+            "tokens" not in message or "completed" not in time
+        ):
+            return []
+        case _:
+            raise ValueError(f"not an assistant message: {message!r}")
+
+
+def plugin_requests(calls: Sequence[ModelCall]) -> tuple[Request, ...]:
+    """Each call as a request with OpenCode's own counts: the kernel
+    normalizes them."""
+    return tuple(
+        Request(
+            call.id,
+            call.completed,
+            call.model,
+            ByPlugin(),
+            call.input,
+            call.cache_read,
+            call.cache_write,
+            call.output,
+            reasoning=call.reasoning,
+        )
+        for call in calls
+    )
+
+
+def calls_usage(calls: Sequence[ModelCall]) -> Usage | None:
+    """The calls' sum in the neutral kinds, None with no call: `input` holds
+    the cache, `output` the reasoning."""
+    match calls:
+        case []:
+            return None
+        case _:
+            return Usage(
+                sum(call.context for call in calls),
+                sum(call.output + call.reasoning for call in calls),
+                sum(call.cache_read for call in calls),
+                sum(call.cache_write for call in calls),
+                max(call.context for call in calls),
+            )
+
+
+def context_size(calls: Sequence[ModelCall]) -> ContextSize | None:
+    """The context the newest finished call sent, and the one before it. The
+    call whose tool this is may still be in flight, so this can lag it by
+    one: OpenCode counts a message's tokens only once it completes."""
+    *_, previous, newest = [None, None, *(call.context for call in calls)]
     match newest:
         case None:
             return None
@@ -612,152 +926,124 @@ def context_size(tokens: list[Json]) -> ContextSize | None:
             return ContextSize(newest, previous)
 
 
-def context_tokens(tokens: Json) -> int:
-    """The tokens of context a model call sent, as Claude Code's adapter counts
-    them: input and cache, not output. OpenCode's `input` leaves the cache out
-    (session.ts getUsage), so this adds it back."""
-    match tokens:
-        case {"input": int(sent), "cache": {"read": int(read), "write": int(write)}}:
-            return sent + read + write
-        case _:
-            raise ValueError(f"not a model call's tokens: {tokens!r}")
+# ---- A child's end -----------------------------------------------------------------
 
 
-def spent_usage(spent: JsonObject, child: AgentId) -> Usage | None:
-    """The tokens a child spent, None when the plugin saw none of its calls.
-    OpenCode's `output` leaves the reasoning out, so `output` adds it back."""
-    match spent.get(child):
-        case None:
-            return None
-        case {
-            "output": int(output),
-            "reasoning": int(reasoning),
-            "cache": {"read": int(read), "write": int(write)},
-        } as tokens:
-            return Usage(context_tokens(tokens), output + reasoning, read, write)
-        case tokens:
-            raise ValueError(f"not a child's spent tokens: {tokens!r}")
-
-
-# ---- A task's result ---------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Running:
-    """A background task started, or resumed."""
-
-    child: AgentId
-
-
-@dataclass(frozen=True, slots=True)
-class Completed:
-    child: AgentId
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
-class Failed:
-    child: AgentId
-
-
-type TaskResult = Running | Completed | Failed
-
-
-def parse_task(output: str) -> TaskResult:
-    match task_result(output):
-        case None:
-            raise ValueError("a task's output is no <task> block")
-        case result:
-            return result
-
-
-def background_results(parts: list[Json]) -> Iterator[TaskResult]:
-    """The task results among a message's parts: OpenCode prompts a parent
-    with a synthetic text part when its background task ends."""
-    for part in parts:
-        match part:
-            case {"type": "text", "synthetic": True, "text": str(text)}:
-                match task_result(text):
-                    case None:
-                        pass
-                    case result:
-                        yield result
-            case _:
-                pass
-
-
-def task_result(text: str) -> TaskResult | None:
-    match TASK.fullmatch(text):
-        case None:
-            return None
-        case found:
-            child, state, result = found.groups()
-            match state:
-                case "running":
-                    return Running(AgentId(child))
-                case "completed":
-                    return Completed(AgentId(child), result)
-                case _:
-                    return Failed(AgentId(child))
-
-
-def task_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
+def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
     session: SessionId,
     cwd: Path,
-    result: TaskResult,
-    role: Role | None,
+    child: Agent,
+    state: ChildEnd,
     running: tuple[AgentId, ...],
-    spent: JsonObject,
+    messages: list[Json],
 ) -> tuple[Event, ...]:
-    """A finished child's hand-back, its last reply, and its stop, each with
-    the tokens it spent. The child is running no more, whatever the plugin
-    last saw."""
-    still = tuple(child for child in running if child != result.child)
-    match result:
-        case Running():
+    """A completed child's hand-back, its last reply, and its stop; a
+    cancelled one's stop. Each carries the tokens it spent, the stop its
+    requests too. The child is running no more, whatever the plugin last
+    saw. A running one has not ended; a failed one's agentError comes in its
+    own failed envelope."""
+    still = tuple(agent for agent in running if agent != child.id)
+    calls = model_calls(messages)
+    usage = calls_usage(calls)
+    caller = Spawned(child)
+    stopped = AgentStop(
+        session,
+        cwd,
+        caller,
+        still,
+        harness=HARNESS,
+        usage=usage,
+        requests=plugin_requests(calls),
+    )
+    match state:
+        # Known gap: a failed child's successful calls store no rows. Its
+        # agentError carries no requests by contract, as Claude Code's
+        # StopFailure does not, and no agentStop may follow it.
+        case ChildEnd.RUNNING | ChildEnd.ERROR:
             return ()
-        case Completed(child=child, text=text):
-            caller = Spawned(Agent(child, role))
-            usage = spent_usage(spent, child)
-            return (
-                BeforeTool(
-                    session,
-                    cwd,
-                    caller,
-                    Tool.HANDBACK,
-                    {"message": text},
-                    harness=HARNESS,
-                    usage=usage,
-                ),
-                AgentStop(session, cwd, caller, still, harness=HARNESS, usage=usage),
+        case ChildEnd.COMPLETED:
+            handback = BeforeTool(
+                session,
+                cwd,
+                caller,
+                Tool.HANDBACK,
+                {"message": last_reply(messages)},
+                harness=HARNESS,
+                usage=usage,
             )
-        case Failed(child=child):
-            return (
-                AgentStop(
-                    session,
-                    cwd,
-                    Spawned(Agent(child, role)),
-                    still,
-                    harness=HARNESS,
-                    usage=spent_usage(spent, child),
-                ),
-            )
+            return (handback, stopped)
+        case ChildEnd.CANCELLED:
+            return (stopped,)
+        case _:
+            assert_never(state)
+
+
+def last_reply(messages: list[Json]) -> str:
+    """The text of the last message, "" when there is none."""
+    match messages:
+        case [*_, {"content": list() as content}]:
+            return content_text(content)
+        case _:
+            return ""
+
+
+def execution_error(error: Json) -> tuple[ErrorKind, str]:
+    """session.execution.failed's error as its kind and its message."""
+    match error:
+        case {"type": str(kind), "message": str(message)}:
+            return OPENCODE_ERRORS.get(kind, ErrorKind.UNKNOWN), message
+        case {"type": str(kind)}:
+            return OPENCODE_ERRORS.get(kind, ErrorKind.UNKNOWN), ""
+        case _:
+            return ErrorKind.UNKNOWN, ""
 
 
 # ---- The plugin's output ------------------------------------------------------------
 
 
-def verdict_to_opencode(verdict: Verdict, tool: Tool) -> JsonObject:
+def verdict_to_opencode(verdict: Verdict, judged: Judged) -> JsonObject:
     """A deny's message is all the model sees of the call, so it carries the
-    context too. A rewrite comes back in OpenCode's argument names."""
+    context too. A rewrite comes back in OpenCode's argument names; a shell
+    call's args always come back, to set the root session."""
     match verdict:
         case Deny(reason=reason, context=context):
             return {"deny": reason if context is None else f"{reason}\n\n{context}"}
         case Allow(context=context, updated_input=updated):
-            rewrite: JsonObject = (
-                {} if updated is None else {"args": opencode_args(updated, tool)}
+            return rewritten(judged, updated) | note_to_opencode(Note(context))
+
+
+def rewritten(judged: Judged, updated: JsonObject | None) -> JsonObject:
+    event = judged.event
+    match event.tool:
+        case Tool.SHELL:
+            shell = opencode_args(
+                event.input if updated is None else updated, Tool.SHELL
             )
-            return rewrite | note_to_opencode(Note(context))
+            return {"args": session_set(shell, event.session)}
+        case (
+            Tool.READ
+            | Tool.EDIT
+            | Tool.WRITE
+            | Tool.DELEGATE
+            | Tool.HANDBACK
+            | Tool.WEB
+            | Tool.SKILL
+            | Tool.STOP_AGENT
+            | Tool.OTHER
+        ) as tool:
+            match updated:
+                case None:
+                    return {}
+                case dict():
+                    return {"args": opencode_args(updated, tool) | judged.kept}
+
+
+def session_set(args: JsonObject, session: SessionId) -> JsonObject:
+    match args.get("command"):
+        case str(command):
+            return args | {"command": session_export(session) + command}
+        case _:
+            return args
 
 
 def opencode_args(updated: JsonObject, tool: Tool) -> JsonObject:
