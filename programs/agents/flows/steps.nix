@@ -291,7 +291,7 @@ let
         runner = "verifier";
         prose = reviewProse [ ];
         flows = [ "pr-review" ];
-        lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the output of `state brief verifier --verifier <group>`. The await moves on by itself once each group is settled. Each verifier's task:";
+        lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the whole output of `state brief verifier --verifier <group>`, pasted as printed: the spawn hook refuses any other prompt. The await moves on by itself once each group is settled. Each verifier's task:";
         task = "Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.";
       };
       verified = reviewStep {
