@@ -8,6 +8,7 @@
 # and exits 1.
 (.permissions.deny // []) as $deny
 | (.autoMode.allow // []) as $allow
+| (.autoMode.soft_deny // []) as $softDeny
 | [
     ["disableBundledSkills is not true", .disableBundledSkills == true],
     ["syncClaudeAiSkills is not false", .syncClaudeAiSkills == false],
@@ -26,7 +27,15 @@
     ["SendUserFile is denied", ($deny | any(. == "SendUserFile") | not)],
     ["autoMode.allow lacks \"$defaults\"", ($allow | any(. == "$defaults"))],
     ["autoMode.allow lacks a Researcher Spawns: entry",
-      ($allow | any(startswith("Researcher Spawns:")))]
+      ($allow | any(startswith("Researcher Spawns:")))],
+    ["autoMode.allow lacks a Harness Work: entry",
+      ($allow | any(startswith("Harness Work:")))],
+    # Lenient auto mode: Secret Values replaces every built-in soft deny.
+    ["autoMode.soft_deny keeps \"$defaults\" or lacks a Secret Values: entry",
+      ($softDeny | (any(. == "$defaults") | not) and any(startswith("Secret Values:")))],
+    # The built-in Data Exfiltration hard deny stays.
+    ["autoMode.hard_deny drops \"$defaults\"",
+      (.autoMode.hard_deny == null or (.autoMode.hard_deny | any(. == "$defaults")))]
   ]
   + ([
       "mcp__claude-code-remote__*",

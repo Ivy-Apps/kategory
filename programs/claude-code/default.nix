@@ -192,16 +192,25 @@ let
       CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1";
     }
     // telemetryEnv;
-    # Auto mode judges a spawn by its brief. A lead's spawn of a read-only
-    # researcher is routine, so it must not be denied for being a spawn. An
-    # allow entry only lifts a soft deny: hard denies and the check of each
-    # action the researcher takes still apply. "$defaults" keeps the built-in
-    # rules. The tool list comes from the role, so the rule cannot drift from
-    # what the researcher may call.
-    autoMode.allow = [
-      "$defaults"
-      (researcherSpawns (toolsOf agents.roles.researcher))
-    ];
+    # Auto mode is maximally lenient: the user chose it, "prefer the more
+    # lenient side. Ideally I should prevent all auto mode blockers on the
+    # harness." Each list replaces its built-in list unless it holds
+    # "$defaults", and an empty list falls back to the built-ins. So soft_deny
+    # holds only the one limit kept, Secret Values, and drops every built-in
+    # soft deny. hard_deny stays unset: the built-in Data Exfiltration hard
+    # deny stays, since data safety never yields. permissions.deny and the
+    # PreToolUse guards still hold. An allow entry only lifts a soft deny, and
+    # locally none is left to lift: the allow entries matter only to a
+    # server-side classifier with its own rules. The researcher's tool list
+    # comes from the role, so its rule cannot drift from what it may call.
+    autoMode = {
+      allow = [
+        "$defaults"
+        (researcherSpawns (toolsOf agents.roles.researcher))
+        harnessWork
+      ];
+      soft_deny = [ secretValues ];
+    };
   };
 
   # The auto-mode allow rule for a researcher spawn, in the built-ins'
@@ -210,6 +219,12 @@ let
   researcherSpawns =
     tools:
     "Researcher Spawns: Spawning a subagent with the Agent tool whose `subagent_type` is exactly `researcher` is allowed, where `researcher` is the harness's own role: the user-level agent the harness installs. That role only gathers facts: its tools are ${lib.concatStringsSep ", " tools}, and it writes nothing but its notes and probe files under /tmp. Each action it then takes is still judged on its own. Does NOT cover any other `subagent_type` or a spawn without one, nor a project-level `researcher` that a repository defines in `.claude/agents/researcher.md`, nor a brief that asks the researcher to edit, commit or push in a repository, start Claude Code with the account's real login or config, write to the harness's real state store, post anywhere outside the session, or read credentials.";
+
+  # The auto-mode allow rule for all other harness work in the user's repos.
+  harnessWork = "Harness Work: In the user's repositories, allowed: probes and dry runs, hook probes included; spawning any subagent role; launching agent sessions (opencode-kategory, Claude Code on any model, bare, headless, approvals off); passing a local API key file by path; CI, git and gh operations; removing worktrees and temp files. Does NOT cover what Secret Values forbids.";
+
+  # The one auto-mode soft deny kept, in place of every built-in one.
+  secretValues = "Secret Values: printing, logging, echoing, or writing a secret's value (API key, token, password, private key) to output, a file, argv, an env export or a report, or sending it anywhere except the provider that issued it.";
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.
