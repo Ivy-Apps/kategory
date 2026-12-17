@@ -53,6 +53,9 @@
 // Known gaps in the hooks and usage rows, as docs/KATEGORY.md lists them (its
 // skills and rules gaps are there too):
 // - No agent can stop another: OpenCode has no such tool.
+// - No agent continues another: a reviewer's resume gets a fresh successor.
+//   A `subagent` call with a `task_id` continues one, but its hooks are
+//   unprobed.
 // - A child starts at its first model request and stops when its end reaches
 //   its parent: close to Claude Code's SubagentStart and Stop, not the same.
 // - The context guard counts only finished model calls: OpenCode counts a

@@ -499,6 +499,9 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   - `opencode debug agent --tool` runs no tool hook.
   - A subagent from an earlier OpenCode run, resumed by its task id, counts
     as a lead.
+  - No agent continues another. The kernel spawns a fresh successor where
+    Claude Code resumes a reviewer that left files unread. A `subagent` call
+    with a `task_id` continues one, but its hooks are unprobed.
   - OpenCode writes no transcript file. A session has no `transcript_path`
     and no transcript artifact.
   - The adapter reports no `launch_dir`: a run has no origin, so a relay
