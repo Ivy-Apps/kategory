@@ -510,6 +510,25 @@ sessions.get("ses_mid").messages = [assistant("msg_early"), assistant("msg_final
 told("ses_top", "ses_mid");
 await settled();
 
+// A finished child's hand-back reaches its lead's next model request though
+// no session.synthetic came: the context hook ends it.
+session("ses_waiting");
+session("ses_handed", { parentID: "ses_waiting", agent: "implementer" });
+await startChild("ses_waiting", "ses_handed");
+sessions.get("ses_handed").info.outcome = "succeeded";
+const handBack = (await system("ses_waiting")).map((note) => note.hook ?? note);
+// Two model requests, then a stop: each finished child is told ended once.
+// ses_early ends before the first request, ses_late after the second.
+session("ses_busy");
+session("ses_early", { parentID: "ses_busy", agent: "implementer", outcome: "succeeded" });
+session("ses_late", { parentID: "ses_busy", agent: "implementer" });
+await startChild("ses_busy", "ses_early");
+await startChild("ses_busy", "ses_late");
+await system("ses_busy");
+await system("ses_busy");
+sessions.get("ses_late").info.outcome = "succeeded";
+await hooks["session.experimental.idle"]({ sessionID: "ses_busy", background: [] });
+
 // A session whose info failed to load once loads on the next call.
 const flaky = { tool: "read", sessionID: "ses_flaky", agent: "build", id: "call_flaky", input: {} };
 const flakyCalls = [];
@@ -578,6 +597,7 @@ const topics = ["topic A", "topic B"].map((prompt) => ({ role: "researcher", pro
 console.log(
   JSON.stringify({
     memory,
+    handBack,
     broken,
     rules,
     flakyCalls,
@@ -625,6 +645,13 @@ jq -se '[.[] | select(.sessionID == "ses_parent" and (.hook == "ended" or .hook 
 # A nested child is told ended once, at its real end, with its final messages.
 jq -se '[.[] | select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]]] == [["ses_top", ["msg_early", "msg_final"]]]' \
   adapter.log >/dev/null || fail "a nested child was told ended before its real end: $(jq -sc 'map(select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]])' adapter.log)"
+# A finished child is told ended before its lead's next model request, with
+# no session.synthetic, and once however many requests and stops see it.
+faked '.handBack == ["prose", "message", "ended"]' \
+  "a finished child's hand-back missed its lead's next model request" .handBack
+jq -se '[.[] | select(.hook == "ended" and (.sessionID == "ses_waiting" or .sessionID == "ses_busy")) | .metadata.childID]
+  == ["ses_handed", "ses_early", "ses_late"]' \
+  adapter.log >/dev/null || fail "a finished child was not told ended exactly once: $(jq -sc 'map(select(.hook == "ended") | [.sessionID, .metadata.childID])' adapter.log)"
 faked '.flakyCalls == ["threw", "ran"]' "a session whose info failed to load once never loaded" .flakyCalls
 jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
   adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
