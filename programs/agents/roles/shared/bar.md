@@ -113,6 +113,7 @@ src/name.ts
 src/name.test.ts
 ## Findings
 F1 src/name.ts:42 Major A blank name no longer falls back to the default
+   Exposure: Internal
    Confirmed: the new arm matches only a missing name, so a blank one reaches the last arm and throws.
    Fix: Match a blank name in the fallback arm again.
 ## Requirements
@@ -130,7 +131,7 @@ R2 Not met A blank name throws, where it should fall back.
   `Blocker`, `Major`, `Minor` or `Nit`. The kernel reads `Critical` as
   Blocker, `High` as Major, `Medium` as Minor and `Low`, `Info` or `None` as
   Nit, but write the four. Under it, indented three spaces: the
-  why, then the `Fix:` line. The why opens with its Proof word, then the
+  `Exposure:` line, the why, then the `Fix:` line. The why opens with its Proof word, then the
   trigger, a concrete input or state -> the wrong outcome, and the one or two
   lines of real code it rests on. At most 60 words a finding.
 - `## Requirements`: only when your prompt lists requirements. One line per

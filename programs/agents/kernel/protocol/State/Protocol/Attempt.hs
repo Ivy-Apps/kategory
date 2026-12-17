@@ -151,10 +151,11 @@ blockEvents ctx block =
     | path <- Set.toList (Set.fromList block.coverage)
     ]
         <> zipWith
-            ( \fid finding -> FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
+            ( \fid (finding, _repairs) ->
+                FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
             )
             ctx.freshIds
-            (sortOn (.id) block.findings)
+            (sortOn ((.id) . fst) block.findings)
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
