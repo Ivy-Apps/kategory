@@ -4,7 +4,10 @@ same log gives the same packet.
 -}
 module State.Review.Packet (
     packet,
-    sources,
+    readerSources,
+    gatheredText,
+    verifierText,
+    gatheredLoad,
     framedSources,
     fenced,
     fencedCauses,
@@ -15,17 +18,21 @@ import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Review.BodyKind (
-    BodyKind,
-    Reader (ReviewerSlot),
+    BodyKind (..),
+    Budget (..),
+    Reader (..),
     bodyKindText,
+    kindBudget,
     readBy,
+    sourceBudget,
  )
 import State.Review.Cause (Cause (..), causeIdText, causes, ownedBy)
-import State.Review.Conversation (render)
+import State.Review.Conversation (forVerifier, render)
 import State.Review.Finding (Path, pathText)
 import State.Review.Log (
     Refusal (UnknownShard),
@@ -41,7 +48,8 @@ import State.Review.Log (
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Reach (..), shardsPerReviewer)
 import State.Review.Slot (Slot (..))
-import State.Run.Id (shardIdText)
+import State.Run.Id (RunId, runIdText, shardIdText)
+import State.Show (sqlLoad, sqlText)
 import State.Step.Artifact (nonBlankText)
 
 {- | The packet of a slot: what its earlier attempts left it, then its
@@ -49,8 +57,8 @@ shards, a paired lane's two ('slotShards'). A whole-diff slot gets the
 sources alone: no shard is planned, so it has no other shard to map.
 Refused for a shard the plan lacks.
 -}
-packet :: ReviewLog -> Slot -> Either Refusal Text
-packet log' slot = case (slot.shard, slotShards log' slot) of
+packet :: RunId -> ReviewLog -> Slot -> Either Refusal Text
+packet run log' slot = case (slot.shard, slotShards log' slot) of
     (WholeDiff, _) -> Right (sections [earlier, owned, gathered])
     (Planned shardId, Nothing) -> Left (UnknownShard shardId)
     (Planned _, Just shards) ->
@@ -67,7 +75,7 @@ packet log' slot = case (slot.shard, slotShards log' slot) of
   where
     earlier = earlierAttempts log' slot
     owned = causesOwned (ownedBy slot log'.owners (causes log'.causes))
-    gathered = sources ReviewerSlot log'
+    gathered = readerSources ReviewerSlot run (gatheredText log')
 
 {- | The skeptics' causes the lead gave the slot, by id, their titles
 fenced ('fencedCauses'), and its duty for them: the risk among the sources
@@ -186,36 +194,71 @@ shardMap = \case
             , Text.intercalate ", " (map pathText (toList shard.assigned))
             ]
 
-{- | Each gathered source this reader reads, in reading priority, whole: the
-gather caps the ADR index, the one kind a verifier reads. Nothing while none
-of its kinds is gathered. The diff's index is not one: @ctx diff@ writes it.
+{- | The gathered sources this reader reads, from the text of each kind
+given, in reading priority: each kind cut to its 'kindBudget', then framed
+in the reader's 'sourceBudget'. A cut is named after them: where the whole
+text is, except to a verifier, whose texts are a view a load would bypass
+(OWASP LLM01:2025). Nothing while none of its kinds has text. The diff's
+index is not one: @ctx diff@ writes it.
 -}
-sources :: Reader -> ReviewLog -> [Text]
-sources reader log' = case fst (framedSources maxBound (readBy reader) log') of
-    [] -> []
-    framedLines -> "## Gathered sources" : framedLines
-
-{- | The gathered texts of these kinds, in the order given, each under its
-heading and fenced as a reviewer reads it, in at most this many characters
-of lines. The first text past what is left is cut, escaped first so its
-fence still closes once, and the rest are left out: the kinds given back. A
-kind not gathered shows nothing.
--}
-framedSources :: Int -> [BodyKind] -> ReviewLog -> ([Text], [BodyKind])
-framedSources budget kinds log' =
-    go
-        budget
-        [ (kind, escapeClosing text)
-        | kind <- kinds
-        , Just text <- [bodyOf kind log']
-        ]
+readerSources :: Reader -> RunId -> (BodyKind -> Maybe Text) -> [Text]
+readerSources reader run textOf = case framedSources (sourceBudget reader) kinds shown of
+    ([], []) -> []
+    (framedLines, cutWhole) ->
+        "## Gathered sources"
+            : framedLines
+                <> cutNotice reader run (filter (`elem` (cutAlone <> cutWhole)) kinds)
   where
+    kinds = readBy reader
+    shown kind = cutTo (kindBudget reader kind) <$> textOf kind
+    cutAlone = [kind | kind <- kinds, Just text <- [textOf kind], shown kind /= Just text]
+
+-- | The line naming the kinds cut to fit, and where a reader finds them whole.
+cutNotice :: Reader -> RunId -> [BodyKind] -> [Text]
+cutNotice reader run = \case
+    [] -> []
+    kinds ->
+        [ ""
+        , Text.intercalate ", " (map bodyKindText kinds)
+            <> " cut to fit"
+            <> case reader of
+                PlanLead -> ", whole in: " <> gatheredLoad run kinds
+                ReviewerSlot -> ", whole in: " <> gatheredLoad run kinds
+                -- The whole text holds what 'forVerifier' left out.
+                Verifier -> "."
+        ]
+
+-- | The @state sql@ that prints the run's gathered sources of these kinds whole.
+gatheredLoad :: RunId -> [BodyKind] -> Text
+gatheredLoad run kinds =
+    sqlLoad
+        ( "select data ->> '$.source' as source, data ->> '$.body' as body"
+            <> " from events where run_id = "
+            <> sqlText (runIdText run)
+            <> " and type = 'gathered' and data ->> '$.source' in ("
+            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
+            <> ") order by seq"
+        )
+
+{- | The texts of these kinds, in the order given, each under its heading
+and fenced as a reviewer reads it, in at most the characters of lines the
+budget allows. The first text past what is left is cut, escaped first so
+its fence still closes once, and the rest are left out: the kinds given
+back. A kind with no text shows nothing.
+-}
+framedSources ::
+    Budget -> [BodyKind] -> (BodyKind -> Maybe Text) -> ([Text], [BodyKind])
+framedSources budget kinds textOf = case budget of
+    Unbounded -> (concatMap (uncurry framed) texts, [])
+    Capped chars -> go chars texts
+  where
+    texts = [(kind, escapeClosing text) | kind <- kinds, Just text <- [textOf kind]]
     go left = \case
         [] -> ([], [])
         (kind, text) : rest
             | size whole <= left -> first (whole <>) (go (left - size whole) rest)
             | otherwise ->
-                ( [line | shown > 0, line <- framed kind (Text.take shown text)]
+                ( [line | shown > 0, line <- framed kind (cutTo (Capped shown) text)]
                 , kind : map fst rest
                 )
           where
@@ -224,11 +267,36 @@ framedSources budget kinds log' =
             shown = left - (size (framed kind "x") - 1)
     size = Text.length . Text.unlines
 
--- | The text the round gathered of this kind, once it has.
-bodyOf :: BodyKind -> ReviewLog -> Maybe Text
-bodyOf kind log' = case Map.lookup (BodyOf kind) log'.sources of
+-- | A text cut to the budget's characters.
+cutTo :: Budget -> Text -> Text
+cutTo = \case
+    Unbounded -> id
+    Capped chars -> Text.take chars
+
+-- | The text the round gathered of this kind, once it has, every comment of its conversation in.
+gatheredText :: ReviewLog -> BodyKind -> Maybe Text
+gatheredText log' kind = case Map.lookup (BodyOf kind) log'.sources of
     Just (_, Body _ text) -> Just text
     Just (_, Conversation conversation) -> Just (render conversation)
+    Just (_, DiffIndex _) -> Nothing
+    Nothing -> Nothing
+
+{- | The text of this kind a verifier of findings on these files reads: the
+conversation as 'forVerifier' leaves it, and an older log's conversation,
+logged as text with our findings in it, not at all.
+-}
+verifierText :: Set Path -> ReviewLog -> BodyKind -> Maybe Text
+verifierText own log' kind = case Map.lookup (BodyOf kind) log'.sources of
+    Just (_, Conversation conversation) -> Just (render (forVerifier own conversation))
+    Just (_, Body _ text) -> case kind of
+        EarlierThreads -> Nothing
+        PrBody -> Just text
+        Risk -> Just text
+        RepoRules -> Just text
+        CodeContext -> Just text
+        LinkedIssue -> Just text
+        SimilarPrs -> Just text
+        AdrIndex -> Just text
     Just (_, DiffIndex _) -> Nothing
     Nothing -> Nothing
 

@@ -186,13 +186,13 @@ import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
-import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
+import State.Review.BodyKind (Reader (PlanLead))
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
 import State.Review.Log (ReviewLog)
 import State.Review.Log qualified as Log
-import State.Review.Packet (fencedCauses, framedSources)
+import State.Review.Packet (fencedCauses, gatheredText, readerSources)
 import State.Review.Seed (
     Tier (Code),
     Triviality (Trivial),
@@ -328,7 +328,7 @@ import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (firstLine, sqlLoad, sqlText, tshow)
+import State.Show (firstLine, tshow)
 import State.Step.Artifact (
     Label (..),
     Picks (..),
@@ -2879,46 +2879,10 @@ fences them ("State.Review.Packet"). Nothing anywhere else.
 -}
 planSources :: RunState -> [Text]
 planSources state = case (state.stopped, state.at) of
-    (Nothing, At place) | place.name == stepName ReviewPlanS -> case shown of
-        ([], []) -> []
-        (lines', cut) ->
-            "## Gathered sources"
-                : lines'
-                    <> case cut of
-                        [] -> []
-                        kinds ->
-                            [ ""
-                            , Text.intercalate ", " (map bodyKindText kinds)
-                                <> " cut to fit, whole in: "
-                                <> gatheredLoad state.run kinds
-                            ]
+    (Nothing, At place)
+        | place.name == stepName ReviewPlanS ->
+            readerSources PlanLead state.run (gatheredText state.review)
     _ -> []
-  where
-    shown =
-        framedSources
-            planSourcesCap
-            (readBy PlanLead)
-            state.review
-
--- | The @state sql@ that prints the run's gathered sources of these kinds whole.
-gatheredLoad :: RunId -> [BodyKind] -> Text
-gatheredLoad run kinds =
-    sqlLoad
-        ( "select data ->> '$.source' as source, data ->> '$.body' as body"
-            <> " from events where run_id = "
-            <> sqlText (runIdText run)
-            <> " and type = 'gathered' and data ->> '$.source' in ("
-            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
-            <> ") order by seq"
-        )
-
-{- | The most characters of source lines 'planSources' prints: a harness
-that cuts a long output keeps its tail (OpenCode past 50 KiB), so the
-action line above must survive, and a long conversation must not crowd out
-the rest.
--}
-planSourcesCap :: Int
-planSourcesCap = 16000
 
 {- | The one line that says how to record by hand what a hook missed: the
 worker's spawn when the step names the command that records it, then its

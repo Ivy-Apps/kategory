@@ -27,6 +27,7 @@ module State.Review.Conversation (
     Owner (..),
     Readback (..),
     render,
+    forVerifier,
 
     -- * Text
     stampedText,
@@ -38,6 +39,9 @@ module State.Review.Conversation (
     paragraphs,
 ) where
 
+import Data.List (sortOn)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -254,6 +258,30 @@ render c =
                 <> notReadLine t.notRead "comment" "comments"
                 <> untrustedLine t.untrusted
     untrustedLine left = leftOutLine left ("comment " <> notTrusted) ("comments " <> notTrusted)
+
+{- | The conversation a verifier of findings on these files reads: no text
+of ours, so a finding's own words never confirm it, and the threads on
+these files first, the rest in their order. Our thread keeps its heading,
+which names its finding, and the humans' replies. Any workflow on the
+repository's token comments as us: its text goes too.
+-}
+forVerifier :: Set Path -> Conversation -> Conversation
+forVerifier own c =
+    c
+        { entries = filter (byOthers . (.comment)) c.entries
+        , threads =
+            sortOn
+                (not . onOwn . (.file))
+                (map (\t -> t {comments = filter byOthers t.comments}) c.threads)
+        , bulletsNotRead = []
+        }
+  where
+    byOthers comment = case (trustedValue comment).author of
+        Viewer -> False
+        Login _ -> True
+    onOwn = \case
+        AtPath path -> Set.member path own
+        AtOddPath _ -> False
 
 entryLabel :: EntryKind -> Text
 entryLabel = \case

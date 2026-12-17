@@ -17,6 +17,7 @@ import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
@@ -228,6 +229,23 @@ spec = describe "State.Review.Gather" $ do
                     , "## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1"
                     , "**us** (2026-01-02T03:04:05Z): " <> inlineResets
                     , "3 more review threads not read."
+                    ]
+
+        it
+            "files a thread under the repo-relative path a finding on its file names, so a verifier gets it first"
+            $ map (.file)
+                . (.threads)
+                . Conversation.forVerifier
+                    (Set.singleton (Finding.locationPath (atLine (path "src/limiter.ts") (line 42))))
+                <$> gathered
+                    []
+                    []
+                    [ thread' ["path" .= ("src/api/rate.ts" :: Text)] [theirs "Elsewhere."]
+                    , thread [theirs "Here."]
+                    ]
+                `shouldBe` Just
+                    [ Conversation.AtPath (path "src/limiter.ts")
+                    , Conversation.AtPath (path "src/api/rate.ts")
                     ]
 
         it "gives the PR body as the title and description alone" $

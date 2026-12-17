@@ -1,16 +1,25 @@
 module State.Review.ConversationSpec (spec) where
 
 import Data.Char (isSpace)
+import Data.List (isSubsequenceOf, sortOn)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (annotate, forAll, (===))
+import Hedgehog (Gen, annotate, cover, forAll, (===))
+import Hedgehog qualified
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import State.Golden (golden)
 import State.Review.Conversation (
+    Author (..),
     Comment (..),
     Conversation (..),
     Entry (..),
     ReviewThread (..),
+    ThreadFile (..),
     capped,
+    forVerifier,
     render,
     trustedValue,
  )
@@ -19,9 +28,11 @@ import State.Review.ConversationGen (
     genJunkBody,
     limiterConversation,
  )
+import State.Review.Finding (Path)
+import State.Review.FindingGen (genPath)
 import State.Review.Packet (fenced)
 import Test.Hspec (Spec, describe, it)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "State.Review.Conversation" $ do
@@ -38,6 +49,77 @@ spec = describe "State.Review.Conversation" $ do
     it
         "renders the timeline, then each thread with its marks and replies, then what it left out"
         $ golden "review/conversation.md" (render limiterConversation)
+
+    describe "forVerifier" $ do
+        it "keeps no comment of ours, and every other comment" . hedgehog $ do
+            (own, c) <- forAll genOwn
+            let viewed = forVerifier own c
+                humans = filter ((/= Viewer) . (.author))
+            cover
+                30
+                "the conversation holds a comment of ours"
+                (any ((== Viewer) . (.author)) (allComments c))
+            [x | x <- allComments viewed, x.author == Viewer] === []
+            length (allComments viewed) === length (humans (allComments c))
+            [x | x <- humans (allComments c), x `notElem` allComments viewed] === []
+
+        modifyMaxSuccess (const 500)
+            . it "puts the threads on the files given first, each part in its order"
+            . hedgehog
+            $ do
+                (own, c) <- forAll genOwn
+                let viewed = (forVerifier own c).threads
+                    onOwn t = case t.file of
+                        AtPath p -> Set.member p own
+                        AtOddPath _ -> False
+                    places = map (\t -> (t.file, t.anchor, t.resolved, t.outdated, t.owner))
+                cover
+                    2
+                    "a thread on the files given follows another"
+                    (or (zipWith (<) (map onOwn c.threads) (drop 1 (map onOwn c.threads))))
+                Hedgehog.assert (map onOwn viewed == sortOn not (map onOwn viewed))
+                places (filter onOwn viewed) === places (filter onOwn c.threads)
+                places (filter (not . onOwn) viewed) === places (filter (not . onOwn) c.threads)
+
+        it
+            "only drops: each entry and each thread's comments come from the input, in order"
+            . hedgehog
+            $ do
+                (own, c) <- forAll genOwn
+                let viewed = forVerifier own c
+                Hedgehog.assert (viewed.entries `isSubsequenceOf` c.entries)
+                length viewed.threads === length c.threads
+                Hedgehog.assert
+                    ( and
+                        [ any
+                            ( \t ->
+                                t {comments = []} == v {comments = []}
+                                    && v.comments `isSubsequenceOf` t.comments
+                            )
+                            c.threads
+                        | v <- viewed.threads
+                        ]
+                    )
+
+        it "is idempotent" . hedgehog $ do
+            (own, c) <- forAll genOwn
+            forVerifier own (forVerifier own c) === forVerifier own c
+
+{- | A conversation and the files of a verifier's group: some of its
+threads' paths, and maybe one no thread is on.
+-}
+genOwn :: Gen (Set Path, Conversation)
+genOwn = do
+    c <- genConversation genJunkBody
+    picked <- Gen.subsequence [p | AtPath p <- map (.file) c.threads]
+    other <- Gen.list (Range.linear 0 1) genPath
+    pure (Set.fromList (picked <> other), c)
+
+-- | Every comment of a conversation, top-level and in threads.
+allComments :: Conversation -> [Comment]
+allComments c =
+    map (trustedValue . (.comment)) c.entries
+        <> concatMap (map trustedValue . (.comments)) c.threads
 
 bodies :: Conversation -> [Text]
 bodies c =
