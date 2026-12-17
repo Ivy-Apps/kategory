@@ -299,10 +299,11 @@ permissions: {}
 jobs:
   review:
     # A called workflow can only lower these, never raise them.
-    # Its review job drops to read-only. Only the post job writes.
+    # Its review job drops to read-only. Only the post, status and
+    # failed jobs write.
     permissions:
       contents: read        # checkout of the PR head
-      pull-requests: write  # the post job's one review comment
+      pull-requests: write  # the review and the status comments
       issues: read          # linked issues as review context
     uses: Ivy-Apps/kategory/.github/workflows/pr-review.yml@<full 40-char sha>
     with:
@@ -322,6 +323,7 @@ jobs:
       runner: ubuntu-24.04-arm    # the review job's runner; default ubuntu-24.04
       budget-minutes: 60          # the review job's timeout; default 120
       debug: true                 # a live log, and OpenCode's data, redacted
+      status-comments: false      # no status comments; default true
     secrets:
       api-key: ${{ secrets.LLM_API_KEY }}
       cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }} # optional
@@ -362,10 +364,10 @@ jobs:
   Defaults: `cachix-name` empty (no Cachix), `cachix-push` false,
   `extra-nix-config` empty. The secret `cachix-auth-token` is optional.
   The gate and post jobs build the tool from this repository's public
-  caches only, never from yours.
+  caches only, never from yours. The status and failed jobs build nothing.
 - `runner` is the review job's runner label. Use a Linux runner, x64 or
   arm64, that is ephemeral: the agents run the pull request's code on it. The
-  gate and post jobs stay on `ubuntu-24.04`. A label no runner serves leaves the job
+  other jobs stay on `ubuntu-24.04`. A label no runner serves leaves the job
   queued.
 - One run per pull request at a time: the workflow sets its own
   `concurrency` group, `pr-review-<owner/repo>-<pr>`. A second dispatch
@@ -385,6 +387,15 @@ jobs:
 - The post job runs whenever the review job uploaded a report, whatever that
   job's result, within 45 minutes. A post job that ran out of time fails;
   rerun it and it goes on where it stopped.
+- Status comments, on by default, tell the pull request what the run does.
+  The status job comments "Review started at `<sha>`, Fuel `<fuel>`" with
+  the run's link, or "Review not started: `<sha>` was already reviewed. Push
+  a new commit first." The failed job comments "Review failed at `<sha>`"
+  with the run's link when the review or post job failed, timed out or was
+  cancelled. A failed status comment never fails the run. A fork's pull
+  request gets none. `status-comments: false` turns them all off. They use
+  `github.token`, so they start no workflow run: a caller triggered by pull
+  request comments cannot loop on them.
 - Each review uploads the artifact `pr-review-<pr>-<attempt>` for 14 days,
   `<attempt>` the review job's, so a rerun of the post job alone finds it: the
   run store, the lead's notes, `review.json` and `run.log`, the
@@ -406,9 +417,9 @@ jobs:
 > The review reads the pull request's code, and every shell it runs sees
 > the model key.
 >
-> - The `review` job holds the key and a read-only token. Only the `post`
->   job can write, and it holds no key and never checks out the pull
->   request.
+> - The `review` job holds the key and a read-only token. Only the `post`,
+>   `status` and `failed` jobs can write, and they hold no key and never
+>   check out the pull request.
 > - A pull request can change `.opencode/`, `opencode.json` or `AGENTS.md`.
 >   OpenCode loads them, and plugins are code. `review` sets
 >   `OPENCODE_DISABLE_PROJECT_CONFIG=1`, which skips them, the root

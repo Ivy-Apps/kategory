@@ -5,13 +5,19 @@ name: PR review
 # reviewed commit. Usage: docs/KATEGORY.md, "Example: review pull requests in
 # GitHub Actions".
 #
-# Three jobs split the privileges. `gate` reads the pull request and decides
+# The jobs split the privileges. `gate` reads the pull request and decides
 # whether to review it. `review` holds the LLM key and reads the untrusted
-# pull request, but its token is read-only. `post` holds the only write
-# token, but no key and no checkout of the pull request: it parses the review
-# artifact as data. The tool itself, `#review`, `#review-state`,
-# `#review-loop` and post.py, comes from this workflow's own commit, never
-# from the pull request.
+# pull request, but its token is read-only. Only `post`, `status` and
+# `failed` can write, and none holds a key or checks out the pull request.
+# `post` parses the review artifact as data. `status` comments that the
+# review started or why it did not, and `failed` that it failed; with
+# status-comments false neither runs. The tool itself, `#review`,
+# `#review-state`, `#review-loop` and post.py, comes from this workflow's
+# own commit, never from the pull request.
+#
+# Every GH_TOKEN stays `github.token`. What it posts starts no workflow run,
+# so a caller triggered by pull request comments or reviews cannot loop. An
+# App token or a personal access token would start runs, and loop.
 #
 # Degrade, never drop: a gate that cannot tell whether the head was reviewed
 # lets the review run, and the post job posts whatever report the review job
@@ -47,7 +53,7 @@ on:
       runner:
         description: >-
           The review job's runner label: Linux and ephemeral, x64 or arm64.
-          The gate and post jobs stay on ubuntu-24.04.
+          The other jobs stay on ubuntu-24.04.
         type: string
         default: ubuntu-24.04
       extra-nix-config:
@@ -77,6 +83,13 @@ on:
           signed in can read them, and 14 days on a private one.
         type: boolean
         default: false
+      status-comments:
+        description: >-
+          Comment on the pull request when a review starts, when it is not
+          started because the head was already reviewed, and when it fails.
+          A fork's pull request gets none.
+        type: boolean
+        default: true
     secrets:
       api-key:
         description: The key of the models' provider.
@@ -87,7 +100,7 @@ on:
 
 permissions: {}
 
-# One run per pull request at a time, over all three jobs: run N's post ends
+# One run per pull request at a time, over all its jobs: run N's post ends
 # before run N+1's gate reads what is posted, so a head is never posted
 # twice. A running run is never cancelled. A newer pending run replaces an
 # older pending one, which is right: its gate reads the live head. Only here,
@@ -101,10 +114,11 @@ concurrency:
 # The public caches of lib/caches.nix (flake check cache-guard-substituters):
 # kategory holds this repo's build of the tool, numtide holds OpenCode. The
 # only caches the gate and post jobs trust; the caller's reach the review job
-# alone. Here, not in install-nix's extra_nix_config: with a cachix-name,
-# `cachix use` rewrites nix.conf and drops extra substituters (cachix#413),
-# but Nix reads NIX_CONFIG last. Only extra- keys, which append. fallback
-# builds a path from source when its substitution fails.
+# alone. The status and failed jobs build nothing. Here, not in
+# install-nix's extra_nix_config: with a cachix-name, `cachix use` rewrites
+# nix.conf and drops extra substituters (cachix#413), but Nix reads
+# NIX_CONFIG last. Only extra- keys, which append. fallback builds a path
+# from source when its substitution fails.
 env:
   NIX_CONFIG: |
     fallback = true
@@ -124,7 +138,8 @@ jobs:
     outputs:
       repo: ${{ steps.inputs.outputs.repo }}
       sha: ${{ steps.inputs.outputs.sha }}
-      go: ${{ steps.gate.outputs.go }}
+      # review, reviewed or fork. Empty when the gate failed first.
+      decision: ${{ steps.gate.outputs.decision }}
       head: ${{ steps.pr.outputs.head }}
       url: ${{ steps.pr.outputs.url }}
       notes: ${{ steps.pr.outputs.notes }}
@@ -154,7 +169,7 @@ jobs:
       - name: Read the pull request
         id: pr
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
         run: |
@@ -194,7 +209,7 @@ jobs:
       - name: Gate
         id: gate
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
           FORK: ${{ steps.pr.outputs.fork }}
@@ -203,7 +218,7 @@ jobs:
         run: |
           if [ "$FORK" != false ]; then
             echo "::notice::Pull request #$PR comes from a fork: it is not reviewed."
-            echo go=false >>"$GITHUB_OUTPUT"
+            echo decision=fork >>"$GITHUB_OUTPUT"
             exit 0
           fi
           posted=unknown
@@ -213,20 +228,60 @@ jobs:
           case "$posted" in
             true)
               echo "::notice::Pull request #$PR already has our review of $HEAD_SHA."
-              echo go=false >>"$GITHUB_OUTPUT"
+              echo decision=reviewed >>"$GITHUB_OUTPUT"
               ;;
             false)
-              echo go=true >>"$GITHUB_OUTPUT"
+              echo decision=review >>"$GITHUB_OUTPUT"
               ;;
             *)
               echo "::warning::Could not tell whether $HEAD_SHA was reviewed: reviewing it."
-              echo go=true >>"$GITHUB_OUTPUT"
+              echo decision=review >>"$GITHUB_OUTPUT"
               ;;
           esac
 
+  # Says on the pull request that the review started, or why it did not.
+  # Best effort: a failed comment never fails the run.
+  status:
+    needs: gate
+    if: inputs.status-comments && needs.gate.outputs.decision != 'fork'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    # Short: the run-wide concurrency group holds the pull request's next run
+    # until this ends.
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # the status comment
+    steps:
+      - name: Comment the status
+        env:
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          DECISION: ${{ needs.gate.outputs.decision }}
+          HEAD_SHA: ${{ needs.gate.outputs.head }}
+          FUEL: ${{ inputs.fuel }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          case "$DECISION" in
+            review)
+              body="Review started at $HEAD_SHA, Fuel $FUEL. Run: $run_url"
+              ;;
+            reviewed)
+              body="Review not started: $HEAD_SHA was already reviewed. Push a new commit first."
+              ;;
+            fork)
+              exit 0
+              ;;
+            *)
+              echo "::error::Unknown gate decision '$DECISION'."
+              exit 1
+              ;;
+          esac
+          gh pr comment "$PR" --body "$body"
+
   review:
     needs: gate
-    if: needs.gate.outputs.go == 'true'
+    if: needs.gate.outputs.decision == 'review'
     runs-on: ${{ inputs.runner }}
     # A cold build takes 6-10 minutes and a max review runs many reviewers.
     timeout-minutes: ${{ inputs.budget-minutes }}
@@ -353,7 +408,7 @@ jobs:
         env:
           API_KEY: ${{ secrets.api-key }}
           KEY_VAR: ${{ steps.provider.outputs.var }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           KATEGORY_LEAD_MODEL: ${{ inputs.lead-model }}
           KATEGORY_WORKER_MODEL: ${{ inputs.worker-model }}
           FUEL: ${{ inputs.fuel }}
@@ -580,7 +635,7 @@ jobs:
         if: always() && steps.review.outcome != 'skipped'
         env:
           API_KEY: ${{ secrets.api-key }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           CACHIX_AUTH_TOKEN: ${{ secrets.cachix-auth-token }}
           NOTES: ${{ needs.gate.outputs.notes }}
         run: |
@@ -617,7 +672,7 @@ jobs:
         continue-on-error: true
         env:
           API_KEY: ${{ secrets.api-key }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           CACHIX_AUTH_TOKEN: ${{ secrets.cachix-auth-token }}
           PRIVATE: ${{ github.event.repository.private }}
         run: |
@@ -657,7 +712,7 @@ jobs:
   # into nix.conf: only Nix and the poster run, and the artifact is data.
   post:
     needs: [gate, review]
-    if: always() && needs.gate.outputs.go == 'true' && needs.review.outputs.reported == 'true'
+    if: always() && needs.gate.outputs.decision == 'review' && needs.review.outputs.reported == 'true'
     runs-on: ubuntu-24.04
     # A cold build of the poster, then GitHub's rate limits.
     timeout-minutes: 45
@@ -696,10 +751,39 @@ jobs:
       # resumes where it stopped.
       - name: Post the review
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
           POSTER: ${{ steps.poster.outputs.poster }}
           DEADLINE: ${{ steps.deadline.outputs.at }}
         run: |
           "$POSTER" post --pr "$PR" --report "$RUNNER_TEMP/review-artifact/review.json" --deadline "$DEADLINE"
+
+  # Says on the pull request that a started review failed, timed out or was
+  # cancelled. always(), not !cancelled(): a cancelled run must still say so.
+  # It needs status only to come after its "Review started" comment, and
+  # tests only review and post: a failed status comment is not a failed
+  # review. Best effort, like status.
+  failed:
+    needs: [gate, status, review, post]
+    if: >-
+      always() && inputs.status-comments && needs.gate.outputs.decision == 'review'
+      && (contains(fromJSON('["failure", "cancelled"]'), needs.review.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.post.result))
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    # Short: the run-wide concurrency group holds the pull request's next run
+    # until this ends.
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # the failure comment
+    steps:
+      - name: Comment the failure
+        env:
+          GH_TOKEN: ${{ github.token }} # github.token only: see the header
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ needs.gate.outputs.head }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh pr comment "$PR" --body "Review failed at $HEAD_SHA. Run: $run_url"
