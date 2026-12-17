@@ -26,10 +26,12 @@ import State.Cli.Shell.World
 import State.Golden (golden)
 import State.Protocol.Hook (spanEndedSource)
 import State.Review.Finding (
+    Exposure (Stored),
     Finding (..),
     FindingId (..),
     Location (InFile),
     Severity (Major, Minor, Nit),
+    Stated (Stated),
     atLine,
     findingIdText,
     severityText,
@@ -1500,7 +1502,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atVerifying [major] world
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
-            brief `shouldContain` ("1.blockers.1 src/Api.hs Major" : fenced)
+            brief
+                `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: unstated" : fenced)
+
+        it "shows a stated Exposure above the fence, as its enum names it" $ \world -> do
+            atVerifying [major {exposure = Stated Stored}] world
+            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+
+            brief
+                `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: Stored" : fenced)
 
         it "logs a Proven verdict as the finding's verification, the await passing" $ \world -> do
             atVerifying [major] world
@@ -1554,6 +1564,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldContain` ( rejectedFenced "1.blockers.2: the quote `tail xs` is not on src/Api.hs:2"
                                     <> [ ""
                                        , "The findings to check:"
+                                       , "Check the Exposure too: rate the severity the real exposure supports, and never write Exposure in the verdict line."
                                        , ""
                                        , "1.blockers.2 src/Api.hs Minor"
                                        ]

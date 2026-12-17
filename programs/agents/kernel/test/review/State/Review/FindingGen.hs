@@ -1,6 +1,7 @@
 -- | Generators of the review domain: ids, places, findings and decisions.
 module State.Review.FindingGen (
     genSeverity,
+    genStated,
     genRound,
     genFindingNo,
     genLine,
@@ -69,6 +70,7 @@ import State.Review.Finding (
     Severity,
     Shortfall (..),
     Stage,
+    Stated (..),
     cweIdFrom,
     findingNoFrom,
     lineFrom,
@@ -260,6 +262,10 @@ genFindingUpTo most genId genAt =
         <*> genReviewTextUpTo most
         <*> genReviewTextUpTo most
         <*> genReviewTextUpTo most
+        <*> genStated
+
+genStated :: Gen Stated
+genStated = Gen.choice [Stated <$> Gen.enumBounded, pure Unstated]
 
 genMarker :: Gen Marker
 genMarker =

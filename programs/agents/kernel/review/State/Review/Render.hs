@@ -86,6 +86,7 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage (..),
+    Stated (..),
     Verdict (..),
     atLine,
     categoryCase,
@@ -1421,7 +1422,11 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
-        pure (Finding {id = fid, location, severity, title, why, fix}, posted)
+        -- The comment does not show the Exposure, so it reads back as none.
+        pure
+            ( Finding {id = fid, location, severity, title, why, fix, exposure = Unstated}
+            , posted
+            )
 
 -- * The location marker
 

@@ -12,11 +12,13 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Requirement.Id (RequirementId)
 import State.Review.Finding (
+    Exposure (..),
     Finding (..),
     FindingNo,
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     findingNoText,
     pathText,
@@ -43,13 +45,19 @@ import State.Review.Fixtures (
  )
 import State.Review.Handback (
     BlockError (..),
+    ExposureRead (..),
+    ReadFinding,
     ReviewBlock (..),
     Section (..),
     VerdictBlock (..),
     VerdictError (..),
+    asStated,
     exampleBlock,
+    foundFinding,
+    keyLine,
     parseBlock,
     parseVerdicts,
+    readFinding,
     renderBlock,
     renderBlockError,
     renderVerdictLine,
@@ -154,7 +162,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
-                        , findings = [blankName]
+                        , findings = [asStated blankName]
                         , requirements =
                             Map.fromList
                                 [ (rid "R1", (Met, text "The command prints the block."))
@@ -210,14 +218,16 @@ spec = describe "State.Review.Handback" $ do
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
                         , findings =
-                            [ Finding
-                                { id = no 1
-                                , location = atLine (path "src/a.ts") (line 42)
-                                , severity = Major
-                                , title = text "A blank name throws"
-                                , why = text "Why."
-                                , fix = text "Fall back."
-                                }
+                            [ asStated
+                                Finding
+                                    { id = no 1
+                                    , location = atLine (path "src/a.ts") (line 42)
+                                    , severity = Major
+                                    , title = text "A blank name throws"
+                                    , why = text "Why."
+                                    , fix = text "Fall back."
+                                    , exposure = Unstated
+                                    }
                             ]
                         , requirements = Map.fromList [(rid "R1", (NotMet, text "A blank name throws."))]
                         }
@@ -246,6 +256,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Long"
                             , why = text "One two."
                             , fix = text "Three four."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -375,6 +386,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Typo"
                             , why = text "Why."
                             , fix = text "Fix."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -517,6 +529,112 @@ spec = describe "State.Review.Handback" $ do
                     , typo {fix = text "The reviewer gave no fix."}
                     ]
 
+        it "reads a Fix line in bold or with a spaced dash or an equals sign" $
+            map
+                ( parseBlock diff none
+                    . handback
+                    . (coverage <>)
+                    . withBody
+                    . (take 1 (drop 2 finding) <>)
+                )
+                [ ["   **Fix:** Match a blank name again."]
+                , ["   Fix - Match a blank name again."]
+                , ["   fix = Match a blank name again."]
+                ]
+                `shouldBe` replicate 3 (ok (clean [blankName]))
+
+        it "keeps a line that only starts with a key in the why, repairing nothing" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withBody)
+                [ ["   Fix-ups pile up.", "   Fix: Match a blank name again."]
+                , ["   Exposure of the token reaches logs.", "   Fix: Match a blank name again."]
+                , ["   Exposure-wise it stays inside.", "   Fix: Match a blank name again."]
+                ]
+                `shouldBe` map
+                    (\why -> ok (clean [blankName {why = text why}]))
+                    [ "Fix-ups pile up."
+                    , "Exposure of the token reaches logs."
+                    , "Exposure-wise it stays inside."
+                    ]
+
+        it "reads the Exposure line in any case and markdown, indented or not" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
+                [ "   Exposure: stored"
+                , "   **Exposure:** *stored*."
+                , "   exposure = `Stored`"
+                , "   - EXPOSURE - Stored"
+                , "Exposure: Stored"
+                ]
+                `shouldBe` replicate 5 (ok (clean [blankName {exposure = Stated Stored}]))
+
+        it "reads the Exposure in the header right after the place" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader)
+                [ "F1 src/a.ts:42 Exposure: Published Major A blank name no longer falls back"
+                , "F1 src/a.ts:42 **Exposure:** published Major A blank name no longer falls back"
+                , "F1 Major src/a.ts:42 Exposure=Published A blank name no longer falls back"
+                ]
+                `shouldBe` replicate 3 (ok (clean [blankName {exposure = Stated Published}]))
+
+        it "keeps an Exposure key past the severity or before the place in the title" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader)
+                [ "F1 src/a.ts:42 Major Data exposure: internal in logs"
+                , "F1 Exposure: published src/a.ts:42 Major Data in logs"
+                ]
+                `shouldBe` map
+                    (\title' -> ok (clean [blankName {title = text title'}]))
+                    ["Data exposure: internal in logs", "Exposure: published Data in logs"]
+
+        it "keeps a title's Exposure key when no known word follows it" $
+            parseBlock
+                diff
+                none
+                (handback (coverage <> withHeader "F1 src/a.ts:42 Major Token exposure: logs"))
+                `shouldBe` ok (clean [blankName {title = text "Token exposure: logs"}])
+
+        it
+            "reads an Exposure word it does not know as Unstated, the word kept as a repair"
+            $ map
+                (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
+                ["   Exposure: public", "   Exposure:"]
+                `shouldBe` map
+                    (\word' -> ok (readAs [readFinding blankName (ExposureUnnamed word')]))
+                    ["public", ""]
+
+        it "reads the Exposure line's first word, the rest a gloss" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withBody
+                            [ "   Exposure: Stored (the events table)"
+                            , "   The new arm matches only a missing name."
+                            , "   Fix: Match a blank name again."
+                            ]
+                    )
+                )
+                `shouldBe` ok (clean [blankName {exposure = Stated Stored}])
+
+        it "takes the first Exposure key, never putting one in the why or the fix" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withBody
+                            [ "   Exposure: Exposed"
+                            , "   The new arm matches only a missing name."
+                            , "   Exposure: garbled"
+                            , "   Fix: Match a blank name again."
+                            , "   Exposure: Stored"
+                            ]
+                    )
+                )
+                `shouldBe` ok (clean [blankName {exposure = Stated Exposed}])
+
         it "reads a finding cited as a line range, however the reviewer spells it" $
             map
                 (parseBlock diff none . handback . (coverage <>) . withHeader)
@@ -647,16 +765,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "a/b.ts"]
-                        , findings =
-                            [ Finding
-                                { id = no 1
-                                , location = InFile (path "a/b.ts")
-                                , severity = Nit
-                                , title = text "Typo"
-                                , why = text "Why."
-                                , fix = text "Fix."
-                                }
-                            ]
+                        , findings = [asStated typo {location = InFile (path "a/b.ts")}]
                         , requirements = Map.empty
                         }
 
@@ -737,6 +846,44 @@ spec = describe "State.Review.Handback" $ do
         it "renders an example the kernel reads back" $
             readBack exampleBlock (renderBlock exampleBlock) `shouldBe` Right exampleBlock
 
+        it "is read back when a title or a why holds a key and a colon" $
+            let block =
+                    clean
+                        [ blankName
+                            { title = text "Token exposure: logs"
+                            , why = text "Exposure-wise: the fix: none."
+                            , exposure = Stated Published
+                            }
+                        ]
+             in readBack block (renderBlock block) `shouldBe` Right block
+
+    describe "keyLine" $ do
+        it "reads the value after a key in any case and markdown, and its separator"
+            . hedgehog
+            $ do
+                key <- forAll (Gen.element ["fix", "exposure"])
+                cased <- forAll (Gen.element [key, Text.toUpper key, Text.toTitle key])
+                mark <- forAll (Gen.element ["", "*", "**", "_", "`"])
+                bullet <- forAll (Gen.element ["", "- ", "   "])
+                separator <- forAll (Gen.element [":", "=", " - ", " : ", ":   "])
+                value <- forAll genProse
+                keyLine key (bullet <> mark <> cased <> mark <> separator <> value)
+                    === Just value
+
+        it "reads a value after bold closing past the separator" $
+            keyLine "fix" "**Fix:** Match it." `shouldBe` Just "Match it."
+
+        it "reads nothing from a word that only starts with the key" . hedgehog $ do
+            key <- forAll (Gen.element ["fix", "exposure"])
+            joint <- forAll (Gen.element ["", "-"])
+            rest <- forAll (Gen.text (Range.linear 1 6) Gen.alphaNum)
+            keyLine key (key <> joint <> rest <> ": tail") === Nothing
+
+        it "reads any text after a key and its separator as a value" . hedgehog $ do
+            key <- forAll (Gen.element ["fix", "exposure"])
+            junk <- forAll genAnyLine
+            keyLine key (key <> ": " <> junk) /== Nothing
+
     describe "renderBlockError" $
         it "names what does not read, with the line as written" $
             map
@@ -764,7 +911,7 @@ ok = (,[])
 
 -- | The findings' severities, beside the errors.
 severities :: (ReviewBlock, [BlockError]) -> ([Severity], [BlockError])
-severities (block, errors) = (map (.severity) block.findings, errors)
+severities (block, errors) = (map ((.severity) . foundFinding) block.findings, errors)
 
 -- | The line an error keeps as written, if it keeps one.
 unreadLine :: BlockError -> Maybe Text
@@ -792,6 +939,10 @@ finding =
 withHeader :: Text -> [Text]
 withHeader header = "## Findings" : header : drop 2 finding
 
+-- | 'finding''s header over these lines.
+withBody :: [Text] -> [Text]
+withBody = (take 2 finding <>)
+
 blankName :: Finding FindingNo
 blankName =
     Finding
@@ -801,6 +952,7 @@ blankName =
         , title = text "A blank name no longer falls back"
         , why = text "The new arm matches only a missing name."
         , fix = text "Match a blank name again."
+        , exposure = Unstated
         }
 
 -- | @F1 src/a.ts Nit Typo@, its why @Why.@ and its fix @Fix.@
@@ -813,6 +965,7 @@ typo =
         , title = text "Typo"
         , why = text "Why."
         , fix = text "Fix."
+        , exposure = Unstated
         }
 
 verdicts :: [Text]
@@ -822,8 +975,13 @@ verdicts =
     , "R2 Not met A blank name throws."
     ]
 
+-- | A block over 'coverage' of these findings, each read with no repair.
 clean :: [Finding FindingNo] -> ReviewBlock
-clean findings =
+clean = readAs . map asStated
+
+-- | A block over 'coverage' of these findings as read.
+readAs :: [ReadFinding] -> ReviewBlock
+readAs findings =
     ReviewBlock
         { coverage = [path "src/a.ts", path "src/b.ts"]
         , findings
@@ -863,7 +1021,9 @@ prefixPaths diffFiles block = do
     covered <- traverse prefixed block.coverage
     findings <-
         traverse
-            (\f -> (\l -> f {location = l}) <$> relocated f.location)
+            ( (\f -> (\l -> asStated f {location = l}) <$> relocated f.location)
+                . foundFinding
+            )
             block.findings
     pure block {coverage = covered, findings}
   where
@@ -889,7 +1049,8 @@ genBlock = do
     covered <- Gen.list (Range.linear 1 4) genPath
     numbers <- Set.toList <$> Gen.set (Range.linear 0 4) genFindingNo
     findings <-
-        Gen.shuffle =<< traverse (\k -> genFinding (pure k) (placeIn covered)) numbers
+        Gen.shuffle
+            =<< traverse (\k -> asStated <$> genFinding (pure k) (placeIn covered)) numbers
     requirements <-
         Gen.map
             (Range.linear 0 4)
@@ -955,6 +1116,15 @@ genAnyLine =
                 , "Critical "
                 , "   "
                 , "Fix: "
+                , "**Fix:** "
+                , "Fix - "
+                , "Exposure: "
+                , "exposure="
+                , "Exposure - "
+                , "Stored "
+                , "garbled "
+                , "\""
+                , "\\\""
                 , "- "
                 , "**"
                 , "`"

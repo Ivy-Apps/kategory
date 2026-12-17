@@ -20,6 +20,7 @@ import State.Review.Finding (
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     spanning,
  )
@@ -27,6 +28,7 @@ import State.Review.Fixtures (findingId, line, path, quoted, reason, rid, text)
 import State.Review.Handback (
     BlockError (..),
     Concern (..),
+    Repair (..),
     Section (..),
     renderBlockError,
  )
@@ -42,7 +44,14 @@ import State.Review.Verification (
 import State.Run.Ask (flattened)
 import State.Run.Event (
     AgentRole (..),
-    Event (FileReviewed, FindingRaised, FindingVerified, Gapped, RequirementJudged),
+    Event (
+        FileReviewed,
+        FindingRaised,
+        FindingVerified,
+        Gapped,
+        Observed,
+        RequirementJudged
+    ),
     TokenWord (..),
     Told (..),
  )
@@ -56,6 +65,7 @@ import State.Run.Gap (
  )
 import State.Run.Gap qualified as Gap
 import State.Run.Id (ShardId, SpanId (..))
+import State.Run.Observation (Observation (HandbackRepaired))
 import State.Step.Artifact (Judgement (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -93,6 +103,40 @@ spec = describe "State.Protocol.Attempt" $ do
                         Major
                         "the first"
                     )
+                ]
+                ReadyWord
+                Nothing
+
+    it "logs a garbled Exposure word as one repair naming the finding's fresh id" $
+        settle
+            (lane NeverHandsOver)
+            taken
+            (apiFinding "F1 src/Api.hs:3 Major the first\n   Exposure: publik")
+            `shouldBe` Accepted
+                [ FileReviewed blockers (Planned api) (path "src/Api.hs")
+                , FindingRaised
+                    (At (ThisRound (Planned api) (Just raiser)))
+                    (raised "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first")
+                , Observed
+                    ( HandbackRepaired
+                        reviewer
+                        (findingId "1.blockers.4")
+                        (ExposureUnread "publik")
+                    )
+                ]
+                ReadyWord
+                Nothing
+
+    it "logs no repair for a finding that states no Exposure" $
+        settle
+            (lane NeverHandsOver)
+            taken
+            (apiFinding "F1 src/Api.hs:3 Major the first")
+            `shouldBe` Accepted
+                [ FileReviewed blockers (Planned api) (path "src/Api.hs")
+                , FindingRaised
+                    (At (ThisRound (Planned api) (Just raiser)))
+                    (raised "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first")
                 ]
                 ReadyWord
                 Nothing
@@ -386,4 +430,5 @@ raised fid location severity title =
         , title = text title
         , why = text "it breaks"
         , fix = text "mend it"
+        , exposure = Unstated
         }

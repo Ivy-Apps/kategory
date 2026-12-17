@@ -34,6 +34,7 @@ import State.Review.Finding (
     Path,
     Round,
     Severity,
+    Stated (..),
     findingNoFrom,
     lineFrom,
     parseConcernId,
@@ -92,6 +93,7 @@ findingAt fid location severity =
         (text "the limiter resets on restart")
         (text "its count lives in memory")
         (text "keep the count in the store")
+        Unstated
 
 -- | A verdict's evidence: the quote on this line of this file.
 quoted :: Text -> Natural -> Text -> Evidence

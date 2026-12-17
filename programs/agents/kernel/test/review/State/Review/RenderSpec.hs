@@ -39,6 +39,7 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage (..),
+    Stated (..),
     Verdict (..),
     atLine,
     categoryCase,
@@ -134,7 +135,7 @@ import Test.Hspec (
     shouldNotSatisfy,
     shouldSatisfy,
  )
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "State.Review.Render" $ do
@@ -1192,8 +1193,9 @@ spec = describe "State.Review.Render" $ do
                 texts markers
                     === texts [Just (FindingMarker f.id current) | (f, Kept _ _) <- findings]
 
-        it
-            "law: reads each inline comment back into its finding at the kept severity, labelled or not"
+        modifyMaxSuccess (const 300)
+            $ it
+                "law: reads each inline comment back into its finding at the kept severity, labelled or not"
             $ hedgehog
             $ do
                 (current, hunks, findings) <- forAll genReview
@@ -1209,14 +1211,17 @@ spec = describe "State.Review.Render" $ do
                                 , standings = Map.fromList [(fid, Settled) | fid <- settled]
                                 }
                     labelled label = any (Text.isInfixOf label . markdownText . (.body)) review.inline
-                cover 5 "an unverified label" (labelled "*Unverified: ")
-                cover 5 "a not verified label" (labelled "*Not verified: ")
+                -- Each label shows in about 4% of reviews, so 300 tests see each about 12 times.
+                cover 2 "an unverified label" (labelled "*Unverified: ")
+                cover 2 "a not verified label" (labelled "*Not verified: ")
                 for_ review.inline $ \c -> do
                     annotate (Text.unpack (markdownText c.body))
                     case parseInline (markdownText c.body) of
                         Just (finding, posted) -> do
                             posted === current
-                            Just finding === Map.lookup finding.id (keptAt findings)
+                            -- A comment does not show the Exposure: it reads back as none.
+                            Just finding
+                                === ((\f -> f {exposure = Unstated}) <$> Map.lookup finding.id (keptAt findings))
                         Nothing -> failure
 
         it
@@ -1835,6 +1840,7 @@ resets =
             text
                 "The counter lives in memory. After a deploy, every client gets a fresh quota."
         , fix = text "Keep the counter in Redis."
+        , exposure = Unstated
         }
 
 nit :: Natural -> (Finding FindingId, Decision)
@@ -1846,6 +1852,7 @@ nit k =
         , title = text "A short name reads better spelled out."
         , why = text "The house rules ask for full words."
         , fix = text "Spell the name out."
+        , exposure = Unstated
         }
     , Kept Nit Other
     )
@@ -1904,6 +1911,7 @@ cleanView =
                 , title = text "The key may hold a user name."
                 , why = text "A user name in a cache key leaks to the logs."
                 , fix = text "Hash the key."
+                , exposure = Unstated
                 }
             , Dropped
                 ( Discarded
@@ -1961,6 +1969,7 @@ changesNeededView =
                 , title = text "`cnt` reads better as `count`."
                 , why = text "The house rules ask for full words."
                 , fix = text "Rename `cnt` to `count`."
+                , exposure = Unstated
                 }
             , Kept Nit Design
             )
@@ -2023,6 +2032,7 @@ dontMergeView =
                 text
                     "It reads the limit of the free plan for every client, so paid clients are cut off early."
             , fix = text "Read the limit from the client's plan."
+            , exposure = Unstated
             }
         , Kept Blocker (Bug Confirmed)
         )
@@ -2055,4 +2065,5 @@ testGap =
         , title = text "No test covers the 429 reply."
         , why = text "A client over the limit is the case this PR adds."
         , fix = text "Add a test that sends one request too many."
+        , exposure = Unstated
         }
