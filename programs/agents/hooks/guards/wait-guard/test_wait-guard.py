@@ -735,7 +735,7 @@ def test_kernel_test_call(want: Decision, given: tuple[Caller, str, bool]) -> No
     assert decision(verdict) == want
 
 
-@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@settings(max_examples=40)  # Each example runs the guard.
 @given(
     st.lists(st.sampled_from(WRAPPERS), max_size=3),
     st.sampled_from(BARE_KERNEL_TESTS + PATTERN_KERNEL_TESTS),
@@ -755,7 +755,7 @@ non_edit_roles = st.sampled_from(["researcher", "review-lead"]) | st.from_regex(
 )
 
 
-@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@settings(max_examples=40)  # Each example runs the guard.
 @given(
     non_edit_roles,
     st.booleans(),
@@ -808,7 +808,7 @@ def test_a_subagent_spawn_with_the_string_false_is_blocked() -> None:
     assert decision(judge([GUARD], event)) == BLOCKED
 
 
-@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@settings(max_examples=40)  # Each example runs the guard.
 @given(
     st.sampled_from([LEAD, SUBAGENT]),
     st.dictionaries(st.just("run_in_background"), json_values, max_size=1),
@@ -857,7 +857,7 @@ def test_raw_input(want: Decision, given: str) -> None:
     assert decision(judge([GUARD], given)) == want
 
 
-@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@settings(max_examples=40)  # Each example runs the guard.
 @given(
     st.sampled_from(CI_READS),
     st.sampled_from(["--help", "-h"]),
@@ -877,7 +877,7 @@ def test_a_help_read_of_ci_never_waits(
     assert decision(verdict) == ALLOWED
 
 
-@settings(deadline=None, max_examples=40)  # Each example runs the guard.
+@settings(max_examples=40)  # Each example runs the guard.
 @given(st.lists(st.from_regex(r"[a-z0-9=-]{1,8}", fullmatch=True), min_size=1))
 def test_a_status_read_with_other_words_than_the_earlier_one_is_allowed(
     extra: list[str],
