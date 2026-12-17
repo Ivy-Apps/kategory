@@ -24,5 +24,6 @@ deleted.
 - [A work graph folded from edits, one block for every kind of work](0024-work-graph-folded-from-edits.md) - one pure work graph serves tasks, slices and reviewers; status is a join
 - [A review's shards are reviewer slots on the work graph](0025-review-shards-on-the-work-graph.md) - one review core; shards are reviewer slots, and the review lead answers every question
 - [A review run a user starts is strict](0026-strict-review-runs.md) - strictness derives from the start: no hatches, no dead ends, bounded respawn
+- [Host modules get their own layer](0030-modules-layer.md) - `modules/<name>` holds a Home Manager module, reached through an adapter and exported as `homeModules.<name>`
 
-Next number: 0030. Numbers are never reused.
+Next number: 0031. Numbers are never reused.

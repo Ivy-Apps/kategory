@@ -2,8 +2,9 @@ id: architecture
 name: The layers of the kategory agent harness
 description: >-
   flake.nix alone imports lib, and it composes the shells and adapters.
-  Adapters bind flake inputs to programs. Programs are host-agnostic packages
-  and configs that use each other only through their default.nix.
+  Adapters bind flake inputs to programs and modules. Programs are
+  host-agnostic packages and configs that use each other only through their
+  default.nix. Modules take part in a host's activation and use only programs.
 rules:
   - id: programs-are-host-agnostic
     description: A program is the same on every machine - it knows no host and no secret, even through what it imports.
@@ -48,16 +49,27 @@ rules:
     fix: Move prose a second role needs into the nearest shared/ above both, and back into the role when only one reads it. Prose every role needs goes in roles/shared/common.md, which the base profile's forRole gives every role.
 
   - id: adapters-are-thin
-    description: An adapter binds flake inputs to a program's entry point and does nothing else.
+    description: An adapter binds flake inputs to a program's or a module's entry point and does nothing else.
     target: "adapters/**"
     allows-only:
       - import: "adapters/**"
       - import: "programs/*/default.nix"
+      - import: "modules/*/default.nix"
       - import: "inputs/**"
     fix: >-
-      Adapters only pass flake inputs to a program's default.nix. Move the
-      logic into that program, and expose what an adapter needs from its
-      entry point.
+      Adapters only pass flake inputs to a program's or a module's
+      default.nix. Move the logic into that program or module, and expose
+      what an adapter needs from its entry point.
+
+  - id: modules-use-only-programs
+    description: A module wires programs into a host's activation, so it uses only its own folder and programs' entry points.
+    target: "modules/{{module-name}}/**"
+    allows-only:
+      - import: "modules/{{module-name}}/**"
+      - import: "programs/*/default.nix"
+    fix: >-
+      Take what the module needs from a program's default.nix, or have its
+      adapter pass it in. Code another module needs belongs in a program.
 
   - id: lib-is-private-to-the-flake
     description: Only flake.nix and lib itself import lib; everything else is handed what it needs as an argument.

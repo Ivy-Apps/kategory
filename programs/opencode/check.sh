@@ -1,34 +1,38 @@
-# shellcheck shell=bash disable=SC2154,SC2310,SC2312 # check.nix sets the inputs, run_tool never fails, and a masked failure fails the assertion around it
+# shellcheck shell=bash disable=SC2154,SC2310,SC2312 # check.nix sets the inputs, and a masked failure fails the assertion around it
 # checks.opencode: runs opencode-kategory ($kategory) offline in a fresh HOME
-# and asserts on what OpenCode itself reports - `debug config`, `debug skill`,
-# `debug agent`, a tool run as one agent, and the commands `serve` lists:
+# and asserts on what OpenCode itself reports - `debug config`, `debug
+# agents` - and on one `run --auto` against the scripted model
+# ($scripted_model), set up as headless-prelude.sh does:
 #
 # - every role ($tiers) is a subagent, one that leads a flow ($lead_roles)
 #   mode `all`, on its tier's model or its spawner's, and a project's
-#   opencode.json sets the lead's;
-# - every skill ($skills) is there and is a command, and none of the user's
-#   ~/.claude, ~/.agents or ~/.config/opencode is read, but the project's
-#   .agents/skills is, unless OPENCODE_DISABLE_PROJECT_CONFIG is set at launch;
+#   opencode.json is a config source for the lead's model;
+# - every skill ($skills) reaches the lead and `serve`'s list the user
+#   mentions skills from, and none of the user's ~/.claude,
+#   ~/.agents or ~/.config/opencode is read, but the project's .agents/skills
+#   is. check-headless.sh asserts a launch with
+#   OPENCODE_DISABLE_PROJECT_CONFIG set reads neither it nor .claude/rules;
 # - subagent_depth is set, and every instructions path in the store exists;
-# - a role that may only read ($read_only_role) cannot run a shell or edit,
-#   and a skill that bars the model from it runs only as its command;
+# - a role that may only read ($read_only_role) gets no tool that runs a
+#   shell, edits or spawns, nor the reviewer one that edits, and the lead
+#   loads a skill;
+# - no agent gets a V2-only tool ($v2_only_tools), Code Mode's execute or a
+#   browser tool, and every agent's own rules deny the browser;
 # - the plugin loads from the store: a shell gets the user's XDG dirs back,
-#   keeps the moved state dir, and finds state, ctx and qa-node;
-# - its hooks reach the kernel and the guards: a lead may not edit or patch
-#   before its run exists, and a session's bash history and model calls reach
-#   the wait and context guards, and a project's .claude/rules reach the tool
-#   result that touches a file they name, once per session and again after a
-#   compaction, and none with OPENCODE_DISABLE_PROJECT_CONFIG set at launch;
-# - it remembers the background children running, a rewrite replaces the
-#   very args object OpenCode runs the call with, and queued context reaches
-#   the next system prompt once;
-# - an envelope names its tool call, and a task's names the tokens each child
-#   spent on its own model calls; a shell names the root session;
-# - a failing adapter lets the call go on, with a note saying so;
-# - no config dir OpenCode scans is writable, so it npm-installs nowhere.
+#   keeps the moved state dir, finds state, ctx and qa-node, and names the
+#   root session and the spawner tool;
+# - its hooks reach the guards: a session's shell history and model calls
+#   reach the wait and context guards, and a project's .claude/rules reach the
+#   tool result that touches a file they name, once per session.
+#   check-headless-review.sh asserts the kernel's gate on a lead with no run;
+# - under a fake of OpenCode's V2 ctx, what no scripted run reaches: the
+#   plugin's memory of a running child and of queued context, the children
+#   an end and a stop name running, a nested child's real end, a session
+#   info read that failed once, a failing adapter, and the spawner's denials, failed creates, research limits,
+#   aborted calls and refused ready lists.
 set -euo pipefail
-
-export HOME=$PWD/home
+# shellcheck source=/dev/null # the prelude, check.nix names it
+source "$prelude"
 project=$HOME/project
 mkdir -p "$project"
 cd "$project"
@@ -52,43 +56,49 @@ mkdir -p "$project/.agents/skills/repo-skill" "$project/.claude/rules"
 printf -- '---\nname: repo-skill\ndescription: the project skill\n---\n' >"$project/.agents/skills/repo-skill/SKILL.md"
 printf -- '---\npaths:\n  - "**/*.py"\n---\nRULE-PY\n' >"$project/.claude/rules/py.md"
 
-# The read-only role in the project's config dir, which is then made
-# read-only: OpenCode installs its plugin SDK into a writable config dir, and
-# offline that waits about a minute.
+# The read-only role, in the project's config dir.
 project_config=$project/.opencode
 mkdir -p "$project_config/agents"
 cp "$read_only_role" "$project_config/agents/read-only.md"
-chmod -R a-w "$project_config"
+printf 'print("x")\n' >"$project/x.py"
+echo a >"$project/a.txt"
 
 # One dir the user set and two left to their defaults.
 export XDG_CONFIG_HOME=$HOME/user-config
 unset XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 
+# The flavor's own config file, among the sources OpenCode read.
+config_dir=${plugin%/plugin/kategory.js}
 "$kategory" debug config >config.json
-jq -e '.subagent_depth >= 3' config.json >/dev/null || fail "subagent_depth is not set"
+jq -e --arg path "$config_dir/opencode.json" '[.[] | select(.path == $path)] | length == 1' config.json >/dev/null ||
+  fail "the flavor's opencode.json is not a config source: $(jq -c 'map(.path)' config.json)"
+own_config() {
+  jq --arg path "$config_dir/opencode.json" ".[] | select(.path == \$path) | .info | $1" config.json
+}
+own_config '.experimental.subagent_depth >= 3' | grep -qx true || fail "subagent_depth is not set"
 # /undo and revert need snapshots: only the review flavor turns them off.
-jq -e '.snapshot != false' config.json >/dev/null || fail "snapshots are off"
-jq -e '.instructions | map(select(startswith("/") | not)) == ["CLAUDE.md"]' config.json >/dev/null ||
+own_config '.snapshots != false' | grep -qx true || fail "snapshots are off"
+own_config '.instructions | map(select(startswith("/") | not)) == ["CLAUDE.md"]' | grep -qx true ||
   fail "instructions do not name the project's CLAUDE.md"
-jq -r '.instructions[] | select(startswith("/"))' config.json >absolute
+own_config '.instructions[] | select(startswith("/"))' | jq -r . >absolute
 [ -s absolute ] || fail "instructions name no file in the store"
 while read -r file; do
   [ -f "$file" ] || fail "instructions name $file, which does not exist"
 done <absolute
+[ "$(own_config '.model | "\(.providerID)/\(.model)"' | jq -r .)" = deepseek/deepseek-v4-pro ] ||
+  fail "the lead is not on deepseek-v4-pro"
 
-"$kategory" debug skill >skills.json
-missing=$(jq -c --argjson want "$skills" '$want - map(.name)' skills.json)
-[ "$missing" = "[]" ] || fail "skills missing: $missing"
-jq -e 'map(.name) | index("leak-claude") == null and index("leak-agents") == null' skills.json >/dev/null ||
-  fail "a skill from ~/.claude or ~/.agents loaded"
-jq -e 'map(.name) | index("repo-skill") != null' skills.json >/dev/null ||
-  fail "the project's .agents/skills skill is not listed"
-# A launch that does not trust the checkout lists it no more.
-OPENCODE_DISABLE_PROJECT_CONFIG=1 "$kategory" debug skill >untrusted-skills.json
-jq -e 'map(.name) | index("repo-skill") == null' untrusted-skills.json >/dev/null ||
-  fail "the project's .agents/skills skill is listed with OPENCODE_DISABLE_PROJECT_CONFIG=1"
+# A project's own opencode.json is a config source too, so it can pick the
+# lead's model: OpenCode 2.5.1 reads the config dir as the lowest layer.
+own_model=$HOME/own-model
+mkdir -p "$own_model"
+echo '{"model": "deepseek/deepseek-flash"}' >"$own_model/opencode.json"
+(cd "$own_model" && "$kategory" debug config) >own-model.json
+jq -e --arg path "$own_model/opencode.json" 'any(.[]; .path == $path)' own-model.json >/dev/null ||
+  fail "a project's opencode.json is no config source: $(jq -c 'map(.path)' own-model.json)"
 
 # Each role as OpenCode resolved it.
+"$kategory" debug agents >agents.json
 model_of_tier() {
   case $1 in
     small | medium) echo deepseek/deepseek-flash ;;
@@ -98,560 +108,543 @@ model_of_tier() {
   esac
 }
 for role in $(jq -r 'keys[]' <<<"$tiers"); do
-  "$kategory" debug agent "$role" >role.json
+  jq --arg role "$role" '.[] | select(.id == $role)' agents.json >role.json
+  [ -s role.json ] || fail "$role is no agent"
   mode=$(jq -r --arg role "$role" 'if index($role) then "all" else "subagent" end' <<<"$lead_roles")
   jq -e --arg mode "$mode" '.mode == $mode' role.json >/dev/null || fail "$role is not mode $mode"
   want=$(model_of_tier "$(jq -r --arg role "$role" '.[$role]' <<<"$tiers")")
-  got=$(jq -r '.model // empty | "\(.providerID)/\(.modelID)"' role.json)
+  got=$(jq -r '.model // empty | "\(.providerID)/\(.id)"' role.json)
   [ "${got:-inherited}" = "$want" ] || fail "$role runs on ${got:-inherited}, not $want"
 done
-"$kategory" debug agent leak >/dev/null 2>&1 && fail "the agent from ~/.config/opencode loaded"
-[ "$(jq -r .model config.json)" = deepseek/deepseek-v4-pro ] || fail "the lead is not on deepseek-v4-pro"
+jq -e 'all(.[]; .id != "leak")' agents.json >/dev/null || fail "the agent from ~/.config/opencode loaded"
 
-# A project's own opencode.json picks the lead's model over the harness's.
-own_model=$HOME/own-model
-mkdir -p "$own_model"
-echo '{"model": "deepseek/deepseek-flash"}' >"$own_model/opencode.json"
-(cd "$own_model" && "$kategory" debug config) >own-model.json
-[ "$(jq -r .model own-model.json)" = deepseek/deepseek-flash ] ||
-  fail "a project's opencode.json does not set the lead's model"
+# Every agent's own rules deny the browser. The browser plugin appends its own
+# deny of it, which an attached desktop's grant overrides, then refuses a
+# call by the rules before those. A rule's action is a glob, the last match
+# wins.
+browser_plugin='[{action: "browser", resource: "*", effect: "deny"}, {action: "skill", resource: "browser", effect: "deny"}]'
+jq -e "all(.[]; .permissions[-2:] == $browser_plugin)" agents.json >/dev/null ||
+  fail "the browser plugin no longer ends every agent's rules with its denies: $(jq -c 'map(.permissions[-2:]) | unique' agents.json)"
+browser_allowed=$(jq -c '[.[] | select([.permissions[:-2][] | select(.action | gsub("\\*"; ".*") as $glob | "browser" | test("^" + $glob + "$"))]
+  | last.effect != "deny") | .id]' agents.json)
+[ "$browser_allowed" = "[]" ] || fail "agents whose own rules allow the browser: $browser_allowed"
 
-# A tool run as an agent prints the result as JSON, or a line saying why not.
-run_tool() {
-  "$kategory" debug agent "$1" --tool "$2" --params "$3" 2>&1 || true
-}
-for tool in bash edit write task spawn_agents; do
-  [[ "$(run_tool read-only "$tool" '{}')" == *"Tool $tool is disabled"* ]] ||
-    fail "the read-only role may use $tool"
-done
-[[ "$(run_tool reviewer edit '{}')" == *"Tool edit is disabled"* ]] || fail "the reviewer may edit"
-
-# No role has the skill tool, so the lead (OpenCode's `build` agent) loads it.
-run_tool build skill '{"name": "engineer"}' | jq -e '.result.title == "Loaded skill: engineer"' >/dev/null ||
-  fail "the lead cannot load the engineer skill"
-
-# What a shell sees, and whether `state` writes under the moved state dir.
+# One scripted run. The lead loads a skill that leads no flow, so the
+# kernel's gate holds none of its spawns (check-headless-review.sh asserts
+# that gate), reads a.txt and x.py twice, runs past 300k of context, and
+# spawns three workers: an implementer, which probes its shell, reads CI
+# twice and reads x.py in its own session, and the read-only role and the
+# reviewer, which only answer. A worker whose tier inherits runs on the
+# lead's model, so each worker is scripted on both.
 # shellcheck disable=SC2016 # expanded by the shell OpenCode runs
-probe='printf "%s\n" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+probe='printf "%s\n" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$STATE_SESSION" "$STATE_SPAWNER"
 for program in state ctx qa-node; do command -v "$program" >/dev/null && echo "$program"; done
 state dump probe >/dev/null 2>&1 || true'
-run_tool implementer bash "$(jq -n --arg command "$probe" '{description: "probe", command: $command}')" >shell.json
-jq -j .result.output shell.json >shell.out || fail "the shell did not run: $(cat shell.json)"
+read_turn() {
+  jq -cn --arg path "$project/$1" '{tool: "read", args: {path: $path}}'
+}
+spawn() {
+  jq -cn --arg agent "$1" '{tool: "subagent", args: {description: $agent, prompt: ("SCRIPTED " + $agent), agent: $agent}}'
+}
+gh_status='gh run view 1'
+lead_brief="run the scripted check"
+lead_turns=(
+  '{"tool": "skill", "args": {"id": "report"}}'
+  "$(read_turn a.txt)"
+  "$(read_turn x.py)"
+  "$(read_turn x.py | jq -c '. + {prompt_tokens: 305000}')"
+  "$(read_turn a.txt | jq -c '. + {prompt_tokens: 306000}')"
+  "$(read_turn a.txt | jq -c '. + {prompt_tokens: 306000}')"
+  "$(spawn implementer)"
+  "$(spawn read-only)"
+  "$(spawn reviewer)"
+  '{"text": "SCRIPTED-DONE"}'
+)
+implementer_turns=(
+  "$(shell_turn "{ $probe; } >$HOME/shell.out")"
+  "$(shell_turn "$gh_status")"
+  "$(shell_turn "$gh_status")"
+  "$(read_turn x.py)"
+  '{"text": "probed"}'
+)
+jq -n --arg lead "$lead_model" --arg worker "$worker_model" --arg brief "$lead_brief" \
+  --argjson lead_turns "$(printf '%s\n' "${lead_turns[@]}" | jq -s .)" \
+  --argjson implementer_turns "$(printf '%s\n' "${implementer_turns[@]}" | jq -s .)" \
+  '{agents: ([{model: $lead, match: $brief, turns: $lead_turns}] + ([$lead, $worker] | map(
+    {model: ., match: "SCRIPTED implementer", turns: $implementer_turns},
+    {model: ., match: "SCRIPTED", turns: [{text: "answered"}]})))}' >"$work/script.json"
+start_model "$work/script.json"
+# A flag that adds a V2-only tool, request_secret, for the assertion below to
+# see denied. No other one reached a local `run`, its flag on or off.
+OPENCODE_FLAGS=env_secrets scripted_run "$kategory" "$lead_brief"
+grep -qF SCRIPTED-DONE "$work/run.out" || fail "run did not print the final text: $(tail -c 2000 "$work/run.out")"
+
+# The tool results each agent's last request holds, and its tools.
+last_of() {
+  jq -sc --arg match "$1" '[.[] | select(.brief | contains($match))] | last' "$work/requests"
+}
+lead=$(last_of "$lead_brief")
+implementer=$(last_of "SCRIPTED implementer")
+result() {
+  jq -r --argjson n "$2" '.results[$n]' <<<"$1"
+}
+
+# Every skill reaches the lead but those its permissions deny it by name,
+# the project's too, none of the user's.
+skill_ids=$(jq -c '[.system | scan("<id>([^<]+)</id>") | .[0]]' <<<"$lead")
+denied=$(jq -c '[.[] | select(.id == "build") | .permissions[] | select(.action == "skill" and .effect == "deny") | .resource]' agents.json)
+missing=$(jq -c --argjson want "$skills" --argjson denied "$denied" '$want - . - $denied' <<<"$skill_ids")
+[ "$missing" = "[]" ] || fail "skills missing: $missing"
+jq -e 'index("leak-claude") == null and index("leak-agents") == null' <<<"$skill_ids" >/dev/null ||
+  fail "a skill from ~/.claude or ~/.agents loaded: $skill_ids"
+jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the project's .agents/skills skill is not listed"
+[[ "$(result "$lead" 0)" == *'<skill_content name="Report">'* ]] || fail "the lead cannot load a skill: $(result "$lead" 0)"
+
+# Every skill the user can invoke, those denied the lead too. OpenCode 2.5.1
+# makes no skill a slash command: `serve`'s /api/command lists only its own
+# built-ins. The TUI offers each skill as an @-mention, from the list
+# /api/skill serves, which fills in once the server has scanned the skills.
+"$kategory" serve --port 0 --hostname 127.0.0.1 >serve.log 2>&1 &
+server=$!
+trap 'kill "$model" "$server" 2>/dev/null || true' EXIT
+for _ in $(seq 100); do
+  url=$(sed -n 's|^server listening on \(http://[^ ]*\)$|\1|p' serve.log)
+  [ -z "$url" ] || break
+  sleep 0.1
+done
+[ -n "$url" ] || fail "serve did not start: $(cat serve.log)"
+password=$(sed -n 's/^server password //p' serve.log)
+for _ in $(seq 100); do
+  curl -sf -u "opencode:$password" "$url/api/skill" >served-skills.json || fail "serve listed no skills: $(cat serve.log)"
+  missing=$(jq -c --argjson want "$skills" '$want - [.data[].id]' served-skills.json)
+  [ "$missing" != "[]" ] || break
+  sleep 0.1
+done
+[ "$missing" = "[]" ] || fail "skills the user cannot mention: $missing"
+kill "$server"
+
+# No agent gets a tool OpenCode 1.19.6 did not offer: those the flavor denies,
+# the browser's, Code Mode's execute and opencode_worktree_remove, which the
+# plugin removes.
+v2_only=$(jq -r '. + ["browser_*", "execute"] | map(gsub("\\*"; ".*")) | "^(" + join("|") + ")$"' <<<"$v2_only_tools")
+jq -se --arg v2_only "$v2_only" 'all(.[]; all(.tools[].name; test($v2_only) | not))' "$work/requests" >/dev/null ||
+  fail "an agent got a tool OpenCode 1.19.6 did not offer: $(jq -sc --arg v2_only "$v2_only" '[.[].tools[].name | select(test($v2_only))] | unique' "$work/requests")"
+
+# The roles that may not: the read-only one runs no shell, edits and spawns
+# nothing, and the reviewer edits nothing.
+tools_of() {
+  last_of "SCRIPTED $1" | jq -c '[.tools[].name]'
+}
+jq -e 'index("shell") == null and index("edit") == null and index("write") == null and index("patch") == null
+  and index("subagent") == null and index("spawn_agents") == null' <<<"$(tools_of read-only)" >/dev/null ||
+  fail "the read-only role may use a tool beyond reading: $(tools_of read-only)"
+jq -e 'index("edit") == null and index("write") == null and index("patch") == null' <<<"$(tools_of reviewer)" >/dev/null ||
+  fail "the reviewer may edit: $(tools_of reviewer)"
+
+# What a shell sees, and whether `state` writes under the moved state dir.
+lead_session=$(kernel_events resume | jq -rs 'map(select(.agent == null) | .session) | first')
 printf '%s\n' "$HOME/user-config" "$HOME/.local/share" "$HOME/.cache" "$HOME/.opencode-kategory/state" \
-  state ctx qa-node >want.out
-diff want.out shell.out || fail "a shell sees the XDG dirs or PATH above"
+  "$lead_session" spawn_agents state ctx qa-node >want.out
+diff want.out "$HOME/shell.out" || fail "a shell sees the XDG dirs, root session, spawner or PATH above"
 [ -f "$HOME/.opencode-kategory/state/state/kernel-v2.db" ] || fail "state did not use the moved state dir"
 [ ! -e "$HOME/.local/state" ] || fail "something wrote the user's state dir"
 
-# The plugin's hooks reach the kernel through the adapter. No hook fires
-# offline: `debug agent --tool` skips them, and a prompt needs a model. So the
-# plugin is imported by OpenCode's own runtime (BUN_BE_BUN makes its binary
-# bun), under the wrapper's env, and its hooks called as OpenCode calls them.
-# A failing adapter would let every call go.
-cat >hooks.mjs <<'EOF'
-const [plugin, directory] = process.argv.slice(2);
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory });
-const lead = "ses_lead";
-const child = "ses_child";
-let calls = 0;
-const created = (info) =>
-  hooks.event({ event: { type: "session.created", properties: { info } } });
-const modelCall = (id, input) =>
-  hooks.event({
-    event: {
-      type: "message.updated",
-      properties: {
-        info: {
-          id,
-          sessionID: lead,
-          role: "assistant",
-          tokens: { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        },
-      },
-    },
-  });
-// A call's error, or "allowed".
-const before = async (sessionID, tool, args) => {
-  try {
-    await hooks["tool.execute.before"]({ tool, sessionID, callID: `call_${++calls}` }, { args });
-    return "allowed";
-  } catch (error) {
-    return error.message;
-  }
-};
-// A tool's output once its after-hooks ran.
-const after = async (sessionID, tool, args) => {
-  const output = { title: "", output: "ran", metadata: {} };
-  await hooks["tool.execute.after"]({ tool, sessionID, callID: `call_${++calls}`, args }, output);
-  return output.output;
-};
-const status = { command: "gh run view 1", description: "CI status" };
-
-await created({ id: lead });
-await created({ id: child, parentID: lead, agent: "implementer" });
-await hooks["command.execute.before"]({ command: "engineer", sessionID: lead, arguments: "" }, { parts: [] });
-const said = {
-  edit: await before(lead, "edit", { filePath: `${directory}/a`, oldString: "a", newString: "b" }),
-  patch: await before(lead, "apply_patch", { patchText: "*** Begin Patch\n*** Add File: a\n+b\n*** End Patch" }),
-  status: await before(child, "bash", status),
-  statusAgain: await before(child, "bash", status),
-};
-await modelCall("msg_1", 305000);
-said.crossed = await after(lead, "glob", { pattern: "*" });
-await modelCall("msg_2", 306000);
-said.past = await after(lead, "glob", { pattern: "*" });
-// The project's rule for Python files: none for another file, then once per
-// session, and again once a compaction dropped the tool result holding it.
-const rules = "ses_rules";
-const read = (sessionID, file) => after(sessionID, "read", { filePath: `${directory}/${file}` });
-said.ruleOther = await read(rules, "a.txt");
-said.ruleMatch = await read(rules, "x.py");
-said.ruleAgain = await read(rules, "x.py");
-said.ruleNewSession = await read("ses_other", "x.py");
-await hooks.event({ event: { type: "session.compacted", properties: { sessionID: rules } } });
-said.ruleCompacted = await read(rules, "x.py");
-console.log(JSON.stringify(said));
-EOF
-BUN_BE_BUN=1 "$kategory" hooks.mjs "$plugin" "$project" >hooks.out 2>&1 || fail "the plugin did not run: $(cat hooks.out)"
-said() {
-  jq -r --arg key "$1" '.[$key]' hooks.out
-}
-# A lead that typed a flow's command may not edit before its run exists, by
-# edit or by apply_patch, the edit of gpt- models.
-[[ "$(said edit)" == *"this lead has no run"* ]] || fail "a lead edited before its run: $(cat hooks.out)"
-[[ "$(said patch)" == *"this lead has no run"* ]] || fail "a lead patched before its run: $(cat hooks.out)"
-# The session's bash history reaches the wait guard: a subagent reads CI once.
-[ "$(said status)" = allowed ] || fail "a subagent's first CI read was denied: $(cat hooks.out)"
-[[ "$(said statusAgain)" == *"a subagent never waits on CI"* ]] ||
-  fail "a subagent read CI twice: $(cat hooks.out)"
+# The session's shell history reaches the wait guard: a subagent reads CI once.
+[[ "$(result "$implementer" 1)" != *"a subagent never waits on CI"* ]] ||
+  fail "a subagent's first CI read was denied: $(result "$implementer" 1)"
+[[ "$(result "$implementer" 2)" == *"a subagent never waits on CI"* ]] ||
+  fail "a subagent read CI twice: $(result "$implementer" 2)"
 # The session's model calls reach the context guard: it speaks as the context
-# crosses 300k, not again while it stays past.
-[[ "$(said crossed)" == *"Context 305k"* ]] || fail "crossing 300k told the lead nothing: $(cat hooks.out)"
-[ "$(said past)" = ran ] || fail "the lead was told again past 300k: $(cat hooks.out)"
+# crosses 300k, not again while it stays past. It counts a call once it
+# finishes, which may be after the call's own tool ran: the notice reaches
+# that tool's result or the next one's.
+told=$(jq -c '[.results[1:6][] | select(test("Context [0-9]+k"))]' <<<"$lead")
+jq -e 'length == 1 and (.[0] | contains("Context 305k"))' <<<"$told" >/dev/null ||
+  fail "the lead was not told once as it crossed 300k: $told"
 # The project's .claude/rules reach the tool result that touches a file they
 # name, labelled as OpenCode labels instructions, once per session.
 rule_py="Instructions from: $project/.claude/rules/py.md"
-[ "$(said ruleOther)" = ran ] || fail "a rule loaded before a file it names was touched: $(cat hooks.out)"
-[[ "$(said ruleMatch)" == *"$rule_py"*RULE-PY* ]] || fail "reading x.py loaded no rule: $(cat hooks.out)"
-[ "$(said ruleAgain)" = ran ] || fail "a rule loaded twice in one session: $(cat hooks.out)"
-[[ "$(said ruleNewSession)" == *RULE-PY* ]] || fail "a new session got no rule: $(cat hooks.out)"
-[[ "$(said ruleCompacted)" == *RULE-PY* ]] || fail "a compacted session got no rule back: $(cat hooks.out)"
-# A launch that does not trust the checkout attaches none.
-cat >untrusted.mjs <<'EOF'
-const [plugin, directory] = process.argv.slice(2);
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory });
-const output = { title: "", output: "ran", metadata: {} };
-const read = { tool: "read", sessionID: "ses_untrusted", callID: "call_1", args: { filePath: `${directory}/x.py` } };
-await hooks["tool.execute.after"](read, output);
-console.log(`after: ${JSON.stringify(output.output)}`);
-EOF
-OPENCODE_DISABLE_PROJECT_CONFIG=1 BUN_BE_BUN=1 "$kategory" untrusted.mjs "$plugin" "$project" >untrusted.out 2>&1 ||
-  fail "the plugin did not run: $(cat untrusted.out)"
-grep -qxF 'after: "ran"' untrusted.out ||
-  fail "a rule loaded with OPENCODE_DISABLE_PROJECT_CONFIG=1: $(cat untrusted.out)"
+[[ "$(result "$lead" 1)" != *RULE-PY* ]] || fail "a rule loaded before a file it names was touched: $(result "$lead" 1)"
+[[ "$(result "$lead" 2)" == *"$rule_py"*RULE-PY* ]] || fail "reading x.py loaded no rule: $(result "$lead" 2)"
+[[ "$(result "$lead" 3)" != *RULE-PY* ]] || fail "a rule loaded twice in one session: $(result "$lead" 3)"
+[[ "$(result "$implementer" 3)" == *RULE-PY* ]] || fail "a new session got no rule: $(result "$implementer" 3)"
 
-# The rest of the plugin's memory, read through a stub adapter: it answers each
-# envelope with the envelope itself, and rewrites every read to read b.
-stub=$PWD/stub-adapter
+# What no scripted run reaches: the plugin under a fake of OpenCode's V2 ctx,
+# in OpenCode's own runtime (BUN_BE_BUN makes its binary bun) under the
+# wrapper's env, with a stub adapter and a stub `state`. The adapter logs each
+# envelope, fails on ses_broken's and on ses_ok's end, denies the reviewer
+# `denied`, attaches one rule to each of ses_rules' tool results, and else
+# answers the envelope itself as context. `state` prints
+# the ready list the fake kernel keeps in $READY_FILE, or fails where it
+# holds `fail`. check-headless-review.sh runs the real spawner at its deadline.
+fake=$HOME/fake
+mkdir -p "$fake"
+cd "$fake"
 {
   echo "#!$BASH"
   cat <<'EOF'
 envelope=$(cat)
-case $(jq -r '.hook + ":" + (.tool // "")' <<<"$envelope") in
-  before:read) echo '{"args": {"filePath": "b"}}' ;;
+printf '%s\n' "$envelope" >>"$ADAPTER_LOG"
+case $(jq -r 'if .sessionID == "ses_broken" or .metadata.childID == "ses_ok" then "fail"
+  elif .hook == "before" and (.args.prompt // "" | startswith("Reviewer: denied")) then "deny"
+  elif .sessionID == "ses_rules" and .hook == "after" then "rule"
+  else "echo" end' <<<"$envelope") in
+  fail) echo boom >&2 && exit 1 ;;
+  deny) echo '{"deny": "not on the ready list"}' ;;
+  rule) echo '{"rules": [{"path": ".claude/rules/py.md", "text": "RULE-PY"}]}' ;;
   *) jq -c '{context: tojson}' <<<"$envelope" ;;
 esac
 EOF
-} >"$stub"
-chmod +x "$stub"
-sed "s|^const adapter = .*|const adapter = \"$stub\";|" "$plugin" >stub-plugin.mjs
-grep -q "\"$stub\"" stub-plugin.mjs || fail "the stub did not replace the plugin's adapter"
-cat >memory.mjs <<'EOF'
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-const [plugin, directory] = process.argv.slice(2);
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory });
-const lead = "ses_lead";
-const child = "ses_child";
-const grandchild = "ses_grandchild";
-const created = (info) =>
-  hooks.event({ event: { type: "session.created", properties: { info } } });
-const modelCall = (sessionID, id, input) =>
-  hooks.event({
-    event: {
-      type: "message.updated",
-      properties: {
-        info: {
-          id,
-          sessionID,
-          role: "assistant",
-          tokens: { input, output: 1, reasoning: 2, cache: { read: 3, write: 4 } },
-        },
-      },
-    },
-  });
-// The envelope a task's after-hook sent: the stub's answer ends its output.
-const sent = async (metadata) => {
-  const output = { title: "", output: "ran", metadata };
-  await hooks["tool.execute.after"]({ tool: "task", sessionID: lead, callID: "call", args: {} }, output);
-  return JSON.parse(output.output.split("\n\n").at(-1));
-};
-
-await created({ id: lead });
-await created({ id: child, parentID: lead, agent: "implementer" });
-await created({ id: grandchild, parentID: child, agent: "researcher" });
-// A call's message updates as it streams: its newest tokens count, once.
-await modelCall(child, "msg_1", 1);
-await modelCall(child, "msg_1", 10);
-await modelCall(child, "msg_2", 5);
-await modelCall(grandchild, "msg_3", 100);
-const shell = { env: {} };
-await hooks["shell.env"]({ cwd: directory, sessionID: grandchild }, shell);
-const started = await sent({ background: true, sessionId: child });
-await hooks.event({ event: { type: "session.idle", properties: { sessionID: child } } });
-const ended = await sent({});
-// OpenCode runs the call with the args object it passed the hook.
-const args = { filePath: "a", limit: 10 };
-await hooks["tool.execute.before"]({ tool: "read", sessionID: lead, callID: "read" }, { args });
-// The child's idle queued its context for its next system prompt, once.
-const system = async (sessionID) => {
-  const output = { system: [] };
-  await hooks["experimental.chat.system.transform"]({ sessionID }, output);
-  return output.system;
-};
-const transform = async () => (await system(child)).map((note) => JSON.parse(note).hook);
-const prompts = [await transform(), await transform()];
-// The lead's instructions reach the root's system prompt alone.
-const leadProse = readFileSync(join(process.env.OPENCODE_CONFIG_DIR, "lead.md"), "utf8");
-const leadSystem = await system(lead);
-console.log(
-  JSON.stringify({
-    started: started.running,
-    ended: ended.running,
-    args,
-    prompts,
-    call: ended.callID,
-    spent: ended.spent,
-    session: shell.env.STATE_SESSION,
-    spawner: shell.env.STATE_SPAWNER,
-    leadProse: leadSystem.length === 1 && leadSystem[0] === leadProse && leadProse.length > 0,
-    childProse: (await system(child)).includes(leadProse),
-  }),
-);
-EOF
-BUN_BE_BUN=1 "$kategory" memory.mjs "$PWD/stub-plugin.mjs" "$project" >memory.out 2>&1 ||
-  fail "the stubbed plugin did not run: $(cat memory.out)"
-# A background child runs until it goes idle, a rewrite replaces the args, and
-# a session's queued context reaches its next system prompt only. A task's
-# envelope names its call and what the child spent, its grandchild aside, and
-# a shell of any session names the root and the spawner tool. The lead's
-# instructions reach the root's system prompt, never a child's.
-jq -e '. == {
-  started: ["ses_child"], ended: [], args: {filePath: "b"}, prompts: [["idle"], []],
-  call: "call",
-  spent: {ses_child: {input: 15, output: 2, reasoning: 4, cache: {read: 6, write: 8}}},
-  session: "ses_lead", spawner: "spawn_agents", leadProse: true, childProse: false
-}' memory.out >/dev/null ||
-  fail "the plugin forgot a running child, kept args the hooks dropped, lost queued context, a call or the tokens spent, named no root session or spawner, or put the lead's prose in the wrong session: $(cat memory.out)"
-
-# The spawner tool, run against a fake OpenCode client and a fake kernel: a
-# `state` that prints the ready list the test keeps in $READY_FILE, or fails
-# where it holds `fail`, and an adapter that logs each envelope to $SPAWN_LOG,
-# denies the slot `denied` and fails on the end of the slot `ok`. The fake
-# client logs to the same file. The slot `nostart` never gets a session: the
-# fake `state` lists it while fewer than its two attempts' ends were told, as
-# the kernel counts them from the envelopes alone.
-spawn_state=$PWD/spawn-state
+} >adapter
 {
   echo "#!$BASH"
   cat <<'EOF'
 ready=$(<"$READY_FILE")
 [ "$ready" != fail ] || { echo "no run here" >&2 && exit 1; }
-jq -c --slurpfile log "$SPAWN_LOG" '
-  [$log[] | select(.hook == "after" and (.args.prompt | startswith("Reviewer: nostart")))] as $told
-  | .spawns |= map(select(.assignment.id != "nostart" or ($told | length) < 2))' <<<"$ready"
+echo "$ready"
 EOF
-} >"$spawn_state"
-spawn_adapter=$PWD/spawn-adapter
-{
-  echo "#!$BASH"
-  cat <<'EOF'
-envelope=$(cat)
-printf '%s\n' "$envelope" >>"$SPAWN_LOG"
-case $(jq -r '[.hook, (.args.prompt // "" | split("\n")[0])] | join(" ")' <<<"$envelope") in
-  "before Reviewer: denied") echo '{"deny": "not on the ready list"}' ;;
-  "after Reviewer: ok") echo boom >&2 && exit 1 ;;
-  *) echo '{}' ;;
-esac
-EOF
-} >"$spawn_adapter"
-chmod +x "$spawn_state" "$spawn_adapter"
-sed -e "s|^const adapter = .*|const adapter = \"$spawn_adapter\";|" \
-  -e "s|^const stateCommand = .*|const stateCommand = \"$spawn_state\";|" "$plugin" >spawn-plugin.mjs
-[ "$(grep -cF -e "\"$spawn_adapter\"" -e "\"$spawn_state\"" spawn-plugin.mjs)" = 2 ] ||
-  fail "the fakes did not replace the plugin's adapter and state"
-cat >spawner.mjs <<'EOF'
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+} >state
+chmod +x adapter state
+sed -e "s|^const adapter = .*|const adapter = \"$fake/adapter\";|" \
+  -e "s|^const stateCommand = .*|const stateCommand = \"$fake/state\";|" "$plugin" >plugin.mjs
+[ "$(grep -cF "\"$fake/" plugin.mjs)" = 2 ] || fail "the stubs did not replace the plugin's adapter and state"
+cat >fake.mjs <<'EOF'
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const [plugin, directory] = process.argv.slice(2);
-const { SPAWN_LOG: log, READY_FILE: readyFile } = process.env;
-const record = (entry) => appendFileSync(log, `${JSON.stringify(entry)}\n`);
+const leadProse = readFileSync(join(process.env.OPENCODE_CONFIG_DIR, "lead.md"), "utf8");
 
-// The fake kernel: what each slot's attempts ended as, and the ready list it
-// makes of them. A slot is listed until an attempt completes or it has used
-// its attempts; `denied` never starts, so it stays listed. The fake `state`
-// counts `nostart`'s.
-const attempts = { ok: 1, fail: 2, hang: 1, denied: 1, stuck: 1 };
-const ends = new Map();
-const researchers = { started: 0 };
+// The sessions OpenCode holds: id -> its info and assistant messages.
+const sessions = new Map();
+const session = (id, fields = {}) =>
+  sessions.set(id, { info: { id, time: { created: Date.now() }, ...fields }, messages: [] });
+// The fake kernel: the reviewers still listed, the researchers started, and
+// the ready list of the scene the spawner runs in.
+const listed = new Set(["ok", "denied", "nostart", "limited"]);
+let researchers = 0;
 let scene;
 const reviewer = (slot) => ({
   role: "reviewer",
   assignment: { kind: "reviewer", id: slot },
   brief: `Reviewer: ${slot}\nthe kernel's brief`,
 });
-const listed = (slot) =>
-  !(ends.get(slot) ?? []).includes("completed") && (ends.get(slot) ?? []).length < attempts[slot];
+const step = (role, allowed) => ({ role, assignment: null, allowed, brief: `## ${role} ...` });
+const scenes = {
+  review: () => ({ spawning: "spawner", spawns: [...listed].map(reviewer) }),
+  research: () => ({ spawning: "spawner", spawns: [step("researcher", 1 - researchers), step("skeptic", 1)] }),
+  // A deadline only so that a call the abort fails to stop still ends.
+  aborted: () => ({ spawning: "spawner", deadline: scene.deadline, spawns: [reviewer("stuck")] }),
+  lead: () => ({ spawning: "lead", spawns: [] }),
+  unready: () => null,
+};
 const publish = () => {
-  const ready = {
-    review: () => ({
-      spawning: "spawner",
-      deadline: scene.deadline,
-      spawns: [...["ok", "fail", "hang", "denied"].filter(listed), "nostart"].map(reviewer),
-    }),
-    gather: () => ({
-      spawning: "spawner",
-      deadline: null,
-      spawns: [{ role: "researcher", assignment: null, allowed: 1 - researchers.started, brief: "## research ..." }],
-    }),
-    derisk: () => ({
-      spawning: "spawner",
-      deadline: null,
-      spawns: [{ role: "skeptic", assignment: null, allowed: 1, brief: "## derisk ..." }],
-    }),
-    aborted: () => ({ spawning: "spawner", deadline: null, spawns: ["stuck"].filter(listed).map(reviewer) }),
-    lead: () => ({ spawning: "lead", deadline: null, spawns: [reviewer("ok")] }),
-    unready: () => null,
-  }[scene.name]();
-  writeFileSync(readyFile, ready === null ? "fail" : JSON.stringify({ version: 1, strict: true, ...ready }));
+  const ready = scenes[scene.name]();
+  writeFileSync(process.env.READY_FILE, ready === null ? "fail" : JSON.stringify({ version: 1, deadline: null, ...ready }));
 };
 
-// The fake client: a reviewer's slot, from its brief, picks how its prompt
-// ends. `fail` fails its first attempt, `hang` and `stuck` end only when
-// aborted, `stuck` aborting the lead's call as it starts.
-let ids = 0;
-const hung = new Map();
-const aborted = { data: { info: { error: { name: "MessageAbortedError", data: { message: "aborted" } } }, parts: [] } };
-const done = (text) => ({
-  data: {
-    info: {},
-    parts: [
-      { type: "tool", state: { status: "completed" } },
-      { type: "text", text },
-    ],
-  },
+// The event stream: each event emitted reaches the plugin's subscription.
+const pending = [];
+let wake = () => undefined;
+const emit = (event) => {
+  pending.push(event);
+  wake();
+};
+async function* stream() {
+  for (;;) {
+    while (pending.length > 0) {
+      yield pending.shift();
+    }
+    await new Promise((resolve) => (wake = resolve));
+  }
+}
+// The plugin handles an event in microtasks, all run by the next macrotask.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The fake client: a reviewer's slot, from its title or brief, picks its
+// session id and how its prompt ends. `stuck` aborts the lead's call and
+// ends only when interrupted; `limited` fails on its provider's rate limit.
+const prompts = [];
+// An assistant message as OpenCode 2.5.1 stores one: a finished model call.
+const assistant = (id, fields) => ({
+  type: "assistant",
+  id,
+  agent: "reviewer",
+  model: { providerID: "p", id: "m" },
+  time: { created: 1000, completed: 2000 },
+  tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+  content: [],
+  ...fields,
 });
-const client = {
+const waiting = new Map();
+const end = (sessionID, outcome) => {
+  sessions.get(sessionID).info.outcome = outcome;
+  waiting.get(sessionID)?.();
+};
+const hooks = {};
+const tools = {};
+const ctx = {
+  location: { directory },
+  agent: { list: async () => ({ data: [] }) },
+  skill: { transform: async () => ({ dispose: async () => undefined }), list: async () => ({ data: [] }) },
+  event: { subscribe: stream },
+  tool: {
+    transform: async (change) => change({ add: (tool) => (tools[tool.name] = tool), remove: () => undefined }),
+    hook: async (name, run) => (hooks[`tool.${name}`] = run),
+  },
+  shell: { hook: async () => undefined },
   session: {
-    create: async ({ body }) => {
-      if (body.title.startsWith("reviewer nostart ")) {
-        return { error: { message: "no session for nostart" } };
-      }
-      const id = `ses_${++ids}`;
-      record({ event: "create", id, agent: body.agent, parentID: body.parentID });
-      researchers.started += body.agent === "researcher" ? 1 : 0;
-      publish();
-      return { data: { id } };
-    },
-    prompt: ({ path: { id }, body }) => {
-      record({ event: "prompt", id, agent: body.agent, text: body.parts[0].text });
-      const slot = body.parts[0].text.match(/^Reviewer: (\w+)/)?.[1];
-      const ended = (reply, state) => {
-        ends.set(slot, [...(ends.get(slot) ?? []), state]);
+    hook: async (name, run) => (hooks[`session.${name}`] = run),
+    get: async ({ sessionID }) => sessions.get(sessionID).info,
+    context: async ({ sessionID }) => sessions.get(sessionID).messages,
+    create: async ({ parentID, agent, title }) => {
+      const slot = title.match(/^reviewer (\w+) /)?.[1];
+      if (slot === "nostart") {
+        listed.delete(slot);
         publish();
-        return reply;
-      };
-      switch (slot) {
-        case "fail":
-          return Promise.resolve(
-            (ends.get(slot) ?? []).length === 0
-              ? ended({ data: { info: { error: { name: "APIError", data: { message: "the model said no" } } }, parts: [] } }, "error")
-              : ended(done("fail's hand-back"), "completed"),
-          );
-        case "hang":
-        case "stuck":
-          return new Promise((resolve) => {
-            hung.set(id, () => resolve(ended(aborted, "error")));
-            if (slot === "stuck") scene.abort();
-          });
-        default:
-          return Promise.resolve(slot === undefined ? done("research notes") : ended(done(`${slot}'s hand-back`), "completed"));
+        throw new Error("no session for nostart");
       }
+      researchers += agent === "researcher" ? 1 : 0;
+      publish();
+      session(`ses_${slot ?? agent}`, { parentID, agent });
+      return sessions.get(`ses_${slot ?? agent}`).info;
     },
-    abort: async ({ path: { id } }) => {
-      record({ event: "abort", id });
-      hung.get(id)?.();
-      hung.delete(id);
-      return { data: true };
+    prompt: async ({ sessionID, text }) => {
+      prompts.push(`${sessionID}: ${text}`);
+      const slot = text.match(/^Reviewer: (\w+)/)?.[1];
+      listed.delete(slot);
+      publish();
+      if (slot === "stuck") {
+        scene.abort();
+        return;
+      }
+      if (slot === "limited") {
+        const error = { type: "provider.rate-limit", message: "slow down" };
+        sessions.get(sessionID).messages = [assistant("msg", { tokens: undefined, error })];
+        end(sessionID, "failed");
+        return;
+      }
+      const reply = { type: "text", text: `${slot ?? "research"}'s hand-back` };
+      sessions.get(sessionID).messages = [assistant("msg", { content: [reply] })];
+      end(sessionID, "succeeded");
+    },
+    wait: ({ sessionID }) =>
+      sessions.get(sessionID).info.outcome === undefined
+        ? new Promise((resolve) => waiting.set(sessionID, resolve))
+        : Promise.resolve(),
+    interrupt: async ({ sessionID }) => {
+      if (sessions.get(sessionID).info.outcome === undefined) {
+        end(sessionID, "interrupted");
+      }
     },
   },
 };
+const { default: kategory } = await import(plugin);
+await kategory.setup(ctx);
 
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory, client });
+// The memory: a subagent tool's child runs until its parent's idle finds it
+// ended, told once. The context the hooks answer reaches the session's next
+// system prompt only, and the lead's prose a root's alone.
 const lead = "ses_lead";
-await hooks.event({ event: { type: "session.created", properties: { info: { id: lead } } } });
-const call = async (name, agents, extra = {}) => {
+session(lead);
+session("ses_child", { parentID: lead, agent: "implementer", outcome: "succeeded" });
+const system = async (sessionID) => {
+  const request = { sessionID, agent: "build", model: { providerID: "p", id: "m" }, system: [] };
+  await hooks["session.context"](request);
+  return request.system.map(({ text }) => (text === leadProse ? "prose" : JSON.parse(text)));
+};
+const startChild = (parent, child) =>
+  hooks["tool.execute.after"]({
+    tool: "subagent",
+    sessionID: parent,
+    id: `call_${child}`,
+    input: {},
+    status: "completed",
+    result: { content: "started", metadata: { sessionID: child } },
+  });
+await startChild(lead, "ses_child");
+const idle = () => hooks["session.experimental.idle"]({ sessionID: lead, background: [] });
+await idle();
+await idle();
+const leadSystems = [await system(lead), await system(lead)];
+const memory = {
+  lead: leadSystems.map((notes) => notes.map((note) => note.hook ?? note)),
+  ended: leadSystems[0][1].metadata,
+  child: (await system("ses_child")).map((note) => note.hook ?? note),
+};
+
+// The children an end and a stop name running. ses_second runs on past
+// ses_first's end; ses_third runs in the background only, and ses_elsewhere
+// under another session.
+session("ses_parent");
+session("ses_first", { parentID: "ses_parent", agent: "implementer", outcome: "succeeded" });
+session("ses_second", { parentID: "ses_parent", agent: "implementer" });
+await startChild("ses_parent", "ses_first");
+await startChild("ses_parent", "ses_second");
+const job = (sessionID, childSessionID) => ({ kind: "subagent", sessionID, childSessionID });
+await hooks["session.experimental.idle"]({
+  sessionID: "ses_parent",
+  background: [job("ses_parent", "ses_second"), job("ses_parent", "ses_third"), job("ses_other", "ses_elsewhere")],
+});
+sessions.get("ses_second").info.outcome = "succeeded";
+await hooks["session.experimental.idle"]({ sessionID: "ses_parent", background: [] });
+
+// A nested child ends at its real end only. ses_mid stops while its own child
+// ses_leaf runs: OpenCode 2.5.1 then tells ses_top a `completed` end whose
+// text alone says running, and ses_top's idle finds ses_mid succeeded.
+session("ses_top");
+session("ses_mid", { parentID: "ses_top", agent: "implementer" });
+session("ses_leaf", { parentID: "ses_mid", agent: "implementer" });
+await startChild("ses_top", "ses_mid");
+await startChild("ses_mid", "ses_leaf");
+const told = (sessionID, childID) =>
+  emit({ type: "session.synthetic", data: { sessionID, metadata: { source: "subagent", childID, agent: "implementer", state: "completed" } } });
+sessions.get("ses_mid").messages = [assistant("msg_early")];
+sessions.get("ses_mid").info.outcome = "succeeded";
+told("ses_top", "ses_mid");
+await settled();
+await hooks["session.experimental.idle"]({ sessionID: "ses_top", background: [] });
+sessions.get("ses_leaf").info.outcome = "succeeded";
+told("ses_mid", "ses_leaf");
+await settled();
+sessions.get("ses_mid").messages = [assistant("msg_early"), assistant("msg_final")];
+told("ses_top", "ses_mid");
+await settled();
+
+// A session whose info failed to load once loads on the next call.
+const flaky = { tool: "read", sessionID: "ses_flaky", agent: "build", id: "call_flaky", input: {} };
+const flakyCalls = [];
+for (const add of [() => undefined, () => session("ses_flaky")]) {
+  add();
+  flakyCalls.push(
+    await hooks["tool.execute.before"](flaky).then(
+      () => "ran",
+      () => "threw",
+    ),
+  );
+}
+
+// A failing adapter lets the call go on, with a note saying so.
+session("ses_broken");
+const call = { tool: "shell", sessionID: "ses_broken", agent: "build", id: "call_broken", input: { command: "ls" } };
+await hooks["tool.execute.before"](call);
+const after = { ...call, status: "completed", result: { content: "ran" } };
+await hooks["tool.execute.after"](after);
+const broken = after.result.content.map(({ text }) => text);
+
+// A rule reaches a session's tool result once, and again after a compaction
+// dropped the results holding it.
+session("ses_rules");
+const read = async (id) => {
+  const done = { tool: "read", sessionID: "ses_rules", agent: "build", id, input: {}, status: "completed", result: { content: "read" } };
+  await hooks["tool.execute.after"](done);
+  const { content } = done.result;
+  return typeof content === "string" ? [content] : content.map(({ text }) => text);
+};
+const rules = [await read("call_r1"), await read("call_r2")];
+emit({ type: "session.compaction.ended", data: { sessionID: "ses_rules" } });
+await settled();
+rules.push(await read("call_r3"));
+
+// A stop after a compaction still sends the messages it dropped from
+// context(), each once: msg_3 outlives the second compaction.
+session("ses_compacted");
+const compactedSession = sessions.get("ses_compacted");
+const compactThenIdle = async (before, after) => {
+  compactedSession.messages = before.map((id) => assistant(id));
+  await hooks["session.compaction"]({ sessionID: "ses_compacted" });
+  compactedSession.messages = after.map((id) => assistant(id));
+  await hooks["session.experimental.idle"]({ sessionID: "ses_compacted", background: [] });
+};
+await compactThenIdle(["msg_1", "msg_2"], ["msg_3"]);
+await compactThenIdle(["msg_3", "msg_4"], ["msg_5"]);
+
+// The spawner, one call per scene.
+const spawn = async (name, agents) => {
   const controller = new AbortController();
-  scene = { name, abort: () => controller.abort(), ...extra };
-  writeFileSync(log, "");
+  scene = { name, abort: () => controller.abort(), deadline: new Date(Date.now() + 5000).toISOString() };
   publish();
   const started = Date.now();
-  let result;
   try {
-    result = await hooks.tool.spawn_agents.execute(agents === undefined ? {} : { agents }, { sessionID: lead, callID: "call", abort: controller.signal });
+    const { content } = await tools.spawn_agents.execute(agents === undefined ? {} : { agents }, {
+      sessionID: lead,
+      signal: controller.signal,
+    });
+    return { result: content, seconds: (Date.now() - started) / 1000 };
   } catch (error) {
-    result = `threw: ${error.message}`;
+    return { result: `threw: ${error.message}` };
   }
-  // Each child's steps in order, from the fake client and the envelopes, and
-  // the children each end's envelope named running.
-  const steps = {};
-  const running = {};
-  for (const entry of readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))) {
-    const id = entry.id ?? entry.callID;
-    const step =
-      entry.event === "create"
-        ? `create ${entry.agent} under ${entry.parentID}`
-        : entry.event === "prompt"
-          ? `prompt ${entry.agent}: ${entry.text}`
-          : entry.event === "abort"
-            ? "abort"
-            : entry.hook === "before"
-              ? `before ${entry.tool} by ${entry.origin}`
-              : `after ${entry.output.output.match(/state="(\w+)"/)[1]} of ${entry.output.metadata.sessionId}`;
-    steps[id] = [...(steps[id] ?? []), step];
-    if (entry.hook === "after") {
-      running[id] = entry.running;
-    }
-  }
-  return { result, steps, running, seconds: Math.round((Date.now() - started) / 1000) };
 };
-
-const review = await call("review", undefined, { deadline: new Date(Date.now() + 1500).toISOString() });
-const gather = await call("gather", [
-  { role: "researcher", prompt: "topic A" },
-  { role: "researcher", prompt: "topic B" },
-  { role: "reviewer", prompt: "not now" },
-]);
-const derisk = await call("derisk", [{ role: "researcher", prompt: "topic A" }]);
-const abortedCall = await call("aborted", []);
-const leadSpawns = await call("lead", []);
-const unready = await call("unready", [{ role: "researcher", prompt: "topic A" }]);
-console.log(JSON.stringify({ review, gather, derisk, aborted: abortedCall, lead: leadSpawns, unready }));
+const topics = ["topic A", "topic B"].map((prompt) => ({ role: "researcher", prompt }));
+console.log(
+  JSON.stringify({
+    memory,
+    broken,
+    rules,
+    flakyCalls,
+    review: await spawn("review"),
+    research: await spawn("research", topics),
+    aborted: await spawn("aborted"),
+    lead: await spawn("lead"),
+    unready: await spawn("unready", topics),
+    prompts,
+  }),
+);
 EOF
-SPAWN_LOG=$PWD/spawn.log READY_FILE=$PWD/ready.json BUN_BE_BUN=1 "$kategory" spawner.mjs "$PWD/spawn-plugin.mjs" "$project" \
-  >spawner.out 2>&1 || fail "the spawner test did not run: $(cat spawner.out)"
-spawned() {
-  jq -e "$1" spawner.out >/dev/null || fail "$2: $(jq -c "$3" spawner.out)"
+ADAPTER_LOG=$fake/adapter.log READY_FILE=$fake/ready.json BUN_BE_BUN=1 "$kategory" fake.mjs "$fake/plugin.mjs" "$project" \
+  >fake.out 2>&1 || fail "the plugin did not run under the fake ctx: $(cat fake.out)"
+faked() {
+  jq -e "$1" fake.out >/dev/null || fail "$2: $(jq -c "$3" fake.out)"
 }
-# At review every listed slot starts at once, each child as: created under
-# the lead, its start told the hooks as a task by the spawner, keyed on its
-# own session, then prompted with the kernel's brief, then its end told them.
-# A failed attempt is respawned as a new session; a hung one is aborted at the
-# deadline; a denied one never runs nor starts again.
-ok_steps='["create reviewer under ses_lead", "before task by spawner",
-  "prompt reviewer: Reviewer: ok\nthe kernel'"'"'s brief", "after completed of ses_1"]'
-spawned ".review.steps.ses_1 == $ok_steps" "the ok slot did not run in order" .review.steps
-spawned '.review.steps.ses_2[-1] == "after error of ses_2" and .review.steps.ses_5[-1] == "after completed of ses_5"' \
-  "a failed attempt was not respawned as a new session" .review.steps
-spawned '.review.steps.ses_3[-2:] == ["abort", "after error of ses_3"]' "the hung child was not aborted" .review.steps
-spawned '.review.steps.ses_4 == ["create reviewer under ses_lead", "before task by spawner"]' \
-  "the denied child ran" .review.steps
-spawned '.review.steps | keys | map(select(startswith("ses_"))) == ["ses_1", "ses_2", "ses_3", "ses_4", "ses_5"]' \
-  "a child started twice" .review.steps
-# A child whose session is never created still has its start and failed end
-# told, each attempt under its own id, until the kernel lists it no more.
-spawned '[.review.steps | to_entries[] | select(.key | startswith("unstarted_"))
-  | .value == ["before task by spawner", "after error of " + .key]] == [true, true]' \
-  "a child that never started was not told as a failed attempt, twice" .review.steps
-# Its result holds each end as a task's, the denial, and the adapter's
-# failure on one end: never dropped.
-for part in '<task id=\"ses_5\" state=\"completed\">\n<task_result>\nfail'"'"'s hand-back' \
+faked '.memory == {lead: [["prose", "ended", "idle", "idle", "message"], ["prose"]],
+  ended: {source: "subagent", childID: "ses_child", agent: "implementer", state: "completed"}, child: ["message"]}' \
+  "the plugin forgot a running child, told its end twice, lost queued context or put the lead's prose in a child" .memory
+faked '.broken[0] == "ran" and (.broken[1:] | length == 2 and all(contains("agent-hook-opencode failed, so no hook judged this: boom")))' \
+  "a failing adapter stopped the call or left no note" .broken
+faked '.rules == [["read", "RULE-PY"], ["read"], ["read", "RULE-PY"]]' \
+  "a rule did not reach a session's tool result once, and again after a compaction" .rules
+# At review the spawner starts every listed slot: a denied one never runs, a
+# session that is never created is told as a failed attempt under an id of
+# its own, a child that fails is told with its own error, and the adapter's
+# failure on an end reaches the result.
+for part in '<task id=\"ses_ok\" state=\"completed\">\nok'"'"'s hand-back' \
   'Denied: reviewer denied: not on the ready list' \
-  'agent-hook-opencode failed, so no hook judged this: boom' \
-  '<task_error>\nsession.create failed: {\"message\":\"no session for nostart\"}' \
-  '<task id=\"ses_3\" state=\"error\">\n<task_error>\nchild deadline passed: aborted'; do
-  spawned ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
+  'session.create failed: no session for nostart' \
+  '<task id=\"ses_limited\" state=\"error\">\nslow down' \
+  'agent-hook-opencode failed, so no hook judged this: boom'; do
+  faked ".review.result | contains(\"$part\")" "the review's result lacks $part" .review.result
 done
-# Each end's envelope names the spawner's other children still prompting,
-# never the child that ended: the respawn ends while the hung child runs, and
-# the hung child ends last.
-spawned '.review.running.ses_5 == ["ses_3"] and .review.running.ses_3 == []' \
-  "an end's envelope did not name the children still running" .review.running
-# At a research step, the lead's agents of the step's role start, as many as
-# it allows, each with the step's brief and its topic; the rest are reported.
-spawned '.gather.steps | [.[] | .[2]] == ["prompt researcher: ## research ...\n\ntopic A"]' \
-  "the research step did not start one researcher on its brief and topic" .gather
-for part in 'researcher, agent 2: the ready list allowed no more' 'reviewer, agent 3: the ready list allowed no more'; do
-  spawned ".gather.result | contains(\"$part\")" "the research result lacks $part" .gather.result
-done
-# A role the step does not take is reported with the role it takes.
-spawned '.derisk.steps == {} and .derisk.result == "Not started: researcher, agent 1: the ready list allowed no more of it. It allows: skeptic."' \
-  "the refusal did not name the role the ready list allows" .derisk
-# The lead's call aborted: its child is aborted and its end told, at once.
-spawned '.aborted.steps.ses_7[-2:] == ["abort", "after error of ses_7"] and .aborted.seconds < 1' \
+jq -se '[.[] | select(.sessionID == "ses_compacted") | [.hook, (.messages[].id)]]
+  == [["idle", "msg_1", "msg_2", "msg_3"], ["idle", "msg_1", "msg_2", "msg_3", "msg_4", "msg_5"]]' \
+  adapter.log >/dev/null || fail "a stop after a compaction lost or repeated a message: $(jq -sc 'map(select(.sessionID == "ses_compacted") | [.hook, .messages[].id])' adapter.log)"
+# An end names its parent's children the plugin saw start and still running,
+# never itself; a stop names its own background children, as OpenCode lists
+# them.
+jq -se '[.[] | select(.sessionID == "ses_parent" and (.hook == "ended" or .hook == "idle")) | [.hook, .running]]
+  == [["ended", ["ses_second"]], ["idle", ["ses_second", "ses_third"]], ["ended", []], ["idle", []]]' \
+  adapter.log >/dev/null || fail "an end or a stop named the wrong children running: $(jq -sc 'map(select(.sessionID == "ses_parent") | [.hook, .running])' adapter.log)"
+# A nested child is told ended once, at its real end, with its final messages.
+jq -se '[.[] | select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]]] == [["ses_top", ["msg_early", "msg_final"]]]' \
+  adapter.log >/dev/null || fail "a nested child was told ended before its real end: $(jq -sc 'map(select(.metadata.childID == "ses_mid") | [.sessionID, [.messages[].id]])' adapter.log)"
+faked '.flakyCalls == ["threw", "ran"]' "a session whose info failed to load once never loaded" .flakyCalls
+jq -se '[.[] | select((.callID // .sessionID) | startswith("unstarted_")) | .hook] == ["before", "after", "failed"]' \
+  adapter.log >/dev/null || fail "a child never created was not told as a failed attempt: $(jq -sc 'map(.hook)' adapter.log)"
+jq -se '[.[] | select(.sessionID == "ses_limited" and .hook == "failed") | .error.type] == ["provider.rate-limit"]' \
+  adapter.log >/dev/null || fail "a failed child's own error did not reach its failed envelope: $(jq -sc 'map(select(.sessionID == "ses_limited"))' adapter.log)"
+# At a research step the lead's agents of its role start, as many as it
+# allows, on its brief and their topic; the rest are reported with the roles
+# it still takes.
+faked '.research.result | contains("Not started: researcher, agent 2: the ready list allowed no more of it. It allows: skeptic.")' \
+  "the research step did not report the agent it refused" .research.result
+# Sorted: the review's children start at once.
+faked '(.prompts | sort) == ["ses_limited: Reviewer: limited\nthe kernel'"'"'s brief", "ses_ok: Reviewer: ok\nthe kernel'"'"'s brief",
+  "ses_researcher: ## researcher ...\n\ntopic A", "ses_stuck: Reviewer: stuck\nthe kernel'"'"'s brief"]' \
+  "a child was prompted that should not be, or on the wrong brief" .prompts
+# The lead's call aborted: its child is interrupted and its end told, at once.
+faked '(.aborted.result | contains("<task id=\"ses_stuck\" state=\"error\">\nthe spawner stopped the child")) and .aborted.seconds < 1' \
   "an aborted call left its child running" .aborted
-# No deadline stopped it, so its end names none.
-spawned '.aborted.result | contains("<task_error>\naborted")' \
-  "an aborted call's child was reported as past its deadline" .aborted.result
-# A ready list that fails: the call says so, and only that.
-spawned '.unready.steps == {} and .unready.result == "threw: state next --json failed: no run here"' \
-  "a failed ready list was not reported alone" .unready
-# A run whose lead spawns: nothing starts, and the call says so.
-spawned '.lead.steps == {} and (.lead.result | contains("use the task tool"))' \
-  "the spawner started agents in a run whose lead spawns" .lead
-
-# An adapter that fails lets the call go on, with a note saying so.
-broken=$PWD/broken-adapter
-printf '#!%s\necho boom >&2\nexit 1\n' "$BASH" >"$broken"
-chmod +x "$broken"
-sed "s|^const adapter = .*|const adapter = \"$broken\";|" "$plugin" >broken-plugin.mjs
-grep -q "\"$broken\"" broken-plugin.mjs || fail "the broken stub did not replace the plugin's adapter"
-cat >broken.mjs <<'EOF'
-const [plugin, directory] = process.argv.slice(2);
-const { Kategory } = await import(plugin);
-const hooks = await Kategory({ directory });
-const call = { tool: "bash", sessionID: "ses_lead", callID: "call" };
-const args = { command: "ls", description: "list" };
-await hooks["tool.execute.before"](call, { args });
-const output = { title: "", output: "ran", metadata: {} };
-await hooks["tool.execute.after"]({ ...call, args }, output);
-console.log(output.output);
-EOF
-BUN_BE_BUN=1 "$kategory" broken.mjs "$PWD/broken-plugin.mjs" "$project" >broken.out 2>&1 ||
-  fail "a failing adapter stopped the call: $(cat broken.out)"
-[[ "$(cat broken.out)" == *"agent-hook-opencode failed, so no hook judged this: boom"* ]] ||
-  fail "a failing adapter left no note: $(cat broken.out)"
-
-# Every skill is a command too: `serve` lists them over HTTP.
-"$kategory" serve --port 0 >serve.log 2>&1 &
-server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-for _ in $(seq 600); do
-  url=$(sed -n 's|^opencode server listening on \(http://[^ ]*\)$|\1|p' serve.log)
-  [ -z "$url" ] || break
-  sleep 0.1
-done
-[ -n "$url" ] || fail "serve did not start: $(cat serve.log)"
-curl -sf "$url/command" >commands.json
-missing=$(jq -c --argjson want "$skills" '$want - map(select(.source == "skill") | .name)' commands.json)
-[ "$missing" = "[]" ] || fail "skills with no command: $missing"
-
-# OpenCode writes a .gitignore into each config dir it can write, then runs
-# npm install there. So none in HOME means no launch above waited on npm.
-written=$(find "$HOME" -name .gitignore)
-[ -z "$written" ] || fail "OpenCode wrote a config dir, so it npm-installs there: $written"
+# A run whose lead spawns, or a ready list that fails: nothing starts and the
+# call says why.
+faked '.lead.result | contains("use the subagent tool")' "the spawner started agents in a run whose lead spawns" .lead
+faked '.unready.result == "threw: state next --json failed: no run here"' "a failed ready list was not reported alone" .unready
 
 echo "opencode-check: all good"

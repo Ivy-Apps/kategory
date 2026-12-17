@@ -515,9 +515,11 @@ jobs:
           }
           failed=0
           # Its output stays out of the public log, as the review's does.
-          sqlite 'SELECT id, parent_id, agent, model, tokens_input, tokens_output, tokens_reasoning,
-              tokens_cache_read, tokens_cache_write, cost, time_created, time_updated
-            FROM session ORDER BY time_created' -header >"$debug/models.tsv" ||
+          # OpenCode 2 stores a session's model as JSON: {id, providerID, variant?}.
+          sqlite "SELECT id, parent_id, agent, json_extract(model, '\$.id') AS model, tokens_input,
+              tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, cost, time_created,
+              time_updated
+            FROM session_v2 ORDER BY time_created" -header >"$debug/models.tsv" ||
             failed=1
 
           roles="$debug/roles.txt"
@@ -536,7 +538,7 @@ jobs:
             sqlite "SELECT agent, COUNT(*),
                 SUM(tokens_input + tokens_cache_read + tokens_cache_write), SUM(tokens_cache_read),
                 SUM(tokens_output + tokens_reasoning), printf('%.6f', SUM(cost))
-              FROM session GROUP BY agent ORDER BY SUM(cost) DESC" |
+              FROM session_v2 GROUP BY agent ORDER BY SUM(cost) DESC" |
               table "$roles" 'role|sessions|in|cached|out (incl. reasoning)|$' 3
           )"; then section 'Cost per agent' "$cost"; else failed=1; fi
           if waits="$(
