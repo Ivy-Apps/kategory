@@ -7,6 +7,8 @@ This review gives no verdict: it lacks the data one needs.
 - 1 reviewer never handed back.
 - Read 2 of 5 files to review: a verdict needs 70%.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **1 finding** · read 2 of 5 files
 
 ### Blocking (1)
@@ -54,13 +56,18 @@ The limiter resets on restart; the review read too little.
 
 Round 1 · Fuel Max · 12m 34s
 
-5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
+8 subagents: 5 reviewers · 1 skeptic · 2 verifiers
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+Models: 3 on claude-opus-4-5 · 4 on claude-sonnet-4-5 · 1 on the default model
 
-Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+Read 2 of 5 files
 
-Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
+This round: 1 raised → 1 kept → 1 unchecked
+
+Subagent tokens:
+- 5 reviewers: 182K in (82% cached) · 9.3K out
+- 1 skeptic: 30K in · 1.2K out
+- 2 verifiers: 52K in (77% cached) · 2.1K out
 
 </details>
 

@@ -2,6 +2,8 @@
 
 1 blocker must be fixed before merge.
 
+Reviewed commit [0123456](https://github.com/o/r/commit/0123456789abcdef0123456789abcdef01234567)
+
 **3 findings** · 1 nit · read 1 of 1 file
 
 ### Blocking (2)
@@ -27,9 +29,13 @@
 
 Fix the parser first.
 
-- R1 Met: it holds
+</details>
 
-- R2 Not met: the id drops
+<details><summary>Requirements (2)</summary>
+
+- ✅ Met · R1: it holds
+
+- ❌ Not met · R2: the id drops
 
 </details>
 
@@ -82,6 +88,12 @@ Fix the parser first.
 
 Round 2 · Fuel Balanced · 0s
 
-3 reviewers: 3 on the default model
+3 subagents: 3 reviewers
+
+Models: 3 on the default model
+
+Read 1 of 1 file
+
+This round: 3 raised → 2 kept → 2 unchecked
 
 </details>

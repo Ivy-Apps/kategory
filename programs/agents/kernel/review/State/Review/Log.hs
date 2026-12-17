@@ -1035,6 +1035,7 @@ viewOf pr fuel ran assessment verdicts staffing log' findings =
     ReviewView
         { round = currentRound log'
         , pr
+        , headSha = reviewedHead log'
         , fuel
         , ran
         , assessment

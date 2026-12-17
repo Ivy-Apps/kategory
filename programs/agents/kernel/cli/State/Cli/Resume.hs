@@ -102,7 +102,6 @@ import State.Run.Codec (
     handoverReasonText,
     instructionKindText,
     repoText,
-    shaText,
     stopToken,
     taskIdText,
     taskStateKind,
@@ -175,7 +174,7 @@ import State.Run.Work qualified as Work
 import State.Run.Work.Task (TaskWork, childTaskId, pullRequest)
 import State.Run.Work.Task qualified as Task
 import State.Show (jsonText, sqlLoad, sqlText, timeText, tshow)
-import State.Step.Artifact (baseText, epicNameText, nonBlankText)
+import State.Step.Artifact (baseText, epicNameText, nonBlankText, shortSha)
 import State.Step.Catalog (AnyOutcome (..), Layer (..))
 import State.Step.Plan (Outcome (..))
 import State.Table (Steps)
@@ -920,7 +919,7 @@ taskRow fan task =
     , baseText task.base
     , maybe "-" urlText (pullRequest fan task.id)
     , -- A short sha, as git abbreviates one.
-      maybe "-" (Text.take 7 . shaText) (Map.lookup task.id fan.notes.heads)
+      maybe "-" shortSha (Map.lookup task.id fan.notes.heads)
     , maybe "-" (runIdText . (.child.run)) (lastMaybe children)
     ]
         <> extra

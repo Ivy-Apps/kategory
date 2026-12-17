@@ -152,7 +152,7 @@ import State.Run.EventGen (
  )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Step.Artifact (Judgement (..), NonBlank)
+import State.Step.Artifact (Judgement (..), NonBlank, Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -915,7 +915,7 @@ spec = describe "State.Review.Log" $ do
 
     describe "the view" $ do
         it
-            "shows the facts given and the files each reviewer read"
+            "shows the facts given, the commit gather read and the files each reviewer read"
             $ view
                 ( either (error . show) id $
                     readAll
@@ -930,6 +930,7 @@ spec = describe "State.Review.Log" $ do
                     ReviewView
                         { round = round' 1
                         , pr = prUrl
+                        , headSha = Just (Sha "9f8e7d6")
                         , fuel = Balanced
                         , ran = bareRun
                         , assessment = Just (text "the limiter is sound")
@@ -1495,7 +1496,7 @@ limiterDiff :: Diff
 limiterDiff =
     Diff
         { base = Nothing
-        , headSha = Nothing
+        , headSha = Just (Sha "9f8e7d6")
         , lastPosted = Nothing
         , lines = Nothing
         , files =

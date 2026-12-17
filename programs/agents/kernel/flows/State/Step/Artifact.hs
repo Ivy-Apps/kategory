@@ -57,6 +57,7 @@ module State.Step.Artifact (
     taskList,
     tasksInOrder,
     shaText,
+    shortSha,
     urlText,
     branchText,
     repoText,
@@ -575,6 +576,10 @@ tasksInOrder (Tasks tasks) = tasks
 
 shaText :: Sha -> Text
 shaText (Sha sha) = sha
+
+-- | A sha's first 7 hex digits, as @git log --oneline@ abbreviates it by default.
+shortSha :: Sha -> Text
+shortSha = Text.take 7 . shaText
 
 urlText :: Url -> Text
 urlText (Url url) = url

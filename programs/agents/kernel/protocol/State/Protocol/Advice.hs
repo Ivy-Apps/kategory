@@ -338,7 +338,7 @@ import State.Step.Artifact (
     named,
     nonBlankText,
     parseSha,
-    shaText,
+    shortSha,
  )
 import State.Step.Build (Outcome (..), Sing (Draft, SliceS))
 import State.Step.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
@@ -1634,7 +1634,7 @@ sliceLine fuel drawing unreported work slice =
         (True, _) -> case NonEmpty.nonEmpty slice.deps of
             Nothing -> "starts at once"
             Just deps -> "waits on " <> andList deps <> " to merge"
-        (False, MergedAt sha) -> "merged at " <> Text.take 7 (shaText sha)
+        (False, MergedAt sha) -> "merged at " <> shortSha sha
         (False, Built) -> "done" <> briefed <> "; merge its branch into the PR branch"
         (False, _)
             | Just closing <- handbackMissing unreported slice.id standing ->
