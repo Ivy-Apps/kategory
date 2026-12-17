@@ -284,7 +284,12 @@ spec = describe "the texts that need no run" $ do
         it "gives an implementer the slice whose span no other agent holds" $
             beginText
                 steps
-                (begun steps twoSlices implementer (Unlinked (Set.singleton firstSpan) Unprompted))
+                ( begun
+                    steps
+                    twoSlices
+                    implementer
+                    (Unlinked (Set.singleton firstSpan) Unprompted)
+                )
                 (SpawnedWorker implementer)
                 `shouldBe` fromRight
                     ""

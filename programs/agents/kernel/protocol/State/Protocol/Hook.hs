@@ -78,6 +78,7 @@ module State.Protocol.Hook (
     Gate (..),
     wants,
     keyOf,
+    spawnedBegin,
     Delivery (..),
     delivery,
     wantRun,
@@ -401,8 +402,11 @@ earlierFrom = \case
     Just False -> EarlierAllowed
     Nothing -> EarlierAllowed
 
--- | The subagent making the call; the lead is none. Either field is absent when its agent gives none.
-data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole}
+{- | The subagent making the call; the lead is none. Each field is absent
+when its harness gives none. Its prompt is the brief it was spawned with,
+word for word: what binds it to its span when it starts (OpenCode gives none).
+-}
+data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole, prompt :: Maybe Text}
     deriving stock (Eq, Show)
 
 -- | @vocabulary.json@'s tools, in its order.
@@ -569,7 +573,8 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
         Response
             <$> (o .: "usage" >>= maybe (pure noTokens) (withObject "usage" usageOf))
             <*> responseModelOf o
-    -- Both keys are required, as @agent_hook.py@ sends them; null is none.
+    -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
+    -- prompt is optional: left out, as a harness that reads none sends it, is none.
     callerOf = \case
         (Null, role) -> pure (Root (AgentRole <$> role))
         (value, Nothing) ->
@@ -577,7 +582,11 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                 "agent"
                 ( \a ->
                     SpawnedAgent
-                        <$> (Agent . fmap AgentId <$> a .: "id" <*> (fmap AgentRole <$> a .: "role"))
+                        <$> ( Agent . fmap AgentId
+                                <$> a .: "id"
+                                <*> (fmap AgentRole <$> a .: "role")
+                                <*> a .:? "prompt"
+                            )
                 )
                 value
         (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"

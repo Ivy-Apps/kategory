@@ -1004,16 +1004,22 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 said `shouldBe` Just brief
 
         it
-            "gives a reviewer started while two reviewers' spans are open the line naming state brief --self"
+            "gives a reviewer started while two reviewers' spans are open its own brief by its prompt, which state brief --self cannot tell"
             $ \world -> do
                 grouped world
                 _ <- spawn world "r1" "blockers"
                 _ <- spawn world "r2" "G1"
 
-                said <- started world "r1"
+                said <-
+                    contextOf
+                        <$> hook
+                            world
+                            "begin"
+                            (withPrompt "Reviewer: blockers\nReview it.\n" (agentStartedAs "reviewer" "r1"))
                 self <- state world ["brief", "--self"]
 
-                said `shouldSatisfy` maybe False ("`state brief --self`" `Text.isInfixOf`)
+                brief <- briefOf world "blockers"
+                said `shouldBe` Just brief
                 filter ("fix: " `Text.isPrefixOf`) self.err
                     `shouldBe` [ "fix: state brief reviewer --reviewer blockers"
                                , "fix: state brief reviewer --reviewer G1"

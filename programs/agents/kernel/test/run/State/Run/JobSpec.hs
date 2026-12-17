@@ -60,24 +60,34 @@ spec = describe "State.Run.Job" $ do
             starting implementer mempty (Briefed (Set.singleton (SpanId 5))) twoSlices
                 `shouldBe` OneJob (Job (SpanId 5) implementer (Just (OfSlice (sliceId "s2"))))
 
-        it "is the newest of the spans its prompt briefed, past an older one a failed spawn left open" $
-            starting implementer mempty (Briefed (Set.fromList [SpanId 4, SpanId 5])) twoSlices
+        it
+            "is the newest of the spans its prompt briefed, past an older one a failed spawn left open"
+            $ starting
+                implementer
+                mempty
+                (Briefed (Set.fromList [SpanId 4, SpanId 5]))
+                twoSlices
                 `shouldBe` OneJob (Job (SpanId 5) implementer (Just (OfSlice (sliceId "s2"))))
 
-        it "is none when its prompt briefed no open span of its role, though one is open" $
-            starting researcher mempty (Briefed (Set.singleton (SpanId 4))) twoSlices
+        it
+            "is none when its prompt briefed no open span of its role, though one is open"
+            $ starting researcher mempty (Briefed (Set.singleton (SpanId 4))) twoSlices
                 `shouldBe` NoJob
 
-        it "binds distinct agents to distinct spans their prompt briefed, however they start" . hedgehog $ do
-            jobs <- forAll genJobs
-            arrivals <- forAll (Gen.list (Range.linear 0 8) ((,) <$> genRole <*> genBriefs jobs))
-            let took = snd (foldl' start (mempty, []) arrivals)
-                start (held, taken) (role, briefs) = case starting role held (Briefed briefs) jobs of
-                    OneJob job -> (Set.insert job.spanId held, (job, briefs) : taken)
-                    NoJob -> (held, taken)
-                    Jobs {} -> (held, taken)
-            assert (unique (map ((.spanId) . fst) took))
-            assert (all (\(job, briefs) -> Set.member job.spanId briefs) took)
+        it
+            "binds distinct agents to distinct spans their prompt briefed, however they start"
+            . hedgehog
+            $ do
+                jobs <- forAll genJobs
+                arrivals <-
+                    forAll (Gen.list (Range.linear 0 8) ((,) <$> genRole <*> genBriefs jobs))
+                let took = snd (foldl' start (mempty, []) arrivals)
+                    start (held, taken) (role, briefs) = case starting role held (Briefed briefs) jobs of
+                        OneJob job -> (Set.insert job.spanId held, (job, briefs) : taken)
+                        NoJob -> (held, taken)
+                        Jobs {} -> (held, taken)
+                assert (unique (map ((.spanId) . fst) took))
+                assert (all (\(job, briefs) -> Set.member job.spanId briefs) took)
 
     describe "the job --self holds" $ do
         it "is each one with a part to print, of any role" . hedgehog $ do

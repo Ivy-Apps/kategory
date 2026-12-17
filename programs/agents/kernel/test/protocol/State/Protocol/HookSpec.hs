@@ -133,7 +133,7 @@ spec = describe "the hooks" $ do
                 (beforeTool "handback" fixer (object ["message" .= ("READY" :: Text)]))
                 `shouldBe` Right
                     ( BeforeTool
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         HandbackTool
                         Nothing
                         (message "READY")
@@ -339,7 +339,9 @@ spec = describe "the hooks" $ do
             parseHookEvent (agentStart "engineer")
                 `shouldBe` Right
                     ( AgentStart
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")))))
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
                     )
 
         it
@@ -358,7 +360,7 @@ spec = describe "the hooks" $ do
             map parseHookEvent [agentStop fixer ["a1", "b2"], agentStop Null []]
                 `shouldBe` [ Right
                                 ( AgentStop
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     [AgentId "a1", AgentId "b2"]
                                     unreported
                                     Nothing
@@ -372,7 +374,7 @@ spec = describe "the hooks" $ do
             parseHookEvent (agentStopSaying fixer "Done: the build passes")
                 `shouldBe` Right
                     ( AgentStop
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         []
                         unreported
                         (Just "Done: the build passes")
@@ -463,7 +465,7 @@ spec = describe "the hooks" $ do
                 ]
                 `shouldBe` [ Right
                                 ( AgentError
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     InvalidRequest
                                     "no such model"
                                 )
@@ -573,7 +575,7 @@ spec = describe "the hooks" $ do
                         ResumeHook
                         (SessionStart (called agent) (claudeOpened Startup))
                 )
-                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")))]
+                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")) Nothing)]
                 `shouldBe` [ Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            , Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            ]
@@ -728,8 +730,8 @@ spec = describe "the hooks" $ do
                 )
             | agent <-
                 [ reviewLead
-                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker"))
-                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer"))
+                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker")) Nothing
+                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer")) Nothing
                 ]
             ]
                 `shouldBe` [ Right
@@ -864,7 +866,9 @@ spec = describe "the hooks" $ do
                 wants
                     steps
                     BeginHook
-                    (AgentStart (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role)))))
+                    ( AgentStart
+                        (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role) Nothing)))
+                    )
             skillCall tool skill =
                 wants
                     steps
@@ -1174,7 +1178,7 @@ spec = describe "the hooks" $ do
                 take 2
                     . hookSources
                         run
-                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                         (AgentRole "fixer")
         it "differ between hand-backs" $
             ids "READY" `shouldNotBe` ids "READY abc"
@@ -1186,7 +1190,7 @@ spec = describe "the hooks" $ do
         let sources =
                 hookSources
                     run
-                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                     (AgentRole "fixer")
                     "READY"
             -- The fixer's done, as the hook records it under its record's id.
@@ -1337,11 +1341,11 @@ fixer = object ["id" .= ("a1" :: Text), "role" .= ("fixer" :: Text)]
 reviewLeadJson = object ["id" .= ("a2" :: Text), "role" .= ("review-lead" :: Text)]
 
 reviewLead :: Agent
-reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead"))
+reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead")) Nothing
 
 -- | A subagent of this role.
 agentOf :: Text -> Agent
-agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name))
+agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name)) Nothing
 
 {- | How a fan takes a role: what its spawn records at each place of the
 flows that fork it, the warning off each advice, whether the run follows its

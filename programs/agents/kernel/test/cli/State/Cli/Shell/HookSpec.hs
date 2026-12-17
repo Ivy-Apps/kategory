@@ -4,7 +4,7 @@ binary.
 -}
 module State.Cli.Shell.HookSpec (spec) where
 
-import Control.Monad (void)
+import Control.Monad (replicateM, replicateM_, void)
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_)
@@ -29,7 +29,15 @@ import State.Run.Event (
     AgentRole (..),
     Branch (..),
     Envelope (..),
-    Event (Gapped, Instructed, Observed, SessionStarted, SpanEnded, SpanStarted),
+    Event (
+        Gapped,
+        Instructed,
+        Observed,
+        SessionStarted,
+        SpanBound,
+        SpanEnded,
+        SpanStarted
+    ),
     Harness (..),
     Instruction (..),
     InstructionKind (GoalInstruction),
@@ -213,7 +221,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
+                            <> ": state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers\n"
                         )
                 first.out `shouldSatisfy` not . any (Text.isInfixOf "updatedInput")
                 length once `shouldSatisfy` (> length before')
@@ -302,6 +310,45 @@ spec = describe "state-hook over the doubles" $ do
                         , fmap (Text.isInfixOf "Hand back again") (contextOf bound)
                         )
                         `shouldBe` (Just True, Just False)
+
+            it
+                "denies a foreground worker's hand-back with no token to the worker, as its start bound it by its prompt"
+                $ \world -> do
+                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    let prompted = withPrompt (slicePrompt "s1")
+                    _ <- succeeded =<< hook world "begin" (prompted (agentStarted "implementer"))
+
+                    back <-
+                        hook
+                            world
+                            "handback"
+                            (prompted (handedBackBy "implementer" "a1" "Done, all green.\n"))
+
+                    fmap (Text.isInfixOf "Hand back again") (denialOf back) `shouldBe` Just True
+
+            -- Every choice of which events come twice, as each world costs a run driven to its slice.
+            it
+                "logs a worker's hook events, any of them delivered twice, as it logs each once"
+                $ \once -> do
+                    let prompted = withPrompt (slicePrompt "s1")
+                        events =
+                            [ ("begin", prompted (agentStarted "implementer"))
+                            , ("handback", prompted (handedBack "implementer"))
+                            , ("bind", spawnResult "implementer")
+                            ]
+                        deliveredIn world times = do
+                            _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                            _ <- hook world "spawn" (spawnedSlice "s1")
+                            for_ (zip events times) $ \((name, event), again) ->
+                                replicateM_ (if again then 2 else 1) (hook world name event)
+                            loggedEvents world
+                    single <- deliveredIn once (map (const False) events)
+                    repeated <-
+                        for
+                            [times | times <- replicateM (length events) [False, True], or times]
+                            (\times -> newWorld >>= (`deliveredIn` times))
+                    repeated `shouldBe` map (const single) repeated
 
             it "lets a worker's hand-back refused for another reason through" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -793,6 +840,8 @@ spec = describe "state-hook over the doubles" $ do
                     Text.unlines
                         <$> (succeeded =<< state world ["brief", "implementer", "--slice", slice])
                 started world agent = hook world "begin" (agentStartedAs "implementer" agent)
+                startedBy world agent prompt =
+                    hook world "begin" (withPrompt prompt (agentStartedAs "implementer" agent))
 
             it "tells a reviewer started with no run in its worktree nothing" $ \world -> do
                 said <- hook world "begin" (agentStarted "reviewer")
@@ -817,7 +866,20 @@ spec = describe "state-hook over the doubles" $ do
                 [contextOf first, contextOf second] `shouldBe` map Just briefs
 
             it
-                "gives an implementer started while two slices' spans are open and unheld the line naming state brief --self"
+                "gives each of two implementers started while both slices' spans are open its own slice's brief, by its prompt"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
+
+                    second <- startedBy world "i2" (slicePrompt "s2")
+                    first <- startedBy world "i1" (slicePrompt "s1")
+
+                    briefs <- traverse (sliceBrief world) ["s1", "s2"]
+                    [contextOf first, contextOf second] `shouldBe` map Just briefs
+
+            it
+                "tells an implementer started with no prompt while two slices' spans are open nothing, binding none"
                 $ \world -> do
                     _ <- drive world twoSlices
                     _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
@@ -825,8 +887,40 @@ spec = describe "state-hook over the doubles" $ do
 
                     said <- started world "i1"
 
-                    contextOf said
-                        `shouldSatisfy` maybe False ("`state brief --self`" `Text.isInfixOf`)
+                    bound <- spanBinds world
+                    (said.code, contextOf said, bound) `shouldBe` (0, Nothing, [])
+
+            it
+                "binds an implementer whose start named no prompt at its next hook naming one, so its hand-back ends its own span"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
+                    _ <- started world "i2"
+
+                    back <-
+                        hook
+                            world
+                            "handback"
+                            (withPrompt (slicePrompt "s2") (handedBackBy "implementer" "i2" "READY\nDone.\n"))
+
+                    spans <- spanStarts world
+                    bound <- spanBinds world
+                    (bound, fmap (Text.isInfixOf "span_ended") (contextOf back))
+                        `shouldBe` ([(span', AgentId "i2") | span' <- drop 1 spans], Just True)
+
+            it
+                "binds an implementer to the newest of two spans its prompt briefed, as a failed spawn leaves the older open"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+
+                    _ <- startedBy world "i2" (slicePrompt "s1")
+
+                    spans <- spanStarts world
+                    bound <- spanBinds world
+                    bound `shouldBe` [(span', AgentId "i2") | span' <- drop 1 spans]
 
             it
                 "keeps a resumed implementer's own slice while another span of its role is open"
@@ -952,7 +1046,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     run <- runOf world
                     contextOf said
-                        `shouldBe` Just ("run " <> run <> ": recorded 10 span_started -> simplify_plan\n")
+                        `shouldBe` Just ("run " <> run <> ": recorded 11 span_started -> simplify_plan\n")
 
             it
                 "records a researcher's spawn at its research state, and its hand-back and return, which moves the waiting gather on to its notes"
@@ -1189,7 +1283,7 @@ spec = describe "state-hook over the doubles" $ do
                     contextOf bound
                         `shouldSatisfy` maybe
                             False
-                            ( "state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers"
+                            ( "state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
                     (length once, length twice) `shouldBe` (length before' + 3, length once)
@@ -1285,7 +1379,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
+                            <> ": state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers\n"
                         )
 
             it
@@ -1992,3 +2086,16 @@ request requestId =
         , "cache_write_input_tokens" .= (40 :: Int)
         , "output_tokens" .= (20 :: Int)
         ]
+
+-- | The spans the run's log started, oldest first.
+spanStarts :: IORef World -> IO [SpanId]
+spanStarts world =
+    (\envelopes -> [SpanId e.seq | e <- envelopes, SpanStarted _ <- [e.event]])
+        <$> logged world
+
+-- | The binds the run's log holds, each span to its agent, oldest first.
+spanBinds :: IORef World -> IO [(SpanId, AgentId)]
+spanBinds world =
+    ( \envelopes -> [(span', agent) | e <- envelopes, SpanBound span' agent <- [e.event]]
+    )
+        <$> logged world

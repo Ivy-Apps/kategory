@@ -116,6 +116,8 @@ module State.Cli.Shell.World (
     spawned,
     spawnedAs,
     spawnedSlice,
+    slicePrompt,
+    withPrompt,
     spawnedSliceBy,
     agentStarted,
     agentStartedAs,
@@ -1356,14 +1358,14 @@ spawnedSlice slice = spawnedSliceBy slice "a1"
 
 -- | The lead spawns an implementer of this id with its brief for this slice at v1.
 spawnedSliceBy :: Text -> Text -> LBS.ByteString
-spawnedSliceBy slice agent =
-    spawnedWith
-        "implementer"
-        agent
-        ( "Slice: "
-            <> slice
-            <> "\nBrief: v1\nHand back with the line `Brief: v1`.\n\nBuild it.\n"
-        )
+spawnedSliceBy slice agent = spawnedWith "implementer" agent (slicePrompt slice)
+
+-- | An implementer's brief for this slice at v1, as @state brief@ prints it.
+slicePrompt :: Text -> Text
+slicePrompt slice =
+    "Slice: "
+        <> slice
+        <> "\nBrief: v1\nHand back with the line `Brief: v1`.\n\nBuild it.\n"
 
 -- | The lead spawns a subagent of this role and id with this prompt.
 spawnedWith :: Text -> Text -> Text -> LBS.ByteString
@@ -1412,6 +1414,17 @@ agentStartedAs role agent =
     hookEvent
         (subagentOf role agent)
         ["event" .= String "agentStart"]
+
+-- | A subagent's event naming its prompt, as the Claude adapter reads it from the agent's transcript.
+withPrompt :: Text -> LBS.ByteString -> LBS.ByteString
+withPrompt prompt =
+    editedEvent
+        ( \fields -> KeyMap.insert "agent" (prompted (KeyMap.lookup "agent" fields)) fields
+        )
+  where
+    prompted = \case
+        Just (Object agent) -> Object (KeyMap.insert "prompt" (String prompt) agent)
+        other -> error ("a test's hook event names no agent object: " <> show other)
 
 -- | A subagent of this role and id, as a hook event names its agent.
 subagentOf :: Text -> Text -> Value

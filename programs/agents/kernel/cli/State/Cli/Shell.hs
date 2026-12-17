@@ -841,7 +841,7 @@ jobReply steps name input call job = case job of
                 <|> Route.initNotLast command ->
             pure (Deny why)
     Routes gate ->
-        callerBinding call >>= \(slot, bound) -> case bound of
+        lateBind steps call *> callerBinding call >>= \(slot, bound) -> case bound of
             Just run -> case gate of
                 RunsShell command -> case stateCalls steps call.cwd command of
                     [] -> pure Quiet
@@ -861,7 +861,7 @@ jobReply steps name input call job = case job of
                     maybe Quiet Deny <$> spawnHeld call.session run spawned toolCall
             Nothing -> maybe Quiet Deny <$> unboundGate call slot gate
     Asks want ->
-        callerBinding call >>= \(slot, bound) -> do
+        lateBind steps call *> callerBinding call >>= \(slot, bound) -> do
             answer <-
                 answering name bound (wantAnswer steps name input call want slot bound)
             -- Asked after the spawn's own write: what it logged decides the deny.
@@ -1941,13 +1941,8 @@ liveHere :: (Shell es) => FilePath -> Eff es (Maybe RunId)
 liveHere dir = maybe (pure Nothing) liveAt =<< toplevelAt dir
 
 {- | A spawned worker's start at its run ('workerBegin'), if one reads. One
-linked already reads its span's run and is never moved. An unlinked one
-reads the worktree's run under its lock and is linked to the job it takes
-and bound to that run, as its spawner's bind would ('BindSpawned'), which
-later links it by the spawn's own call and so wins. The spans other agents
-hold are read before the lock: two agents of one role starting at once
-with one open span between them could both take it, as no file is written
-under the lock.
+linked already reads its span's run and is never moved; an unlinked one
+binds ('bindStarting').
 -}
 workerStarted ::
     (Shell es) =>
@@ -1960,69 +1955,122 @@ workerStarted steps call role = do
     slotSpan slot >>= \case
         Just link ->
             either (const Nothing) Just
-                <$> onLog (\_ run -> ([], Right (begun run (Linked link.spanId)))) link.run
-        Nothing -> do
-            others <- otherLinks call
-            onRun
-                (\_ run -> ([], Right (begun run (Unlinked (spansIn run.state.run others) Job.Unprompted))))
-                >>= \case
-                    Ran (Right found@(_, state, _, Takes job)) ->
-                        case (keyOf call.agent, slot) of
-                            (AgentKey agent, Just at) ->
-                                either (const Nothing) (const (Just found))
-                                    <$> bindTo agent (SpanLink state.run job.spanId) at
-                            (AgentKey _, Nothing) -> pure (Just found)
-                            -- A start with no agent id is no subagent's: nothing to link.
-                            (Main, _) -> pure (Just found)
-                    Ran (Right found) -> pure (Just found)
-                    Ran (Left _) -> pure Nothing
-                    NoRun -> pure Nothing
+                <$> onLog
+                    (\_ run -> ([], Right (workerAt steps role run (Linked link.spanId))))
+                    link.run
+        Nothing -> bindStarting steps call role slot
+
+{- | An unlinked worker's first hook since its start bound none, as its
+transcript held no prompt yet: it binds by its prompt now ('bindStarting'),
+before its want is delivered, so its own hand-back ends its own span. An
+agent with no prompt, a linked one or one of no flow's worker role binds
+nothing here.
+-}
+lateBind :: (Shell es) => Steps -> Call -> Eff es ()
+lateBind steps call = case call.agent of
+    Just Hook.Agent {agentId = Just agent, role = Just role, prompt = Just _} ->
+        case Hook.spawnedBegin steps role of
+            Just (Hook.SpawnedWorker _) -> do
+                slot <- slotFor call.session (AgentKey agent)
+                slotSpan slot >>= \case
+                    Nothing -> Monad.void (bindStarting steps call role slot)
+                    Just _ -> pure ()
+            Just _ -> pure ()
+            Nothing -> pure ()
+    Just _ -> pure ()
+    Nothing -> pure ()
+
+{- | An unlinked worker's start: under the worktree's run's lock it takes a
+job ('Job.starting'), its spawn's span by its prompt, and logs its
+'SpanBound' in that same append, so two agents starting at once never take
+one span. The spans others hold are the log's binds. Then its slot is linked
+to that span and bound to the run, as its spawner's bind would
+('BindSpawned'), which never moves it.
+-}
+bindStarting ::
+    (Shell es) =>
+    Steps ->
+    Call ->
+    AgentRole ->
+    Maybe Slot ->
+    Eff es (Maybe (OpenGraph, RunState, AbsPath, WorkerBegin))
+bindStarting steps call role slot =
+    onRun taking >>= \case
+        Ran (Right found@(_, state, _, Takes job)) -> case (keyOf call.agent, slot) of
+            (AgentKey _, Just at) -> do
+                let link = SpanLink state.run job.spanId
+                writeLink link at
+                writeBinding (bindingFile at) link.run
+                pure (Just found)
+            (AgentKey _, Nothing) -> pure (Just found)
+            -- A start with no agent id is no subagent's: nothing to link.
+            (Main, _) -> pure (Just found)
+        Ran (Right found) -> pure (Just found)
+        Ran (Left _) -> pure Nothing
+        NoRun -> pure Nothing
   where
-    begun run holding =
-        ( run.g
-        , run.state
-        , worktreeOf run.state.start (keptLines run)
-        , workerBegin steps run.g run.state role holding
-        )
-    spansIn run links = Set.fromList [link.spanId | link <- links, link.run == run]
+    taking stamp run =
+        let found@(_, _, _, begin) = workerAt steps role run (Unlinked (othersBound run) (promptedIn run))
+         in case (begin, keyOf call.agent, slot) of
+                (Takes job, AgentKey agent, Just _) ->
+                    (found <$) <$> boundLine agent (SpanLink run.state.run job.spanId) stamp run
+                _ -> ([], Right found)
+    othersBound run =
+        Set.fromList
+            [ spanId
+            | e <- toList run.logged
+            , SpanBound spanId agent <- [e.event]
+            , AgentKey agent /= keyOf call.agent
+            ]
+    promptedIn run = case (.prompt) =<< call.agent of
+        Just given ->
+            Job.Briefed
+                ( Set.fromList
+                    [spanId | (spanId, start) <- spansOf run.logged, start.brief == given]
+                )
+        Nothing -> Job.Unprompted
 
--- | The spans the session's other subagents are linked to.
-otherLinks ::
-    (Environment :> es, RoFileSystem :> es) => Call -> Eff es [SpanLink]
-otherLinks call = do
-    agents <- sessionAgents call.session
-    catMaybes
-        <$> traverse
-            (\agent -> slotSpan =<< slotFor call.session (AgentKey agent))
-            [agent | agent <- agents, AgentKey agent /= keyOf call.agent]
+-- | A worker's start at a run, holding its span or not.
+workerAt ::
+    Steps ->
+    AgentRole ->
+    Loaded ->
+    Holding ->
+    (OpenGraph, RunState, AbsPath, WorkerBegin)
+workerAt steps role run holding =
+    ( run.g
+    , run.state
+    , worktreeOf run.state.start (keptLines run)
+    , workerBegin steps run.g run.state role holding
+    )
 
--- | The slot's agent linked to the span and bound to its run, so its hooks act there.
-bindTo ::
-    (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
-bindTo agent link at =
-    linkTo agent link at <* writeBinding (bindingFile at) link.run
-
-{- | The slot's agent linked to the span: its hand-back and stop end it. The
-only writer of a link file, so no link exists without its 'SpanBound' line,
-logged once per span and agent: the spawner's bind and the agent's own start
-may both link it.
+{- | The slot's agent linked to the span: its hand-back and stop end it,
+after its 'SpanBound' line ('boundLine'), logged once per span and agent: the
+spawner's bind and the agent's own start may both link it.
 -}
 linkTo ::
     (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
 linkTo agent link at = do
-    writeWhole (spanFile at) (renderSpanLink link <> "\n")
-    Monad.void <$> onLog bound link.run
-  where
-    bound stamp run =
-        record
-            stamp
-            run
-            [ Hook
-                ( digestOf
-                    [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
-                )
-            ]
-            (Right (Plan [SpanBound link.spanId agent] (\_ _ -> mempty)))
+    writeLink link at
+    Monad.void <$> onLog (boundLine agent link) link.run
+
+-- | The only writer of a link file: each caller logs its 'SpanBound' line too.
+writeLink :: (WrFileSystem :> es) => SpanLink -> Slot -> Eff es ()
+writeLink link at = writeWhole (spanFile at) (renderSpanLink link <> "\n")
+
+-- | The agent's 'SpanBound' to the span, once per span and agent by its source.
+boundLine ::
+    AgentId -> SpanLink -> Stamp -> Loaded -> ([Envelope], Either Failure Output)
+boundLine agent link stamp run =
+    record
+        stamp
+        run
+        [ Hook
+            ( digestOf
+                [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
+            )
+        ]
+        (Right (Plan [SpanBound link.spanId agent] (\_ _ -> mempty)))
 
 {- | What the worktree's run says to a hook's want, naming it, a disk or git
 error too. A log holding a row this state cannot read, as a newer one wrote
