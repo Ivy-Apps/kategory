@@ -20,6 +20,7 @@ module Effects.Log (
     eventsOnly,
     blob,
     appendUsage,
+    usageRow,
     open,
     Logged (..),
     Unread (..),

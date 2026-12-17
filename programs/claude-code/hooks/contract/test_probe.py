@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from enum import Enum, auto
 from pathlib import Path
+from typing import cast
 
 import pytest
 from hypothesis import given
@@ -409,7 +410,7 @@ def started(tmp_path: Path, line_0: str | None) -> Json:
         "pwd": str(REPO),
         "transcript_path": str(main),
     }
-    return event(json.loads(with_line_0(json.dumps(payload))), REPO)
+    return event(cast("Payload", json.loads(with_line_0(json.dumps(payload)))), REPO)
 
 
 def test_a_subagent_start_records_line_0_of_its_transcript(tmp_path: Path) -> None:

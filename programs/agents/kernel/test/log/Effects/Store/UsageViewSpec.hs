@@ -11,7 +11,10 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
-import Effects.Log (locked)
+import Doubles.Log (noRuns, runLogInMemory)
+import Effectful (Eff, runPureEff, (:>))
+import Effectful.State.Static.Local (evalState)
+import Effects.Log (Log, locked, shipped)
 import Effects.Log qualified as Log
 import Effects.Store.Fixtures (atStore, cellsOf, column, contextRun)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
@@ -206,6 +209,28 @@ spec = describe "v_usage" $ do
                         [ (SpanId 3, Event.Usage (Just 100) (Just 20) (Just 10) (Just 0) Nothing)
                         , (SpanId 4, Event.noTokens)
                         ]
+
+        modifyMaxSuccess (const 30)
+            $ it "reads the same span totals from the in-memory double as from the store"
+                . hedgehog
+            $ do
+                requests <- forAll genRequests
+                late <- forAll (Gen.subsequence (nub [r.requestId | r <- requests]))
+                let rows =
+                        [ r
+                            { agent = Just "a0123456789abcdef"
+                            , parentAgent = Nothing
+                            , time = if r.requestId `elem` late then boundAgentRow.time else epoch
+                            }
+                        | r <- requests
+                        ]
+                    totals :: (Log :> es) => Eff es (Map.Map SpanId Event.Usage)
+                    totals = do
+                        locked run (const (toList contextRun, ()))
+                        appendAll rows
+                        Log.spanTotals run
+                inStore <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> atStore dir totals
+                runPureEff (evalState noRuns (runLogInMemory shipped totals)) === inStore
 
         it "shows the totals a span's end stored when no request of it is in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do
@@ -520,11 +545,12 @@ viewAt dir rows = do
 
 -- | These rows stored one by one in the store at this directory.
 stored :: FilePath -> [Raw] -> IO ()
-stored dir rows =
-    atStore dir $
-        traverse_
-            (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
-            rows
+stored dir rows = atStore dir (appendAll rows)
+
+-- | These rows appended one by one.
+appendAll :: (Log :> es) => [Raw] -> Eff es ()
+appendAll =
+    traverse_ (Log.appendUsage . (:| []) . either (error . show) id . parseUsageRow)
 
 -- | A count's cell; NULL is none.
 count :: Text -> Maybe Integer
