@@ -9,6 +9,9 @@ module State.Review.Finding (
     severityText,
     parseSeverity,
     severityName,
+    Blocking (..),
+    NonBlocking (..),
+    blocking,
     Exposure (..),
     exposureText,
     exposureName,
@@ -179,6 +182,22 @@ parseSeverity = parseByNameAnyCase severityText
 -- | As the log and the store spell it, lowercase: @major@.
 severityName :: Severity -> Text
 severityName = Text.toLower . severityText
+
+-- | The severities that would block a merge, had they been proven.
+data Blocking = BlockingBlocker | BlockingMajor
+    deriving stock (Eq, Show)
+
+-- | The severities that never block a merge.
+data NonBlocking = NonBlockingMinor | NonBlockingNit
+    deriving stock (Eq, Show)
+
+-- | Whether a severity would block a merge, had it been proven: the one place that says which do.
+blocking :: Severity -> Either NonBlocking Blocking
+blocking = \case
+    Blocker -> Right BlockingBlocker
+    Major -> Right BlockingMajor
+    Minor -> Left NonBlockingMinor
+    Nit -> Left NonBlockingNit
 
 {- | Who the flaw reaches if it ships, as the reviewer judged it. Clamp caps
 the severity by it; the first case that holds wins, in this order.
@@ -781,12 +800,13 @@ data MergeVerdict = Mergeable | ChangesNeeded | DontMerge
     deriving stock (Eq, Ord, Show, Enum, Bounded)
     deriving (Semigroup, Monoid) via (Semigroup.Max MergeVerdict)
 
+-- | What a kept severity says about merging, by whether it blocks ('blocking').
 severityVerdict :: Severity -> MergeVerdict
-severityVerdict = \case
-    Blocker -> DontMerge
-    Major -> ChangesNeeded
-    Minor -> Mergeable
-    Nit -> Mergeable
+severityVerdict severity = case blocking severity of
+    Right BlockingBlocker -> DontMerge
+    Right BlockingMajor -> ChangesNeeded
+    Left NonBlockingMinor -> Mergeable
+    Left NonBlockingNit -> Mergeable
 
 {- | Only 'NotMet' blocks. 'Unverified' shows no defect: the reviewer could
 not settle it and says what would, for the reader to weigh.

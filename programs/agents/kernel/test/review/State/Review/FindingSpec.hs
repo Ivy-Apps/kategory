@@ -1,6 +1,7 @@
 -- | The review domain's laws: the merge verdict's join and the text codecs' round trips.
 module State.Review.FindingSpec (spec) where
 
+import Data.Either (isRight)
 import Data.List (find)
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
@@ -25,6 +26,7 @@ import State.Review.Finding (
     Stage (..),
     Stated (..),
     atLine,
+    blocking,
     categoryLabel,
     confidenceText,
     cweIdFrom,
@@ -94,6 +96,11 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Review.Finding" $ do
+    describe "blocking" $
+        it "blocks exactly at Major and above" . hedgehog $ do
+            severity <- forAll genSeverity
+            isRight (blocking severity) === (severity >= Major)
+
     describe "MergeVerdict" $ do
         it "joins associatively" . hedgehog $ do
             (a, b, c) <-

@@ -55,11 +55,11 @@ import State.Review.Finding (
     Decision (..),
     FindingId,
     Severity,
+    blocking,
  )
 import State.Review.Verification (
     GroupStanding (..),
     VerifierGroup (..),
-    blocking,
  )
 import State.Run.Event (
     ChildTask (..),
