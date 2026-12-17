@@ -33,6 +33,7 @@ import State.Review.BodyKind (
  )
 import State.Review.Cause (Cause (..), causeIdText, causes, ownedBy)
 import State.Review.Conversation (
+    descriptionText,
     fitView,
     forVerifier,
     render,
@@ -293,7 +294,7 @@ gatheredText log' kind = case Map.lookup (BodyOf kind) log'.sources of
 {- | The text of this kind a verifier of findings on these files reads: the
 conversation as 'forVerifier' leaves it, fitted to its share by 'fitView' so
 no later cut takes a prefix of it, and the description only when 'trustedBy'
-lets its author through. An older log's conversation, logged as text with
+lets its author through, ours quoted by 'descriptionText'. An older log's conversation, logged as text with
 our findings in it, and its description, logged with no author, not at all.
 -}
 verifierText :: Set Path -> ReviewLog -> BodyKind -> Maybe Text
@@ -301,7 +302,7 @@ verifierText own log' kind = case Map.lookup (BodyOf kind) log'.sources of
     Just (_, Conversation conversation) ->
         Just (renderView (fitted (forVerifier own conversation)))
     Just (_, Description author association text) ->
-        trustedValue <$> trustedBy author association text
+        descriptionText author . trustedValue <$> trustedBy author association text
     Just (_, Body _ text) -> case kind of
         EarlierThreads -> Nothing
         PrBody -> Nothing

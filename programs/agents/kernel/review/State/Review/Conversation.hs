@@ -39,6 +39,8 @@ module State.Review.Conversation (
 
     -- * Text
     stampedText,
+    descriptionText,
+    lfBreaks,
     capped,
     cappedAt,
     notReadLine,
@@ -397,10 +399,41 @@ the voice's cap and quoted, each line behind @> @ under the stamp.
 claimText :: Voice -> Text -> [Text] -> UTCTime -> Visibility -> Text -> Text
 claimText voice by labels createdAt visibility body =
     Text.stripEnd (stamp by (labels <> voiceLabel voice) createdAt visibility "")
-        <> Text.concat
-            [ "\n>" <> (if Text.null l then "" else " " <> l)
-            | l <- Text.splitOn "\n" (cappedAt (voiceCap voice) body)
-            ]
+        <> quoted voice body
+
+{- | A PR's description as a verifier reads it: a human's as written, ours,
+which the repository's token posts, labelled and quoted as our comments are.
+It carries no time: GitHub gives a description none we gather.
+-}
+descriptionText :: Author -> Text -> Text
+descriptionText author text = case author of
+    Login _ -> text
+    Viewer ->
+        "**"
+            <> authorText Viewer
+            <> "** ("
+            <> Text.intercalate ", " (voiceLabel OurVoice)
+            <> "):"
+            <> quoted OurVoice text
+
+-- | A body cut to the voice's cap, each line behind @> @ on a line of its own.
+quoted :: Voice -> Text -> Text
+quoted voice body =
+    Text.concat
+        [ "\n>" <> (if Text.null l then "" else " " <> l)
+        | l <- Text.splitOn "\n" (cappedAt (voiceCap voice) (lfBreaks body))
+        ]
+
+{- | A text with every line break a reader may honour as LF: CRLF, and a bare
+CR, VT, FF, NEL, LS and PS (Unicode TR13, 5.8), so no line of a quoted body
+can start outside its @> @.
+-}
+lfBreaks :: Text -> Text
+lfBreaks = Text.map toLf . Text.replace "\r\n" "\n"
+  where
+    toLf c
+        | c `elem` ['\r', '\v', '\f', '\x85', '\x2028', '\x2029'] = '\n'
+        | otherwise = c
 
 {- | The view cut to this many characters as escaped, so the fence around it
 cuts nothing more. Automated claims go first, by their key: an app bot's,

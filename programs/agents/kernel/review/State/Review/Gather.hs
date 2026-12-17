@@ -82,6 +82,7 @@ import State.Review.Conversation (
     associationOf,
     capped,
     leftOutLine,
+    lfBreaks,
     notReadLine,
     notTrusted,
     paragraphs,
@@ -465,9 +466,11 @@ objectAt keys start = foldl step (pure start) keys
   where
     step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
 
--- | A body with LF line ends: bodies edited on github.com end theirs in CRLF.
+{- | A body with LF line ends: bodies edited on github.com end theirs in
+CRLF, and 'lfBreaks' maps every other break too.
+-}
 bodyOf :: Object -> Parser Text
-bodyOf o = Text.replace "\r\n" "\n" <$> o .: "body"
+bodyOf o = lfBreaks <$> o .: "body"
 
 {- | The PR's three sources, and our earlier findings: what triage decides
 this round.
