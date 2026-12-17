@@ -125,7 +125,7 @@ sourceBudget = \case
     PlanLead -> Capped 16000
     ReviewerSlot -> Unbounded
     -- The review-lead pastes the brief into every group's prompt: its cost counts once per group.
-    Verifier -> Capped 6000
+    Verifier -> Capped 8000
 
 {- | The characters of one kind's text this reader is shown at most, before
 'sourceBudget' frames them all.
@@ -143,4 +143,13 @@ kindBudget = \case
         EarlierThreads -> Capped 8000
         AdrIndex -> Unbounded
     ReviewerSlot -> const Unbounded
-    Verifier -> const Unbounded
+    Verifier -> \case
+        PrBody -> Unbounded
+        Risk -> Unbounded
+        RepoRules -> Unbounded
+        CodeContext -> Unbounded
+        LinkedIssue -> Unbounded
+        SimilarPrs -> Unbounded
+        -- A busy conversation must not cut out the ADR index after it.
+        EarlierThreads -> Capped 4000
+        AdrIndex -> Unbounded

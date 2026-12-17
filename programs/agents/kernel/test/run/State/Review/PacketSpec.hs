@@ -17,7 +17,7 @@ import State.Golden (golden)
 import State.Review.BodyKind (Budget (..), Reader (..), readBy)
 import State.Review.Cause qualified as Cause
 import State.Review.Conversation qualified as Conversation (
-    Conversation (threads),
+    Conversation (entries, threads),
  )
 import State.Review.ConversationGen (
     genConversation,
@@ -273,6 +273,38 @@ spec = describe "State.Review.Packet" $ do
                            )
 
     it
+        "cuts a busy PR's conversation to a verifier's share and keeps its ADR index whole"
+        $ let busy =
+                limiterConversation
+                    { Conversation.entries = concat (replicate 3 limiterConversation.entries)
+                    , Conversation.threads = concat (replicate 10 limiterConversation.threads)
+                    }
+              -- This repo's sizes when measured: 414 characters of rules, 1641 of ADR index.
+              adrs =
+                Text.intercalate
+                    "\n"
+                    [ "- docs/adr/"
+                        <> Text.pack (show n)
+                        <> "-a-decision.md - "
+                        <> Text.replicate 80 "x"
+                    | n <- [1000 .. 1015 :: Int]
+                    ]
+              shown =
+                Text.unlines
+                    ( shownTo
+                        Verifier
+                        ( logged
+                            ( gathersOf "" (Text.replicate 414 "r") (Conversation busy)
+                                <> [ReviewGathered Gathered (Body AdrIndex adrs)]
+                            )
+                        )
+                    )
+           in ( inFence "adr_index" adrs shown
+              , [l | l <- Text.lines shown, "cut to fit" `Text.isInfixOf` l]
+              )
+                `shouldBe` (True, ["earlier_threads cut to fit."])
+
+    it
         "fits a verifier's sources in its budget, each fence closed once, and names a cut with no load"
         . hedgehog
         $ do
@@ -290,7 +322,7 @@ spec = describe "State.Review.Packet" $ do
                 notice = [l | l <- shown, "cut to fit" `Text.isInfixOf` l]
                 framedLines = take (length shown - 1 - 2 * length notice) (drop 1 shown)
             cover 20 "a source is cut" (not (null notice))
-            Hedgehog.assert (Text.length (Text.unlines framedLines) <= 6000)
+            Hedgehog.assert (Text.length (Text.unlines framedLines) <= 8000)
             closingTags (Text.unlines shown) === length (fencedSources (Text.unlines shown))
             [l | l <- notice, not ("cut to fit." `Text.isSuffixOf` l)] === []
 
