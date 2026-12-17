@@ -74,4 +74,4 @@ line number only when you have one) next to the offending lines. The
 review-lead never loads the rules: it judges on your quote. A quote:
 `engineering instructions "DRY: do not repeat yourself." vs src/report.ts:40-58`.
 An ADR deviation is a rule finding like any other: quote the ADR with its
-path, such as `docs/adr/0012-auth.md`.
+path, such as `docs/adr/0009-tech-checks.md`.

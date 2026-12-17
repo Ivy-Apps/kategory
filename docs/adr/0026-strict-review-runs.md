@@ -77,8 +77,6 @@ Test paths are under `programs/agents/kernel/`.
   limit, then the job turns red.
 - Child reviews at Max lose 2 attempts per slot: the cap holds in every
   review run.
-- A finding the verifiers never settle posts collapsed, not inline: a real
-  Blocker among them is missed rather than a false one posted.
 - Known gaps:
   - Where the lead spawns, a lead that spawns a 5th agent by hand is not
     stopped. The kernel neither advises nor counts it.

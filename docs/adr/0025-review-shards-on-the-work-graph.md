@@ -100,12 +100,12 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   its Coverage, Findings and Requirements blocks. The kernel parses them
   into the files it read, its findings and its requirement verdicts
   ([`Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
-  The parse is total, as is the verifier's: it repairs escapes, defaults
-  a missing field and never rejects on format alone. A finding's place
-  reads leniently, a finding with no severity stays Minor until triage,
-  and what does not read becomes the slot's concern, which the lead
-  raises as findings or drops at triage. A
-  hand-back the log refuses counts as FAILED and is retried. A locked
+  The parse is total, as is the verifier's
+  ([Total parsing of model output](../../.claude/rules/agents-kernel.md#total-parsing-of-model-output)).
+  A finding's place reads leniently, a finding with no severity stays
+  Minor until triage, and what does not read becomes the slot's concern,
+  which the lead raises as findings or drops at triage. A hand-back the
+  log refuses counts as FAILED and is retried. A locked
   lane's slot on a planned shard that left files unread gets a successor
   told which ones. Its `Gap:` lines are logged however it settles.
 - **The merge verdict is a join.** The worst kept severity sets it, and a

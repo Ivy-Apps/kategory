@@ -22,5 +22,5 @@ Each one runs its greps on `$D/diff` first, then walks its checklist. A hit
 you cannot refute is a blocker, as the Blockers text in your instructions
 says.
 
-Apart from that table and its blocker rule, the regressions-reviewer reads
-`references/api-standards.md` when a diff touches HTTP or an API.
+`references/api-standards.md` is outside that table and its blocker rule:
+the regressions-reviewer reads it, as its role says.
