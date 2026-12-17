@@ -91,7 +91,13 @@ import State.Review.Finding (
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
 import State.Review.Packet (fenced, packet, readerSources, verifierText)
-import State.Review.Reviewer (ReviewerId (..), originText)
+import State.Review.Reviewer (
+    Depth (..),
+    LockedReviewer (..),
+    Reviewer (..),
+    ReviewerId (..),
+    originText,
+ )
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
 import State.Review.Verification (VerifierGroup)
@@ -207,6 +213,7 @@ import State.Table (
     prVisualizer,
     refactorer,
     row,
+    securityReferences,
     stepsRunBy,
  )
 
@@ -534,10 +541,10 @@ sliceBrief steps g state agent slice =
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
 {- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
-and hand-back hooks read, where it reads the diff, then each finding of the
-group with no verdict yet: on a retry, the findings left and why the last
-hand-back was rejected. A finding's id, place and kept severity stay outside
-the fence; its title, why and fix are a reviewer's words, so they sit in an
+and hand-back hooks read, where it reads the diff, the security references
+(above the findings, so a cut paste keeps them), on a retry why the last
+hand-back was rejected, then each finding of the group with no verdict yet. A
+finding's id, place and kept severity stay outside the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
 gathered sources a verifier reads, fenced as a reviewer's
@@ -568,6 +575,9 @@ verifierBrief steps g state agent group = do
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
                 <> reviewDirLine (Log.diffOf state.review)
+                <> ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
+                        : securityReferences steps
+                   )
                 <> concat
                     [ "The last hand-back was rejected:"
                         : Text.lines (fenced "rejection" (nonBlankText why))
@@ -633,10 +643,11 @@ reviewDirLine = \case
     _ -> []
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff,
-a group's requirements file, the duties it carries for lanes the plan left
-out ('Reviewer.duties'), its slot's packet, then the step's where the run is.
-Whole without the lead's prompt. Refused for a reviewer the plan lacks.
+spawn and hand-back hooks read, what it reviews, a deep blockers reviewer's
+security references, where it reads the diff, a group's requirements file,
+the duties it carries for lanes the plan left out ('Reviewer.duties'), its
+slot's packet, then the step's where the run is. Whole without the lead's
+prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
@@ -659,6 +670,7 @@ reviewerBrief steps g state agent slot = do
             ( [ Reviewer.briefPrefix <> " " <> slotText slot
               , "Reviews: " <> originText found.reviewer
               ]
+                <> securityLines found.reviewer
                 <> reviewDirLine (Log.diffOf state.review)
                 <> requirementsLine slot.reviewer
                 <> map
@@ -675,6 +687,18 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
+    -- Every reference, as the kernel knows the tier, not which of them the diff touches.
+    securityLines = \case
+        Locked (Blockers Deep) ->
+            "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
+                : securityReferences steps
+        Locked (Blockers Standard) -> []
+        Locked Regressions -> []
+        Locked HouseRules -> []
+        Locked DataModel -> []
+        Locked Scream -> []
+        Locked Tests -> []
+        Grouped _ _ -> []
     requirementsLine = \case
         GroupId _ ->
             [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)

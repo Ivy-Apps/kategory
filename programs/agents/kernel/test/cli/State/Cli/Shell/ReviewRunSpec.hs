@@ -72,9 +72,11 @@ import State.Run.Event (
     stepTook,
  )
 import State.Run.EventGen (plannedShard, requirementId, shardId)
+import State.Run.RunGen (loadSteps)
 import State.Run.Work.Verifier qualified as Verifier
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.ReviewRun (Outcome (ReviewPlanDone))
+import State.Table qualified as Table
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -990,6 +992,38 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                , ""
                                ]
 
+        it
+            "names each deep-security reference, common-attacks first, after what a deep blockers reviewer reviews"
+            $ \world -> do
+                groupedAt "sensitive" world
+                references <- securityReferences
+
+                brief <-
+                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
+
+                ( take (3 + length references) brief
+                    , any ("common-attacks.md - " `Text.isInfixOf`) (take 1 references)
+                    )
+                    `shouldBe` ( [ "Reviewer: blockers"
+                                 , "Reviews: locked, deep"
+                                 , "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
+                                 ]
+                                    <> references
+                               , True
+                               )
+
+        it "names no deep-security reference to another reviewer of a sensitive diff" $ \world -> do
+            groupedAt "sensitive" world
+            references <- securityReferences
+
+            briefs <-
+                traverse
+                    ( \reviewer -> succeeded =<< state world ["brief", "reviewer", "--reviewer", reviewer]
+                    )
+                    ["house-rules", "G1"]
+
+            concatMap (filter (`elem` references)) briefs `shouldBe` []
+
         it "refuses a reviewer the plan lacks" $ \world -> do
             grouped world
 
@@ -1617,6 +1651,19 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             started <- hook world "spawn" (spawnedWith "verifier" "v1" (Text.unlines brief))
 
             denialOf started `shouldBe` Nothing
+
+        it
+            "names each deep-security reference in the verifier's brief, above the findings"
+            $ \world -> do
+                atVerifying [major] world
+                references <- securityReferences
+
+                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+
+                takeWhile (/= Verifier.briefMarker) brief
+                    `shouldContain` ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
+                                        : references
+                                    )
 
         it "fences each finding's title, why and fix in the verifier's brief" $ \world -> do
             atVerifying [major] world
@@ -2879,21 +2926,29 @@ briefPrinted world argv = do
 
 -- | At @review_agents@: 'groupedReviewers' planted by a code tier, no worker sent.
 grouped :: IORef World -> IO ()
-grouped world = groupedBy world []
+grouped = groupedAt "code"
 
 {- | 'grouped' in a review a subagent started (@--child@): not strict, it
 keeps the hatches a lead takes when a hook misses.
 -}
 groupedLenient :: IORef World -> IO ()
-groupedLenient world = groupedBy world ["--child"]
+groupedLenient = plantedAt "code" ["--child"]
 
--- | 'grouped' in a review started with these further init arguments.
-groupedBy :: IORef World -> [Text] -> IO ()
-groupedBy world argv = do
+-- | 'grouped' at this tier: at @sensitive@ the blockers reviewer reviews deep.
+groupedAt :: Text -> IORef World -> IO ()
+groupedAt tier = plantedAt tier []
+
+-- | 'groupedReviewers' planted at this tier, in a review started with these further init arguments.
+plantedAt :: Text -> [Text] -> IORef World -> IO ()
+plantedAt tier argv world = do
     _ <- atPlan world (argv <> ["--pr", prUrl])
     addRequirements world
-    _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+    _ <- succeeded =<< state world ["record", "review_plan.done", tier, "R1,R2"]
     pure ()
+
+-- | The deep-security references' lines the build's step table carries on its reviewers step.
+securityReferences :: IO [Text]
+securityReferences = Table.securityReferences <$> loadSteps
 
 -- | The reviewers 'grouped' plants, each by the agent the tests send: house-rules, blockers and G1, of R1 and R2.
 groupedReviewers :: [(Text, Text)]
