@@ -28,13 +28,17 @@ module State.Review.Handback (
     renderFinding,
     exampleBlock,
     VerdictBlock (..),
+    ReadVerdict (..),
+    VerdictRead (..),
+    foundVerdict,
+    verdictRepairs,
     VerdictError (..),
     parseVerdicts,
     renderVerdictLine,
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (guard, mfilter)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Either (partitionEithers)
@@ -48,6 +52,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.Category.Fuel (parseByName)
 import State.Requirement.Id (
     RequirementId,
     firstId,
@@ -88,10 +93,16 @@ import State.Review.Finding (
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
+    FixVerdictCase (..),
     Quote (..),
     Reach (..),
     Reason (..),
     Verification (..),
+    VerificationCase (..),
+    fixVerdictCase,
+    fixVerdictCaseText,
+    verificationCase,
+    verificationCaseText,
  )
 import State.Step.Artifact (
     Judgement (..),
@@ -173,23 +184,24 @@ data Repair
       finding reads as 'Unstated'.
       -}
       ExposureUnread Text
+    | -- | A verifier's verdict line that read only once its syntax slips were repaired, as written.
+      VerdictReread Text
     deriving stock (Eq, Show)
 
--- A closed sum with one case so far: a newtype would hide that more come.
-{- HLINT ignore Repair "Use newtype instead of data" -}
-
 -- | A repair's case, its fields dropped.
-data RepairCase = ExposureUnreadCase
+data RepairCase = ExposureUnreadCase | VerdictRereadCase
     deriving stock (Eq, Show, Enum, Bounded)
 
 repairCase :: Repair -> RepairCase
 repairCase = \case
     ExposureUnread _ -> ExposureUnreadCase
+    VerdictReread _ -> VerdictRereadCase
 
 -- | As the log spells it: a stable, low-cardinality code.
 repairCaseText :: RepairCase -> Text
 repairCaseText = \case
     ExposureUnreadCase -> "exposure_unread"
+    VerdictRereadCase -> "verdict_reread"
 
 -- | What of a block does not read: each one the lead settles ('Concern').
 data BlockError
@@ -753,13 +765,35 @@ exampleBlock =
     known = fromMaybe (error "the example block's parts parse")
 
 {- | What a verifier's hand-back says below its line 1: a verdict per
-finding it names, the first standing, and each line that does not read.
+finding it names beside how its line read, the first standing, and each
+line that does not read.
 -}
 data VerdictBlock = VerdictBlock
-    { verdicts :: Map FindingId Verification
+    { verdicts :: Map FindingId ReadVerdict
     , errors :: [VerdictError]
     }
     deriving stock (Eq, Show)
+
+-- | A verdict beside how its line read.
+data ReadVerdict = ReadVerdict Verification VerdictRead
+    deriving stock (Eq, Show)
+
+-- | How a verdict's line read.
+data VerdictRead
+    = -- | In the grammar as written.
+      AsWritten
+    | -- | Only once its syntax slips were repaired ('normalised'), the line as written.
+      Reread Text
+    deriving stock (Eq, Show)
+
+foundVerdict :: ReadVerdict -> Verification
+foundVerdict (ReadVerdict verdict _) = verdict
+
+-- | The repairs reading the verdict took.
+verdictRepairs :: ReadVerdict -> [Repair]
+verdictRepairs (ReadVerdict _ read') = case read' of
+    AsWritten -> []
+    Reread written -> [VerdictReread written]
 
 -- | A line of a verifier's block that gives no verdict, kept as written.
 data VerdictError
@@ -782,6 +816,9 @@ fence lines are skipped. The grammar ('renderVerdictLine' writes it):
 > <id> disproven "<reason>" at <path>:<line> "<quote>"
 
 A quote may hold double quotes: it ends at the first @"@ whose rest reads.
+A line the grammar does not fit is read once more with its syntax slips
+repaired ('normalised'), and a verdict read so is 'Reread'. Only a read
+verdict counts as a finding's first.
 -}
 parseVerdicts :: Text -> VerdictBlock
 parseVerdicts =
@@ -792,64 +829,103 @@ parseVerdicts =
         . Text.lines
   where
     finish block = block {errors = reverse block.errors}
-    add block line = case word line of
-        (raw, rest)
-            | Just fid <- parseFindingId raw ->
-                case (Map.member fid block.verdicts, findingVerdictOf rest) of
-                    (True, _) -> failed (RepeatedVerdict fid)
-                    (False, Just verdict) -> block {verdicts = Map.insert fid verdict block.verdicts}
-                    (False, Nothing) -> failed (MalformedVerdict fid line)
-        _ -> failed (StrayVerdict line)
+    add block line = case verdictLine line of
+        Nothing -> failed (StrayVerdict line)
+        Just (fid, _) | Map.member fid block.verdicts -> failed (RepeatedVerdict fid)
+        Just (fid, Just verdict) -> block {verdicts = Map.insert fid verdict block.verdicts}
+        Just (fid, Nothing) -> failed (MalformedVerdict fid line)
       where
         failed err = block {errors = err : block.errors}
+
+{- | The finding a line names and its verdict if it reads: as written, else
+once 'normalised'. A reread verdict counts only where the quotes it reads
+are the ones its repair quoted, each a span of the line as written: so a
+repair never reaches into a quote.
+-}
+verdictLine :: Text -> Maybe (FindingId, Maybe ReadVerdict)
+verdictLine line = case (asRead line, reread) of
+    (Just (fid, Just verdict), _) -> Just (fid, Just (ReadVerdict verdict AsWritten))
+    (_, Just (fid, Just verdict)) -> Just (fid, Just (ReadVerdict verdict (Reread line)))
+    (written, unread) -> (,Nothing) . fst <$> (written <|> unread)
+  where
+    asRead text' = case word text' of
+        (raw, rest) -> (,findingVerdictOf rest) <$> parseFindingId raw
+    -- Every way names the same id: a repair after the verdict word never changes it.
+    readings = mapMaybe rereadAs (normalised line)
+    reread = find (isJust . snd) readings <|> listToMaybe readings
+    rereadAs (Rereading repaired' quotes) =
+        fmap (mfilter ((== quotes) . quotesOf)) <$> asRead repaired'
 
 -- | A finding's verdict as the grammar writes it, one line: 'parseVerdicts' reads it back.
 renderVerdictLine :: FindingId -> Verification -> Text
 renderVerdictLine fid verdict =
     Text.unwords $
-        findingIdText fid : case verdict of
+        findingIdText fid : verificationCaseText (verificationCase verdict) : case verdict of
             Proven severity evidence reach fix ->
-                ["proven", severityText severity, "at", evidenceText evidence]
+                [severityText severity, atKeyword, evidenceText evidence]
                     <> concat
-                        [ ["reach", Text.unwords (map locationText (toList at))]
+                        [ [reachKeyword, Text.unwords (map locationText (toList at))]
                         | Just (Reach at) <- [reach]
                         ]
-                    <> ["fix", fixText fix]
-            Unproven (Reason why) -> ["unproven", quoted (nonBlankText why)]
-            Disproven (Reason why) evidence ->
-                ["disproven", quoted (nonBlankText why), "at", evidenceText evidence]
+                    <> [fixKeyword, fixVerdictCaseText (fixVerdictCase fix)]
+                    <> map quoted (fixQuotes fix)
+            Unproven why -> [quoted (reasonText why)]
+            Disproven why evidence ->
+                [quoted (reasonText why), atKeyword, evidenceText evidence]
   where
     evidenceText evidence =
         locationText (atLine evidence.path evidence.line)
             <> " "
-            <> quoted (let Quote quote = evidence.quote in nonBlankText quote)
-    fixText = \case
-        FixKept -> "kept"
-        FixImproved better -> "improved " <> quoted (nonBlankText better)
-        FixDropped (Reason why) -> "dropped " <> quoted (nonBlankText why)
+            <> quoted (evidenceQuote evidence)
     quoted text' = "\"" <> text' <> "\""
+
+-- | The grammar's keywords: before the evidence's place, the reach's places and the fix's verdict.
+atKeyword, reachKeyword, fixKeyword :: Text
+atKeyword = "at"
+reachKeyword = "reach"
+fixKeyword = "fix"
+
+-- | The texts a verdict's line quotes, in the order 'renderVerdictLine' writes them.
+quotesOf :: Verification -> [Text]
+quotesOf = \case
+    Proven _ evidence _ fix -> evidenceQuote evidence : fixQuotes fix
+    Unproven why -> [reasonText why]
+    Disproven why evidence -> [reasonText why, evidenceQuote evidence]
+
+fixQuotes :: FixVerdict -> [Text]
+fixQuotes = \case
+    FixKept -> []
+    FixImproved better -> [nonBlankText better]
+    FixDropped why -> [reasonText why]
+
+evidenceQuote :: Evidence -> Text
+evidenceQuote evidence = let Quote quote = evidence.quote in nonBlankText quote
+
+reasonText :: Reason -> Text
+reasonText (Reason why) = nonBlankText why
 
 -- | A verdict after its finding's id, if it reads.
 findingVerdictOf :: Text -> Maybe Verification
 findingVerdictOf rest = case word rest of
-    ("proven", more) -> provenOf more
-    ("unproven", more) -> Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
-    ("disproven", more) ->
-        listToMaybe
-            [ verdict
-            | (before, after) <- Text.breakOnAll "\" at " more
-            , Just verdict <-
-                [ Disproven . Reason
-                    <$> (parseNonBlank =<< quotedWhole (before <> "\""))
-                    <*> evidenceOf (Text.drop 5 after)
-                ]
-            ]
-    _ -> Nothing
+    (raw, more) ->
+        parseByName verificationCaseText raw >>= \case
+            ProvenCase -> provenOf more
+            UnprovenCase -> Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
+            DisprovenCase ->
+                listToMaybe
+                    [ verdict
+                    | (before, after) <- Text.breakOnAll ("\"" <> spaced atKeyword) more
+                    , Just verdict <-
+                        [ Disproven . Reason
+                            <$> (parseNonBlank =<< quotedWhole (before <> "\""))
+                            <*> evidenceOf (Text.drop (1 + Text.length (spaced atKeyword)) after)
+                        ]
+                    ]
   where
     provenOf more = do
         let (severityRaw, afterSeverity) = word more
         severity <- parseSeverity severityRaw
-        placed <- Text.stripPrefix "at " (Text.stripStart afterSeverity)
+        placed <- Text.stripPrefix (atKeyword <> " ") (Text.stripStart afterSeverity)
         let (place, afterPlace) = word placed
         (path, line) <- placeOf place
         opened <- Text.stripPrefix "\"" (Text.stripStart afterPlace)
@@ -859,24 +935,27 @@ findingVerdictOf rest = case word rest of
             , Just quote <- [parseNonBlank inner]
             , Just (reach, fix) <- [reachAndFix (Text.drop 2 after)]
             ]
-    reachAndFix text' = case Text.breakOn " fix " (" " <> text') of
+    reachAndFix text' = case Text.breakOn (spaced fixKeyword) (" " <> text') of
         (reachPart, fixPart) -> do
-            fixed <- Text.stripPrefix " fix " fixPart
+            fixed <- Text.stripPrefix (spaced fixKeyword) fixPart
             reach <- case word reachPart of
                 ("", _) -> Just Nothing
-                ("reach", places) ->
-                    Just . Reach <$> (nonEmpty =<< traverse readLocation (Text.words places))
+                (keyword, places)
+                    | keyword == reachKeyword ->
+                        Just . Reach <$> (nonEmpty =<< traverse readLocation (Text.words places))
                 _ -> Nothing
             (reach,) <$> fixOf fixed
     fixOf fixed = case word fixed of
-        ("kept", "") -> Just FixKept
-        ("improved", better) -> FixImproved <$> (parseNonBlank =<< quotedWhole better)
-        ("dropped", why) -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole why)
-        _ -> Nothing
+        (raw, after) ->
+            parseByName fixVerdictCaseText raw >>= \case
+                FixKeptCase -> FixKept <$ guard (Text.null after)
+                FixImprovedCase -> FixImproved <$> (parseNonBlank =<< quotedWhole after)
+                FixDroppedCase -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole after)
     evidenceOf text' = do
         let (place, quote) = word text'
         (path, line) <- placeOf place
         Evidence path line . Quote <$> (parseNonBlank =<< quotedWhole quote)
+    spaced keyword = " " <> keyword <> " "
     -- Evidence cites one line, which a strict 'parseLocation' place always has.
     placeOf place = case parseLocation place of
         Just (AtLines path lines') -> Just (path, linesStart lines')
@@ -886,3 +965,175 @@ findingVerdictOf rest = case word rest of
 -- | The text between a double quote opening it and one closing it, its outer spaces dropped first.
 quotedWhole :: Text -> Maybe Text
 quotedWhole raw = Text.stripPrefix "\"" (Text.strip raw) >>= Text.stripSuffix "\""
+
+{- | Each way to repair a verdict line's syntax slips, for 'findingVerdictOf'
+to read again. As RFC 9413 (4.1, 5.1, 6) advises, it tolerates syntax, each
+repair is logged ('VerdictReread'), and evidence is never repaired: no
+severity, place, quote or reach is made up. A quote is a span of the line as
+written, as it must match its file line exactly: only its two marks may
+become @"@. A quote may hold its own closing mark, so each place it could
+close gives one way, the earliest first. Only the id, the verdict word,
+@fix:@, the quote marks and the words outside quotes change:
+
+* CommonMark 0.31.2 markup around the id or the verdict word: emphasis,
+  code spans and an ordered list marker (@1.@ or @1)@); an @F@ before an id
+  and a @:@ or @-@ after it;
+* the verdict word in any case;
+* a quote in backticks or in curly double quotes (U+201C, U+201D);
+* punctuation at the line's end;
+* @fix:@ for @fix@, an unquoted fix text, and a missing fix as @fix kept@;
+* an unquoted unproven or disproven reason;
+* a line range as the evidence's place.
+-}
+normalised :: Text -> [Rereading]
+normalised line =
+    [ Rereading
+        (Text.unwords (unlettered (bareWord idWord) : verdict : map tokenText body))
+        [quote | Quoted quote <- body]
+    | spans <- tokens maxQuotes rest
+    , let body = maybe id repaired (parseByName verificationCaseText verdict) spans
+    ]
+  where
+    (idWord, afterId) = word (unlisted (Text.dropWhileEnd unended line))
+    (verdictWord, rest) = word (unseparated afterId)
+    verdict = Text.toLower (bareWord verdictWord)
+    unended c = isSpace c || endPunctuation c
+    unlisted text' = case word text' of
+        (marker, listed) | orderedMarker marker -> listed
+        _ -> text'
+    unseparated text' = case word text' of
+        (separator, after) | separator `elem` ["-", ":"] -> after
+        _ -> text'
+    unlettered bare = case Text.stripPrefix "F" bare of
+        Just fid | isJust (parseFindingId fid) -> fid
+        _ -> bare
+
+-- | A verdict line with its slips repaired, and the quotes it holds in order, each a span of the line as written.
+data Rereading = Rereading Text [Text]
+
+-- | The most quotes a verdict line holds: a reason or a fix's text, and the evidence's.
+maxQuotes :: Int
+maxQuotes = 2
+
+-- | A CommonMark ordered list marker: digits, then @.@ or @)@.
+orderedMarker :: Text -> Bool
+orderedMarker marker = case Text.unsnoc marker of
+    Just (digits, end) -> end `elem` ['.', ')'] && not (Text.null digits) && Text.all isDigit digits
+    Nothing -> False
+
+-- | A span of a verdict line: a word, or the text of a quote, its marks dropped.
+data Token = Word Text | Quoted Text
+    deriving stock (Eq)
+
+tokenText :: Token -> Text
+tokenText = \case
+    Word written -> written
+    Quoted inner -> "\"" <> inner <> "\""
+
+{- | Each way to read a text's spans, the earliest closes first. A quote
+opens at a double quote, a backtick or U+201C that starts a word, and may
+close at each matching mark that a space or the text's end follows. A mark
+with no such close, or past the quotes left, is part of its word.
+-}
+tokens :: Int -> Text -> [[Token]]
+tokens quotesLeft text'
+    | Text.null rest = [[]]
+    | quotesLeft > 0
+    , closes@(_ : _) <- closings rest =
+        [ Quoted inner : more
+        | (inner, after) <- closes
+        , more <- tokens (quotesLeft - 1) after
+        ]
+    | otherwise = case Text.break isSpace rest of
+        (written, after) -> (Word written :) <$> tokens quotesLeft after
+  where
+    rest = Text.stripStart text'
+
+-- | Each quote a text opens with, and the text after its closing mark, the shortest first.
+closings :: Text -> [(Text, Text)]
+closings marked = case Text.uncons marked of
+    Just (opener, inside)
+        | Just closer <- closerOf opener ->
+            [ (inner, after)
+            | (inner, closing) <- Text.breakOnAll (Text.singleton closer) inside
+            , let after = Text.drop 1 closing
+            , maybe True (isSpace . fst) (Text.uncons after)
+            ]
+    _ -> []
+
+closerOf :: Char -> Maybe Char
+closerOf = \case
+    '"' -> Just '"'
+    '`' -> Just '`'
+    '\x201C' -> Just '\x201D'
+    _ -> Nothing
+
+endPunctuation :: Char -> Bool
+endPunctuation = (`elem` (".,;:!?" :: String))
+
+-- | The words and quotes after a verdict word, each slip repaired.
+repaired :: VerificationCase -> [Token] -> [Token]
+repaired verdict = reasoned . placed . map spelled
+  where
+    reasoned = case verdict of
+        ProvenCase -> withFix
+        UnprovenCase -> \tokens' -> maybe tokens' (pure . Quoted) (wordsOnly tokens')
+        DisprovenCase -> disprovenReason
+    spelled = \case
+        Word written | written == fixKeyword <> ":" -> Word fixKeyword
+        token -> token
+    -- Only the place right before a quote is the evidence's: a reach reads its own ranges.
+    placed = \case
+        Word keyword : Word place : quote@(Quoted _) : rest
+            | keyword == atKeyword ->
+                Word keyword : Word (startOf place) : quote : placed rest
+        token : more -> token : placed more
+        [] -> []
+    -- A range keeps its start line, as SARIF's @region.startLine@ does.
+    startOf place = case readLocation place of
+        Just (AtLines path lines') -> locationText (atLine path (linesStart lines'))
+        Just (InFile _) -> place
+        Nothing -> place
+
+-- | A proven verdict's fix: its text quoted, or @fix kept@ where it has none.
+withFix :: [Token] -> [Token]
+withFix = \case
+    Word keyword : Word how : rest
+        | keyword == fixKeyword
+        , Just fix <- parseByName fixVerdictCaseText how ->
+            Word keyword : Word how : fixText fix rest
+    token : more -> token : withFix more
+    [] -> [Word fixKeyword, Word (fixVerdictCaseText FixKeptCase)]
+  where
+    fixText fix rest = case fix of
+        FixKeptCase -> rest
+        FixImprovedCase -> quotedWords rest
+        FixDroppedCase -> quotedWords rest
+    quotedWords rest = maybe rest (pure . Quoted) (wordsOnly rest)
+
+-- | A disproven verdict's unquoted reason: the words before the last @at@ ahead of the first quote.
+disprovenReason :: [Token] -> [Token]
+disprovenReason tokens' = case break isQuoted tokens' of
+    (before, after@(Quoted _ : _)) -> case break (== Word atKeyword) (reverse before) of
+        (place, keyword : reason)
+            | Just why <- wordsOnly (reverse reason) ->
+                Quoted why : keyword : reverse place <> after
+        _ -> tokens'
+    _ -> tokens'
+  where
+    isQuoted = \case
+        Quoted _ -> True
+        Word _ -> False
+
+-- | The words joined, when there is a word at least and no quote.
+wordsOnly :: [Token] -> Maybe Text
+wordsOnly tokens' =
+    Text.unwords . toList
+        <$> ( nonEmpty
+                =<< traverse
+                    ( \case
+                        Word written -> Just written
+                        Quoted _ -> Nothing
+                    )
+                    tokens'
+            )

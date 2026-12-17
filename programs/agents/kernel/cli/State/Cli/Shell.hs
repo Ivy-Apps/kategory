@@ -364,6 +364,7 @@ import State.Review.Handback (
     VerdictBlock (..),
     exampleBlock,
     findingBlocks,
+    foundVerdict,
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
@@ -2861,7 +2862,7 @@ verdictsChecked runId groupIn message =
                                         (ReviewLog.triagedDecisions state.review)
                                         (Set.fromList (toList findings))
                                     )
-                                    (Map.toList (Attempt.verdictsOf message).verdicts)
+                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf message).verdicts))
                                 )
                     _ -> pure (Attempt.Unread "the review logged no reviewed head")
 
@@ -5749,6 +5750,10 @@ keptLines run = fst (Fold.unvoided (toList run.logged))
 
 {- | The lines for these events, each written by its source, in order, and the
 run they reach, or the first refusal. An id already logged appends nothing.
+A pr-review verifier group an event would leave spent with a blocking
+finding unverified is planted again just before it ('Fold.replantsBefore'),
+by the kernel: derived only as the event is newly appended, so a line
+already logged adds none.
 -}
 commit ::
     Stamp -> Loaded -> [(Source, Event)] -> Either Fold.Refusal ([Written], Loaded)
@@ -5759,12 +5764,17 @@ commit stamp = go []
         (source, event) : rest -> do
             let envelope = stamped stamp source run.state.run (nextSeq run) event
             Fold.appendTo run.g run.state run.logged envelope >>= \case
-                Appended next ->
-                    go
-                        (Written envelope (askedAt next) : written)
-                        run {state = next, logged = run.logged <> pure envelope, rows = run.rows + 1}
-                        rest
+                Appended next -> case replants run next of
+                    [] ->
+                        go
+                            (Written envelope (askedAt next) : written)
+                            run {state = next, logged = run.logged <> pure envelope, rows = run.rows + 1}
+                            rest
+                    -- Once these are logged the event re-plants none: each finding sits in two groups.
+                    plants -> go written run (map (Cli,) plants <> ((source, event) : rest))
                 AlreadyLogged -> go written run rest
+    replants run =
+        Fold.replantsBefore stamp.ts (NonEmpty.head run.logged).ts run.state.verifiers
 
 -- | The plan written by these sources, or its refusal logged so the next read warns of it.
 record ::
