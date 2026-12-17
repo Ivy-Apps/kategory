@@ -45,7 +45,7 @@ let
   guards = import ./hooks/guards {
     inherit pkgs;
     agentHook = hooks.module;
-    editRoles = lib.attrNames (lib.filterAttrs (_: role: lib.elem "edit" role.capabilities) roles);
+    editRoles = withCapability "edit";
   };
   dedupLib = import ./lib/passes/dedup.nix {
     inherit pkgs lib;
@@ -310,6 +310,9 @@ let
     inherit (roleLib) mkRole discover;
     derived = deriveLib.derive flows.table;
   };
+  # The names of the roles whose derived capabilities hold `capability`.
+  withCapability =
+    capability: lib.attrNames (lib.filterAttrs (_: role: lib.elem capability role.capabilities) roles);
   # Each role's family, as the kernel reads it (lib/role.nix's `families`).
   families = roleLib.families roles;
   # `ctx`: the review diff in a cached folder, on PATH in every session.
@@ -369,8 +372,6 @@ let
     let
       inherit (profiles.base) instructions;
       roleNames = lib.attrNames roles;
-      withCapability =
-        capability: lib.attrNames (lib.filterAttrs (_: role: lib.elem capability role.capabilities) roles);
       leads = withCapability "delegate";
       table = [
         {

@@ -110,8 +110,9 @@ who owns each decision.
 ## Fuel rows
 
 Your Fuel rows say how many agents, questions and rounds each step gets,
-and which steps run. `state next` prints them at your run's Fuel once the
-run records it, and `state resume` prints them again. No file holds them.
+and which steps run. `state next` prints them once, when the run records
+its Fuel. `state resume` and a compaction print them again. No file holds
+them, so note them.
 
 ## States
 
