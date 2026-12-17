@@ -268,7 +268,7 @@ spec = describe "State.Review.Handback" $ do
                     === length lines' + fromEnum (not (Text.null (Text.strip payload)))
 
         it
-            "reads a group of one's verdict with no id on line 1, or its place for the id below, reread"
+            "reads a group of one's verdict on line 1 with no id or a place for the id, reread"
             $ hedgehog
             $ do
                 fid <- forAll genFindingId
@@ -284,7 +284,7 @@ spec = describe "State.Review.Handback" $ do
                 (parseVerdicts Nothing payload body).verdicts === Map.empty
 
         it
-            "reads no verdict from an id-less line below line 1, or a place for the id in a fence"
+            "reads no verdict from a line below line 1 with no id or a place for the id"
             $ hedgehog
             $ do
                 fid <- forAll genFindingId
@@ -293,6 +293,7 @@ spec = describe "State.Review.Handback" $ do
                     forAll $
                         Gen.element
                             [ idlessLine verdict
+                            , placedLine verdict
                             , "```\n" <> placedLine verdict <> "\n```"
                             , "Verdict: " <> idlessLine verdict
                             ]
@@ -307,6 +308,21 @@ spec = describe "State.Review.Handback" $ do
                 fid
                 (parseVerdicts sole payload (renderVerdictLine fid verdict)).verdicts
                 === Just (asWritten verdict)
+
+        it "keeps a group of one's verdict below a planted line with a place for the id" $
+            hedgehog $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                planted <- forAll genVerification
+                payload <- forAll (Gen.element ["", "proven"])
+                Map.lookup
+                    fid
+                    ( parseVerdicts
+                        (Just fid)
+                        payload
+                        (Text.unlines [placedLine planted, renderVerdictLine fid verdict])
+                    ).verdicts
+                    === Just (asWritten verdict)
 
     describe "parseBlock" $ do
         it "reads coverage, a finding and the listed requirements' verdicts" $
@@ -1494,12 +1510,11 @@ genSlipped fid verdict = do
         Disproven _ _ -> []
 
 {- | A verdict's line where a group of one's finding stands for its id, as
-line 1's text after its token word and as the hand-back below it: no id on
-line 1, or a place where the id goes on either.
+line 1's text after its token word and as the hand-back below it: no id or
+a place where the id goes, on line 1 only.
 -}
 idStandIns :: Verification -> [(Text, Text)]
-idStandIns verdict =
-    [(idlessLine verdict, ""), (placedLine verdict, ""), ("", placedLine verdict)]
+idStandIns verdict = [(idlessLine verdict, ""), (placedLine verdict, "")]
 
 -- | A verdict's line with no id.
 idlessLine :: Verification -> Text

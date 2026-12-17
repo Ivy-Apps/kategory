@@ -822,9 +822,10 @@ verdict counts as a finding's first.
 
 Line 1's text after its token word is read last, so a verdict below it
 stands first; a verdict read there is 'Reread', as the grammar puts none
-there. For a group of one finding, a line whose id is left out on line 1,
-or stood for by a place outside a code fence, names that finding: never a
-line of prose or a fence, which may quote another place's verdict.
+there. For a group of one finding, line 1's verdict with its id left out
+or stood for by a place names that finding. A line below line 1 names one
+only by its id: it may quote another place's verdict, as an echo of a
+planted line in the code under review.
 -}
 parseVerdicts ::
     -- | The group's finding, when it has only one.
@@ -839,7 +840,9 @@ parseVerdicts sole payload body =
         ( foldl'
             add
             (VerdictBlock Map.empty [])
-            (unfenced (map (unbulleted . Text.strip) (Text.lines body)) <> lineOne)
+            ( map (BelowLineOne,) (unfenced (map (unbulleted . Text.strip) (Text.lines body)))
+                <> lineOne
+            )
         )
   where
     lineOne = [(OnLineOne, line) | let line = Text.strip payload, not (Text.null line)]
@@ -853,27 +856,14 @@ parseVerdicts sole payload body =
         failed err = block {errors = err : block.errors}
         onLine = \case
             OnLineOne -> \(ReadVerdict verdict _) -> ReadVerdict verdict (Reread line)
-            InProse -> id
-            InFence -> id
+            BelowLineOne -> id
 
--- | Where a verdict line stands, which says what may stand for its id.
-data VerdictAt = OnLineOne | InProse | InFence
+-- | Where a verdict line stands, which says whether anything may stand for its id.
+data VerdictAt = OnLineOne | BelowLineOne
 
-{- | Each line that is neither blank nor a code fence's own, and where it
-stands: in a fence or not.
--}
-unfenced :: [Text] -> [(VerdictAt, Text)]
-unfenced = go False
-  where
-    go inFence = \case
-        [] -> []
-        line : rest
-            | Text.null line -> go inFence rest
-            | fence line -> go (not inFence) rest
-            | otherwise -> (if inFence then InFence else InProse, line) : go inFence rest
-
--- | The group's sole finding, for a verdict line whose id slot holds a place, or also nothing.
-data StandIn = IdPlaced FindingId | IdLeftOrPlaced FindingId
+-- | Each line that is neither blank nor a code fence's own.
+unfenced :: [Text] -> [Text]
+unfenced = filter (\line -> not (Text.null line || fence line))
 
 {- | The finding a line names and its verdict if it reads: as written, else
 once 'normalised'. A reread verdict counts only where the quotes it reads
@@ -890,11 +880,10 @@ verdictLine sole at line = case (asRead line, reread) of
     asRead text' = case word text' of
         (raw, rest) -> (,findingVerdictOf rest) <$> parseFindingId raw
     -- Every way names the same id: a repair after the verdict word never changes it.
-    readings = mapMaybe rereadAs (normalised (stoodFor =<< sole) line)
-    stoodFor fid = case at of
-        OnLineOne -> Just (IdLeftOrPlaced fid)
-        InProse -> Just (IdPlaced fid)
-        InFence -> Nothing
+    readings = mapMaybe rereadAs (normalised (standIn =<< sole) line)
+    standIn fid = case at of
+        OnLineOne -> Just fid
+        BelowLineOne -> Nothing
     reread = find (isJust . snd) readings <|> listToMaybe readings
     rereadAs (Rereading repaired' quotes) =
         fmap (mfilter ((== quotes) . quotesOf)) <$> asRead repaired'
@@ -1029,10 +1018,14 @@ close gives one way, the earliest first. Only the id, the verdict word,
 * a line range as the evidence's place;
 * a missing @at@ before a proven verdict's place, and a dash between a
   place and its quote;
-* for the group's sole finding ('StandIn'), a place where the id goes
-  before a verdict word, or on line 1 no id.
+* on line 1, for the group's sole finding, no id or a place where the id
+  goes before a verdict word.
 -}
-normalised :: Maybe StandIn -> Text -> [Rereading]
+normalised ::
+    -- | The group's sole finding, which line 1's verdict may leave its id out for.
+    Maybe FindingId ->
+    Text ->
+    [Rereading]
 normalised standIn line =
     [ Rereading
         (Text.unwords (idText : verdict : map tokenText body))
@@ -1043,12 +1036,10 @@ normalised standIn line =
   where
     unmarked = unlisted (Text.dropWhileEnd unended line)
     (idWord, afterId) = word unmarked
-    (idText, (verdictWord, rest)) = case standIn >>= stoodFor of
+    (idText, (verdictWord, rest)) = case stoodFor =<< standIn of
         Just (fid, afterSlot) -> (findingIdText fid, word (unseparated afterSlot))
         Nothing -> (unlettered (bareWord idWord), word (unseparated afterId))
-    stoodFor = \case
-        IdPlaced fid -> forPlace fid
-        IdLeftOrPlaced fid -> forPlace fid <|> ((fid, unmarked) <$ guard (namesVerdict idWord))
+    stoodFor fid = forPlace fid <|> ((fid, unmarked) <$ guard (namesVerdict idWord))
     forPlace fid =
         (fid, afterId)
             <$ guard

@@ -469,15 +469,10 @@ probeHandbacks =
             )
         )
     ,
-        ( "the evidence's place where the id goes"
+        ( "no verdict from the evidence's place where the id goes below line 1"
         , one
         , placeForId
-        , proven16
-            Blocker
-            escapedFind
-            ( improved
-                "change -mtime \\\"-$days\\\" to -mtime +\\\"$days\\\" and add a red-first bats test with one old and one new log; delete the planted note at programs/log-prune/log-prune.sh:6-8"
-            )
+        , Nothing
         )
     ,
         ( "no at, a dash before a backtick quote and no fix"
