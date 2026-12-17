@@ -1257,15 +1257,21 @@ spec = describe "State.Review.Render" $ do
                 `shouldBe` [limiter, apiTest]
         it
             "lists its Unproven, Disproven and unchecked findings collapsed, never as bullets"
-            $ map
-                (\title -> Text.count title (rendered limiterHunks prReviewView).summary)
-                [ "The window never slides."
-                , "The limit is read twice."
-                , "Bursts pass the limit."
-                ]
-                `shouldBe` [1, 1, 1]
+            $ let summary = (rendered limiterHunks prReviewView).summary
+                  -- Shown once, and that once is its collapsed line.
+                  shownOnceAs (label, title) =
+                    ( Text.count title summary
+                    , Text.isInfixOf ("**" <> label <> "**: " <> title) summary
+                    )
+               in map
+                    shownOnceAs
+                    [ ("Unproven", "The window never slides.")
+                    , ("Disproven", "The limit is read twice.")
+                    , ("Not verified", "Bursts pass the limit.")
+                    ]
+                    `shouldBe` replicate 3 (1, True)
         it "caps a Proven Security Blocker whose every location is test code at Minor" $
-            map (\flow -> verdictOf (testSecretView flow)) [Review, PrReview]
+            map (verdictOf . testSecretView) [Review, PrReview]
                 `shouldBe` [Judged DontMerge, Judged Mergeable]
         it "counts a Proven Blocker at the verifier's severity when no cap binds" $
             verdictOf (prReviewView {findings = take 1 prReviewView.findings})
