@@ -1,8 +1,11 @@
 {- | A PR's conversation as the gather keeps it: the comments 'trusted' lets
-through, the review threads with their files, and counts of what it left
-out. The log stores it as data, so a reader picks threads by file and tells
-our comments from others' without parsing text back: a trusted body may hold
-any text. 'render' is its one text.
+through, the review threads with their files, the app bots' comments apart,
+and counts of what it left out. The log stores it as data, so a reader picks
+threads by file and tells our comments from others' without parsing text
+back: a trusted body may hold any text. 'render' is the text reviewers and
+the plan lead read, with no bot in it. 'renderView' is a verifier's: ours
+and the bots' labelled unverified automated claims, quoted, and 'fitView'
+fits it to its share.
 -}
 module State.Review.Conversation (
     -- * Comments
