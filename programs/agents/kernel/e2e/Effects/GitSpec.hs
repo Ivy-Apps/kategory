@@ -3,7 +3,9 @@ real repo, and the double the shell specs run on answering as git does.
 -}
 module Effects.GitSpec (spec) where
 
+import Control.Exception (IOException)
 import Data.Bifunctor (bimap)
+import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -11,6 +13,7 @@ import Data.Text qualified as Text
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Doubles.Git (OtherTops (..), Worktree (..), runGitScripted)
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
+import Effectful.Exception (try)
 import Effectful.State.Static.Local (State, evalState)
 import Effects.FileSystem (
     RoFileSystem,
@@ -283,6 +286,20 @@ fetches = describe "fetchCommit" $ do
         gitIn cloned.repo.work ["cat-file", "-t", Text.unpack (shaText cloned.prHead)]
             `shouldReturn` "commit\n"
 
+    it "lists a PR head's blobs only once fetched, as git does" $ \cloned -> do
+        let listing :: (Git :> es) => Eff es [Listed]
+            listing = listBlobs cloned.prHead (Adr.Exact (path "a.txt") :| [])
+            program :: (Git :> es) => Eff es (Bool, [Listed])
+            program = do
+                before <- isLeft <$> try @IOException listing
+                _ <- fetchCommit cloned.prHead (PullHead 7)
+                (before,) <$> listing
+
+        real <- inRepo cloned.repo program
+
+        real `shouldBe` (True, [])
+        real `shouldBe` inDoubleOn (clonedDouble cloned) program
+
     it
         "answers as git does: a commit here, one origin has, a missing pull ref, a pull ref past the commit, an unknown sha"
         $ \cloned -> do
@@ -301,22 +318,17 @@ fetches = describe "fetchCommit" $ do
 
             real <- inRepo cloned.repo program
 
-            real
-                `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just cloned.repo.head
-                        , branch = Just (Branch "main")
-                        , numstats = []
-                        , origin = Just "/origin"
-                        , history = []
-                        , onOrigin = [cloned.onBase]
-                        , pullHeads = [(7, cloned.prHead)]
-                        , committed = []
-                        , mergeBases = []
-                        }
-                    program
+            real `shouldBe` inDoubleOn (clonedDouble cloned) program
             real `shouldBe` [Done, Done, Refused, Done, Refused, Refused]
+
+-- | The double of the clone: origin serves its base commit by sha and its PR head as PR 7.
+clonedDouble :: Cloned -> Worktree
+clonedDouble cloned =
+    (bare (Just cloned.repo.head))
+        { origin = Just "/origin"
+        , onOrigin = [cloned.onBase]
+        , pullHeads = [(7, cloned.prHead)]
+        }
 
 worktrees :: Spec
 worktrees = around withRepo $ do

@@ -26,12 +26,12 @@ data BodyKind
     | RepoRules
     | CodeContext
     | LinkedIssue
-    | {- | The ADRs at the PR head, one line each. After the older kinds, so a
-      cap never cuts one of them for it.
-      -}
-      AdrIndex
     | SimilarPrs
     | EarlierThreads
+    | {- | The ADRs at the PR head, one line each. Last, so a cap never cuts
+      an older kind for it.
+      -}
+      AdrIndex
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 bodyKindText :: BodyKind -> Text

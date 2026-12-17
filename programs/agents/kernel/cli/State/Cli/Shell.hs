@@ -7361,9 +7361,11 @@ adrIndex at changedPaths =
         files <- case Adr.discover configs first of
             Adr.Configured dir -> Adr.adrFiles dir <$> Git.listBlobs at (Adr.Children dir :| [])
             Adr.Fallback found -> pure found
-        entries <-
-            traverse (\file -> Adr.parse file.path <$> Git.blobText file.blob) files
-        pure (Adr.indexBody changedPaths entries (Adr.glossaries first))
+        picked <-
+            traverse
+                (\file -> Adr.parse file.path <$> Git.blobText file.blob)
+                (Adr.pick files)
+        pure (Adr.indexBody changedPaths picked (Adr.glossaries first))
 
 {- | Each child the worktree's run counts running, by its own log, read under
 its lock in turn: its run when over, else its run and its newest line's

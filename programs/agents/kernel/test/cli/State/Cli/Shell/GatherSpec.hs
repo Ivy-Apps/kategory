@@ -37,7 +37,9 @@ import State.Flow.Block qualified as Block
 import State.FlowName (ReviewedFlow (..))
 import State.LineCounts (Lines (..))
 import State.Protocol.Advice (Readiness (IsReady))
-import State.Review.Finding (Finding (..), findingIdText)
+import State.Review.Adr (BlobId (..))
+import State.Review.Adr qualified as Adr
+import State.Review.Finding (Finding (..), Path, findingIdText)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.Gather (similarPrsQuery)
 import State.Review.Log qualified as Log
@@ -53,6 +55,7 @@ import State.Run.Event (
 import State.Run.EventGen (logOf, start, started)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.Fold qualified as Fold
+import State.Show (tshow)
 import State.Step.Artifact (ReviewTarget (..), parseRepo, shaText)
 import State.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -191,6 +194,32 @@ spec = describe "State.Cli.Shell gather" $ do
                     ( Nothing
                     , ["ADR index skipped: user error (git ls-tree: fatal: not a tree object)"]
                     )
+    it "reads only the newest ADRs, never the blob of one past the most it reads" $ do
+        world <- newWorld
+        let adrs =
+                [ ( "docs/adrs/" <> Text.justifyRight 4 '0' (tshow n) <> "-a.md"
+                  , "# A " <> tshow n <> "\n"
+                  )
+                | n <- [1 .. Adr.maxRead + 1]
+                ]
+        modifyIORef' world (atHead adrs . onGitHub)
+        gathered <-
+            inWorld
+                world
+                ( unreadableBlob
+                    (Fixtures.path "docs/adrs/0001-a.md")
+                    (Shell.gatherSources (atGather (ReviewsPr pr)))
+                )
+        fmap
+            ( bimap
+                ( fmap (Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines)
+                    . lookup "adr_index"
+                    . sourcesOf
+                )
+                (filter adrLine)
+            )
+            gathered
+            `shouldBe` Right (Just True, [])
     it
         "walks a review run by state next from its gather, through review_plan, its reviewers and triage, to its hand-back"
         $ do
@@ -478,6 +507,18 @@ failingListing :: (Git :> es) => Eff es a -> Eff es a
 failingListing = interpose $ \env -> \case
     ListBlobs _ _ -> throwIO (userError "git ls-tree: fatal: not a tree object")
     other -> passthrough env other
+
+{- | Git whose blob at this path does not read, as one @ls-tree@ lists but
+@cat-file@ cannot read; every other call as before.
+-}
+unreadableBlob :: (Git :> es) => Path -> Eff es a -> Eff es a
+unreadableBlob at = interpose $ \env -> \case
+    ListBlobs sha specs -> map broken <$> passthrough env (ListBlobs sha specs)
+    other -> passthrough env other
+  where
+    broken file
+        | file.path == at = file {Adr.blob = BlobId "dead"}
+        | otherwise = file
 
 -- | Each diff index's lines, in order.
 diffLines :: [Event] -> [Maybe Lines]

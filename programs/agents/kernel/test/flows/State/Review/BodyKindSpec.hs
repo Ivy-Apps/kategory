@@ -11,13 +11,13 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = describe "State.Review.BodyKind" $ do
     it
-        "has the lead at review_plan read the PR body, risk, rules, code context, linked issue, ADR index and similar PRs, in that order"
+        "has the lead at review_plan read the PR body, risk, rules, code context, linked issue, similar PRs and the ADR index, in that order"
         $ readBy PlanLead
-            `shouldBe` [PrBody, Risk, RepoRules, CodeContext, LinkedIssue, AdrIndex, SimilarPrs]
+            `shouldBe` [PrBody, Risk, RepoRules, CodeContext, LinkedIssue, SimilarPrs, AdrIndex]
 
     it "has a reviewer read every kind but similar PRs, in the same order" $
         readBy ReviewerSlot
-            `shouldBe` [PrBody, Risk, RepoRules, CodeContext, LinkedIssue, AdrIndex, EarlierThreads]
+            `shouldBe` [PrBody, Risk, RepoRules, CodeContext, LinkedIssue, EarlierThreads, AdrIndex]
 
     it "has a verifier read the ADR index alone" $
         readBy Verifier `shouldBe` [AdrIndex]

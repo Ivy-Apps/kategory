@@ -170,12 +170,12 @@ spec = describe "State.Review.Packet" $ do
            in map shownTo [PlanLead, ReviewerSlot, Verifier]
                 `shouldBe` replicate 3 (True, True)
 
-    it
-        "shows a verifier the ADR index alone, and nothing when the gather found none"
-        $ ( fencedSources (Text.unlines (Packet.sources Verifier (logged withAdrs)))
-          , Packet.sources Verifier (logged gathers)
-          )
-            `shouldBe` (["adr_index"], [])
+    it "shows a verifier the ADR index alone" $
+        fencedSources (Text.unlines (Packet.sources Verifier (logged withAdrs)))
+            `shouldBe` ["adr_index"]
+
+    it "shows a verifier nothing when the gather found no ADR index" $
+        Packet.sources Verifier (logged gathers) `shouldBe` []
 
     it
         "fences the similar PRs the lead reads, a title that closes the fence kept inside"

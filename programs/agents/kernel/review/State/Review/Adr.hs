@@ -30,6 +30,9 @@ module State.Review.Adr (
     parse,
 
     -- * The index
+    Picked (..),
+    pick,
+    maxRead,
     indexBody,
 ) where
 
@@ -444,33 +447,53 @@ stem path = fromMaybe name (Text.stripSuffix ".md" name)
 
 -- * The index
 
+-- | The ADRs to read, newest first, and the paths of the older ones left unread.
+data Picked a = Picked {chosen :: [a], unread :: [Path]}
+    deriving stock (Eq, Show, Functor, Foldable, Traversable)
+
+{- | The newest 'maxRead' ADR files, so a directory of thousands costs a
+bounded number of blob reads.
+-}
+pick :: [Listed] -> Picked Listed
+pick files = Picked {chosen, unread = map (.path) rest}
+  where
+    (chosen, rest) = splitAt maxRead (sortOn (newestFirst . (.path)) files)
+
+{- | The most ADR files read. Twice the entries 'bodyCap' holds at about 40
+characters a line, so the cap, not this, cuts an index unless most read
+ADRs are dropped.
+-}
+maxRead :: Int
+maxRead = 200
+
 {- | The index body: the current ADRs newest first, then the glossary,
 within 'bodyCap', cut at an entry with a line saying how many were left
 out. Nothing when there is nothing to list, or too little room for even
-the heading.
+the heading. The cut line counts each unread ADR too, though one may be
+dropped: reading it to know would cost the read 'pick' saved.
 -}
-indexBody :: Set Path -> [Entry] -> [Path] -> Maybe Text
-indexBody changed entries glossary = case (lines', glossary) of
-    ([], []) -> Nothing
+indexBody :: Set Path -> Picked Entry -> [Path] -> Maybe Text
+indexBody changed picked glossary = case (lines', picked.unread, glossary) of
+    ([], [], []) -> Nothing
     _ -> render <$> listToMaybe (reverse (filter fits [0 .. length lines']))
   where
     current =
         sortOn
             (newestFirst . (.path) . fst)
-            [(e, word) | e@Entry {status = Current word} <- entries]
+            [(e, word) | e@Entry {status = Current word} <- picked.chosen]
     lines' = map (uncurry (entryLine changed)) current
     render kept = Text.intercalate "\n" (allLines kept)
     allLines kept =
         [indexHeading]
             <> take kept lines'
-            <> cutLine (drop kept current)
+            <> cutLine (map ((.path) . fst) (drop kept current) <> picked.unread)
             <> [glossaryLine | not (null glossary)]
     fits kept = sum (map ((+ 1) . Text.length) (allLines kept)) - 1 <= bodyCap
     cutLine = \case
         [] -> []
-        left@((first, _) : _) ->
+        left@(first : _) ->
             leftOutLine (length left) ("ADR in " <> dirOf first) ("ADRs in " <> dirOf first)
-    dirOf entry = fst (splitName entry.path)
+    dirOf = fst . splitName
     glossaryLine = "Glossary: " <> Text.intercalate ", " (map pathText glossary)
 
 indexHeading :: Text
