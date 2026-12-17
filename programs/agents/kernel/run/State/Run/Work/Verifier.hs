@@ -292,20 +292,24 @@ settledAt fuel work group =
         (Just SuccessorsSpent, running) -> not running
         (Nothing, _) -> False
 
--- | The planted groups the verifiers' await waits on, in the plan's order: those not settled.
-unsettled :: Fuel -> VerifierWork -> [VerifierGroup]
-unsettled fuel work =
+{- | The planted groups the verifiers' await waits on, in the plan's order:
+those not settled with a finding left to check ('leftToCheck').
+-}
+unsettled :: Fuel -> Set FindingId -> VerifierWork -> [VerifierGroup]
+unsettled fuel verified work =
     [ node.group
     | node <- Work.nodesOf kind work
     , not (settledAt fuel work node.group)
+    , leftToCheck verified node
     ]
 
 {- | The groups to send a worker to now, in the plan's order: none of its
-workers runs, none completed it, and it has not taken its cap of workers.
-No more than the kind's 'inFlight' less the workers running.
+workers runs, none completed it, it has not taken its cap of workers, and
+it has a finding left to check ('leftToCheck'). No more than the kind's
+'inFlight' less the workers running.
 -}
-sendable :: Fuel -> VerifierWork -> [VerifyGroup]
-sendable fuel work =
+sendable :: Fuel -> Set FindingId -> VerifierWork -> [VerifyGroup]
+sendable fuel verified work =
     Work.inFlightRoom
         kind
         work
@@ -313,7 +317,16 @@ sendable fuel work =
         | node <- Work.ready kind [] work
         , isNothing
             (Work.closed kind fuel work node.group (Work.versionOf work node.group))
+        , leftToCheck verified node
         ]
+
+{- | Whether a finding of the group lacks a verdict, given the findings with
+one. A group planted again ('replanting') checks nothing once a late
+hand-back of its finding's earlier group verified it: its brief would list
+no finding.
+-}
+leftToCheck :: Set FindingId -> VerifyGroup -> Bool
+leftToCheck verified node = any (`Set.notMember` verified) node.findings
 
 {- | A worker's span started on the group its brief names: its next
 attempt. A group the plan lacks, or one past its cap of workers, moves none:

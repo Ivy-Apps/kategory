@@ -226,6 +226,22 @@ spec = describe "State.Run.Work.Verifier" $ do
                         )
                     assert (all (<= 2) (groupsPerFinding planted))
 
+    describe "a group whose findings all have a verdict" $ do
+        let spend = spendsLast 1 atThree
+            again = folded' (snd spend) (replantingThree Set.empty spend)
+            groupsOf = map (\(VerifierGroup n) -> n)
+        it "is sent no worker" $
+            ( groupsOf (map (.group) (Verifier.sendable Max Set.empty again))
+            , groupsOf (map (.group) (Verifier.sendable Max (Set.singleton (fid 1)) again))
+            )
+                `shouldBe` ([2, 3, 4], [2, 3])
+
+        it "is not waited on" $
+            ( groupsOf (Verifier.unsettled Max Set.empty again)
+            , groupsOf (Verifier.unsettled Max (Set.singleton (fid 1)) again)
+            )
+                `shouldBe` ([2, 3, 4], [2, 3])
+
     describe "lastRejection" $ do
         it "gives a group planted again the rejection its finding's earlier group left" $
             let again = folded' (snd rejectedSpend) (replantingThree Set.empty rejectedSpend)
