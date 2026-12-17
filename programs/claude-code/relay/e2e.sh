@@ -28,12 +28,20 @@ cd "$work"
 printed=$("$STATE" init --notes "$PWD/../notes")
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
 [ -n "$run" ] || fail "state init named no run"
-jq -n --arg main "$main" --arg work "$work" --arg printed "$printed" --arg transcript "$PWD/../s1.jsonl" \
-  '{session: "s1", cwd: $main, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
-    launch_dir: $main, event: "afterTool", tool: "shell", call: null,
-    input: {command: "cd \($work) && state init", description: "start the run"},
-    output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}' |
-  (cd "$main" && state-hook bind) >/dev/null
+# bind_payload <session>: the hook payload of <session>'s `state init`, which
+# binds it to the run.
+bind_payload() {
+  jq -n --arg session "$1" --arg main "$main" --arg work "$work" --arg printed "$printed" --arg transcript "$PWD/../$1.jsonl" \
+    '{session: $session, cwd: $main, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
+      launch_dir: $main, event: "afterTool", tool: "shell", call: null,
+      input: {command: "cd \($work) && state init", description: "start the run"},
+      output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}'
+}
+bind_payload s1 | (cd "$main" && state-hook bind) >/dev/null
+# The successor, the fake Claude Code, binds with this.
+started=$PWD/../successor
+mkdir -p "$started"
+bind_payload s2 >"$started/bind.json"
 "$STATE" record instructed goal "build it" >/dev/null
 "$STATE" handover --reason user --summary "where it stands" --next "go on" >/dev/null
 
@@ -55,6 +63,8 @@ export CLAUDE_RELAY_PERMISSION_MODE=plan
 # When: the lead runs the launcher as `state next` names it.
 out=$(CLAUDE_PID=$predecessor "$relay" "$run" 1 "/engineer resume $run")
 echo "$out"
+# And: the predecessor's turn ends, as claude-wake arms at its Stop.
+"$STATE" wake arm >/dev/null
 
 # Then: the successor started in the repository, where the lead was
 # launched, with the prompt, the predecessor's permission mode, a clean
@@ -71,7 +81,11 @@ done
   fail "no successor_launched in the run's log"
 "$STATE" show | grep -q 'predecessor ended' || fail "no predecessor_ended in the run's log"
 ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-started=$PWD/../successor
+# The end waited for the successor's bind and the predecessor's idle: no
+# wait timed out into the fallback.
+log=$XDG_STATE_HOME/claude-relay/claude-relay-$run-1.log
+grep -q 'SIGINT' "$log" || fail "the end step logged no SIGINT: $(<"$log")"
+! grep -q 'state relay await' "$log" || fail "a wait fell back: $(<"$log")"
 cwd=$(<"$started/cwd")
 args=$(<"$started/args")
 [ "$cwd" = "$main" ] || fail "the successor started in $cwd"

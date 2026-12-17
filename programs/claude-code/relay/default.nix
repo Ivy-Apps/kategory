@@ -13,6 +13,10 @@
   settleSeconds ? 5,
   # Seconds the predecessor gets to exit on each signal.
   endSeconds ? 60,
+  # Seconds the end waits for the successor to bind the run, then for the
+  # predecessor's turn to end, before it signals.
+  bindSeconds ? 60,
+  idleSeconds ? 30,
 }:
 
 let
@@ -32,6 +36,8 @@ shellCheck.writeShellApplication {
       inherit claude;
       settle_seconds = settleSeconds;
       end_seconds = endSeconds;
+      bind_seconds = bindSeconds;
+      idle_seconds = idleSeconds;
     })
     (shellCheck.fragment ./trust.sh)
     (shellCheck.fragment ./relay.sh)

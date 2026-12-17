@@ -9,7 +9,9 @@
 #   trust   the successor's dir, or fail with the line to resume by hand
 #   start   `claude --remote-control <name> <prompt>` there, in a tmux server
 #           of its own, under a systemd user scope where there is one
-#   end     the predecessor, then `state relay ended` once it is gone
+#   end     `state relay await bound`, then `state relay await idle`, each
+#           logged and passed on a timeout; then the predecessor, then
+#           `state relay ended` once it is gone
 #
 # Two dirs: the run's worktree (pwd), where every `state` call finds the run,
 # and the successor's dir, which the kernel names.
@@ -165,13 +167,17 @@ session_env() {
 }
 
 # end_predecessor <pid>: ends the predecessor so Remote Control archives it and
-# the phone's list drops it. SIGINT: Claude Code exits 0 on it, in a terminal
-# and as a Remote Control server's child, whose server archives it only on
-# exit 0. SIGTERM, which archives a terminal session but leaves a server's
-# child listed, only if SIGINT did not end it. Never SIGKILL: nothing is
-# archived then.
+# the phone's list drops it. First it waits, up to bind_seconds, for the
+# successor to bind the run, then, up to idle_seconds, for the predecessor's
+# turn to end: a SIGINT mid-turn shows "task stopped" in it. SIGINT: Claude
+# Code exits 0 on it, in a terminal and as a Remote Control server's child,
+# whose server archives it only on exit 0. SIGTERM, which archives a terminal
+# session but leaves a server's child listed, only if SIGINT did not end it.
+# Never SIGKILL: nothing is archived then.
 end_predecessor() {
   local pid=$1 signal now
+  await_end bound "$bind_seconds"
+  await_end idle "$idle_seconds"
   for signal in INT TERM; do
     now=$(date -u +%FT%TZ)
     echo "$now claude-relay: SIG$signal to $pid"
@@ -184,6 +190,18 @@ end_predecessor() {
   done
   echo "claude-relay: $pid still runs" >&2
   return 1
+}
+
+# await_end <bound|idle> <seconds>: `state relay await`. Any other exit than
+# 0, a timeout or a `state` too old to know the command, is logged, and the
+# end goes on: a stopped task beats a predecessor left running.
+await_end() {
+  local status=0 now
+  state relay await "$1" --seconds "$2" || status=$?
+  if [ "$status" -ne 0 ]; then
+    now=$(date -u +%FT%TZ)
+    echo "$now claude-relay: state relay await $1 exited $status, so the end goes on"
+  fi
 }
 
 # gone <pid>: whether <pid> exits within end_seconds.
