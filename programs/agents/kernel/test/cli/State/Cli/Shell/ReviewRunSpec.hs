@@ -2920,17 +2920,13 @@ briefPrinted world argv = do
 
 -- | At @review_agents@: 'groupedReviewers' planted by a code tier, no worker sent.
 grouped :: IORef World -> IO ()
-grouped world = groupedBy world []
+grouped = plantedAt "code" []
 
 {- | 'grouped' in a review a subagent started (@--child@): not strict, it
 keeps the hatches a lead takes when a hook misses.
 -}
 groupedLenient :: IORef World -> IO ()
-groupedLenient world = groupedBy world ["--child"]
-
--- | 'grouped' in a review started with these further init arguments.
-groupedBy :: IORef World -> [Text] -> IO ()
-groupedBy world argv = plantedAt "code" argv world
+groupedLenient = plantedAt "code" ["--child"]
 
 -- | 'grouped' at this tier: at @sensitive@ the blockers reviewer reviews deep.
 groupedAt :: Text -> IORef World -> IO ()
