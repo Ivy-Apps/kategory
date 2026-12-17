@@ -125,7 +125,8 @@ state wake check session=s1 dir=$WORK/repo" ]
   KATEGORY_WAKE=off wake "$(lead)"
 
   [ "$status" -eq 0 ]
-  [ -z "$output" ] && [ -z "$stderr" ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
   [ ! -s "$CALLS" ]
 }
 
