@@ -111,6 +111,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a
   resumed agent continues) is always followed by its `span_bound`: an older
   kernel reads that as `Unknown` and refuses to append to or resume the log.
+  The key matters to the fold: a resumed reviewer's continuation works its
+  slot again, and its end moves that slot, while an older kernel would
+  count it as a fresh worker.
 - **Decode is total.** Every row decodes to one of three cases:
 
   | Case | Meaning | The run |
