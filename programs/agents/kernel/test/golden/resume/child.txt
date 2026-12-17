@@ -35,7 +35,7 @@ sessions:
 
 useful [0.5]: none
 
-archive [0.0]: 0 items and 4 events, ~305 tok
+archive [0.0]: 0 items and 4 events, ~309 tok
   state dump 04050607
 
 How to load:
