@@ -1267,11 +1267,11 @@ applyArm g state n = \case
     works its slot again as a continued attempt ('Reviewer.continued'): it
     spends no budget, and its end moves its slot. Any other is on no plan
     node, so its end moves or fails none. -}
-    SpanStarted start@SpanStart {origin = Continues _} ->
+    SpanStarted start@SpanStart {origin = Continues old} ->
         let continuedOn = case briefedNode state.slices start.family start.brief of
                 OnReviewer reviewer ->
                     (\reviewers -> (OnReviewer reviewer, state {reviewers}))
-                        <$> Reviewer.continued (fuelOf state) reviewer (SpanId n) state.reviewers
+                        <$> Reviewer.continued (fuelOf state) reviewer old (SpanId n) state.reviewers
                 OnSlice _ -> Nothing
                 OnVerifier _ -> Nothing
                 OnNoNode -> Nothing
@@ -1290,10 +1290,14 @@ applyArm g state n = \case
                         OnSlice slice -> Right state {endedUnreported = Map.delete slice state.endedUnreported}
                         OnReviewer reviewer ->
                             Right
-                                state {reviewers = Reviewer.spanned (fuelOf state) reviewer state.reviewers}
+                                state
+                                    { reviewers = Reviewer.spanned (fuelOf state) reviewer (SpanId n) state.reviewers
+                                    }
                         OnVerifier group ->
                             Right
-                                state {verifiers = Verifier.spanned (fuelOf state) group state.verifiers}
+                                state
+                                    { verifiers = Verifier.spanned (fuelOf state) group (SpanId n) state.verifiers
+                                    }
                         OnNoNode -> Right state
                 )
     SpanEnded ended ending _ _ -> going $ case break (isSpan ended) state.workers of

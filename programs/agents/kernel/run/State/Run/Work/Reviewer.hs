@@ -35,6 +35,7 @@ module State.Run.Work.Reviewer (
     briefPrefix,
     briefSlot,
     sent,
+    spent,
     spanned,
     continued,
     ended,
@@ -355,27 +356,36 @@ an older log may hold such a span. The record of one is refused instead
 a second worker: the lead records one only when its hook missed it
 ('moved').
 -}
-sent :: Fuel -> Slot -> ReviewerWork -> Either Refusal ReviewerWork
-sent fuel reviewer work = case Work.lookupNode kind work reviewer of
+sent :: Fuel -> Slot -> SpanId -> ReviewerWork -> Either Refusal ReviewerWork
+sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
     Just _ ->
         first
             SpanRefused
-            (Work.started kind fuel reviewer (Work.versionOf work reviewer) work)
+            (Work.started kind fuel reviewer (Work.versionOf work reviewer) (Work.Sent span') work)
     Nothing -> Right work
+
+-- | Why the slot takes no further worker, as 'sent' refuses one before its span is logged.
+spent :: Fuel -> Slot -> ReviewerWork -> Maybe Refusal
+spent fuel reviewer work = case Work.lookupNode kind work reviewer of
+    Just _ ->
+        either (Just . SpanRefused) (const Nothing) $
+            Work.admits kind fuel reviewer (Work.versionOf work reviewer) work
+    Nothing -> Nothing
 
 {- | A span on the slot as the fold takes it: 'sent', but a span 'sent'
 refuses moves no reviewer. The hook refuses such a spawn as it starts, so
 only an older log holds one, written under looser caps: it replays.
 -}
-spanned :: Fuel -> Slot -> ReviewerWork -> ReviewerWork
-spanned fuel reviewer work = fromRight work (sent fuel reviewer work)
+spanned :: Fuel -> Slot -> SpanId -> ReviewerWork -> ReviewerWork
+spanned fuel reviewer span' work = fromRight work (sent fuel reviewer span' work)
 
-{- | The reviewer's worker that handed over last, resumed as this
-continuation span: its 'Work.continued' attempt. None for a slot the plan
-lacks, or whose last worker did not hand over: the span works on no slot.
+{- | The reviewer's worker that handed over last as span @old@, resumed as
+continuation span @new@: its 'Work.continued' attempt. None for a slot the
+plan lacks, or whose last worker is not @old@ handed over: the span works
+on no slot.
 -}
-continued :: Fuel -> Slot -> SpanId -> ReviewerWork -> Maybe ReviewerWork
-continued fuel reviewer span' work = Work.continued kind fuel reviewer work span'
+continued :: Fuel -> Slot -> SpanId -> SpanId -> ReviewerWork -> Maybe ReviewerWork
+continued fuel reviewer = Work.continued kind fuel reviewer
 
 {- | A reviewer's worker's span ended: @READY@ does the reviewer, @FAILED@
 or @BLOCKED@ or no hand-back fails it, so a retry may follow, and a

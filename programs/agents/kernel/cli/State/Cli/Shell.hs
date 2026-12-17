@@ -2608,7 +2608,7 @@ runAnswer steps call found want = case want of
         listToMaybe
             [ Fold.ReviewerRefused refusal
             | Just slot <- [spawnSlot spawn]
-            , Left refusal <- [Reviewer.sent (Fold.fuelOf run.state) slot run.state.reviewers]
+            , Just refusal <- [Reviewer.spent (Fold.fuelOf run.state) slot run.state.reviewers]
             ]
     spawnSlot spawn = do
         started <- spawn

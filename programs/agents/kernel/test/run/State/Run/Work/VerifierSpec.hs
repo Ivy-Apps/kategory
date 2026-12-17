@@ -21,7 +21,7 @@ import State.Review.Finding (
 import State.Review.FindingGen (genCategory, genFindingId, genSeverity)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
-import State.Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
+import State.Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap), SpanId (..))
 import State.Run.EventGen (logOf, start)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.RunGen (g)
@@ -196,7 +196,7 @@ step op work = case op of
     Plant _ [] -> work
     Cap (f : fs) -> Verifier.pastCapped (fid f :| map fid fs) work
     Cap [] -> work
-    Start n -> Verifier.spanned Max (group n) work
+    Start n -> Verifier.spanned Max (group n) (SpanId (fromInteger n)) work
     End n ending ->
         fromRight
             work
