@@ -21,7 +21,10 @@ setup() {
 pwd -P >>"$STATE_DIRS"
 case "$1 $2 ${3-}" in
   "relay successor "*) echo "successor dir: ${SUCCESSOR_DIR:-$(pwd -P)}" ;;
-  "relay await bound") echo "state $*"; exit "${BOUND_EXIT:-0}" ;;
+  "relay await bound")
+    echo "state $*"
+    [ -z "${END_ON_BOUND-}" ] || kill -KILL "$END_ON_BOUND"
+    exit "${BOUND_EXIT:-0}" ;;
   "relay await idle") echo "state $*"; exit "${IDLE_EXIT:-0}" ;;
 esac'
   stub tmux 'echo "tmux $*" >>"$CALLS"'
@@ -253,6 +256,28 @@ predecessor_ending_on_sigint() {
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"SIGINT to $predecessor"* && "$output" != *SIGTERM* ]] || fail "$output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a predecessor already gone gets no wait and no signal, and the run's log tells its end" {
+  sleep 0 &
+  wait "$!"
+
+  run relay end "$!"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" != *await* && "$output" != *SIG* ]] || fail "a wait or a signal ran: $output"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a predecessor gone during the bind wait gets no idle wait and no signal" {
+  predecessor_ending_on_sigint
+
+  END_ON_BOUND=$predecessor run relay end "$predecessor"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" == *"await bound"* && "$output" != *"await idle"* && "$output" != *SIG* ]] ||
+    fail "a wait or a signal ran after the predecessor ended: $output"
   grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
 }
 
