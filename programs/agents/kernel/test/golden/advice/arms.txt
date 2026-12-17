@@ -78,6 +78,14 @@ expect: resumes c1
 flow: 10x
 RESUME c1 with the answer to c1:1: postgres - run state record resumed c1, then resume it as your skill says
 expect: resumes c1
+== resume reviewer, user lead, engineer
+flow: engineer
+RESUME a5 --reviewer house-rules with your continue tool - send it: Files still to read, the others read already: src/Api.hs, src/Ui.hs. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back.
+expect: continues a5
+== resume reviewer, child lead, engineer
+flow: engineer
+RESUME a5 --reviewer house-rules with your continue tool - send it: Files still to read, the others read already: src/Api.hs, src/Ui.hs. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back.
+expect: continues a5
 == triage stop, user lead, 10x-engineer
 flow: 10x
 RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from c1 <question> - triage: BLOCKED no access

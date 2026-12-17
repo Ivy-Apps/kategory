@@ -292,12 +292,17 @@ spec = describe "State.Protocol.Attempt" $ do
                 `shouldBe` replicate 4 (Successor unread)
         it "hands them to a successor when no worker was sent" $
             coverOf CanContinue bound [] unread `shouldBe` Successor unread
-        it "leaves them unread at Low whether the harness continues or not, for any history" . hedgehog $ do
-            continues <- forAll (Gen.element [CanContinue, CannotContinue])
-            attempts <- forAll (Gen.list (Range.linear 0 6) genAttempt)
-            cover (atFuel Low unreadFiles) continues bound attempts unread === LeaveUnread
+        it
+            "leaves them unread at Low whether the harness continues or not, for any history"
+            . hedgehog
+            $ do
+                continues <- forAll (Gen.element [CanContinue, CannotContinue])
+                attempts <- forAll (Gen.list (Range.linear 0 6) genAttempt)
+                cover (atFuel Low unreadFiles) continues bound attempts unread === LeaveUnread
         it "continues an agent only where the interface has the continuer" $
-            map continuing [Set.fromList [Spawner, Continuer], Set.fromList [Spawner, Background]]
+            map
+                continuing
+                [Set.fromList [Spawner, Continuer], Set.fromList [Spawner, Background]]
                 `shouldBe` [CanContinue, CannotContinue]
 
     describe "a verifier group's verdicts" $ do

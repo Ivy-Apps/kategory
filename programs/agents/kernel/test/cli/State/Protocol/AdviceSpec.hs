@@ -1862,6 +1862,7 @@ handingBack = \case
     EndsTurn -> False
     AsksUser -> False
     Resumes _ -> False
+    ContinuesAgent _ -> False
 
 {- | Whether a call is of the kind a delivered line's words name by their
 token: a hand-back and a resume by their second word too.
@@ -1875,6 +1876,7 @@ fits line = \case
     AsksUser -> token == ["ASK"]
     HandsBack word -> take 2 line == ["HANDBACK", tokenWordText word]
     Resumes child -> take 2 line == ["RESUME", runIdText child]
+    ContinuesAgent agent -> take 2 line == ["RESUME", agent.agentIdText]
   where
     token = take 1 line
 

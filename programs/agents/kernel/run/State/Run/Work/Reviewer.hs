@@ -102,12 +102,12 @@ import State.Run.Event (
 import State.Run.Id (newShardId, seamsShard)
 import State.Run.Work (
     AsSpan (..),
+    Attempt (..),
     Closed (..),
     Edit (Add),
     Ending (Completed),
     InFlight (..),
     Kind (..),
-    Attempt (..),
     Origin (Continued, Sent),
     Releases (..),
     Respawns (..),
@@ -434,7 +434,8 @@ continues work reviewer span' = any ((== Continued span') . (.origin)) (Work.att
 lastSent :: ReviewerWork -> Slot -> Maybe SpanId
 lastSent work reviewer =
     listToMaybe
-        [span' | Attempt {origin = Sent span'} <- reverse (Work.attemptsOf work reviewer)]
+        [ span' | Attempt {origin = Sent span'} <- reverse (Work.attemptsOf work reviewer)
+        ]
 
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a

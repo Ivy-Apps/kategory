@@ -7,6 +7,7 @@ module State.Review.Packet (
     framedSources,
     fenced,
     fencedCauses,
+    resumeMessage,
 ) where
 
 import Data.Bifunctor (first)
@@ -14,6 +15,7 @@ import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -126,10 +128,23 @@ earlierAttempts log' slot = case rejectedWhy <> left of
     left = case remaining slot log' of
         Remaining files
             | Map.member slot log'.coverage ->
-                [ "Files still to read, the others read already: " <> pathList (Set.toList files)
-                ]
+                [stillToRead files]
         Remaining _ -> []
         NeverHandsOver -> []
+
+-- | The files a slot's attempts left to read, as its next worker is told them.
+stillToRead :: Set Path -> Text
+stillToRead files =
+    "Files still to read, the others read already: " <> pathList (Set.toList files)
+
+{- | What a reviewer's worker that handed over is told as its agent is
+resumed with its context kept: the files it left, a fresh tool budget and
+no finding twice. One line, as the lead copies it.
+-}
+resumeMessage :: Set Path -> Text
+resumeMessage files =
+    stillToRead files
+        <> ". Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back."
 
 -- | The sections that hold anything, each under its heading and ended by a blank line.
 sections :: [[Text]] -> Text
