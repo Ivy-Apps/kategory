@@ -100,8 +100,8 @@ library review
   exposed-modules:
     State.Review.Adr
     State.Review.Cause
-    State.Review.Finding
     State.Review.Conversation
+    State.Review.Finding
     State.Review.Gather
     State.Review.Handback
     State.Review.Log
@@ -456,11 +456,13 @@ library review-testlib
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
     ReviewSpecs
+    State.Review.ConversationGen
     State.Review.FindingGen
     State.Review.Fixtures
 
   other-modules:
     State.Review.AdrSpec
+    State.Review.ConversationSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec

@@ -34,10 +34,10 @@ import State.Review.Adr (
     pick,
     yamlValue,
  )
+import State.Review.Conversation (bodyCap)
 import State.Review.Finding (Path, pathText)
 import State.Review.FindingGen (genPath)
 import State.Review.Fixtures (path)
-import State.Review.Conversation (bodyCap)
 import State.Review.Log (shardPath)
 import Test.Hspec (describe, it, runIO, shouldBe)
 import Test.Hspec qualified as Hspec

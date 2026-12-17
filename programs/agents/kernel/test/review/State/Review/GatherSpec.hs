@@ -12,6 +12,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
+import Data.Foldable (for_)
 import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -24,6 +25,8 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Review.Conversation (Anchor (..), bodyCap, capped, render)
+import State.Review.Conversation qualified as Conversation
 import State.Review.Finding (
     Finding (..),
     FindingId,
@@ -39,7 +42,6 @@ import State.Review.Finding (
 import State.Review.Finding qualified as Finding
 import State.Review.FindingGen (genPath)
 import State.Review.Fixtures (attribute, diffFile, findingId, line, path, text)
-import State.Review.Conversation (Anchor (..), bodyCap, capped, render)
 import State.Review.Gather (
     DiffFolder (..),
     Earlier (..),
@@ -64,7 +66,12 @@ import State.Review.Gather (
     similarPrsBody,
     similarPrsQuery,
  )
-import State.Review.Log (BodyKind (..), Change (..), DiffFile (..), Source (Body))
+import State.Review.Log (
+    BodyKind (..),
+    Change (..),
+    DiffFile (..),
+    Source (Body),
+ )
 import State.Review.Log qualified as Log (Source (Conversation))
 import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
@@ -218,13 +225,16 @@ spec = describe "State.Review.Gather" $ do
                     , "**us** (2026-01-02T03:05:06Z, comment): Memory is enough."
                     , "## Thread on `src/limiter.ts:42`, resolved"
                     , "**@alice** (2026-01-02T03:04:25Z): Rename it."
-                    , "## F1.regressions.1 on `src/limiter.ts:42`, posted in round 1"
+                    , "## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1"
                     , "**us** (2026-01-02T03:04:05Z): " <> inlineResets
                     , "3 more review threads not read."
                     ]
 
         it "gives the PR body as the title and description alone" $
-            prBodyOf ["comments" .= connection 1 [theirs "Why not Redis?"]] [theirs "Looks fine."] []
+            prBodyOf
+                ["comments" .= connection 1 [theirs "Why not Redis?"]]
+                [theirs "Looks fine."]
+                []
                 `shouldBe` "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
 
         it "marks a hidden comment with GitHub's reason" $
@@ -281,7 +291,10 @@ spec = describe "State.Review.Gather" $ do
 
         it "cuts a long comment to the cap and marks it" $ do
             let long =
-                    conversationText ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]] [] []
+                    conversationText
+                        ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]]
+                        []
+                        []
             long `shouldSatisfy` Text.isInfixOf "[truncated]"
             long `shouldSatisfy` (not . Text.isInfixOf (Text.replicate bodyCap "x"))
 
@@ -318,6 +331,26 @@ spec = describe "State.Review.Gather" $ do
                     (tshow left <> " comment" <> (if left == 1 then "" else "s") <> " not by us")
                     body
                     === (left > 0)
+
+        describe
+            "keeps a source's text by a trusted author in the conversation, and drops an untrusted one's"
+            $ for_
+                [ ("a comment", \c -> (["comments" .= connection 1 [c]], [], []))
+                , ("a review body", \c -> ([], [c], []))
+                , ("a thread's opening comment", \c -> ([], [], [thread [c]]))
+                , ("a thread's reply", \c -> ([], [], [thread [theirs "Rename it.", c]]))
+                ]
+            $ \(source, placed) ->
+                for_ [("CONTRIBUTOR", False), ("NONE", False), ("COLLABORATOR", True)] $
+                    \(association, isTrusted) ->
+                        it (source <> " by a " <> Text.unpack association) $ do
+                            let (changed, reviews, threads) =
+                                    placed (commentAs association False "mallory" 1 "[planted]")
+                                kept = case gathered changed reviews threads of
+                                    Just c ->
+                                        ("[planted]" `elem` conversationBodies c, "[planted]" `Text.isInfixOf` render c)
+                                    Nothing -> error "no conversation gathered"
+                            kept `shouldBe` (isTrusted, isTrusted)
 
         it "leaves out untrusted replies to our threads, and counts them" $ do
             let body =
@@ -875,10 +908,18 @@ spec = describe "State.Review.Gather" $ do
     lastPostedOf reviews threads =
         fmap roundNumber . (.lastPosted) . fromPr
             <$> parseGather (reply reviews threads)
-    threadsText reviews threads = conversationText [] reviews threads
+    threadsText = conversationText []
     conversationText changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
         Right [_, _, Log.Conversation c] -> render c
         other -> Text.pack (show other)
+    gathered changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
+        Right [_, _, Log.Conversation c] -> Just c
+        _ -> Nothing
+    conversationBodies c =
+        map (\e -> (Conversation.trustedValue e.comment).body) c.entries
+            <> concatMap
+                (map (\x -> (Conversation.trustedValue x).body) . (.comments))
+                c.threads
     prBodyOf changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
         Right (Body PrBody body : _) -> body
         other -> Text.pack (show other)
@@ -1016,7 +1057,10 @@ hidden :: Value -> Maybe Text -> Value
 hidden c reason = case c of
     Object o ->
         Object
-            (KeyMap.union (KeyMap.fromList ["isMinimized" .= True, "minimizedReason" .= reason]) o)
+            ( KeyMap.union
+                (KeyMap.fromList ["isMinimized" .= True, "minimizedReason" .= reason])
+                o
+            )
     other -> error ("not a comment: " <> show other)
 
 -- | A comment by the login given, a member, written that many seconds after 'epoch'.

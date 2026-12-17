@@ -164,6 +164,7 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
+import State.Review.ConversationGen (genConversation)
 import State.Review.FindingGen (requirementId)
 import State.Review.FindingGen qualified as Review
 import State.Review.Fixtures qualified as ReviewFixture
@@ -884,7 +885,10 @@ genShard =
 genSource :: Gen Log.Source
 genSource = Gen.enumBounded >>= genSourceOf
 
--- | A source of the kind: the diff's index of a few files, or a text, empty too.
+{- | A source of the kind: the diff's index of a few files, or a text, empty
+too. Earlier threads are a text, as an older kernel logged them, or the
+conversation.
+-}
 genSourceOf :: Log.SourceKind -> Gen Log.Source
 genSourceOf = \case
     Log.DiffIndexKind ->
@@ -896,6 +900,11 @@ genSourceOf = \case
                     <*> Gen.list (Range.linear 0 3) genDiffFile
                     <*> Gen.maybe genLines
                 )
+    Log.BodyOf Log.EarlierThreads ->
+        Gen.choice
+            [ Log.Body Log.EarlierThreads <$> genText
+            , Log.Conversation <$> genConversation genText
+            ]
     Log.BodyOf kind -> Log.Body kind <$> genText
 
 genLineCounts :: Gen LineCounts

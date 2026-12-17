@@ -395,7 +395,14 @@ commentOf o = do
             Just True -> Hidden . fmap Reason <$> o .:? "minimizedReason"
             Just False -> pure Shown
             Nothing -> pure Shown
-    pure Comment {author = authorOf viewer login, association, createdAt, body, visibility}
+    pure
+        Comment
+            { author = authorOf viewer login
+            , association
+            , createdAt
+            , body
+            , visibility
+            }
 
 {- | A deleted account's comments have a null author, which GitHub shows as
 @ghost@.
@@ -530,7 +537,8 @@ description is the PR author's, whoever that is.
 -}
 prBody :: GatherReply -> Text
 prBody reply =
-    paragraphs (["# " <> reply.title] <> [capped reply.body | not (Text.null reply.body)])
+    paragraphs
+        (["# " <> reply.title] <> [capped reply.body | not (Text.null reply.body)])
 
 {- | What 'trusted' lets through of every comment, review with a body and
 review thread, with the summary bullets given that did not read back.
@@ -553,7 +561,8 @@ conversationOf reply unread =
         keepTrusted
             Entry
             ( map (PrComment,) reply.comments.nodes
-                <> [(ReviewBody, r) | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))]
+                <> [ (ReviewBody, r) | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))
+                   ]
             )
 
 -- | A thread with its path parsed, its owner read and its comments judged.
@@ -566,7 +575,10 @@ reviewThread thread =
         , outdated = thread.outdated
         , owner = case ourMarker thread of
             Just (first, (fid, posted)) ->
-                Ours fid posted (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
+                Ours
+                    fid
+                    posted
+                    (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
             Nothing -> Others
         , comments = map snd kept
         , notRead = notRead thread.comments
@@ -627,7 +639,8 @@ issueComments comments =
     (kept, left) = keepTrusted (,) [((), c) | c <- comments.nodes]
 
 -- | The comments 'trusted' lets through, each made with its label, and how many it left out.
-keepTrusted :: (label -> Trusted Comment -> a) -> [(label, Comment)] -> ([a], Natural)
+keepTrusted ::
+    (label -> Trusted Comment -> a) -> [(label, Comment)] -> ([a], Natural)
 keepTrusted made given = (kept, fromIntegral (length given - length kept))
   where
     kept = [made label t | (label, c) <- given, Just t <- [trusted id c]]

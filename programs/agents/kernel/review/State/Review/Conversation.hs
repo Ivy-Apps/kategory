@@ -304,7 +304,9 @@ stampedText labels (Trusted c) =
     "**"
         <> authorText
         <> "** ("
-        <> Text.intercalate ", " (Text.pack (iso8601Show c.createdAt) : labels <> hiddenMark)
+        <> Text.intercalate
+            ", "
+            (Text.pack (iso8601Show c.createdAt) : labels <> hiddenMark)
         <> "): "
         <> capped c.body
   where

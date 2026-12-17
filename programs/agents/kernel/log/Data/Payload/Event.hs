@@ -619,7 +619,8 @@ eventData = \case
                         <> foldMap linesData diff.lines
                 Log.Body _ body -> "body" .= body
                 -- The rendered text stays the body, so an older kernel still reads the line.
-                Log.Conversation c -> "body" .= Conversation.render c <> pair "conversation" (conversationEncoding c)
+                Log.Conversation c ->
+                    "body" .= Conversation.render c <> pair "conversation" (conversationEncoding c)
     CausesListed listed ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
@@ -2526,7 +2527,8 @@ commentData t =
         <> case c.visibility of
             Conversation.Shown -> mempty
             Conversation.Hidden reason ->
-                "hidden" .= True <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
+                "hidden" .= True
+                    <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
   where
     c = Conversation.trustedValue t
 
@@ -2556,7 +2558,9 @@ conversationOf = withObject "conversation" $ \obj ->
                     Just path -> Conversation.AtPath <$> pathNamed path
                     Nothing -> Conversation.AtOddPath <$> o .: "odd_path"
                 )
-            <*> (maybe Conversation.OnFile Conversation.OnLine <$> (o .:? "line" >>= traverse ijsonNatural))
+            <*> ( maybe Conversation.OnFile Conversation.OnLine
+                    <$> (o .:? "line" >>= traverse ijsonNatural)
+                )
             <*> o .: "resolved"
             <*> o .: "outdated"
             <*> ( o .:? "finding" >>= \case
@@ -2591,4 +2595,7 @@ conversationOf = withObject "conversation" $ \obj ->
         maybe
             (fail "a comment the gather would not trust")
             pure
-            (Conversation.trusted id Conversation.Comment {author, association, createdAt, body, visibility})
+            ( Conversation.trusted
+                id
+                Conversation.Comment {author, association, createdAt, body, visibility}
+            )
