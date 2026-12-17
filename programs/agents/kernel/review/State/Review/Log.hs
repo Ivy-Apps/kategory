@@ -105,7 +105,7 @@ import Data.Text qualified as Text
 import State.Category.Fuel (Fuel)
 import State.LineCounts (Lines)
 import State.Requirement.Id (RequirementId)
-import State.Review.BodyKind (BodyKind (..), bodyKindText)
+import State.Review.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
 import State.Review.Cause (CauseId, Listing, Owner, noListing)
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (
@@ -301,12 +301,20 @@ gathered origin source log' =
   where
     kind = sourceKind source
 
--- | Refused, naming them, while any kind of source is missing: a gather is total.
+{- | Refused, naming them, while any required kind of source is missing
+('requiredAtGather'): a gather is total over those. An optional kind may
+never be logged.
+-}
 gatherComplete :: ReviewLog -> Either Refusal ()
 gatherComplete log' =
-    case nonEmpty (filter (`Map.notMember` log'.sources) [minBound .. maxBound]) of
+    case nonEmpty (filter missing [minBound .. maxBound]) of
         Nothing -> Right ()
-        Just missing -> Left (GatherIncomplete missing)
+        Just kinds -> Left (GatherIncomplete kinds)
+  where
+    missing kind = required kind && Map.notMember kind log'.sources
+    required = \case
+        DiffIndexKind -> True
+        BodyOf kind -> requiredAtGather kind
 
 {- | A shard joins the plan, unless a file was read or a finding raised in
 the whole diff. The same shard again is a no-op.
@@ -1150,7 +1158,10 @@ sourceOriginText = \case
     Gathered -> "gathered"
     Inherited -> "inherited"
 
--- | What the reviewers read besides the code: the diff's index, or a text of one kind.
+{- | What the reviewers read besides the code: the diff's index, or a text of
+one kind. A gather logs each required kind once and an optional one only
+when found ('gatherComplete').
+-}
 data Source = DiffIndex Diff | Body BodyKind Text
     deriving stock (Eq, Show)
 

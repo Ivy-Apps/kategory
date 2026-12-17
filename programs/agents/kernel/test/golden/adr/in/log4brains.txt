@@ -1,0 +1,14 @@
+# Use Lunr for search
+
+- Status: superseded by [20201105-use-algolia](20201105-use-algolia.md)
+- Deciders: Thomas Vaillant
+- Date: 2020-11-03
+- Tags: search, web
+
+## Context and Problem Statement
+
+We need a client-side search engine for the static site.
+
+## Decision Outcome
+
+Chosen option: "Lunr", because it runs in the browser.

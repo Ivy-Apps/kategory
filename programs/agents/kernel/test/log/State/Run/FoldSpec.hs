@@ -416,8 +416,11 @@ spec = describe "State.Run.Fold" $ do
                     ( Gen.shuffle
                         =<< traverse (\kind -> (,) <$> Gen.enumBounded <*> genSourceOf kind) kinds
                     )
-            let missing = filter (`notElem` kinds) [minBound .. maxBound]
-            cover 5 "every kind" (null missing)
+            -- A repo with no ADR logs no index: a gather is whole without it.
+            let optional = [Log.BodyOf Log.AdrIndex]
+                missing = filter (`notElem` (kinds <> optional)) every
+            cover 5 "every required kind" (null missing)
+            cover 5 "no optional kind" (all (`notElem` kinds) optional)
             log' <- evalEither (reviewed (map (uncurry ReviewGathered) gathered))
             Log.gatherComplete log'
                 === maybe (Right ()) (Left . Log.GatherIncomplete) (nonEmpty missing)
@@ -684,10 +687,22 @@ spec = describe "State.Run.Fold" $ do
                 `shouldBe` Right (Just (Log.Gathered, Log.Body Log.CodeContext ""))
         it "leaves a review with no engineer parent at its risk loop's pick" $
             atName <$> replayed ownWrite `shouldBe` Right (Just (StateName "risk"))
-        it "takes an engineer child's risk loop to its end in the gather's write" $
-            atName
+        -- 'mechanical' holds no ADR index, as an older kernel's gather logged none.
+        it
+            "takes an engineer child's risk loop to its end in the gather's write, with no ADR index logged"
+            $ atName
                 <$> replayed (Fold.gatherWrite mempty (parentOf Engineer []) mechanical)
                 `shouldBe` Right (Just (StateName "review_plan"))
+        it "keeps the ADR index a gather logged" $ do
+            let adrIndex = Log.Body Log.AdrIndex "- docs/adrs/0001-x.md - X"
+            Map.lookup (Log.BodyOf Log.AdrIndex)
+                <$> gathered
+                    ( Fold.gatherWrite
+                        mempty
+                        (parentOf Engineer [])
+                        (mechanical <> [ReviewGathered Log.Gathered adrIndex])
+                    )
+                `shouldBe` Right (Just (Log.Gathered, adrIndex))
         it
             "inherits an engineer's gather hand-backs as code context and its derisk ones as risk"
             $ inheritedFrom

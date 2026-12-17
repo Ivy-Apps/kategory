@@ -1,0 +1,13 @@
+---
+parent: Decisions
+nav_order: 5
+---
+# Use dashes in filenames
+
+## Context and Problem Statement
+
+What is the pattern of the filename where a decision is stored?
+
+## Decision Outcome
+
+Chosen option: "Dashes", because they are easy to read.

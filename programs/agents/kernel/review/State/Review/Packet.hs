@@ -4,6 +4,7 @@ same log gives the same packet.
 -}
 module State.Review.Packet (
     packet,
+    sources,
     framedSources,
     fenced,
     fencedCauses,
@@ -65,7 +66,7 @@ packet log' slot = case (slot.shard, slotShards log' slot) of
   where
     earlier = earlierAttempts log' slot
     owned = causesOwned (ownedBy slot log'.owners (causes log'.causes))
-    gathered = sources log'
+    gathered = sources ReviewerSlot log'
 
 {- | The skeptics' causes the lead gave the slot, by id, their titles
 fenced ('fencedCauses'), and its duty for them: the risk among the sources
@@ -184,15 +185,14 @@ shardMap = \case
             , Text.intercalate ", " (map pathText (toList shard.assigned))
             ]
 
-{- | Each gathered source a reviewer reads, in reading priority; nothing
-before the gather. The diff's index is not one: @ctx diff@ writes it.
+{- | Each gathered source this reader reads, in reading priority, whole: the
+gather caps the ADR index, the one kind a verifier reads. Nothing while none
+of its kinds is gathered. The diff's index is not one: @ctx diff@ writes it.
 -}
-sources :: ReviewLog -> [Text]
-sources log'
-    | Map.null log'.sources = []
-    | otherwise =
-        "## Gathered sources"
-            : fst (framedSources maxBound (readBy ReviewerSlot) log')
+sources :: Reader -> ReviewLog -> [Text]
+sources reader log' = case fst (framedSources maxBound (readBy reader) log') of
+    [] -> []
+    framedLines -> "## Gathered sources" : framedLines
 
 {- | The gathered texts of these kinds, in the order given, each under its
 heading and fenced as a reviewer reads it, in at most this many characters

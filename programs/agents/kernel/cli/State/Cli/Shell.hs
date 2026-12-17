@@ -355,8 +355,9 @@ import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
+import State.Review.Adr qualified as Adr
 import State.Review.Cause qualified as Cause
-import State.Review.Finding (ConcernId, concernIdText)
+import State.Review.Finding (ConcernId, Path, concernIdText)
 import State.Review.Finding qualified as Finding
 import State.Review.Gather qualified as Gather
 import State.Review.Handback (
@@ -7330,6 +7331,7 @@ gathering = \case
   where
     mechanical base since diff headSha lastPosted similar fromPr = do
         files <- readOr "ctx's diff folder" (Gather.diffIndex diff.folder)
+        adr <- adrIndex headSha (Set.fromList (map (.path) files))
         let sources lines' =
                 [ ReviewGathered ReviewLog.Gathered source
                 | source <-
@@ -7344,13 +7346,36 @@ gathering = \case
                         : ReviewLog.Body ReviewLog.RepoRules diff.rules
                         : ReviewLog.Body ReviewLog.SimilarPrs similar
                         : fromPr
+                            <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
                 ]
+            adrTold = ["ADR index skipped: " <> why | Left why <- [adr]]
         Git.diffCounts since headSha <&> \case
-            Right counts -> (sources (Just counts.lines), [])
-            Left why -> (sources Nothing, [unknownLines why])
+            Right counts -> (sources (Just counts.lines), adrTold)
+            Left why -> (sources Nothing, unknownLines why : adrTold)
     fetched sha from =
         Git.fetchCommit sha from >>= either (throwIO . GatherFailed) pure
     readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
+
+{- | The repo's ADR index at this commit ('Adr.indexBody'), each ADR among
+the changed paths marked: none when it has no ADR and no glossary. A git
+failure is why it was not read: the index only helps a review, so it never
+fails the gather.
+-}
+adrIndex :: (Git :> es) => Sha -> Set Path -> Eff es (Either Text (Maybe Text))
+adrIndex at changedPaths =
+    try @IOException indexed <&> Bifunctor.first tshow
+  where
+    indexed = do
+        first <- Git.listBlobs at Adr.firstSpecs
+        configs <- traverse Git.blobText (Adr.configsOf first)
+        files <- case Adr.discover configs first of
+            Adr.Configured dir -> Adr.adrFiles dir <$> Git.listBlobs at (Adr.Children dir :| [])
+            Adr.Fallback found -> pure found
+        picked <-
+            traverse
+                (\file -> Adr.parse file.path <$> Git.blobText file.blob)
+                (Adr.pick files)
+        pure (Adr.indexBody changedPaths picked (Adr.glossaries first))
 
 {- | Each child the worktree's run counts running, by its own log, read under
 its lock in turn: its run when over, else its run and its newest line's
