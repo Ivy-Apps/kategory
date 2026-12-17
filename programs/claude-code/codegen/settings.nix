@@ -34,6 +34,9 @@ let
     # subagent's run_in_background and sends its every spawn to the
     # background, where the child dies at the subagent's hand-back.
     env.CLAUDE_CODE_FORK_SUBAGENT = "0";
+    # The tool that continues a subagent which handed back, by the name the
+    # kernel prints: with it, `state init` offers the run the Continuer op.
+    env.STATE_CONTINUER = builtins.head (import ./tools.nix).continueAgent;
   };
 
   # Settings that keep a session from accidentally reading the secret files it

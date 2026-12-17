@@ -617,10 +617,12 @@ in
       runner = "review-lead";
       lead = "Review: one review-lead for the fix.";
       task = "Re-review with `--fixes <sha>`, the last review's head, on the fix against the requirements file.";
-      # It spawns the `reviewer`s.
+      # It spawns the `reviewer`s, and continues one that skipped its files
+      # where the harness has a continueAgent tool.
       tools = [
         "read"
         "shell"
+        "continueAgent"
       ];
       skills = [ ];
       prose = reviewLeadProse;

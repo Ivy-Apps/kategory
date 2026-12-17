@@ -421,6 +421,7 @@ data Tool
     | Web
     | Skill
     | StopAgent
+    | ContinueAgent
     | Other
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -671,6 +672,7 @@ toolName = \case
     Web -> "web"
     Skill -> "skill"
     StopAgent -> "stopAgent"
+    ContinueAgent -> "continueAgent"
     Other -> "other"
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
@@ -856,6 +858,7 @@ wants steps hook event = case hook of
                     Web -> Nothing
                     Skill -> Nothing
                     StopAgent -> Nothing
+                    ContinueAgent -> Nothing
                     Other -> Nothing
         SessionStart {} -> undeclared
         AfterTool {} -> undeclared
@@ -1004,6 +1007,7 @@ bindOf steps tool toolCall input output = case tool of
     Web -> Nothing
     Skill -> Nothing
     StopAgent -> Nothing
+    ContinueAgent -> Nothing
     Other -> Nothing
   where
     outputObject = case output of
@@ -1090,6 +1094,7 @@ calledOf call tool input = case tool of
     Web -> CalledTool tool
     Skill -> CalledTool tool
     StopAgent -> CalledTool tool
+    ContinueAgent -> CalledTool tool
     Other -> CalledTool tool
 
 textAt :: Text -> Object -> Maybe Text

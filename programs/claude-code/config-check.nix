@@ -7,7 +7,8 @@
 # bad cacheTtl fail), every preload installed, and every flavor's settings to
 # running the state hooks and the guards through the adapter, and nothing else
 # but the lead's sleeper, to denying the picker, as every question is text, and
-# to turning fork mode off, so a subagent's spawn runs in the foreground. The
+# to turning fork mode off, so a subagent's spawn runs in the foreground, and
+# to naming the continue tool in STATE_CONTINUER. The
 # factory's settings hold every context cut (context-cuts.jq: the built-ins
 # and bridge tools it turns off, and the auto-mode researcher rule). Every
 # flavor's lead instructions carry the engineering topic.
@@ -41,6 +42,8 @@
 
 let
   hiddenCatalogSkills = lib.intersectLists hiddenSkills skillNames;
+
+  continuer = builtins.head (import ./codegen/tools.nix).continueAgent;
 
   # A preload Claude Code cannot find is skipped with only a debug-log line.
   uninstalledPreloads = lib.subtractLists baseProfileSkills roleSkills;
@@ -163,6 +166,9 @@ pkgs.runCommand "claude-config-check"
       # Fork mode stays off, so a subagent can spawn in the foreground.
       jq -e '.env.CLAUDE_CODE_FORK_SUBAGENT == "0"' "$2" >/dev/null ||
         { echo "$1 settings: fork mode is not off" >&2; exit 1; }
+      # The kernel learns the continue tool's name from the env alone.
+      jq -e '.env.STATE_CONTINUER == "${continuer}"' "$2" >/dev/null ||
+        { echo "$1 settings: STATE_CONTINUER is not ${continuer}" >&2; exit 1; }
     }
     ${lib.concatStrings (
       lib.mapAttrsToList (name: file: ''
