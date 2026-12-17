@@ -960,17 +960,6 @@ SELECT
   ), 0) END AS agent_seconds            -- span time inside the visit, summed over parallel agents:
                                         -- it can pass duration_seconds. NULL while open
 FROM step_visits;
-CREATE VIEW v_spans AS
--- Each subagent span with the conversation it belongs to. The columns of spans, then:
-SELECT
-  spans.*,
-  spans.head_revision = spans.base_revision AS no_op,
-                                        -- 1: the agent ended at the commit it started at, so committed nothing.
-                                        -- NULL: no head_revision
-  events.session_id AS conversation_id  -- gen_ai.conversation.id: the run's root harness session.
-                                        -- NULL: the line that started it named no session
-FROM spans
-JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id;
 CREATE VIEW v_coverage AS
 -- What a run's review covered: one row per file a reviewer read in a shard.
 SELECT
@@ -1108,8 +1097,10 @@ SELECT
                                         -- the latest the session was in by then. NULL: in no run
   span.agent_role AS role,              -- the agent's role. NULL: no span of the agent
   span.step,                            -- the step the agent was spawned at. NULL: no span, or none recorded
-  span.id AS span_id                    -- the agent's span, in the run that started it: a child run's lead's
-                                        -- is in the parent run, so pair it with agent_id. NULL: no span
+  span.id AS span_id,                   -- the agent's span, in the run that started it: a child run's lead's
+                                        -- is in the parent run. NULL: no span
+  span.run_id AS span_run_id            -- the run that started that span: with span_id, the span's key.
+                                        -- NULL: no span
 FROM ranked
 LEFT JOIN spans AS span ON (span.run_id, span.id) = (
   SELECT run_id, id FROM agents
@@ -1118,3 +1109,36 @@ LEFT JOIN spans AS span ON (span.run_id, span.id) = (
   LIMIT 1
 )                                       -- a continued agent has several spans: the latest started by the row's time
 WHERE ranked.rank = 1;
+CREATE VIEW v_spans AS
+-- Each subagent span with the conversation it belongs to and its tokens. The columns of spans, then:
+WITH
+  requests AS MATERIALIZED (
+    SELECT
+      span_run_id, span_id,
+      sum(input_tokens) AS input_tokens,
+      sum(output_tokens) AS output_tokens,
+      sum(cache_read_input_tokens) AS cache_read_input_tokens,
+      sum(cache_write_input_tokens) AS cache_write_input_tokens
+    FROM v_usage
+    WHERE span_id IS NOT NULL
+    GROUP BY span_run_id, span_id
+  )
+SELECT
+  spans.*,
+  spans.head_revision = spans.base_revision AS no_op,
+                                        -- 1: the agent ended at the commit it started at, so committed nothing.
+                                        -- NULL: no head_revision
+  events.session_id AS conversation_id, -- gen_ai.conversation.id: the run's root harness session.
+                                        -- NULL: the line that started it named no session
+  coalesce(requests.input_tokens, spans.input_tokens) AS total_input_tokens,
+                                        -- the input of the span's requests in v_usage, else what its end
+                                        -- reported, as a log from before v_usage has. NULL: neither
+  coalesce(requests.output_tokens, spans.output_tokens) AS total_output_tokens,
+                                        -- the output, summed alike
+  coalesce(requests.cache_read_input_tokens, spans.cache_read_input_tokens) AS total_cache_read_input_tokens,
+                                        -- the input read from the cache, summed alike
+  coalesce(requests.cache_write_input_tokens, spans.cache_write_input_tokens) AS total_cache_write_input_tokens
+                                        -- the input written to the cache, summed alike
+FROM spans
+JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id
+LEFT JOIN requests ON requests.span_run_id = spans.run_id AND requests.span_id = spans.id;

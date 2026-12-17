@@ -55,6 +55,10 @@ data Filter = Filter {since :: Maybe Text, run :: Maybe Text}
 the log and them. A gap is open when its status is one of these spellings:
 the caller passes the one open-gap rule (ruling 1a136e0a:2.9). @--since@ is
 by the run's last event.
+
+A run's tokens are its spans' totals plus the requests @v_usage@ puts in the
+run outside them: its lead's. A child run's lead's requests count in both
+runs, in the parent's by the span that spawned it.
 -}
 runs :: [Text] -> ReadOnly -> Filter -> IO Result
 runs open ro window = do
@@ -62,7 +66,13 @@ runs open ro window = do
     fixed
         ro
         [ "WITH last (run_id, last_event_at, event_count) AS ("
-        , "  SELECT run_id, max(time), count(*) FROM events GROUP BY run_id)"
+        , "  SELECT run_id, max(time), count(*) FROM events GROUP BY run_id),"
+        , "tokens (run_id, input_tokens, output_tokens) AS ("
+        , "  SELECT run_id, sum(input_tokens), sum(output_tokens) FROM ("
+        , "    SELECT run_id, total_input_tokens AS input_tokens, total_output_tokens AS output_tokens FROM v_spans"
+        , "    UNION ALL"
+        , "    SELECT run_id, input_tokens, output_tokens FROM v_usage WHERE span_run_id IS NOT run_id)"
+        , "  GROUP BY run_id)"
         , "SELECT"
         , "  runs.id AS run_id,"
         , "  runs.parent_run_id,"
@@ -73,14 +83,15 @@ runs open ro window = do
         , "  (SELECT count(*) FROM v_sessions WHERE v_sessions.run_id = runs.id) AS session_count,"
         , "  last.event_count,"
         , "  (SELECT count(*) FROM spans WHERE spans.run_id = runs.id) AS span_count,"
-        , "  (SELECT sum(input_tokens) FROM spans WHERE spans.run_id = runs.id) AS input_tokens,"
-        , "  (SELECT sum(output_tokens) FROM spans WHERE spans.run_id = runs.id) AS output_tokens,"
+        , "  tokens.input_tokens,"
+        , "  tokens.output_tokens,"
         , "  (SELECT count(*) FROM gaps WHERE gaps.run_id = runs.id"
         , "     AND gaps.status IN (SELECT value FROM json_each(?3))) AS open_gap_count,"
         , "  (SELECT count(*) FROM v_signals WHERE v_signals.run_id = runs.id) AS signal_count"
         , "FROM runs"
         , "JOIN last ON last.run_id = runs.id"
         , "LEFT JOIN run_states ON run_states.run_id = runs.id"
+        , "LEFT JOIN tokens ON tokens.run_id = runs.id"
         , "WHERE (?1 IS NULL OR last.last_event_at >= ?1) AND " <> inRun "runs.id"
         , "ORDER BY runs.id"
         ]

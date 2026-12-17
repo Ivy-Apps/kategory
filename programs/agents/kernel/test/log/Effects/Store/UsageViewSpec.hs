@@ -1,4 +1,6 @@
--- | @v_usage@: each request's best usage row, and the run it belongs to; the usage report over it.
+{- | @v_usage@: each request's best usage row, and the run it belongs to; the
+usage report over it, and the span and run totals derived from it.
+-}
 module Effects.Store.UsageViewSpec (spec) where
 
 import Data.Either (isRight)
@@ -10,19 +12,21 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Effects.Log (locked)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (atStore, column, contextRun)
+import Effects.Store.Fixtures (atStore, cellsOf, column, contextRun)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Cli.Query (Bounds (..), Group (ByEffort, ByStep))
+import Numeric.Natural (Natural)
+import State.Cli.Query (Bounds (..), Group (ByEffort, ByStep), Report (RunsReport), Window (..))
 import State.Cli.Query qualified as Query
 import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
 import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
 import State.Run.Event (
     AgentId (..),
-    Event (Extended, SessionStarted, Started),
+    Event (Extended, SessionStarted, SpanEnded, Started),
     SessionId (..),
+    SpanId (..),
     Start (..),
     runIdText,
  )
@@ -177,6 +181,61 @@ spec = describe "v_usage" $ do
             view <- viewAt dir [boundAgentRow {time = addUTCTime (-10) epoch}]
             column "run_id" view `shouldBe` [runIdText child]
 
+    describe "v_spans totals" $ do
+        it "sums a span's tokens over its requests in v_usage" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked run (const (toList contextRun, ())))
+                stored dir [boundAgentRow, boundAgentRow {requestId = "r2"}]
+                spanTotals dir
+                    `shouldReturn` [ ["3", "200", "40", "20", "0"]
+                                   , ["4", "\\N", "\\N", "\\N", "\\N"]
+                                   ]
+
+        it "shows the totals a span's end stored when no request of it is in v_usage" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked run (const (toList (endedWith 4 (Event.Usage (Just 300) (Just 7) (Just 30) (Just 3) (Just 90))), ())))
+                spanTotals dir
+                    `shouldReturn` [ ["3", "\\N", "\\N", "\\N", "\\N"]
+                                   , ["4", "300", "7", "30", "3"]
+                                   ]
+
+        modifyMaxSuccess (const 30)
+            $ it "shows the same totals for a span from its requests as for an old log's span that stored their sums"
+                . hedgehog
+            $ do
+                requests <- forAll (Gen.list (Range.linear 1 5) genCounts)
+                let rows =
+                        [ boundAgentRow {requestId = "r" <> Text.pack (show i), input, cacheRead, cacheWrite, output}
+                        | (i, (input, cacheRead, cacheWrite, output)) <- zip [1 :: Int ..] requests
+                        ]
+                    summed f = Just (fromIntegral (sum (map f requests)))
+                    oldLog =
+                        endedWith 3 $
+                            Event.Usage
+                                (summed (\(input, _, _, _) -> input))
+                                (summed (\(_, _, _, output) -> output))
+                                (summed (\(_, cacheRead, _, _) -> cacheRead))
+                                (summed (\(_, _, cacheWrite, _) -> cacheWrite))
+                                Nothing
+                new <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
+                    atStore dir (locked run (const (toList contextRun, ())))
+                    stored dir rows
+                    spanTotals dir
+                old <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
+                    atStore dir (locked run (const (toList oldLog, ())))
+                    spanTotals dir
+                new === old
+
+    describe "state report runs" $
+        it "counts a run's tokens as its spans' totals plus its lead's requests" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked run (const (toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing)), ())))
+                stored dir [boundAgentRow, lead "lead" "s1" 0 (Hook Nothing Nothing)]
+                runTokens <-
+                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
+                map (`column` runTokens) ["input_tokens", "output_tokens"]
+                    `shouldBe` [["500"], ["47"]]
+
     describe "state report usage" $ do
         it "counts a child run's lead's rows in the child run's report" $
             withSystemTempDirectory "state-usage" $
@@ -261,6 +320,16 @@ spec = describe "v_usage" $ do
         (lead "r1" "s9" 100000 (Hook Nothing Nothing))
             { agent = Just "a0123456789abcdef"
             }
+    -- 'contextRun' with this span's end reporting these tokens, as a log from before v_usage.
+    endedWith n reported =
+        fmap
+            ( \logged -> case logged.event of
+                SpanEnded spanId ending _ sha
+                    | spanId == SpanId n ->
+                        logged {Event.event = SpanEnded spanId ending (Event.Response reported Nothing) sha}
+                _ -> logged
+            )
+            contextRun
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"
@@ -316,6 +385,25 @@ genRequests = do
                 ]
         pure
             [counts {requestId = "req-" <> Text.pack (show i), source} | source <- sources]
+
+-- | One request's input, cache reads, cache writes and output: the cache within the input.
+genCounts :: Gen (Natural, Natural, Natural, Natural)
+genCounts = do
+    cacheRead <- Gen.integral (Range.linear 0 1000)
+    cacheWrite <- Gen.integral (Range.linear 0 1000)
+    uncached <- Gen.integral (Range.linear 0 1000)
+    output <- Gen.integral (Range.linear 0 1000)
+    pure (cacheRead + cacheWrite + uncached, cacheRead, cacheWrite, output)
+
+-- | Each span's id and v_spans' totals: input, output, cache read, cache write.
+spanTotals :: FilePath -> IO [[Text]]
+spanTotals dir =
+    drop 1 . cellsOf . either (error . show) id
+        <$> atStore
+            dir
+            ( Log.sql
+                "SELECT id, total_input_tokens, total_output_tokens, total_cache_read_input_tokens, total_cache_write_input_tokens FROM v_spans ORDER BY id"
+            )
 
 -- | A request of a session's lead, this many seconds after 'epoch'.
 lead :: Text -> Text -> NominalDiffTime -> Source Text -> Raw
