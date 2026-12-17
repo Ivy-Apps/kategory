@@ -3,7 +3,8 @@
 A hook is a program. It reads one event as JSON on stdin and prints one result
 as JSON on stdout, or nothing, which allows:
 
-    stdin:  {event, session, cwd, agent: {id, role} | null, lead_role, harness,
+    stdin:  {event, session, cwd, agent: {id, role, prompt} | null, lead_role,
+             harness,
              transcript_path, launch_dir, tool, call, input, output, source,
              request_model, provider_name, origin, history, context,
              skill, running, usage, response_model, final_message, error_type,
@@ -13,7 +14,10 @@ as JSON on stdout, or nothing, which allows:
             agentStop, agentError, sessionEnded: dropped
 
 `agent` is null for the lead; a subagent's `id` is null when its agent gives
-none, and its `role` null when its agent names none. `lead_role` is the role
+none, and its `role` null when its agent names none. Its `prompt` is the text
+it was spawned with, the spawner's prompt byte for byte, null when the backend
+cannot tell (OpenCode's never can); a wire that leaves it out reads as null.
+The kernel binds a spawned agent to its job by it. `lead_role` is the role
 the lead's session was started as (Claude Code's `--agent`, OpenCode's
 `run --agent`), OpenTelemetry's `gen_ai.agent.name`: null when it was started
 as none, and on every event `agent` names, an agentStart and a sessionEnded.
@@ -226,10 +230,12 @@ class EndReason(StrEnum):
 class Agent:
     """The subagent making the call; the lead is no agent. `id` is None when its
     agent gives none, so such subagents cannot be told apart. `role` is its
-    type, None when its agent names none."""
+    type, None when its agent names none. `prompt` is the text it was spawned
+    with, None when its backend cannot tell."""
 
     id: AgentId | None
     role: Role | None
+    prompt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -971,10 +977,15 @@ def parse_caller(agent: Json, lead_role: Json) -> Caller:
 def parse_subagent(agent: Json) -> Agent:
     match agent:
         case {"id": None | str() as agent_id, "role": None | str() as role}:
-            return Agent(
-                None if agent_id is None else AgentId(agent_id),
-                None if role is None else Role(role),
-            )
+            match agent.get("prompt"):
+                case None | str() as prompt:
+                    return Agent(
+                        None if agent_id is None else AgentId(agent_id),
+                        None if role is None else Role(role),
+                        prompt,
+                    )
+                case prompt:
+                    raise ValueError(f"agent prompt {prompt!r} is not a string")
         case _:
             raise ValueError(f"not an agent: {agent!r}")
 
@@ -1342,8 +1353,11 @@ def emit_caller(caller: Caller | None) -> JsonObject:
             return {"agent": None, "lead_role": None}
         case Root(role=role):
             return {"agent": None, "lead_role": role}
-        case Spawned(agent=Agent(id=agent_id, role=role)):
-            return {"agent": {"id": agent_id, "role": role}, "lead_role": None}
+        case Spawned(agent=Agent(id=agent_id, role=role, prompt=prompt)):
+            return {
+                "agent": {"id": agent_id, "role": role, "prompt": prompt},
+                "lead_role": None,
+            }
 
 
 def emit_usage(usage: Usage | None) -> Json:

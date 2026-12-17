@@ -18,8 +18,10 @@ context peak of the lead's. Every stop, the lead's too, carries the
 counted them; the lead's span `usage` stays none. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
-the end of its transcript to the turn's prompt. A transcript it cannot read
-gives none: they are facts a hook may use, never a reason to fail the call.
+the end of its transcript to the turn's prompt. Every subagent event names
+the agent's `prompt`, the text of line 0 of its own transcript. A transcript
+it cannot read gives none: they are facts a hook may use, never a reason to
+fail the call.
 
 A StopFailure is the neutral `agentError`, Claude's `error` mapped to a
 neutral kind, and a SessionEnd `sessionEnded`: Claude ignores what either
@@ -135,12 +137,14 @@ type ReadBackwards = Callable[[Path], Iterable[bytes]]
 @dataclass(frozen=True, slots=True)
 class Reads:
     """The ways the adapter reads a transcript: its tail, enough for the
-    recent facts; the whole file, for the tokens of every request; or back
-    from its end, as far as the last turn goes."""
+    recent facts; the whole file, for the tokens of every request; back
+    from its end, as far as the last turn goes; or its first line alone, the
+    prompt."""
 
     tail: ReadLines
     whole: ReadLines
     backwards: ReadBackwards
+    head: ReadLines
 
 
 # Enough for two model calls unless a single result is larger, which only
@@ -161,7 +165,7 @@ def main() -> None:
         event = parse_hook(
             payload,
             tools,
-            Reads(tail_lines, whole_lines, lines_backwards),
+            Reads(tail_lines, whole_lines, lines_backwards, head_lines),
             os.environ.get("CLAUDE_PROJECT_DIR"),
         )
         ended = tool_call_ended(payload, tools, end)
@@ -370,7 +374,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return SessionStart(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 Source(source),
                 HARNESS,
                 session_transcript,
@@ -383,7 +387,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "tool_name": str(name),
             "tool_input": dict() as tool_input,
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             tool = vendor_free(tools, name)
             handed_back = (
                 spanned(
@@ -420,7 +424,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "tool_input": dict() as tool_input,
             "tool_response": output,
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             return AfterTool(
                 SessionId(session),
                 Path(cwd),
@@ -440,7 +444,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "session_id": str(session),
             "cwd": str(cwd),
         }:
-            match parse_caller(payload):
+            match calling(payload, read.head):
                 case Spawned(agent=agent):
                     return AgentStart(
                         SessionId(session),
@@ -460,7 +464,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return PromptExpansion(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 SkillName(skill),
                 typed_args(payload),
                 harness=HARNESS,
@@ -471,7 +475,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "session_id": str(session),
             "cwd": str(cwd),
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             own = transcript(payload.get("transcript_path"), caller, read.whole)
             stopped = spanned(own, caller)
             return AgentStop(
@@ -497,7 +501,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return AgentError(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 error_kind(payload.get("error")),
                 error_detail(payload),
                 harness=HARNESS,
@@ -611,6 +615,38 @@ def typed_args(payload: JsonObject) -> str | None:
             return None
 
 
+def calling(payload: JsonObject, read: ReadLines) -> Caller:
+    """The caller, a subagent with the prompt it was spawned with: the text
+    of line 0 of its own transcript. Claude's hooks never send the prompt, so
+    this reads an undocumented transcript format: a line 0 that does not
+    match, or none yet, gives no prompt."""
+    match parse_caller(payload), payload.get("transcript_path"):
+        case Spawned(agent=Agent(id=str(agent_id)) as agent), str(main):
+            own = subagent_transcript(main, agent_id)
+            return Spawned(replace(agent, prompt=spawn_prompt(read(own))))
+        case caller, _:
+            return caller
+
+
+def spawn_prompt(lines: Sequence[bytes]) -> str | None:
+    """The prompt line 0 holds: a `user` line whose content is the prompt's
+    text, as Claude writes it before the agent's first request. A line 0
+    still being written does not parse, so it gives none."""
+    match lines:
+        case [first, *_]:
+            try:
+                parsed = parse_json(first.decode())
+            except ValueError:
+                return None
+        case _:
+            return None
+    match parsed:
+        case {"type": "user", "message": {"content": str(prompt)}}:
+            return prompt
+        case _:
+            return None
+
+
 def parse_caller(payload: JsonObject) -> Caller:
     """Claude names a subagent by `agent_id` and its type, `agent_type`. The
     lead has no `agent_id`: under `--agent` (or settings' `agent`) its
@@ -704,10 +740,24 @@ def transcript(path: Json, caller: Caller, read: ReadLines) -> list[ModelLine]:
         case _, Spawned(agent=Agent(id=None)):
             return []
         case str(main), Spawned(agent=Agent(id=str(agent_id))):
-            own = Path(main).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+            own = subagent_transcript(main, agent_id)
         case _:
             return []
     return [line for raw in read(own) if (line := parse_model_line(raw)) is not None]
+
+
+def subagent_transcript(main: str, agent_id: str) -> Path:
+    return Path(main).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+
+
+def head_lines(path: Path) -> list[bytes]:
+    """The file's first line alone; none when it cannot be read, as
+    tail_lines."""
+    try:
+        with path.open("rb") as file:
+            return file.readline().splitlines()
+    except OSError:
+        return []
 
 
 def tail_lines(path: Path) -> list[bytes]:

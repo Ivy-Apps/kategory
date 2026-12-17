@@ -201,8 +201,9 @@ def transcripts(by_path: dict[Path, list[JsonObject]]) -> Reads:
 
 
 def on_disk(read: ReadLines) -> Reads:
-    """Files small enough that their tail is the whole file."""
-    return Reads(read, read, lambda path: reversed(read(path)))
+    """Files small enough that their tail is the whole file; their head reads
+    every line, of which the adapter takes the first."""
+    return Reads(read, read, lambda path: reversed(read(path)), read)
 
 
 NO_TRANSCRIPT = transcripts({})
@@ -476,6 +477,86 @@ def test_a_recorded_subagent_start_is_that_subagent_starting(
         harness=HARNESS,
         transcript=parse_transcript(payload["transcript_path"]),
     )
+
+
+# A worker's start and its stop, shaped as the recorded ones.
+WORKER_START: JsonObject = {**COMMON, **WORKER, "hook_event_name": "SubagentStart"}
+WORKER_STOP: JsonObject = {**COMMON, **WORKER, "hook_event_name": "SubagentStop"}
+# Multi-line, as a real brief is.
+SPAWN_PROMPT = "Fuel: Max\nSlice: s1\n\nBuild the parser."
+
+
+def spawned_with(text: str) -> JsonObject:
+    """Line 0 of a subagent's transcript, as Claude Code 2.1.332 writes it."""
+    return {
+        "parentUuid": None,
+        "isSidechain": True,
+        "agentId": "a1b2",
+        "type": "user",
+        "message": {"role": "user", "content": text},
+        "timestamp": "2026-12-16T23:50:42.939Z",
+    }
+
+
+def prompt_of(payload: JsonObject, disk: Reads) -> str | None:
+    match caller(parse_claude(payload, TOOLS, disk)):
+        case Spawned(agent=Agent(prompt=read)):
+            return read
+        case other:
+            raise AssertionError(f"not a subagent: {other!r}")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(WORKER_START, id="start"),
+        pytest.param(SHELL_CALL, id="tool call"),
+        pytest.param(RAN, id="tool result"),
+        pytest.param(HANDBACK, id="hand-back"),
+        pytest.param(WORKER_STOP, id="stop"),
+    ],
+)
+def test_every_subagent_event_carries_the_prompt_line_0_of_its_transcript_holds(
+    payload: JsonObject,
+) -> None:
+    disk = transcripts(
+        {WORKER_TRANSCRIPT: [spawned_with(SPAWN_PROMPT), *WORKER_SO_FAR]}
+    )
+
+    assert prompt_of(payload, disk) == SPAWN_PROMPT
+
+
+@pytest.mark.parametrize(
+    "line_0",
+    [
+        pytest.param(b'{"type": "user", "message": {"role": "us', id="still written"),
+        pytest.param(b"not json", id="not json"),
+        pytest.param(
+            json.dumps(WORKER_SO_FAR[0]).encode(), id="a model call, no prompt"
+        ),
+        pytest.param(
+            json.dumps(
+                spawned_with("x") | {"message": {"content": [{"type": "text"}]}}
+            ).encode(),
+            id="content no text",
+        ),
+        pytest.param(b"\xff\xfe", id="not utf-8"),
+    ],
+)
+def test_a_line_0_that_holds_no_prompt_gives_none(line_0: bytes) -> None:
+    disk = on_disk(lambda path: [line_0] if path == WORKER_TRANSCRIPT else [])
+
+    assert prompt_of(WORKER_START, disk) is None
+
+
+def test_a_subagent_with_no_transcript_yet_has_no_prompt() -> None:
+    assert prompt_of(WORKER_START, NO_TRANSCRIPT) is None
+
+
+def test_a_subagent_reads_its_own_line_0_not_its_spawners() -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: [spawned_with(SPAWN_PROMPT)]})
+
+    assert prompt_of(WORKER_START, disk) is None
 
 
 @pytest.mark.parametrize("payload", RECORDED_EXPANSIONS)
@@ -1682,7 +1763,23 @@ def test_the_built_adapter_hands_a_starting_subagents_hook_its_agent(
     assert echoed(done) == {
         "id": SUBAGENT_START["agent_id"],
         "role": SUBAGENT_START["agent_type"],
+        "prompt": None,
     }
+
+
+def test_the_built_adapter_hands_a_starting_subagents_hook_its_prompt(
+    tmp_path: Path,
+) -> None:
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        [spawned_with(SPAWN_PROMPT), *WORKER_SO_FAR],
+    )
+
+    done = adapter(
+        tmp_path, {"agentStart": [echo("agent")]}, at(tmp_path, WORKER_START)
+    )
+
+    assert echoed(done) == {"id": "a1b2", "role": "implementer", "prompt": SPAWN_PROMPT}
 
 
 def test_the_built_adapter_hands_a_typed_skills_hook_its_name(
@@ -1901,7 +1998,11 @@ def test_each_session_end_reason_is_its_neutral_reason(
             SUBAGENT_FAILED,
             {
                 "event": "agentError",
-                "agent": {"id": "a7574cbf10c57090f", "role": "bad-child"},
+                "agent": {
+                    "id": "a7574cbf10c57090f",
+                    "role": "bad-child",
+                    "prompt": None,
+                },
                 "lead_role": None,
                 "error_type": "invalid_request",
                 "detail": SUBAGENT_FAILED["last_assistant_message"],

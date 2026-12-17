@@ -136,7 +136,10 @@ COMMON: dict[str, Json] = {
 
 texts = st.text(min_size=1)
 subagents = st.builds(
-    Agent, st.none() | st.text().map(AgentId), st.none() | st.text().map(Role)
+    Agent,
+    st.none() | st.text().map(AgentId),
+    st.none() | st.text().map(Role),
+    st.none() | st.text(),
 )
 callers = st.builds(Root, st.none() | st.text().map(Role)) | st.builds(
     Spawned, subagents
@@ -584,6 +587,10 @@ def without(wire: dict[str, Json], key: str) -> Json:
         pytest.param(BEFORE_SHELL | {"origin": "plugin"}, id="an unknown origin"),
         pytest.param(BEFORE_SHELL | {"origin": 7}, id="origin not a string"),
         pytest.param(BEFORE_SHELL | {"denied": "yes"}, id="denied not a boolean"),
+        pytest.param(
+            BEFORE_SHELL | {"agent": {"id": "a", "role": "fixer", "prompt": 7}},
+            id="agent prompt not a string",
+        ),
     ],
 )
 def test_an_event_outside_the_contract_is_an_error(wire: Json) -> None:
@@ -605,6 +612,25 @@ def test_an_event_reads_as_the_wire_names_it() -> None:
     assert parse_event(json.dumps(wire)) == replace(
         RAN, context=ContextSize(150_000, None), call=CallId("toolu_01")
     )
+
+
+@pytest.mark.parametrize(
+    ("agent", "prompt"),
+    [
+        pytest.param({"id": "a1", "role": "fixer"}, None, id="left out"),
+        pytest.param({"id": "a1", "role": "fixer", "prompt": None}, None, id="null"),
+        pytest.param(
+            {"id": "a1", "role": "fixer", "prompt": "Fuel: Max"}, "Fuel: Max", id="text"
+        ),
+    ],
+)
+def test_a_subagents_prompt_reads_as_the_wire_names_it(
+    agent: dict[str, Json], prompt: str | None
+) -> None:
+    event = parse_event(json.dumps(ANY | {"event": "agentStart", "agent": agent}))
+
+    assert isinstance(event, AgentStart)
+    assert event.agent == Agent(AgentId("a1"), Role("fixer"), prompt)
 
 
 def test_a_hand_back_reads_its_usage_a_count_left_out_staying_unknown() -> None:
@@ -981,7 +1007,11 @@ def test_a_subagent_its_agent_gives_no_id_reads_as_one_with_no_id() -> None:
         harness=CLAUDE,
     )
 
-    assert json.loads(emit_event(event))["agent"] == {"id": None, "role": "implementer"}
+    assert json.loads(emit_event(event))["agent"] == {
+        "id": None,
+        "role": "implementer",
+        "prompt": None,
+    }
     assert parse_event(emit_event(event)) == event
 
 
