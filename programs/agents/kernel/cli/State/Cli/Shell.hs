@@ -7044,8 +7044,9 @@ worktreeAdded at sha =
                     Right () -> Bifunctor.first GitRefused <$> Git.worktreeAdd (absPathText at) commit'
 
 {- | The worktrees of a run that is over removed: its own with its
-changes, and its relay worktree only while it has none, as a session the
-relay started there may have left work in it. Run it last, as it may
+changes, and its relay worktree only while it has none ('Git.IfClean': no
+ignored file, no commit only its HEAD reaches), as a session the relay
+started there may have left work in it. Run it last, as it may
 remove the directory the command runs in.
 -}
 runWorktreesRemoved ::

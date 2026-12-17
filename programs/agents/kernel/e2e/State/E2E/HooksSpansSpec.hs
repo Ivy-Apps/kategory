@@ -20,7 +20,7 @@ import State.Cli.Shell.World (
  )
 import State.E2E.Drive
 import State.E2E.Harness
-import System.Directory (createDirectory, doesDirectoryExist)
+import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -664,6 +664,28 @@ spec = stateSpec $ \bin hookBin -> do
                                ]
 
             it
+                "start the relay worktree at the local origin/main where its fetch fails, and say so"
+                $ \repo -> do
+                    (tenX, _, run) <- handedOverTenX bin hookBin repo
+                    -- An origin no fetch reaches, its remote-tracking main kept.
+                    git repo ["remote", "set-url", "origin", repo.root </> "gone"]
+                    local <- gitOut repo ["rev-parse", "origin/main"]
+
+                    relayed <- succeeded =<< state bin tenX relaySuccessor
+
+                    let relayDir = relayWorktreeOf repo run
+                    relayed
+                        `shouldSatisfy` any
+                            ( Text.isPrefixOf
+                                ( "relay worktree "
+                                    <> Text.pack relayDir
+                                    <> " starts at the local origin/main, as its fetch failed: "
+                                )
+                            )
+                    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
+                    gitOut repo {work = relayDir} ["rev-parse", "HEAD"] `shouldReturn` local
+
+            it
                 "start the relay worktree at origin's main as a fetch finds it, ahead of the local one"
                 $ \repo -> do
                     (tenX, _, run) <- handedOverTenX bin hookBin repo
@@ -718,6 +740,25 @@ spec = stateSpec $ \bin hookBin -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 writeFile (relayDir </> "new.txt") "staged\n"
                 git repo {work = relayDir} ["add", "new.txt"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one holding only ignored files, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> ".gitignore") ".gitignore\n*.log\n"
+                writeFile (relayDir </> "build.log") "mine\n"
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesFileExist (relayDir </> "build.log") `shouldReturn` True
+
+            it "keep one holding a commit no branch reaches, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                git repo {work = relayDir} ["commit", "-q", "--allow-empty", "-m", "only here"]
 
                 said <- succeeded =<< state bin tenX runStopped
 

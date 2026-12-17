@@ -186,6 +186,15 @@ originAt dir top
     | top == Just dir = Standing dir
     | otherwise = Gone dir
 
+{- An exception to the kernel's vendor-free rule (.claude/rules/agents-kernel.md):
+'isBridge', 'claudeWorktree' and 'relayWorktree' know Claude Code's worktree
+layout, @<repo>/.claude/worktrees/<name>@, and its remote control's
+@bridge-*@ names. A relayed successor must start in a worktree Claude Code
+loads the repo's rules and skills from, and the remote-control server owns
+and removes the @bridge-*@ directories, so no successor may start in one.
+These three are the one place to change if that layout changes.
+-}
+
 -- | Whether the directory is a worktree Claude Code's remote control made for a session.
 isBridge :: AbsPath -> Bool
 isBridge = maybe False (("bridge-" `isPrefixOf`) . snd) . claudeWorktree

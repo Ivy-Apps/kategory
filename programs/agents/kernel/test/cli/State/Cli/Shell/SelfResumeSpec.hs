@@ -692,24 +692,31 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 filter (relayDir run `Text.isInfixOf`) relayed
                     `shouldBe` ["successor dir: " <> relayDir run]
 
-            it "starts it at the local origin/main when the fetch fails, and says so" $ \world -> do
-                run <- bridgeLead world
+            it
+                "adds none with no origin, whose fetch fails and which leaves no origin/main, and says why"
+                $ \world -> do
+                    run <- bridgeLead world
 
-                relayed <- succeeded =<< state world relaySuccessor
+                    relayed <- succeeded =<< state world relaySuccessor
 
-                filter (relayDir run `Text.isInfixOf`) relayed
-                    `shouldBe` [ "relay worktree "
-                                    <> relayDir run
-                                    <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
-                               , "successor dir: " <> relayDir run
-                               ]
+                    filter (relayDir run `Text.isInfixOf`) relayed
+                        `shouldBe` [ "relay worktree "
+                                        <> relayDir run
+                                        <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
+                                   , "relay worktree "
+                                        <> relayDir run
+                                        <> " not added: origin/main names no commit to start it at"
+                                   ]
 
             it "fetches nothing for a later restart, which reuses the worktree as it is" $ \world -> do
+                modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
                 run <- bridgeLead world
                 _ <- succeeded =<< state world relaySuccessor
                 _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
                 _ <- succeeded =<< state world ["relay", "ended"]
                 _ <- succeeded =<< state world userHandover
+                -- Gone, so a second fetch would fail and say so.
+                modifyIORef' world (\w -> w {origin = Nothing})
 
                 relayed <- succeeded =<< state world relaySuccessor
 

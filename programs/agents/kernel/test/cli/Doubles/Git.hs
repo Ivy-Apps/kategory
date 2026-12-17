@@ -75,8 +75,10 @@ runGitScripted worktree = interpret $ \_ -> \case
         gitDirHere worktree >>= \case
             Right _ -> pure (either (const Nothing) Just worktree.gitDir)
             Left _ -> pure Nothing
-    -- Every ref, origin's branches included, at HEAD.
-    CommitAt _ -> pure worktree.head
+    -- Every ref at HEAD, origin's branches too while there is an origin.
+    CommitAt (Branch ref)
+        | "origin/" `Text.isPrefixOf` ref -> pure (worktree.head <* worktree.origin)
+        | otherwise -> pure worktree.head
     Numstat since head' -> pure $ case lookup (since, head') worktree.numstats of
         Just out -> Right out
         Nothing ->
@@ -132,7 +134,9 @@ runGitScripted worktree = interpret $ \_ -> \case
     WorktreeRemove path removal -> do
         top <- absolute path
         known <- gets (\(OtherTops tops) -> top `elem` tops)
-        -- Every file on the disk is a change: a worktree is added with none.
+        -- Every file on the disk is a change, an ignored one too: a worktree
+        -- is added with none. No worktree has a commit of its own, as
+        -- every one shares HEAD, so none holds one a removal would lose.
         changed <- gets @Disk (any (under top) . Map.keys . (.files))
         let removed = do
                 modify (\(OtherTops tops) -> OtherTops (filter (/= top) tops))

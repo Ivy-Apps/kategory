@@ -32,7 +32,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Field qualified as Field
-import Data.Functor (void)
+import Data.Functor (void, (<&>))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -150,13 +150,14 @@ worktreeAdd path = send . WorktreeAdd path
 
 {- | The worktree at the path removed, even from inside it; or why git
 refused, as for a path that is no worktree or, removed 'IfClean', one with
-changes.
+changes ('Removal').
 -}
 worktreeRemove :: (Git :> es) => FilePath -> Removal -> Eff es (Either Text ())
 worktreeRemove path = send . WorktreeRemove path
 
 {- | How a worktree goes: with its changes (@--force@), or only while it
-has none, as git counts them: a modified or untracked file is one.
+has none. A modified, untracked or ignored file is one, and so is a commit
+only its HEAD reaches: plain git counts neither of the last two.
 -}
 data Removal = Forced | IfClean
     deriving stock (Eq, Show)
@@ -216,12 +217,11 @@ runGitIO = interpret $ \_ -> \case
     OriginUrl -> fmap Text.strip <$> git ["remote", "get-url", "origin"]
     WorktreeAdd path (Sha sha) ->
         void <$> git ["worktree", "add", "--detach", Text.pack path, sha]
-    WorktreeRemove path removal ->
-        void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
+    WorktreeRemove path removal -> case removal of
+        Forced -> removed ["--force"]
+        IfClean -> lostOnRemoval path >>= maybe (removed []) (pure . Left)
       where
-        forced = case removal of
-            Forced -> ["--force"]
-            IfClean -> []
+        removed forced = void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
     WorktreePrune -> void <$> git ["worktree", "prune"]
     FetchCommit sha from ->
         hasCommit sha >>= \case
@@ -269,6 +269,37 @@ runGitIO = interpret $ \_ -> \case
                             Nothing ->
                                 liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
                         )
+
+{- | Why removing the worktree at the path would lose work that plain @git
+worktree remove@ counts as clean: a file git ignores, or a commit only its
+HEAD reaches. 'Nothing' when neither is there. A git failure is a why too,
+so a worktree it cannot read stays.
+
+@--all@ would not do for the commits: it takes every worktree's HEAD, this
+one's included, so it always reaches them. A stash is a ref every worktree
+shares, so a stashed change survives without one.
+-}
+lostOnRemoval ::
+    (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Maybe Text)
+lostOnRemoval path =
+    inWorktree ["status", "--ignored", "--porcelain"] >>= \case
+        Left why -> pure (Just why)
+        Right files
+            | not (Text.null files) -> pure (Just ("it holds files: " <> firstOf files))
+            | otherwise ->
+                inWorktree ["rev-list", "HEAD", "--not", "--branches", "--tags", "--remotes"]
+                    <&> \case
+                        Left why -> Just why
+                        Right commits
+                            | Text.null commits -> Nothing
+                            | otherwise ->
+                                Just
+                                    ( "its HEAD holds commits no branch, tag or remote reaches: "
+                                        <> firstOf commits
+                                    )
+  where
+    inWorktree args = git (["-C", Text.pack path] <> args)
+    firstOf = Text.takeWhile (/= '\n')
 
 {- | Stdout, or 'Nothing' when git exits 1; any other failure throws, with
 the first line of why.
