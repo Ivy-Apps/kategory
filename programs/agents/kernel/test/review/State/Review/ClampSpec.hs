@@ -34,18 +34,18 @@ spec :: Spec
 spec = describe "State.Review.Clamp" $ do
     describe "capped" $ do
         it "caps a proven Blocker by each row of the cap table" $
-            [ (stated, category, codes, capped Blocker stated category codes)
+            [ (stated, category, codes, bound (capped Blocker stated category codes))
             | (stated, category, codes, _) <- table
             ]
                 `shouldBe` table
         it "binds no cap at or above the reported severity" $
-            [ capped reported (Stated Internal) (Bug Confirmed) (Production :| [])
+            [ bound (capped reported (Stated Internal) (Bug Confirmed) (Production :| []))
             | reported <- [Major, Minor]
             ]
-                `shouldBe` [Uncapped, Uncapped]
+                `shouldBe` [Nothing, Nothing]
         it "credits test code before exposure and category at one severity" $
-            capped Blocker Unstated (Requirement (requirementId 1)) (Test :| [])
-                `shouldBe` CappedBy ByTestCode Minor
+            bound (capped Blocker Unstated (Requirement (requirementId 1)) (Test :| []))
+                `shouldBe` Just (ByTestCode, Minor)
         it "names a cap exactly when the clamp lowers the severity" . hedgehog $ do
             (reported, stated, category, codes) <- forAll genInput
             let clamped = clamp reported stated category codes
@@ -81,45 +81,51 @@ spec = describe "State.Review.Clamp" $ do
             cappedSeverity reported (bindingCap reported shuffled)
                 === cappedSeverity reported (bindingCap reported rows)
         it "takes the first row of two at one severity" $
-            bindingCap Blocker [(Minor, ByCategory), (Minor, ByExposure)]
-                `shouldBe` CappedBy ByCategory Minor
+            bound (bindingCap Blocker [(Minor, ByCategory), (Minor, ByExposure)])
+                `shouldBe` Just (ByCategory, Minor)
         it "caps nothing with no rows" . hedgehog $ do
             reported <- forAll genSeverity
-            bindingCap reported [] === Uncapped
+            bound (bindingCap reported []) === Nothing
 
 -- | The cap table, a row per case, for a proven Blocker.
-table :: [(Stated, Category, NonEmpty Code, Capped)]
+table :: [(Stated, Category, NonEmpty Code, Maybe (CapSource, Severity))]
 table =
-    [ (Stated Exposed, Security Confirmed Nothing, shipped, Uncapped)
-    , (Stated Stored, DataIntegrity Potential, shipped, Uncapped)
-    , (Stated Published, Bug Confirmed, shipped, CappedBy ByExposure Major)
-    , (Stated Internal, Bug Potential, shipped, CappedBy ByExposure Major)
+    [ (Stated Exposed, Security Confirmed Nothing, shipped, Nothing)
+    , (Stated Stored, DataIntegrity Potential, shipped, Nothing)
+    , (Stated Published, Bug Confirmed, shipped, Just (ByExposure, Major))
+    , (Stated Internal, Bug Potential, shipped, Just (ByExposure, Major))
     ,
         ( Stated Internal
         , Security Confirmed Nothing
         , shipped
-        , CappedBy ByExposure Minor
+        , Just (ByExposure, Minor)
         )
-    , (Stated Unshipped, Bug Confirmed, shipped, CappedBy ByExposure Minor)
-    , (Unstated, Bug Confirmed, shipped, CappedBy ByExposure Minor)
+    , (Stated Unshipped, Bug Confirmed, shipped, Just (ByExposure, Minor))
+    , (Unstated, Bug Confirmed, shipped, Just (ByExposure, Minor))
     ,
         ( Stated Stored
         , Security Confirmed Nothing
         , Test :| [Test]
-        , CappedBy ByTestCode Minor
+        , Just (ByTestCode, Minor)
         )
-    , (Stated Stored, Security Confirmed Nothing, Test :| [Production], Uncapped)
+    , (Stated Stored, Security Confirmed Nothing, Test :| [Production], Nothing)
     ,
         ( Stated Exposed
         , Requirement (requirementId 1)
         , shipped
-        , CappedBy ByCategory Minor
+        , Just (ByCategory, Minor)
         )
-    , (Stated Exposed, Rule (path "CLAUDE.md"), shipped, CappedBy ByCategory Minor)
-    , (Stated Exposed, Design, shipped, Uncapped)
+    , (Stated Exposed, Rule (path "CLAUDE.md"), shipped, Just (ByCategory, Minor))
+    , (Stated Exposed, Design, shipped, Nothing)
     ]
   where
     shipped = Production :| []
+
+-- | The cap a 'Capped' names, and the severity it left: 'CappedBy' builds none.
+bound :: Capped -> Maybe (CapSource, Severity)
+bound = \case
+    Uncapped -> Nothing
+    CappedBy source severity -> Just (source, severity)
 
 genInput :: Gen (Severity, Stated, Category, NonEmpty Code)
 genInput = (,,,) <$> genSeverity <*> genStated <*> genCategory <*> genCodes

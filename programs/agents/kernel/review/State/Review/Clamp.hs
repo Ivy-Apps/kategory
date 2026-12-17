@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 {- | The highest severity a pr-review finding may post at: the least of the
 severity the verifier proved and every cap that holds for it. A cap is the
 kernel's, decided from the finding's data alone: its stated 'Exposure', its
@@ -7,7 +9,7 @@ holds leaves the severity as reported.
 module State.Review.Clamp (
     CapSource (..),
     capSourceName,
-    Capped (..),
+    Capped (Uncapped, CappedBy),
     capped,
     clamp,
     cappedSeverity,
@@ -48,10 +50,17 @@ capSourceName = \case
     ByCategory -> "category"
 
 {- | Whether a cap bound the reported severity, and if so the one that did and
-the severity it left. A cap at or above the reported severity binds nothing.
+the severity it left. A cap at or above the reported severity binds nothing,
+so only 'bindingCap' builds a bound one: 'CappedBy' only reads it back.
 -}
-data Capped = Uncapped | CappedBy CapSource Severity
+data Capped = Uncapped | Bound CapSource Severity
     deriving stock (Eq, Show)
+
+-- | The source of the cap that bound the reported severity, and the severity, below it, it left.
+pattern CappedBy :: CapSource -> Severity -> Capped
+pattern CappedBy source severity <- Bound source severity
+
+{-# COMPLETE Uncapped, CappedBy #-}
 
 -- | What the caps that hold for a finding do to its reported severity.
 capped :: Severity -> Stated -> Category -> NonEmpty Code -> Capped
@@ -64,7 +73,7 @@ row wins. No row is no cap: a 'Blocker' one, binding nothing.
 bindingCap :: Severity -> [(Severity, CapSource)] -> Capped
 bindingCap reported rows = case foldMap binding rows of
     Nothing -> Uncapped
-    Just (Min (Arg severity source)) -> CappedBy source severity
+    Just (Min (Arg severity source)) -> Bound source severity
   where
     binding (severity, source)
         | severity < reported = Just (Min (Arg severity source))

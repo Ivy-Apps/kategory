@@ -88,6 +88,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Handback (Concern (..))
+import State.Review.Noise (AttrState (..))
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
     Comment (..),
@@ -122,6 +123,7 @@ import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
 import State.Review.Skip (Filter (..), Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.TestCode (TestMarks (..))
 import State.Review.Verification (
     Evidence,
     FixVerdict (..),
@@ -1281,8 +1283,35 @@ spec = describe "State.Review.Render" $ do
         it "caps a Proven Security Blocker whose every location is test code at Minor" $
             map (verdictOf . testSecretView) [Review, PrReview]
                 `shouldBe` [Judged DontMerge, Judged Mergeable]
-        it "counts a Proven Blocker at the verifier's severity when no cap binds" $
-            verdictOf (prReviewView {findings = take 1 prReviewView.findings})
+        it "counts a Proven Blocker at the verifier's severity, not triage's Major" $
+            verdictOf
+                ( provenBlockerView
+                    { findings =
+                        [ (finding, Kept Major category)
+                        | (finding, Kept _ category) <- provenBlockerView.findings
+                        ]
+                    }
+                )
+                `shouldBe` Judged DontMerge
+        it
+            "caps a Proven Blocker at Minor once the diff's marks make its file test code"
+            $ map
+                (\marks -> verdictOf provenBlockerView {testMarks = marks})
+                [Map.empty, Map.singleton limiter TestMarks {testAttr = Set, testSpans = []}]
+                `shouldBe` [Judged DontMerge, Judged Mergeable]
+        it "caps no Proven Blocker in a test file whose evidence is production code" $
+            verdictOf
+                (testSecretView PrReview)
+                    { verifications =
+                        Map.singleton
+                            testSecret.id
+                            ( Proven
+                                Blocker
+                                (quoted "src/limiter.ts" 36 "free")
+                                (Just (Reach (atLine apiTest (line 10) :| [])))
+                                FixKept
+                            )
+                    }
                 `shouldBe` Judged DontMerge
         it "gives no verdict while a Blocker or Major went unverified, naming it" $
             verdictOf prReviewView
@@ -2156,6 +2185,10 @@ prReviewView =
             , Kept Major (Bug Potential)
             )
         ]
+
+-- | 'prReviewView' with its Proven Blocker in production code alone: no cap binds.
+provenBlockerView :: ReviewView
+provenBlockerView = prReviewView {findings = take 1 prReviewView.findings}
 
 {- | A pr-review of one Major Design finding in production code, its
 exposure unstated, that no verifier settled.

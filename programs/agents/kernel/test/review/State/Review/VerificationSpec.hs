@@ -1,7 +1,6 @@
 -- | A verdict's rules: the reach a proven bad finding needs, its checking, the stage, and its quote's place.
 module State.Review.VerificationSpec (spec) where
 
-import Data.Either (isRight)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -38,7 +37,6 @@ import State.Review.Verification (
     Unchecked (..),
     Verification (..),
     VerifyRefusal (..),
-    blocking,
     checking,
     quoteRefusal,
     renderRefusal,
@@ -50,11 +48,6 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Review.Verification" $ do
-    describe "blocking" $
-        it "blocks exactly at Major and above" . hedgehog $ do
-            severity <- forAll genSeverity
-            isRight (blocking severity) === (severity >= Major)
-
     describe "verdictRefusal" $ do
         it "refuses a Proven Major or Blocker with no reach" . hedgehog $ do
             severity <- forAll (Gen.element [Major, Blocker])

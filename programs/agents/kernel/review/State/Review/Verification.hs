@@ -23,9 +23,6 @@ module State.Review.Verification (
     checking,
     stageOf,
     Treatment (..),
-    Blocking (..),
-    NonBlocking (..),
-    blocking,
     Dropped (..),
     treatment,
     prTreatment,
@@ -45,6 +42,7 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Review.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import State.Review.Finding (
+    Blocking (..),
     Category,
     Decision (..),
     FindingId,
@@ -55,6 +53,7 @@ import State.Review.Finding (
     Stage (..),
     Stated,
     atLine,
+    blocking,
     lineAt,
     locationText,
     pathText,
@@ -210,22 +209,6 @@ data Treatment
     | -- | Out of the findings the review posts, and why.
       Collapsed Dropped
     deriving stock (Eq, Show)
-
--- | The severities that would block a merge, had they been proven.
-data Blocking = BlockingBlocker | BlockingMajor
-    deriving stock (Eq, Show)
-
--- | The severities that never block a merge.
-data NonBlocking = NonBlockingMinor | NonBlockingNit
-    deriving stock (Eq, Show)
-
--- | Whether a severity would block a merge, had it been proven.
-blocking :: Severity -> Either NonBlocking Blocking
-blocking = \case
-    Blocker -> Right BlockingBlocker
-    Major -> Right BlockingMajor
-    Minor -> Left NonBlockingMinor
-    Nit -> Left NonBlockingNit
 
 {- | Why a kept finding collapses, and the severity it shows at, so every
 'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
