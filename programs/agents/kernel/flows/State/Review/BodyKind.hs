@@ -8,6 +8,11 @@ module State.Review.BodyKind (
     requiredAtGather,
     Reader (..),
     readBy,
+    Budget (..),
+    sourceBudget,
+    kindBudget,
+    fenceRoom,
+    bodyCap,
 ) where
 
 import Data.Text (Text)
@@ -83,8 +88,8 @@ readsSource = \case
         LinkedIssue -> True
         AdrIndex -> True
         SimilarPrs -> True
-        -- Reviewers weigh the diff against these; planning does not.
-        EarlierThreads -> False
+        -- What reviewers and humans said in earlier rounds shapes the requirements.
+        EarlierThreads -> True
     ReviewerSlot -> \case
         PrBody -> True
         Risk -> True
@@ -95,13 +100,85 @@ readsSource = \case
         -- Planning reads them; in a reviewer's packet they cost tokens and found nothing (#838).
         SimilarPrs -> False
         EarlierThreads -> True
-    -- A verifier checks a finding against the ADRs it may cite as a rule; the rest it reads in the diff.
+    {- A verifier checks a finding against the rules it may cite and what
+    trusted humans said of it; the rest it reads in the diff. Never the PR's
+    description: its author may be anyone.
+    -}
     Verifier -> \case
         PrBody -> False
         Risk -> False
-        RepoRules -> False
+        RepoRules -> True
         CodeContext -> False
         LinkedIssue -> False
         AdrIndex -> True
         SimilarPrs -> False
-        EarlierThreads -> False
+        EarlierThreads -> True
+
+-- | How many characters of fenced source lines a reader may take.
+data Budget = Unbounded | Capped Int
+    deriving stock (Eq, Show)
+
+-- | The characters of source lines this reader is shown at most.
+sourceBudget :: Reader -> Budget
+sourceBudget = \case
+    {- A harness that cuts a long output keeps its tail (OpenCode past 50
+    KiB), so the action line after the sources must survive.
+    -}
+    PlanLead -> Capped 16000
+    ReviewerSlot -> Unbounded
+    {- The review-lead pastes the brief into every group's prompt: its cost
+    counts once per group. So it is no more than every kind at its share.
+    -}
+    Verifier -> framedShares Verifier
+
+{- | Every kind this reader reads at its 'kindBudget', each in its fence:
+no kind is cut for another. Unbounded when any share is.
+-}
+framedShares :: Reader -> Budget
+framedShares reader = foldr (add . kindBudget reader) (Capped 0) (readBy reader)
+  where
+    add share rest = case (share, rest) of
+        (Capped chars, Capped others) -> Capped (chars + fenceRoom + others)
+        (Unbounded, _) -> Unbounded
+        (_, Unbounded) -> Unbounded
+
+{- | The most characters one kind's heading and fence add around its text.
+A text holding closing tags grows when escaped: such a kind may still be cut.
+-}
+fenceRoom :: Int
+fenceRoom = 200
+
+{- | The most characters one body keeps, its truncation mark included: a
+long description or comment would crowd out the rest of the source.
+-}
+bodyCap :: Int
+bodyCap = 4000
+
+{- | The characters of one kind's text this reader is shown at most, before
+'sourceBudget' frames them all.
+-}
+kindBudget :: Reader -> BodyKind -> Budget
+kindBudget = \case
+    PlanLead -> \case
+        PrBody -> Unbounded
+        Risk -> Unbounded
+        RepoRules -> Unbounded
+        CodeContext -> Unbounded
+        LinkedIssue -> Unbounded
+        SimilarPrs -> Unbounded
+        -- A long conversation must not crowd out the ADR index after it.
+        EarlierThreads -> Capped 8000
+        AdrIndex -> Unbounded
+    ReviewerSlot -> const Unbounded
+    -- Each kind a verifier reads takes one body's share, so 'framedShares' bounds its brief.
+    Verifier -> \case
+        PrBody -> Unbounded
+        Risk -> Unbounded
+        RepoRules -> Capped bodyCap
+        CodeContext -> Unbounded
+        LinkedIssue -> Unbounded
+        SimilarPrs -> Unbounded
+        -- A busy conversation must not cut out the ADR index after it.
+        EarlierThreads -> Capped bodyCap
+        -- The gather already cuts the index to this.
+        AdrIndex -> Capped bodyCap

@@ -71,6 +71,8 @@ import State.Golden (golden)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation (render)
+import State.Review.ConversationGen (limiterConversation)
 import State.Review.Finding (
     Location (..),
     atLine,
@@ -990,6 +992,36 @@ spec = describe "Data.Payload.Event" $ do
                 , "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_attr\":\"unspecified\",\"hunks\":[]}"
                 ]
                 `shouldSatisfy` all (malformed . known)
+
+    describe "a gathered conversation" $ do
+        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
+            row = eventRow (gatheredAs (Log.Conversation limiterConversation))
+            decodedRaw payload = known (decodeRow shipped row {Row.payload = payload})
+            decodedWith payload = (.event) <$> decodedRaw payload
+            withoutConversation = case payloadValue row.payload of
+                Object o -> Object (KeyMap.delete "conversation" o)
+                other -> other
+        it "reads the earlier threads text an older kernel wrote as that text" $
+            decodedWith
+                "{\"source\":\"earlier_threads\",\"origin\":\"gathered\",\"body\":\"## Old thread\"}"
+                `shouldBe` Right (gatheredAs (Log.Body Log.EarlierThreads "## Old thread")).event
+        it
+            "keeps the earlier threads source and the rendered body, so a kernel that reads no conversation reads the text"
+            $ ( parseEither (withObject "payload" (.: "source")) withoutConversation
+              , decodedWith (jsonText withoutConversation)
+              )
+                `shouldBe` ( Right ("earlier_threads" :: Text)
+                           , Right
+                                (gatheredAs (Log.Body Log.EarlierThreads (render limiterConversation))).event
+                           )
+        it "refuses a conversation comment the gather would not trust" $
+            decodedRaw
+                ( Text.replace
+                    "\"association\":\"MEMBER\""
+                    "\"association\":\"CONTRIBUTOR\""
+                    row.payload
+                )
+                `shouldSatisfy` malformed
 
     describe "a shard's scope" $ do
         let shard scope =
@@ -2168,6 +2200,7 @@ eventGoldens =
                 (Log.Inherited, Log.EarlierThreads, "")
                     : [(Log.Gathered, kind, "the text gathered") | kind <- [minBound ..]]
           ]
+            <> [ReviewGathered Log.Gathered (Log.Conversation limiterConversation)]
     , CausesListed
         ( Cause.Listing
             [titled "an empty body drops the request - verified, src/Api.hs:40"]
