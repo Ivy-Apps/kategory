@@ -58,7 +58,7 @@ built-ins the harness never uses. These are measured choices: none was used.
 - Bare tool names appended to the base deny list remove the tools from
   context: Remote Control's bridge tools and its `claude-code-remote` MCP
   server (`mcp__claude-code-remote__*`), and unused deferred tools.
-  `SendUserFile` stays: leads send files with it.
+  `SendUserFile` is denied too: it errors, and the user chose to remove it.
 - Auto mode is maximally lenient, as the user chose. `autoMode.soft_deny` is
   Secret Values alone: it replaces every built-in soft deny. `hard_deny` stays
   unset, so the built-in Data Exfiltration hard deny stays. `autoMode.allow`
