@@ -1663,7 +1663,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldContain` ( rejectedFenced "1.blockers.2: the quote `tail xs` is not on src/Api.hs:2"
                                     <> [ ""
                                        , "The findings to check:"
-                                       , "Check the Exposure too: rate the severity the real exposure supports, and never write Exposure in the verdict line."
+                                       , "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                                        , ""
                                        , "1.blockers.2 src/Api.hs Minor"
                                        ]
