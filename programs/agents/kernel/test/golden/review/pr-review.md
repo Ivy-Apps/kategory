@@ -44,17 +44,11 @@ This PR adds rate limiting to the API.
 
 <details><summary>Why this verdict</summary>
 
-- 🔴 Blocker: don't merge
+- No verdict: data a verdict needs is missing, as listed above. Missing data never reads as Mergeable.
 
-- 🟠 Major: changes needed
-
-- 🟡 Minor: mergeable
-
-- ⚪ Nit: mergeable
+- Other verdicts: Don't merge needs a proven blocker. Changes needed needs a proven major. Mergeable needs no proven blocker or major.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
-
-- No verdict while a reviewer failed, the review read under 70% of its files or a blocker or major went unverified.
 
 </details>
 

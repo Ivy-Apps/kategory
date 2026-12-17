@@ -1484,6 +1484,22 @@ spec = describe "State.Review.Render" $ do
         it "renders a pr-review: the Proven findings inline, the rest only collapsed" $
             goldenReview "review/pr-review.md" limiterHunks prReviewView
         it
+            "explains each pr-review verdict by the rule that gave it, then what the others need"
+            $ golden "review/pr-review-why.md"
+            $ Text.unlines
+                [ Text.takeWhile (/= '\n') summary
+                    <> "\n\n"
+                    <> Text.strip (whySection summary)
+                    <> "\n"
+                | view <-
+                    [ provenBlockerView
+                    , provenMajorView
+                    , provenBlockerView {findings = []}
+                    , prReviewView
+                    ]
+                , let summary = (rendered limiterHunks view).summary
+                ]
+        it
             "pins only views the log builds: LowCoverage exactly when too few files were read"
             $ for_ [cleanView, changesNeededView, dontMergeView, incompleteView]
             $ \view ->
@@ -1532,6 +1548,17 @@ asFile review =
 
 summaryOf :: Rendered -> Text
 summaryOf review = review.summary <> "\n"
+
+-- | The body of a summary's collapsed "Why this verdict", or empty when it has none.
+whySection :: Text -> Text
+whySection =
+    fst
+        . Text.breakOn "</details>"
+        . Text.drop (Text.length opening)
+        . snd
+        . Text.breakOn opening
+  where
+    opening = "<summary>Why this verdict</summary>"
 
 -- | The summary and every comment's body.
 bodiesOf :: Rendered -> [Text]
@@ -2472,6 +2499,31 @@ prReviewView =
 -- | 'prReviewView' with its Proven Blocker in production code alone: no cap binds.
 provenBlockerView :: ReviewView
 provenBlockerView = prReviewView {findings = take 1 prReviewView.findings}
+
+-- | A pr-review of 'prReviewView''s window Major alone, Proven a Major in production code: no cap binds.
+provenMajorView :: ReviewView
+provenMajorView =
+    ( viewWith
+        (round' 1)
+        [
+            ( exposedAt window (atLine limiter (line 40)) "The window never slides."
+            , Kept Major (Bug Potential)
+            )
+        ]
+    )
+        { flow = PrReview
+        , verifications =
+            Map.singleton
+                (findingId window)
+                ( Proven
+                    Major
+                    (quoted "src/limiter.ts" 40 "window")
+                    (Just (Reach (atLine limiter (line 40) :| [])))
+                    FixKept
+                )
+        }
+  where
+    window = "1.regressions.1"
 
 {- | A pr-review of one Major Design finding in production code, its
 exposure unstated, that no verifier settled.
