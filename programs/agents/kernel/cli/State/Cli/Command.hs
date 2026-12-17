@@ -197,6 +197,7 @@ import State.Protocol.Record (
     triageDone,
     usageOf,
  )
+import State.Protocol.Relay (EndWait, endWaitName)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (
@@ -413,6 +414,8 @@ data Command
       RelaySuccessor Successor
     | -- | The predecessor session of the worktree's run ended, after its successor started.
       RelayEnded
+    | -- | The relay's end step waits up to these seconds for what it awaits in the worktree's run.
+      RelayAwait EndWait Natural
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
       Wake WakeStep
     | {- | The lead waits on a resumed reviewer, polling its run, then gets the
@@ -1167,8 +1170,8 @@ commandInfo steps scope argv =
                         )
             , sub
                 "relay"
-                "Let a fresh session take the run on after its handover, or record its predecessor ended"
-                (Optparse.hsubparser (relaySuccessor <> relayEnded))
+                "Let a fresh session take the run on after its handover, await it, or record its predecessor ended"
+                (Optparse.hsubparser (relaySuccessor <> relayEnded <> relayAwait))
             , sub
                 "wake"
                 "Arm a sleeper as the lead's turn ends, poll for a child's end, or check whether it wakes the lead"
@@ -1798,6 +1801,16 @@ commandInfo steps scope argv =
             "ended"
             "The predecessor session ended, after its successor started"
             (pure (Right RelayEnded))
+    relayAwait =
+        sub
+            "await"
+            "Wait until the successor bound the run, or the predecessor's turn ended, read only: exit 0 once it holds; exit 1 when the seconds run out"
+            ( ( \wait seconds ->
+                    RelayAwait <$> named "wait" (parseByName endWaitName) wait <*> secondsOf seconds
+              )
+                <$> textArgument (choices endWaitName)
+                <*> textOption "seconds" "<n>" "the longest it waits"
+            )
     launcherField flag meta about =
         ( \raw ->
             parsedOr
@@ -1872,6 +1885,11 @@ commandInfo steps scope argv =
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     groupsOf raw =
         parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
+    secondsOf raw =
+        parsedOr
+            ("--seconds " <> raw)
+            "whole seconds, from 0"
+            (readMaybe (Text.unpack raw))
     -- A fresh agent reads the handover's words alone: none may be blank.
     said flag =
         parsedOr
@@ -2652,6 +2670,7 @@ hatchOf = \case
     HandOver {} -> Nothing
     RelaySuccessor {} -> Nothing
     RelayEnded -> Nothing
+    RelayAwait {} -> Nothing
     Wake {} -> Nothing
     AwaitResumes -> Nothing
     ShowArtifact {} -> Nothing

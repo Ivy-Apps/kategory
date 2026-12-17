@@ -53,7 +53,7 @@ Available commands:
                            tier and facts
   handover                 Hand the run over to a fresh agent
   relay                    Let a fresh session take the run on after its
-                           handover, or record its predecessor ended
+                           handover, await it, or record its predecessor ended
   wake                     Arm a sleeper as the lead's turn ends, poll for a
                            child's end, or check whether it wakes the lead
   resume                   Print the packet a fresh agent resumes the run from

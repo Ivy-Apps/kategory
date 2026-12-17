@@ -7,15 +7,19 @@ module Effects.Git (
     toplevel,
     headSha,
     headBranch,
+    commonDir,
+    commitAt,
     Since (..),
     numstatRange,
     diffCounts,
     originUrl,
     worktreeAdd,
+    Removal (..),
     worktreeRemove,
     worktreePrune,
     Fetch (..),
     fetchCommit,
+    fetchBranch,
     fetchRef,
     listBlobs,
     blobText,
@@ -30,7 +34,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Field qualified as Field
-import Data.Functor (void)
+import Data.Functor (void, (<&>))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -75,12 +79,15 @@ data Git :: Effect where
     Toplevel :: Git m (Either Text FilePath)
     HeadSha :: Git m (Maybe Sha)
     HeadBranch :: Git m (Maybe Branch)
+    CommonDir :: Git m (Maybe FilePath)
+    CommitAt :: Branch -> Git m (Maybe Sha)
     Numstat :: Since -> Sha -> Git m (Either Text Text)
     OriginUrl :: Git m (Either Text Text)
     WorktreeAdd :: FilePath -> Sha -> Git m (Either Text ())
-    WorktreeRemove :: FilePath -> Git m (Either Text ())
+    WorktreeRemove :: FilePath -> Removal -> Git m (Either Text ())
     WorktreePrune :: Git m (Either Text ())
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
+    FetchBranch :: Branch -> Git m (Either Text ())
     ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
     BlobText :: BlobId -> Git m Text
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
@@ -106,6 +113,16 @@ headSha = send HeadSha
 -- | The branch HEAD is on, or 'Nothing' when it is detached.
 headBranch :: (Git :> es) => Eff es (Maybe Branch)
 headBranch = send HeadBranch
+
+{- | The repo's common dir, absolute, which every worktree of one repo
+shares; 'Nothing' outside a repo.
+-}
+commonDir :: (Git :> es) => Eff es (Maybe FilePath)
+commonDir = send CommonDir
+
+-- | The commit a ref names, as git reads it (@origin/main@ a remote branch); 'Nothing' for none.
+commitAt :: (Git :> es) => Branch -> Eff es (Maybe Sha)
+commitAt = send . CommitAt
 
 {- | What a diff runs from: a branch on origin, a commit, or a ref as named,
 which git reads as a local branch or a sha.
@@ -144,11 +161,19 @@ that holds a worktree or other files.
 worktreeAdd :: (Git :> es) => FilePath -> Sha -> Eff es (Either Text ())
 worktreeAdd path = send . WorktreeAdd path
 
-{- | The worktree at the path removed, its changes with it (@--force@), even
-from inside it; or why git refused, as for a path that is no worktree.
+{- | The worktree at the path removed, even from inside it; or why git
+refused, as for a path that is no worktree or, removed 'IfClean', one with
+changes ('Removal').
 -}
-worktreeRemove :: (Git :> es) => FilePath -> Eff es (Either Text ())
-worktreeRemove = send . WorktreeRemove
+worktreeRemove :: (Git :> es) => FilePath -> Removal -> Eff es (Either Text ())
+worktreeRemove path = send . WorktreeRemove path
+
+{- | How a worktree goes: with its changes (@--force@), or only while it
+has none. A modified, untracked or ignored file is one, and so is a commit
+only its HEAD reaches: plain git counts neither of the last two.
+-}
+data Removal = Forced | IfClean
+    deriving stock (Eq, Show)
 
 -- | The repo's record of each worktree whose directory is gone, dropped.
 worktreePrune :: (Git :> es) => Eff es (Either Text ())
@@ -159,6 +184,12 @@ not, as for a ref origin lacks or one that no longer reaches the commit.
 -}
 fetchCommit :: (Git :> es) => Sha -> Fetch -> Eff es (Either Text ())
 fetchCommit sha = send . FetchCommit sha
+
+{- | Origin's branch fetched, its remote-tracking ref (@origin/<branch>@)
+moved to it; or why not, as for no origin or no network.
+-}
+fetchBranch :: (Git :> es) => Branch -> Eff es (Either Text ())
+fetchBranch = send . FetchBranch
 
 {- | The blobs the specs name at the commit, paths from the repo's top, in
 git's tree order, each once: no tree, no submodule, nothing deeper than a
@@ -210,12 +241,22 @@ runGitIO = interpret $ \_ -> \case
     HeadBranch ->
         either (const Nothing) (Just . Branch . Text.strip)
             <$> git ["symbolic-ref", "--short", "--quiet", "HEAD"]
+    CommonDir ->
+        either (const Nothing) (Just . Text.unpack . Text.strip)
+            <$> git ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+    CommitAt (Branch ref) ->
+        either (const Nothing) (Field.decode Field.sha . Text.strip)
+            <$> git ["rev-parse", "--verify", "--quiet", ref <> "^{commit}"]
     -- @-M@ pins rename detection, which @diff.renames@ may turn off: a rename counts as one file on every machine.
     Numstat since head' -> git ["diff", "--numstat", "-M", numstatRange since head']
     OriginUrl -> fmap Text.strip <$> git ["remote", "get-url", "origin"]
     WorktreeAdd path (Sha sha) ->
         void <$> git ["worktree", "add", "--detach", Text.pack path, sha]
-    WorktreeRemove path -> void <$> git ["worktree", "remove", "--force", Text.pack path]
+    WorktreeRemove path removal -> case removal of
+        Forced -> removed ["--force"]
+        IfClean -> lostOnRemoval path >>= maybe (removed []) (pure . Left)
+      where
+        removed forced = void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
     WorktreePrune -> void <$> git ["worktree", "prune"]
     FetchCommit sha from ->
         hasCommit sha >>= \case
@@ -229,6 +270,7 @@ runGitIO = interpret $ \_ -> \case
                             False -> pure (Left (shaText sha <> " is not on origin's " <> ref))
       where
         ref = fetchRef sha from
+    FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
     -- Literal pathspecs: a name holding @*@ or @:@ means itself. Without @-r@ a spec lists one level.
     ListBlobs sha specs ->
         git
@@ -249,6 +291,37 @@ runGitIO = interpret $ \_ -> \case
                             Nothing ->
                                 liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
                         )
+
+{- | Why removing the worktree at the path would lose work that plain @git
+worktree remove@ counts as clean: a file git ignores, or a commit only its
+HEAD reaches. 'Nothing' when neither is there. A git failure is a why too,
+so a worktree it cannot read stays.
+
+@--all@ would not do for the commits: it takes every worktree's HEAD, this
+one's included, so it always reaches them. A stash is a ref every worktree
+shares, so a stashed change survives without one.
+-}
+lostOnRemoval ::
+    (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Maybe Text)
+lostOnRemoval path =
+    inWorktree ["status", "--ignored", "--porcelain"] >>= \case
+        Left why -> pure (Just why)
+        Right files
+            | not (Text.null files) -> pure (Just ("it holds files: " <> firstOf files))
+            | otherwise ->
+                inWorktree ["rev-list", "HEAD", "--not", "--branches", "--tags", "--remotes"]
+                    <&> \case
+                        Left why -> Just why
+                        Right commits
+                            | Text.null commits -> Nothing
+                            | otherwise ->
+                                Just
+                                    ( "its HEAD holds commits no branch, tag or remote reaches: "
+                                        <> firstOf commits
+                                    )
+  where
+    inWorktree args = git (["-C", Text.pack path] <> args)
+    firstOf = Text.takeWhile (/= '\n')
 
 {- | Stdout, or 'Nothing' when git exits 1; any other failure throws, with
 the first line of why.

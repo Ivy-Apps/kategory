@@ -426,6 +426,7 @@ import State.Run.Event (
     Asker (..),
     Asking (..),
     Base (OnEpic),
+    Branch (..),
     Checkout (..),
     Child (..),
     DraftPr (..),
@@ -640,7 +641,8 @@ data Told
     | -- | Wake the lead, exit 2: what to tell it, on stderr, as its hook hands it back.
       Woken Text
     | {- | No live run to arm a sleeper for or to check, no child ended since
-      the arm, or a wake that failed, exit 1: why, on stderr.
+      the arm, a wake that failed, or a relay await out of time, exit 1:
+      why, on stderr.
       -}
       Unwatched Text
     | {- | A review run's report, on stdout, while the run has not finished,
@@ -956,7 +958,12 @@ spawnHeld session run spawned toolCall = do
         Relay.spawnHeldText
             (strictness loaded.state.start)
             (Relay.modeOf session (keptLines loaded))
-            (relayEnding launcher loaded.state (keptEvents loaded))
+            ( relayEnding
+                launcher
+                loaded.state
+                (worktreeOf loaded.state.start loaded.logged)
+                (keptEvents loaded)
+            )
             <$> spawnRefusalIn session loaded spawned toolCall
 
 {- | Why the spawn hook denies this call of the lead's: the ready list's
@@ -1837,7 +1844,7 @@ agentEnded steps session under agent =
                             (pure "")
                             (fmap (either (failureText "stop") (const "")) . onLog (stopping run))
                             parent
-                    (told <>) <$> maybe (pure "") ownWorktreeRemoved gone
+                    (told <>) <$> maybe (pure "") runWorktreesRemoved gone
   where
     sessioned stamp = Stamp stamp.ts stamp.head session
     noted = Right . (`Plan` (\_ _ -> mempty))
@@ -2802,6 +2809,7 @@ execute steps = \case
     HandOver handover review -> saying $ handOver steps handover review
     RelaySuccessor successor -> saying $ relaySuccessor steps successor
     RelayEnded -> saying relayEnded
+    RelayAwait wait seconds -> relayAwait wait seconds
     ShowArtifact ref -> saying $ showArtifact ref
     ChangeGap ref change -> saying $ changeGap ref change
     OnRun (Record (NeedDone ref note)) -> saying $ closeNeed ref note
@@ -2878,7 +2886,7 @@ execute steps = \case
                         NoRun -> pure (Left noRun)
                         Ran (Left failure) -> pure (Left failure)
                         Ran (Right (out, ended)) ->
-                            Right . (out.text <>) <$> maybe (pure "") ownWorktreeRemoved ended
+                            Right . (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
     ConcernRaise cid ->
         saying $
             stdinText "the findings"
@@ -3917,6 +3925,7 @@ handOver steps handover review = do
                                 ( relayEnding
                                     launcher
                                     after
+                                    (worktreeOf run.state.start run.logged)
                                     (keptEvents run <> map (.envelope.event) written)
                                 )
                                 handover.reason
@@ -4157,26 +4166,82 @@ relaySuccessor steps successor = do
                         Left refusal -> ([], Left (explainIn run.g run.state refusal))
                         Right (written, _) ->
                             ( map (.envelope) written
-                            , (,) (Relay.origin events, worktreeOf run.state.start run.logged)
+                            , (,) (run.state.run, Relay.origin events, worktreeOf run.state.start run.logged)
                                 <$> relayOutcome run.state.run decided
                             )
             )
     case orNoRun ran of
         Left failure -> pure (Left failure)
-        Right ((origin, worktree), text) ->
-            Right . (text <>) . successorDirLine <$> successorDir origin worktree
-  where
-    successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+        Right ((run, origin, worktree), text) ->
+            Right . (text <>) <$> successorDir run origin worktree
 
-{- | The directory a successor starts in: the run's origin, where its lead
-was launched, while it is a worktree; else the run's worktree, as for a run
-that names no origin or one whose origin was removed.
+{- | The line naming the directory a successor starts in, as
+'Place.successorDir' decides it from what git finds at the run's origin,
+the repo it names and the run's worktree. The relay's own worktree is
+added where it starts there, or found from an earlier restart; where git
+cannot add it, the run's worktree, as before there was one, and why.
 -}
 successorDir ::
-    (Git :> es, RoFileSystem :> es) => Maybe AbsPath -> AbsPath -> Eff es AbsPath
-successorDir origin worktree = case origin of
-    Nothing -> pure worktree
-    Just dir -> isWorktree dir <&> \standing -> if standing then dir else worktree
+    (Git :> es, RoFileSystem :> es) =>
+    RunId -> Maybe AbsPath -> AbsPath -> Eff es Text
+successorDir run launched worktree = do
+    origin <-
+        maybe (pure Place.NoOrigin) (\dir -> Place.originAt dir <$> topAt dir) launched
+    repo <- maybe (pure Nothing) repoAt (Place.originRepo origin)
+    common <- commonDirAt worktree
+    case Place.successorDir run (Place.RunWorktree worktree common) origin repo of
+        Place.AtOrigin dir -> pure (successorDirLine dir)
+        Place.AtRunWorktree dir -> pure (successorDirLine dir)
+        Place.AtRelay root dir ->
+            FileSystem.inDirectory (absPathText root) $ do
+                fetched <- relayBaseFetched dir
+                added <- worktreeAdded dir =<< Git.commitAt relayBase
+                pure . (fetched <>) $ case added of
+                    Right () -> successorDirLine dir
+                    Left notAdded ->
+                        "relay worktree "
+                            <> pathText dir
+                            <> " not added: "
+                            <> whyNotAdded relayBase notAdded
+                            <> "\n"
+                            <> successorDirLine worktree
+  where
+    successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+    topAt dir = (absPath =<<) <$> toplevelAt (absPathText dir)
+    repoAt root =
+        isWorktree root >>= \case
+            False -> pure Nothing
+            True -> fmap (Place.Repo root) <$> commonDirAt root
+    commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
+
+{- | Origin's main fetched before the relay's own worktree is added, so it
+starts at origin's latest; nothing for one that stands, which a restart
+reuses as it is. Best effort: where the fetch fails, the worktree starts
+at the local @origin/main@, and the line says so.
+-}
+relayBaseFetched :: (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es Text
+relayBaseFetched dir =
+    isWorktree dir >>= \case
+        True -> pure ""
+        False ->
+            Git.fetchBranch relayBranch <&> \case
+                Right () -> ""
+                Left why ->
+                    "relay worktree "
+                        <> pathText dir
+                        <> " starts at the local "
+                        <> Artifact.branchText relayBase
+                        <> ", as its fetch failed: "
+                        <> why
+                        <> "\n"
+
+-- | The branch of origin a relay's own worktree starts at.
+relayBranch :: Branch
+relayBranch = Branch "main"
+
+-- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
+relayBase :: Branch
+relayBase = Branch ("origin/" <> Artifact.branchText relayBranch)
 
 -- | What @state relay successor@ prints, or why it refuses.
 relayOutcome :: RunId -> Relay.Relay -> Either Failure Text
@@ -4243,6 +4308,34 @@ relayEnded =
                         )
                     Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
             )
+
+{- | @state relay await bound|idle --seconds N@: polls the worktree's run
+every 'relayPoll' until what the relay's end step waits for holds
+('Relay.endWaitHolds'), exit 0, or the seconds run out, exit 1. It logs
+nothing. Each poll takes the run's lock and releases it before it sleeps:
+the sessions it waits on log meanwhile.
+-}
+relayAwait ::
+    (Shell es) => Relay.EndWait -> Natural -> Eff es (Either Failure Told)
+relayAwait wait seconds = Clock.now >>= poll . addUTCTime (fromIntegral seconds)
+  where
+    poll ends =
+        onRun (\_ run -> ([], Right (Relay.endWaitHolds wait (keptLines run)))) >>= \case
+            NoRun -> pure (Left noRun)
+            Ran (Left failure) -> pure (Left failure)
+            Ran (Right True) -> pure (Right (Said (held <> "\n")))
+            Ran (Right False) -> do
+                at <- Clock.now
+                if at >= ends
+                    then pure (Right (Unwatched (notYet <> " in " <> tshow seconds <> "s\n")))
+                    else Clock.sleep (min relayPoll (diffUTCTime ends at)) *> poll ends
+    (held, notYet) = case wait of
+        Relay.Bound -> ("the successor bound the run", "the successor did not bind the run")
+        Relay.Idle -> ("the predecessor's turn ended", "the predecessor's turn did not end")
+
+-- | How long @state relay await@ sleeps between two polls of the run.
+relayPoll :: NominalDiffTime
+relayPoll = 1
 
 {- | @state wake arm|ended|check@, on the run 'resumedRun' names: the
 session's, else the worktree's. Arming logs @wake_armed@ in a live run; a run
@@ -5985,7 +6078,12 @@ settledAdvice steps facts stamp run =
         Relay.Leads -> advice
         Relay.HandsOver handing ->
             Advice.drained
-                (relayEnding facts.launcher settled.state (keptEvents settled))
+                ( relayEnding
+                    facts.launcher
+                    settled.state
+                    (worktreeOf settled.state.start settled.logged)
+                    (keptEvents settled)
+                )
                 handing
                 (Relay.owing stamp.session (keptLines settled))
                 (Hook.atWork steps settled.state)
@@ -6057,21 +6155,27 @@ settledFirst owed planned =
 {- | How the session ends once it handed its run over: the launcher starts
 the successor of a run the user started, under the skill its flow begins
 with; a spawned lead's caller resumes it, and with no launcher the user does.
-The events are the run's kept log, which counts its restarts.
+The events are the run's kept log, which counts its restarts. The launch
+line first moves to the run's place ('worktreeOf'), so it runs from any
+directory: the launcher ends the old session from where it ran, and
+@state@ finds the run from there.
 -}
-relayEnding :: Maybe Text -> RunState -> [Event] -> Relay.Ending
-relayEnding launcher state events =
+relayEnding :: Maybe Text -> RunState -> AbsPath -> [Event] -> Relay.Ending
+relayEnding launcher state place events =
     case ( launcher
          , Ask.deliver state.start.principal
          , ledOf (runFlowName state.start.flow)
          ) of
         (Just command, Ask.TheUser, Just flow) ->
             Relay.Launches
-                ( Relay.launchLine
-                    command
-                    id'
-                    (Relay.restarts events)
-                    (resumePrompt flow)
+                ( cdThen
+                    (absPathText place)
+                    ( Relay.launchLine
+                        command
+                        id'
+                        (Relay.restarts events)
+                        (resumePrompt flow)
+                    )
                 )
         (Nothing, Ask.TheUser, Just flow) -> Relay.UserResumes (resumePrompt flow)
         _ -> Relay.EndsByHand
@@ -6342,30 +6446,47 @@ handingBack steps act =
                 above <- maybe (pure "") (handedUp steps) up
                 below <- maybe (pure "") answeredDown down
                 -- Last: it may remove the directory this command runs in.
-                gone <- maybe (pure "") ownWorktreeRemoved ended
+                gone <- maybe (pure "") runWorktreesRemoved ended
                 pure (Ran (Right (text <> above <> below <> gone)))
 
-{- | The command, also telling its run when its own worktree goes
-('leaving'): when it hands the run back.
+{- | The command, also telling its run when its worktrees go
+('leaving'): its own when it hands the run back, its relay worktree when
+it leaves the run over.
 -}
 endedBy ::
     (Stamp -> Loaded -> (Appending, Either Failure Output)) ->
     Stamp ->
     Loaded ->
-    (Appending, Either Failure (Output, Maybe RunId))
+    (Appending, Either Failure (Output, Maybe Over))
 endedBy act stamp run =
     let (new, result) = act stamp run
         lead out = maybe Place.LeadWorks (const Place.LeadHandsBack) out.handback
      in (new, (\out -> (out, leaving (lead out) run new.events)) <$> result)
 
-{- | The run, when its own worktree goes once these events are in, by what
-its lead did ('Place.ownWorktreeGoes'): the one decision of every path that
-ends a run, each of which then removes it ('ownWorktreeRemoved').
+{- | The run and which of its worktrees go once these events are in: its
+own by what its lead did ('Place.ownWorktreeGoes'), its relay worktree
+once the run is over ('Place.relayWorktreeGoes'). The one decision of
+every path that ends a run, each of which then removes them
+('runWorktreesRemoved').
 -}
-leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe RunId
+leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = case replay run.g (NonEmpty.appendList run.logged new) of
-    Right after | Place.ownWorktreeGoes lead (Fold.standingOf after) -> Just run.state.run
-    _ -> Nothing
+    Left _ -> Nothing
+    Right after ->
+        let standing = Fold.standingOf after
+            relay
+                | Place.relayWorktreeGoes standing =
+                    (`Place.launchRelayWorktree` run.state.run)
+                        =<< Relay.origin (keptEvents run <> map (.event) new)
+                | otherwise = Nothing
+         in case (Place.ownWorktreeGoes lead standing, relay) of
+                (False, Nothing) -> Nothing
+                (own, _) -> Just Over {run = run.state.run, own, relay}
+
+{- | A run whose worktrees go: its own, if it goes and the run has one,
+and the relay worktree its launch dir names, if one stands there.
+-}
+data Over = Over {run :: RunId, own :: Bool, relay :: Maybe AbsPath}
 
 {- | A child run's hand-back to its parent: the parent, the child's run, its
 role, what makes the hand-back one, and the text.
@@ -6906,63 +7027,97 @@ directory would hit the parent run with a bare @cd@ line.
 cdLine :: AbsPath -> Text
 cdLine at = "next: cd " <> pathWord (absPathText at) <> " && state next\n"
 
-{- | A child run's own worktree at its path, detached at HEAD, where git
-has none: a retry finds the one it added. A worktree removed by hand, which
-git still records, is pruned first, as git refuses its path.
--}
+-- | A child run's own worktree at its path, detached at HEAD ('worktreeAdded').
 ownWorktreeAdded ::
     (Git :> es, RoFileSystem :> es) =>
     AbsPath -> Maybe Sha -> Eff es (Either Failure ())
 ownWorktreeAdded at sha =
+    Bifunctor.first failed <$> worktreeAdded at sha
+  where
+    failed = \case
+        NoCommit ->
+            refused
+                "HEAD names no commit to start it at"
+                (pure "commit, then retry the same state init")
+        GitRefused why -> refused why (pure "retry the same state init")
+    refused = Failure Outage ("the child's own worktree " <> pathText at)
+
+-- | Why git added no worktree: no commit to start it at, or git refused, and why.
+data NotAdded = NoCommit | GitRefused Text
+
+-- | Why git added no worktree at a commit the ref names.
+whyNotAdded :: Branch -> NotAdded -> Text
+whyNotAdded (Branch ref) = \case
+    NoCommit -> ref <> " names no commit to start it at"
+    GitRefused why -> why
+
+{- | A worktree of the repo the directory is in, at its path, detached at
+the commit, where git has none: a retry finds the one it added. A worktree
+removed by hand, which git still records, is pruned first, as git refuses
+its path.
+-}
+worktreeAdded ::
+    (Git :> es, RoFileSystem :> es) =>
+    AbsPath -> Maybe Sha -> Eff es (Either NotAdded ())
+worktreeAdded at sha =
     isWorktree at >>= \case
         True -> pure (Right ())
         False -> case sha of
-            Nothing ->
-                pure
-                    ( Left
-                        ( refused
-                            "HEAD names no commit to start it at"
-                            (pure "commit, then retry the same state init")
-                        )
-                    )
+            Nothing -> pure (Left NoCommit)
             Just commit' ->
                 Git.worktreePrune >>= \case
-                    Left why -> pure (Left (gitRefused why))
-                    Right () -> Bifunctor.first gitRefused <$> Git.worktreeAdd (absPathText at) commit'
-  where
-    gitRefused why = refused why (pure "retry the same state init")
-    refused = Failure Outage ("the child's own worktree " <> pathText at)
+                    Left why -> pure (Left (GitRefused why))
+                    Right () -> Bifunctor.first GitRefused <$> Git.worktreeAdd (absPathText at) commit'
 
-{- | The run's own worktree removed once it is over, its changes with it:
-nothing for a run that has none, or one already gone. It stays while
-another live run works there ('Place.heldBy'), as one resumed or started
-in it after this run ended does. That and what git refused are told, never
-failing the command that ended the run. Run it last, as it may remove the
-directory the command runs in.
+{- | The worktrees of a run that is over removed: its own with its
+changes, and its relay worktree only while it has none ('Git.IfClean': no
+ignored file, no commit only its HEAD reaches), as a session the relay
+started there may have left work in it. Run it last, as it may
+remove the directory the command runs in.
+-}
+runWorktreesRemoved ::
+    (Environment :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    Over -> Eff es Text
+runWorktreesRemoved over = do
+    home <- stateHomeHere
+    own <-
+        maybe
+            (pure "")
+            (\at -> worktreeRemoved over.run at Git.Forced)
+            (Monad.guard over.own *> ownWorktree home over.run)
+    relay <-
+        maybe (pure "") (\at -> worktreeRemoved over.run at Git.IfClean) over.relay
+    pure (own <> relay)
+
+{- | A worktree of a run that is over removed: nothing for one already
+gone. It stays while another live run works there ('Place.heldBy'), as one
+resumed or started in it after this run ended does. That and what git
+refused are told, never failing the command that ended the run. Git runs
+inside the worktree, as it removes one only from a repo that has it, and
+the command may run in another, as a 10x run's lead does in its own.
 
 The live runs are read without the lock: a run taking the worktree over
 during the removal is a race too rare to lock git's removal for.
 -}
-ownWorktreeRemoved ::
-    (Environment :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
-    RunId -> Eff es Text
-ownWorktreeRemoved run = do
-    home <- stateHomeHere
-    case ownWorktree home run of
-        Nothing -> pure ""
-        Just at ->
-            isWorktree at >>= \case
-                False -> pure ""
-                True -> do
-                    live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
-                    case Place.heldBy run live of
-                        Just other -> pure (stays at (holds other))
-                        Nothing ->
-                            Git.worktreeRemove (absPathText at) <&> \case
-                                Right () -> ""
-                                Left why -> stays at why
+worktreeRemoved ::
+    (Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId -> AbsPath -> Git.Removal -> Eff es Text
+worktreeRemoved run at removal =
+    isWorktree at >>= \case
+        False -> pure ""
+        True -> do
+            live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
+            case Place.heldBy run live of
+                Just other -> pure (stays (holds other))
+                Nothing ->
+                    FileSystem.inDirectory
+                        (absPathText at)
+                        (Git.worktreeRemove (absPathText at) removal)
+                        <&> \case
+                            Right () -> ""
+                            Left why -> stays why
   where
-    stays at why = "worktree " <> pathText at <> " stays: " <> why <> "\n"
+    stays why = "worktree " <> pathText at <> " stays: " <> why <> "\n"
 
 -- | Whether a worktree's top is at this path.
 isWorktree :: (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es Bool

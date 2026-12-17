@@ -258,6 +258,10 @@ let
         claude = [ "${fakeClaude}" ];
         settleSeconds = 2;
         endSeconds = 10;
+        # Under e2e.sh's 30 s wait for the end: a wait that never holds
+        # falls back in time for its log line to fail the test.
+        bindSeconds = 10;
+        idleSeconds = 10;
       };
     in
     pkgs.runCommand "claude-relay-e2e"

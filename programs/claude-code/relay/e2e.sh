@@ -8,6 +8,7 @@ set -euo pipefail
 relay=$1
 STATE=${STATE:-state}
 
+root=$PWD
 export HOME=$PWD/home XDG_STATE_HOME=$PWD/state CLAUDE_CONFIG_DIR=$PWD/config TMUX_TMPDIR=$PWD/tmux
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$CLAUDE_CONFIG_DIR" "$TMUX_TMPDIR"
@@ -28,33 +29,63 @@ cd "$work"
 printed=$("$STATE" init --notes "$PWD/../notes")
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
 [ -n "$run" ] || fail "state init named no run"
-jq -n --arg main "$main" --arg work "$work" --arg printed "$printed" --arg transcript "$PWD/../s1.jsonl" \
-  '{session: "s1", cwd: $main, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
-    launch_dir: $main, event: "afterTool", tool: "shell", call: null,
-    input: {command: "cd \($work) && state init", description: "start the run"},
-    output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}' |
-  (cd "$main" && state-hook bind) >/dev/null
+# bind_payload <session> <launch dir> <run dir> <printed>: the hook payload of
+# <session>'s `state init` in <run dir>, which printed <printed>, run by a
+# session launched in <launch dir>: it binds the session to the run.
+bind_payload() {
+  jq -n --arg session "$1" --arg launched "$2" --arg work "$3" --arg printed "$4" --arg transcript "$root/$1.jsonl" \
+    '{session: $session, cwd: $launched, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
+      launch_dir: $launched, event: "afterTool", tool: "shell", call: null,
+      input: {command: "cd \($work) && state init", description: "start the run"},
+      output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}'
+}
+bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
+# The successor, the fake Claude Code, binds with this.
+started=$PWD/../successor
+mkdir -p "$started"
+bind_payload s2 "$main" "$work" "$printed" >"$started/bind.json"
 "$STATE" record instructed goal "build it" >/dev/null
 "$STATE" handover --reason user --summary "where it stands" --next "go on" >/dev/null
 
 # Given: the predecessor, ended by SIGINT with exit 0, started in plan mode,
 # and session variables that must not reach the successor.
-# Job control, so the background predecessor does not ignore SIGINT.
-set -m
-(
-  trap 'kill "$sleeper"; exit 0' INT
-  sleep 600 &
-  sleeper=$!
-  wait "$sleeper"
-) &
-predecessor=$!
-set +m
+# session_started: sets `session` to the pid of a session that exits 0 on
+# SIGINT, as Claude Code does. Job control, so the background session does
+# not ignore SIGINT.
+session_started() {
+  set -m
+  (
+    trap 'kill "$sleeper"; exit 0' INT
+    sleep 600 &
+    sleeper=$!
+    wait "$sleeper"
+  ) &
+  session=$!
+  set +m
+}
+# predecessors_ended <count>: waits up to 30 s for the run's log in the
+# current dir to tell <count> predecessor_ended.
+predecessors_ended() {
+  local _ shown ended
+  for _ in $(seq 1 30); do
+    shown=$("$STATE" show)
+    # grep -c exits 1 on no match, and still counts.
+    ended=$(grep -c 'predecessor ended' <<<"$shown") || true
+    [ "$ended" -ge "$1" ] && return
+    sleep 1
+  done
+  fail "no predecessor_ended $1 in the run's log: $shown"
+}
+session_started
+predecessor=$session
 export CLAUDE_CODE_CHILD_SESSION=1 CLAUDECODE=1 STATE_SESSION=s1 CLAUDE_CODE_RETRY_WATCHDOG=1
 export CLAUDE_RELAY_PERMISSION_MODE=plan
 
 # When: the lead runs the launcher as `state next` names it.
 out=$(CLAUDE_PID=$predecessor "$relay" "$run" 1 "/engineer resume $run")
 echo "$out"
+# And: the predecessor's turn ends, as claude-wake arms at its Stop.
+"$STATE" wake arm >/dev/null
 
 # Then: the successor started in the repository, where the lead was
 # launched, with the prompt, the predecessor's permission mode, a clean
@@ -63,15 +94,19 @@ echo "$out"
 # session's name holds a middle dot, written as bytes, as the linter cannot
 # print it.
 dot=$'\xc2\xb7'
-for _ in $(seq 1 30); do
-  "$STATE" show | grep -q 'predecessor ended' && break
-  sleep 1
-done
+predecessors_ended 1
 "$STATE" show | grep -q "successor launched: restart 1, session worktree $dot restart 1, tmux claude-relay-$run-1, linux" ||
   fail "no successor_launched in the run's log"
-"$STATE" show | grep -q 'predecessor ended' || fail "no predecessor_ended in the run's log"
 ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-started=$PWD/../successor
+# ended_on_time <tmux name>: the end, as the relay's log for <tmux name>
+# tells it, waited for the successor's bind and the predecessor's idle: no
+# wait timed out into the fallback, and it sent SIGINT.
+ended_on_time() {
+  local log=$XDG_STATE_HOME/claude-relay/$1.log
+  grep -q 'SIGINT' "$log" || fail "the end step logged no SIGINT: $(<"$log")"
+  ! grep -q 'state relay await' "$log" || fail "a wait fell back: $(<"$log")"
+}
+ended_on_time "claude-relay-$run-1"
 cwd=$(<"$started/cwd")
 args=$(<"$started/args")
 [ "$cwd" = "$main" ] || fail "the successor started in $cwd"
@@ -90,3 +125,74 @@ if CLAUDE_PID=$predecessor "$relay" "$run" 1 "/engineer resume $run"; then
   fail "a second relay of one handover started"
 fi
 tmux -L "claude-relay-$run-1" kill-server
+
+# Given: the phone's path. A 10x-style run whose run dir is its own
+# repository, under ~/.10x, started by a lead that a Remote Control server
+# launched in its own bridge-* worktree of a trusted repository, with an
+# origin to fetch main from.
+cd "$root"
+unset STATE_SESSION
+git init -q --bare origin.git
+git init -q -b main phone
+git -C phone commit -q --allow-empty -m init
+git -C phone remote add origin "$root/origin.git"
+git -C phone push -q origin main
+phone=$(cd phone && pwd -P)
+git -C "$phone" worktree add -q --detach .claude/worktrees/bridge-cse_x
+bridge=$phone/.claude/worktrees/bridge-cse_x
+jq --arg phone "$phone" '.projects[$phone].hasTrustDialogAccepted = true' "$CLAUDE_CONFIG_DIR/.claude.json" >trusted.json
+mv trusted.json "$CLAUDE_CONFIG_DIR/.claude.json"
+run_dir=$HOME/.10x/phone-2026-12-17
+git init -q "$run_dir"
+git -C "$run_dir" commit -q --allow-empty -m init
+run_dir=$(cd "$run_dir" && pwd -P)
+cd "$run_dir"
+initialized=$("$STATE" init --notes "$run_dir/notes")
+run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$initialized" | head -1)
+[ -n "$run" ] || fail "state init named no run"
+bind_payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
+# Each successor starts in the relay's own worktree of the repository, and
+# the fake Claude Code records and binds beside it.
+relay_dir=$phone/.claude/worktrees/relay-$run
+started=$phone/.claude/worktrees/successor
+mkdir -p "$started"
+bind_payload p1 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
+"$STATE" record instructed goal "build it" >/dev/null
+export AGENT_RELAY=$relay
+# relayed <session> <pid> <cwd>: <session>, which runs as <pid> in <cwd>,
+# hands the run over and runs the RUN line its handover printed there, as
+# the lead's Bash tool does from wherever its shell stands.
+relayed() {
+  local line
+  line=$(STATE_SESSION=$1 "$STATE" handover --reviewed --reason context --summary "where it stands" --next "go on" | tail -1)
+  [[ $line == "RUN cd $run_dir && "* ]] || fail "the handover's RUN line does not cd to the run dir: $line"
+  (cd "$3" && STATE_SESSION=$1 CLAUDE_PID=$2 bash -c "${line#RUN }")
+  # The session's turn ends, as claude-wake arms at its Stop.
+  STATE_SESSION=$1 "$STATE" wake arm >/dev/null
+}
+session_started
+
+# When: gen0 relays from its bridge worktree.
+relayed p0 "$session" "$bridge"
+
+# Then: gen1 started in the relay's own worktree, gen0 ended on time.
+predecessors_ended 1
+ended_on_time "claude-relay-$run-1"
+! kill -0 "$session" 2>/dev/null || fail "gen0 still runs"
+[ "$(<"$started/cwd")" = "$relay_dir" ] || fail "gen1 started in $(<"$started/cwd"), not $relay_dir"
+
+# When: the Remote Control server removes gen0's bridge worktree, as it does
+# once gen0 exits, and gen1, its pid the tmux pane's, relays from its own
+# dir.
+git -C "$phone" worktree remove --force "$bridge"
+bind_payload p2 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
+rm "$started/cwd"
+gen1=$(tmux -L "claude-relay-$run-1" display-message -p -t "claude-relay-$run-1" '#{pane_pid}')
+relayed p1 "$gen1" "$relay_dir"
+
+# Then: gen2 started in the same worktree, and gen1 ended on time.
+predecessors_ended 2
+ended_on_time "claude-relay-$run-2"
+! kill -0 "$gen1" 2>/dev/null || fail "gen1 still runs"
+[ "$(<"$started/cwd")" = "$relay_dir" ] || fail "gen2 started in $(<"$started/cwd"), not $relay_dir"
+tmux -L "claude-relay-$run-2" kill-server

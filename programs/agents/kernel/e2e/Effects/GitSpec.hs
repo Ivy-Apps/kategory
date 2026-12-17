@@ -20,10 +20,12 @@ import Effects.FileSystem (
     WrFileSystem,
     inDirectory,
     runFileSystemIO,
+    writeText,
  )
 import Effects.Git (
     Fetch (..),
     Git,
+    Removal (..),
     Since (..),
     blobText,
     diffCounts,
@@ -366,6 +368,70 @@ worktrees = around withRepo $ do
             `shouldBe` ("refused" :: String, Right ())
         doesDirectoryExist child `shouldReturn` True
 
+    it
+        "answers as git does: removes a clean worktree only if clean, never one holding an untracked or ignored file, which a forced removal takes"
+        $ \repo -> do
+            real <- inRepo repo (ifClean (repo.home </> "worktrees") repo.head)
+
+            real `shouldBe` inDouble (ifClean "/state/worktrees" repo.head)
+            real `shouldBe` [Done, Refused, Refused, Done]
+
+    it
+        "keeps a worktree holding only ignored files, which plain git removes, if clean"
+        $ \repo -> do
+            let child = repo.home </> "worktrees" </> "ignored"
+            _ <- inRepo repo (worktreeAdd child repo.head)
+            writeFile (child </> ".gitignore") ".gitignore\n*.log\n"
+            writeFile (child </> "build.log") "kept\n"
+
+            removed <- inRepo repo (worktreeRemove child IfClean)
+
+            outcome removed `shouldBe` Refused
+            doesDirectoryExist child `shouldReturn` True
+
+    it
+        "keeps a worktree whose HEAD holds a commit no branch, tag or remote reaches, if clean"
+        $ \repo -> do
+            let child = repo.home </> "worktrees" </> "detached"
+            _ <- inRepo repo (worktreeAdd child repo.head)
+            _ <- commitIn child [] "only here"
+
+            removed <- inRepo repo (worktreeRemove child IfClean)
+
+            outcome removed `shouldBe` Refused
+            doesDirectoryExist child `shouldReturn` True
+
+    it "removes a worktree whose commits a branch reaches, if clean" $ \repo -> do
+        let child = repo.home </> "worktrees" </> "branched"
+        _ <- inRepo repo (worktreeAdd child repo.head)
+        _ <- commitIn child [] "on a branch"
+        _ <- gitIn child ["switch", "--quiet", "-c", "topic"]
+
+        removed <- inRepo repo (worktreeRemove child IfClean)
+
+        outcome removed `shouldBe` Done
+        doesDirectoryExist child `shouldReturn` False
+
+{- | A clean worktree removed only if clean, then one holding an untracked
+file, so not, then one holding only ignored files, so not, then the untracked
+one forced.
+-}
+ifClean ::
+    (Git :> es, RoFileSystem :> es, WrFileSystem :> es) =>
+    FilePath -> Sha -> Eff es [Outcome]
+ifClean dir sha = do
+    let clean = dir </> "clean"
+        dirty = dir </> "dirty"
+        ignored = dir </> "ignored"
+    _ <- worktreeAdd clean sha
+    _ <- worktreeAdd dirty sha
+    _ <- worktreeAdd ignored sha
+    writeText (dirty </> "note.txt") "untracked\n"
+    writeText (ignored </> ".gitignore") ".gitignore\n"
+    traverse
+        (fmap outcome . uncurry worktreeRemove)
+        [(clean, IfClean), (dirty, IfClean), (ignored, IfClean), (dirty, Forced)]
+
 {- | What a child's worktree goes through: added, added again, its top
 there, removed from inside it, removed again, and whether its directory
 stays. A refusal is kept as refused alone: git's wording is its own.
@@ -376,8 +442,8 @@ lifecycle child sha = do
     added <- worktreeAdd child sha
     again <- worktreeAdd child sha
     top <- inDirectory child toplevel
-    removed <- inDirectory child (worktreeRemove child)
-    gone <- worktreeRemove child
+    removed <- inDirectory child (worktreeRemove child Forced)
+    gone <- worktreeRemove child Forced
     pure
         Lifecycle
             { added = outcome added

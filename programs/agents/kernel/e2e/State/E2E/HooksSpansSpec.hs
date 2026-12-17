@@ -7,6 +7,7 @@ import Control.Monad (replicateM_, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
+import Data.List (isInfixOf)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -19,9 +20,17 @@ import State.Cli.Shell.World (
  )
 import State.E2E.Drive
 import State.E2E.Harness
-import System.Directory (createDirectory)
+import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldNotSatisfy,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
@@ -617,6 +626,159 @@ spec = stateSpec $ \bin hookBin -> do
 
                 relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
 
+            it
+                "name a relay worktree of the launch's repo for a run in a repo of its own, the same at every restart"
+                $ \repo -> do
+                    (tenX, bridge, run) <- handedOverTenX bin hookBin repo
+                    let relayDir = relayWorktreeOf repo run
+                        named = "successor dir: " <> Text.pack relayDir
+
+                    first <- succeeded =<< state bin tenX relaySuccessor
+                    first `shouldSatisfy` elem named
+                    -- The remote-control server removes the bridge worktree once its session ends.
+                    git repo ["worktree", "remove", bridge.work]
+                    _ <- resumedBy "s2" bin hookBin repo {work = relayDir} run
+                    _ <- succeeded =<< state bin tenX contextHandover
+                    second <- succeeded =<< state bin tenX relaySuccessor
+
+                    second `shouldSatisfy` elem named
+                    gitOut repo {work = relayDir} ["rev-parse", "--show-toplevel"]
+                        `shouldReturn` (relayDir <> "\n")
+
+            it "name the run's worktree, and why, where git adds no relay worktree" $ \repo -> do
+                (tenX, _, run) <- handedOverTenX bin hookBin repo
+                -- No origin: its fetch fails, and origin/main goes with it.
+                git repo ["remote", "remove", "origin"]
+
+                relayed <- succeeded =<< state bin tenX relaySuccessor
+
+                let relayDir = Text.pack (relayWorktreeOf repo run)
+                drop 2 relayed
+                    `shouldBe` [ "relay worktree "
+                                    <> relayDir
+                                    <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
+                               , "relay worktree "
+                                    <> relayDir
+                                    <> " not added: origin/main names no commit to start it at"
+                               , "successor dir: " <> Text.pack tenX.work
+                               ]
+
+            it
+                "start the relay worktree at the local origin/main where its fetch fails, and say so"
+                $ \repo -> do
+                    (tenX, _, run) <- handedOverTenX bin hookBin repo
+                    -- An origin no fetch reaches, its remote-tracking main kept.
+                    git repo ["remote", "set-url", "origin", repo.root </> "gone"]
+                    local <- gitOut repo ["rev-parse", "origin/main"]
+
+                    relayed <- succeeded =<< state bin tenX relaySuccessor
+
+                    let relayDir = relayWorktreeOf repo run
+                    relayed
+                        `shouldSatisfy` any
+                            ( Text.isPrefixOf
+                                ( "relay worktree "
+                                    <> Text.pack relayDir
+                                    <> " starts at the local origin/main, as its fetch failed: "
+                                )
+                            )
+                    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
+                    gitOut repo {work = relayDir} ["rev-parse", "HEAD"] `shouldReturn` local
+
+            it
+                "start the relay worktree at origin's main as a fetch finds it, ahead of the local one"
+                $ \repo -> do
+                    (tenX, _, run) <- handedOverTenX bin hookBin repo
+                    git repo ["commit", "-q", "--allow-empty", "-m", "ahead"]
+                    git repo ["push", "-q", "origin", "HEAD:main"]
+                    git repo ["update-ref", "refs/remotes/origin/main", "HEAD~1"]
+                    ahead <- gitOut repo ["rev-parse", "HEAD"]
+
+                    _ <- succeeded =<< state bin tenX relaySuccessor
+
+                    let relayDir = relayWorktreeOf repo run
+                    gitOut repo {work = relayDir} ["rev-parse", "HEAD"] `shouldReturn` ahead
+
+            it
+                "name the run's worktree of the launch's repo, never the bridge worktree it was launched in"
+                $ \repo -> do
+                    bridge <- bridgeWorktree repo
+                    _ <-
+                        initBound
+                            bin
+                            hookBin
+                            bridge
+                            Null
+                            repo
+                            ["--notes", repo.notes, "--goal", "ship it"]
+                    _ <- succeeded =<< state bin repo contextHandover
+
+                    relayed <- succeeded =<< state bin repo relaySuccessor
+
+                    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
+
+        describe "remove a run's relay worktree once the run is over, only if clean" $ do
+            it "remove a clean one, the run ended from a repo of its own" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+
+                _ <- succeeded =<< state bin tenX runStopped
+
+                listed <- gitOut repo ["worktree", "list"]
+                doesDirectoryExist relayDir `shouldReturn` False
+                listed `shouldNotSatisfy` isInfixOf relayDir
+
+            it "keep one holding an untracked file, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> "notes.txt") "mine\n"
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one holding a staged change, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> "new.txt") "staged\n"
+                git repo {work = relayDir} ["add", "new.txt"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one holding only ignored files, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> ".gitignore") ".gitignore\n*.log\n"
+                writeFile (relayDir </> "build.log") "mine\n"
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesFileExist (relayDir </> "build.log") `shouldReturn` True
+
+            it "keep one holding a commit no branch reaches, and say why" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                git repo {work = relayDir} ["commit", "-q", "--allow-empty", "-m", "only here"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one another live run works in" $ \repo -> do
+                (tenX, relayDir) <- relayedTenX bin hookBin repo
+                _ <-
+                    succeeded
+                        =<< state
+                            bin
+                            repo {work = relayDir}
+                            ["init", "--notes", relayDir, "--goal", "other"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
         describe "bind each agent to its run, wherever its hooks fire" $ do
             it
                 "record the main session's worker spawn and hand-back in the run its init bound it to"
@@ -1179,3 +1341,11 @@ spec = stateSpec $ \bin hookBin -> do
 
                 replyField "context" said
                     `shouldSatisfy` maybe False ("`state init ...`" `Text.isInfixOf`)
+
+-- | The lead's stop of its run, which ends it.
+runStopped :: [String]
+runStopped = ["stop", "failed", "no", "access"]
+
+-- | The line telling the worktree at this path stays, and why.
+stays :: FilePath -> Text -> Bool
+stays dir = (("worktree " <> Text.pack dir <> " stays: ") `Text.isPrefixOf`)

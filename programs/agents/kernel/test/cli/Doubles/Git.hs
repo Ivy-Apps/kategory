@@ -27,6 +27,7 @@ import Effectful.State.Static.Local (State, evalState, get, gets, modify)
 import Effects.Git (
     Fetch (..),
     Git (..),
+    Removal (..),
     Since,
     fetchRef,
     numstatRange,
@@ -73,6 +74,15 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
     Toplevel -> fmap takeDirectory <$> gitDirHere worktree
     HeadSha -> pure worktree.head
     HeadBranch -> pure worktree.branch
+    -- Every worktree is of the one repo, whose common dir is the main worktree's git dir.
+    CommonDir ->
+        gitDirHere worktree >>= \case
+            Right _ -> pure (either (const Nothing) Just worktree.gitDir)
+            Left _ -> pure Nothing
+    -- Every ref at HEAD, origin's branches too while there is an origin.
+    CommitAt (Branch ref)
+        | "origin/" `Text.isPrefixOf` ref -> pure (worktree.head <* worktree.origin)
+        | otherwise -> pure worktree.head
     Numstat since head' -> pure $ case lookup (since, head') worktree.numstats of
         Just out -> Right out
         Nothing ->
@@ -125,20 +135,14 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                 modify @Disk
                     (\d -> d {dirs = d.dirs <> Set.fromList ((top </> ".git") : ancestors top)})
                 pure (Right ())
-    WorktreeRemove path -> do
+    WorktreeRemove path removal -> do
         top <- absolute path
-        gets (\(OtherTops tops) -> top `elem` tops) >>= \case
-            False ->
-                pure
-                    ( Left
-                        ( "git worktree remove --force "
-                            <> Text.pack path
-                            <> ": fatal: '"
-                            <> Text.pack path
-                            <> "' is not a working tree"
-                        )
-                    )
-            True -> do
+        known <- gets (\(OtherTops tops) -> top `elem` tops)
+        -- Every file on the disk is a change, an ignored one too: a worktree
+        -- is added with none. No worktree has a commit of its own, as
+        -- every one shares HEAD, so none holds one a removal would lose.
+        changed <- gets @Disk (any (under top) . Map.keys . (.files))
+        let removed = do
                 modify (\(OtherTops tops) -> OtherTops (filter (/= top) tops))
                 modify @Disk
                     ( \d ->
@@ -148,6 +152,25 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                             }
                     )
                 pure (Right ())
+            refused why =
+                pure
+                    ( Left
+                        ( "git worktree remove "
+                            <> (case removal of Forced -> "--force "; IfClean -> "")
+                            <> Text.pack path
+                            <> ": fatal: '"
+                            <> Text.pack path
+                            <> why
+                        )
+                    )
+        if not known
+            then refused "' is not a working tree"
+            else case removal of
+                Forced -> removed
+                IfClean ->
+                    if changed
+                        then refused "' contains modified or untracked files, use --force to delete it"
+                        else removed
     WorktreePrune -> do
         dirs <- gets @Disk (.dirs)
         Right ()
@@ -186,6 +209,19 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
         [found : _] -> pure found
         _ ->
             throwIO (userError ("git cat-file blob " <> Text.unpack object <> ": exit 128"))
+    -- Origin's every branch is at HEAD, as 'CommitAt' reads it before and after.
+    FetchBranch (Branch branch) ->
+        pure
+            ( maybe
+                ( Left
+                    ( "git fetch --quiet origin "
+                        <> branch
+                        <> ": fatal: 'origin' does not appear to be a git repository"
+                    )
+                )
+                (const (Right ()))
+                worktree.origin
+            )
     MergeBase sha@(Sha text) base ->
         has worktree sha >>= \case
             True -> pure (lookup (sha, base) worktree.mergeBases)

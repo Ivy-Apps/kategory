@@ -112,6 +112,7 @@ stateCalls steps cwd command =
         HandOver _ _ -> True
         RelaySuccessor _ -> True
         RelayEnded -> True
+        RelayAwait _ _ -> True
         Wake _ -> True
         AwaitResumes -> True
         Register {} -> True

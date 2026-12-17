@@ -19,7 +19,18 @@ setup() {
 
   stub state 'echo "state $*" >>"$CALLS"
 pwd -P >>"$STATE_DIRS"
-[ "$1 $2" != "relay successor" ] || echo "successor dir: ${SUCCESSOR_DIR:-$(pwd -P)}"'
+case "$1 $2 ${3-}" in
+  "relay successor "*) echo "successor dir: ${SUCCESSOR_DIR:-$(pwd -P)}" ;;
+  "relay await bound")
+    echo "state $*"
+    if [ -n "${END_ON_BOUND-}" ]; then
+      kill -KILL "$END_ON_BOUND"
+      # Until the suite reaps it, kill -0 still finds it: return only once it is gone, as a real exit during the wait is.
+      for _ in $(seq 100); do kill -0 "$END_ON_BOUND" 2>/dev/null || break; sleep 0.1; done
+    fi
+    exit "${BOUND_EXIT:-0}" ;;
+  "relay await idle") echo "state $*"; exit "${IDLE_EXIT:-0}" ;;
+esac'
   stub tmux 'echo "tmux $*" >>"$CALLS"'
   stub systemctl 'exit 1'
 }
@@ -32,7 +43,7 @@ teardown() {
 # The assembled script, its settings as default.nix's toShellVars writes them.
 relay() {
   {
-    echo "claude=(claude) settle_seconds=0 end_seconds=${end_seconds:-1}"
+    echo "claude=(claude) settle_seconds=0 end_seconds=${end_seconds:-1} bind_seconds=7 idle_seconds=8"
     echo "source '$BATS_TEST_DIRNAME/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/relay.sh'"
     echo 'main "$@"'
@@ -192,7 +203,8 @@ trust_dir() {
   ! grep -q '^tmux' "$CALLS" || fail "a successor started: $(cat "$CALLS")"
 }
 
-@test "end: a predecessor that exits on SIGINT gets nothing more, and the run's log tells its end" {
+# Sets predecessor to a process that exits on SIGINT, as Claude Code does.
+predecessor_ending_on_sigint() {
   # Job control, so the background predecessor does not ignore SIGINT.
   set -m
   sleep 600 3>&- &
@@ -200,12 +212,76 @@ trust_dir() {
   set +m
   # Time for a loaded runner to deliver SIGINT, under relay's 30 s guard.
   end_seconds=10
+}
+
+@test "end: waits for the successor's bind, then for the predecessor's idle, before SIGINT" {
+  predecessor_ending_on_sigint
+
+  run relay end "$predecessor"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" == *"state relay await bound --seconds 7"*"state relay await idle --seconds 8"*"SIGINT to $predecessor"* ]] ||
+    fail "the waits did not run in order before SIGINT: $output"
+  [[ "$output" != *"exited"* ]] || fail "a wait that held was logged as failed: $output"
+  [ "$(sort -u "$STATE_DIRS")" = "$(pwd -P)" ] || fail "a state call ran outside the end step's dir: $(cat "$STATE_DIRS")"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a wait that times out is logged, and the end goes on to SIGINT" {
+  predecessor_ending_on_sigint
+
+  BOUND_EXIT=1 run relay end "$predecessor"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" == *"claude-relay: state relay await bound exited 1"*"state relay await idle --seconds 8"*"SIGINT to $predecessor"* ]] ||
+    fail "the timeout was not logged, or the end stopped: $output"
+  [[ "$output" != *"await idle exited"* ]] || fail "the wait that held was logged: $output"
+  ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a state without relay await is logged, and the end falls back to SIGINT" {
+  predecessor_ending_on_sigint
+
+  BOUND_EXIT=2 IDLE_EXIT=2 run relay end "$predecessor"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" == *"state relay await bound exited 2"*"state relay await idle exited 2"*"SIGINT to $predecessor"* ]] ||
+    fail "the fallback was not logged: $output"
+  ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a predecessor that exits on SIGINT gets nothing more, and the run's log tells its end" {
+  predecessor_ending_on_sigint
 
   run relay end "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"SIGINT to $predecessor"* && "$output" != *SIGTERM* ]] || fail "$output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a predecessor already gone gets no wait and no signal, and the run's log tells its end" {
+  sleep 0 &
+  wait "$!"
+
+  run relay end "$!"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" != *await* && "$output" != *SIG* ]] || fail "a wait or a signal ran: $output"
+  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+}
+
+@test "end: a predecessor gone during the bind wait gets no idle wait and no signal" {
+  predecessor_ending_on_sigint
+
+  END_ON_BOUND=$predecessor run relay end "$predecessor"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ "$output" == *"await bound"* && "$output" != *"await idle"* && "$output" != *SIG* ]] ||
+    fail "a wait or a signal ran after the predecessor ended: $output"
   grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
 }
 
