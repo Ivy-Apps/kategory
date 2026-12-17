@@ -5,7 +5,7 @@ import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as Text
 import Hedgehog (Gen, annotateShow, assert, discard, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -21,6 +21,7 @@ import State.Run.EventGen (
     genShape,
     runId,
  )
+import State.Run.EventGen qualified as EventGen
 import State.Run.Fold (Standing (..))
 import State.Run.Id (runIdText)
 import State.Run.Place
@@ -108,6 +109,21 @@ spec = describe "State.Run.Place" $ do
             , standing <- [RunFinished, RunStopped stop]
             ]
                 `shouldBe` [True, True, True, True]
+    describe "relayWorktreeGoes" $ do
+        it "keeps a live run's relay worktree, removes an over run's" $
+            map relayWorktreeGoes [RunActive, RunFinished, RunStopped stop]
+                `shouldBe` [False, True, True]
+        it "removes the relay worktree exactly when the run works in no worktree"
+            . hedgehog
+            $ do
+                standing <- forAll EventGen.genStanding
+                relayWorktreeGoes standing === isJust (ended r1 standing)
+        it
+            "removes the relay worktree no later than the run's own, whatever its lead did"
+            . hedgehog
+            $ do
+                (lead, standing) <- forAll ((,) <$> Gen.enumBounded <*> EventGen.genStanding)
+                when (ownWorktreeGoes lead standing) $ assert (relayWorktreeGoes standing)
     describe "successorDir" $ do
         it "starts a 10x run's successor in the relay worktree of the bridge's repo" $
             successorDir r1 tenX (Bridge bridge) (Just (Repo repoTop repoCommon))

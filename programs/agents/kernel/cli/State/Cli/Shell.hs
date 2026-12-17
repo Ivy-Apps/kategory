@@ -3881,10 +3881,10 @@ successorDir run launched worktree = do
         Place.AtOrigin dir -> pure (successorDirLine dir)
         Place.AtRunWorktree dir -> pure (successorDirLine dir)
         Place.AtRelay root dir ->
-            FileSystem.inDirectory
-                (absPathText root)
-                (worktreeAdded dir =<< Git.commitAt relayBase)
-                <&> \case
+            FileSystem.inDirectory (absPathText root) $ do
+                fetched <- relayBaseFetched dir
+                added <- worktreeAdded dir =<< Git.commitAt relayBase
+                pure . (fetched <>) $ case added of
                     Right () -> successorDirLine dir
                     Left notAdded ->
                         "relay worktree "
@@ -3902,9 +3902,34 @@ successorDir run launched worktree = do
             True -> fmap (Place.Repo root) <$> commonDirAt root
     commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
 
--- | The commit a relay's own worktree starts at: the repo's main branch as its last fetch left it.
+{- | Origin's main fetched before the relay's own worktree is added, so it
+starts at origin's latest; nothing for one that stands, which a restart
+reuses as it is. Best effort: where the fetch fails, the worktree starts
+at the local @origin/main@, and the line says so.
+-}
+relayBaseFetched :: (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es Text
+relayBaseFetched dir =
+    isWorktree dir >>= \case
+        True -> pure ""
+        False ->
+            Git.fetchBranch relayBranch <&> \case
+                Right () -> ""
+                Left why ->
+                    "relay worktree "
+                        <> pathText dir
+                        <> " starts at the local "
+                        <> Artifact.branchText relayBase
+                        <> ", as its fetch failed: "
+                        <> why
+                        <> "\n"
+
+-- | The branch of origin a relay's own worktree starts at.
+relayBranch :: Branch
+relayBranch = Branch "main"
+
+-- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
 relayBase :: Branch
-relayBase = Branch "origin/main"
+relayBase = Branch ("origin/" <> Artifact.branchText relayBranch)
 
 -- | What @state relay successor@ prints, or why it refuses.
 relayOutcome :: RunId -> Relay.Relay -> Either Failure Text
@@ -5984,8 +6009,9 @@ handingBack steps act =
                 gone <- maybe (pure "") runWorktreesRemoved ended
                 pure (Ran (Right (text <> above <> below <> gone)))
 
-{- | The command, also telling its run when its own worktree goes
-('leaving'): when it hands the run back.
+{- | The command, also telling its run when its worktrees go
+('leaving'): its own when it hands the run back, its relay worktree when
+it leaves the run over.
 -}
 endedBy ::
     (Stamp -> Loaded -> (Appending, Either Failure Output)) ->
@@ -5997,27 +6023,30 @@ endedBy act stamp run =
         lead out = maybe Place.LeadWorks (const Place.LeadHandsBack) out.handback
      in (new, (\out -> (out, leaving (lead out) run new.events)) <$> result)
 
-{- | The run, when its worktrees go once these events are in, by what its
-lead did ('Place.ownWorktreeGoes'): the one decision of every path that
-ends a run, each of which then removes them ('runWorktreesRemoved').
+{- | The run and which of its worktrees go once these events are in: its
+own by what its lead did ('Place.ownWorktreeGoes'), its relay worktree
+once the run is over ('Place.relayWorktreeGoes'). The one decision of
+every path that ends a run, each of which then removes them
+('runWorktreesRemoved').
 -}
 leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = case replay run.g (NonEmpty.appendList run.logged new) of
-    Right after
-        | Place.ownWorktreeGoes lead (Fold.standingOf after) ->
-            Just
-                Over
-                    { run = run.state.run
-                    , relay =
-                        (`Place.launchRelayWorktree` run.state.run)
-                            =<< Relay.origin (keptEvents run <> map (.event) new)
-                    }
-    _ -> Nothing
+    Left _ -> Nothing
+    Right after ->
+        let standing = Fold.standingOf after
+            relay
+                | Place.relayWorktreeGoes standing =
+                    (`Place.launchRelayWorktree` run.state.run)
+                        =<< Relay.origin (keptEvents run <> map (.event) new)
+                | otherwise = Nothing
+         in case (Place.ownWorktreeGoes lead standing, relay) of
+                (False, Nothing) -> Nothing
+                (own, _) -> Just Over {run = run.state.run, own, relay}
 
-{- | A run whose worktrees go: its own, if it has one, and the relay
-worktree its launch dir names, if one stands there.
+{- | A run whose worktrees go: its own, if it goes and the run has one,
+and the relay worktree its launch dir names, if one stands there.
 -}
-data Over = Over {run :: RunId, relay :: Maybe AbsPath}
+data Over = Over {run :: RunId, own :: Bool, relay :: Maybe AbsPath}
 
 {- | A child run's hand-back to its parent: the parent, the child's run, its
 role, what makes the hand-back one, and the text.
@@ -6614,7 +6643,7 @@ runWorktreesRemoved over = do
         maybe
             (pure "")
             (\at -> worktreeRemoved over.run at Git.Forced)
-            (ownWorktree home over.run)
+            (Monad.guard over.own *> ownWorktree home over.run)
     relay <-
         maybe (pure "") (\at -> worktreeRemoved over.run at Git.IfClean) over.relay
     pure (own <> relay)

@@ -594,17 +594,49 @@ spec = stateSpec $ \bin hookBin -> do
                         tenX
                         ["--notes", tenX.work, "--goal", "ship it"]
                 _ <- succeeded =<< state bin tenX contextHandover
-                git repo ["update-ref", "-d", "refs/remotes/origin/main"]
+                -- No origin: its fetch fails, and origin/main goes with it.
+                git repo ["remote", "remove", "origin"]
 
                 relayed <- succeeded =<< state bin tenX relaySuccessor
 
+                let relayDir =
+                        Text.pack
+                            (repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run))
                 drop 2 relayed
                     `shouldBe` [ "relay worktree "
-                                    <> Text.pack
-                                        (repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run))
+                                    <> relayDir
+                                    <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
+                               , "relay worktree "
+                                    <> relayDir
                                     <> " not added: origin/main names no commit to start it at"
                                , "successor dir: " <> Text.pack tenX.work
                                ]
+
+            it
+                "start the relay worktree at origin's main as a fetch finds it, ahead of the local one"
+                $ \repo -> do
+                    let tenX = repo {work = repo.root </> "tenx"}
+                    createDirectory tenX.work
+                    git tenX ["init", "-q"]
+                    bridge <- bridgeWorktree repo
+                    run <-
+                        initBound
+                            bin
+                            hookBin
+                            bridge
+                            Null
+                            tenX
+                            ["--notes", tenX.work, "--goal", "ship it"]
+                    _ <- succeeded =<< state bin tenX contextHandover
+                    git repo ["commit", "-q", "--allow-empty", "-m", "ahead"]
+                    git repo ["push", "-q", "origin", "HEAD:main"]
+                    git repo ["update-ref", "refs/remotes/origin/main", "HEAD~1"]
+                    ahead <- gitOut repo ["rev-parse", "HEAD"]
+
+                    _ <- succeeded =<< state bin tenX relaySuccessor
+
+                    let relayDir = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
+                    gitOut repo {work = relayDir} ["rev-parse", "HEAD"] `shouldReturn` ahead
 
             it
                 "name the run's worktree of the launch's repo, never the bridge worktree it was launched in"

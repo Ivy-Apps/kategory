@@ -19,6 +19,7 @@ module Effects.Git (
     worktreePrune,
     Fetch (..),
     fetchCommit,
+    fetchBranch,
     fetchRef,
     fileAt,
     mergeBase,
@@ -74,6 +75,7 @@ data Git :: Effect where
     WorktreeRemove :: FilePath -> Removal -> Git m (Either Text ())
     WorktreePrune :: Git m (Either Text ())
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
+    FetchBranch :: Branch -> Git m (Either Text ())
     FileAtCommit :: Sha -> Path -> Git m FileAt
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
 
@@ -169,6 +171,12 @@ not, as for a ref origin lacks or one that no longer reaches the commit.
 fetchCommit :: (Git :> es) => Sha -> Fetch -> Eff es (Either Text ())
 fetchCommit sha = send . FetchCommit sha
 
+{- | Origin's branch fetched, its remote-tracking ref (@origin/<branch>@)
+moved to it; or why not, as for no origin or no network.
+-}
+fetchBranch :: (Git :> es) => Branch -> Eff es (Either Text ())
+fetchBranch = send . FetchBranch
+
 {- | The path at the commit, from the repo's top: a file and its lines, or
 'Absent' where no file is, a directory included. A commit the repo lacks,
 or any other failure of git, throws.
@@ -227,6 +235,7 @@ runGitIO = interpret $ \_ -> \case
                             False -> pure (Left (shaText sha <> " is not on origin's " <> ref))
       where
         ref = fetchRef sha from
+    FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
     -- The entry named exactly so: a pathspec with a trailing slash lists a directory's entries instead.
     FileAtCommit sha path ->
         git listing >>= \case

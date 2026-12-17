@@ -198,6 +198,19 @@ runGitScripted worktree = interpret $ \_ -> \case
                         )
       where
         ref = fetchRef sha from
+    -- Origin's every branch is at HEAD, as 'CommitAt' reads it before and after.
+    FetchBranch (Branch branch) ->
+        pure
+            ( maybe
+                ( Left
+                    ( "git fetch --quiet origin "
+                        <> branch
+                        <> ": fatal: 'origin' does not appear to be a git repository"
+                    )
+                )
+                (const (Right ()))
+                worktree.origin
+            )
     FileAtCommit sha@(Sha text) path
         | hasCommit worktree sha ->
             pure

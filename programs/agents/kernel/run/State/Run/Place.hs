@@ -28,6 +28,7 @@ module State.Run.Place (
     childWorktree,
     Lead (..),
     ownWorktreeGoes,
+    relayWorktreeGoes,
     Origin (..),
     originAt,
     originRepo,
@@ -148,6 +149,18 @@ ownWorktreeGoes lead standing = case standing of
         LeadWorks -> False
         LeadHandsBack -> True
         LeadEnded -> True
+
+{- | Whether a run's relay worktree ('relayWorktree') goes after a command:
+once the run is over, whatever its lead did. Unlike the run's own, no lead
+hands back from it: a user run's lead, as a 10x run's, never hands back,
+and its successor's session is the only one there. Decided on the state
+alone, as 'ownWorktreeGoes' is, so a removal that failed is retried.
+-}
+relayWorktreeGoes :: Standing -> Bool
+relayWorktreeGoes = \case
+    RunActive -> False
+    RunStopped _ -> True
+    RunFinished -> True
 
 {- | Where a run's lead was first launched ('State.Protocol.Relay.origin'),
 by what git finds there now: where a relayed successor may start.

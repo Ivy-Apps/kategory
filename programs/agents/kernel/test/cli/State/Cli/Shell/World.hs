@@ -128,6 +128,7 @@ module State.Cli.Shell.World (
     spawnResultBy,
     initRan,
     leadInitRan,
+    leadInitRanIn,
     typedSkill,
     agentStop,
     agentStopUsing,
@@ -1478,9 +1479,17 @@ initRan role agent = initRanBy (subagentOf role agent)
 leadInitRan :: Text -> LBS.ByteString
 leadInitRan = initRanBy Null
 
+-- | The lead, its session launched in this directory, ran @state init@ there, which printed this.
+leadInitRanIn :: FilePath -> Text -> LBS.ByteString
+leadInitRanIn cwd = initRanIn cwd Null
+
 initRanBy :: Value -> Text -> LBS.ByteString
-initRanBy agent stdout =
-    hookEvent
+initRanBy = initRanIn "/work"
+
+initRanIn :: FilePath -> Value -> Text -> LBS.ByteString
+initRanIn cwd agent stdout =
+    hookEventIn
+        cwd
         agent
         [ "event" .= String "afterTool"
         , "tool" .= String "shell"

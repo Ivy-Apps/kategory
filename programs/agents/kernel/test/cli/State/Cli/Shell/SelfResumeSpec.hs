@@ -8,7 +8,7 @@ module State.Cli.Shell.SelfResumeSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
-import Data.IORef (IORef)
+import Data.IORef (IORef, modifyIORef')
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -678,6 +678,42 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                        , "predecessor_ended"
                        ]
         shown `shouldSatisfy` elem "self-resume:"
+
+    describe
+        "start the relay's own worktree of a run launched in a bridge at origin's main"
+        $ do
+            it "fetches origin's main first, and names the worktree" $ \world -> do
+                modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
+                run <- bridgeLead world
+
+                relayed <- succeeded =<< state world relaySuccessor
+
+                filter (relayDir run `Text.isInfixOf`) relayed
+                    `shouldBe` ["successor dir: " <> relayDir run]
+
+            it "starts it at the local origin/main when the fetch fails, and says so" $ \world -> do
+                run <- bridgeLead world
+
+                relayed <- succeeded =<< state world relaySuccessor
+
+                filter (relayDir run `Text.isInfixOf`) relayed
+                    `shouldBe` [ "relay worktree "
+                                    <> relayDir run
+                                    <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
+                               , "successor dir: " <> relayDir run
+                               ]
+
+            it "fetches nothing for a later restart, which reuses the worktree as it is" $ \world -> do
+                run <- bridgeLead world
+                _ <- succeeded =<< state world relaySuccessor
+                _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
+                _ <- succeeded =<< state world ["relay", "ended"]
+                _ <- succeeded =<< state world userHandover
+
+                relayed <- succeeded =<< state world relaySuccessor
+
+                filter (relayDir run `Text.isInfixOf`) relayed
+                    `shouldBe` ["successor dir: " <> relayDir run]
   where
     selfResume = (`elem` selfResumeTypes)
     selfResumeTypes =
@@ -720,6 +756,29 @@ boundLead world = do
     _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
     _ <- driveOn world atResearch
     runOf world
+
+{- | The lead's session, launched in a bridge worktree of the repo, bound
+to a run it started there, handed over by the user: the run's id. A run
+in a bridge gets the relay's own worktree, as a 10x run in a repo of its
+own does.
+-}
+bridgeLead :: IORef World -> IO Text
+bridgeLead world = do
+    let bridge = "/work/.claude/worktrees/bridge-cse_x"
+    addWorktree world bridge
+    cdInto world bridge
+    started <- state world ["init", "--notes", "/notes"]
+    _ <-
+        succeeded
+            =<< hook world "bind" (leadInitRanIn bridge (Text.unlines started.out))
+    drained world
+    _ <- succeeded =<< state world goal
+    _ <- succeeded =<< state world userHandover
+    runOf world
+
+-- | The relay's own worktree of the run 'bridgeLead' started, in the repo at @/work@.
+relayDir :: Text -> Text
+relayDir run = "/work/.claude/worktrees/relay-" <> run
 
 -- | The lead's session bound to a 10x run at its fan-out of two free tasks, t1 and t2; the run's id.
 boundTenX :: IORef World -> IO Text
