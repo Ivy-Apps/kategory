@@ -257,6 +257,10 @@ change is for, in two or three sentences of your own.
 The kernel seeds the locked reviewers from the tier and facts, house-rules
 always: never drop one.
 
+Related PRs arrive in `similar_prs` as links, one line each. Open one with
+`gh pr view <n> --repo <owner>/<repo> --comments` only when a finding hinges
+on why the earlier code is as it is.
+
 ### owners
 
 Only in a pr-review run. `state next` lists the skeptic's causes, `C1`,
