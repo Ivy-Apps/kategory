@@ -2185,7 +2185,11 @@ type Tools = Map HarnessTool ToolName
 -- | How a spawn the spawner starts runs: by its tool, by name where the harness gives it.
 bySpawner :: Tools -> Text
 bySpawner tools =
-    " by " <> maybe "your spawner tool" (\(ToolName name) -> name) (Map.lookup SpawnerTool tools)
+    " by "
+        <> maybe
+            "your spawner tool"
+            (\(ToolName name) -> name)
+            (Map.lookup SpawnerTool tools)
 
 {- | The advice as its first line, for this principal and interface: the only
 place either is read. A spawn the spawner starts ('SpawnerSpawns') names the

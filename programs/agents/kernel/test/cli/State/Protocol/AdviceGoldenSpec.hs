@@ -465,7 +465,9 @@ armLines steps action =
         ( ("== " <> name <> ", " <> lead <> " lead, " <> whoName who)
             : flowLines who
                 <> ["at: " <> stateNameText state | Just state <- [seedAt]]
-                <> (deliver Map.empty from action : expectLines (toList (expected steps from action)))
+                <> ( deliver Map.empty from action
+                        : expectLines (toList (expected steps from action))
+                   )
         )
     | (lead, from) <- [("user", userLead), ("child", childLead)]
     ]

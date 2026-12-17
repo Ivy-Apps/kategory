@@ -373,7 +373,10 @@ spec = stateSpec $ \bin _hookBin -> do
                 ["--notes", repo.notes, "--flow", "review", "--base", "main"]
         started <-
             succeeded
-                =<< state bin repo ["sql", "SELECT data ->> '$.interface' FROM events WHERE type = 'started'"]
+                =<< state
+                    bin
+                    repo
+                    ["sql", "SELECT data ->> '$.interface' FROM events WHERE type = 'started'"]
         drop 1 started
             `shouldBe` ["[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\",\"continuer\"]"]
 

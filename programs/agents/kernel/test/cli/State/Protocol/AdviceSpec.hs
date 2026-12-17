@@ -1341,10 +1341,22 @@ spec = describe "State.Protocol.Advice" $ do
                         }
                in [ deliver tool (review principal ops) (Spawn (AgentRole "researcher") Nothing)
                   | (tool, principal, ops) <-
-                        [ (Map.singleton SpawnerTool (ToolName "spawn_agents"), ByUser OwnPr, [Background, Spawner])
+                        [
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByUser OwnPr
+                            , [Background, Spawner]
+                            )
                         , (Map.empty, ByUser OwnPr, [Spawner])
-                        , (Map.singleton SpawnerTool (ToolName "spawn_agents"), ByUser OwnPr, [Background])
-                        , (Map.singleton SpawnerTool (ToolName "spawn_agents"), ByCaller OwnPr, [Background, Spawner])
+                        ,
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByUser OwnPr
+                            , [Background]
+                            )
+                        ,
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByCaller OwnPr
+                            , [Background, Spawner]
+                            )
                         ]
                   ]
                     `shouldBe` [ "SPAWN researcher by spawn_agents"
@@ -1401,7 +1413,10 @@ spec = describe "State.Protocol.Advice" $ do
 
         it
             "puts a child's stop to triage as a retry of its task while one is left, else as a question from the child"
-            $ [ deliver Map.empty start (TriageStop (runId "c1") task (Stop Blocked "no access"))
+            $ [ deliver
+                    Map.empty
+                    start
+                    (TriageStop (runId "c1") task (Stop Blocked "no access"))
               | task <- [Just (TaskId "t1"), Nothing]
               ]
                 `shouldBe` [ "RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from c1 <question> - triage: BLOCKED no access"
