@@ -183,8 +183,10 @@ runGitScripted worktree = interpret $ \_ -> \case
                         )
       where
         ref = fetchRef sha from
+    -- A fetch keeps nothing here, so a commit origin serves lists as one
+    -- the repo has: a caller lists such a commit only after fetching it.
     ListBlobs sha@(Sha text) specs
-        | hasCommit worktree sha ->
+        | hasCommit worktree sha || servedByOrigin worktree sha ->
             pure
                 [ Listed
                     { path = at
@@ -234,6 +236,11 @@ hasCommit worktree sha =
     Just sha == worktree.head
         || sha `elem` worktree.history
         || any ((== sha) . fst . fst) worktree.committed
+
+-- | Whether origin serves the commit, by sha or as a PR's head.
+servedByOrigin :: Worktree -> Sha -> Bool
+servedByOrigin worktree sha =
+    sha `elem` worktree.onOrigin || sha `elem` map snd worktree.pullHeads
 
 -- | The git dir of the worktree the current directory is in.
 gitDirHere ::
