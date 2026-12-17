@@ -74,7 +74,9 @@ the shape the rule forbids. You hand back
 ## Steps
 
 1. Read the findings in your prompt. Note each one's head path and line.
-2. For each finding, read the code at the head around its line. Quote the
+2. On a security finding, first Read the matching reference your brief
+   names, in full, with the Read tool, as Security findings says. Then,
+   for each finding, read the code at the head around its line. Quote the
    whole line that proves or refutes it, exactly as `git show` prints it.
    Copy the line raw: a `"` stays `"`, never `\"`.
 3. Look for reach: the callers that bring an input to that line,
@@ -102,10 +104,14 @@ the shape the rule forbids. You hand back
 
 ### Security findings
 
-Before you rule on a security finding, Read in full the reference your
-brief names whose "read when" matches it, and apply its refutation.
+Your first action on a security finding: Read the matching reference
+before you rule. Use the Read tool on each reference your brief names
+whose "read when" matches the finding, in full. A verdict on a security
+finding with no such read is not allowed. Then apply its refutation.
 
-A security finding is `proven` only when you show every link:
+A finding of a data flow, such as an injection, a request forgery or a
+path traversal, is `proven` only when you show
+every link:
 
 - A source an attacker controls, reached from an entry point: a route, a
   workflow trigger, a CLI or file input, a message.
@@ -117,6 +123,9 @@ A security finding is `proven` only when you show every link:
 
 Any link unshown: `unproven`, never `proven`.
 `disproven` quotes the check that stops it.
+
+A finding with no flow needs no chain. A committed secret, a removed check
+or a destructive write is proven by its quoted line alone.
 
 ## Output
 

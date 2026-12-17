@@ -6,14 +6,16 @@ disable-model-invocation: true
 
 # Deep security
 
-Five checklists for a sensitive diff, read at DEEP depth after the Blockers
-sweep. The kernel's blockers brief names each one by path, with when to read
-it. Read `common-attacks.md` first, then each whose "read when" matches the
-diff, each once. The list lives in `references.nix` beside this file.
+Five checklists for a sensitive diff, read at DEEP depth before the
+Blockers sweep. The kernel's blockers brief names each one by path, with
+when to read it. Read `common-attacks.md` first, then each whose "read when"
+matches the diff, each once. The list lives in `references.nix` beside this
+file. With no brief, read each file in `references/` whose Trigger section
+matches the diff.
 
-Each one runs its greps on `$D/diff` first, then walks its checklist. A hit
-you cannot refute is a blocker, as the Blockers text in your instructions
-says.
+After the sweep, each one runs its greps on `$D/diff`, then walks its
+checklist. A hit you cannot refute is a blocker, as the Blockers text in
+your instructions says.
 
 `references/api-standards.md` is outside that list and its blocker rule:
 the regressions-reviewer reads it, as its role says.
