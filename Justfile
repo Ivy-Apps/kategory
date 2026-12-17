@@ -141,11 +141,12 @@ bats-repeat file n="20":
     nix develop ".#checks.$system.shell-script-tests" -c bash -c \
       'for i in $(seq "$1"); do bats "$2" || { echo "failed on run $i of $1" >&2; exit 1; }; done' _ {{ n }} {{ file }}
 
-# Run all checks (lint + architecture + format + spell + skill budget + flake check)
-check:
-    just lint
-    just architecture
-    just format --ci
+# `quick-check` builds every check through `_build-checks`, so a failing one
+# prints its whole `nix log`. `nix flake check --no-build` then evaluates every
+# output, hosts included, without building a check a second time.
+#
+# Run all checks (quick-check + spell + skill budget + flake evaluation)
+check: quick-check
     just typos
     just skill-budget
-    nix flake check
+    nix flake check --no-build

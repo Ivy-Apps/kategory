@@ -108,8 +108,9 @@ the kernel; `.claude/rules/haskell.md` says how to run them.
 
 ## Consequences
 
-- Tech checks are ordinary flake checks, so `nix flake check` in `check`
-  builds them too, a few seconds of duplicate lint. A tech check outside
+- Tech checks are ordinary flake checks, so `just check` builds them too,
+  through the same `_build-checks` as `just tech`: a few seconds of duplicate
+  lint, and a failure prints its whole `nix log`. A tech check outside
   `checks` would gate nothing, so none lives anywhere else.
 - A new `<tech>` joins the `tech` matrix in `check.yml`; a new job joins
   `ci-ok`'s `needs`.

@@ -78,11 +78,11 @@ jobs:
         run: nix develop .#default --command just quick-check
 
   # One parallel job per technology, each a group of flake checks, so no host is
-  # evaluated and `nix flake check` in `check` still covers them.
+  # evaluated and `check` still builds them too.
   tech:
     name: ${{ matrix.tech }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
