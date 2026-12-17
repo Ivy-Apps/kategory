@@ -761,12 +761,17 @@ jobs:
 
   # Says on the pull request that a started review failed, timed out or was
   # cancelled. always(), not !cancelled(): a cancelled run must still say so.
+  # It needs status only to come after its "Review started" comment, and
+  # tests only review and post: a failed status comment is not a failed
+  # review. Best effort, like status.
   failed:
-    needs: [gate, review, post]
+    needs: [gate, status, review, post]
     if: >-
       always() && inputs.status-comments && needs.gate.outputs.decision == 'review'
-      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+      && (contains(fromJSON('["failure", "cancelled"]'), needs.review.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.post.result))
     runs-on: ubuntu-24.04
+    continue-on-error: true
     # Short: the run-wide concurrency group holds the pull request's next run
     # until this ends.
     timeout-minutes: 5
