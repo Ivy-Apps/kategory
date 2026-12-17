@@ -12,8 +12,9 @@ or a restore from backup.
 ## Where to look
 
 - Your prompt: the review directory `$D` and your hunks in its `diff`,
-  your depth (STANDARD or DEEP) and, at DEEP, the deep-security references
-  by path, each with when to read it.
+  and your depth (STANDARD or DEEP).
+- Your brief, at DEEP: it names the deep-security references by path, each
+  with when to read it.
 - Blockers in your instructions: the sweep, the Security and Irreversible
   damage lists, and Refutation.
 
