@@ -377,26 +377,22 @@ ours labelled and its body quoted line by line (OWASP LLM01:2025).
 voicedText :: [Text] -> Trusted Comment -> Text
 voicedText labels (Trusted c) = case voice of
     HumanVoice -> stampedText labels (Trusted c)
-    OurVoice -> claimText (authorText c.author) labels
-    BotVoice -> claimText (authorText c.author) labels
+    OurVoice -> claimText OurVoice (authorText c.author) labels c.createdAt c.visibility c.body
+    BotVoice -> claimText BotVoice (authorText c.author) labels c.createdAt c.visibility c.body
   where
     voice = voiceOf c.author
-    claimText by given =
-        stamp by (given <> voiceLabel voice) c.createdAt c.visibility (quoted (cappedAt (voiceCap voice) c.body))
 
 -- | An app bot's comment, by @login[bot]@, never @\@login@: no mention.
 botText :: BotComment -> Text
-botText b =
-    stamp
-        (b.login <> "[bot]")
-        (voiceLabel BotVoice)
-        b.createdAt
-        b.visibility
-        (quoted (cappedAt (voiceCap BotVoice) b.body))
+botText b = claimText BotVoice (b.login <> "[bot]") [] b.createdAt b.visibility b.body
 
--- | A body on its own lines, each behind @> @.
-quoted :: Text -> Text
-quoted = ("\n" <>) . Text.intercalate "\n" . map ("> " <>) . Text.splitOn "\n"
+{- | An automated claim: stamped and labelled by its voice, its body cut to
+the voice's cap and quoted, each line behind @> @ under the stamp.
+-}
+claimText :: Voice -> Text -> [Text] -> UTCTime -> Visibility -> Text -> Text
+claimText voice by labels createdAt visibility body =
+    Text.stripEnd (stamp by (labels <> voiceLabel voice) createdAt visibility "")
+        <> Text.concat ["\n>" <> (if Text.null l then "" else " " <> l) | l <- Text.splitOn "\n" (cappedAt (voiceCap voice) body)]
 
 {- | The view cut to this many characters as escaped, so the fence around it
 cuts nothing more. Automated claims go first, by their key: an app bot's,
