@@ -280,6 +280,8 @@ in
       testBuild = pkgs.haskell.lib.compose.overrideCabal (drv: {
         checkPhase = ":";
         doHaddock = false;
+        # No profiling libs: each would compile every module twice, for .p_o.
+        enableLibraryProfiling = false;
         postInstall = (drv.postInstall or "") + ''
           install -Dm755 -t "$out/bin" ${
             lib.concatMapStringsSep " " (suite: "dist/build/${suite}/${suite}") (lib.attrValues testSuites)
