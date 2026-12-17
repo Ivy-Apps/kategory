@@ -70,6 +70,7 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
  )
 import State.Review.Report (
@@ -420,27 +421,31 @@ spec = describe "State.Review.Report" $ do
                     )
                 )
                 `shouldBe` RunFacts
-                    { spawns =
+                    { spent =
                         Map.singleton
                             Reviewers
-                            [Just (text "claude-opus-4-5"), Just (text "claude-sonnet-4-5"), Nothing]
+                            Spent
+                                { models =
+                                    Just (text "claude-opus-4-5")
+                                        :| [Just (text "claude-sonnet-4-5"), Nothing]
+                                , tokens = Just Tokens {input = 2000, cached = Just 1200, output = 100}
+                                }
                     , wallTime = 7
-                    , tokens =
-                        Map.singleton Reviewers Tokens {input = 2000, cached = Just 1200, output = 100}
                     }
 
         it "counts each spawn by spender, a retried reviewer slot twice" $
-            ( runFacts
-                ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
-                           , spawned (AgentRole "skeptic") "Risk: the cache" Nothing
-                           , spawned (AgentRole "verifier") "Verifier: 1" (Just "claude-haiku-4-5")
-                           , spawned (AgentRole "implementer") "Build the cache" Nothing
-                           ]
+            modelsIn
+                ( runFacts
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                               , spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                               , spawned (AgentRole "verifier") "Verifier: 1" (Just "claude-haiku-4-5")
+                               , spawned (AgentRole "implementer") "Build the cache" Nothing
+                               ]
+                        )
                     )
                 )
-            ).spawns
                 `shouldBe` Map.fromList
                     [ (Reviewers, [Nothing, Just (text "claude-opus-4-5")])
                     , (Skeptic, [Nothing])
@@ -448,20 +453,21 @@ spec = describe "State.Review.Report" $ do
                     ]
 
         it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
-            ( runFacts
-                ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
-                           , spawned (AgentRole "verifier") "Verifier: 1" Nothing
-                           , spawned (AgentRole "verifier") "Verifier: 2" Nothing
-                           , ended 0 (counts 1200 80)
-                           , ended 1 (counts 300 20)
-                           , ended 2 (counts 500 10)
-                           , ended 3 (counts 100 5)
-                           ]
+            tokensIn
+                ( runFacts
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                               , spawned (AgentRole "verifier") "Verifier: 1" Nothing
+                               , spawned (AgentRole "verifier") "Verifier: 2" Nothing
+                               , ended 0 (counts 1200 80)
+                               , ended 1 (counts 300 20)
+                               , ended 2 (counts 500 10)
+                               , ended 3 (counts 100 5)
+                               ]
+                        )
                     )
                 )
-            ).tokens
                 `shouldBe` Map.fromList
                     [ (Reviewers, Tokens 1200 Nothing 80)
                     , (Skeptic, Tokens 300 Nothing 20)
@@ -470,7 +476,8 @@ spec = describe "State.Review.Report" $ do
 
         it
             "states no cached part of the reviewers' input when one reviewer span reported none"
-            $ ( runFacts
+            $ tokensIn
+                ( runFacts
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [ spawned reviewer "Reviewer: G2" Nothing
@@ -479,29 +486,31 @@ spec = describe "State.Review.Report" $ do
                                ]
                         )
                     )
-              ).tokens
+                )
                 `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
         it "sums the reviewers' tokens over the spans that reported both counts alone" $
-            ( runFacts
-                ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ spawned reviewer "Reviewer: G2" Nothing
-                           , spawned reviewer "Reviewer: G3" Nothing
-                           , ended 0 (counts 1200 80)
-                           , ended 1 noTokens {inputTokens = Just 300}
-                           ]
+            tokensIn
+                ( runFacts
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ spawned reviewer "Reviewer: G2" Nothing
+                               , spawned reviewer "Reviewer: G3" Nothing
+                               , ended 0 (counts 1200 80)
+                               , ended 1 noTokens {inputTokens = Just 300}
+                               ]
+                        )
                     )
                 )
-            ).tokens
                 `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
 
         it "states no tokens when no reviewer, skeptic nor verifier ran" $
-            ( runFacts
-                ( logOf
-                    (spawned (AgentRole "implementer") "build" Nothing :| [ended 0 (counts 1 1)])
+            tokensIn
+                ( runFacts
+                    ( logOf
+                        (spawned (AgentRole "implementer") "build" Nothing :| [ended 0 (counts 1 1)])
+                    )
                 )
-            ).tokens
                 `shouldBe` Map.empty
 
         it "law: the tokens of two runs of spans are the tokens of each, added"
@@ -787,7 +796,9 @@ spec = describe "State.Review.Report" $ do
         [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
         ]
             <> [ended (first + n) usage | (n, usage) <- zip [0 ..] usages]
-    tokensOver = (.tokens) . runFacts . logOf . NonEmpty.fromList
+    tokensOver = tokensIn . runFacts . logOf . NonEmpty.fromList
+    tokensIn = Map.mapMaybe (.tokens) . (.spent)
+    modelsIn = fmap (toList . (.models)) . (.spent)
     -- Each finding's placement as the report states it.
     placementsOf view = do
         Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))

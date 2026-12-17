@@ -7,6 +7,7 @@ import Data.Foldable (for_, toList)
 import Data.List (sort)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
@@ -99,6 +100,7 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     anchored,
     codeSpan,
@@ -603,7 +605,7 @@ spec = describe "State.Review.Render" $ do
                 summaryOf
                     ( rendered
                         Map.empty
-                        (ranWith (\facts -> facts {tokens = Map.singleton Reviewers tokens}))
+                        (ranWith (tokensOnly (Map.singleton Reviewers tokens)))
                     )
                     `shouldNotSatisfy` Text.isInfixOf "cached"
 
@@ -614,7 +616,7 @@ spec = describe "State.Review.Render" $ do
 
         it "omits the tokens when no spender's are known" $
             summaryOf
-                (rendered Map.empty (ranWith (\facts -> facts {tokens = Map.empty})))
+                (rendered Map.empty (ranWith (tokensOnly Map.empty)))
                 `shouldNotSatisfy` Text.isInfixOf "tokens"
 
         it "omits one spender's tokens alone when its are not known" $ do
@@ -622,7 +624,13 @@ spec = describe "State.Review.Render" $ do
                     summaryOf
                         ( rendered
                             Map.empty
-                            (ranWith (\facts -> facts {tokens = Map.delete Skeptic facts.tokens}))
+                            ( ranWith
+                                ( \facts ->
+                                    facts
+                                        { spent = Map.adjust (\spent -> spent {tokens = Nothing}) Skeptic facts.spent
+                                        }
+                                )
+                            )
                         )
             summary `shouldNotSatisfy` Text.isInfixOf "- 1 skeptic:"
             summary `shouldSatisfy` Text.isInfixOf "- 2 verifiers:"
@@ -632,7 +640,7 @@ spec = describe "State.Review.Render" $ do
                 ( rendered
                     Map.empty
                     ( ranWith
-                        (\facts -> facts {tokens = Map.singleton Reviewers (Tokens 182400 Nothing 9310)})
+                        (tokensOnly (Map.singleton Reviewers (Tokens 182400 Nothing 9310)))
                     )
                 )
                 `shouldSatisfy` Text.isInfixOf "- 5 reviewers: 182K in · 9.3K out\n"
@@ -641,13 +649,17 @@ spec = describe "State.Review.Render" $ do
             summaryOf
                 ( rendered
                     Map.empty
-                    (ranWith (\facts -> facts {spawns = Map.singleton Verifiers [Nothing, Nothing]}))
+                    ( ranWith
+                        ( \facts ->
+                            facts {spent = Map.singleton Verifiers (Spent (Nothing :| [Nothing]) Nothing)}
+                        )
+                    )
                 )
                 `shouldSatisfy` Text.isInfixOf
                     "\n\n2 subagents: 2 verifiers\n\nModels: 2 on the default model\n\n"
 
         it "states no subagent and no model when the run spawned none" $
-            summaryOf (rendered Map.empty (ranWith (\facts -> facts {spawns = Map.empty})))
+            summaryOf (rendered Map.empty (ranWith (\facts -> facts {spent = Map.empty})))
                 `shouldSatisfy` Text.isInfixOf "\n\n0 subagents\n\nRead 2 of 2 files\n\n"
 
         it
@@ -746,7 +758,8 @@ spec = describe "State.Review.Render" $ do
                             Map.empty
                             ( ranWith $ \ran ->
                                 ran
-                                    { spawns = Map.singleton Reviewers [Just (text "@alice <!-- x")]
+                                    { spent =
+                                        Map.singleton Reviewers (Spent (Just (text "@alice <!-- x") :| []) Nothing)
                                     }
                             )
                         )
@@ -1062,7 +1075,11 @@ spec = describe "State.Review.Render" $ do
                             ( rendered
                                 Map.empty
                                 ( ranWith
-                                    ( \facts -> facts {spawns = Map.fromListWith (flip (<>)) [(s, [m]) | (s, m) <- spans]}
+                                    ( \facts ->
+                                        facts
+                                            { spent =
+                                                Map.fromListWith (flip (<>)) [(s, Spent (m :| []) Nothing) | (s, m) <- spans]
+                                            }
                                     )
                                 )
                             )
@@ -1098,7 +1115,7 @@ spec = describe "State.Review.Render" $ do
                             ( rendered
                                 Map.empty
                                 ( ranWith
-                                    (\facts -> facts {tokens = Map.singleton Reviewers (Tokens input cached 7)})
+                                    (tokensOnly (Map.singleton Reviewers (Tokens input cached 7)))
                                 )
                             )
                 Text.isInfixOf "% cached" summary
@@ -1501,7 +1518,7 @@ genHostileView = do
     why <- Gen.maybe genReviewText
     concerns <- Gen.list (Range.linear 0 3) ((,) <$> genConcern <*> genDiscard)
     deferral <- genReviewText
-    models <- Gen.list (Range.linear 0 3) (Gen.maybe genReviewText)
+    models <- Gen.nonEmpty (Range.linear 1 3) (Gen.maybe genReviewText)
     let base = viewWith current findings
     pure
         ( hunks
@@ -1512,7 +1529,7 @@ genHostileView = do
             , skipped = [(docs, Deferred deferral)]
             , ran =
                 base.ran
-                    { spawns = Map.singleton Reviewers models
+                    { spent = Map.singleton Reviewers (Spent models Nothing)
                     }
             }
         )
@@ -1672,6 +1689,16 @@ viewOf = viewWith (round' 2)
 ranWith :: (RunFacts -> RunFacts) -> ReviewView
 ranWith change = (viewOf []) {ran = change (viewOf []).ran}
 
+-- | The run's facts with these tokens alone known, each spender's spawns kept.
+tokensOnly :: Map Spender Tokens -> RunFacts -> RunFacts
+tokensOnly known facts =
+    facts
+        { spent =
+            Map.mapWithKey
+                (\spender spent -> spent {tokens = Map.lookup spender known})
+                facts.spent
+        }
+
 viewWith :: Round -> [(Finding FindingId, Decision)] -> ReviewView
 viewWith current findings =
     ReviewView
@@ -1681,22 +1708,28 @@ viewWith current findings =
         , fuel = Max
         , ran =
             RunFacts
-                { spawns =
+                { spent =
                     Map.fromList
                         [
                             ( Reviewers
-                            , [opus, sonnet, sonnet, opus, Nothing]
+                            , Spent
+                                (opus :| [sonnet, sonnet, opus, Nothing])
+                                (Just Tokens {input = 182400, cached = Just 150000, output = 9310})
                             )
-                        , (Skeptic, [opus])
-                        , (Verifiers, [sonnet, sonnet])
+                        ,
+                            ( Skeptic
+                            , Spent
+                                (opus :| [])
+                                (Just Tokens {input = 30000, cached = Nothing, output = 1200})
+                            )
+                        ,
+                            ( Verifiers
+                            , Spent
+                                (sonnet :| [sonnet])
+                                (Just Tokens {input = 52000, cached = Just 40000, output = 2100})
+                            )
                         ]
                 , wallTime = 754
-                , tokens =
-                    Map.fromList
-                        [ (Reviewers, Tokens {input = 182400, cached = Just 150000, output = 9310})
-                        , (Skeptic, Tokens {input = 30000, cached = Nothing, output = 1200})
-                        , (Verifiers, Tokens {input = 52000, cached = Just 40000, output = 2100})
-                        ]
                 }
         , assessment = Just (text "This PR adds rate limiting to the API.")
         , findings

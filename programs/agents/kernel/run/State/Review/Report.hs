@@ -31,7 +31,7 @@ import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -103,6 +103,7 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     keptFinding,
     markdownText,
@@ -250,22 +251,19 @@ as a failed one, adds nothing.
 runFacts :: NonEmpty Envelope -> RunFacts
 runFacts events =
     RunFacts
-        { spawns =
+        { spent =
             Map.fromListWith
                 (flip (<>))
-                [ (spender, [modelName =<< start.model])
-                | (_, start) <- spans
+                [ ( spender
+                  , Spent
+                        { models = (modelName =<< start.model) :| []
+                        , tokens = tokensOf =<< Map.lookup span' usages
+                        }
+                  )
+                | (span', start) <- spans
                 , Just spender <- [spenderOf start.family start.brief]
                 ]
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
-        , tokens =
-            Map.fromListWith
-                (<>)
-                [ (spender, used)
-                | (span', start) <- spans
-                , Just spender <- [spenderOf start.family start.brief]
-                , Just used <- [tokensOf =<< Map.lookup span' usages]
-                ]
         }
   where
     spans = spansOf events

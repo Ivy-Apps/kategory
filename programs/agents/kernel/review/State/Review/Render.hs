@@ -11,6 +11,7 @@ module State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     InlineComment (..),
     FileComment (..),
@@ -155,6 +156,7 @@ import State.Step.Artifact (
     prAddress,
     repoText,
     shaText,
+    shortSha,
     urlText,
  )
 
@@ -206,23 +208,30 @@ data ReviewView = ReviewView
     }
     deriving stock (Eq, Show)
 
-{- | How the run went, from its log: each subagent spawn, retries too, by
-spender, with the name of the model it asked for, none when it named none
-(free text a model wrote, so posted escaped); the time from its first event
-to its last; and each spender's tokens, over the spans that reported both
-counts: none for a spender with no such span. The lead's own tokens are
+{- | How the run went, from its log: what each spender that spawned spent,
+and the time from its first event to its last. The lead's own tokens are
 never logged.
 -}
 data RunFacts = RunFacts
-    { spawns :: Map Spender [Maybe NonBlank]
+    { spent :: Map Spender Spent
     , wallTime :: NominalDiffTime
-    , tokens :: Map Spender Tokens
     }
     deriving stock (Eq, Show)
 
 -- | Who the run spawned and whose tokens the footer shows, in the order it shows them.
 data Spender = Reviewers | Skeptic | Verifiers
     deriving stock (Eq, Ord, Show)
+
+{- | One spender's spawns, retries too, each with the name of the model it
+asked for, none when it named none (free text a model wrote, so posted
+escaped); and its tokens, over the spans that reported both counts: none
+when no span did.
+-}
+data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
+    deriving stock (Eq, Show)
+
+instance Semigroup Spent where
+    a <> b = Spent {models = a.models <> b.models, tokens = a.tokens <> b.tokens}
 
 {- | Tokens summed over spans: @input@ includes the cached ones, as
 OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
@@ -769,7 +778,7 @@ commitLine pr headSha = do
     sha <- headSha
     pure
         ( "Reviewed commit ["
-            <> Text.take 7 (shaText sha)
+            <> shortSha sha
             <> "](https://github.com/"
             <> repoText address.repo
             <> "/commit/"
@@ -943,13 +952,13 @@ howItRan round' fuel ran coverage funnel =
         , durationText ran.wallTime
         ]
     , counted (length spawns) "subagent" "subagents"
-        <> case Map.toAscList ran.spawns of
+        <> case bySpender of
             [] -> ""
-            bySpender ->
+            _ ->
                 ": "
                     <> Text.intercalate
                         " · "
-                        [spenderCount spender (length spawned) | (spender, spawned) <- bySpender]
+                        [spenderCount spender (length spent.models) | (spender, spent) <- bySpender]
     ]
         <> [ "Models: "
                 <> Text.intercalate
@@ -960,20 +969,17 @@ howItRan round' fuel ran coverage funnel =
            ]
         <> ["Read " <> readOf coverage]
         <> toList funnel
-        <> [ Text.intercalate
-                "\n"
-                ( "Subagent tokens:"
-                    : [ "- "
-                            <> spenderCount spender (length (Map.findWithDefault [] spender ran.spawns))
-                            <> ": "
-                            <> tokensText tokens
-                      | (spender, tokens) <- Map.toAscList ran.tokens
-                      ]
-                )
-           | not (Map.null ran.tokens)
+        <> [ Text.intercalate "\n" ("Subagent tokens:" : tokenLines)
+           | not (null tokenLines)
            ]
   where
-    spawns = concat (Map.elems ran.spawns)
+    bySpender = Map.toAscList ran.spent
+    spawns = concatMap (toList . (.models) . snd) bySpender
+    tokenLines =
+        [ "- " <> spenderCount spender (length spent.models) <> ": " <> tokensText tokens
+        | (spender, spent) <- bySpender
+        , Just tokens <- [spent.tokens]
+        ]
     -- A spawn that named no model ran on its harness's default.
     modelOf = fromMaybe (knownNonBlank "the default model")
 

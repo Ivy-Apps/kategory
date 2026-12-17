@@ -14,6 +14,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import State.Show (tshow)
 
 {- | A count in CLDR en short compact form: below 1000 as is, then K, M, B
 and T. Under 10 of its unit it keeps one decimal, a trailing @.0@ dropped;
@@ -72,6 +73,3 @@ grouped n
 -- | @a / b@ rounded half up; b is never 0.
 roundHalfUp :: Natural -> Natural -> Natural
 roundHalfUp a b = (2 * a + b) `div` (2 * b)
-
-tshow :: Natural -> Text
-tshow = Text.pack . show
