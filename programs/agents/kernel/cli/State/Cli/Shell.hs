@@ -1986,7 +1986,10 @@ linkedStart call slot link told = case (keyOf call.agent, slot) of
                 Right (moved, said) -> Right said <$ traverse_ (`writeLink` at) moved
                 Left failure -> pure (Left failure)
     -- No agent id or no slot: nothing to continue or link.
-    _ -> onLog (\_ run -> ([], Right (told run))) link.run
+    (AgentKey _, Nothing) -> unmoved
+    (Main, _) -> unmoved
+  where
+    unmoved = onLog (\_ run -> ([], Right (told run))) link.run
 
 {- | The continuation of the span an agent's link names, once that span
 ended and no hand-back of the agent may still replace its end: its start,
@@ -2049,7 +2052,9 @@ lateBind steps call = case call.agent of
                 slotSpan slot >>= \case
                     Nothing -> Monad.void (bindStarting steps call role slot)
                     Just _ -> pure ()
-            Just _ -> pure ()
+            Just Hook.SpawnedLead -> pure ()
+            Just (Hook.TypedSkill _ _) -> pure ()
+            Just (Hook.CalledSkill _) -> pure ()
             Nothing -> pure ()
     Just _ -> pure ()
     Nothing -> pure ()

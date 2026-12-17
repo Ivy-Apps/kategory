@@ -13,6 +13,7 @@ module State.Run.Job (
     starting,
 ) where
 
+import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import State.Category.Flow (AgentRole)
@@ -73,11 +74,14 @@ spawn leaves an older one open. An unprompted one takes the only one.
 starting :: AgentRole -> Set SpanId -> Prompted -> [Job] -> Found Job
 starting role held prompted jobs = case prompted of
     Briefed briefs ->
-        maybe NoJob OneJob (lastOf [job | job <- open, Set.member job.spanId briefs])
+        -- Jobs are oldest first ('jobsOf'): the newest is the last.
+        maybe
+            NoJob
+            OneJob
+            (listToMaybe (reverse [job | job <- open, Set.member job.spanId briefs]))
     Unprompted -> foundOf open
   where
     open = [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
-    lastOf = foldl' (\_ job -> Just job) Nothing
 
 foundOf :: [a] -> Found a
 foundOf = \case
