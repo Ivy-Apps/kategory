@@ -642,6 +642,10 @@ data Refusal
       NoSlice
     | RequirementRefused Requirement.Refusal
     | ReviewerRefused Reviewer.Refusal
+    | {- | A verifier of this group spawned on a prompt that is not the brief
+      @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
+      -}
+      VerifierUnbriefed VerifierGroup
     | ReviewRefused Log.Refusal
     | -- | A pick or triage, the event named, no verdict of which judges these live requirements at their version now.
       Unjudged EventName (NonEmpty RequirementId)
