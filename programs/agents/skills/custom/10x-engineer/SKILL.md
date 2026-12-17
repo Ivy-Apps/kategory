@@ -158,7 +158,7 @@ PRs in the breakdown's task order.
 `$ARGUMENTS` starts with `resume`: go to Resume. Otherwise it mixes issues, PR
 links and free text, across repos. Touch only the PRs the user named.
 
-Create `~/.10x/<yyyy-mm-dd>-<slug>/`, `git init -q` it, and in it run
+Create `~/.10x/<slug>-<yyyy-mm-dd>/`, `git init -q` it, and in it run
 `state init --notes "$PWD" --flow 10x` plus `--goal '<their words>'`.
 Write the user's words verbatim to `intent.md` there, never edited. The run's own Fuel is Max: it sets the
 run's own research and proposals. `state init` records it, so the run starts
@@ -521,9 +521,11 @@ it. Parked work is never discarded: keep its branch and PR.
 
 ## Resume
 
-`/10x-engineer resume [run]` is no new task. No run named: the newest
-unfinished one under `~/.10x/` (`state resume` in its directory names it);
-several candidates: ask. `state` refusing an older `state`'s log fixes it
+`/10x-engineer resume [run]` is no new task. No run named: take the
+unfinished one under `~/.10x/` with the latest date in its name.
+New names end with the date, older ones start with it.
+`state resume` in its directory names the run. Several candidates: ask.
+`state` refusing an older `state`'s log fixes it
 with a new run in a new run directory. Subagents and CI waits die
 with the session, so:
 
