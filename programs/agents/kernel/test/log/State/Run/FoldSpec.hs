@@ -205,6 +205,7 @@ import State.Run.RunGen (
 import State.Run.Tier (Tier (..))
 import State.Run.Trigger (Trigger (ByInit))
 import State.Run.Work qualified as Work
+import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Step.Artifact (nonBlankText)
@@ -1161,6 +1162,29 @@ spec = describe "State.Run.Fold" $ do
                 [ ReviewerMoved reviewer ReviewerSent
                 , ReviewerMoved reviewer (ReviewerHandedBack (Told ReadyWord) Nothing)
                 ]
+            reviewerSpan origin =
+                SpanStarted
+                    ( SpanStart
+                        (AgentRole "reviewer")
+                        (AgentRole "reviewer")
+                        (Harness "claude-code")
+                        "Review it.\nReviewer: G2\n"
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                        origin
+                    )
+            -- After planted and g1 reviewed: G2's span 5 hands over, then its agent is resumed as span 7.
+            resumed =
+                [ reviewerSpan Event.Fresh
+                , SpanEnded (SpanId 5) (WithHandback (Told AwaitWord) "AWAIT files left") unreported Nothing
+                , reviewerSpan (Event.Continues (SpanId 5))
+                ]
+            doneAfter events =
+                (\state -> Reviewer.lifecycle Balanced state.reviewers g2)
+                    <$> replay (awaitingBy (AgentRole "reviewer") reviewAgents) (logOf (started :| events))
+            continuationEnds n word = SpanEnded (SpanId n) (WithHandback (Told word) "READY reviewed") unreported Nothing
         it "stays at the implementers' await while a slice is unsettled" $
             after implementers (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing)])
                 `shouldBe` Right (Just (StateName "implementers"))
@@ -1302,6 +1326,9 @@ spec = describe "State.Run.Fold" $ do
                         )
                     )
                 `shouldBe` Right [2]
+        it "does a reviewer by its resumed worker's hand-back" $
+            doneAfter (planted <> reviewed g1 <> resumed <> [continuationEnds 7 ReadyWord])
+                `shouldBe` Right Reviewer.Done
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"

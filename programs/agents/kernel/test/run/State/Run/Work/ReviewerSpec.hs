@@ -54,6 +54,7 @@ import State.Run.Event (
     Event (ReviewerDropped, ReviewerPlanted, Started),
     ReviewerMove (..),
     SpanEnding (..),
+    SpanId (..),
     Told (..),
  )
 import State.Run.EventGen (
@@ -540,7 +541,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                             ( replicate
                                 4
                                 [ Reviewer.sent Low testsSlot
-                                , Reviewer.ended testsSlot (NoHandback Nothing)
+                                , Reviewer.ended testsSlot (SpanId 1) (NoHandback Nothing)
                                 ]
                             )
                         )
@@ -628,7 +629,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                 spawn = Reviewer.moved fuel reviewer ReviewerSent
                 handback = Reviewer.moved fuel reviewer (ReviewerHandedBack told Nothing)
                 spanStart = Reviewer.sent fuel reviewer
-                spanEnd = Reviewer.ended reviewer (WithHandback told "")
+                spanEnd = Reviewer.ended reviewer (SpanId 1) (WithHandback told "")
             cover 10 "a spawn taken" (isRight (spawn work))
             cover 5 "a hand-back taken" (isRight (spawn work >>= handback))
             sameWhereReached (spawn work) (spawn work >>= spawn)
@@ -645,7 +646,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
             -- The agent's stop after the lead piped its hand-back in.
             sameWhereReached
                 (spawn work >>= handback)
-                (spawn work >>= handback >>= Reviewer.ended reviewer (NoHandback Nothing))
+                (spawn work >>= handback >>= Reviewer.ended reviewer (SpanId 1) (NoHandback Nothing))
 
     it "law: no sequence of operations drops a locked reviewer once planted"
         . hedgehog
@@ -816,7 +817,7 @@ operated fuel n op work = case op of
         spanned
             (either (Left . SpanGraph) Right (Work.halt Reviewer.kind reviewer work))
     Start reviewer -> Reviewer.sent fuel reviewer work
-    Stop reviewer ending -> Reviewer.ended reviewer ending work
+    Stop reviewer ending -> Reviewer.ended reviewer (SpanId 1) ending work
     Restart -> Right (Work.restarted work)
   where
     spanned = either (Left . SpanRefused) Right

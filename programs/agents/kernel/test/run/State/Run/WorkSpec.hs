@@ -212,7 +212,7 @@ spec = describe "State.Run.Work" $ do
     describe "a span worker" $ do
         it "is one attempt however often its spawn is recorded" $
             (`attemptsOf` 1) <$> spanned [grown 1, send 1 1, send 1 1]
-                `shouldBe` Right [Attempt (Revision 1) Runs]
+                `shouldBe` Right [Attempt (Revision 1) Runs Sent]
         it "is refused for a version the node does not have" $
             spanned [grown 1, send 1 2] `shouldBe` Left (NotLive 1 (Revision 2))
         it "is refused for a version done" $
@@ -237,7 +237,7 @@ spec = describe "State.Run.Work" $ do
             (`attemptsOf` 1)
                 <$> spanned [grown 1, send 1 1, back 1 1 HandedOver, send 1 1]
                 `shouldBe` Right
-                    [Attempt (Revision 1) (Over (Revision 1) HandedOver), Attempt (Revision 1) Runs]
+                    [Attempt (Revision 1) (Over (Revision 1) HandedOver) Sent, Attempt (Revision 1) Runs Sent]
         it "counts an older version's endings toward neither cap" $
             (`attemptsOf` 1)
                 <$> spanned
@@ -249,7 +249,7 @@ spec = describe "State.Run.Work" $ do
                     , send 1 2
                     ]
                 `shouldBe` Right
-                    [Attempt (Revision 1) (Over (Revision 1) Failed), Attempt (Revision 2) Runs]
+                    [Attempt (Revision 1) (Over (Revision 1) Failed) Sent, Attempt (Revision 2) Runs Sent]
         it "holds its hand-back recorded twice" $
             spanned [grown 1, send 1 1, back 1 1 Completed, back 1 1 Completed]
                 `shouldBe` spanned [grown 1, send 1 1, back 1 1 Completed]
@@ -258,7 +258,7 @@ spec = describe "State.Run.Work" $ do
         it "ends a hand-back for the newer brief it was steered to" $
             (\graph -> (attemptsOf graph 1, settledAt spanItems graph 1))
                 <$> spanned [grown 1, grown 2, send 1 1, rebrief 1 [2], back 1 2 Completed]
-                `shouldBe` Right ([Attempt (Revision 1) (Over (Revision 2) Completed)], True)
+                `shouldBe` Right ([Attempt (Revision 1) (Over (Revision 2) Completed) Sent], True)
         it "keeps the plan's cap of live nodes at the run's Fuel" $
             spanned [grown 1, grown 2, grown 3] `shouldBe` Left (Full 2)
 

@@ -443,6 +443,8 @@ data RunState = RunState
     closing message, if it left one: @state next@ asks the lead to pipe the
     hand-back in.
     -}
+    , agents :: Map SpanId AgentId
+    -- ^ Each span's agent, as its @span_bound@ told: a resumed worker is sent to it.
     , endedNoHandback :: [Worker]
     {- ^ The workers whose span ended with no hand-back, oldest first: a
     real hand-back may still replace that end ('endSpan'), with a closing
@@ -883,6 +885,7 @@ begin g envelope = case runStart envelope.event of
                 , review = Log.empty
                 , endedUnreported = Map.empty
                 , endedNoHandback = []
+                , agents = Map.empty
                 , ticket = Nothing
                 , epics = Map.empty
                 , instructions = Map.empty
@@ -1249,7 +1252,7 @@ applyArm g state n = \case
     Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
-    SpanBound _ _ -> going (Right state)
+    SpanBound span' agent -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
     GapMoved target move ->
         (\after -> after {refused = Nothing})
@@ -1260,10 +1263,20 @@ applyArm g state n = \case
             <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
     {- A continuation is the same worker at work again: open, so its end
-    and the drain count it, but on no plan node, so it spends no reviewer or
-    verifier budget, and its end moves or fails none. -}
-    SpanStarted SpanStart {role, family, origin = Continues _} ->
-        going (Right state {workers = state.workers <> [Worker role family n OnNoNode]})
+    and the drain count it. A reviewer's worker that handed over, resumed,
+    works its slot again as a continued attempt ('Reviewer.continued'): it
+    spends no budget, and its end moves its slot. Any other is on no plan
+    node, so its end moves or fails none. -}
+    SpanStarted start@SpanStart {origin = Continues _} ->
+        let continuedOn = case briefedNode state.slices start.family start.brief of
+                OnReviewer reviewer ->
+                    (\reviewers -> (OnReviewer reviewer, state {reviewers}))
+                        <$> Reviewer.continued (fuelOf state) reviewer (SpanId n) state.reviewers
+                OnSlice _ -> Nothing
+                OnVerifier _ -> Nothing
+                OnNoNode -> Nothing
+            (node, moved) = fromMaybe (OnNoNode, state) continuedOn
+         in going (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
     SpanStarted start@SpanStart {origin = Fresh} ->
         let worker =
                 Worker
@@ -1307,7 +1320,7 @@ applyArm g state n = \case
                                 | otherwise -> endedWith reviewer (rejection told) moved
                             NoHandback _ -> endedWith reviewer Nothing moved
                         )
-                            <$> inReviewers (Reviewer.ended reviewer ending)
+                            <$> inReviewers (Reviewer.ended reviewer ended ending)
                     OnVerifier group ->
                         Right state {verifiers = Verifier.ended group ending state.verifiers}
                     OnSlice _ -> Right state

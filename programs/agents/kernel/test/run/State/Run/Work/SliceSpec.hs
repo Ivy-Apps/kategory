@@ -241,7 +241,7 @@ spec = describe "State.Run.Work.Slice" $ do
                 ( logOf (Started start :| [fuelSet Low, SliceAdded (sliceOf "s1" []), spawn])
                     <> pure ((line 4 spawn) {source = Hook (Digest "00000000deadbeef")})
                 )
-            `shouldBe` Right [Attempt (Revision 1) Runs]
+            `shouldBe` Right [Attempt (Revision 1) Runs Work.Sent]
 
     it "acyclic: no sequence of slice edits stores a cycle" . hedgehog $ do
         edits <- forAll ((<>) <$> genPlan <*> Gen.list (Range.linear 1 12) genEdit)
@@ -422,7 +422,7 @@ endedPerVersion counts work =
         (+)
         [ ((slice, counted), 1)
         | slice <- map sliceId ids
-        , Attempt _ (Over counted ending) <- Work.attemptsOf work slice
+        , Attempt _ (Over counted ending) _ <- Work.attemptsOf work slice
         , counts ending
         ]
 

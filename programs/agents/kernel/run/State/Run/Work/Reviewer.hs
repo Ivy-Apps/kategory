@@ -36,6 +36,7 @@ module State.Run.Work.Reviewer (
     briefSlot,
     sent,
     spanned,
+    continued,
     ended,
     replaced,
     moved,
@@ -92,6 +93,7 @@ import State.Run.Event (
     Event (ReviewerDropped, ReviewerPlanted),
     ReviewerMove (..),
     SpanEnding,
+    SpanId,
     Told,
  )
 import State.Run.Id (newShardId, seamsShard)
@@ -100,6 +102,7 @@ import State.Run.Work (
     Closed (..),
     Edit (Add),
     Ending (Completed),
+    Origin (Continued),
     InFlight (..),
     Kind (..),
     Releases (..),
@@ -367,15 +370,28 @@ only an older log holds one, written under looser caps: it replays.
 spanned :: Fuel -> Slot -> ReviewerWork -> ReviewerWork
 spanned fuel reviewer work = fromRight work (sent fuel reviewer work)
 
+{- | The reviewer's worker that handed over last, resumed as this
+continuation span: its 'Work.continued' attempt. None for a slot the plan
+lacks, or whose last worker did not hand over: the span works on no slot.
+-}
+continued :: Fuel -> Slot -> SpanId -> ReviewerWork -> Maybe ReviewerWork
+continued fuel reviewer span' work = Work.continued kind fuel reviewer work span'
+
 {- | A reviewer's worker's span ended: @READY@ does the reviewer, @FAILED@
 or @BLOCKED@ or no hand-back fails it, so a retry may follow, and a
-question or an @AWAIT@ hands it over. A reviewer the plan no longer holds
-moves none, nor one no worker of runs: the lead recorded its hand-back
-first.
+question or an @AWAIT@ hands it over. A continuation span ends its own
+attempt alone ('Work.continuationEnded'), never a successor's. A reviewer
+the plan no longer holds moves none, nor one no worker of runs: the lead
+recorded its hand-back first.
 -}
-ended :: Slot -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
-ended reviewer ending work = case (Work.lookupNode kind work reviewer, Work.spanning work reviewer) of
-    (Just _, True) ->
+ended :: Slot -> SpanId -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
+ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
+                                        , Work.spanning work reviewer
+                                        , any ((== Continued span') . (.origin)) (Work.attemptsOf work reviewer)
+                                        ) of
+    (Just _, _, True) ->
+        Right (Work.continuationEnded reviewer span' (Work.spanEnding ending) work)
+    (Just _, True, False) ->
         first
             SpanRefused
             ( Work.ended
@@ -385,8 +401,8 @@ ended reviewer ending work = case (Work.lookupNode kind work reviewer, Work.span
                 (Work.spanEnding ending)
                 work
             )
-    (Just _, False) -> Right work
-    (Nothing, _) -> Right work
+    (Just _, False, False) -> Right work
+    (Nothing, _, _) -> Right work
 
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a
