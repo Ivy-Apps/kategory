@@ -8,6 +8,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime, addUTCTime)
 import Doubles.Gh (printedPr)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -1303,8 +1304,9 @@ spec = describe "State.Protocol.Advice" $ do
                 freshFor gone resumed === []
 
     describe "the reviewers' await" $ do
-        let workerOf ops fuel events =
-                take 4 (Text.words (deliver Map.empty state.start advice.action))
+        let workerOf ops fuel events = take 4 (Text.words (deliverAt ops fuel events))
+            workerOfAt ops = deliverAt ops Balanced
+            deliverAt ops fuel events = deliver Map.empty state.start advice.action
               where
                 state = reviewersAt ops fuel events
                 advice = advise steps reviewGraph noFacts state
@@ -1332,6 +1334,46 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` reviewerSpawned
         it "never resumes a reviewer's agent at Low, which leaves its files unread" $
             workerOf continues Low handedOver `shouldBe` reviewerSpawned
+        it
+            "has the lead wait with state await, not end its turn, while a resumed agent works"
+            $ take 3 (Text.words (workerOfAt continues (handedOver <> [continuation])))
+                `shouldBe` ["RUN", "state", "await"]
+        it "has the lead await, not resume again, once it sent the RESUME" $
+            let state = reviewersAt continues Balanced handedOver
+                advice = resumesSent (advise steps reviewGraph noFacts state)
+             in map
+                    (take 3 . Text.words . deliver Map.empty state.start)
+                    (advice.action : advice.more)
+                    `shouldBe` [["RUN", "state", "await"]]
+
+    describe "awaitStep" $ do
+        let stepAt seconds events =
+                awaitStep
+                    (addUTCTime (seconds + resumeWindow) handedBackAt)
+                    (reviewersLog continues Balanced events)
+                    (reviewersAt continues Balanced events)
+            continues = Set.singleton Continuer
+            running = handedOver <> [continuation]
+        it "waits on a resume advised but not yet started until its window ends" $
+            map (`stepAt` handedOver) [-1, 0]
+                `shouldBe` [InWindow, Expired (apiHouseRules :| [])]
+        it "waits on a resumed agent at work until its window ends" $
+            map (`stepAt` running) [-1, 0]
+                `shouldBe` [InWindow, Expired (apiHouseRules :| [])]
+        it "has landed once the resumed agent handed back" $
+            stepAt
+                0
+                (running <> [SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)])
+                `shouldBe` Landed
+        it "has landed once the kernel stopped waiting on the resume" $
+            stepAt 0 (running <> [ReviewerMoved apiHouseRules ReviewerStopped])
+                `shouldBe` Landed
+        it "awaits nothing where the interface continues no agent" $
+            awaitStep
+                (addUTCTime resumeWindow handedBackAt)
+                (reviewersLog Set.empty Balanced handedOver)
+                (reviewersAt Set.empty Balanced handedOver)
+                `shouldBe` Landed
 
     describe "expected" $ do
         it "never has a lead under a parent run or a caller ask the user" . hedgehog $ do
@@ -1927,24 +1969,26 @@ its plan and these events: at its reviewers' await while one is unsettled.
 -}
 reviewersAt :: Set.Set Op -> Fuel -> [Event] -> RunState
 reviewersAt ops fuel events =
-    either
-        (error . show)
-        id
-        ( replay
-            reviewGraph
-            ( logOf
-                ( Started
-                    start
-                        { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
-                        , interface = ops
-                        }
-                    :| [ fuelSet fuel
-                       , Overridden (StateName "review_plan") "the sources are gathered"
-                       ]
-                    <> events
-                )
-            )
+    either (error . show) id (replay reviewGraph (reviewersLog ops fuel events))
+
+-- | The log 'reviewersAt' replays: its line at seq n logged n seconds after the first.
+reviewersLog :: Set.Set Op -> Fuel -> [Event] -> NonEmpty Envelope
+reviewersLog ops fuel events =
+    logOf
+        ( Started
+            start
+                { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
+                , interface = ops
+                }
+            :| [ fuelSet fuel
+               , Overridden (StateName "review_plan") "the sources are gathered"
+               ]
+            <> events
         )
+
+-- | When 'handedOver''s span 6 handed over: its line is seq 8 of 'reviewersLog'.
+handedBackAt :: UTCTime
+handedBackAt = (NonEmpty.last (reviewersLog Set.empty Balanced handedOver)).ts
 
 -- | The house-rules lane on shard api, which reads src/Api.hs and src/Ui.hs.
 apiHouseRules :: Slot

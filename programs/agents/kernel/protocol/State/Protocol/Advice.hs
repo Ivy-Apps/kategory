@@ -29,6 +29,11 @@ module State.Protocol.Advice (
     skippable,
     advise,
     waitedOn,
+    Await (..),
+    awaitStep,
+    resumeWindow,
+    awaitResumes,
+    resumesSent,
     heldBy,
     researchStopped,
     unreadyDropped,
@@ -84,7 +89,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import State.Category.Effect (KnownOps)
 import State.Category.Effect qualified as Op
@@ -244,6 +249,7 @@ import State.Run.Event (
     Child (..),
     ChildTask (..),
     DraftPr (..),
+    Envelope (..),
     Event (Asked, Forwarded),
     ReviewTarget (..),
     RunFlow (..),
@@ -1488,14 +1494,16 @@ by itself once it hands back.
 atReviewers :: RunState -> Action
 atReviewers state = case reviewersAtOnce state of
     first : _ -> first
-    [] -> case Work.busy Reviewer.kind state.reviewers of
-        _ : _ ->
+    [] -> case (Reviewer.resuming state.reviewers, Work.busy Reviewer.kind state.reviewers) of
+        -- The lead must not end its turn: a resumed agent's hand-back gives it none.
+        (_ : _, _) -> Run awaitResumes
+        ([], _ : _) ->
             Run
                 ( one
                     "wait for each reviewer"
                     "you spawned them in the foreground: each hand-back is recorded as it returns, then state next"
                 )
-        [] ->
+        ([], []) ->
             Run
                 ( one
                     "wait for the running reviewer"
@@ -1532,6 +1540,86 @@ reviewerWorker slot = \case
     Attempt.LeaveUnread -> spawn
   where
     spawn = Spawn (Reviewer.roleOf slot.reviewer) (Just (ForReviewer slot))
+
+-- | The wait on a resumed reviewer's hand-back, as @state await@ runs it, and the remedy that refuses leaving it.
+awaitResumes :: NonEmpty Option
+awaitResumes =
+    one
+        "state await"
+        "a resumed reviewer works: it waits for its hand-back, then prints the next step; never end your turn"
+
+{- | The advice once the lead sent each RESUME it holds, as @state await@
+prints it: a RESUME shown again would resume the agent twice, so each
+leaves it, and with nothing left the lead awaits the resumes again.
+-}
+resumesSent :: Advice -> Advice
+resumesSent advice = case filter unsent (advice.action : advice.more) of
+    first : rest -> advice {action = first, more = rest}
+    [] -> advice {action = Run awaitResumes, more = []}
+  where
+    unsent = \case
+        ResumeReviewer {} -> False
+        Spawn {} -> True
+        Ask {} -> True
+        Triage {} -> True
+        AwaitAnswer {} -> True
+        OnHold {} -> True
+        AwaitOn {} -> True
+        Resume {} -> True
+        TriageStop {} -> True
+        TriageHandback {} -> True
+        AwaitWorker {} -> True
+        AwaitChildren {} -> True
+        AwaitMerge {} -> True
+        Run {} -> True
+        Stopped {} -> True
+        Done {} -> True
+
+-- | Where the reviewers' resumes stand, as @state await@ polls them ('awaitStep').
+data Await
+    = -- | No resume is awaited: each resumed agent handed back, or none was resumed.
+      Landed
+    | -- | A resume is awaited within its window.
+      InWindow
+    | -- | These reviewers' resumes outlived their window: the kernel stops waiting on them.
+      Expired (NonEmpty Slot.Slot)
+    deriving stock (Eq, Show)
+
+-- | How long a resumed reviewer has to hand back, from its first hand-back: user decision 09df5609:63.
+resumeWindow :: NominalDiffTime
+resumeWindow = 10 * 60
+
+{- | Where the reviewers' resumes stand at this time, by the run's log and
+state. A reviewer's resume is awaited while its RESUME is advised
+('reviewersAtOnce') and while its continuation runs ('Reviewer.resuming');
+its window opens at the hand-back of its last sent worker, whose time only
+the log holds. A @reviewer_stopped@ ends both, so a stopped one is awaited
+no more.
+-}
+awaitStep :: UTCTime -> NonEmpty Envelope -> RunState -> Await
+awaitStep now logged state = case (NonEmpty.nonEmpty (filter expired awaited), awaited) of
+    (Just slots, _) -> Expired slots
+    (Nothing, _ : _) -> InWindow
+    (Nothing, []) -> Landed
+  where
+    awaited =
+        [slot | ResumeReviewer _ slot _ <- reviewersAtOnce state]
+            <> Reviewer.resuming state.reviewers
+    {- The window runs from the latest of the slot's hand-backs: its last
+    sent worker's span's end, or the lead's record of a hand-back. A slot
+    whose hand-back the log lacks has no window left to wait out. -}
+    expired slot = all ((<= now) . addUTCTime resumeWindow) (handBacks slot)
+    handBacks slot =
+        [ line.ts
+        | line <- toList logged
+        , Event.SpanEnded span' _ _ _ <- [line.event]
+        , Just span' == Reviewer.lastSent state.reviewers slot
+        ]
+            <> [ line.ts
+               | line <- toList logged
+               , Event.ReviewerMoved moved (Event.ReviewerHandedBack _ _) <- [line.event]
+               , moved == slot
+               ]
 
 -- | The verifiers' await: the state of a pr-review run's group of verifiers.
 verifiersAwait :: StateName

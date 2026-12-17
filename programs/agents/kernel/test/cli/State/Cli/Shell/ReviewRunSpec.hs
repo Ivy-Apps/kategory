@@ -15,12 +15,14 @@ import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Projection.Registry qualified as Registry
 import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Time (addUTCTime)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Protocol.Hook (spanEndedSource)
@@ -1424,6 +1426,47 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 brief
                     `shouldContain` ["Files still to read, the others read already: src/Ui.hs"]
 
+        it
+            "stops waiting on a resumed reviewer once its window ends, and sends its successor"
+            $ \world -> do
+                resume <- filter ("RESUME " `Text.isPrefixOf`) <$> resumeAdvised world
+                modifyIORef' world $ \w -> w {clock = addUTCTime (9 * 60 + 30) w.clock}
+                awaited <- succeeded =<< state world ["await"]
+
+                map (take 4 . Text.words) resume
+                    `shouldBe` [["RESUME", "a1", "--reviewer", "blockers@api"]]
+                count "reviewer_stopped" world `shouldReturn` 1
+                awaited
+                    `shouldContain` ["SPAWN blockers-reviewer --reviewer blockers@api background: no"]
+
+        it
+            "has the lead await again, never resend, while a resumed reviewer's window is open"
+            $ \world -> do
+                _ <- resumeAdvised world
+                awaited <- succeeded =<< state world ["await"]
+
+                (take 1 awaited, filter ("RESUME " `Text.isPrefixOf`) awaited)
+                    `shouldBe` (["RUN state await"], [])
+
+        it "stays at review_agents while a resumed reviewer works, until it hands back" $
+            \world -> do
+                _ <- resumeAdvised world
+                _ <- succeeded =<< hook world "begin" (agentStartedAs "blockers-reviewer" "a1")
+                working <- succeeded =<< state world ["next"]
+                _ <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            ( handedBackBy
+                                "blockers-reviewer"
+                                "a1"
+                                (reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"] "blockers@api")
+                            )
+                landed <- succeeded =<< state world ["await"]
+
+                (take 1 working, take 1 landed) `shouldBe` (["RUN state await"], [triageAdvice])
+
         it "takes a READY that left assigned files unread at Low, handing nothing over" $ \world -> do
             atShardsAt "low" world
             for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
@@ -2351,6 +2394,29 @@ shards api and ui, and seams, which waits on both.
 -}
 atShards :: IORef World -> IO ()
 atShards = atShardsAt "balanced"
+
+{- | A run whose harness continues agents, at review_agents with one shard,
+api, whose blockers reviewer a1 handed back with files unread, its other
+reviewers done, and @state next@ advised a1's RESUME: the lines it printed.
+-}
+resumeAdvised :: IORef World -> IO [Text]
+resumeAdvised world = do
+    modifyIORef' world $ \w -> w {env = Map.insert "STATE_CONTINUER" "SendMessage" w.env}
+    atShards world
+    for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+    _ <-
+        succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
+    _ <- succeeded =<< planShards world
+    spawnReviewer world "a1" "blockers@api"
+    _ <-
+        succeeded
+            =<< hook
+                world
+                "handback"
+                (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+    handsBackReady world "a2" "house-rules@api"
+    handsBackReady world "a3" "G1@api"
+    succeeded =<< state world ["next"]
 
 -- | 'atShards' at this Fuel.
 atShardsAt :: Text -> IORef World -> IO ()

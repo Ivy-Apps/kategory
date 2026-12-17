@@ -620,6 +620,10 @@ data Refusal
       OutOfBudget Cap Natural
     | -- | A move off a group's 'State.Category.Flow.Await' while this many of its children have yet to hand back.
       StillOpen Natural
+    | {- | A move off a group's 'State.Category.Flow.Await' while a reviewer's
+      resumed agent works ('Reviewer.resuming'): @state await@ waits for it.
+      -}
+      ResumeRuns
     | -- | An @extend@ where no budget the user may extend holds the run.
       NothingToExtend
     | -- | An override names a state the flow does not have, or more than one.
@@ -1944,7 +1948,10 @@ walked g state n scope outcome@(AnyOutcome _ some) = do
         -- The fold reads one log: the shell checks against the parent's ('reviewHolds').
         ParentLog _ -> Right ()
     case (edge.to == At from, awaitedOpen g state from) of
-        (False, open) | open > 0 -> Left (StillOpen open)
+        (False, open)
+            | open > 0 -> case Reviewer.resuming state.reviewers of
+                _ : _ -> Left ResumeRuns
+                [] -> Left (StillOpen open)
         _ -> Right ()
     meters <- spend g state (RecordedOutcome some)
     fans <- Bifunctor.first FanRefused (effect.fanned state.fans)
