@@ -339,7 +339,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
             (take 1 byHand, take 1 launched)
                 `shouldBe` ( ["RUN state show"]
-                           , ["RUN fake-relay " <> run <> " 1 '/engineer resume " <> run <> "'"]
+                           , [relayLine run]
                            )
 
     it "prints the launch line state next prints as a context handover's last line" $ \world -> do
@@ -353,8 +353,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         advised <- succeeded =<< state world ["next"]
 
         (take 1 (reverse handedOver), take 1 advised)
-            `shouldBe` ( ["RUN fake-relay " <> run <> " 1 '/engineer resume " <> run <> "'"]
-                       , ["RUN fake-relay " <> run <> " 1 '/engineer resume " <> run <> "'"]
+            `shouldBe` ( [relayLine run]
+                       , [relayLine run]
                        )
 
     it "names the user's resume line once a root run handed over with no launcher" $ \world -> do
@@ -453,7 +453,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         launched <- succeeded =<< state world ["next"]
 
         take 1 launched
-            `shouldBe` ["RUN fake-relay " <> run <> " 1 '/engineer resume " <> run <> "'"]
+            `shouldBe` [relayLine run]
 
     it "hands over rather than brief a child run while it drains" $ \world -> do
         _ <- boundLead world
@@ -706,6 +706,12 @@ bigWork =
     , "checker"
     , "qa-runner"
     ]
+
+{- | The launch line of a run the fake relay starts in the worktree's top,
+its first restart: it runs from any directory.
+-}
+relayLine :: Text -> Text
+relayLine run = "RUN cd /work && fake-relay " <> run <> " 1 '/engineer resume " <> run <> "'"
 
 -- | The lead's session bound to a Balanced run at the gather's research state, as its @state init@'s hook binds it; the run's id.
 boundLead :: IORef World -> IO Text
