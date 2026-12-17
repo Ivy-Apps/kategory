@@ -394,7 +394,7 @@ on no slot.
 -}
 continued ::
     Fuel -> Slot -> SpanId -> SpanId -> ReviewerWork -> Maybe ReviewerWork
-continued fuel reviewer = Work.continued kind fuel reviewer
+continued = Work.continued kind
 
 {- | A reviewer's worker's span ended: @READY@ does the reviewer, @FAILED@
 or @BLOCKED@ or no hand-back fails it, so a retry may follow, and a

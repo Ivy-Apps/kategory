@@ -686,7 +686,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                         | (before, Work.Attempt {origin = Work.Continued _}) <-
                             zip (Work.attemptsOf work slot) (drop 1 (Work.attemptsOf work slot))
                         ]
-                        || any (not . Work.isSent . (.origin)) (take 1 (Work.attemptsOf work slot))
+                        || not (all (Work.isSent . (.origin)) (take 1 (Work.attemptsOf work slot)))
                 failedIn work slot = Reviewer.lifecycle fuel work slot == Reviewer.Failed
                 twoSlots = [testsSlot, g1]
             cover
