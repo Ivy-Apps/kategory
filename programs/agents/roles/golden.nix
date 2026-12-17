@@ -12,7 +12,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   checker = {
@@ -36,7 +35,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   engineer = {
@@ -87,7 +85,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   implementer = {
@@ -102,7 +99,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   pr-describer = {
@@ -117,7 +113,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   pr-simplifier = {
@@ -132,7 +127,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   pr-visualizer = {
@@ -147,7 +141,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
     ];
   };
   qa-planner = {
@@ -161,7 +154,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   qa-runner = {
@@ -190,7 +182,6 @@
       "shared/building.md"
       "topics/engineering.md"
       "topics/checks.md"
-      "topics/glossary.md"
       "topics/fuel.md"
     ];
   };
@@ -205,7 +196,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
       "topics/fuel.md"
     ];
   };
@@ -219,7 +209,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   verifier = {
@@ -232,7 +221,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   requirement-reviewer = {
@@ -246,7 +234,6 @@
       "shared/bar.md"
       "shared/regressions.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   skill-dry-run = {
@@ -258,7 +245,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   tenx-audit = {
@@ -270,7 +256,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   qa-evidence = {
@@ -282,7 +267,6 @@
     operations = [ ];
     prose = [
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   blockers-reviewer = {
@@ -296,7 +280,6 @@
       "shared/bar.md"
       "shared/blockers.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   regressions-reviewer = {
@@ -310,7 +293,6 @@
       "shared/bar.md"
       "shared/regressions.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   house-rules-reviewer = {
@@ -323,7 +305,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   data-model-reviewer = {
@@ -337,7 +318,6 @@
       "shared/bar.md"
       "shared/data-model.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   tests-reviewer = {
@@ -350,7 +330,6 @@
     prose = [
       "shared/bar.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   review-lead = {
@@ -386,7 +365,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   skeptic = {
@@ -400,7 +378,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   spike = {
@@ -415,7 +392,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
       "topics/checks.md"
     ];
   };
@@ -430,7 +406,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
   generalizer = {
@@ -444,7 +419,6 @@
     prose = [
       "shared/researching.md"
       "topics/engineering.md"
-      "topics/glossary.md"
     ];
   };
 }

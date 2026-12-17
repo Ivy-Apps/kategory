@@ -154,6 +154,8 @@ let
         fakeProof = "fake proof";
         delegated = "delegated";
         repoRules = "ours fill the gaps";
+        batching = "parallel tool calls";
+        contextBudget = "the budget the context guard names";
       };
     in
     import ./lib/passes/owned.nix {
@@ -171,6 +173,7 @@ let
           phrases = [
             phrase.handbackWords
             phrase.handbackCap
+            phrase.contextBudget
           ];
         }
         {
@@ -197,7 +200,10 @@ let
         }
         {
           owner = ./instructions/agent.md;
-          phrases = [ phrase.repoRules ];
+          phrases = [
+            phrase.repoRules
+            phrase.batching
+          ];
         }
         {
           owner = ./roles/shared/bar.md;
@@ -355,25 +361,61 @@ let
       folders // lib.mapAttrs (_: profileLib.fold) (slots // givenProfiles)
     );
 
-  # Law: every role's render holds roles/shared/common.md exactly once, and the
-  # lead's render none of it. The base profile is in every setup, and no other
-  # profile lists it.
-  commonCheck =
+  # Law, per row: a role's render holds `file` exactly once if the role is in
+  # `holders`, else not at all, and the lead's render (the main session) holds
+  # it once iff `lead`. The base profile is in every setup, and no other
+  # profile lists these files.
+  holdsCheck =
     let
       inherit (profiles.base) instructions;
-      common = toString ./roles/shared/common.md;
-      held = files: lib.count (file: toString file == common) files;
-      wrong = lib.filterAttrs (
-        _: role: held (instructionsLib.renderRole instructions role.instructions) != 1
-      ) roles;
+      roleNames = lib.attrNames roles;
+      withCapability =
+        capability: lib.attrNames (lib.filterAttrs (_: role: lib.elem capability role.capabilities) roles);
+      leads = withCapability "delegate";
+      table = [
+        {
+          file = ./roles/shared/common.md;
+          holders = roleNames;
+          lead = false;
+        }
+        {
+          file = ./instructions/topics/glossary.md;
+          holders = leads;
+          lead = true;
+        }
+        {
+          file = ./instructions/topics/checks.md;
+          holders = withCapability "edit" ++ leads ++ [ "checker" ];
+          lead = true;
+        }
+        {
+          file = ./instructions/topics/fuel.md;
+          holders = lib.intersectLists (lib.attrNames fuelSkills) roleNames;
+          lead = true;
+        }
+      ];
+      held = file: files: lib.count (held: toString held == toString file) files;
+      expected = holds: if holds then 1 else 0;
+      wrongIn =
+        {
+          file,
+          holders,
+          lead,
+        }:
+        lib.attrNames (
+          lib.filterAttrs (
+            name: role:
+            held file (instructionsLib.renderRole instructions role.instructions)
+            != expected (lib.elem name holders)
+          ) roles
+        )
+        ++ lib.optional (held file (instructionsLib.renderLead instructions) != expected lead) "the lead";
+      wrong = lib.concatMap (row: map (who: "${baseNameOf row.file} in ${who}") (wrongIn row)) table;
     in
     assert lib.assertMsg (
-      wrong == { }
-    ) "common: these roles do not hold common.md exactly once: ${toString (lib.attrNames wrong)}";
-    assert lib.assertMsg (
-      held (instructionsLib.renderLead instructions) == 0
-    ) "common: the lead's render holds common.md";
-    pkgs.writeText "common-check" "";
+      wrong == [ ]
+    ) "holds: a render holds a file a wrong number of times: ${lib.concatStringsSep ", " wrong}";
+    pkgs.writeText "holds-check" "";
 
   # A folded profile narrowed to what this host can run: servers whose secrets it
   # lacks dropped, secret names resolved to their paths. Its hook files become
@@ -494,8 +536,8 @@ in
       path = dedupLib.check;
     }
     {
-      name = "common";
-      path = commonCheck;
+      name = "holds";
+      path = holdsCheck;
     }
     {
       name = "modes";

@@ -21,7 +21,9 @@ it in `forRole`, which `renderRole` gives every role and `renderLead` never
 reads (`agents-lib.md`). A rule every agent needs stays in
 `instructions/agent.md`. The Checks block, `instructions/topics/checks.md`,
 reaches only a role whose step rows name it: a builder, `checker`, `spike`,
-`qa-runner` and the leads.
+`qa-runner` and the leads. The glossary, `instructions/topics/glossary.md`,
+reaches only the leads (`leadProse`, `reviewLeadProse`): a worker's own
+prose defines each term it uses, so a worker never needs it.
 
 - A `role.nix` is a function of `{ role }` returning the identity only:
   `description`, `instructions` (its own `role.md`), `tier`, `effort` and

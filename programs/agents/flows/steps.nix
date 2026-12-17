@@ -39,18 +39,18 @@ let
   # run rules the lead reads at every step it decides to run or skip, and the
   # lead's run-log rules.
   leadProse = engProse ++ [
+    "topics/glossary.md"
     "topics/checks.md"
     "topics/fuel.md"
     "topics/fuel-lead.md"
     "topics/state-lead.md"
   ];
 
-  # The engineering instructions and the glossary. The Fuel rules go only to
-  # a role with Fuel rows (`fuelSkills` in programs/agents/default.nix).
-  engProse = [
-    "topics/engineering.md"
-    "topics/glossary.md"
-  ];
+  # The engineering instructions. The glossary goes only to a lead (leadProse,
+  # reviewLeadProse): a worker's own prose defines the terms it uses. The Fuel
+  # rules go only to a role with Fuel rows (`fuelSkills` in
+  # programs/agents/default.nix).
+  engProse = [ "topics/engineering.md" ];
 
   # A role that reads and reports, changing nothing: the large-fixes
   # re-review's `reviewer`, a review-lead's lanes and requirement groups, the
@@ -94,13 +94,14 @@ let
     );
 
   # The review-lead's own sweeps and judging read Blockers and Data model. A
-  # lead, it runs checks and has Fuel rows.
+  # lead, it reads the glossary, runs checks and has Fuel rows.
   reviewLeadProse =
     reviewProse [
       "shared/blockers.md"
       "shared/data-model.md"
     ]
     ++ [
+      "topics/glossary.md"
       "topics/checks.md"
       "topics/fuel.md"
     ];
@@ -133,13 +134,11 @@ let
   spawnMode = "in the background or not as its SPAWN line says";
 
   # A code-writing role's prose: building.md points at the engineering
-  # instructions, so the two travel together, its checks, and the glossary of
-  # its brief.
+  # instructions, so the two travel together, and its checks.
   buildingProse = [
     "shared/building.md"
     "topics/engineering.md"
     "topics/checks.md"
-    "topics/glossary.md"
   ];
 
   # What every refine pass holds to, and where it writes its findings: the

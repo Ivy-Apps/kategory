@@ -20,8 +20,10 @@ paths:
   with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
   `refactorer`, `review-lead`. `fuel-lead.md` (the run rules: Confirm, skips,
   `extend`) and `state-lead.md` (the lead's run log: gaps) are also in
-  `engineer`, which runs a flow. `glossary.md` (the harness's terms) is in
-  every role but `checker` and `qa-runner`. Plain committed markdown.
+  `engineer`, which runs a flow. `glossary.md` (the harness's terms) is also
+  in the leads, `engineer` and `review-lead`, and in no worker: a worker's
+  own prose defines the terms it uses (`shared/building.md` defines Slice).
+  Plain committed markdown.
 - `topics/engineering.md` - the coding style and engineering principles, in
   the lead and every role that writes, reviews or researches code (all but
   `checker`). Its `@tests@` becomes the store path of
@@ -38,8 +40,12 @@ paths:
   sets, `append` concatenates each keeping the first occurrence, `empty` is its
   identity. `renderLead` gives the lead `forAll` and `forLead`, `renderRole` a
   role `forAll`, `forRole` and its own fragments, both sorted stably by layer.
-  `default.nix`'s `common` check holds the law: every role's render holds
-  `common.md` exactly once, the lead's none of it.
+  `default.nix`'s `holds` check holds the law per file of its table: a role's
+  render holds the file once if the role is a holder, else never, and the
+  lead's render once iff the row says so. Rows: `common.md` (every role, no
+  lead), `glossary.md` (the leads), `checks.md` (`edit` roles, the leads,
+  `checker`) and `fuel.md` (the `fuelSkills` roles), the last three also in
+  the lead.
 - `profile.nix` - the profile monoid. `mkProfile` throws on an unknown field, or
   a skill or MCP server not in its catalog. `append` unions lists keeping the
   first occurrence, appends instructions, and **throws when one key gets two
