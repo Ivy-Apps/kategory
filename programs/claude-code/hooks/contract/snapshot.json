@@ -368,7 +368,11 @@
       ],
       "cwd": "sub",
       "hook_runs_in_cwd": true,
-      "agent_type": "probe"
+      "agent_type": "probe",
+      "line_0": {
+        "type": "user",
+        "content": "Run the probe. SPAWN-TAG"
+      }
     },
     {
       "event": "PreToolUse",
@@ -731,7 +735,11 @@
       ],
       "cwd": "sub",
       "hook_runs_in_cwd": true,
-      "agent_type": "probe-failing"
+      "agent_type": "probe-failing",
+      "line_0": {
+        "type": "user",
+        "content": "Fail on purpose. SPAWN-TAG"
+      }
     },
     {
       "event": "PostToolUseFailure",

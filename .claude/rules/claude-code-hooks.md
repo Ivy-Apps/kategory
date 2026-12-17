@@ -98,6 +98,13 @@ and `effort`. A line lacking a time, model or count is no request. The lead's
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
 `$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
 
+Every subagent event names the agent's `prompt` (`agent.prompt`): the text
+of line 0 of its own transcript, a `user` line whose `message.content` is
+the spawn's prompt byte for byte. Claude's hooks never send the prompt, and
+that format is undocumented: a line 0 that does not match, or none yet,
+gives none. `probe-agents-hooks` pins that line 0 holds it at
+`SubagentStart`.
+
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
 one (only when the agent's last block is text), else the last text of the
 agent's own transcript tail, which Claude may not have flushed yet. The
@@ -142,11 +149,16 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
   the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
   same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
-  named; on `Agent`, `tool_response.agentId` binds a spawned worker to
-  its spawner's run and links it to the span its spawn's `tool_use_id`
-  opened. It fires at launch for a background spawn, after the
-  hand-back for a foreground one, so a hand-back seen first is stashed in
-  `handback-<agent_id>.json` and recorded at the bind.
+  named. A spawned worker binds at its `SubagentStart` to the newest open
+  span of its role no agent holds whose brief equals its `prompt`, and to
+  that span's run; with no prompt yet, at its first later hook that names
+  one, before a hand-back is recorded. Identical prompts of one role are
+  interchangeable spans. No hook rewrites the spawn's input. On `Agent`,
+  `tool_response.agentId` binds a worker still unbound to the span its
+  spawn's `tool_use_id` opened. It fires at launch for a background spawn,
+  after the hand-back for a foreground one. A hand-back seen before any
+  bind is stashed in `handback-<agent_id>.json` and recorded at the bind.
+  Each bind logs `span_bound`.
 - **Resolution.** A hook acts on the caller's bound run; only the lead falls
   back to its `cwd`, the live run the store places at that worktree. A
   subagent's `cwd` is its spawner's. Once the bound
@@ -179,11 +191,12 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   role.
 - **Begin.** `SubagentStart` tells a lead role, and a review-lead at a
   review fork, its run starts at the `state init` line in its prompt. A
-  worker in a run gets one job's brief: the one open span of its role no
-  other agent holds, which it binds. With
-  none or several, or a reply over the 10,000-unit context cap, it gets one
-  line naming `state brief --self`. An agent already bound keeps its job.
-  With no run in its cwd, a worker gets nothing: its prompt is its brief.
+  worker in a run gets the brief of the span it binds by its prompt
+  (**Binding**); with no prompt, the one open span of its role no other
+  agent holds. A brief over the 10,000-unit context cap prints the
+  `state brief` command that reads it. A worker it cannot bind yet gets
+  nothing: its prompt is its brief. An agent already bound keeps its job.
+  With no run in its cwd, a worker gets nothing either.
   `UserPromptExpansion` of a typed lead skill (`/engineer`,
   `/10x-engineer` or `/architect`), and `PreToolUse` on `Skill`
   naming one, tell it to begin with `state` and mark it a lead. The typed
