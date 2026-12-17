@@ -43,6 +43,7 @@ import State.Review.Handback (
     parseBlock,
     parseVerdicts,
     renderBlockError,
+    verdictRepairs,
  )
 import State.Review.Log (DiffFile (..), Raise (..), RaisedIn (..), ReviewLog)
 import State.Review.Log qualified as Log
@@ -68,6 +69,7 @@ import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.Fan qualified as Fan
 
 -- | What settling an attempt of a slot reads besides its hand-back.
 data AttemptCtx = AttemptCtx
@@ -193,7 +195,8 @@ data Checked
     deriving stock (Eq, Show)
 
 {- | How a verifier group's attempt settles: a 'FindingVerified' for each
-verdict that passed, kept however it settles; @READY@ once every finding of
+verdict that passed, kept however it settles, each followed by the repair
+reading its line took; @READY@ once every finding of
 the group has a verdict, logged before or passed here; else rejected, its
 reason naming each finding still without one and why, which its retry
 reads. A head that did not fetch rejects it with that reason.
@@ -214,7 +217,13 @@ settleVerdicts findings logged message = \case
             (knownNonBlank ("the head did not fetch to check the verdicts: " <> why))
         )
     Checked checked ->
-        ( [FindingVerified fid verdict | (fid, Right verdict) <- checked]
+        ( concat
+            [ FindingVerified fid verdict
+                : map
+                    (Observed . HandbackRepaired Fan.verifier fid)
+                    (foldMap verdictRepairs (Map.lookup fid written))
+            | (fid, Right verdict) <- checked
+            ]
         , maybe
             (Told ReadyWord)
             ( Rejected
@@ -234,7 +243,8 @@ settleVerdicts findings logged message = \case
             (Just (Left refusal), _) -> renderRefusal refusal
             (_, Just line) -> "its line does not fit the grammar: " <> line
             _ -> "no verdict"
-    malformed = [(fid, line) | MalformedVerdict fid line <- (verdictsOf message).errors]
+    VerdictBlock written errors = verdictsOf message
+    malformed = [(fid, line) | MalformedVerdict fid line <- errors]
 
 -- | A verifier's verdicts below its hand-back's line 1 ('parseVerdicts').
 verdictsOf :: Text -> VerdictBlock

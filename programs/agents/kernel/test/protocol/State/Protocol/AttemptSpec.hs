@@ -293,6 +293,31 @@ spec = describe "State.Protocol.Attempt" $ do
                                 )
                            )
 
+        it
+            "log a repair after each passed verdict whose line was reread, none for one as written" $
+            fst
+                ( settleVerdicts
+                    (first :| [second])
+                    Map.empty
+                    ("READY\n" <> slipped <> "\n2.blockers.2 unproven \"no caller reaches it\"\n")
+                    (Checked [(first, Right unproven), (second, Right unproven)])
+                )
+                `shouldBe` [ FindingVerified first unproven
+                           , Observed
+                                (HandbackRepaired (AgentRole "verifier") first (VerdictReread slipped))
+                           , FindingVerified second unproven
+                           ]
+
+        it "log no repair for a reread verdict the shell refused" $
+            fst
+                ( settleVerdicts
+                    (first :| [])
+                    Map.empty
+                    ("READY\n" <> slipped <> "\n")
+                    (Checked [(first, Left (QuoteNotAt apiLine))])
+                )
+                `shouldBe` []
+
         it "reject a head that did not fetch, logging nothing" $
             settleVerdicts (first :| []) Map.empty "READY\n" (Unread "no such commit")
                 `shouldBe` ( []
@@ -332,6 +357,10 @@ apiLine = quoted "src/Api.hs" 3 "x = 1"
 proven, unproven :: Verification
 proven = Proven Minor apiLine Nothing FixKept
 unproven = Unproven (reason "no caller reaches it")
+
+-- | 'unproven' on 'first' with its reason unquoted: it reads only once repaired.
+slipped :: Text
+slipped = "2.blockers.1 unproven no caller reaches it"
 
 here :: GapArea
 here = GapArea (flattened "review_agents")

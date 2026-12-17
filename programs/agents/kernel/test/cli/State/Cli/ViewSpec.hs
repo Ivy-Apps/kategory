@@ -224,10 +224,16 @@ spec = describe "the texts that need no run" $ do
                             (findingId "1.blockers.4")
                             (ExposureUnread "publik")
                         )
+                    , Observed
+                        ( HandbackRepaired
+                            (AgentRole "verifier")
+                            (findingId "1.blockers.4")
+                            (VerdictReread "1.blockers.4 unproven no caller reaches it")
+                        )
                     ]
             showRun steps g (runAt events) (toList (logOf (started :| events)))
                 `shouldSatisfy` Text.isInfixOf
-                    "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n"
+                    "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
 
         it "lists no labels when no line carries one" $
             showRun
