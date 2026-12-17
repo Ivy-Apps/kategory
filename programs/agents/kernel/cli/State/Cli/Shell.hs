@@ -532,7 +532,6 @@ import State.Step.Artifact (
  )
 import State.Step.Artifact qualified as Artifact
 import State.Step.Catalog (outcome)
-import State.Step.Fan (fanNamed)
 import State.Step.Fuel (Outcome (LevelSet))
 import State.Step.ReviewRun qualified as ReviewRun
 import State.Table (Steps, familyOf, parseRoles, parseSteps)
@@ -2088,17 +2087,16 @@ runAnswer steps call found want = case want of
                         (Nothing, Nothing, Left refusal) -> spanAlone refusal
                         (Nothing, Nothing, Right (written, after)) ->
                             let opened = take (length opening) written
-                                (new, advice, out) = adviceOf steps facts told Nothing tool stamp after
+                                (new, advice, _) = adviceOf steps facts told Nothing tool stamp after
                                 warning = case (advice.action, spawned) of
                                     (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
                                     _ -> Nothing
-                                {- A recorded spawn tells its child's budget, and a spawn at a
-                                fan-out's await what it recorded, instead of the advice:
+                                {- A spawn tells what it recorded, and a recorded child its
+                                budget, never the advice: the lead read it at state next, and
                                 parallel spawns would each repeat it. Its events are still written. -}
-                                shown = case (opened, atFanOut after.state.at) of
-                                    ([], False) -> out.text
-                                    ([], True) -> recordedLines written
-                                    (_ : _, _) ->
+                                shown = case opened of
+                                    [] -> recordedLines written
+                                    _ : _ ->
                                         (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
                              in ( map (.envelope) written <> new
                                 , shown <> foldMap (<> "\n") warning
@@ -2423,13 +2421,6 @@ runAnswer steps call found want = case want of
         pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
-
--- | Whether the run waits at a fan-out's await, such as the 10x's @engineers@.
-atFanOut :: Node -> Bool
-atFanOut = \case
-    At place -> isJust (fanNamed place.name)
-    Out -> False
-    Exit -> False
 
 {- | A store that is not this kernel's, or a newer kernel's, or with other
 projections than a refusing open allows, is bad input: the user moves,

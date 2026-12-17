@@ -935,6 +935,18 @@ spec = describe "state-hook over the doubles" $ do
                         ("state: the advice is SPAWN simplify-plan, not implementer" `Text.isInfixOf`)
 
             it
+                "tells a lead spawning the advised role only what it recorded, not the advice again"
+                $ \world -> do
+                    _ <-
+                        drive world ([Record ["fuel.set", "balanced"]] <> throughDerisk <> [Planned])
+
+                    said <- hook world "spawn" (spawned "simplify-plan")
+
+                    run <- runOf world
+                    contextOf said
+                        `shouldBe` Just ("run " <> run <> ": recorded 10 span_started -> simplify_plan\n")
+
+            it
                 "records a researcher's spawn at its research state, and its hand-back and return, which moves the waiting gather on to its notes"
                 $ \world -> do
                     _ <- drive world atResearch
