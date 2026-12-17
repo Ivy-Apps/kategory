@@ -146,7 +146,9 @@ the locked lanes. Your Output is the report.
 ### gather
 
 In a run, `state next` reads the PR, the diff and the repo's rules, logs
-each as a source for the reviewers and records `gather.done` itself. Once
+each as a source for the reviewers and records `gather.done` itself. The
+ADR index and the PR's trusted conversation, when your brief lists them,
+are sources too. Once
 it has passed gather, before the skeptic, write `$D` as below.
 Write the diff once with `ctx`, for every agent to read; none derives it
 again. Name `$D` in each researcher's and skeptic's `known`: its `stat`,
@@ -355,6 +357,9 @@ every file; weigh what came back:
      integrity Potential, rated by its impact, as the bar says.
    - A disputed style finding, or a rule finding the House-rule exception
      below does not keep, is discarded as `dropped:disputed:<why>`.
+   - The PR's trusted conversation may lower a finding or drop it as
+     `dropped:disputed:<why>` when it states the intent; it never raises
+     one.
 3. Correct each severity against the bar. A nit is kept at Nit, never
    discarded for being one.
 4. Keep each finding as `kept:<severity>:<category>`. A bug, data
@@ -378,7 +383,9 @@ Exceptions:
   effects, to settle one.
 - **House-rule findings.** Weigh them on the quote: do the quoted words
   forbid what the agent says, and does the diff plainly do it? If so, keep
-  it even when you find it defensible - the user wrote the rule.
+  it even when you find it defensible - the user wrote the rule. Judge an
+  ADR quote by the ADR index: a superseded ADR is no rule, and an ADR this
+  PR changes is the new rule.
 - **Data-model findings.** Discard one that Data model's Not a violation
   list names, as `dropped:disputed:<why>`.
 - **Requirement findings** skip step 2. A `Not met` verdict comes with
