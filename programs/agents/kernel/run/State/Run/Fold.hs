@@ -445,6 +445,11 @@ data RunState = RunState
     -}
     , agents :: Map SpanId AgentId
     -- ^ Each span's agent, as its @span_bound@ told: a resumed worker is sent to it.
+    , stoppedSpans :: Set SpanId
+    {- ^ The sent spans whose resume the kernel stopped waiting on
+    (@reviewer_stopped@), each the reviewer's latest sent worker then: its
+    agent is never resumed again, even when its continuation never started.
+    -}
     , endedNoHandback :: [Worker]
     {- ^ The workers whose span ended with no hand-back, oldest first: a
     real hand-back may still replace that end ('endSpan'), with a closing
@@ -886,6 +891,7 @@ begin g envelope = case runStart envelope.event of
                 , endedUnreported = Map.empty
                 , endedNoHandback = []
                 , agents = Map.empty
+                , stoppedSpans = Set.empty
                 , ticket = Nothing
                 , epics = Map.empty
                 , instructions = Map.empty
@@ -1406,7 +1412,13 @@ applyArm g state n = \case
             ( ( case move of
                     Event.ReviewerHandedBack told _ -> handedBack reviewer told
                     Event.ReviewerSent -> id
-                    Event.ReviewerStopped -> \moved -> moved {workers = map (stoppedOn reviewer moved.reviewers) moved.workers}
+                    Event.ReviewerStopped -> \moved ->
+                        moved
+                            { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
+                            , stoppedSpans =
+                                foldMap Set.singleton (Reviewer.lastSent moved.reviewers reviewer)
+                                    <> moved.stoppedSpans
+                            }
               )
                 <$> inReviewers (Reviewer.recorded (fuelOf state) reviewer move)
             )
