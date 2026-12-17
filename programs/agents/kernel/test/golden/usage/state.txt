@@ -28,6 +28,8 @@ Available commands:
   stop                     Stop the run, with a reason and why
   pending                  List the questions awaiting an answer
   tasks                    Print the run's reviewers and each child run
+  await                    Wait on a resumed reviewer's hand-back, then print
+                           the next step
   artifact                 Register a file or URL; 'artifact show' prints one
   note                     Note context for a fresh agent, under a topic
   epic                     Open an epic, mark it ready for review, or merged

@@ -50,7 +50,7 @@ import Data.Text.Encoding (
     encodeUtf8,
  )
 import Data.Text.IO qualified as TextIO
-import Data.Time (UTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (
     Error,
@@ -2768,6 +2768,7 @@ execute steps = \case
     Wake step ->
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
+    AwaitResumes -> awaitResumes steps
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4318,6 +4319,51 @@ wake step =
                 )
     ended run how = "run " <> runIdText run.state.run <> " " <> how <> ": no lead to wake\n"
     quietOf = Observation.Quiet . floor
+
+{- | @state await@: polls the worktree's run while a reviewer's resume is
+awaited ('Advice.awaitStep'), for at most 'awaitFor', then prints the next
+step as @state next@ does. A resume past its window is stopped first, a
+@reviewer_stopped@ per reviewer, so that step sends its successor. Each
+poll takes the run's lock and releases it before it sleeps: the resumed
+agent's hooks append its hand-back meanwhile.
+-}
+awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
+awaitResumes steps = Clock.now >>= poll . addUTCTime awaitFor
+  where
+    poll ends =
+        onRun polled >>= \case
+            NoRun -> pure (Left noRun)
+            Ran (Left failure) -> pure (Left failure)
+            Ran (Right (Just stopped)) -> fmap (before stopped) <$> next
+            Ran (Right Nothing) -> do
+                at <- Clock.now
+                if at >= ends
+                    then next
+                    else Clock.sleep awaitPoll *> poll ends
+    next = execute steps (Next NextLines)
+    polled stamp run = case Advice.awaitStep stamp.ts run.logged run.state of
+        Advice.Landed -> ([], Right (Just ""))
+        Advice.InWindow -> ([], Right Nothing)
+        Advice.Expired slots ->
+            case commit
+                stamp
+                run
+                [(Cli, ReviewerMoved slot ReviewerStopped) | slot <- toList slots] of
+                Left refusal -> ([], Left (explainIn run.g run.state refusal))
+                Right (written, _) -> (map (.envelope) written, Right (Just (recordedLines written)))
+    before stopped = \case
+        Said text -> Said (stopped <> text)
+        other -> other
+
+{- | The longest one @state await@ blocks: under Bash's 120 s default
+timeout, which moves a command to the background rather than ending it.
+-}
+awaitFor :: NominalDiffTime
+awaitFor = 100
+
+-- | How long @state await@ sleeps between two polls of the run.
+awaitPoll :: NominalDiffTime
+awaitPoll = 5
 
 -- | A handover refused for what its packet lacks: exit 2, a fix line per item.
 incomplete :: NonEmpty Missing -> Failure

@@ -40,6 +40,7 @@ module State.Run.Work.Reviewer (
     continued,
     continues,
     lastSent,
+    resuming,
     ended,
     replaced,
     moved,
@@ -436,6 +437,15 @@ lastSent work reviewer =
     listToMaybe
         [ span' | Attempt {origin = Sent span'} <- reverse (Work.attemptsOf work reviewer)
         ]
+
+-- | The live reviewers whose resumed agent works now: their latest worker a continuation that runs.
+resuming :: ReviewerWork -> [Slot]
+resuming work =
+    [ slot
+    | slot <- liveSlots work
+    , Attempt {life = Work.Runs, origin = Continued _} : _ <-
+        [reverse (Work.attemptsOf work slot)]
+    ]
 
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a

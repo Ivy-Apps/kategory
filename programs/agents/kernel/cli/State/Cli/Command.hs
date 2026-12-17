@@ -413,6 +413,11 @@ data Command
       RelayEnded
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
       Wake WakeStep
+    | {- | The lead waits on a resumed reviewer, polling its run, then gets the
+      next step. Not under @wake@: a wake is the top lead's sleeper its hooks
+      drive between turns, while this blocks inside a subagent's own turn.
+      -}
+      AwaitResumes
     | -- | The artifact a run logged at this seq: its bytes, its URL, or why neither.
       ShowArtifact EventRef
     | {- | A file or URL the worktree's run registers, derived from its
@@ -1026,6 +1031,10 @@ commandInfo steps scope argv =
                 "List the questions awaiting an answer"
                 (pure (Right (OnRun Pending)))
             , sub "tasks" "Print the run's reviewers and each child run" (pure (Right Tasks))
+            , sub
+                "await"
+                "Wait on a resumed reviewer's hand-back, then print the next step"
+                (pure (Right AwaitResumes))
             , Optparse.command
                 "artifact"
                 ( Optparse.info
@@ -2639,6 +2648,7 @@ hatchOf = \case
     RelaySuccessor {} -> Nothing
     RelayEnded -> Nothing
     Wake {} -> Nothing
+    AwaitResumes -> Nothing
     ShowArtifact {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing

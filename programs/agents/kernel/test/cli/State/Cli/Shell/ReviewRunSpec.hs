@@ -15,12 +15,14 @@ import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Projection.Registry qualified as Registry
 import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Time (addUTCTime)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Protocol.Hook (spanEndedSource)
@@ -1423,6 +1425,33 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     `shouldBe` [Just (Aeson.String "await")]
                 brief
                     `shouldContain` ["Files still to read, the others read already: src/Ui.hs"]
+
+        it
+            "stops waiting on a resumed reviewer once its window ends, and sends its successor"
+            $ \world -> do
+                modifyIORef' world $ \w -> w {env = Map.insert "STATE_CONTINUER" "SendMessage" w.env}
+                atShards world
+                for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+                _ <-
+                    succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
+                _ <- succeeded =<< planShards world
+                spawnReviewer world "a1" "blockers@api"
+                _ <-
+                    succeeded
+                        =<< hook
+                            world
+                            "handback"
+                            (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+                resume <-
+                    filter ("RESUME " `Text.isPrefixOf`) <$> (succeeded =<< state world ["next"])
+                modifyIORef' world $ \w -> w {clock = addUTCTime (9 * 60 + 30) w.clock}
+                awaited <- succeeded =<< state world ["await"]
+
+                map (take 4 . Text.words) resume
+                    `shouldBe` [["RESUME", "a1", "--reviewer", "blockers@api"]]
+                count "reviewer_stopped" world `shouldReturn` 1
+                awaited
+                    `shouldContain` ["SPAWN blockers-reviewer --reviewer blockers@api background: no"]
 
         it "takes a READY that left assigned files unread at Low, handing nothing over" $ \world -> do
             atShardsAt "low" world
