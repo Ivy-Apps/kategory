@@ -54,7 +54,6 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
-    Usage,
     Verdict,
     WatchdogWait,
     caller,
@@ -908,42 +907,25 @@ def every_count(fresh: int, read: int, written: int, output: int) -> JsonObject:
     }
 
 
-def usage_of(payload: JsonObject, disk: Reads) -> Usage | None:
-    match parse_claude(payload, TOOLS, disk):
-        case BeforeTool(usage=usage) | AgentStop(usage=usage):
-            return usage
+def peak_of(lines: list[JsonObject]) -> int | None:
+    match parse_claude(SESSION_END, TOOLS, transcripts({SESSION_END_TRANSCRIPT: lines})):
+        case SessionEnded(context_peak=peak):
+            return peak
         case other:
-            pytest.fail(f"no event with usage: {other!r}")
+            pytest.fail(f"not a session end: {other!r}")
 
 
-def test_a_hand_back_carries_the_sum_of_its_agents_requests() -> None:
-    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR})
-
-    # Each request: input 3, cache read its context less 13, cache write 10.
-    assert usage_of(HANDBACK, disk) == Usage(
-        input=40_000 + 60_000 + 70_000,
-        output=3 * 99,
-        cache_read=39_987 + 59_987 + 69_987,
-        cache_write=3 * 10,
-        context_peak=70_000,
-    )
-
-
-def test_a_request_written_over_several_lines_counts_once_by_its_last() -> None:
+def test_a_request_written_over_several_lines_counts_once_toward_the_peak() -> None:
     lines = [
         assistant("m1", every_count(1, 2, 3, output=5), THINKING),
-        assistant("m1", every_count(1, 2, 3, output=40), bash("t1", "ls")),
-        assistant("m2", every_count(10, 20, 30, output=7), THINKING),
+        assistant("m1", every_count(10, 2, 3, output=40), bash("t1", "ls")),
+        assistant("m2", every_count(1, 2, 3, output=7), THINKING),
     ]
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage == Usage(
-        input=66, output=47, cache_read=22, cache_write=33, context_peak=60
-    )
+    assert peak_of(lines) == 15
 
 
-def test_a_count_one_request_does_not_report_is_missing_not_zero() -> None:
+def test_a_request_that_does_not_report_every_input_count_sets_no_peak() -> None:
     lines = [
         assistant("m1", every_count(1, 2, 3, output=5), THINKING),
         assistant(
@@ -957,62 +939,7 @@ def test_a_count_one_request_does_not_report_is_missing_not_zero() -> None:
         ),
     ]
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage == Usage(
-        input=None, output=12, cache_read=None, cache_write=33, context_peak=6
-    )
-
-
-claude_counts = st.none() | st.integers(min_value=0, max_value=10**9)
-
-
-@given(
-    st.lists(
-        st.tuples(claude_counts, claude_counts, claude_counts, claude_counts),
-        min_size=1,
-        max_size=5,
-    )
-)
-def test_a_summed_count_is_present_iff_every_request_reports_it(
-    requests: list[tuple[int | None, int | None, int | None, int | None]],
-) -> None:
-    keys = every_count(0, 0, 0, 0).keys()
-    lines = [
-        assistant(
-            f"m{number}",
-            {key: n for key, n in zip(keys, counts, strict=True) if n is not None},
-            THINKING,
-        )
-        for number, counts in enumerate(requests)
-    ]
-
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    fresh, read, written, output = map(list, zip(*requests, strict=True))
-    for summed, reported in [
-        (usage.output, output),
-        (usage.cache_read, read),
-        (usage.cache_write, written),
-    ]:
-        assert summed == (
-            None if None in reported else sum(cast("list[int]", reported))
-        )
-    assert (usage.input is None) == (None in fresh + read + written)
-
-
-def test_a_repeated_request_counts_once_toward_the_peak_and_the_sum() -> None:
-    lines = [
-        *model_call("m1", 1_000),
-        *model_call("m2", 9_000, THINKING, bash("t1", "ls"), read("t2")),
-        *model_call("m1", 1_000),
-    ]
-
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    assert (usage.context_peak, usage.input) == (9_000, 10_000)
+    assert peak_of(lines) == 6
 
 
 @given(
@@ -1038,28 +965,16 @@ def test_the_peak_is_the_largest_request_whatever_its_repeats_and_order(
     ]
     order.shuffle(lines)
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    assert usage.context_peak == max(tokens + 13 for tokens, _ in requests.values())
+    assert peak_of(lines) == max(tokens + 13 for tokens, _ in requests.values())
 
 
-def test_an_agent_whose_transcript_cannot_be_read_has_no_usage() -> None:
-    assert usage_of(HANDBACK, NO_TRANSCRIPT) is None
+def test_a_lead_whose_transcript_cannot_be_read_has_no_peak() -> None:
+    match parse_claude(SESSION_END, TOOLS, NO_TRANSCRIPT):
+        case SessionEnded(context_peak=peak):
+            assert peak is None
+        case other:
+            pytest.fail(f"not a session end: {other!r}")
 
-
-def test_a_nested_spawns_tokens_are_its_own_not_its_parents() -> None:
-    nested = WORKER_TRANSCRIPT.with_name("agent-c3d4.jsonl")
-    disk = transcripts(
-        {
-            WORKER_TRANSCRIPT: model_call("m1", 1_000),
-            nested: model_call("n1", 50_000),
-        }
-    )
-    nested_handback = HANDBACK | {"agent_id": "c3d4", "agent_type": "researcher"}
-
-    assert usage_of(HANDBACK, disk) == Usage(1_000, 99, 987, 10, 1_000)
-    assert usage_of(nested_handback, disk) == Usage(50_000, 99, 49_987, 10, 50_000)
 
 
 SUBAGENT_STOP: JsonObject = {
@@ -1069,18 +984,6 @@ SUBAGENT_STOP: JsonObject = {
     "stop_hook_active": False,
     "agent_transcript_path": str(WORKER_TRANSCRIPT),
 }
-
-
-def test_a_subagents_stop_carries_its_usage_and_the_leads_none() -> None:
-    disk = transcripts(
-        {
-            WORKER_TRANSCRIPT: model_call("m1", 1_000),
-            MAIN_TRANSCRIPT: model_call("l1", 9_000),
-        }
-    )
-
-    assert usage_of(SUBAGENT_STOP, disk) == Usage(1_000, 99, 987, 10, 1_000)
-    assert usage_of(LEAD_STOP, disk) is None
 
 
 def requests_of(payload: JsonObject, disk: Reads) -> tuple[Request, ...]:
@@ -1191,7 +1094,7 @@ def test_a_line_with_no_effort_names_none() -> None:
     ),
     st.randoms(use_true_random=False),
 )
-def test_a_spans_usage_sums_the_requests_its_stop_carries(
+def test_a_stop_carries_each_request_once_whatever_its_repeats_and_order(
     calls: dict[str, tuple[tuple[int, int, int, int], int]], order: Random
 ) -> None:
     lines = [
@@ -1208,16 +1111,8 @@ def test_a_spans_usage_sums_the_requests_its_stop_carries(
     disk = transcripts({WORKER_TRANSCRIPT: lines})
 
     requests = requests_of(SUBAGENT_STOP, disk)
-    usage = usage_of(SUBAGENT_STOP, disk)
 
     assert sorted(request.id for request in requests) == sorted(calls)
-    assert usage is not None
-    assert (usage.input, usage.output, usage.cache_read, usage.cache_write) == (
-        sum(r.input + r.cache_read + r.cache_write for r in requests),
-        sum(r.output for r in requests),
-        sum(r.cache_read for r in requests),
-        sum(r.cache_write for r in requests),
-    )
 
 
 def answered(model: str, lines: list[JsonObject]) -> list[JsonObject]:

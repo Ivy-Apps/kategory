@@ -11,11 +11,11 @@ name is `other`, which only hooks naming no tools see.
 
 A shell call's `history` and a tool result's `context` come from the calling
 agent's own transcript, its last TAIL_BYTES only. A subagent's hand-back and
-its stop carry the `usage` of its whole transcript and its `response_model`,
-the last `message.model` there but `<synthetic>`, and a session's end the
-context peak of the lead's. Every stop, the lead's too, carries the
-`requests` of the agent's whole transcript, each by its last line, as Claude
-counted them; the lead's span `usage` stays none. A stop's `final_message`
+its stop carry the `response_model` of its whole transcript, the last
+`message.model` there but `<synthetic>`, and a session's end the context peak
+of the lead's. Every stop, the lead's too, carries the `requests` of the
+agent's whole transcript, each by its last line, as Claude counted them: the
+kernel sums them, so no event carries a summed usage. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
 the end of its transcript to the turn's prompt. Every subagent event names
@@ -105,7 +105,6 @@ from agent_hook import (
     ToolCallEnded,
     ToolName,
     ToolShape,
-    Usage,
     Verdict,
     WatchdogWait,
     append_tool_call,
@@ -413,7 +412,6 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 harness=HARNESS,
                 transcript=session_transcript,
                 call=parse_call(payload.get("tool_use_id")),
-                usage=agent_usage(handed_back),
                 response_model=answering_model(handed_back),
             )
         case {
@@ -485,7 +483,6 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 running_agents(payload.get("background_tasks")),
                 harness=HARNESS,
                 transcript=session_transcript,
-                usage=agent_usage(stopped),
                 response_model=answering_model(stopped),
                 final_message=closing_message(payload, caller, read.tail),
                 waits=lead_waits(
@@ -710,7 +707,8 @@ class ToolUse:
 @dataclass(frozen=True, slots=True)
 class ModelLine:
     """One content block of a model call: the transcript writes each block as
-    its own line, every one with the call's usage: each count it reports.
+    its own line, every one with the call's usage. `input` is all the
+    context the call sent, None unless it reports every count of it;
     `context` is the context it sent from the counts it reports, 0 with none;
     `texts` the text it wrote, none blank; `model` the model that answered,
     None when the line names none or Claude wrote the line itself.
@@ -719,7 +717,7 @@ class ModelLine:
     when the line lacks a fact it needs."""
 
     request_id: RequestId | None
-    usage: Usage
+    input: int | None
     context: int
     tool_uses: list[ToolUse]
     texts: list[str]
@@ -806,7 +804,7 @@ def whole_lines(path: Path) -> list[bytes]:
 
 
 def spanned(lines: list[ModelLine], caller: Caller) -> list[ModelLine]:
-    """The model calls a span's usage sums: a subagent's own, from its whole
+    """The model calls a span's model is read from: a subagent's own, from its whole
     transcript, for its subagents write their own. The lead runs no span, so
     it has none."""
     match caller:
@@ -858,28 +856,11 @@ def last_text(lines: list[ModelLine]) -> str | None:
     )
 
 
-def agent_usage(lines: list[ModelLine]) -> Usage | None:
-    """The sum over the agent's requests and their context peak. A count is
-    summed only when every request reports it, and there is none with no
-    request."""
-    match [line.usage for line in requests(lines)]:
-        case []:
-            return None
-        case usages:
-            return Usage(
-                summed([usage.input for usage in usages]),
-                summed([usage.output for usage in usages]),
-                summed([usage.cache_read for usage in usages]),
-                summed([usage.cache_write for usage in usages]),
-                context_peak(lines),
-            )
-
-
 def context_peak(lines: list[ModelLine]) -> int | None:
     """The most context one request sent: the largest `input` of a request,
     None when none reports it."""
     return max(
-        (line.usage.input for line in requests(lines) if line.usage.input is not None),
+        (line.input for line in requests(lines) if line.input is not None),
         default=None,
     )
 
@@ -897,11 +878,6 @@ def requests(lines: list[ModelLine]) -> list[ModelLine]:
     names no request: Claude wrote it itself (`<synthetic>`)."""
     last = {line.request_id: line for line in lines if line.request_id is not None}
     return list(last.values())
-
-
-def summed(counts: list[int | None]) -> int | None:
-    known = [count for count in counts if count is not None]
-    return sum(known) if len(known) == len(counts) else None
 
 
 def shell_history(
@@ -962,7 +938,7 @@ def parse_model_line(line: bytes) -> ModelLine | None:
                 RequestId(request_id)
                 if isinstance(request_id, str) and request_id
                 else None,
-                request_usage(message.get("usage")),
+                sent_tokens(message.get("usage")),
                 context_tokens(message.get("usage")),
                 [
                     use
@@ -1070,10 +1046,10 @@ def answered_by(model: Json) -> ModelId | None:
             return None
 
 
-def request_usage(usage: Json) -> Usage:
-    """One request's counts in the contract's terms. Claude's `input_tokens`
-    leaves out what the cache read and wrote, so `input`, all the context the
-    request sent, adds both, and is known only when all three are."""
+def sent_tokens(usage: Json) -> int | None:
+    """All the context a request sent. Claude's `input_tokens` leaves out what
+    the cache read and wrote, so this adds both, and is known only when all
+    three are."""
     match usage:
         case dict() as counts:
             fresh, read, written = (
@@ -1086,17 +1062,16 @@ def request_usage(usage: Json) -> Usage:
             )
             match fresh, read, written:
                 case int(), int(), int():
-                    sent = fresh + read + written
+                    return fresh + read + written
                 case _:
-                    sent = None
-            return Usage(sent, claude_count(counts, "output_tokens"), read, written)
+                    return None
         case _:
-            return Usage()
+            return None
 
 
 def context_tokens(usage: Json) -> int:
     """All the context a call sent, from the counts it reports: fresh input
-    plus what the cache read and wrote. Unlike a span's `input`, a call that
+    plus what the cache read and wrote. Unlike `sent_tokens`, a call that
     leaves a count out still sizes its context: the guard needs one."""
     match usage:
         case dict() as counts:
