@@ -7,7 +7,7 @@ as JSON on stdout, or nothing, which allows:
              harness,
              transcript_path, launch_dir, tool, call, input, output, source,
              request_model, provider_name, origin, history, context,
-             skill, running, usage, response_model, final_message, error_type,
+             skill, running, response_model, final_message, error_type,
              detail, reason, context_peak_tokens, waits, requests}
     stdout: beforeTool: {decision: allow | deny, reason, context, updatedInput}
             sessionStart, afterTool, agentStart, promptExpansion: {context}
@@ -53,19 +53,12 @@ spawner tool starting a spawn for the lead; a wire that leaves it out or
 A beforeTool or afterTool names its tool call (`call`, the harness's own id of
 it, OpenTelemetry's `gen_ai.tool.call.id`), `null` when the harness gives none:
 a spawn's afterTool shares its beforeTool's. A hand-back's beforeTool and an
-agentStop carry the tokens the agent's own requests used, its subagents' aside
-(`usage`), `null` when unknown and on every other beforeTool:
-
-    usage: {input_tokens?, output_tokens?, cache_read_input_tokens?,
-            cache_write_input_tokens?, context_peak_tokens?} | null
-
-`input_tokens` counts the cached ones too. `context_peak_tokens` is the most
-context one of those requests sent, its cached tokens too: how full the
-agent's context got. A count the harness does not report is left out, never 0.
-Beside it, `response_model` names the model that answered those requests,
-the provider's own id of it (`gen_ai.response.model`), the last one when
-they name several; `null` when unknown. A wire that leaves it out reads as
-`null`.
+agentStop name the model that answered the agent's own requests
+(`response_model`), the provider's own id of it (`gen_ai.response.model`),
+the last one when they name several; `null` when unknown and on every other
+beforeTool. A wire that leaves it out reads as `null`. No event carries a
+summed token count: the kernel sums an agent's `requests`, and ignores the
+`usage` key an older backend still sends.
 
 An agentStop also lists the model requests the agent made (`requests`), one
 item per request, the lead's too, [] when the backend cannot tell; a wire
@@ -83,7 +76,7 @@ stop's own, so no item names them:
 logged it, UTC as `YYYY-MM-DDTHH:MM:SS.mmmZ`, and `model` the one that
 answered. `source` says whose counts they are: `hook`, Claude Code's, or
 `plugin`, OpenCode's, which names no `effort`. The counts are the harness's
-own, not `usage`'s: `input_tokens` leaves out what the cache read and wrote,
+own: `input_tokens` leaves out what the cache read and wrote,
 and Claude Code's `output_tokens` holds the reasoning while OpenCode's leaves
 it out. `cache_write_input_tokens` is all the cache wrote, the 5m and 1h ones
 its split by lifetime. A key marked `?` is `null` when unknown.
@@ -269,19 +262,6 @@ class ContextSize:
 
 
 @dataclass(frozen=True, slots=True)
-class Usage:
-    """The tokens an agent's own requests used; a count not reported is None,
-    never 0. `input` includes the cached tokens; `context_peak` is the most
-    context one request sent, its cached tokens too."""
-
-    input: int | None = None
-    output: int | None = None
-    cache_read: int | None = None
-    cache_write: int | None = None
-    context_peak: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class ByHook:
     """Counts Claude Code logged, read by its hook: `effort` the level the
     request ran at, None when it names none."""
@@ -368,9 +348,8 @@ class SessionStart:
 @dataclass(frozen=True, slots=True)
 class BeforeTool:
     """A tool is about to run. `call` is the harness's id of the call, None
-    when it gives none; `usage` is a hand-back's, None for every other tool,
-    and `response_model` the model that answered its requests, None when
-    unknown and for every other tool. `provider` is a spawn's: that of the
+    when it gives none; `response_model` is a hand-back's: the model that
+    answered its requests, None when unknown and for every other tool. `provider` is a spawn's: that of the
     model its `input.model` names, None when the harness does not tell it,
     and for every other tool. A provider
     with no string `input.model` is no wire's: parsing refuses it. `denied`
@@ -388,7 +367,6 @@ class BeforeTool:
     transcript: Path | None = field(default=None, kw_only=True)
     launch_dir: Path | None = field(default=None, kw_only=True)
     call: CallId | None = field(default=None, kw_only=True)
-    usage: Usage | None = field(default=None, kw_only=True)
     response_model: ModelId | None = field(default=None, kw_only=True)
     provider: ProviderName | None = field(default=None, kw_only=True)
     origin: Origin = field(default=Origin.AGENT, kw_only=True)
@@ -445,8 +423,8 @@ class PromptExpansion:
 class AgentStop:
     """An agent stops, the lead when `caller` is Root. `running` is the
     session's background agents still running, maybe the stopping one;
-    `usage` the tokens its own requests used and `response_model` the model
-    that answered them, each None when unknown; `final_message` its closing
+    `response_model` the model that answered its own requests, None when
+    unknown; `final_message` its closing
     text, None when it left none or the harness gives none; `waits` the
     watchdog's waits in its last turn, oldest first; `requests` the model
     requests it made, each once. It is no hand-back: a hand-back is a call of
@@ -459,7 +437,6 @@ class AgentStop:
     harness: Harness = field(kw_only=True)
     transcript: Path | None = field(default=None, kw_only=True)
     launch_dir: Path | None = field(default=None, kw_only=True)
-    usage: Usage | None = field(default=None, kw_only=True)
     response_model: ModelId | None = field(default=None, kw_only=True)
     final_message: str | None = field(default=None, kw_only=True)
     waits: tuple[WatchdogWait, ...] = field(default=(), kw_only=True)
@@ -794,7 +771,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
             "call": None | str() as call,
             "input": dict() as tool_input,
             "history": list() as history,
-            "usage": usage,
         } as wire:
             return BeforeTool(
                 SessionId(session),
@@ -807,7 +783,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 transcript=parse_transcript(transcript),
                 launch_dir=parse_launch_dir(launch_dir),
                 call=None if call is None else CallId(call),
-                usage=parse_usage(usage),
                 response_model=parse_response_model(wire.get("response_model")),
                 provider=parse_spawn_provider(
                     tool_input.get("model"), wire.get("provider_name")
@@ -893,7 +868,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
             "launch_dir": launch_dir,
             "lead_role": lead_role,
             "running": list() as running,
-            "usage": usage,
             "final_message": None | str() as final_message,
             "waits": list() as waits,
         } as wire:
@@ -905,7 +879,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 harness=Harness(harness),
                 transcript=parse_transcript(transcript),
                 launch_dir=parse_launch_dir(launch_dir),
-                usage=parse_usage(usage),
                 response_model=parse_response_model(wire.get("response_model")),
                 final_message=final_message,
                 waits=tuple(parse_wait(wait) for wait in waits),
@@ -1023,15 +996,6 @@ def absolute_normalised(path: str) -> bool:
             return False
 
 
-USAGE_KEYS = (
-    "input_tokens",
-    "output_tokens",
-    "cache_read_input_tokens",
-    "cache_write_input_tokens",
-    "context_peak_tokens",
-)
-
-
 def parse_model(model: Json, provider: Json) -> Model | None:
     """A provider names no model alone: one with no model is an error."""
     match model, parse_provider(provider):
@@ -1086,17 +1050,6 @@ def parse_provider(provider: Json) -> ProviderName | None:
             return ProviderName(name)
         case _:
             raise ValueError(f"provider_name {provider!r} is not a string")
-
-
-def parse_usage(usage: Json) -> Usage | None:
-    """The tokens an agent used: each count a non-negative integer, or left out."""
-    match usage:
-        case None:
-            return None
-        case dict() if set(usage) <= set(USAGE_KEYS):
-            return Usage(*(parse_count(usage.get(key)) for key in USAGE_KEYS))
-        case _:
-            raise ValueError(f"not a usage: {usage!r}")
 
 
 def parse_response_model(model: Json) -> ModelId | None:
@@ -1261,7 +1214,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             return json.dumps(common | {"skill": skill, "args": args})
         case AgentStop(
             running=running,
-            usage=usage,
             response_model=response_model,
             final_message=final_message,
             waits=waits,
@@ -1271,7 +1223,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                 common
                 | {
                     "running": list(running),
-                    "usage": emit_usage(usage),
                     "response_model": response_model,
                     "final_message": final_message,
                     "waits": [emit_wait(wait) for wait in waits],
@@ -1285,7 +1236,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             call=call,
             input=tool_input,
             history=history,
-            usage=usage,
             response_model=response_model,
             provider=provider,
             origin=origin,
@@ -1298,7 +1248,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "call": call,
                     "input": tool_input,
                     "history": list(history),
-                    "usage": emit_usage(usage),
                     "response_model": response_model,
                     "provider_name": provider,
                     "origin": origin.value,
@@ -1357,25 +1306,6 @@ def emit_caller(caller: Caller | None) -> JsonObject:
             return {
                 "agent": {"id": agent_id, "role": role, "prompt": prompt},
                 "lead_role": None,
-            }
-
-
-def emit_usage(usage: Usage | None) -> Json:
-    match usage:
-        case None:
-            return None
-        case Usage():
-            counts = (
-                usage.input,
-                usage.output,
-                usage.cache_read,
-                usage.cache_write,
-                usage.context_peak,
-            )
-            return {
-                key: count
-                for key, count in zip(USAGE_KEYS, counts, strict=True)
-                if count is not None
             }
 
 
