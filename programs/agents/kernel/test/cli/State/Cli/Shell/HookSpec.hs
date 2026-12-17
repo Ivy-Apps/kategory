@@ -48,6 +48,7 @@ import State.Run.Event (
     Session (..),
     SpanEnding (WithHandback),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     TokenWord (ReadyWord),
     Told (Told),
@@ -941,6 +942,93 @@ spec = describe "state-hook over the doubles" $ do
                 _ <- hook world "bind" (spawnResultOf "implementer" "i1")
 
                 filter (== "span_bound") <$> loggedEvents world `shouldReturn` ["span_bound"]
+
+            it
+                "continues an implementer's ended span when it starts again, so its stop ends the continuation"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- started world "i1"
+                    _ <-
+                        succeeded
+                            =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+
+                    _ <- started world "i1"
+                    _ <- succeeded =<< hook world "stop" (agentStop "implementer" "i1" [])
+
+                    spans <- spanStarts world
+                    origins <- spanOrigins world
+                    bound <- spanBinds world
+                    ends <- spanEnds world
+                    origins `shouldBe` Fresh : map Continues (take 1 spans)
+                    bound `shouldBe` [(span', AgentId "i1") | span' <- spans]
+                    ends `shouldBe` spans
+
+            -- An older kernel reads the continues key away, but refuses the span_bound right after it (ADR 0023).
+            it "logs a continuation's span_bound right after its span_started" $ \world -> do
+                _ <- drive world twoSlices
+                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                _ <- started world "i1"
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+
+                _ <- started world "i1"
+
+                envelopes <- logged world
+                let continuations =
+                        [ continued.seq
+                        | continued@Envelope {event = SpanStarted SpanStart {origin = Continues _}} <-
+                            envelopes
+                        ]
+                    followers =
+                        [ next.event
+                        | (continued, next) <- zip envelopes (drop 1 envelopes)
+                        , continued.seq `elem` continuations
+                        ]
+                (length continuations, followers)
+                    `shouldBe` (1, [SpanBound (SpanId seq') (AgentId "i1") | seq' <- continuations])
+
+            it
+                "logs nothing more for an implementer's start replayed after it continued its span"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- started world "i1"
+                    _ <-
+                        succeeded
+                            =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+                    _ <- started world "i1"
+                    before' <- logged world
+
+                    _ <- started world "i1"
+
+                    logged world `shouldReturn` before'
+
+            it
+                "continues a spawned lead's span its hand-back ended, in its spawner's run, when it starts again"
+                $ \world -> do
+                    tenX <- twoLeadsSpawned world
+                    child <- childOf world tenX "t1"
+                    handedUp world child "1"
+                    _ <-
+                        succeeded
+                            =<< hook
+                                world
+                                "handback"
+                                (handedBackBy "engineer" "e1" ("READY https://pr/1\nRun: " <> child <> "\n"))
+                    before' <- spanBinds world
+
+                    _ <- hook world "begin" (agentStartedAs "engineer" "e1")
+
+                    spans <- spanStarts world
+                    origins <- spanOrigins world
+                    bound <- spanBinds world
+                    let newest = length spans - 1
+                    (drop newest origins, drop (length before') bound)
+                        `shouldBe` ( [Continues span' | (span', AgentId "e1") <- before']
+                                   , [(span', AgentId "e1") | span' <- drop newest spans]
+                                   )
 
         describe "spawn" $ do
             it "records no spawn of a lead its run binds none of, as the route denies it" $ \world -> do
@@ -2035,6 +2123,18 @@ request requestId =
 spanStarts :: IORef World -> IO [SpanId]
 spanStarts world =
     (\envelopes -> [SpanId e.seq | e <- envelopes, SpanStarted _ <- [e.event]])
+        <$> logged world
+
+-- | How each span the run's log started began, oldest first.
+spanOrigins :: IORef World -> IO [SpanOrigin]
+spanOrigins world =
+    (\envelopes -> [start.origin | e <- envelopes, SpanStarted start <- [e.event]])
+        <$> logged world
+
+-- | The spans the run's log ended, oldest first.
+spanEnds :: IORef World -> IO [SpanId]
+spanEnds world =
+    (\envelopes -> [span' | e <- envelopes, SpanEnded span' _ _ _ <- [e.event]])
         <$> logged world
 
 -- | The binds the run's log holds, each span to its agent, oldest first.

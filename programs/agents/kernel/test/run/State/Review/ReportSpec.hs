@@ -106,6 +106,7 @@ import State.Run.Event (
     Model (..),
     Response (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     TokenWord (..),
     Told (..),
@@ -761,6 +762,7 @@ spec = describe "State.Review.Report" $ do
                 ((`Model` Nothing) <$> model)
                 Nothing
                 NoRepo
+                Fresh
             )
     ended span' usage =
         SpanEnded

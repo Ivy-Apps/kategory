@@ -339,6 +339,7 @@ genEvent =
                         <*> Gen.maybe genModel
                         <*> Gen.maybe (StateName <$> genText)
                         <*> genCheckout
+                        <*> Gen.choice [pure Fresh, Continues . SpanId <$> genIJsonNatural]
                     )
         , SpanEnded . SpanId
             <$> genIJsonNatural

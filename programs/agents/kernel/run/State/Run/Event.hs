@@ -36,6 +36,7 @@ module State.Run.Event (
     Provider (..),
     SpanId (..),
     SpanStart (..),
+    SpanOrigin (..),
     Checkout (..),
     SpanEnding (..),
     Told (..),
@@ -652,7 +653,17 @@ data SpanStart = SpanStart
     -}
     , checkout :: Checkout
     -- ^ The git checkout the subagent works in, as it spawned.
+    , origin :: SpanOrigin
     }
+    deriving stock (Eq, Show)
+
+{- | How a span began: its agent was spawned, or an agent whose span ended
+started again (a message resumed it) and continues that span's work. A
+continuation keeps the role, family, brief, parent and checkout of the span
+it continues, and is the same worker: it spends no budget and works no plan
+node ('State.Run.Fold').
+-}
+data SpanOrigin = Fresh | Continues SpanId
     deriving stock (Eq, Show)
 
 {- | Where a subagent works: in no git repository, or in a checkout (a

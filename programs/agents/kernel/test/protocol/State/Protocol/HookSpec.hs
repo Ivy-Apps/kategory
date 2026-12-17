@@ -66,6 +66,7 @@ import State.Run.Event (
     Session (..),
     SessionId (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -1280,6 +1281,7 @@ spec = describe "the hooks" $ do
                                     Nothing
                                     Nothing
                                     NoRepo
+                                    Fresh
                                 )
                             ]
                         )

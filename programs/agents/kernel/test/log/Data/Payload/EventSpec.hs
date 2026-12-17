@@ -171,6 +171,7 @@ import State.Run.Event (
     Source (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     StateName (..),
@@ -652,6 +653,7 @@ spec = describe "Data.Payload.Event" $ do
                         Nothing
                         step
                         checkout
+                        Fresh
                     )
             spawnedAt step = spawnedIn step NoRepo
             startedAs payload =
@@ -1959,6 +1961,7 @@ eventGoldens =
                 (absolutePath "/work/p3-parser")
                 (Sha "89abcdef0123456789abcdef0123456789abcdef")
             )
+            Fresh
         )
         :| [ SpanStarted
                 ( SpanStart
@@ -1970,6 +1973,7 @@ eventGoldens =
                     Nothing
                     Nothing
                     NoRepo
+                    Fresh
                 )
            , SpanStarted
                 ( SpanStart
@@ -1981,6 +1985,7 @@ eventGoldens =
                     (Just (Model "deepseek-v4" Nothing))
                     Nothing
                     NoRepo
+                    Fresh
                 )
            ]
     , SpanEnded

@@ -277,6 +277,8 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
+    SpanStart (..),
     Start (..),
     StateName (..),
     Stop,
@@ -1257,7 +1259,12 @@ applyArm g state n = \case
         (\after -> after {refused = Nothing})
             <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
-    SpanStarted start ->
+    {- A continuation is the same worker at work again: open, so its end
+    and the drain count it, but on no plan node, so it spends no reviewer or
+    verifier budget, and its end moves or fails none. -}
+    SpanStarted SpanStart {role, family, origin = Continues _} ->
+        going (Right state {workers = state.workers <> [Worker role family n OnNoNode]})
+    SpanStarted start@SpanStart {origin = Fresh} ->
         let worker =
                 Worker
                     start.role

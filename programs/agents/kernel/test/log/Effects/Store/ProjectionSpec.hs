@@ -200,6 +200,7 @@ import State.Run.Event (
     SliceMove (SliceMerged),
     Source (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -694,6 +695,7 @@ spec = describe "Effects.Store.Projection" $ do
                         (Just (Model "a-model" Nothing))
                         (Just (StateName "implementers"))
                         (InRepo (absolutePath "/work/s1") base)
+                        Fresh
                     )
             endedAt seq' model =
                 SpanEnded
@@ -1735,6 +1737,7 @@ spanRow n parent =
             (Just (Model "a-model" Nothing))
             (Just (StateName "research"))
             NoRepo
+            Fresh
         )
         epoch
         Nothing

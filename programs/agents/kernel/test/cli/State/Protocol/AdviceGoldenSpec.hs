@@ -80,6 +80,7 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     Stop (..),
@@ -437,6 +438,7 @@ sliceScenes =
                 Nothing
                 Nothing
                 NoRepo
+                Fresh
             )
     -- The span the events end with ends with no hand-back: its seq follows the start, the Fuel and 'toSlice'.
     endedSilently events =
@@ -634,7 +636,7 @@ begins =
             )
           | (kind, begun) <-
                 [ ("leads a fork", LeadsFork)
-                , ("span closed", SpanClosed)
+                , ("continuing", Continuing (SpanId 3))
                 , ("unresolved", Unresolved)
                 ]
           ]
