@@ -487,6 +487,7 @@ library review-testlib
     , kategory:flows-testlib
     , kategory:review
     , kategory:testlib
+    , network-uri
     , text
     , time
 
