@@ -8,6 +8,8 @@ module State.E2E.Drive (
     handedOverLaunchedApart,
     bridgeWorktree,
     relayedTenX,
+    handedOverTenX,
+    relayWorktreeOf,
     lawRuns,
     tenXAtFanOut,
     Stopped (..),
@@ -181,11 +183,23 @@ bridgeWorktree repo =
         "bridge-cse_x"
 
 {- | A 10x run in a repo of its own, as @~/.10x/<run>@ is, its lead
-launched in a bridge worktree of the repo, relayed once: its repo, its id
-and the relay worktree its successor starts in, in the repo.
+launched in a bridge worktree of the repo, relayed once: its repo and the
+relay worktree its successor starts in, in the repo.
 -}
-relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, Text, FilePath)
+relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, FilePath)
 relayedTenX bin hookBin repo = do
+    (tenX, _, run) <- handedOverTenX bin hookBin repo
+    let relayDir = relayWorktreeOf repo run
+    relayed <- succeeded =<< state bin tenX relaySuccessor
+    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
+    pure (tenX, relayDir)
+
+{- | A 10x run in a repo of its own, as @~/.10x/<run>@ is, its lead
+launched in a bridge worktree of the repo, handed over: its repo, the
+bridge and its id.
+-}
+handedOverTenX :: FilePath -> FilePath -> Repo -> IO (Repo, Repo, Text)
+handedOverTenX bin hookBin repo = do
     let tenX = repo {work = repo.root </> "tenx"}
     createDirectory tenX.work
     git tenX ["init", "-q"]
@@ -198,11 +212,12 @@ relayedTenX bin hookBin repo = do
             Null
             tenX
             ["--notes", tenX.work, "--goal", "ship it"]
-    let relayDir = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
     _ <- succeeded =<< state bin tenX contextHandover
-    relayed <- succeeded =<< state bin tenX relaySuccessor
-    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
-    pure (tenX, run, relayDir)
+    pure (tenX, bridge, run)
+
+-- | The relay's own worktree of the run in the repo, @<repo>/.claude/worktrees/relay-<run>@.
+relayWorktreeOf :: Repo -> Text -> FilePath
+relayWorktreeOf repo run = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
 
 {- | The runs the projection law holds on, each set up in a fresh repo: an
 engineer's that ran its path, with a gap and a stopgap, and a 10x's at its
