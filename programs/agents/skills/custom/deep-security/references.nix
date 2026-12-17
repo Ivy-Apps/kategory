@@ -5,7 +5,8 @@
 # kernel must not print. This file ships in the skill folder, whose build
 # refuses any text naming that home path.
 #
-# `lines` is the rendered lines, `check` the laws of the set check below.
+# `lines` is the rendered lines; `check` proves `checked` refuses a list that
+# differs from the folder.
 { lib }:
 let
   references = [

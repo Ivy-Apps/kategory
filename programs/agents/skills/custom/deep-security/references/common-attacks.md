@@ -1,8 +1,8 @@
 # Common attacks - the DEEP blockers checklist
 
 Read at DEEP depth, after the Blockers step 1 sweep in your instructions
-and before any topic reference your brief names. It condenses the OWASP Top 10:2025 and the 2025 CWE Top
-25 to what a diff can show. Run the greps at the bottom on `$D/diff` first,
+and before any topic reference your brief names. It condenses the OWASP Top
+10:2025 and the 2025 CWE Top 25 to what a diff can show. Run the greps at the bottom on `$D/diff` first,
 then walk the checklist against every place the diff takes input from outside
 the process. A hit you cannot refute is a blocker: name the attacker, the entry
 point and the gain, as Blockers says.

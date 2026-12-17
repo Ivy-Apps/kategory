@@ -544,8 +544,7 @@ sliceBrief steps g state agent slice =
 and hand-back hooks read, where it reads the diff, the security references
 (above the findings, so a cut paste keeps them), on a retry why the last
 hand-back was rejected, then each finding of the group with no verdict yet. A
-finding's id, place and kept severity stay outside
-the fence; its title, why and fix are a reviewer's words, so they sit in an
+finding's id, place and kept severity stay outside the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
 gathered sources a verifier reads, fenced as a reviewer's

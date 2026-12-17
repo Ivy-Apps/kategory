@@ -2926,7 +2926,7 @@ briefPrinted world argv = do
 
 -- | At @review_agents@: 'groupedReviewers' planted by a code tier, no worker sent.
 grouped :: IORef World -> IO ()
-grouped = plantedAt "code" []
+grouped = groupedAt "code"
 
 {- | 'grouped' in a review a subagent started (@--child@): not strict, it
 keeps the hatches a lead takes when a hook misses.

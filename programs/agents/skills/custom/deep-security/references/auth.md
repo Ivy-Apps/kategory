@@ -2,10 +2,9 @@
 
 Read at DEEP depth when your brief names this file and its "read when"
 matches the diff, after the Blockers step 1 sweep in your instructions.
-Run the greps at the bottom on
-`$D/diff` first, then walk the checklist against every route, handler,
-middleware, token, session and policy the diff touches. A hit you cannot refute
-is a blocker: name the attacker, the entry point and the gain, as Blockers says.
+Run the greps at the bottom on `$D/diff` first, then walk the checklist
+against every route, handler, middleware, token, session and policy the diff
+touches. A hit you cannot refute is a blocker: name the attacker, the entry point and the gain, as Blockers says.
 
 Contents: Trigger; Checklist (Missing and broken authorization, Authentication, Sessions and cookies, Tokens: JWT, API keys, OAuth and OIDC, Browser boundary: CSRF and CORS); Grep, on the diff; Sources.
 
