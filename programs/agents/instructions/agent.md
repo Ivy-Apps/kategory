@@ -52,27 +52,15 @@ the full check on the final state of every change. Ours fill the gaps.
   you".
 - Security and data safety never yield.
 
-## Checks
+## Tool calls
 
-A full check (`just check`, the whole test suite) takes minutes. Spend it once.
-
-- While iterating, run the narrowest check that covers the edit: one test, a
-  typecheck, a single `nix build .#checks.<system>.<name>`.
-- Never chain steps the full check already runs: no build, test or lint in
-  front of a `just check` that runs them.
-- Foreground Bash caps at 10 minutes. A check that may pass that runs under
-  `timeout 590` and reruns on exit 124 if a rerun resumes it, since the wait
-  guard blocks waiting on a log. If no rerun resumes it, a subagent hands back.
+- Batch independent reads, searches and edits as parallel tool calls in one
+  turn. A call that needs an earlier result waits for it. Edits to one file
+  depend on each other, so only edits to different files run together.
+- Edit refuses a file you did not Read, and a shell print (`cat`, `sed -n`,
+  `head`, `tail`) does not count.
 - Search with `rg`: `grep` may be ugrep, which rejects bounded repeats
   (`.{0,250}`).
-
-## Context budget
-
-- Stay under the budget the context guard names. Past it: if you changed
-  files, commit, and push if the branch is pushed. Then hand back a short
-  note - files touched, decisions, what remains, how to verify - and stop.
-  Your caller continues with a fresh agent briefed from that note.
-- A lead hands over at its handover limit instead, as `state-lead.md` says.
 
 ## Writing for people
 

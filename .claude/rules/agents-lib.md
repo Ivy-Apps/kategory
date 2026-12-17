@@ -9,16 +9,19 @@ paths:
 ### Instructions
 
 - `instructions/agent.md` - what every agent gets, subagent roles included.
-  What only a subagent needs (asking its caller, hand-back, its checks) is in
-  `roles/shared/common.md`, the base profile's `forRole`, so a lead never
-  reads it.
-  `lead.md`, `topics/fuel.md`, `topics/fuel-lead.md`, `topics/glossary.md`
-  and `topics/state-lead.md` are for the agent leading a session, with
-  `fuel.md` also in the roles that vary by Fuel: `engineer`, `researcher`,
-  `refactorer`, `review-lead`, `reviewer`, and `fuel-lead.md` (the run rules:
-  Confirm, skips, `extend`) and `state-lead.md` (the lead's run log: gaps)
-  also in `engineer`, which runs a flow. `glossary.md` (the harness's terms)
-  is in every role but `checker` and `qa-runner`. Plain committed markdown.
+  What only a subagent needs (asking its caller, hand-back, its context
+  budget) is in `roles/shared/common.md`, the base profile's `forRole`, so a
+  lead never reads it.
+  `lead.md`, `topics/checks.md`, `topics/fuel.md`, `topics/fuel-lead.md`,
+  `topics/glossary.md` and `topics/state-lead.md` are for the agent leading a
+  session. `checks.md` (the one Checks block) is also in the roles that run
+  checks: the builders (`shared/building.md`'s roles), `checker`, `spike`,
+  `qa-runner`, `engineer` and `review-lead`. `fuel.md` is also in the roles
+  with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
+  `refactorer`, `review-lead`. `fuel-lead.md` (the run rules: Confirm, skips,
+  `extend`) and `state-lead.md` (the lead's run log: gaps) are also in
+  `engineer`, which runs a flow. `glossary.md` (the harness's terms) is in
+  every role but `checker` and `qa-runner`. Plain committed markdown.
 - `topics/engineering.md` - the coding style and engineering principles, in
   the lead and every role that writes, reviews or researches code (all but
   `checker`). Its `@tests@` becomes the store path of

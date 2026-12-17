@@ -35,18 +35,20 @@ let
     "upgrader"
   ];
 
-  # The engineering instructions, the Fuel rules, the run rules the lead
-  # reads at every step it decides to run or skip, and the lead's run-log rules.
+  # The engineering instructions and glossary, the checks, the Fuel rules, the
+  # run rules the lead reads at every step it decides to run or skip, and the
+  # lead's run-log rules.
   leadProse = engProse ++ [
+    "topics/checks.md"
+    "topics/fuel.md"
     "topics/fuel-lead.md"
     "topics/state-lead.md"
   ];
 
-  # The engineering instructions, the Fuel rules without the run rules and the
-  # glossary: a role that varies by Fuel but runs no flow.
+  # The engineering instructions and the glossary. The Fuel rules go only to
+  # a role with Fuel rows (`fuelSkills` in programs/agents/default.nix).
   engProse = [
     "topics/engineering.md"
-    "topics/fuel.md"
     "topics/glossary.md"
   ];
 
@@ -91,15 +93,25 @@ let
       .${role} or [ ]
     );
 
-  # The review-lead's own sweeps and judging read Blockers and Data model.
-  reviewLeadProse = reviewProse [
-    "shared/blockers.md"
-    "shared/data-model.md"
-  ];
+  # The review-lead's own sweeps and judging read Blockers and Data model. A
+  # lead, it runs checks and has Fuel rows.
+  reviewLeadProse =
+    reviewProse [
+      "shared/blockers.md"
+      "shared/data-model.md"
+    ]
+    ++ [
+      "topics/checks.md"
+      "topics/fuel.md"
+    ];
 
   # A research role's prose: researching.md, the rules every role that finds
   # facts follows, on top of the engineering instructions.
   researchProse = [ "shared/researching.md" ] ++ engProse;
+
+  # The researcher's own rows add its Fuel rules: of the research roles, only
+  # it has Fuel rows.
+  researcherProse = researchProse ++ [ "topics/fuel.md" ];
 
   # What a research step's prompt holds, `notes` the earlier notes it names.
   researchPrompt =
@@ -121,10 +133,12 @@ let
   spawnMode = "in the background or not as its SPAWN line says";
 
   # A code-writing role's prose: building.md points at the engineering
-  # instructions, so the two travel together, and the glossary of its brief.
+  # instructions, so the two travel together, its checks, and the glossary of
+  # its brief.
   buildingProse = [
     "shared/building.md"
     "topics/engineering.md"
+    "topics/checks.md"
     "topics/glossary.md"
   ];
 
@@ -316,7 +330,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researcherProse;
       ops = [ ];
       flows = planningFlows ++ [ "review" ];
     };
@@ -349,7 +363,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researcherProse;
       ops = [ ];
       flows = planningFlows ++ [
         "review"
@@ -755,7 +769,7 @@ in
           "shell"
         ];
         skills = [ ];
-        prose = [ ];
+        prose = [ "topics/checks.md" ];
         ops = [ ];
       };
       inherit inspect;
@@ -769,7 +783,10 @@ in
           "web"
         ];
         skills = [ ];
-        prose = [ "topics/engineering.md" ];
+        prose = [
+          "topics/engineering.md"
+          "topics/checks.md"
+        ];
         ops = [ ];
       };
       # The /qa skill's planner.
@@ -808,7 +825,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse;
+        prose = researchProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
     };

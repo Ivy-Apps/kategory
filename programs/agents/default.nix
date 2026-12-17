@@ -171,6 +171,11 @@ let
           phrases = [
             phrase.handbackWords
             phrase.handbackCap
+          ];
+        }
+        {
+          owner = ./instructions/topics/checks.md;
+          phrases = [
             phrase.checkHandback
             phrase.longCheck
           ];
@@ -234,6 +239,7 @@ let
         name = "engineering-tests.md";
       };
     }}";
+    checks = topic ./instructions/topics/checks.md;
     fuel = topic ./instructions/topics/fuel.md;
     fuelLead = topic ./instructions/topics/fuel-lead.md;
     glossary = topic ./instructions/topics/glossary.md;
@@ -286,6 +292,7 @@ let
       layer = "role";
       file = ./roles/shared/researching.md;
     };
+    "topics/checks.md" = topics.checks;
     "topics/engineering.md" = topics.engineering;
     "topics/fuel.md" = topics.fuel;
     "topics/fuel-lead.md" = topics.fuelLead;

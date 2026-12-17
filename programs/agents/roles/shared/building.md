@@ -5,11 +5,7 @@ the repo's written rules your instructions' Repo rules list: they hold rules
 your prompt does not.
 
 Edit code with Read and Edit, never `sed -i`: a shell edit fails silently or
-hits the wrong match. Edit refuses a file you did not Read, and a shell print
-(`cat`, `sed -n`, `head`, `tail`) does not count.
-
-Run your checks in the foreground: never start your own check in the
-background and poll it.
+hits the wrong match.
 
 Read the branch diff by your brief's `Diff:` line, else as the engineering
 instructions say.

@@ -16,9 +16,12 @@ and that lane's reviewer, `shared/regressions.md` `regressions-reviewer` and
 `requirement-reviewer`.
 
 `shared/common.md` is what every worker needs: asking its caller, the
-hand-back, its checks. No step row names it: the base profile lists it in
-`forRole`, which `renderRole` gives every role and `renderLead` never reads
-(`agents-lib.md`). A rule every agent needs stays in `instructions/agent.md`.
+hand-back, its context budget. No step row names it: the base profile lists
+it in `forRole`, which `renderRole` gives every role and `renderLead` never
+reads (`agents-lib.md`). A rule every agent needs stays in
+`instructions/agent.md`. The Checks block, `instructions/topics/checks.md`,
+reaches only a role whose step rows name it: a builder, `checker`, `spike`,
+`qa-runner` and the leads.
 
 - A `role.nix` is a function of `{ role }` returning the identity only:
   `description`, `instructions` (its own `role.md`), `tier`, `effort` and
