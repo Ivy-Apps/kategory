@@ -126,7 +126,6 @@ headerRule = \case
 
 -- | A path's directories and its file name, the last segment.
 data Segments = Segments [Text] Text
-    deriving stock (Eq, Show)
 
 segments :: Path -> Segments
 segments path = case Text.breakOnEnd "/" (pathText path) of

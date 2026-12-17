@@ -908,13 +908,7 @@ spec = describe "Data.Payload.Event" $ do
 
     it
         "reads a version 1 diff index's generated flags as the generated filter, or none (FilesFiltered)"
-        $ let gatheredDiff files =
-                reviewRows
-                    { event =
-                        ReviewGathered
-                            Log.Gathered
-                            (Log.DiffIndex (Log.Diff Nothing Nothing Nothing files Nothing))
-                    }
+        $ let gatheredDiff files = gatheredIndex files Nothing
               file raw filtered = Review.diffFile (Review.path raw) Log.Modified filtered []
            in (.event)
                 <$> known
@@ -932,13 +926,7 @@ spec = describe "Data.Payload.Event" $ do
                     (gatheredDiff [file "a.lock" (Just Generated), file "src/A.hs" Nothing]).event
 
     describe "a diff index's line counts" $ do
-        let gatheredDiff lines' =
-                reviewRows
-                    { event =
-                        ReviewGathered
-                            Log.Gathered
-                            (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
-                    }
+        let gatheredDiff = gatheredIndex []
             decodedWith payload =
                 decodeRow shipped (eventRow (gatheredDiff Nothing)) {Row.payload = payload}
         it "reads lines added and removed" $
@@ -968,13 +956,7 @@ spec = describe "Data.Payload.Event" $ do
                     )
 
     describe "a diff file's test marks" $ do
-        let gatheredFile file =
-                reviewRows
-                    { event =
-                        ReviewGathered
-                            Log.Gathered
-                            (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [file] Nothing))
-                    }
+        let gatheredFile file = gatheredIndex [file] Nothing
             unmarked = Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing []
             decodedWith fileJson =
                 decodeRow
@@ -997,12 +979,7 @@ spec = describe "Data.Payload.Event" $ do
                 [ "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_spans\":[{\"start\":9,\"end\":3}],\"hunks\":[]}"
                 , "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_attr\":\"unspecified\",\"hunks\":[]}"
                 ]
-                `shouldSatisfy` all
-                    ( \case
-                        Unknown _ -> True
-                        Known _ -> False
-                        Retired _ -> False
-                    )
+                `shouldSatisfy` all (malformed . known)
 
     describe "a shard's scope" $ do
         let shard scope =
@@ -2436,6 +2413,16 @@ reviewRows =
         , head = Just (Sha "0123456789abcdef0123456789abcdef01234567")
         , session = Nothing
         , event = stepTook (ReviewRows (Sha "abc123"))
+        }
+
+-- | 'reviewRows' as a gathered diff index of these files and line counts.
+gatheredIndex :: [Log.DiffFile] -> Maybe Lines -> Envelope
+gatheredIndex files lines' =
+    reviewRows
+        { event =
+            ReviewGathered
+                Log.Gathered
+                (Log.DiffIndex (Log.Diff Nothing Nothing Nothing files lines'))
         }
 
 -- | Picks of row A, with R1 met.

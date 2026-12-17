@@ -884,7 +884,8 @@ data DiffFolder = DiffFolder
 quoted), each change from @status@, row for row in the same order, and the
 hunks from the @\@\@@ headers inside each file's range of @diff@. Its filter
 is the one 'classify' gives from its attributes and its change's 'Defaults';
-its marks, the ones 'readMarks' reads from its attributes and hunks. A folder whose files disagree is a bug: 'Left'.
+its marks, the ones 'readMarks' reads from its attributes and hunks. A folder
+whose files disagree is a bug: 'Left'.
 
 A path 'parsePath' refuses, with a space or a colon, is left out: no finding
 can name it, and the reviewers still read it in the diff.
@@ -905,7 +906,7 @@ diffIndex folder = do
   where
     file byPath (raw, first, final) change = do
         let section = slice first final
-        hunks <- traverse hunkText (hunkSections section)
+        (hunks, texts) <- unzip <$> traverse hunkText (hunkSections section)
         pure $ do
             path <- parsePath raw
             change' <- change
@@ -915,8 +916,8 @@ diffIndex folder = do
                     { path
                     , change = change'
                     , filtered = classify given path (defaultsOf change' section)
-                    , marks = readMarks (attrState TestAttr given) path (map snd hunks)
-                    , hunks = map fst hunks
+                    , marks = readMarks (attrState TestAttr given) path texts
+                    , hunks
                     }
     diffLines = Text.lines folder.diff
     slice first final = take (final - first + 1) (drop (first - 1) diffLines)
@@ -933,7 +934,7 @@ defaultsOf = \case
             . take 40
             . mapMaybe (Text.stripPrefix "+")
             . drop 1
-            . dropWhile (not . Text.isPrefixOf "@@ ")
+            . dropWhile (not . isHunkHeader)
     Modified -> const PathRules
     Deleted -> const PathRules
     TypeChanged -> const PathRules
@@ -970,11 +971,13 @@ changeOf row = case Text.splitOn "\t" row of
 
 -- | Each hunk of a file's diff section: its @\@\@@ header and the lines up to the next.
 hunkSections :: [Text] -> [(Text, [Text])]
-hunkSections section = case dropWhile (not . isHeader) section of
+hunkSections section = case dropWhile (not . isHunkHeader) section of
     [] -> []
-    header : rest -> let (body, next) = break isHeader rest in (header, body) : hunkSections next
-  where
-    isHeader = Text.isPrefixOf "@@ "
+    header : rest ->
+        let (body, next) = break isHunkHeader rest in (header, body) : hunkSections next
+
+isHunkHeader :: Text -> Bool
+isHunkHeader = Text.isPrefixOf "@@ "
 
 {- | A hunk's range from its header, and its text: the funcname git prints
 after the header's closing @\@\@@ and one space, and the body.

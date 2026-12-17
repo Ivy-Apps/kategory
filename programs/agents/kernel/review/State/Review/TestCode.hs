@@ -15,7 +15,6 @@ module State.Review.TestCode (
     noMarks,
     readMarks,
     markedCode,
-    testPath,
     HunkText (..),
     rustTestSpans,
 ) where

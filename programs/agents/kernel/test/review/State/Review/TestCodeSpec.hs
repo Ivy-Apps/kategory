@@ -9,6 +9,7 @@ import Numeric.Natural (Natural)
 import State.Review.Finding (
     Lines,
     Location (..),
+    Path,
     lineNumber,
     linesEnd,
     linesStart,
@@ -156,13 +157,12 @@ spec = describe "State.Review.TestCode" $ do
             rustTestSpans hunk {body = body} === rustTestSpans hunk {body = kept}
     describe "locationCode" $ do
         it "reads a location by the marks of its own file in the diff" $ do
-            let lib =
-                    (diffFile (path "src/lib.rs") Modified Nothing [])
-                        { marks = noMarks {testSpans = [lines' 10 20]}
-                        }
-                main = diffFile (path "src/main.rs") Modified Nothing []
             map
-                (locationCode [lib, main])
+                ( locationCode
+                    [ markedFile (path "src/lib.rs") noMarks {testSpans = [lines' 10 20]}
+                    , markedFile (path "src/main.rs") noMarks
+                    ]
+                )
                 [ AtLines (path "src/lib.rs") (lines' 12 14)
                 , AtLines (path "src/main.rs") (lines' 12 14)
                 ]
@@ -174,10 +174,7 @@ spec = describe "State.Review.TestCode" $ do
                 marks <- forAll genTestMarks
                 others <- forAll (genOtherFiles location)
                 files <-
-                    forAll
-                        ( Gen.shuffle
-                            ((diffFile (locationPath location) Modified Nothing []) {marks} : others)
-                        )
+                    forAll (Gen.shuffle (markedFile (locationPath location) marks : others))
                 locationCode files location === markedCode marks location
         it "reads a location outside the diff by its path alone" . hedgehog $ do
             location <- forAll genTestLocation
@@ -190,6 +187,10 @@ spec = describe "State.Review.TestCode" $ do
 
 lines' :: Natural -> Natural -> Lines
 lines' from to = spanning (line from) (line to)
+
+-- | A modified file of the diff with these marks.
+markedFile :: Path -> TestMarks -> DiffFile
+markedFile p marks = (diffFile p Modified Nothing []) {marks}
 
 {- | Each rule's paths and near misses, the acceptance examples among them:
 exact segments and affixes only.
@@ -251,7 +252,7 @@ genOtherFiles :: Location -> Gen [DiffFile]
 genOtherFiles location =
     Gen.list
         (Range.linear 0 4)
-        ( (\p marks -> (diffFile p Modified Nothing []) {marks})
+        ( markedFile
             <$> Gen.filter (/= locationPath location) genPath
             <*> genTestMarks
         )
