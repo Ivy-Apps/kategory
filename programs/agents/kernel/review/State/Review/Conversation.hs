@@ -211,7 +211,8 @@ data Conversation = Conversation
 {- | A comment by a GitHub App's bot (GitHub's author @__typename@ @Bot@) the
 query's account did not write: ours is ours first, since under the workflow
 token our own comments are a bot's too. No association: a bot's is never
-read, the bot is not trusted.
+read, the bot is not trusted. No file either: a bot's inline comment reaches
+a verifier without its path (a known gap).
 -}
 data BotComment = BotComment
     { login :: Text
