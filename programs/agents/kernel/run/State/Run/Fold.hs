@@ -111,6 +111,7 @@ module State.Run.Fold (
     inScope,
     plantedBy,
     verifiersBy,
+    replantsBefore,
     Plants (..),
     gatheredBy,
     gatherWrite,
@@ -143,6 +144,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (Uri)
 import State.Category.Effect (Eff (..), Handler (..))
@@ -2390,6 +2392,31 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
     (Reviews FlowName.Review _, _) -> Nothing
     (Reviews FlowName.PrReview _, Nothing) -> Nothing
     (Leads _, _) -> Nothing
+
+{- | The verifier groups a pr-review run plants again in the write of an
+event, before it: @before@ and @after@ are the run without and with the
+event, and the kernel logs the groups first so the verifiers' await stays
+open ('Verifier.replanting'). The findings with a verdict are those after
+the event, so a verdict logged earlier in the same write counts. None once
+the run is no longer active or the child deadline of a run started at
+@started@ has passed at @now@, as a spawn then dies at once. None in a
+@review@ run, which plants no verifier.
+-}
+replantsBefore :: UTCTime -> UTCTime -> RunState -> RunState -> [Event]
+replantsBefore now started before after = case (after.start.flow, standingOf after) of
+    (Reviews FlowName.PrReview _, RunActive)
+        | all ((now <) . Event.childDeadline started) after.start.deadline ->
+            Verifier.replanting
+                (fuelOf after)
+                (Log.triagedDecisions after.review)
+                (Map.keysSet after.review.verifications)
+                before.verifiers
+                after.verifiers
+        | otherwise -> []
+    (Reviews FlowName.PrReview _, RunStopped _) -> []
+    (Reviews FlowName.PrReview _, RunFinished) -> []
+    (Reviews FlowName.Review _, _) -> []
+    (Leads _, _) -> []
 
 {- | The risk a review's risk loop gathers, logged in the write of the
 loop's @notes.done@, before it: its researchers' hand-backs and its
