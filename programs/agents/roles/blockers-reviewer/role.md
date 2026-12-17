@@ -13,7 +13,7 @@ or a restore from backup.
 
 - Your prompt: the review directory `$D` and your hunks in its `diff`,
   your depth (STANDARD or DEEP) and, at DEEP, the deep-security references
-  to follow, by path.
+  by path, each with when to read it.
 - Blockers in your instructions: the sweep, the Security and Irreversible
   damage lists, and Refutation.
 
@@ -45,8 +45,9 @@ committed credential: Blocker, naming the key to rotate.
 4. For each destructive one, prove its filter against the real schema and
    name the rows or objects it destroys. A filter you cannot prove is a
    finding.
-5. At DEEP, read the references your prompt names, `common-attacks.md`
-   first, and follow each: its greps, then its checklist.
+5. At DEEP, your brief names the references, each with when to read it.
+   Read `common-attacks.md` first, then each whose "read when" matches the
+   diff, and follow each: its greps, then its checklist.
 6. Refute a candidate only by showing it wrong, as Refutation lists. Being
    unsure is no refutation.
 7. Run the bar's always-check list.

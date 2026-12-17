@@ -199,10 +199,10 @@ change is for, in two or three sentences of your own.
    lowers it: `security-sensitive: <topics>` (any of `ci`, `auth`,
    `database`, `secrets`) forces sensitive.
 
-   **Routing, at the sensitive tier.** The deep-security references the
-   blockers agent reads: `common-attacks.md` always, plus every row that
-   matches by path in `stat`, signal on an added line of `diff`, or a
-   requirement topic.
+   **Routing table.** It decides the sensitive tier only: a row matches by
+   path in `stat`, signal on an added line of `diff`, or a requirement
+   topic. The kernel's blockers brief names every deep-security reference,
+   each with when to read it.
 
    | Reference | Paths in `stat` | Signals on added lines |
    |---|---|---|
@@ -308,8 +308,6 @@ that was red before it?
 names. Then the agent's depth, and its files by angle with their line
 ranges in `diff`.
 
-- The blockers agent at DEEP: the routed references, each as its path
-  under `~/.claude/skills/deep-security/references/`.
 - The tests agent: `/tmp/mutation-$HEAD_SHA/mutation-diff.json` or
   `no mutant data: <stale|missing>`.
 - A lane agent: "Requirement agents cover the user's requirements; leave
