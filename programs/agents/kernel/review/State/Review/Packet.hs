@@ -25,6 +25,7 @@ import State.Review.BodyKind (
     readBy,
  )
 import State.Review.Cause (Cause (..), causeIdText, causes, ownedBy)
+import State.Review.Conversation (render)
 import State.Review.Finding (Path, pathText)
 import State.Review.Log (
     Refusal (UnknownShard),
@@ -227,6 +228,7 @@ framedSources budget kinds log' =
 bodyOf :: BodyKind -> ReviewLog -> Maybe Text
 bodyOf kind log' = case Map.lookup (BodyOf kind) log'.sources of
     Just (_, Body _ text) -> Just text
+    Just (_, Conversation conversation) -> Just (render conversation)
     Just (_, DiffIndex _) -> Nothing
     Nothing -> Nothing
 

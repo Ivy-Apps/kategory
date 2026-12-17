@@ -55,7 +55,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Review.Finding (Path, parsePath, pathText)
-import State.Review.Gather (bodyCap, leftOutLine)
+import State.Review.Conversation (bodyCap, leftOutLine)
 import State.Review.Log (shardPath)
 
 -- * The tree listing
@@ -492,7 +492,7 @@ indexBody changed picked glossary = case (lines', picked.unread, glossary) of
     cutLine = \case
         [] -> []
         left@(first : _) ->
-            leftOutLine (length left) ("ADR in " <> dirOf first) ("ADRs in " <> dirOf first)
+            leftOutLine (fromIntegral (length left)) ("ADR in " <> dirOf first) ("ADRs in " <> dirOf first)
     dirOf = fst . splitName
     glossaryLine = "Glossary: " <> Text.intercalate ", " (map pathText glossary)
 

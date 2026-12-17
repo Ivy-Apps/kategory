@@ -228,6 +228,7 @@ import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
+import State.Review.Conversation qualified as Conversation
 import State.Review.Finding (Path, pathText)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.Gather (DiffFolder (..), GraphQl, gatherQuery)
@@ -1005,6 +1006,7 @@ reviewSources events =
   where
     bodyOf = \case
         Log.Body _ text -> text
+        Log.Conversation c -> Conversation.render c
         Log.DiffIndex _ -> ""
 
 prUrl :: Text
