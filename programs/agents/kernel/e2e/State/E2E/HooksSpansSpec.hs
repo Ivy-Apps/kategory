@@ -6,6 +6,7 @@ module State.E2E.HooksSpansSpec (spec) where
 import Control.Monad (replicateM_, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Foldable (for_)
+import Data.List (isInfixOf)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -18,9 +19,17 @@ import State.Cli.Shell.World (
  )
 import State.E2E.Drive
 import State.E2E.Harness
-import System.Directory (createDirectory)
+import System.Directory (createDirectory, doesDirectoryExist)
 import System.FilePath ((</>))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldNotSatisfy,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
@@ -615,6 +624,49 @@ spec = stateSpec $ \bin hookBin -> do
 
                     relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
 
+        describe "remove a run's relay worktree once the run is over, only if clean" $ do
+            it "remove a clean one, the run ended from a repo of its own" $ \repo -> do
+                (tenX, _, relayDir) <- relayedTenX bin hookBin repo
+
+                _ <- succeeded =<< state bin tenX runStopped
+
+                listed <- gitOut repo ["worktree", "list"]
+                doesDirectoryExist relayDir `shouldReturn` False
+                listed `shouldNotSatisfy` isInfixOf relayDir
+
+            it "keep one holding an untracked file, and say why" $ \repo -> do
+                (tenX, _, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> "notes.txt") "mine\n"
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one holding a staged change, and say why" $ \repo -> do
+                (tenX, _, relayDir) <- relayedTenX bin hookBin repo
+                writeFile (relayDir </> "new.txt") "staged\n"
+                git repo {work = relayDir} ["add", "new.txt"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
+            it "keep one another live run works in" $ \repo -> do
+                (tenX, _, relayDir) <- relayedTenX bin hookBin repo
+                _ <-
+                    succeeded
+                        =<< state
+                            bin
+                            repo {work = relayDir}
+                            ["init", "--notes", relayDir, "--goal", "other"]
+
+                said <- succeeded =<< state bin tenX runStopped
+
+                said `shouldSatisfy` any (stays relayDir)
+                doesDirectoryExist relayDir `shouldReturn` True
+
         describe "bind each agent to its run, wherever its hooks fire" $ do
             it
                 "record the main session's worker spawn and hand-back in the run its init bound it to"
@@ -1147,3 +1199,11 @@ spec = stateSpec $ \bin hookBin -> do
 
                 replyField "context" said
                     `shouldSatisfy` maybe False ("`state init ...`" `Text.isInfixOf`)
+
+-- | The lead's stop of its run, which ends it.
+runStopped :: [String]
+runStopped = ["stop", "failed", "no", "access"]
+
+-- | The line telling the worktree at this path stays, and why.
+stays :: FilePath -> Text -> Bool
+stays dir = (("worktree " <> Text.pack dir <> " stays: ") `Text.isPrefixOf`)

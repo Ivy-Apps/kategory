@@ -14,6 +14,7 @@ module Effects.Git (
     diffCounts,
     originUrl,
     worktreeAdd,
+    Removal (..),
     worktreeRemove,
     worktreePrune,
     Fetch (..),
@@ -70,7 +71,7 @@ data Git :: Effect where
     Numstat :: Since -> Sha -> Git m (Either Text Text)
     OriginUrl :: Git m (Either Text Text)
     WorktreeAdd :: FilePath -> Sha -> Git m (Either Text ())
-    WorktreeRemove :: FilePath -> Git m (Either Text ())
+    WorktreeRemove :: FilePath -> Removal -> Git m (Either Text ())
     WorktreePrune :: Git m (Either Text ())
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FileAtCommit :: Sha -> Path -> Git m FileAt
@@ -145,11 +146,18 @@ that holds a worktree or other files.
 worktreeAdd :: (Git :> es) => FilePath -> Sha -> Eff es (Either Text ())
 worktreeAdd path = send . WorktreeAdd path
 
-{- | The worktree at the path removed, its changes with it (@--force@), even
-from inside it; or why git refused, as for a path that is no worktree.
+{- | The worktree at the path removed, even from inside it; or why git
+refused, as for a path that is no worktree or, removed 'IfClean', one with
+changes.
 -}
-worktreeRemove :: (Git :> es) => FilePath -> Eff es (Either Text ())
-worktreeRemove = send . WorktreeRemove
+worktreeRemove :: (Git :> es) => FilePath -> Removal -> Eff es (Either Text ())
+worktreeRemove path = send . WorktreeRemove path
+
+{- | How a worktree goes: with its changes (@--force@), or only while it
+has none, as git counts them: a modified or untracked file is one.
+-}
+data Removal = Forced | IfClean
+    deriving stock (Eq, Show)
 
 -- | The repo's record of each worktree whose directory is gone, dropped.
 worktreePrune :: (Git :> es) => Eff es (Either Text ())
@@ -200,7 +208,12 @@ runGitIO = interpret $ \_ -> \case
     OriginUrl -> fmap Text.strip <$> git ["remote", "get-url", "origin"]
     WorktreeAdd path (Sha sha) ->
         void <$> git ["worktree", "add", "--detach", Text.pack path, sha]
-    WorktreeRemove path -> void <$> git ["worktree", "remove", "--force", Text.pack path]
+    WorktreeRemove path removal ->
+        void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
+      where
+        forced = case removal of
+            Forced -> ["--force"]
+            IfClean -> []
     WorktreePrune -> void <$> git ["worktree", "prune"]
     FetchCommit sha from ->
         hasCommit sha >>= \case

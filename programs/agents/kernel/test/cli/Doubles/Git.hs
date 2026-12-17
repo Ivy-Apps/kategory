@@ -25,6 +25,7 @@ import Effectful.State.Static.Local (State, get, gets, modify)
 import Effects.Git (
     Fetch (..),
     Git (..),
+    Removal (..),
     Since,
     fetchRef,
     numstatRange,
@@ -128,20 +129,12 @@ runGitScripted worktree = interpret $ \_ -> \case
                 modify @Disk
                     (\d -> d {dirs = d.dirs <> Set.fromList ((top </> ".git") : ancestors top)})
                 pure (Right ())
-    WorktreeRemove path -> do
+    WorktreeRemove path removal -> do
         top <- absolute path
-        gets (\(OtherTops tops) -> top `elem` tops) >>= \case
-            False ->
-                pure
-                    ( Left
-                        ( "git worktree remove --force "
-                            <> Text.pack path
-                            <> ": fatal: '"
-                            <> Text.pack path
-                            <> "' is not a working tree"
-                        )
-                    )
-            True -> do
+        known <- gets (\(OtherTops tops) -> top `elem` tops)
+        -- Every file on the disk is a change: a worktree is added with none.
+        changed <- gets @Disk (any (under top) . Map.keys . (.files))
+        let removed = do
                 modify (\(OtherTops tops) -> OtherTops (filter (/= top) tops))
                 modify @Disk
                     ( \d ->
@@ -151,6 +144,25 @@ runGitScripted worktree = interpret $ \_ -> \case
                             }
                     )
                 pure (Right ())
+            refused why =
+                pure
+                    ( Left
+                        ( "git worktree remove "
+                            <> (case removal of Forced -> "--force "; IfClean -> "")
+                            <> Text.pack path
+                            <> ": fatal: '"
+                            <> Text.pack path
+                            <> why
+                        )
+                    )
+        if not known
+            then refused "' is not a working tree"
+            else case removal of
+                Forced -> removed
+                IfClean ->
+                    if changed
+                        then refused "' contains modified or untracked files, use --force to delete it"
+                        else removed
     WorktreePrune -> do
         dirs <- gets @Disk (.dirs)
         Right ()

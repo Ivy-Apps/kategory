@@ -196,6 +196,21 @@ spec = describe "State.Run.Place" $ do
         it "places none for an id that would leave the worktrees dir" $
             map (relayWorktree repoTop . runId) ["..", "a/b"]
                 `shouldBe` [Nothing, Nothing]
+    describe "launchRelayWorktree" $ do
+        it
+            "names the relay worktree of a bridge's repo, none for a launch out of Claude Code's worktrees"
+            $ [launchRelayWorktree dir r1 | dir <- [bridge, w1]]
+                `shouldBe` [Just (absolutePath "/r/.claude/worktrees/relay-00000001"), Nothing]
+        it
+            "names the relay worktree a successor started in, whatever git finds at the launch dir since"
+            . hedgehog
+            $ do
+                (run, worktree, origin) <-
+                    forAll ((,,) <$> genRunId <*> genRunWorktree <*> genOrigin)
+                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                case successorDir run worktree origin repo of
+                    AtRelay _ dir -> (launchDir origin >>= (`launchRelayWorktree` run)) === Just dir
+                    _ -> pure ()
     it
         "keeps at most one live run per worktree over any starts, take-overs, moves and ends"
         . hedgehog

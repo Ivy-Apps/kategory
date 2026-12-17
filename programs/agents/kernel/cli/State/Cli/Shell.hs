@@ -1720,7 +1720,7 @@ agentEnded steps session under agent =
                             (pure "")
                             (fmap (either (failureText "stop") (const "")) . onLog (stopping run))
                             parent
-                    (told <>) <$> maybe (pure "") ownWorktreeRemoved gone
+                    (told <>) <$> maybe (pure "") runWorktreesRemoved gone
   where
     sessioned stamp = Stamp stamp.ts stamp.head session
     noted = Right . (`Plan` (\_ _ -> mempty))
@@ -2575,7 +2575,7 @@ execute steps = \case
                         NoRun -> pure (Left noRun)
                         Ran (Left failure) -> pure (Left failure)
                         Ran (Right (out, ended)) ->
-                            Right . (out.text <>) <$> maybe (pure "") ownWorktreeRemoved ended
+                            Right . (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
     ConcernRaise cid ->
         saying $
             stdinText "the findings"
@@ -5981,7 +5981,7 @@ handingBack steps act =
                 above <- maybe (pure "") (handedUp steps) up
                 below <- maybe (pure "") answeredDown down
                 -- Last: it may remove the directory this command runs in.
-                gone <- maybe (pure "") ownWorktreeRemoved ended
+                gone <- maybe (pure "") runWorktreesRemoved ended
                 pure (Ran (Right (text <> above <> below <> gone)))
 
 {- | The command, also telling its run when its own worktree goes
@@ -5991,20 +5991,33 @@ endedBy ::
     (Stamp -> Loaded -> (Appending, Either Failure Output)) ->
     Stamp ->
     Loaded ->
-    (Appending, Either Failure (Output, Maybe RunId))
+    (Appending, Either Failure (Output, Maybe Over))
 endedBy act stamp run =
     let (new, result) = act stamp run
         lead out = maybe Place.LeadWorks (const Place.LeadHandsBack) out.handback
      in (new, (\out -> (out, leaving (lead out) run new.events)) <$> result)
 
-{- | The run, when its own worktree goes once these events are in, by what
-its lead did ('Place.ownWorktreeGoes'): the one decision of every path that
-ends a run, each of which then removes it ('ownWorktreeRemoved').
+{- | The run, when its worktrees go once these events are in, by what its
+lead did ('Place.ownWorktreeGoes'): the one decision of every path that
+ends a run, each of which then removes them ('runWorktreesRemoved').
 -}
-leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe RunId
+leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = case replay run.g (NonEmpty.appendList run.logged new) of
-    Right after | Place.ownWorktreeGoes lead (Fold.standingOf after) -> Just run.state.run
+    Right after
+        | Place.ownWorktreeGoes lead (Fold.standingOf after) ->
+            Just
+                Over
+                    { run = run.state.run
+                    , relay =
+                        (`Place.launchRelayWorktree` run.state.run)
+                            =<< Relay.origin (keptEvents run <> map (.event) new)
+                    }
     _ -> Nothing
+
+{- | A run whose worktrees go: its own, if it has one, and the relay
+worktree its launch dir names, if one stands there.
+-}
+data Over = Over {run :: RunId, relay :: Maybe AbsPath}
 
 {- | A child run's hand-back to its parent: the parent, the child's run, its
 role, what makes the hand-back one, and the text.
@@ -6587,36 +6600,54 @@ worktreeAdded at sha =
                     Left why -> pure (Left (GitRefused why))
                     Right () -> Bifunctor.first GitRefused <$> Git.worktreeAdd (absPathText at) commit'
 
-{- | The run's own worktree removed once it is over, its changes with it:
-nothing for a run that has none, or one already gone. It stays while
-another live run works there ('Place.heldBy'), as one resumed or started
-in it after this run ended does. That and what git refused are told, never
-failing the command that ended the run. Run it last, as it may remove the
-directory the command runs in.
+{- | The worktrees of a run that is over removed: its own with its
+changes, and its relay worktree only while it has none, as a session the
+relay started there may have left work in it. Run it last, as it may
+remove the directory the command runs in.
+-}
+runWorktreesRemoved ::
+    (Environment :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    Over -> Eff es Text
+runWorktreesRemoved over = do
+    home <- stateHomeHere
+    own <-
+        maybe
+            (pure "")
+            (\at -> worktreeRemoved over.run at Git.Forced)
+            (ownWorktree home over.run)
+    relay <-
+        maybe (pure "") (\at -> worktreeRemoved over.run at Git.IfClean) over.relay
+    pure (own <> relay)
+
+{- | A worktree of a run that is over removed: nothing for one already
+gone. It stays while another live run works there ('Place.heldBy'), as one
+resumed or started in it after this run ended does. That and what git
+refused are told, never failing the command that ended the run. Git runs
+inside the worktree, as it removes one only from a repo that has it, and
+the command may run in another, as a 10x run's lead does in its own.
 
 The live runs are read without the lock: a run taking the worktree over
 during the removal is a race too rare to lock git's removal for.
 -}
-ownWorktreeRemoved ::
-    (Environment :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
-    RunId -> Eff es Text
-ownWorktreeRemoved run = do
-    home <- stateHomeHere
-    case ownWorktree home run of
-        Nothing -> pure ""
-        Just at ->
-            isWorktree at >>= \case
-                False -> pure ""
-                True -> do
-                    live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
-                    case Place.heldBy run live of
-                        Just other -> pure (stays at (holds other))
-                        Nothing ->
-                            Git.worktreeRemove (absPathText at) <&> \case
-                                Right () -> ""
-                                Left why -> stays at why
+worktreeRemoved ::
+    (Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId -> AbsPath -> Git.Removal -> Eff es Text
+worktreeRemoved run at removal =
+    isWorktree at >>= \case
+        False -> pure ""
+        True -> do
+            live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
+            case Place.heldBy run live of
+                Just other -> pure (stays (holds other))
+                Nothing ->
+                    FileSystem.inDirectory
+                        (absPathText at)
+                        (Git.worktreeRemove (absPathText at) removal)
+                        <&> \case
+                            Right () -> ""
+                            Left why -> stays why
   where
-    stays at why = "worktree " <> pathText at <> " stays: " <> why <> "\n"
+    stays why = "worktree " <> pathText at <> " stays: " <> why <> "\n"
 
 -- | Whether a worktree's top is at this path.
 isWorktree :: (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es Bool

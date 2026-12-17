@@ -7,6 +7,7 @@ module State.E2E.Drive (
     relaySuccessor,
     handedOverLaunchedApart,
     bridgeWorktree,
+    relayedTenX,
     lawRuns,
     tenXAtFanOut,
     Stopped (..),
@@ -94,7 +95,7 @@ import State.Run.RunGen (
     taskAddArgs,
  )
 import State.Step.Fan (breakdownName, fanOuts)
-import System.Directory (doesDirectoryExist)
+import System.Directory (createDirectory, doesDirectoryExist)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
 import Test.Hspec (expectationFailure, shouldReturn, shouldSatisfy)
@@ -176,6 +177,30 @@ bridgeWorktree repo =
         repo
         (repo.work </> ".claude" </> "worktrees" </> "bridge-cse_x")
         "bridge-cse_x"
+
+{- | A 10x run in a repo of its own, as @~/.10x/<run>@ is, its lead
+launched in a bridge worktree of the repo, relayed once: its repo, its id
+and the relay worktree its successor starts in, in the repo.
+-}
+relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, Text, FilePath)
+relayedTenX bin hookBin repo = do
+    let tenX = repo {work = repo.root </> "tenx"}
+    createDirectory tenX.work
+    git tenX ["init", "-q"]
+    bridge <- bridgeWorktree repo
+    run <-
+        initBound
+            bin
+            hookBin
+            bridge
+            Null
+            tenX
+            ["--notes", tenX.work, "--goal", "ship it"]
+    let relayDir = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
+    _ <- succeeded =<< state bin tenX contextHandover
+    relayed <- succeeded =<< state bin tenX relaySuccessor
+    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
+    pure (tenX, run, relayDir)
 
 {- | The runs the projection law holds on, each set up in a fresh repo: an
 engineer's that ran its path, with a gap and a stopgap, and a 10x's at its

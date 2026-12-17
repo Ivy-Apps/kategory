@@ -15,10 +15,12 @@ import Effects.FileSystem (
     WrFileSystem,
     inDirectory,
     runFileSystemIO,
+    writeText,
  )
 import Effects.Git (
     Fetch (..),
     Git,
+    Removal (..),
     Since (..),
     diffCounts,
     fetchCommit,
@@ -270,6 +272,30 @@ worktrees = around withRepo $ do
             `shouldBe` ("refused" :: String, Right ())
         doesDirectoryExist child `shouldReturn` True
 
+    it
+        "answers as git does: removes a clean worktree only if clean, never one holding an untracked file, which a forced removal takes"
+        $ \repo -> do
+            real <- inRepo repo (ifClean (repo.home </> "worktrees") repo.head)
+
+            real `shouldBe` inDouble (ifClean "/state/worktrees" repo.head)
+            real `shouldBe` [Done, Refused, Done]
+
+{- | A clean worktree removed only if clean, then one holding an untracked
+file, so not, then that one forced.
+-}
+ifClean ::
+    (Git :> es, RoFileSystem :> es, WrFileSystem :> es) =>
+    FilePath -> Sha -> Eff es [Outcome]
+ifClean dir sha = do
+    let clean = dir </> "clean"
+        dirty = dir </> "dirty"
+    _ <- worktreeAdd clean sha
+    _ <- worktreeAdd dirty sha
+    writeText (dirty </> "note.txt") "untracked\n"
+    traverse
+        (fmap outcome . uncurry worktreeRemove)
+        [(clean, IfClean), (dirty, IfClean), (dirty, Forced)]
+
 {- | What a child's worktree goes through: added, added again, its top
 there, removed from inside it, removed again, and whether its directory
 stays. A refusal is kept as refused alone: git's wording is its own.
@@ -280,8 +306,8 @@ lifecycle child sha = do
     added <- worktreeAdd child sha
     again <- worktreeAdd child sha
     top <- inDirectory child toplevel
-    removed <- inDirectory child (worktreeRemove child)
-    gone <- worktreeRemove child
+    removed <- inDirectory child (worktreeRemove child Forced)
+    gone <- worktreeRemove child Forced
     pure
         Lifecycle
             { added = outcome added

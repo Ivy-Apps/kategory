@@ -37,6 +37,7 @@ module State.Run.Place (
     SuccessorDir (..),
     successorDir,
     relayWorktree,
+    launchRelayWorktree,
 ) where
 
 import Data.List (isPrefixOf)
@@ -253,3 +254,11 @@ relayWorktree :: AbsPath -> RunId -> Maybe AbsPath
 relayWorktree repo run =
     absPath . ((absPathText repo </> ".claude" </> "worktrees") </>) . ("relay-" <>)
         =<< pathComponent (runIdText run)
+
+{- | The relay worktree a run launched at this directory may have
+('successorDir'), by the path alone: the launch dir may be gone by the
+time the run ends, and the worktree with it. Whether one stands there is
+git's to say.
+-}
+launchRelayWorktree :: AbsPath -> RunId -> Maybe AbsPath
+launchRelayWorktree origin run = (`relayWorktree` run) . fst =<< claudeWorktree origin
