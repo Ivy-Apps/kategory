@@ -101,6 +101,7 @@ library review
     State.Review.Adr
     State.Review.Cause
     State.Review.Clamp
+    State.Review.Conversation
     State.Review.Finding
     State.Review.Gather
     State.Review.Handback
@@ -456,12 +457,14 @@ library review-testlib
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
     ReviewSpecs
+    State.Review.ConversationGen
     State.Review.FindingGen
     State.Review.Fixtures
 
   other-modules:
     State.Review.AdrSpec
     State.Review.ClampSpec
+    State.Review.ConversationSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec

@@ -87,11 +87,12 @@ import State.Review.Finding (
     Decision (..),
     Finding (..),
     findingIdText,
+    locationPath,
     locationText,
  )
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
-import State.Review.Packet (fenced, packet, sources)
+import State.Review.Packet (fenced, packet, readerSources, verifierText)
 import State.Review.Reviewer (ReviewerId (..), originText)
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
@@ -553,7 +554,10 @@ the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
 gathered sources a verifier reads, fenced as a reviewer's
-('State.Review.Packet.sources'), and the step's brief where the run is.
+('State.Review.Packet.readerSources'), the conversation without our own
+words and its threads on the group's files before its timeline
+('State.Review.Conversation.forVerifier'), and the step's brief where the
+run is.
 Refused for a group the run never planted.
 -}
 verifierBrief ::
@@ -568,6 +572,9 @@ verifierBrief steps g state agent group = do
         Bifunctor.first
             (const (NoGroup group))
             (Work.known Verifier.kind group state.verifiers)
+    let groupFindings = mapMaybe (`Map.lookup` state.review.found) (toList found.findings)
+        -- GitHub's thread path and a finding's are both repo-relative: they match exactly.
+        groupPaths = Set.fromList (map (locationPath . (.finding.location)) groupFindings)
     pure
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
@@ -584,11 +591,11 @@ verifierBrief steps g state agent group = do
                    ]
                 <> concatMap
                     findingLines
-                    ( mapMaybe
-                        (`Map.lookup` state.review.found)
-                        (filter (`Map.notMember` state.review.verifications) (toList found.findings))
+                    ( filter
+                        ((`Map.notMember` state.review.verifications) . (.finding.id))
+                        groupFindings
                     )
-                <> case sources Verifier state.review of
+                <> case readerSources Verifier state.run (verifierText groupPaths state.review) of
                     [] -> []
                     gathered -> "" : gathered
             )
@@ -655,7 +662,9 @@ reviewerBrief steps g state agent slot = do
             (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
             (Work.known Reviewer.kind slot state.reviewers)
     packed <-
-        Bifunctor.first (NoNode . Fold.ReviewRefused) (packet state.review slot)
+        Bifunctor.first
+            (NoNode . Fold.ReviewRefused)
+            (packet state.run state.review slot)
     pure
         ( Text.unlines
             ( [ Reviewer.briefPrefix <> " " <> slotText slot

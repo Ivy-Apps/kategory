@@ -12,10 +12,12 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
+import Data.Foldable (for_)
 import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
@@ -24,6 +26,10 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Review.BodyKind (bodyCap)
+import State.Review.Conversation (Anchor (..), capped, render)
+import State.Review.Conversation qualified as Conversation
+import State.Review.ConversationGen (conversationBodies)
 import State.Review.Finding (
     Exposure (..),
     Finding (..),
@@ -41,7 +47,6 @@ import State.Review.Finding qualified as Finding
 import State.Review.FindingGen (genPath)
 import State.Review.Fixtures (attribute, diffFile, findingId, line, path, text)
 import State.Review.Gather (
-    Anchor (..),
     DiffFolder (..),
     Earlier (..),
     ErrorType (..),
@@ -55,8 +60,6 @@ import State.Review.Gather (
     SimilarPr (SimilarPr, number),
     Thread (..),
     Variable (..),
-    bodyCap,
-    capped,
     diffIndex,
     fromPr,
     gatherQuery,
@@ -67,7 +70,13 @@ import State.Review.Gather (
     similarPrsBody,
     similarPrsQuery,
  )
-import State.Review.Log (BodyKind (..), Change (..), DiffFile (..), Source (..))
+import State.Review.Log (
+    BodyKind (..),
+    Change (..),
+    DiffFile (..),
+    Source (Body),
+ )
+import State.Review.Log qualified as Log (Source (Conversation))
 import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
 import State.Review.Skip (Filter (..))
@@ -201,8 +210,8 @@ spec = describe "State.Review.Gather" $ do
                 isLeft (parseGather (withErrors [errorAt outside] (reply [] []))) === True
 
         it
-            "gives the description, then every comment, review and thread comment but ours as one timeline, oldest first"
-            $ prBodyOf
+            "gives the comments and reviews as one timeline, oldest first, then each thread with its marks"
+            $ conversationText
                 [ "comments"
                     .= connection
                         2
@@ -214,20 +223,62 @@ spec = describe "State.Review.Gather" $ do
                 ]
                 `shouldBe` Text.intercalate
                     "\n\n"
-                    [ "# Limit requests per client"
-                    , "Adds a limiter.\nIt counts requests."
-                    , "## Conversation, oldest first"
+                    [ "## Conversation, oldest first"
                     , "**@alice** (2026-01-02T03:04:05Z, comment): Why not Redis?"
-                    , "**@alice** (2026-01-02T03:04:25Z, thread on `src/limiter.ts:42`, resolved): Rename it."
                     , "**@bob** (2026-01-02T03:04:35Z, review): Looks fine."
                     , "**us** (2026-01-02T03:05:06Z, comment): Memory is enough."
+                    , "## Thread on `src/limiter.ts:42`, resolved"
+                    , "**@alice** (2026-01-02T03:04:25Z): Rename it."
+                    , "## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1"
+                    , "**us** (2026-01-02T03:04:05Z): " <> inlineResets
+                    , "3 more review threads not read."
                     ]
+
+        it
+            "files a thread under the repo-relative path a finding on its file names, so a verifier gets it first"
+            $ map (.file)
+                . (\v -> v.ownThreads <> v.rest.threads)
+                . Conversation.forVerifier
+                    (Set.singleton (Finding.locationPath (atLine (path "src/limiter.ts") (line 42))))
+                <$> gathered
+                    []
+                    []
+                    [ thread' ["path" .= ("src/api/rate.ts" :: Text)] [theirs "Elsewhere."]
+                    , thread [theirs "Here."]
+                    ]
+                `shouldBe` Just
+                    [ Conversation.AtPath (path "src/limiter.ts")
+                    , Conversation.AtPath (path "src/api/rate.ts")
+                    ]
+
+        it "gives the PR body as the title and description alone" $
+            prBodyOf
+                ["comments" .= connection 1 [theirs "Why not Redis?"]]
+                [theirs "Looks fine."]
+                []
+                `shouldBe` "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
+
+        it "marks a hidden comment with GitHub's reason" $
+            conversationText
+                [ "comments"
+                    .= connection
+                        2
+                        [hidden (theirs "Old idea.") (Just "outdated"), hidden (theirs "Spam?") Nothing]
+                ]
+                []
+                []
+                `shouldSatisfy` \body ->
+                    all
+                        (`Text.isInfixOf` body)
+                        [ "(2026-01-02T03:04:05Z, comment, hidden: outdated): Old idea."
+                        , "(2026-01-02T03:04:05Z, comment, hidden): Spam?"
+                        ]
 
         it "gives the PR's conversation oldest first, losing and repeating no comment" $
             hedgehog $ do
                 given <- forAll genConversation
                 let body =
-                        prBodyOf
+                        conversationText
                             [ "comments"
                                 .= connection
                                     (length given.comments)
@@ -235,7 +286,8 @@ spec = describe "State.Review.Gather" $ do
                             ]
                             (stampedComments given.reviews)
                             (map (thread . stampedComments) given.threads)
-                body `isTimelineOf` (given.comments <> given.reviews <> concat given.threads)
+                body `isTimelineOf` (given.comments <> given.reviews)
+                [b | (_, b) <- concat given.threads, Text.count b body /= 1] === []
 
         it "gives a linked issue's comments oldest first, losing and repeating none" $
             hedgehog $ do
@@ -244,7 +296,7 @@ spec = describe "State.Review.Gather" $ do
                     `isTimelineOf` given.comments
 
         it "names the thread comments a page left out" $
-            prBodyOf
+            conversationText
                 []
                 []
                 [ thread'
@@ -252,16 +304,19 @@ spec = describe "State.Review.Gather" $ do
                     []
                 ]
                 `shouldSatisfy` Text.isInfixOf
-                    "2 more comments in thread `src/limiter.ts:42` not read."
+                    "## Thread on `src/limiter.ts:42`\n\n**@alice** (2026-01-02T03:04:05Z): Rename it.\n\n2 more comments not read."
 
         it "names the comments a page left out" $
-            prBodyOf ["comments" .= connection 101 [theirs "First."]] [] []
+            conversationText ["comments" .= connection 101 [theirs "First."]] [] []
                 `shouldSatisfy` Text.isInfixOf "100 more comments not read."
 
         it "cuts a long comment to the cap and marks it" $ do
             let long =
-                    prBodyOf ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]] [] []
-            long `shouldSatisfy` Text.isSuffixOf "[truncated]"
+                    conversationText
+                        ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]]
+                        []
+                        []
+            long `shouldSatisfy` Text.isInfixOf "[truncated]"
             long `shouldSatisfy` (not . Text.isInfixOf (Text.replicate bodyCap "x"))
 
         it "gives each linked issue with its comments" $
@@ -280,7 +335,7 @@ spec = describe "State.Review.Gather" $ do
                         ]
                     (comments, reviews) = splitAt (length written `div` 2) written
                     body =
-                        prBodyOf
+                        conversationText
                             [ "comments"
                                 .= connection (length comments) [c | (c, _, _) <- comments]
                             ]
@@ -297,6 +352,26 @@ spec = describe "State.Review.Gather" $ do
                     (tshow left <> " comment" <> (if left == 1 then "" else "s") <> " not by us")
                     body
                     === (left > 0)
+
+        describe
+            "keeps a source's text by a trusted author in the conversation, and drops an untrusted one's"
+            $ for_
+                [ ("a comment", \c -> (["comments" .= connection 1 [c]], [], []))
+                , ("a review body", \c -> ([], [c], []))
+                , ("a thread's opening comment", \c -> ([], [], [thread [c]]))
+                , ("a thread's reply", \c -> ([], [], [thread [theirs "Rename it.", c]]))
+                ]
+            $ \(source, placed) ->
+                for_ [("CONTRIBUTOR", False), ("NONE", False), ("COLLABORATOR", True)] $
+                    \(association, isTrusted) ->
+                        it (source <> " by a " <> Text.unpack association) $ do
+                            let (changed, reviews, threads) =
+                                    placed (commentAs association False "mallory" 1 "[planted]")
+                                kept = case gathered changed reviews threads of
+                                    Just c ->
+                                        ("[planted]" `elem` conversationBodies c, "[planted]" `Text.isInfixOf` render c)
+                                    Nothing -> error "no conversation gathered"
+                            kept `shouldBe` (isTrusted, isTrusted)
 
         it "leaves out untrusted replies to our threads, and counts them" $ do
             let body =
@@ -861,9 +936,13 @@ spec = describe "State.Review.Gather" $ do
     lastPostedOf reviews threads =
         fmap roundNumber . (.lastPosted) . fromPr
             <$> parseGather (reply reviews threads)
-    threadsText reviews threads = case (.sources) . fromPr <$> parseGather (reply reviews threads) of
-        Right [_, _, Body EarlierThreads body] -> body
+    threadsText = conversationText []
+    conversationText changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
+        Right [_, _, Log.Conversation c] -> render c
         other -> Text.pack (show other)
+    gathered changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
+        Right [_, _, Log.Conversation c] -> Just c
+        _ -> Nothing
     prBodyOf changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
         Right (Body PrBody body : _) -> body
         other -> Text.pack (show other)
@@ -995,6 +1074,17 @@ thread = thread' []
 ours, theirs :: Text -> Value
 ours = comment True "github-actions" 0
 theirs = comment False "alice" 0
+
+-- | The comment given as GitHub hides it, with the reason given.
+hidden :: Value -> Maybe Text -> Value
+hidden c reason = case c of
+    Object o ->
+        Object
+            ( KeyMap.union
+                (KeyMap.fromList ["isMinimized" .= True, "minimizedReason" .= reason])
+                o
+            )
+    other -> error ("not a comment: " <> show other)
 
 -- | A comment by the login given, a member, written that many seconds after 'epoch'.
 comment :: Bool -> Text -> Integer -> Text -> Value

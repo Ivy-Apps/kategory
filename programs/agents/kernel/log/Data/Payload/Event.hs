@@ -90,7 +90,9 @@ import State.FlowName (flowKind)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation qualified as Conversation
 import State.Review.Finding qualified as Review
+import State.Review.Gather (threadOwner)
 import State.Review.Handback (
     Concern (..),
     Repair (..),
@@ -617,6 +619,9 @@ eventData = \case
                         <> pair "files" (list diffFileEncoding diff.files)
                         <> foldMap linesData diff.lines
                 Log.Body _ body -> "body" .= body
+                -- The rendered text stays the body, so an older kernel still reads the line.
+                Log.Conversation c ->
+                    "body" .= Conversation.render c <> pair "conversation" (conversationEncoding c)
     CausesListed listed ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
@@ -1034,7 +1039,20 @@ eventDecoders =
                                         <*> (obj .: "files" >>= traverse diffFileOf)
                                         <*> linesOf obj
                                     )
-                        BodyOf bodyKind -> Log.Body bodyKind <$> obj .: "body"
+                        BodyOf bodyKind ->
+                            obj .:? "conversation" >>= \case
+                                Nothing -> Log.Body bodyKind <$> obj .: "body"
+                                Just c -> case bodyKind of
+                                    Log.EarlierThreads -> Log.Conversation <$> conversationOf c
+                                    Log.PrBody -> noConversation
+                                    Log.Risk -> noConversation
+                                    Log.RepoRules -> noConversation
+                                    Log.CodeContext -> noConversation
+                                    Log.LinkedIssue -> noConversation
+                                    Log.SimilarPrs -> noConversation
+                                    Log.AdrIndex -> noConversation
+                          where
+                            noConversation = fail "only earlier_threads holds a conversation"
                     )
         )
     ,
@@ -2465,3 +2483,113 @@ opText = \case
     Hooks -> "hooks"
     Background -> "background"
     Spawner -> "spawner"
+
+{- | The PR's conversation, optional beside the gathered @body@ of
+@earlier_threads@. Each comment's author and association are stored, so the
+decoder runs 'Conversation.trusted' again: no text it would leave out reads
+back.
+-}
+conversationEncoding :: Conversation.Conversation -> Encoding
+conversationEncoding c =
+    pairs $
+        pair "entries" (list entryEncoding c.entries)
+            <> pair "threads" (list threadEncoding c.threads)
+            <> "bullets_not_read" .= c.bulletsNotRead
+            <> "comments_not_read" .= c.commentsNotRead
+            <> "reviews_not_read" .= c.reviewsNotRead
+            <> "threads_not_read" .= c.threadsNotRead
+            <> "untrusted" .= c.untrusted
+  where
+    entryEncoding e = pairs ("kind" .= entryKindText e.kind <> commentData e.comment)
+    threadEncoding t =
+        pairs $
+            ( case t.file of
+                Conversation.AtPath path -> "path" .= Review.pathText path
+                Conversation.AtOddPath raw -> "odd_path" .= raw
+            )
+                <> ( case t.anchor of
+                        Conversation.OnLine n -> "line" .= n
+                        Conversation.OnFile -> mempty
+                   )
+                <> "resolved" .= t.resolved
+                <> "outdated" .= t.outdated
+                <> pair "comments" (list (pairs . commentData) t.comments)
+                <> "not_read" .= t.notRead
+                <> "untrusted" .= t.untrusted
+
+commentData :: Conversation.Trusted Conversation.Comment -> Series
+commentData t =
+    ( case c.author of
+        Conversation.Viewer -> "viewer" .= True
+        Conversation.Login login -> "login" .= login
+    )
+        <> "association" .= Conversation.associationText c.association
+        <> "created_at" .= Field.encode Field.time c.createdAt
+        <> "body" .= c.body
+        <> case c.visibility of
+            Conversation.Shown -> mempty
+            Conversation.Hidden reason ->
+                "hidden" .= True
+                    <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
+  where
+    c = Conversation.trustedValue t
+
+entryKindText :: Conversation.EntryKind -> Text
+entryKindText = \case
+    Conversation.PrComment -> "comment"
+    Conversation.ReviewBody -> "review"
+
+conversationOf :: Value -> Parser Conversation.Conversation
+conversationOf = withObject "conversation" $ \obj ->
+    Conversation.Conversation
+        <$> (obj .: "entries" >>= traverse entryOf)
+        <*> (obj .: "threads" >>= traverse threadOf)
+        <*> obj .: "bullets_not_read"
+        <*> (obj .: "comments_not_read" >>= ijsonNatural)
+        <*> (obj .: "reviews_not_read" >>= ijsonNatural)
+        <*> (obj .: "threads_not_read" >>= ijsonNatural)
+        <*> (obj .: "untrusted" >>= ijsonNatural)
+  where
+    entryOf = withObject "entry" $ \o ->
+        Conversation.Entry
+            <$> (o .: "kind" >>= named "entry kind" (parseByName entryKindText))
+            <*> trustedOf o
+    -- The owner is rebuilt from the comments, never stored: they cannot disagree.
+    threadOf = withObject "thread" $ \o -> do
+        comments <- o .: "comments" >>= traverse (withObject "comment" trustedOf)
+        Conversation.ReviewThread
+            <$> ( o .:? "path" >>= \case
+                    Just path -> Conversation.AtPath <$> pathNamed path
+                    Nothing -> Conversation.AtOddPath <$> o .: "odd_path"
+                )
+            <*> ( maybe Conversation.OnFile Conversation.OnLine
+                    <$> (o .:? "line" >>= traverse ijsonNatural)
+                )
+            <*> o .: "resolved"
+            <*> o .: "outdated"
+            <*> pure (threadOwner (map Conversation.trustedValue comments))
+            <*> pure comments
+            <*> (o .: "not_read" >>= ijsonNatural)
+            <*> (o .: "untrusted" >>= ijsonNatural)
+    trustedOf o = do
+        viewer <- o .:? "viewer"
+        login <- o .:? "login"
+        author <- case (viewer, login) of
+            (Just True, Nothing) -> pure Conversation.Viewer
+            (Nothing, Just name) -> pure (Conversation.Login name)
+            _ -> fail "a comment is ours (\"viewer\") or by a \"login\""
+        association <- Conversation.associationOf <$> o .: "association"
+        createdAt <- o .: "created_at" >>= named "time" (Field.decode Field.time)
+        body <- o .: "body"
+        visibility <-
+            o .:? "hidden" >>= \case
+                Nothing -> pure Conversation.Shown
+                Just True -> Conversation.Hidden . fmap Conversation.Reason <$> o .:? "hidden_reason"
+                Just False -> fail "\"hidden\" is true or left out"
+        maybe
+            (fail "a comment the gather would not trust")
+            pure
+            ( Conversation.trusted
+                id
+                Conversation.Comment {author, association, createdAt, body, visibility}
+            )

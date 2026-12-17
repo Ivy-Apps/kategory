@@ -109,6 +109,7 @@ import State.Requirement.Id (RequirementId)
 import State.Review.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
 import State.Review.Cause (CauseId, Listing, Owner, noListing)
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation (Conversation)
 import State.Review.Finding (
     Category (Requirement),
     ConcernId (..),
@@ -556,6 +557,7 @@ diffOf :: ReviewLog -> Maybe Diff
 diffOf log' = case Map.lookup DiffIndexKind log'.sources of
     Just (_, DiffIndex diff) -> Just diff
     Just (_, Body _ _) -> Nothing
+    Just (_, Conversation _) -> Nothing
     Nothing -> Nothing
 
 {- | The reviewer read the file in the shard: the whole diff while none is
@@ -1165,11 +1167,13 @@ sourceOriginText = \case
     Gathered -> "gathered"
     Inherited -> "inherited"
 
-{- | What the reviewers read besides the code: the diff's index, or a text of
-one kind. A gather logs each required kind once and an optional one only
-when found ('gatherComplete').
+{- | What the reviewers read besides the code: the diff's index, a text of
+one kind, or the PR's conversation as data, which stands for the
+'EarlierThreads' kind (a log an older kernel wrote holds that kind as a
+text). A gather logs each required kind once and an optional one only when
+found ('gatherComplete').
 -}
-data Source = DiffIndex Diff | Body BodyKind Text
+data Source = DiffIndex Diff | Body BodyKind Text | Conversation Conversation
     deriving stock (Eq, Show)
 
 {- | The diff under review as gather read it: the ref it was read from,
@@ -1217,6 +1221,7 @@ sourceKind :: Source -> SourceKind
 sourceKind = \case
     DiffIndex _ -> DiffIndexKind
     Body kind _ -> BodyOf kind
+    Conversation _ -> BodyOf EarlierThreads
 
 -- | As the log's @source@ key spells it.
 sourceKindText :: SourceKind -> Text

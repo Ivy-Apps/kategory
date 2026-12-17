@@ -14,12 +14,7 @@ module State.Review.Gather (
     GatherReply (..),
     Page (..),
     Issue (..),
-    Comment (..),
-    Trusted,
-    Author (..),
-    Association (..),
     Thread (..),
-    Anchor (..),
     parseGather,
     Readable (..),
     ErrorType (..),
@@ -28,9 +23,7 @@ module State.Review.Gather (
     Earlier (..),
     fromPr,
     prKinds,
-    bodyCap,
-    capped,
-    leftOutLine,
+    threadOwner,
 
     -- * Similar PRs
     SimilarCommit (..),
@@ -59,30 +52,54 @@ import Data.List (isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Text.Read (decimal)
-import Data.Time (Day, UTCTime, utctDay)
+import Data.Time (Day, utctDay)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Traversable (for)
 import Numeric (readOct)
 import Numeric.Natural (Natural)
 import State.Review.BodyKind (BodyKind (..))
+import State.Review.Conversation (
+    Anchor (..),
+    Author (..),
+    Comment (..),
+    Conversation (..),
+    Entry (..),
+    EntryKind (..),
+    Owner (..),
+    Readback (..),
+    Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Trusted,
+    Visibility (..),
+    associationOf,
+    capped,
+    leftOutLine,
+    notReadLine,
+    notTrusted,
+    paragraphs,
+    stampedText,
+    trusted,
+    trustedValue,
+    untrustedLine,
+ )
 import State.Review.Finding (
     Finding (..),
     FindingId,
     Marker (..),
     Round,
-    findingIdText,
-    locationText,
     markerRound,
     parseMarker,
     parsePath,
     roundText,
  )
-import State.Review.Log (Change (..), DiffFile (..), Source (..))
+import State.Review.Log (Change (..), DiffFile (..), Source (Body))
+import State.Review.Log qualified as Log
 import State.Review.Noise (
     Attr (TestAttr),
     Defaults (..),
@@ -148,7 +165,7 @@ gatherDocument =
         , "      " <> commentsField 100
         , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
             <> "repository { nameWithOwner } "
-            <> commentFields
+            <> authorFields
             <> " "
             <> commentsField 100
             <> " } }"
@@ -170,8 +187,13 @@ commentsField n =
         <> commentFields
         <> " } }"
 
+-- | A comment's: its author's and an issue's fields, and whether GitHub hides it.
 commentFields :: Text
-commentFields = "viewerDidAuthor author { login } authorAssociation createdAt body"
+commentFields = authorFields <> " isMinimized minimizedReason"
+
+-- | An issue's, which GitHub never hides: no @isMinimized@.
+authorFields :: Text
+authorFields = "viewerDidAuthor author { login } authorAssociation createdAt body"
 
 {- | The PR GitHub links each commit to, one alias per commit, in one call:
 only what a link line needs, never its description or discussion. An earlier
@@ -295,58 +317,7 @@ data Issue = Issue
     }
     deriving stock (Eq, Show)
 
--- | A comment on a PR or an issue, a review's body or a comment of a thread.
-data Comment = Comment
-    { author :: Author
-    , association :: Association
-    , createdAt :: UTCTime
-    , body :: Text
-    }
-    deriving stock (Eq, Show)
-
--- | The account the query ran as, or another by login.
-data Author = Viewer | Login Text
-    deriving stock (Eq, Show)
-
-{- | The author's tie to the repository, GitHub's @CommentAuthorAssociation@.
-A value GitHub adds later is 'UnknownAssociation': untrusted until read.
--}
-data Association
-    = Owner
-    | Member
-    | Collaborator
-    | Contributor
-    | FirstTimeContributor
-    | FirstTimer
-    | Mannequin
-    | NoAssociation
-    | UnknownAssociation Text
-    deriving stock (Eq, Show)
-
-{- | A comment or issue whose text may reach a source: ours, or by the
-repository's owner, a member of its organization or a collaborator. Anyone
-else may open an issue or a PR or comment on one, so their text never
-reaches a model. Only 'trusted' makes one.
--}
-newtype Trusted a = Trusted a
-
--- | The value given, trusted when its opening comment's author is.
-trusted :: (a -> Comment) -> a -> Maybe (Trusted a)
-trusted opening a = case c.author of
-    Viewer -> Just (Trusted a)
-    Login _ -> case c.association of
-        Owner -> Just (Trusted a)
-        Member -> Just (Trusted a)
-        Collaborator -> Just (Trusted a)
-        Contributor -> Nothing
-        FirstTimeContributor -> Nothing
-        FirstTimer -> Nothing
-        Mannequin -> Nothing
-        NoAssociation -> Nothing
-        UnknownAssociation _ -> Nothing
-  where
-    c = opening a
-
+-- | A review thread as GitHub gives it, every comment's author still to judge.
 data Thread = Thread
     { path :: Text
     , anchor :: Anchor
@@ -354,13 +325,6 @@ data Thread = Thread
     , outdated :: Bool
     , comments :: Page Comment
     }
-    deriving stock (Eq, Show)
-
-{- | Where a thread sits: a line of the diff's new (right) side, or else the
-file. A comment on a whole file, on the old side, or on a line the diff no
-longer shows (@line@ null) sits on the file.
--}
-data Anchor = OnLine Natural | OnFile
     deriving stock (Eq, Show)
 
 {- | 'gatherQuery''s reply. A reply of another shape is a bug or an outage:
@@ -426,19 +390,20 @@ commentOf o = do
     association <- associationOf <$> o .: "authorAssociation"
     createdAt <- o .: "createdAt"
     body <- bodyOf o
-    pure Comment {author = authorOf viewer login, association, createdAt, body}
-
-associationOf :: Text -> Association
-associationOf = \case
-    "OWNER" -> Owner
-    "MEMBER" -> Member
-    "COLLABORATOR" -> Collaborator
-    "CONTRIBUTOR" -> Contributor
-    "FIRST_TIME_CONTRIBUTOR" -> FirstTimeContributor
-    "FIRST_TIMER" -> FirstTimer
-    "MANNEQUIN" -> Mannequin
-    "NONE" -> NoAssociation
-    other -> UnknownAssociation other
+    -- An issue has no isMinimized: GitHub never hides one.
+    visibility <-
+        o .:? "isMinimized" >>= \case
+            Just True -> Hidden . fmap Reason <$> o .:? "minimizedReason"
+            Just False -> pure Shown
+            Nothing -> pure Shown
+    pure
+        Comment
+            { author = authorOf viewer login
+            , association
+            , createdAt
+            , body
+            , visibility
+            }
 
 {- | A deleted account's comments have a null author, which GitHub shows as
 @ghost@.
@@ -487,30 +452,30 @@ bullets that raised it again. Its round is the latest of every marker that
 posted it, so a round that only raised earlier findings again still counts.
 A summary's own marker counts its round too, so a round that kept no
 finding still counts. A comment that does not read back is no finding: its
-text stays in the @earlier_threads@ body for the lead to read. What else
-the 'trusted' authors wrote on the PR or its issues is data, in the
-@pr_body@ and @linked_issue@ bodies, and never a finding. Other authors'
-comments are left out of every body, and counted, and so are the title and
-body of an issue another author opened.
+text stays in the conversation for the lead to read. What else the
+'trusted' authors wrote on the PR or its issues is data, in the
+conversation and the @linked_issue@ body, and never a finding. Other
+authors' comments are left out of every source, and counted, and so are the
+title and body of an issue another author opened.
 -}
 fromPr :: GatherReply -> FromPr
 fromPr reply =
     FromPr
         { sources =
-            zipWith
-                Body
-                prKinds
-                [ prBody reply others
-                , readableBody (issuesBody reply.repository) reply.issues
-                , threadsBody reply threads unread
-                ]
+            [ case source of
+                Description -> Body (prKind source) (prBody reply)
+                Issues ->
+                    Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
+                Talk -> Log.Conversation (conversationOf reply unread)
+            | source <- [minBound .. maxBound]
+            ]
         , earlier =
             Map.elems
                 ( Map.unionWith
                     inlineText
                     ( Map.fromListWith
                         later
-                        [(f.id, Earlier posted f) | (_, (_, posted), Just f) <- threads]
+                        [(f.id, Earlier posted f) | ((_, posted), Just f) <- threads]
                     )
                     ( Map.fromListWith
                         later
@@ -519,7 +484,7 @@ fromPr reply =
                 )
         , lastPosted =
             fmap maximum . NonEmpty.nonEmpty $
-                [posted | (_, (_, posted), _) <- threads]
+                [posted | ((_, posted), _) <- threads]
                     <> [b.posted | b <- bullets]
                     <> [ markerRound marker
                        | Comment {author = Viewer, body} <- reply.reviews.nodes
@@ -529,11 +494,10 @@ fromPr reply =
   where
     -- The comment's own location marker places it, not the line GitHub shows it on, which an outdated thread loses.
     threads =
-        [ (thread, marker, fst <$> parseInline first)
+        [ (marker, fst <$> parseInline first)
         | thread <- reply.threads.nodes
         , Just (first, marker) <- [ourMarker thread]
         ]
-    others = [thread | thread <- reply.threads.nodes, isNothing (ourMarker thread)]
     (unread, bullets) =
         partitionEithers
             ( concat
@@ -542,13 +506,40 @@ fromPr reply =
     later a b = if a.posted >= b.posted then a else b
     inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
 
--- | The kinds of a PR's own sources, in the order 'fromPr' builds them: a diff with no PR logs each empty.
+-- | A PR's own sources, in the order 'fromPr' builds them.
+data PrSource = Description | Issues | Talk
+    deriving stock (Eq, Show, Enum, Bounded)
+
+prKind :: PrSource -> BodyKind
+prKind = \case
+    Description -> PrBody
+    Issues -> LinkedIssue
+    Talk -> EarlierThreads
+
+-- | The kinds of a PR's own sources: a diff with no PR logs each empty.
 prKinds :: [BodyKind]
-prKinds = [PrBody, LinkedIssue, EarlierThreads]
+prKinds = map prKind [minBound .. maxBound]
 
 -- | Our thread's first comment and the marker it ends in.
 ourMarker :: Thread -> Maybe (Text, (FindingId, Round))
-ourMarker thread = case thread.comments.nodes of
+ourMarker thread = firstMarker thread.comments.nodes
+
+{- | Who opened a thread of these comments, oldest first: ours when the first
+is ours and ends in a finding's marker. The log's decoder rebuilds it from
+the comments it reads back, so the two cannot disagree.
+-}
+threadOwner :: [Comment] -> Owner
+threadOwner comments = case firstMarker comments of
+    Just (first, (fid, posted)) ->
+        Ours
+            fid
+            posted
+            (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
+    Nothing -> Others
+
+-- | The first comment, when ours, and the finding's marker it ends in.
+firstMarker :: [Comment] -> Maybe (Text, (FindingId, Round))
+firstMarker = \case
     Comment {author = Viewer, body} : _ -> case parseMarker body of
         Just (FindingMarker fid posted _) -> Just (body, (fid, posted))
         Just (SummaryMarker _) -> Nothing
@@ -572,28 +563,60 @@ summaryFinding b =
   where
     sentence = knownNonBlank
 
-{- | The title, the description, then the conversation as one 'timeline':
-every comment, every review with a body, and every comment of each review
-thread but ours, which @earlier_threads@ holds.
+{- | The title and the description: the conversation is its own source. The
+description is the PR author's, whoever that is.
 -}
-prBody :: GatherReply -> [Thread] -> Text
-prBody reply others =
+prBody :: GatherReply -> Text
+prBody reply =
     paragraphs
-        ( ["# " <> reply.title]
-            <> [capped reply.body | not (Text.null reply.body)]
-            <> case conversation of
-                [] -> []
-                entries -> "## Conversation, oldest first" : entries
-        )
+        (["# " <> reply.title] <> [capped reply.body | not (Text.null reply.body)])
+
+{- | What 'trusted' lets through of every comment, review with a body and
+review thread, with the summary bullets given that did not read back.
+Entries sort oldest first here, never trusted to GitHub's order. A stable
+sort: comments stamped alike keep the order given.
+-}
+conversationOf :: GatherReply -> [Text] -> Conversation
+conversationOf reply unread =
+    Conversation
+        { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
+        , threads = map reviewThread reply.threads.nodes
+        , bulletsNotRead = unread
+        , commentsNotRead = notRead reply.comments
+        , reviewsNotRead = notRead reply.reviews
+        , threadsNotRead = notRead reply.threads
+        , untrusted
+        }
   where
-    conversation =
-        timeline
-            reply.comments
-            [r | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))]
-            others
+    (entries, untrusted) =
+        keepTrusted
+            Entry
+            ( map (PrComment,) reply.comments.nodes
+                <> [ (ReviewBody, r) | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))
+                   ]
+            )
+
+-- | A thread with its path parsed, its owner read and its comments judged.
+reviewThread :: Thread -> ReviewThread
+reviewThread thread =
+    ReviewThread
+        { file = maybe (AtOddPath thread.path) AtPath (parsePath thread.path)
+        , anchor = thread.anchor
+        , resolved = thread.resolved
+        , outdated = thread.outdated
+        , {- Our comments are always trusted, so a thread we opened starts its
+          trusted comments too. From those, as the log's decoder reads them.
+          -}
+          owner = threadOwner (map trustedValue comments)
+        , comments
+        , notRead = notRead thread.comments
+        , untrusted
+        }
+  where
+    (comments, untrusted) = trustedComments thread.comments.nodes
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
-comments as a 'timeline'. Another repository's issue is left out: anyone
+comments. Another repository's issue is left out: anyone
 may write one, and @Fixes other/repo#1@ links it. An issue 'trusted' does
 not let through keeps only its number and its trusted comments.
 -}
@@ -603,7 +626,7 @@ issuesBody repository issues =
         ( concatMap issuePart own
             <> unreadLine issues "linked issue" "linked issues"
             <> leftOutLine
-                (length issues.nodes - length own)
+                (fromIntegral (length issues.nodes - length own))
                 "linked issue of another repository"
                 "linked issues of other repositories"
         )
@@ -611,7 +634,7 @@ issuesBody repository issues =
     own = [i | i <- issues.nodes, i.repository == repository]
     issuePart i =
         maybe (withheld i) (pure . opened) (trusted (.opening) i)
-            <> timeline i.comments [] []
+            <> issueComments i.comments
     withheld i =
         [ "## #" <> tshow i.number
         , "Issue title and body " <> notTrusted <> " left out."
@@ -619,7 +642,7 @@ issuesBody repository issues =
 
 -- | A trusted issue's number, title, URL and body.
 opened :: Trusted Issue -> Text
-opened (Trusted i) =
+opened t =
     "## #"
         <> tshow i.number
         <> " "
@@ -628,143 +651,39 @@ opened (Trusted i) =
         <> i.url
         <> "\n\n"
         <> capped i.opening.body
-
-{- | Each of our threads with every reply, and the summary bullets that did
-not read back. Resolved and outdated threads are marked: the lead decides
-whether each still holds.
--}
-threadsBody ::
-    GatherReply ->
-    [(Thread, (FindingId, Round), Maybe (Finding FindingId))] ->
-    [Text] ->
-    Text
-threadsBody reply threads unread =
-    paragraphs
-        ( concatMap threadPart threads
-            <> [ "## Summary bullets not read as findings\n\n" <> paragraphs unread
-               | not (null unread)
-               ]
-            <> unreadLine reply.threads "review thread" "review threads"
-            <> unreadLine reply.reviews "review" "reviews"
-        )
   where
-    threadPart (thread, (fid, posted), read') =
-        ( "## "
-            <> findingIdText fid
-            <> " on `"
-            <> maybe thread.path (locationText . (.location)) read'
-            <> "`, posted in round "
-            <> roundText posted
-            <> threadMarks thread
-            <> maybe ", not read as a finding" (const "") read'
-        )
-            : map (stampedText [] . snd) replies
-                <> unreadLine thread.comments "comment" "comments"
-                <> untrusted
-      where
-        (replies, untrusted) = keepTrusted [((), c) | c <- thread.comments.nodes]
+    i = trustedValue t
 
-{- | A conversation's comments, review bodies and review threads' comments
-merged into one list, oldest first, each labelled with its kind, then a
-line per page that left comments out and one counting the untrusted ones.
-Sorted here, never trusted to GitHub's order. A stable sort: comments
-stamped alike keep the order given.
+{- | An issue's comments 'trusted' lets through, oldest first as the parse
+sorted them, then a line if a page left comments out and one counting the
+untrusted ones.
 -}
-timeline :: Page Comment -> [Comment] -> [Thread] -> [Text]
-timeline comments reviews threads =
-    map
-        (\(label, c) -> stampedText [label] c)
-        (sortOn (\(_, Trusted c) -> c.createdAt) kept)
+issueComments :: Page Comment -> [Text]
+issueComments comments =
+    map (stampedText ["comment"]) kept
         <> unreadLine comments "comment" "comments"
-        <> concatMap threadUnread threads
-        <> untrusted
+        <> untrustedLine left
   where
-    (kept, untrusted) =
-        keepTrusted
-            ( map ("comment",) comments.nodes
-                <> map ("review",) reviews
-                <> [(threadLabel t, c) | t <- threads, c <- t.comments.nodes]
-            )
-    threadLabel t = "thread on `" <> threadPlace t <> "`" <> threadMarks t
-    threadUnread t =
-        let place = " in thread `" <> threadPlace t <> "`"
-         in unreadLine t.comments ("comment" <> place) ("comments" <> place)
+    (kept, left) = trustedComments comments.nodes
 
--- | A thread's file, and its line if it sits on one.
-threadPlace :: Thread -> Text
-threadPlace thread = thread.path <> lineText
+-- | The comments 'trusted' lets through, and how many it left out.
+trustedComments :: [Comment] -> ([Trusted Comment], Natural)
+trustedComments = keepTrusted (const id) . map ((),)
+
+-- | The comments 'trusted' lets through, each made with its label, and how many it left out.
+keepTrusted ::
+    (label -> Trusted Comment -> a) -> [(label, Comment)] -> ([a], Natural)
+keepTrusted made given = (kept, fromIntegral (length given - length kept))
   where
-    lineText = case thread.anchor of
-        OnLine n -> ":" <> tshow n
-        OnFile -> ""
+    kept = [made label t | (label, c) <- given, Just t <- [trusted id c]]
 
-threadMarks :: Thread -> Text
-threadMarks thread =
-    Text.concat [", resolved" | thread.resolved]
-        <> Text.concat [", outdated" | thread.outdated]
-
-{- | The comments 'trusted' lets through, each with its label, and a line
-counting the ones it left out.
--}
-keepTrusted :: [(label, Comment)] -> ([(label, Trusted Comment)], [Text])
-keepTrusted given =
-    ( kept
-    , leftOutLine
-        (length given - length kept)
-        ("comment " <> notTrusted)
-        ("comments " <> notTrusted)
-    )
-  where
-    kept = [(label, t) | (label, c) <- given, Just t <- [trusted id c]]
-
--- | Why the gather left a text out: 'trusted' did not let its author through.
-notTrusted :: Text
-notTrusted = "not by us or an owner, member or collaborator"
-
--- | A comment by its author, stamped in ISO 8601 and followed by the labels given.
-stampedText :: [Text] -> Trusted Comment -> Text
-stampedText labels (Trusted c) =
-    "**"
-        <> authorText
-        <> "** ("
-        <> Text.intercalate ", " (Text.pack (iso8601Show c.createdAt) : labels)
-        <> "): "
-        <> capped c.body
-  where
-    authorText = case c.author of
-        Viewer -> "us"
-        Login login -> "@" <> login
-
-{- | The most characters one body keeps, its truncation mark included: a
-long description or comment would crowd out the rest of the source.
--}
-bodyCap :: Int
-bodyCap = 4000
-
--- | A body cut to 'bodyCap', marked when cut.
-capped :: Text -> Text
-capped body
-    | Text.length body <= bodyCap = body
-    | otherwise = Text.take (bodyCap - Text.length mark) body <> mark
-  where
-    mark = "\n\n[truncated]"
+-- | How many more a page holds than it read.
+notRead :: Page a -> Natural
+notRead p = p.total - fromIntegral (length p.nodes)
 
 -- | A line naming what a page left out, if anything.
 unreadLine :: Page a -> Text -> Text -> [Text]
-unreadLine p one many = case p.total - fromIntegral (length p.nodes) of
-    0 -> []
-    left ->
-        [tshow left <> " more " <> (if left == 1 then one else many) <> " not read."]
-
--- | A line naming how many the gather left out, if any.
-leftOutLine :: Int -> Text -> Text -> [Text]
-leftOutLine left one many = case left of
-    0 -> []
-    1 -> ["1 " <> one <> " left out."]
-    _ -> [tshow left <> " " <> many <> " left out."]
-
-paragraphs :: [Text] -> Text
-paragraphs = Text.intercalate "\n\n"
+unreadLine = notReadLine . notRead
 
 -- * Similar PRs
 

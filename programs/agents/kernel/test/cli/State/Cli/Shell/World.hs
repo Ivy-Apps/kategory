@@ -83,6 +83,7 @@ module State.Cli.Shell.World (
     appendEvent,
     appendEventAfter,
     forgetReviewedHead,
+    gatheredConversation,
     lessUnread,
     unknownType,
     newerStart,
@@ -228,6 +229,7 @@ import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
+import State.Review.Conversation qualified as Conversation
 import State.Review.Finding (Path, pathText)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.Gather (DiffFolder (..), GraphQl, gatherQuery)
@@ -1005,6 +1007,7 @@ reviewSources events =
   where
     bodyOf = \case
         Log.Body _ text -> text
+        Log.Conversation c -> Conversation.render c
         Log.DiffIndex _ -> ""
 
 prUrl :: Text
@@ -1147,6 +1150,15 @@ forgetReviewedHead = map $ \row -> case decodeRow shipped row of
         | ReviewGathered origin (Log.DiffIndex diff) <- e.event ->
             eventRow
                 e {event = ReviewGathered origin (Log.DiffIndex diff {Log.headSha = Nothing})}
+    _ -> row
+
+-- | The rows, the gathered conversation this one: as a gather of a PR with it would log.
+gatheredConversation :: Conversation.Conversation -> [EventRow] -> [EventRow]
+gatheredConversation conversation = map $ \row -> case decodeRow shipped row of
+    Known e
+        | ReviewGathered origin source <- e.event
+        , Log.sourceKind source == Log.BodyOf Log.EarlierThreads ->
+            eventRow e {event = ReviewGathered origin (Log.Conversation conversation)}
     _ -> row
 
 -- | The rows less those 'appendUnread' added.

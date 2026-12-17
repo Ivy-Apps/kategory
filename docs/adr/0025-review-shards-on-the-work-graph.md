@@ -46,10 +46,13 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   is respawned as a skeptic.
 - **Readers see sources in `BodyKind` order**: the PR body, the risk, the
   repo's rules, the code context, the linked issue, the similar PRs, the
-  earlier threads. The plan lead reads all but the earlier threads; a
-  reviewer's packet holds all but the similar PRs
+  earlier threads, the ADR index. The plan lead reads them all. A
+  reviewer's packet holds all but the similar PRs. A verifier reads the
+  repo's rules, the earlier threads and the ADR index, never the PR body:
+  its author may be anyone. Its earlier threads are its own view: only
+  trusted humans' text, the threads on its group's files first
   ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs)).
-  A source cut at the advice cap names the `state sql` that reads it.
+  A source cut at its reader's cap names the `state sql` that reads it.
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
   ([`Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
