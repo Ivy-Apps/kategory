@@ -250,7 +250,13 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Evidence (..), Gap (..), Tracked (..))
 import State.Run.Gap qualified as Gap
-import State.Run.Id (AgentId (..), Digest (..), EventId (..), EventRef (..), SpanId (..))
+import State.Run.Id (
+    AgentId (..),
+    Digest (..),
+    EventId (..),
+    EventRef (..),
+    SpanId (..),
+ )
 import State.Run.RunGen (g, genAccepted, happyPath, plainTask, sha, toSlice)
 import State.Run.Stopgap (Stopgap (..), StopgapAt (..))
 import State.Run.Tier (Tier (..))
@@ -1689,7 +1695,11 @@ engineer run.
 spanRows :: [SpanRow]
 spanRows =
     spanRow 1 Nothing Nothing
-        : (spanRow 2 (Just (SpanId 1)) (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing)))
+        : ( spanRow
+                2
+                (Just (SpanId 1))
+                (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing))
+          )
             { agent = Just (AgentId "a0123456789abcdef")
             }
         : spanRow

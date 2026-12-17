@@ -156,16 +156,18 @@ spec = describe "v_usage" $ do
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
     describe "state report usage" $ do
-        it "groups an agent's row by the role and step of the span it was bound to"
-            $ withSystemTempDirectory "state-usage"
-            $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
-                stored dir [boundAgentRow]
-                atStore dir (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole, ByStep])
-                    `shouldReturn` Text.unlines
-                        [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
-                        , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
-                        ]
+        it "groups an agent's row by the role and step of the span it was bound to" $
+            withSystemTempDirectory "state-usage" $
+                \dir -> do
+                    atStore dir (locked run (const (toList contextRun, ())))
+                    stored dir [boundAgentRow]
+                    atStore
+                        dir
+                        (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole, ByStep])
+                        `shouldReturn` Text.unlines
+                            [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                            , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            ]
 
         it
             "sums each group's tokens over the requests a run claims, at or after --since and before --until"
@@ -218,7 +220,10 @@ spec = describe "v_usage" $ do
     bounds :: NominalDiffTime -> NominalDiffTime -> Bounds
     bounds from to = Bounds (Just (addUTCTime from epoch)) (Just (addUTCTime to epoch))
     -- A request of the agent 'contextRun' binds to its first span, past that span's end.
-    boundAgentRow = (lead "r1" "s9" 100000 (Hook Nothing Nothing)) {agent = Just "a0123456789abcdef"}
+    boundAgentRow =
+        (lead "r1" "s9" 100000 (Hook Nothing Nothing))
+            { agent = Just "a0123456789abcdef"
+            }
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"

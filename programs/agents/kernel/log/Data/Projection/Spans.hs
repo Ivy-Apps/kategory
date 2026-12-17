@@ -86,7 +86,8 @@ rows trace =
     -- A void drops the line a span names as its parent: the row names none.
     started = Set.fromList [e.seq | e <- lines', SpanStarted _ <- [e.event]]
     -- The later of two keys wins in 'Map.fromList': the latest bind of a span.
-    bounds = Map.fromList [(bound, agent) | e <- lines', SpanBound bound agent <- [e.event]]
+    bounds =
+        Map.fromList [(bound, agent) | e <- lines', SpanBound bound agent <- [e.event]]
     ends =
         Map.fromList
             [ (ended, SpanEnd e.ts ending response head')

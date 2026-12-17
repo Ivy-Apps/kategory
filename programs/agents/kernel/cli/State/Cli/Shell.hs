@@ -1993,7 +1993,8 @@ otherLinks call = do
             [agent | agent <- agents, AgentKey agent /= keyOf call.agent]
 
 -- | The slot's agent linked to the span and bound to its run, so its hooks act there.
-bindTo :: (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
+bindTo ::
+    (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
 bindTo agent link at =
     linkTo agent link at <* writeBinding (bindingFile at) link.run
 
@@ -2002,10 +2003,11 @@ only writer of a link file, so no link exists without its 'SpanBound' line,
 logged once per span and agent: the spawner's bind and the agent's own start
 may both link it.
 -}
-linkTo :: (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
+linkTo ::
+    (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
 linkTo agent link at = do
     writeWhole (spanFile at) (renderSpanLink link <> "\n")
-    fmap (const ()) <$> onLog bound link.run
+    Monad.void <$> onLog bound link.run
   where
     bound stamp run =
         record
