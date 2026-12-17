@@ -10,7 +10,7 @@ import Data.Aeson (
  )
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
-import Data.Containers.ListUtils (nubOrdOn)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
 import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -679,7 +679,7 @@ spec = describe "State.Review.Gather" $ do
             commits <- forAll (Gen.list (Range.linear 0 10) genCommitWithPr)
             let written = Text.lines (similarPrsBody commits)
                 prLines = filter ("- #" `Text.isPrefixOf`) written
-                numbers = nubOrdOn id [p.number | (_, Just p) <- commits]
+                numbers = nubOrd [p.number | (_, Just p) <- commits]
             sort (map (Text.takeWhile (/= ' ') . Text.drop 3) prLines)
                 === sort (map tshow numbers)
             filter

@@ -143,7 +143,9 @@ gatherDocument =
             <> commentsField 100
             <> " } }"
         , "      reviews(first: 100) { totalCount nodes { " <> commentFields <> " } }"
-        , "      " <> threadsField 100 100
+        , "      reviewThreads(first: 100) { totalCount nodes { path line subjectType diffSide isResolved isOutdated "
+            <> commentsField 100
+            <> " } }"
         , "    }"
         , "  }"
         , "}"
@@ -160,15 +162,6 @@ commentsField n =
 
 commentFields :: Text
 commentFields = "viewerDidAuthor author { login } authorAssociation createdAt body"
-
--- | A PR's first review threads, this many, each with its first comments, this many.
-threadsField :: Natural -> Natural -> Text
-threadsField threads comments =
-    "reviewThreads(first: "
-        <> tshow threads
-        <> ") { totalCount nodes { path line subjectType diffSide isResolved isOutdated "
-        <> commentsField comments
-        <> " } }"
 
 {- | The PR GitHub links each commit to, one alias per commit, in one call:
 only what a link line needs, never its description or discussion. An earlier
