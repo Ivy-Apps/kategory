@@ -38,12 +38,14 @@ let
   # same set: a listed file the folder lacks, or a reference the list lacks,
   # throws naming it.
   checked =
-    dir: entries:
+    entries:
     let
       listed = map (entry: baseNameOf entry.file) entries;
       present = lib.subtractLists outside (
         lib.attrNames (
-          lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".md" name) (builtins.readDir dir)
+          lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".md" name) (
+            builtins.readDir ./references
+          )
         )
       );
       missing = lib.subtractLists present listed;
@@ -54,10 +56,9 @@ let
     entries;
 
   render =
-    dir: entries:
-    lib.concatMapStringsSep "\n" (entry: "- ${entry.file} - ${entry.when}") (checked dir entries);
+    entries: lib.concatMapStringsSep "\n" (entry: "- ${entry.file} - ${entry.when}") (checked entries);
 
-  text = render ./references references;
+  text = render references;
 
   check =
     let
@@ -65,18 +66,19 @@ let
     in
     assert lib.assertMsg (!throws text) "deep-security references: the list as written is refused";
     assert lib.assertMsg (throws (
-      render ./references (
+      render (
         references
         ++ [
           {
-            file = ./references/missing.md;
+            # A string, not a path: a path to a missing file throws by itself.
+            file = "missing.md";
             when = "never";
           }
         ]
       )
     )) "deep-security references: a listed file the folder lacks passed";
     assert lib.assertMsg (throws (
-      render ./references (lib.tail references)
+      render (lib.tail references)
     )) "deep-security references: a reference the list lacks passed";
     builtins.toFile "deep-security-references-check" "";
 in

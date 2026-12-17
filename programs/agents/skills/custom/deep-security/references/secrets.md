@@ -1,7 +1,8 @@
 # Secrets handling - the DEEP blockers checklist
 
-Read at DEEP depth when the routing table names this file, after the
-Blockers step 1 sweep in your instructions. The sweep already hunts
+Read at DEEP depth when your brief names this file and its "read when"
+matches the diff, after the Blockers step 1 sweep in your instructions.
+The sweep already hunts
 literal credentials and committed secret files; this checklist hunts the paths
 a secret travels at runtime. Run the greps at the bottom on `$D/diff` first,
 then walk the checklist against every place the diff reads, passes, stores,
@@ -12,7 +13,8 @@ Contents: Trigger; Checklist (Logs, errors, telemetry, URLs and client bundles, 
 
 ## Trigger
 
-The `secrets.md` row of the routing table in the review-lead's role.
+The "read when" your brief gives `secrets.md`. It comes from
+`references.nix` beside the skill.
 
 ## Checklist
 
