@@ -2260,7 +2260,7 @@ runAnswer steps call found want = case want of
                         (explainIn run.g run.state refusal)
                     )
                 Right (restart, after) ->
-                    let (new, _, out) = adviceOf steps facts told Nothing tools stamp after
+                    let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
                      in ( map (.envelope) restart <> new
                         , recordedLines restart
                             <> showRun steps after.g after.state (keptLines after)
@@ -2306,7 +2306,7 @@ runAnswer steps call found want = case want of
                         (Nothing, Nothing, Left refusal) -> spanAlone refusal
                         (Nothing, Nothing, Right (written, after)) ->
                             let opened = take (length opening) written
-                                (new, advice, _) = adviceOf steps facts told Nothing tools stamp after
+                                (new, advice, _) = adviceOf steps id facts told Nothing tools stamp after
                                 warning = case (advice.action, spawned) of
                                     (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
                                     _ -> Nothing
@@ -2799,39 +2799,7 @@ execute steps = \case
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
-    Next format -> saying $ do
-        -- Read before the lock: GitHub may take its whole timeout.
-        (facts, told) <- readFacts
-        top <- either (const Nothing) Just <$> Git.toplevel
-        tools <- harnessTools
-        -- Next reads no registered file: what it decides comes from the fold.
-        gatheredHere >>= \case
-            Left failure -> pure (Left failure)
-            Right (gathered, gatherTold) ->
-                orNoRun
-                    <$> handingBack
-                        steps
-                        ( \stamp run -> case untaken stamp run of
-                            Just failure -> (eventsOnly [], Left failure)
-                            Nothing -> case commit stamp run (map (Cli,) (stillAtGather run.state gathered)) of
-                                Left refusal -> (eventsOnly [], Left (explainIn run.g run.state refusal))
-                                Right (written, after) -> case format of
-                                    NextLines ->
-                                        let (new, advice, out) = adviceOf steps facts (told <> gatherTold) top tools stamp after
-                                         in ( eventsOnly (map (.envelope) written <> new)
-                                            , Right
-                                                ( printed (recordedLines written)
-                                                    <> out
-                                                    <> printed (fuelSetText after)
-                                                    <> printed (gatheredText advice.gathered)
-                                                )
-                                            )
-                                    ReadyList ->
-                                        let (new, ready) = readyOf steps facts stamp after
-                                         in ( eventsOnly (map (.envelope) written <> new)
-                                            , printed . (<> "\n") . jsonText <$> ready
-                                            )
-                        )
+    Next format -> saying (nextStep steps id format)
     HandbackOf role child worked -> saying $ do
         input <- stdinText "the hand-back"
         case input of
@@ -4322,25 +4290,27 @@ wake step =
 
 {- | @state await@: polls the worktree's run while a reviewer's resume is
 awaited ('Advice.awaitStep'), for at most 'awaitFor', then prints the next
-step as @state next@ does. A resume past its window is stopped first, a
-@reviewer_stopped@ per reviewer, so that step sends its successor. Each
-poll takes the run's lock and releases it before it sleeps: the resumed
-agent's hooks append its hand-back meanwhile.
+step as @state next@ does, but for each RESUME: the lead sent those
+before it awaits, so it awaits again ('Advice.resumesSent'). A resume
+past its window is stopped first, a @reviewer_stopped@ per reviewer, so
+that step sends its successor. Each poll takes the run's lock and releases
+it before it sleeps: the resumed agent's hooks append its hand-back
+meanwhile.
 -}
 awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
-awaitResumes steps = Clock.now >>= poll . addUTCTime awaitFor
+awaitResumes steps = Clock.now >>= saying . poll . addUTCTime awaitFor
   where
     poll ends =
         onRun polled >>= \case
             NoRun -> pure (Left noRun)
             Ran (Left failure) -> pure (Left failure)
-            Ran (Right (Just stopped)) -> fmap (before stopped) <$> next
+            Ran (Right (Just stopped)) -> fmap (stopped <>) <$> next
             Ran (Right Nothing) -> do
                 at <- Clock.now
                 if at >= ends
                     then next
                     else Clock.sleep awaitPoll *> poll ends
-    next = execute steps (Next NextLines)
+    next = nextStep steps Advice.resumesSent NextLines
     polled stamp run = case Advice.awaitStep stamp.ts run.logged run.state of
         Advice.Landed -> ([], Right (Just ""))
         Advice.InWindow -> ([], Right Nothing)
@@ -4351,9 +4321,47 @@ awaitResumes steps = Clock.now >>= poll . addUTCTime awaitFor
                 [(Cli, ReviewerMoved slot ReviewerStopped) | slot <- toList slots] of
                 Left refusal -> ([], Left (explainIn run.g run.state refusal))
                 Right (written, _) -> (map (.envelope) written, Right (Just (recordedLines written)))
-    before stopped = \case
-        Said text -> Said (stopped <> text)
-        other -> other
+
+{- | @state next@: records what is due, then prints the next step's advice,
+as 'shown' leaves it, or the ready list.
+-}
+nextStep ::
+    (Shell es) =>
+    Steps -> (Advice -> Advice) -> NextFormat -> Eff es (Either Failure Text)
+nextStep steps shown format = do
+    -- Read before the lock: GitHub may take its whole timeout.
+    (facts, told) <- readFacts
+    top <- either (const Nothing) Just <$> Git.toplevel
+    tools <- harnessTools
+    -- Next reads no registered file: what it decides comes from the fold.
+    gatheredHere >>= \case
+        Left failure -> pure (Left failure)
+        Right (gathered, gatherTold) ->
+            orNoRun
+                <$> handingBack
+                    steps
+                    ( \stamp run -> case untaken stamp run of
+                        Just failure -> (eventsOnly [], Left failure)
+                        Nothing -> case commit stamp run (map (Cli,) (stillAtGather run.state gathered)) of
+                            Left refusal -> (eventsOnly [], Left (explainIn run.g run.state refusal))
+                            Right (written, after) -> case format of
+                                NextLines ->
+                                    let (new, advice, out) =
+                                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
+                                     in ( eventsOnly (map (.envelope) written <> new)
+                                        , Right
+                                            ( printed (recordedLines written)
+                                                <> out
+                                                <> printed (fuelSetText after)
+                                                <> printed (gatheredText advice.gathered)
+                                            )
+                                        )
+                                ReadyList ->
+                                    let (new, ready) = readyOf steps facts stamp after
+                                     in ( eventsOnly (map (.envelope) written <> new)
+                                        , printed . (<> "\n") . jsonText <$> ready
+                                        )
+                    )
 
 {- | The longest one @state await@ blocks: under Bash's 120 s default
 timeout, which moves a command to the background rather than ending it.
@@ -5767,10 +5775,12 @@ and the run's Fuel already decide is recorded first, then the advice: its line,
 the commands its parent runs ('parentRuns', given the worktree's top when the
 command runs in it), the last refusal until the next event, its facts indented, the step's lead and
 task text. The advice leads, so a refusal never reads as the next action;
-under it, where the run is and each option, one per line.
+under it, where the run is and each option, one per line. The advice is
+as 'shown' leaves it.
 -}
 adviceOf ::
     Steps ->
+    (Advice -> Advice) ->
     Facts ->
     [Text] ->
     Maybe FilePath ->
@@ -5778,9 +5788,10 @@ adviceOf ::
     Stamp ->
     Loaded ->
     ([Envelope], Advice, Output)
-adviceOf steps facts told top tools stamp run = (map (.envelope) new, advice, out)
+adviceOf steps shown facts told top tools stamp run = (map (.envelope) new, advice, out)
   where
-    (new, settled, unsynced, advice) = settledAdvice steps facts stamp run
+    (new, settled, unsynced, advised) = settledAdvice steps facts stamp run
+    advice = shown advised
     out =
         printed (recordedLines new)
             <> delivered settled.state (deliver tools settled.state.start advice.action)

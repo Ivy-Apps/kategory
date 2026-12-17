@@ -33,6 +33,7 @@ module State.Protocol.Advice (
     awaitStep,
     resumeWindow,
     awaitResumes,
+    resumesSent,
     heldBy,
     researchStopped,
     unreadyDropped,
@@ -1546,6 +1547,33 @@ awaitResumes =
     one
         "state await"
         "a resumed reviewer works: it waits for its hand-back, then prints the next step; never end your turn"
+
+{- | The advice once the lead sent each RESUME it holds, as @state await@
+prints it: a RESUME shown again would resume the agent twice, so each
+leaves it, and with nothing left the lead awaits the resumes again.
+-}
+resumesSent :: Advice -> Advice
+resumesSent advice = case filter unsent (advice.action : advice.more) of
+    first : rest -> advice {action = first, more = rest}
+    [] -> advice {action = Run awaitResumes, more = []}
+  where
+    unsent = \case
+        ResumeReviewer {} -> False
+        Spawn {} -> True
+        Ask {} -> True
+        Triage {} -> True
+        AwaitAnswer {} -> True
+        OnHold {} -> True
+        AwaitOn {} -> True
+        Resume {} -> True
+        TriageStop {} -> True
+        TriageHandback {} -> True
+        AwaitWorker {} -> True
+        AwaitChildren {} -> True
+        AwaitMerge {} -> True
+        Run {} -> True
+        Stopped {} -> True
+        Done {} -> True
 
 -- | Where the reviewers' resumes stand, as @state await@ polls them ('awaitStep').
 data Await

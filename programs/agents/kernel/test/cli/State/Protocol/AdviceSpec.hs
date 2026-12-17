@@ -1338,6 +1338,13 @@ spec = describe "State.Protocol.Advice" $ do
             "has the lead wait with state await, not end its turn, while a resumed agent works"
             $ take 3 (Text.words (workerOfAt continues (handedOver <> [continuation])))
                 `shouldBe` ["RUN", "state", "await"]
+        it "has the lead await, not resume again, once it sent the RESUME" $
+            let state = reviewersAt continues Balanced handedOver
+                advice = resumesSent (advise steps reviewGraph noFacts state)
+             in map
+                    (take 3 . Text.words . deliver Map.empty state.start)
+                    (advice.action : advice.more)
+                    `shouldBe` [["RUN", "state", "await"]]
 
     describe "awaitStep" $ do
         let stepAt seconds events =
