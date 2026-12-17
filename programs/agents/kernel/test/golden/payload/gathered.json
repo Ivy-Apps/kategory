@@ -7,7 +7,7 @@
 {"source":"repo_rules","origin":"gathered","body":"the text gathered"},
 {"source":"code_context","origin":"gathered","body":"the text gathered"},
 {"source":"linked_issue","origin":"gathered","body":"the text gathered"},
-{"source":"adr_index","origin":"gathered","body":"the text gathered"},
 {"source":"similar_prs","origin":"gathered","body":"the text gathered"},
-{"source":"earlier_threads","origin":"gathered","body":"the text gathered"}
+{"source":"earlier_threads","origin":"gathered","body":"the text gathered"},
+{"source":"adr_index","origin":"gathered","body":"the text gathered"}
 ]
