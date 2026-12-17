@@ -1074,6 +1074,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     )
                     `shouldBe` (4, 4, True)
 
+        it
+            "counts a failed reviewer resumed and failing again as one of its slot's workers"
+            $ \world -> do
+                grouped world
+                for_ ["a1", "a2", "a3"] $ \agent -> do
+                    spawnReviewer world agent "G1"
+                    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+
+                _ <- hook world "begin" (agentStartedAs "reviewer" "a3")
+                _ <-
+                    hook world "handback" (handedBackBy "reviewer" "a3" "FAILED\nIt broke again.\n")
+
+                advised <- spawnsAdvised world
+                filter ("--reviewer G1" `Text.isInfixOf`) advised `shouldSatisfy` (not . null)
+
     describe "each reviewer's hand-back, read as it ends" $ do
         it
             "logs the files read and each finding under the kernel's id, once however often it is told"

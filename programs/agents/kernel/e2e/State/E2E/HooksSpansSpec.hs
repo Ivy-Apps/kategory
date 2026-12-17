@@ -116,6 +116,33 @@ spec = stateSpec $ \bin hookBin -> do
                                , [Just (Number 3), Just "error", Just "no_handback", Nothing, Nothing]
                                ]
 
+            it
+                "log an agent started again after its hand-back as a span continuing the ended one"
+                $ \repo -> do
+                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    let researcher = worker "e1" "researcher"
+                        handBack =
+                            succeeded
+                                =<< hook hookBin repo "handback" (reportedBy repo researcher researched)
+                    _ <-
+                        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "researcher" "e1")
+                    _ <-
+                        succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "researcher" "e1")
+                    _ <- handBack
+
+                    _ <- succeeded =<< hook hookBin repo "begin" (agentStarted repo researcher)
+                    _ <- handBack
+
+                    spans <- eventsOf ["span_started", "span_bound", "span_ended"] repo run
+                    [(kind, map (`field` payload) ["span", "continues"]) | (kind, payload) <- spans]
+                        `shouldBe` [ ("span_started", [Nothing, Nothing])
+                                   , ("span_bound", [Just (Number 3), Nothing])
+                                   , ("span_ended", [Just (Number 3), Nothing])
+                                   , ("span_started", [Nothing, Just (Number 3)])
+                                   , ("span_bound", [Just (Number 6), Nothing])
+                                   , ("span_ended", [Just (Number 6), Nothing])
+                                   ]
+
             it "log nothing of a spawn an earlier hook denied, the lead's or a subagent's" $ \repo -> do
                 run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
                 _ <-
