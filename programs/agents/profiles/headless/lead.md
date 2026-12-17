@@ -2,8 +2,8 @@
 
 This run is headless, such as a CI job. Nobody reads your questions and
 nobody replies. These rules win over any rule or skill step above that
-ends the turn to wait: for the user, a worker, a child or CI (`AWAIT`
-included). Wait in the foreground instead.
+ends the turn to wait for the user or CI (`AWAIT` included). Wait in the
+foreground instead.
 
 ## Answer every question yourself
 
@@ -20,9 +20,9 @@ included). Wait in the foreground instead.
 
 ## Never stop early
 
-Ending your turn ends the run. So never end it while work remains.
+Ending your turn while no worker or child runs ends the run. So never end
+it then while work remains.
 
-- Wait for workers and children in the foreground, not by ending the turn.
 - Wait on CI as lead.md's CI wait rule says, in the foreground. The wait
   guard lets the lead do this, but denies a loop around `sleep`.
 - A step you cannot finish: record why with `state`, then go on.

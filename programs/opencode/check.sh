@@ -313,6 +313,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const [plugin, directory] = process.argv.slice(2);
 const leadProse = readFileSync(join(process.env.OPENCODE_CONFIG_DIR, "lead.md"), "utf8");
+// A root engineer's: the lead's prose its own prompt does not hold.
+const engineerProse = readFileSync(join(process.env.OPENCODE_CONFIG_DIR, "lead/engineer.md"), "utf8");
 
 // The sessions OpenCode holds: id -> its info and assistant messages.
 const sessions = new Map();
@@ -446,11 +448,15 @@ await kategory.setup(ctx);
 // system prompt only, and the lead's prose a root's alone.
 const lead = "ses_lead";
 session(lead);
+// A root that runs as a role leading a flow gets its own lead file.
+session("ses_engineer");
 session("ses_child", { parentID: lead, agent: "implementer", outcome: "succeeded" });
-const system = async (sessionID) => {
-  const request = { sessionID, agent: "build", model: { providerID: "p", id: "m" }, system: [] };
+const system = async (sessionID, agent = "build") => {
+  const request = { sessionID, agent, model: { providerID: "p", id: "m" }, system: [] };
   await hooks["session.context"](request);
-  return request.system.map(({ text }) => (text === leadProse ? "prose" : JSON.parse(text)));
+  return request.system.map(({ text }) =>
+    text === leadProse ? "prose" : text === engineerProse ? "engineer prose" : JSON.parse(text),
+  );
 };
 const startChild = (parent, child) =>
   hooks["tool.execute.after"]({
@@ -470,6 +476,7 @@ const memory = {
   lead: leadSystems.map((notes) => notes.map((note) => note.hook ?? note)),
   ended: leadSystems[0][1].metadata,
   child: (await system("ses_child")).map((note) => note.hook ?? note),
+  engineer: (await system("ses_engineer", "engineer")).map((note) => note.hook ?? note),
 };
 
 // The children an end and a stop name running. ses_second runs on past
@@ -616,8 +623,9 @@ faked() {
   jq -e "$1" fake.out >/dev/null || fail "$2: $(jq -c "$3" fake.out)"
 }
 faked '.memory == {lead: [["prose", "ended", "idle", "idle", "message"], ["prose"]],
-  ended: {source: "subagent", childID: "ses_child", agent: "implementer", state: "completed"}, child: ["message"]}' \
-  "the plugin forgot a running child, told its end twice, lost queued context or put the lead's prose in a child" .memory
+  ended: {source: "subagent", childID: "ses_child", agent: "implementer", state: "completed"}, child: ["message"],
+  engineer: ["engineer prose", "message"]}' \
+  "the plugin forgot a running child, told its end twice, lost queued context, put the lead's prose in a child or gave a root engineer other than its own lead file" .memory
 faked '.broken[0] == "ran" and (.broken[1:] | length == 2 and all(contains("agent-hook-opencode failed, so no hook judged this: boom")))' \
   "a failing adapter stopped the call or left no note" .broken
 faked '.rules == [["read", "RULE-PY"], ["read"], ["read", "RULE-PY"]]' \

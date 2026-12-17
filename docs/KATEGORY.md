@@ -238,8 +238,9 @@ nix run "github:Ivy-Apps/kategory#opencode-kategory-headless" -- \
 - `</dev/null`: `run` reads stdin to its end when it is not a terminal.
 - The lead answers every question itself with its recommended option, its
   subagents' questions too. It records each answer with `state`.
-- It never ends its turn while work remains. It waits for workers and CI in
-  the foreground.
+- It never ends its turn while work remains and no worker runs. It waits
+  for CI in the foreground. A worker always runs in the background: the lead
+  ends its turn, and the worker's hand-back wakes it.
 - Its final text lists every decision (question, answer, why) and every
   action: commits, pull requests, reviews posted.
 - OpenCode's question tool is off.
@@ -510,11 +511,11 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   - A tool call that fails runs no after-hook: OpenCode sends no
     `afterTool` for it.
   - `opencode debug agent --tool` runs no tool hook.
-  - A subagent from an earlier OpenCode run, resumed by its task id, counts
+  - A subagent from an earlier OpenCode run, resumed by its session id, counts
     as a lead.
   - No agent continues another. The kernel spawns a fresh successor where
     Claude Code resumes a reviewer that left files unread. A `subagent` call
-    with a `task_id` continues one, but its hooks are unprobed.
+    with a `sessionID` continues one, but its hooks are unprobed.
   - OpenCode writes no transcript file. A session has no `transcript_path`
     and no transcript artifact.
   - The adapter reports no `launch_dir`: a run has no origin, so a relay

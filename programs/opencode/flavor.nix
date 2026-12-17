@@ -76,6 +76,11 @@ let
   userXdgVar = "OPENCODE_KATEGORY_USER_XDG";
   # The lead's instructions, by their path in the config dir.
   leadFile = "lead.md";
+  # A root session running as a role that leads a flow already holds that
+  # role's render: it gets the rest of the lead's instructions, from these
+  # files, by role.
+  roleLeadFiles = lib.mapAttrs (role: _: "lead/${role}.md") roleLeadRenders;
+  roleLeadRenders = agents.renderLeadByRole profile.instructions;
 
   # The rules every agent, the lead too, ends with.
   shared = {
@@ -189,6 +194,9 @@ let
           ${leadFile} = pkgs.concatText "${name}-lead.md" (agents.renderLead profile.instructions);
           "plugin/kategory.js" = pkgs.replaceVars ./plugin/kategory.js {
             inherit userXdgVar leadFile;
+            # A file: a JSON string literal in the plugin would not survive
+            # its formatter.
+            roleLeadFiles = pkgs.writeText "${name}-role-lead-files.json" (builtins.toJSON roleLeadFiles);
             inherit (tools.delegate) spawner;
             # The subagent tool's id, which the spawner's children's envelopes name.
             taskTool = lib.head tools.delegate.tools;
@@ -204,6 +212,9 @@ let
           "service.json" = pkgs.writeText "${name}-service.json" (builtins.toJSON { disabled = true; });
         }
       ]
+      ++ lib.mapAttrsToList (role: render: {
+        ${roleLeadFiles.${role}} = pkgs.concatText "${name}-lead-${role}.md" render;
+      }) roleLeadRenders
       ++ map (skill: { "skills/${skill}" = agents.skills.all.${skill}; }) profile.skills
       ++ lib.mapAttrsToList (role: source: { "agents/${role}.md" = source; }) roleSources
     )

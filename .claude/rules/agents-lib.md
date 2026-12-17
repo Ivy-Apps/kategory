@@ -42,9 +42,13 @@ paths:
   sets, `append` concatenates each keeping the first occurrence, `empty` is its
   identity. `renderLead` gives the lead `forAll` and `forLead`, `renderRole` a
   role `forAll`, `forRole` and its own fragments, both sorted stably by layer.
+  `renderLeadBeside` gives the lead's render minus what a role's render holds,
+  for a root session running as a role that leads a flow; `default.nix`'s
+  `renderLeadByRole` keys it by every such role.
   `default.nix`'s `holds` check holds the law per file of its table: a role's
-  render holds the file once if the role is a holder, else never, and the
-  lead's render once iff the row says so. Rows: `common.md` (every role, no
+  render holds the file once if the role is a holder, else never, the
+  lead's render once iff the row says so, and a lead role's render with its
+  lead file once if either does. Rows: `common.md` (every role, no
   lead), `glossary.md` (the leads), `checks.md` (`edit` roles, the leads,
   `checker`) and `fuel.md` (the `fuelSkills` roles), the last three also in
   the lead.

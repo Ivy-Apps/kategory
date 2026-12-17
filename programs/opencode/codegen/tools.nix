@@ -13,7 +13,7 @@
 #                see; its children's subagent envelopes do.
 #
 # null: OpenCode has no such tool. A subagent's last reply is its hand-back,
-# and no agent can stop another. Its `subagent` call with a `task_id` does
+# and no agent can stop another. Its `subagent` call with a `sessionID` does
 # continue an agent, but its hooks there are unprobed: with no continueAgent
 # tool, STATE_CONTINUER stays unset and the kernel spawns a fresh successor.
 let
