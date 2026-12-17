@@ -394,6 +394,11 @@ data Event
       line from before heads were recorded.
       -}
       SpanEnded SpanId SpanEnding Response (Maybe Sha)
+    | {- | The harness agent of this id runs the span: logged where its bind
+      file is written, the record that file only caches. The newest one of a
+      span is in force.
+      -}
+      SpanBound SpanId AgentId
     | -- | An epic of the run opened, made ready or merged ("State.Run.Epic").
       EpicMoved EpicName EpicMove
     | -- | The commit a task's branch is at, as the 10x saw it: its status stays.
@@ -954,6 +959,7 @@ labelsOf = \case
     GapSame {} -> mempty
     SpanStarted {} -> mempty
     SpanEnded {} -> mempty
+    SpanBound {} -> mempty
     EpicMoved {} -> mempty
     TaskHead {} -> mempty
     TaskBaseChanged {} -> mempty
@@ -1034,6 +1040,7 @@ isObservation = \case
     GapSame {} -> False
     SpanStarted {} -> False
     SpanEnded {} -> False
+    SpanBound {} -> False
     EpicMoved {} -> False
     TaskHead {} -> False
     TaskBaseChanged {} -> False

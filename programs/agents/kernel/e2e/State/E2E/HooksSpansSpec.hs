@@ -112,7 +112,7 @@ spec = stateSpec $ \bin hookBin -> do
                     ["span", "status_code", "error_type", "handback_token", "handback"]
                   | ("span_ended", payload) <- spans
                   ]
-                    `shouldBe` [ [Just (Number 4), Just "ok", Nothing, Just "ready", Just (String (ready ""))]
+                    `shouldBe` [ [Just (Number 5), Just "ok", Nothing, Just "ready", Just (String (ready ""))]
                                , [Just (Number 3), Just "error", Just "no_handback", Nothing, Nothing]
                                ]
 

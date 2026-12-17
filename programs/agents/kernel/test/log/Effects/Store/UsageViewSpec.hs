@@ -8,14 +8,14 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
-import Database.SQLite.Simple qualified as SQLite
 import Effects.Log (locked)
 import Effects.Log qualified as Log
 import Effects.Store.Fixtures (atStore, column, contextRun)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Cli.Query (Bounds (..), Group (ByEffort))
+import State.Cli.Query (Bounds (..), Group (ByEffort, ByStep))
+import State.Cli.Query qualified as Query
 import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
 import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
@@ -28,7 +28,6 @@ import State.Run.Event (
 import State.Run.Event qualified as Event
 import State.Run.EventGen (run, runId, start)
 import State.Step.Artifact (Shape (OwnPr))
-import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -153,21 +152,23 @@ spec = describe "v_usage" $ do
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
             atStore dir (locked run (const (toList contextRun, ())))
-            -- No line records a harness agent id yet: set it as bind-bugs will.
-            SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
-                SQLite.execute_
-                    c
-                    "UPDATE spans SET harness_agent_id = 'a0123456789abcdef' WHERE id = 3"
-            view <-
-                viewAt
-                    dir
-                    [ (lead "r1" "s9" 100000 (Hook Nothing Nothing))
-                        { agent = Just "a0123456789abcdef"
-                        }
-                    ]
+            view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
     describe "state report usage" $ do
+        it "groups an agent's row by the role and step of the span it was bound to" $
+            withSystemTempDirectory "state-usage" $
+                \dir -> do
+                    atStore dir (locked run (const (toList contextRun, ())))
+                    stored dir [boundAgentRow]
+                    atStore
+                        dir
+                        (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole, ByStep])
+                        `shouldReturn` Text.unlines
+                            [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                            , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            ]
+
         it
             "sums each group's tokens over the requests a run claims, at or after --since and before --until"
             $ withSystemTempDirectory "state-usage"
@@ -218,6 +219,11 @@ spec = describe "v_usage" $ do
     -- At or after this many seconds after 'epoch', and before that many.
     bounds :: NominalDiffTime -> NominalDiffTime -> Bounds
     bounds from to = Bounds (Just (addUTCTime from epoch)) (Just (addUTCTime to epoch))
+    -- A request of the agent 'contextRun' binds to its first span, past that span's end.
+    boundAgentRow =
+        (lead "r1" "s9" 100000 (Hook Nothing Nothing))
+            { agent = Just "a0123456789abcdef"
+            }
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"

@@ -250,7 +250,13 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Evidence (..), Gap (..), Tracked (..))
 import State.Run.Gap qualified as Gap
-import State.Run.Id (Digest (..), EventId (..), EventRef (..), SpanId (..))
+import State.Run.Id (
+    AgentId (..),
+    Digest (..),
+    EventId (..),
+    EventRef (..),
+    SpanId (..),
+ )
 import State.Run.RunGen (g, genAccepted, happyPath, plainTask, sha, toSlice)
 import State.Run.Stopgap (Stopgap (..), StopgapAt (..))
 import State.Run.Tier (Tier (..))
@@ -827,7 +833,7 @@ spec = describe "Effects.Store.Projection" $ do
                            )
 
         it
-            "times a span from its start and end lines, its model and provider as told, its harness's agent unknown (D7)"
+            "times a span from its start and end lines, its model and provider as told, its harness's agent the latest bound"
             $ columnsOf
                 "spans"
                 [ "id"
@@ -845,7 +851,7 @@ spec = describe "Effects.Store.Projection" $ do
                                , at' 3
                                , at' 7
                                , Just (SqlText "ok")
-                               , Just SqlNull
+                               , Just (SqlText "a0123456789abcdef")
                                , Just (SqlText "deepseek-v4")
                                , Just (SqlText "deepseek")
                                ]
@@ -1683,15 +1689,19 @@ gapRows =
             }
 
 {- | A span the lead spawned, still running; one under it of each ending,
-with every count and none; all at seq 1 to 3 of the engineer run.
+with every count and none, one bound to an agent; all at seq 1 to 3 of the
+engineer run.
 -}
 spanRows :: [SpanRow]
 spanRows =
     spanRow 1 Nothing Nothing
-        : spanRow
-            2
-            (Just (SpanId 1))
-            (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing))
+        : ( spanRow
+                2
+                (Just (SpanId 1))
+                (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing))
+          )
+            { agent = Just (AgentId "a0123456789abcdef")
+            }
         : spanRow
             3
             (Just (SpanId 1))
@@ -1710,7 +1720,7 @@ spanRows =
                 ]
           ]
 
--- | The span of this seq, under this parent, and its end.
+-- | The span of this seq, under this parent, bound to no agent, and its end.
 spanRow :: Natural -> Maybe SpanId -> Maybe SpanEnd -> SpanRow
 spanRow n parent =
     SpanRow
@@ -1727,6 +1737,7 @@ spanRow n parent =
             NoRepo
         )
         epoch
+        Nothing
 
 {- | A file of each kind at each tier and a URL of each kind, at seq 2:
 the file made from seq 1's artifact by span 1, the URL by neither. Span 1 is

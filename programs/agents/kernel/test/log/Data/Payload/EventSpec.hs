@@ -1989,6 +1989,7 @@ eventGoldens =
                 (Response (Usage (Just 50) Nothing Nothing Nothing Nothing) Nothing)
                 Nothing
            ]
+    , SpanBound (SpanId 5) agent :| []
     , EpicMoved payments (Opens (Repo "o" "r") (Branch "epic/payments")) :| []
     , EpicMoved payments (Readies pr) :| []
     , EpicMoved payments Merges :| []

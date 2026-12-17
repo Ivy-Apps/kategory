@@ -78,7 +78,7 @@ spec = stateSpec $ \bin hookBin -> do
                 types <- loggedTypes bin repo
                 (piped, drop drove types, length (filter (== "slice_spawned") types))
                     `shouldBe` ( ["slice s1 handed back v1 done already: nothing written", "next: state next"]
-                               , ["span_started", "slice_handed_back", "span_ended"]
+                               , ["span_started", "span_bound", "slice_handed_back", "span_ended"]
                                , 1
                                )
 

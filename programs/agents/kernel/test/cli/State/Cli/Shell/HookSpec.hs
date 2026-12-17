@@ -213,7 +213,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers\n"
+                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
                         )
                 first.out `shouldSatisfy` not . any (Text.isInfixOf "updatedInput")
                 length once `shouldSatisfy` (> length before')
@@ -854,6 +854,14 @@ spec = describe "state-hook over the doubles" $ do
                 brief <- sliceBrief world "s2"
                 contextOf resumed `shouldBe` Just brief
 
+            it "logs a worker's bind once when its start and its spawn's call both link it" $ \world -> do
+                _ <- drive world twoSlices
+                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                _ <- started world "i1"
+                _ <- hook world "bind" (spawnResultOf "implementer" "i1")
+
+                filter (== "span_bound") <$> loggedEvents world `shouldReturn` ["span_bound"]
+
             it
                 "prints with state brief --self what a lone implementer's start was given, logging nothing"
                 $ \world -> do
@@ -960,9 +968,9 @@ spec = describe "state-hook over the doubles" $ do
                         `shouldSatisfy` \case
                             (Just opened, 0, Just closed) ->
                                 "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
-                                    && "recorded event 7 gather/research.handed_back -> gather/researchers"
+                                    && "recorded event 8 gather/research.handed_back -> gather/researchers"
                                         `Text.isInfixOf` closed
-                                    && "recorded 8 span_ended -> gather/notes" `Text.isInfixOf` closed
+                                    && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
                             _ -> False
 
             it
@@ -985,9 +993,9 @@ spec = describe "state-hook over the doubles" $ do
                         `shouldSatisfy` \case
                             (Just opened, 0, Just closed) ->
                                 "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
-                                    && "recorded event 7 gather/research.handed_back -> gather/researchers"
+                                    && "recorded event 8 gather/research.handed_back -> gather/researchers"
                                         `Text.isInfixOf` closed
-                                    && "recorded 8 span_ended -> gather/notes" `Text.isInfixOf` closed
+                                    && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
                             _ -> False
                     spans
                         `shouldBe` [ (AgentRole "spike", AgentRole "researcher", Just (StateName "gather/research"))
@@ -1088,10 +1096,10 @@ spec = describe "state-hook over the doubles" $ do
                 contextOf said
                     `shouldBe` Just
                         ( Text.unlines
-                            [ "run " <> run <> ": recorded event 9 gather/research.handed_back -> gather"
+                            [ "run " <> run <> ": recorded event 11 gather/research.handed_back -> gather"
                             , "  researchers: 1 running, 8 of 10 left"
                             , "  next: end your turn until it hands back"
-                            , "state: recorded 10 span_ended -> gather"
+                            , "state: recorded 12 span_ended -> gather"
                             ]
                         )
 
@@ -1106,10 +1114,10 @@ spec = describe "state-hook over the doubles" $ do
                 contextOf said
                     `shouldBe` Just
                         ( Text.unlines
-                            [ "run " <> run <> ": recorded event 6 gather/research.handed_back -> gather"
+                            [ "run " <> run <> ": recorded event 7 gather/research.handed_back -> gather"
                             , "  researchers: none running, 9 of 10 left"
                             , "  next: state next"
-                            , "state: recorded 7 span_ended -> gather"
+                            , "state: recorded 8 span_ended -> gather"
                             ]
                         )
 
@@ -1157,6 +1165,7 @@ spec = describe "state-hook over the doubles" $ do
                                        , "derisk.enough"
                                        , "derisk/notes.done"
                                        , "span_started"
+                                       , "span_bound"
                                        , "span_ended"
                                        ]
 
@@ -1179,10 +1188,10 @@ spec = describe "state-hook over the doubles" $ do
                     contextOf bound
                         `shouldSatisfy` maybe
                             False
-                            ( "state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers"
+                            ( "state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
-                    (length once, length twice) `shouldBe` (length before' + 2, length once)
+                    (length once, length twice) `shouldBe` (length before' + 3, length once)
                     contextOf again `shouldSatisfy` maybe False (not . Text.isInfixOf "recorded")
 
             it
@@ -1275,7 +1284,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 24 slice_handed_back -> implementers\nstate: recorded 25 span_ended -> implementers\n"
+                            <> ": state: recorded 25 slice_handed_back -> implementers\nstate: recorded 26 span_ended -> implementers\n"
                         )
 
             it
