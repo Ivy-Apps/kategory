@@ -257,7 +257,13 @@ let
     inherit pkgs lib;
     skillNames = skills.names;
   };
-  flows = import ./flows { inherit pkgs lib; };
+  # The deep-security references a brief names, rendered once for the kernel
+  # and the verify step.
+  deepSecurity = import ./skills/custom/deep-security/references.nix { inherit lib; };
+  flows = import ./flows {
+    inherit pkgs lib;
+    securityReferences = deepSecurity.text;
+  };
   # A grep -E pattern for a path into the user's ~/.claude: the home directory
   # in any spelling, then `.claude` not followed by a name character, `-` or
   # `.`, so `.claude-kategory`, `.claude.json` and a project's own `.claude/`
@@ -326,6 +332,7 @@ let
     vocabulary = ./hooks/vocabulary.json;
     contextLimits = ./hooks/context.json;
     upgraderSkill = ./skills/custom/upgrader;
+    securityReferences = deepSecurity.file;
   };
   # The kernel's non-test Haskell: its feature libraries' dirs and app/.
   kernelCode = map (dir: ./kernel + "/${dir}") (state.libraryDirs ++ [ "app" ]);
@@ -599,6 +606,10 @@ in
     {
       name = "flows";
       path = flows.check;
+    }
+    {
+      name = "deep-security-references";
+      path = deepSecurity.check;
     }
     {
       name = "vale";

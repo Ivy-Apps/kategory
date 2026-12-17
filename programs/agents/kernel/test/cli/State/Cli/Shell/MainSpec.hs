@@ -2623,6 +2623,19 @@ spec = describe "state over the doubles" $ do
                                    ]
                                )
 
+            it "is an outage, exit 1, without the references STATE_DEEP_SECURITY names" $ \world -> do
+                modifyIORef' world (\w -> w {env = Map.delete "STATE_DEEP_SECURITY" w.env})
+
+                ran <- state world ["next"]
+
+                (ran.code, ran.err)
+                    `shouldBe` ( 1
+                               ,
+                                   [ "state steps: STATE_DEEP_SECURITY is not set - it names the deep-security references"
+                                   , "fix: run the installed state, which sets it"
+                                   ]
+                               )
+
 {- | A top 10x at its fan-out over a 10x task, that task's 10x child at its
 own fan-out, and an engineer grandchild under it, each in its own worktree;
 later calls run in the grandchild's. The three runs' ids, top first.

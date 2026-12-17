@@ -215,6 +215,7 @@ import State.Cli.Route qualified as Route
 import State.Cli.View (
     BriefRefusal (..),
     Holding (..),
+    SecurityReferences (..),
     WorkerBegin (..),
     beginText,
     briefPart,
@@ -655,14 +656,14 @@ saying = fmap (fmap Said)
 -- | Run one command from argv; a failure goes to stderr with its exit code.
 main :: (Shell es) => [Text] -> Eff es ExitCode
 main argv =
-    loadSteps >>= \case
+    loadInstalled >>= \case
         Left failure -> failed "steps" failure
-        Right steps -> case parseCommand steps argv of
+        Right (steps, references) -> case parseCommand steps argv of
             Left said -> usageOut "state" said
             Right (sub, parsed) ->
                 either
                     (pure . Left)
-                    (noRunAware argv . outageAware . refusalAware . execute steps)
+                    (noRunAware argv . outageAware . refusalAware . execute steps references)
                     parsed
                     >>= \case
                         Right (Said out) -> Console.out out $> ExitSuccess
@@ -699,16 +700,17 @@ hook argv = case parseHook argv of
         case parseHookEvent (LBS.fromStrict input) of
             Left why -> usage ("state-hook " <> hookName name <> ": " <> why)
             Right event ->
-                loadSteps >>= \case
+                loadInstalled >>= \case
                     Left failure ->
                         Console.err (failureText ("hook " <> hookName name) failure) $> ExitFailure 1
-                    Right steps -> case wants steps name event of
+                    Right (steps, references) -> case wants steps name event of
                         Left why -> usage why
                         Right Nothing -> pure ExitSuccess
                         Right (Just job) -> do
                             said <-
                                 try
-                                    ( refusalAware (Right <$> jobReply steps name input (callOf event) job)
+                                    ( refusalAware
+                                        (Right <$> jobReply steps references name input (callOf event) job)
                                         <&> either (toldOf job . failureText ("hook " <> hookName name)) id
                                     )
                             -- aeson encodes UTF-8, so the reply decodes whole.
@@ -835,8 +837,15 @@ known: the bound one, then the one found. One before either, such as reading
 the caller's binding, names none, as no run is known yet.
 -}
 jobReply ::
-    (Shell es) => Steps -> HookName -> BS.ByteString -> Call -> Job -> Eff es Reply
-jobReply steps name input call job = case job of
+    (Shell es) =>
+    Steps ->
+    SecurityReferences ->
+    HookName ->
+    BS.ByteString ->
+    Call ->
+    Job ->
+    Eff es Reply
+jobReply steps references name input call job = case job of
     Begins begin -> do
         (marked, run) <- case begin of
             Hook.TypedSkill skill typed ->
@@ -844,7 +853,7 @@ jobReply steps name input call job = case job of
             Hook.CalledSkill skill -> (,Nothing) <$> markLead call skill
             Hook.SpawnedLead -> ("", Nothing) <$ leadStarted call
             Hook.SpawnedWorker role -> ("",) <$> workerStarted steps call role
-        pure (replyOf job (beginText steps run begin <> marked))
+        pure (replyOf job (beginText steps references run begin <> marked))
     -- A subagent's parentless init is told first: its fix is a new init line.
     Routes (RunsShell command)
         | Just why <-
@@ -2738,6 +2747,23 @@ outageAware act =
                     )
                 )
 
+{- | What the build installs beside the binary: 'loadSteps', then the
+deep-security references @STATE_DEEP_SECURITY@ names, which the wrapper sets
+too.
+-}
+loadInstalled ::
+    (Environment :> es, RoFileSystem :> es) =>
+    Eff es (Either Failure (Steps, SecurityReferences))
+loadInstalled =
+    loadSteps >>= \case
+        Left failure -> pure (Left failure)
+        Right steps ->
+            fmap (steps,)
+                <$> installed
+                    "STATE_DEEP_SECURITY"
+                    "the deep-security references"
+                    (Right . SecurityReferences . decodeUtf8 . LBS.toStrict)
+
 {- | The flows' step table and the roles' families, which the installed
 @state@ names in @STATE_STEPS@ and @STATE_ROLES@: its wrapper sets both, so
 a hook, a sandbox or a bare @env -i@ call reads them as any other.
@@ -2745,47 +2771,50 @@ a hook, a sandbox or a bare @env -i@ call reads them as any other.
 loadSteps ::
     (Environment :> es, RoFileSystem :> es) => Eff es (Either Failure Steps)
 loadSteps = do
-    roles <- table "STATE_ROLES" "the roles' families" parseRoles
+    roles <- installed "STATE_ROLES" "the roles' families" parseRoles
     either
         (pure . Left)
-        (table "STATE_STEPS" "the flows' step table" . parseSteps)
+        (installed "STATE_STEPS" "the flows' step table" . parseSteps)
         roles
-  where
-    table ::
-        (Environment :> es, RoFileSystem :> es) =>
-        Text -> Text -> (LBS.ByteString -> Either [Text] a) -> Eff es (Either Failure a)
-    table name what parse =
-        lookupEnv (Text.unpack name) >>= \case
-            Nothing ->
-                pure
-                    ( Left
+
+-- | The file an installed variable names, parsed: a missing variable or a bad file is an outage.
+installed ::
+    (Environment :> es, RoFileSystem :> es) =>
+    Text -> Text -> (LBS.ByteString -> Either [Text] a) -> Eff es (Either Failure a)
+installed name what parse =
+    lookupEnv (Text.unpack name) >>= \case
+        Nothing ->
+            pure
+                ( Left
+                    ( Failure
+                        Outage
+                        (name <> " is not set")
+                        ("it names " <> what)
+                        (pure "run the installed state, which sets it")
+                    )
+                )
+        Just path -> do
+            raw <- FileSystem.readBytes path
+            pure $ case parse (LBS.fromStrict raw) of
+                Right parsed -> Right parsed
+                Left whys ->
+                    Left
                         ( Failure
                             Outage
-                            (name <> " is not set")
-                            ("it names " <> what)
-                            (pure "run the installed state, which sets it")
+                            (what <> " " <> Text.pack path)
+                            (Text.intercalate "; " whys)
+                            (pure "rebuild the installed state")
                         )
-                    )
-            Just path -> do
-                raw <- FileSystem.readBytes path
-                pure $ case parse (LBS.fromStrict raw) of
-                    Right parsed -> Right parsed
-                    Left whys ->
-                        Left
-                            ( Failure
-                                Outage
-                                (what <> " " <> Text.pack path)
-                                (Text.intercalate "; " whys)
-                                (pure "rebuild the installed state")
-                            )
 
-execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
-execute steps = \case
+execute ::
+    (Shell es) =>
+    Steps -> SecurityReferences -> Command -> Eff es (Either Failure Told)
+execute steps references = \case
     -- Its exit 2 wakes the lead, so a failure, a 'BadInput' one too, exits 1.
     Wake step ->
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
-    AwaitResumes -> awaitResumes steps
+    AwaitResumes -> awaitResumes steps references
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -2816,7 +2845,7 @@ execute steps = \case
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
-    Next format -> saying (nextStep steps id format)
+    Next format -> saying (nextStep steps references id format)
     HandbackOf role child worked -> saying $ do
         input <- stdinText "the hand-back"
         case input of
@@ -2926,6 +2955,7 @@ execute steps = \case
                                         ( settledFirst owed
                                             <$> planOf
                                                 steps
+                                                references
                                                 stamp.head
                                                 file
                                                 atHead
@@ -4314,8 +4344,9 @@ that step sends its successor. Each poll takes the run's lock and releases
 it before it sleeps: the resumed agent's hooks append its hand-back
 meanwhile.
 -}
-awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
-awaitResumes steps = Clock.now >>= saying . poll . addUTCTime awaitFor
+awaitResumes ::
+    (Shell es) => Steps -> SecurityReferences -> Eff es (Either Failure Told)
+awaitResumes steps references = Clock.now >>= saying . poll . addUTCTime awaitFor
   where
     poll ends =
         onRun polled >>= \case
@@ -4327,7 +4358,7 @@ awaitResumes steps = Clock.now >>= saying . poll . addUTCTime awaitFor
                 if at >= ends
                     then next
                     else Clock.sleep (min awaitPoll (diffUTCTime ends at)) *> poll ends
-    next = nextStep steps Advice.resumesSent NextLines
+    next = nextStep steps references Advice.resumesSent NextLines
     polled stamp run = case Advice.awaitStep stamp.ts run.logged run.state of
         Advice.Landed -> ([], Right (Just ""))
         Advice.InWindow -> ([], Right Nothing)
@@ -4344,8 +4375,12 @@ as 'shown' leaves it, or the ready list.
 -}
 nextStep ::
     (Shell es) =>
-    Steps -> (Advice -> Advice) -> NextFormat -> Eff es (Either Failure Text)
-nextStep steps shown format = do
+    Steps ->
+    SecurityReferences ->
+    (Advice -> Advice) ->
+    NextFormat ->
+    Eff es (Either Failure Text)
+nextStep steps references shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
     top <- either (const Nothing) Just <$> Git.toplevel
@@ -4374,7 +4409,7 @@ nextStep steps shown format = do
                                             )
                                         )
                                 ReadyList ->
-                                    let (new, ready) = readyOf steps facts stamp after
+                                    let (new, ready) = readyOf steps references facts stamp after
                                      in ( eventsOnly (map (.envelope) written <> new)
                                         , printed . (<> "\n") . jsonText <$> ready
                                         )
@@ -4951,6 +4986,7 @@ artifact of its kind, and 'nextAsk', the qid of a question the plan asks.
 -}
 planOf ::
     Steps ->
+    SecurityReferences ->
     Maybe Sha ->
     Maybe (AbsPath, Contents) ->
     -- | A triage's false positives, each beside its file at the reviewed head.
@@ -4973,7 +5009,7 @@ planOf ::
     QId ->
     RunCommand ->
     Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
+planOf steps references worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -5235,7 +5271,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state kept)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
     ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))
-    Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
+    Brief role part -> case briefPart steps references g state (worktreeOf state.start kept) role part of
         Right text -> Right (Plan [] (\_ _ -> printed text))
         Left refusal -> Left (Told (briefRefused role refusal))
   where
@@ -5839,8 +5875,13 @@ then the ready list of the same advice ('Ready.readyJson'), each spawn with
 the brief @state brief@ prints for it.
 -}
 readyOf ::
-    Steps -> Facts -> Stamp -> Loaded -> ([Envelope], Either Failure Aeson.Value)
-readyOf steps facts stamp run =
+    Steps ->
+    SecurityReferences ->
+    Facts ->
+    Stamp ->
+    Loaded ->
+    ([Envelope], Either Failure Aeson.Value)
+readyOf steps references facts stamp run =
     ( map (.envelope) new
     , Ready.readyJson start (NonEmpty.head settled.logged).ts
         <$> traverse
@@ -5858,7 +5899,15 @@ readyOf steps facts stamp run =
          in either
                 (Left . unbriefed role)
                 (Right . (listed,))
-                (briefPart steps settled.g settled.state (worktreeOf start kept) role part)
+                ( briefPart
+                    steps
+                    references
+                    settled.g
+                    settled.state
+                    (worktreeOf start kept)
+                    role
+                    part
+                )
     assignmentPart = \case
         Advice.ForTask task -> Whole (Just task)
         Advice.ForSlice slice -> OfSlice slice

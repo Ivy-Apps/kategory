@@ -10,6 +10,7 @@ module State.Cli.View (
     answerLine,
     gapHeadline,
     BriefRefusal (..),
+    SecurityReferences (..),
     briefPart,
     brief,
     briefSection,
@@ -91,7 +92,13 @@ import State.Review.Finding (
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
 import State.Review.Packet (fenced, packet, readerSources, verifierText)
-import State.Review.Reviewer (ReviewerId (..), originText)
+import State.Review.Reviewer (
+    Depth (..),
+    LockedReviewer (..),
+    Reviewer (..),
+    ReviewerId (..),
+    originText,
+ )
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
 import State.Review.Verification (VerifierGroup)
@@ -444,11 +451,20 @@ data BriefRefusal
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
 
+{- | The deep-security references' lines as the build renders them
+(skills/custom/deep-security/references.nix), each a reference's path and
+when to read it. The kernel decides nothing from them: a deep blockers
+reviewer's brief prints them as they are.
+-}
+newtype SecurityReferences = SecurityReferences Text
+    deriving stock (Eq, Show)
+
 {- | The part of a role's brief named: the one renderer @state brief@ and
 a worker's start share.
 -}
 briefPart ::
     Steps ->
+    SecurityReferences ->
     OpenGraph ->
     RunState ->
     -- | The worktree the run works at, where a child review run starts.
@@ -456,10 +472,10 @@ briefPart ::
     AgentRole ->
     BriefPart ->
     Either BriefRefusal Text
-briefPart steps g state worktree agent = \case
+briefPart steps references g state worktree agent = \case
     Whole task -> brief steps g state worktree agent task
     OfSlice slice -> sliceBrief steps g state agent slice
-    OfReviewer slot -> reviewerBrief steps g state agent slot
+    OfReviewer slot -> reviewerBrief steps references g state agent slot
     OfVerifier group -> verifierBrief steps g state agent group
     Section name -> Bifunctor.first (NoSuchSection name) (briefSection steps agent name)
 
@@ -633,19 +649,21 @@ reviewDirLine = \case
     _ -> []
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff,
-a group's requirements file, the duties it carries for lanes the plan left
-out ('Reviewer.duties'), its slot's packet, then the step's where the run is.
-Whole without the lead's prompt. Refused for a reviewer the plan lacks.
+spawn and hand-back hooks read, what it reviews, a deep blockers reviewer's
+security references, where it reads the diff, a group's requirements file,
+the duties it carries for lanes the plan left out ('Reviewer.duties'), its
+slot's packet, then the step's where the run is. Whole without the lead's
+prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
+    SecurityReferences ->
     OpenGraph ->
     RunState ->
     AgentRole ->
     Slot ->
     Either BriefRefusal Text
-reviewerBrief steps g state agent slot = do
+reviewerBrief steps (SecurityReferences references) g state agent slot = do
     found <-
         Bifunctor.first
             (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
@@ -659,6 +677,7 @@ reviewerBrief steps g state agent slot = do
             ( [ Reviewer.briefPrefix <> " " <> slotText slot
               , "Reviews: " <> originText found.reviewer
               ]
+                <> securityLines found.reviewer
                 <> reviewDirLine (Log.diffOf state.review)
                 <> requirementsLine slot.reviewer
                 <> map
@@ -675,6 +694,18 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
+    -- Every reference, as the kernel knows the tier, not which of them the diff touches.
+    securityLines = \case
+        Locked (Blockers Deep) ->
+            "Deep-security references: read common-attacks first, then each whose \"read when\" matches the diff:"
+                : Text.lines references
+        Locked (Blockers Standard) -> []
+        Locked Regressions -> []
+        Locked HouseRules -> []
+        Locked DataModel -> []
+        Locked Scream -> []
+        Locked Tests -> []
+        Grouped _ _ -> []
     requirementsLine = \case
         GroupId _ ->
             [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
@@ -998,8 +1029,12 @@ start: a review-lead at a review fork. Stated as facts, as imperative text
 in a hook's context can read as an injected order.
 -}
 beginText ::
-    Steps -> Maybe (OpenGraph, RunState, AbsPath, WorkerBegin) -> Begin -> Text
-beginText steps run = \case
+    Steps ->
+    SecurityReferences ->
+    Maybe (OpenGraph, RunState, AbsPath, WorkerBegin) ->
+    Begin ->
+    Text
+beginText steps references run = \case
     SpawnedLead -> leadBegins
     SpawnedWorker _ -> case run of
         Nothing -> ""
@@ -1021,7 +1056,7 @@ beginText steps run = \case
         "state: this skill begins with `state`: `state init ...`, then `state next`.\n"
     -- A job whose brief does not render, or names no part, leaves the spawner's prompt the brief.
     jobText g state worktree job = case job.part of
-        Just part -> case briefPart steps g state worktree job.role part of
+        Just part -> case briefPart steps references g state worktree job.role part of
             Right text
                 | utf16Units text <= contextCap -> text
                 | otherwise -> printedBy (briefCommand job.role part)

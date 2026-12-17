@@ -20,7 +20,12 @@ import State.Category.Fuel (Fuel (..))
 import State.Category.Graph (Node (..), OpenGraph, placeName, places)
 import State.Category.Path (forkPasses, joinPasses)
 import State.Category.Step (StateName (..), stateNameText)
-import State.Cli.View (WorkerBegin (..), beginExpected, beginText)
+import State.Cli.View (
+    SecurityReferences (..),
+    WorkerBegin (..),
+    beginExpected,
+    beginText,
+ )
 import State.FlowName (
     FlowName (PrReviewFlow),
     ReviewedFlow (..),
@@ -625,7 +630,13 @@ beginLines steps (kind, who, begun, begin) =
         ( ("== begin " <> kind <> ", " <> whoName who)
             : flowLines who
                 <> ( Text.stripEnd
-                        (beginText steps ((g,runAt [],absolutePath "/work",) <$> begun) begin)
+                        -- A run with no events briefs no reviewer: no references to print.
+                        ( beginText
+                            steps
+                            (SecurityReferences "")
+                            ((g,runAt [],absolutePath "/work",) <$> begun)
+                            begin
+                        )
                         : expectLines [expect]
                    )
         )

@@ -302,21 +302,29 @@ data World = World
     , entropy :: [Word8]
     }
 
-{- | The world, holding the flows' step table and the roles' families the
-build exports as @STATE_STEPS@ and @STATE_ROLES@ (kernel/default.nix).
+{- | The world, holding the flows' step table, the roles' families and the
+deep-security references the build exports as @STATE_STEPS@, @STATE_ROLES@
+and @STATE_DEEP_SECURITY@ (kernel/default.nix).
 -}
 newWorld :: IO (IORef World)
 newWorld = do
     steps <- BS.readFile =<< getEnv "STATE_STEPS"
     roles <- BS.readFile =<< getEnv "STATE_ROLES"
+    references <- BS.readFile =<< getEnv "STATE_DEEP_SECURITY"
     newIORef
         World
             { env =
                 Map.fromList
-                    [("STATE_STEPS", stepsPath), ("STATE_ROLES", rolesFile), ("HOME", "/home")]
+                    [ ("STATE_STEPS", stepsPath)
+                    , ("STATE_ROLES", rolesFile)
+                    , ("STATE_DEEP_SECURITY", referencesPath)
+                    , ("HOME", "/home")
+                    ]
             , disk =
                 Disk
-                    { files = Map.fromList [(stepsPath, steps), (rolesFile, roles)]
+                    { files =
+                        Map.fromList
+                            [(stepsPath, steps), (rolesFile, roles), (referencesPath, references)]
                     , dirs = Set.fromList ["/", "/etc", "/work", "/work/.git"]
                     , cwd = "/work"
                     }
@@ -339,6 +347,7 @@ newWorld = do
             }
   where
     stepsPath = "/etc/steps.json"
+    referencesPath = "/etc/deep-security"
 
 -- | Where the world keeps the roles' families @STATE_ROLES@ names ('joinFamily').
 rolesFile :: FilePath

@@ -5,11 +5,16 @@
 #
 # A step's runner is a sum: an `inline` step has no `lead`, a role's step
 # must have one. Like lib/role.nix, anything unknown or missing throws.
-{ pkgs, lib }:
+{
+  pkgs,
+  lib,
+  # The deep-security references' rendered lines (skills/custom/deep-security/references.nix).
+  securityReferences,
+}:
 let
   # The leads of the flows ride on the table, so a smaller table in
   # lib/derive.nix's checks keeps them.
-  table = load (import ./steps.nix) // {
+  table = load (import ./steps.nix { inherit securityReferences; }) // {
     inherit leads;
   };
 

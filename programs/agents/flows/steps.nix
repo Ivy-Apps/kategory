@@ -18,6 +18,10 @@
 # flows/default.nix's `leads`), so the `engineer` flow's inline rows are the engineer role's.
 # `offFlow` is a `role`'s work outside the flows: the
 # kernel never sees it, and only the derivation reads it.
+#
+# `securityReferences` is the deep-security references' rendered lines
+# (skills/custom/deep-security/references.nix), which every verifier's task names.
+{ securityReferences }:
 let
   # The flows that gather, derisk and plan before they deliver: the planning
   # rows list them all.
@@ -305,7 +309,10 @@ let
         prose = reviewProse [ ];
         flows = [ "pr-review" ];
         lead = "Review: spawn a verifier for each SPAWN line, as its line says, all in one message, its prompt the whole output of `state brief verifier --verifier <group>`, pasted as printed: the spawn hook refuses any other prompt. The await moves on by itself once each group is settled. Each verifier's task:";
-        task = "Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.";
+        task = ''
+          Check each finding your prompt lists against the PR's code, as your role says, and hand back a verdict for each.
+          For a security finding, read the reference whose "read when" matches it:
+          ${securityReferences}'';
       };
       verified = reviewStep {
         flows = [ "pr-review" ];
