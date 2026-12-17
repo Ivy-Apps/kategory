@@ -17,7 +17,6 @@ module State.Cli.Render (
     fuelBlock,
     fuel,
     fuelAt,
-    fuelColumns,
     fuelTables,
     workCaps,
     table,
