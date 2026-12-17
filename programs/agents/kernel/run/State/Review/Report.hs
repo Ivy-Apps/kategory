@@ -42,6 +42,7 @@ import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
 import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel)
+import State.FlowName (ReviewedFlow (..))
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
     Category (..),
@@ -116,8 +117,8 @@ import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Dropped (..),
-    GroupStanding,
-    Verification,
+    NonBlocking (..),
+    blocking,
     shownSeverity,
  )
 import State.Run.Event (
@@ -126,6 +127,7 @@ import State.Run.Event (
     Model (..),
     Response (..),
     SpanStart (..),
+    Start (..),
     Usage (..),
     spansOf,
  )
@@ -139,6 +141,7 @@ import State.Step.Artifact (
     Judgement,
     NonBlank,
     Picks (..),
+    RunFlow (..),
     Sha,
     Url,
     VerdictKey (..),
@@ -197,8 +200,13 @@ reviewReport pr events state =
                 Finished hunks <$> viewWith Log.reviewView
   where
     hunks = Log.hunks state.review
+    -- A led run holds no review of its own: its child review is a run of the 'Review' flow.
+    flow = case state.start.flow of
+        Reviews reviewed _ -> reviewed
+        Leads _ -> Review
     viewWith ::
-        ( Url ->
+        ( ReviewedFlow ->
+          Url ->
           Fuel ->
           RunFacts ->
           Maybe NonBlank ->
@@ -210,6 +218,7 @@ reviewReport pr events state =
         view
     viewWith build =
         build
+            flow
             pr
             (fuelOf state)
             (runFacts events)
@@ -423,7 +432,7 @@ json head' report =
                , "findings"
                     .= [ findingJson
                             finding
-                            (reported hunks view.round view.verifications view.standings (finding, decision))
+                            (reported hunks view (finding, decision))
                        | (finding, decision) <- view.findings
                        ]
                ]
@@ -581,6 +590,7 @@ placementName = \case
     Posted _ (Posts Summary) -> Just "summary"
     Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
     Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
+    Posted _ (CollapsedAs (DroppedUnsettled _)) -> Just "unsettled"
     Suppressed _ -> Nothing
 
 verdictName :: Verdict -> Text
@@ -639,11 +649,10 @@ data Level = Error | Warning | Note
     deriving stock (Eq, Show, Enum, Bounded)
 
 level :: Severity -> Level
-level = \case
-    Blocker -> Error
-    Major -> Error
-    Minor -> Warning
-    Nit -> Note
+level severity = case blocking severity of
+    Right _ -> Error
+    Left NonBlockingMinor -> Warning
+    Left NonBlockingNit -> Note
 
 {- | Where the report shows a finding: kept in its category and posted where
 'placement' put it, or suppressed by the lead's drop, with its reason, and
@@ -666,14 +675,8 @@ data Reported = Reported
     }
     deriving stock (Eq, Show)
 
-reported ::
-    Hunks ->
-    Round ->
-    Map FindingId Verification ->
-    Map FindingId GroupStanding ->
-    (Finding FindingId, Decision) ->
-    Reported
-reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
+reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
+reported hunks view (finding, decision) = case (origin current finding.id, decision) of
     (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
     (ThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
@@ -685,7 +688,8 @@ reported hunks current verdicts standings (finding, decision) = case (origin cur
     (Earlier _, Dropped Refuted) -> suppressedAs Unchanged Refuted
     (Earlier _, Dropped reason@(Discarded _)) -> suppressedAs Unchanged reason
   where
-    keptAs = keptFinding verdicts standings finding
+    current = view.round
+    keptAs = keptFinding view finding
     shownAs baseline held =
         Reported
             baseline

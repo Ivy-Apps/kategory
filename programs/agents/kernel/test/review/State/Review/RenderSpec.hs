@@ -20,6 +20,7 @@ import Hedgehog.Range qualified as Range
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Review.Finding (
     Category (..),
@@ -29,6 +30,7 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Exposure (..),
     Finding (..),
     FindingId (..),
     Location (..),
@@ -1249,6 +1251,26 @@ spec = describe "State.Review.Render" $ do
                                 "- **Minor** - No test covers the 429 reply. `src/api.test.ts`\n  <!-- review:F1.tests.1 round:1 -->"
                            ]
 
+    describe "a pr-review" $ do
+        it "posts only its Proven findings inline" $
+            map (.path) (rendered limiterHunks prReviewView).inline
+                `shouldBe` [limiter, apiTest]
+        it
+            "lists its Unproven, Disproven and unchecked findings collapsed, never as bullets"
+            $ map
+                (\title -> Text.count title (rendered limiterHunks prReviewView).summary)
+                [ "The window never slides."
+                , "The limit is read twice."
+                , "Bursts pass the limit."
+                ]
+                `shouldBe` [1, 1, 1]
+        it "caps a Proven Security Blocker whose every location is test code at Minor" $
+            map (\flow -> verdictOf (testSecretView flow)) [Review, PrReview]
+                `shouldBe` [Judged DontMerge, Judged Mergeable]
+        it "counts a Proven Blocker at the verifier's severity when no cap binds" $
+            verdictOf (prReviewView {findings = take 1 prReviewView.findings})
+                `shouldBe` Judged DontMerge
+
     describe "golden" $ do
         it "renders a clean review" $
             goldenReview "review/clean.md" Map.empty cleanView
@@ -1258,6 +1280,8 @@ spec = describe "State.Review.Render" $ do
             goldenReview "review/dont-merge.md" limiterHunks dontMergeView
         it "renders a review that falls short of a verdict" $
             goldenReview "review/incomplete.md" limiterHunks incompleteView
+        it "renders a pr-review: the Proven findings inline, the rest only collapsed" $
+            goldenReview "review/pr-review.md" limiterHunks prReviewView
         it
             "pins only views the log builds: LowCoverage exactly when too few files were read"
             $ for_ [cleanView, changesNeededView, dontMergeView, incompleteView]
@@ -1707,7 +1731,8 @@ tokensOnly known facts =
 viewWith :: Round -> [(Finding FindingId, Decision)] -> ReviewView
 viewWith current findings =
     ReviewView
-        { round = current
+        { flow = Review
+        , round = current
         , pr = prUrl
         , headSha = Just (Sha "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")
         , fuel = Max
@@ -1752,6 +1777,7 @@ viewWith current findings =
         , shortfalls = []
         , verifications = Map.empty
         , standings = Map.empty
+        , testMarks = Map.empty
         }
   where
     opus = Just (text "claude-opus-4-5")
@@ -2009,6 +2035,95 @@ incompleteView =
             , SlotUnsettled (Slot (GroupId 1) WholeDiff)
             , LowCoverage (Coverage {read = 2, total = 5})
             ]
+        }
+
+{- | Round 1 of a pr-review: a Proven Blocker inline, a Proven Security
+Blocker in a test file capped at Minor, and an Unproven, a Disproven and an
+unchecked Major, each only in the collapsed list.
+-}
+prReviewView :: ReviewView
+prReviewView =
+    (viewWith (round' 1) findings)
+        { flow = PrReview
+        , verifications =
+            Map.fromList
+                [
+                    ( findingId "1.blockers.1"
+                    , Proven Blocker (quoted "src/limiter.ts" 36 "free") reach FixKept
+                    )
+                ,
+                    ( findingId "1.blockers.2"
+                    , Proven Blocker (quoted "src/api.test.ts" 10 "sk_live") reach FixKept
+                    )
+                , (findingId "1.regressions.1", Unproven (reason "No caller passes a window."))
+                , (findingId "1.regressions.2", disproven)
+                ]
+        , standings = Map.singleton (findingId "1.regressions.3") Settled
+        }
+  where
+    reach = Just (Reach (limiterAt 35 37 :| []))
+    findings =
+        [
+            ( exposedAt
+                "1.blockers.1"
+                (limiterAt 35 37)
+                "The check compares the count with the wrong limit."
+            , Kept Blocker (Bug Confirmed)
+            )
+        , (testSecret, Kept Blocker (Security Confirmed Nothing))
+        ,
+            ( exposedAt
+                "1.regressions.1"
+                (atLine limiter (line 40))
+                "The window never slides."
+            , Kept Major (Bug Potential)
+            )
+        ,
+            ( exposedAt
+                "1.regressions.2"
+                (atLine limiter (line 42))
+                "The limit is read twice."
+            , Kept Major (Bug Potential)
+            )
+        ,
+            ( exposedAt "1.regressions.3" (atLine limiter (line 44)) "Bursts pass the limit."
+            , Kept Major (Bug Potential)
+            )
+        ]
+
+-- | A view of 'testSecret' alone, Proven a Blocker, in this flow.
+testSecretView :: ReviewedFlow -> ReviewView
+testSecretView flow =
+    (viewWith (round' 1) [(testSecret, Kept Blocker (Security Confirmed Nothing))])
+        { flow
+        , verifications =
+            Map.singleton
+                testSecret.id
+                ( Proven
+                    Blocker
+                    (quoted "src/api.test.ts" 10 "sk_live")
+                    (Just (Reach (atLine apiTest (line 10) :| [])))
+                    FixKept
+                )
+        }
+
+-- | A live key in a test file, stated exposed: every location is test code.
+testSecret :: Finding FindingId
+testSecret =
+    exposedAt
+        "1.blockers.2"
+        (atLine apiTest (line 10))
+        "A live API key is committed."
+
+-- | 'resets' raised at this id, location and title, stated 'Exposed'.
+exposedAt :: Text -> Location -> Text -> Finding FindingId
+exposedAt fid location title =
+    resets
+        { id = findingId fid
+        , location
+        , severity = Blocker
+        , title = text title
+        , exposure = Stated Exposed
         }
 
 -- | Round 1: a Blocker inline, and seven findings off the hunks, two collapsed.

@@ -17,6 +17,7 @@ import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Review.Finding (
     Category (..),
@@ -127,7 +128,7 @@ spec = describe "State.Review.Report" $ do
         it
             "states a new kept finding new, at its kept severity, where the review posts it"
             $ map
-                (reported hunks (round' 2) Map.empty Map.empty)
+                (reportedAt hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
@@ -217,7 +218,7 @@ spec = describe "State.Review.Report" $ do
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
-            $ ( reported
+            $ ( reportedAt
                     hunks
                     (round' 2)
                     Map.empty
@@ -234,7 +235,7 @@ spec = describe "State.Review.Report" $ do
             "states a range posted over its lines, or on the hunk line nearest its end across hunks"
             $ map
                 ( \l ->
-                    ( reported
+                    ( reportedAt
                         wideHunks
                         (round' 2)
                         Map.empty
@@ -262,19 +263,31 @@ spec = describe "State.Review.Report" $ do
                             )
                 map
                     ( \severity ->
-                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).severity
+                        ( reportedAt
+                            hunks
+                            (round' 2)
+                            (proven severity)
+                            Map.empty
+                            (raised, Kept Major Other)
+                        ).severity
                     )
                     [Minor, Major]
                     `shouldBe` [Minor, Major]
                 map
                     ( \severity ->
-                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).baseline
+                        ( reportedAt
+                            hunks
+                            (round' 2)
+                            (proven severity)
+                            Map.empty
+                            (raised, Kept Major Other)
+                        ).baseline
                     )
                     [Minor, Major]
                     `shouldBe` [Updated, Unchanged]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
-            reported
+            reportedAt
                 hunks
                 (round' 2)
                 Map.empty
@@ -285,7 +298,7 @@ spec = describe "State.Review.Report" $ do
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
             $ map
-                (reported hunks (round' 2) Map.empty Map.empty)
+                (reportedAt hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
@@ -296,7 +309,7 @@ spec = describe "State.Review.Report" $ do
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
             map
                 ( \decision ->
-                    reported
+                    reportedAt
                         hunks
                         (round' 2)
                         Map.empty
@@ -835,9 +848,15 @@ spec = describe "State.Review.Report" $ do
     inHunk = atLine (path "src/a.ts") (line 4)
     outsideHunk = atLine (path "src/a.ts") (line 9)
     lines' from to = AtLines (path "src/a.ts") (spanning (line from) (line to))
+    -- 'reported' in a view of no other finding at this round, verdicts and standings.
+    reportedAt hunks' current verdicts standings =
+        reported
+            hunks'
+            (finished []) {round = current, verifications = verdicts, standings}
     finished findings =
         ReviewView
-            { round = round' 2
+            { flow = Review
+            , round = round' 2
             , pr = prUrl
             , headSha = Nothing
             , fuel = Balanced
@@ -854,4 +873,5 @@ spec = describe "State.Review.Report" $ do
             , shortfalls = []
             , verifications = Map.empty
             , standings = Map.empty
+            , testMarks = Map.empty
             }

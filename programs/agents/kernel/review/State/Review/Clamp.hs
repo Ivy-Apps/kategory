@@ -10,6 +10,7 @@ module State.Review.Clamp (
     Capped (..),
     capped,
     clamp,
+    cappedSeverity,
     bindingCap,
     codeCap,
     exposureCap,
@@ -71,7 +72,11 @@ bindingCap reported rows = case foldMap binding rows of
 
 -- | The severity a finding posts at: the reported one, lowered by the cap that bound it.
 clamp :: Severity -> Stated -> Category -> NonEmpty Code -> Severity
-clamp reported stated category codes = case capped reported stated category codes of
+clamp reported stated category codes = cappedSeverity reported (capped reported stated category codes)
+
+-- | The severity a reported one posts at under what 'capped' found.
+cappedSeverity :: Severity -> Capped -> Severity
+cappedSeverity reported = \case
     Uncapped -> reported
     CappedBy _ severity -> severity
 
