@@ -565,6 +565,7 @@ data Block
     | InitLine
     | Gaps
     | ReviewHandback
+    | SeverityCaps
     deriving stock (Eq, Show, Enum, Bounded)
 
 {- | Why a command did nothing, as @state <sub>: what - why@ and a @fix:@
@@ -2411,6 +2412,7 @@ blockName = \case
     InitLine -> "init"
     Gaps -> "gaps"
     ReviewHandback -> "review-handback"
+    SeverityCaps -> "severity-caps"
 
 -- | A fix line adding a requirement the plan states.
 requirementAddFix :: Text

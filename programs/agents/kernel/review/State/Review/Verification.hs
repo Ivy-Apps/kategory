@@ -25,6 +25,7 @@ module State.Review.Verification (
     Treatment (..),
     Blocking (..),
     NonBlocking (..),
+    blocking,
     Dropped (..),
     treatment,
     countedSeverity,
@@ -212,6 +213,14 @@ data Blocking = BlockingBlocker | BlockingMajor
 -- | The severities that never block a merge.
 data NonBlocking = NonBlockingMinor | NonBlockingNit
     deriving stock (Eq, Show)
+
+-- | Whether a severity would block a merge, had it been proven.
+blocking :: Severity -> Either NonBlocking Blocking
+blocking = \case
+    Blocker -> Right BlockingBlocker
+    Major -> Right BlockingMajor
+    Minor -> Left NonBlockingMinor
+    Nit -> Left NonBlockingNit
 
 {- | Why a verdict collapses a kept finding, at triage's severity. A
 Disproven one keeps it too, so every 'Treatment' shows one ('shownSeverity').

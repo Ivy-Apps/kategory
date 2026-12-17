@@ -56,6 +56,7 @@ pkgs.runCommand "agents-rendered" { nativeBuildInputs = [ state ]; } ''
   )}
   block ${agent} gaps
   block ${bar} review-handback
+  block ${bar} severity-caps
   ${pkgs.lib.concatLines (
     pkgs.lib.mapAttrsToList (flow: role: ''
       block ${fuelSkills.${role}} "states --flow ${flow}"

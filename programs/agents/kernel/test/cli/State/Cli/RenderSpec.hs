@@ -228,6 +228,23 @@ spec = describe "State.Cli.Render" $ do
                 ]
 
     it
+        "renders each severity cap the kernel applies, and the highest severity it leaves"
+        $ severityCaps
+            `shouldBe` Text.unlines
+                [ "| Cap | When | Highest severity |"
+                , "|---|---|---|"
+                , "| `test_code` | every location is test code | Minor |"
+                , "| `exposure` | Unshipped | Minor |"
+                , "| `exposure` | Exposed | Blocker |"
+                , "| `exposure` | Stored | Blocker |"
+                , "| `exposure` | Published | Major |"
+                , "| `exposure` | Internal | Bug: Major; other: Minor |"
+                , "| `exposure` | none, or another word | Minor |"
+                , "| `category` | Requirement | Minor |"
+                , "| `category` | Rule | Minor |"
+                ]
+
+    it
         "renders the Gap: line's words, then whose fix each source names, then when each severity fits"
         $ gaps
             `shouldBe` Text.unlines
