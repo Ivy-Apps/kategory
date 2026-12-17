@@ -49,10 +49,14 @@ from model import (
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
     REQUEST_ID_PREFIX,
+    RESUMED_MARKER,
+    RESUMED_TYPE,
     REWRITE_TAG,
     SPAWN_TAG,
     SUBAGENT_MARKER,
     SUBAGENT_TYPE,
+    SUBLEAD_MARKER,
+    SUBLEAD_TYPE,
     Json,
     Payload,
     serve,
@@ -61,6 +65,8 @@ from model import (
 # The speakers whose tools and witnesses are the contract; the classifier's
 # and compactor's requests are the client's business.
 CONVERSATIONS = ("lead", "subagent")
+# The resume scenario's agent types, each with its speaker in model.py.
+RESUMING = {SUBLEAD_TYPE: "subagent lead", RESUMED_TYPE: "resumed subagent"}
 # A failed subagent's StopFailure hook runs while the lead goes on, so its
 # line lands before or after the lead's PostToolUseFailure for the spawn
 # (2.1.348): a race the record keeps out of the ordered events.
@@ -252,6 +258,8 @@ def run(work: Path, settings: Path) -> Logs:
                     "Bash(echo *)",
                     "Bash(cd *)",
                     "Bash(pwd)",
+                    # Its classifier summary ends in a recap no script holds.
+                    "SendMessage",
                     "--",
                     f"/{COMMAND}",
                 ],
@@ -394,6 +402,20 @@ PROBE_AGENTS = {
         "prompt": f"{FAILING_SUBAGENT_MARKER}: fail.",
         "tools": ["Bash", "SubagentHandback"],
     },
+    # It may send only as its tool list names SendMessage (2.1.348).
+    SUBLEAD_TYPE: {
+        "description": "Resumes its subagent, for the hook probe",
+        "prompt": f"{SUBLEAD_MARKER}: run the turns you are given.",
+        "tools": ["Agent", "Bash", "SendMessage", "SubagentHandback"],
+    },
+    RESUMED_TYPE: {
+        "description": "Is resumed, for the hook probe",
+        "prompt": f"{RESUMED_MARKER}: run the turns you are given.",
+        # Claude Code refuses an agent whose only tool is SubagentHandback
+        # (2.1.348); it calls no Bash, so its PostToolUse lines are its
+        # hand-backs.
+        "tools": ["Bash", "SubagentHandback"],
+    },
 }
 
 
@@ -477,7 +499,9 @@ def record(logs: Logs) -> Json:
             event(payload, logs.repo)
             for payload in logs.hooks
             if payload.get("hook_event_name") not in UNORDERED
+            and payload.get("agent_type") not in RESUMING
         ],
+        "resume": resume(logs),
         "unordered_events": [
             event(payload, logs.repo)
             for payload in logs.hooks
@@ -485,6 +509,49 @@ def record(logs: Logs) -> Json:
         ],
         "otel": joined(logs.transcript, logs.otel),
     }
+
+
+def resume(logs: Logs) -> Json:
+    """The subagent lead and the agent it resumes, each on its own: the
+    resumed agent runs beside its lead, so their lines interleave by race.
+    Per agent type: how many agent ids and which sessions, by order of
+    first appearance in the run, its hook events and its requests' tools
+    and witnesses. One id and the lead's session pin that a resume
+    continues the same agent, which the kernel binds by both."""
+    sessions = list(dict.fromkeys(str(payload.get("session_id")) for payload in logs.hooks))
+    ids = {
+        str(payload.get("agent_id"))
+        for payload in logs.hooks
+        if payload.get("agent_type") in RESUMING
+    }
+    shown: Payload = {}
+    for agent_type, speaker in RESUMING.items():
+        payloads = [p for p in logs.hooks if p.get("agent_type") == agent_type]
+        shown[agent_type] = {
+            "agent_ids": len({payload.get("agent_id") for payload in payloads}),
+            "sessions": names(
+                {f"session {sessions.index(str(p.get('session_id'))) + 1}" for p in payloads}
+            ),
+            "offered": offered(logs.requests, speaker),
+            "witnesses": [
+                request.get("witnesses")
+                for request in logs.requests
+                if request.get("speaker") == speaker
+            ],
+            "events": [
+                without_ids(event(payload, logs.repo), ids) for payload in payloads
+            ],
+        }
+    return shown
+
+
+def without_ids(shown: Json, ids: set[str]) -> Json:
+    """`shown` with each agent id named `<agent id>`: SendMessage's input
+    and response name the agent it resumes."""
+    text = json.dumps(shown)
+    for agent in ids:
+        text = text.replace(agent, "<agent id>")
+    return cast("Json", json.loads(text))
 
 
 def joined(transcript: list[RequestIds], otel: list[RequestIds]) -> Json:

@@ -3,13 +3,15 @@ real `claude` client offline and the same way every run.
 
 It answers `POST /v1/messages` with one streamed turn
 (https://docs.anthropic.com/en/api/messages-streaming), picked by who asks
-(the lead, the probe's subagent or the compactor) and how many turns that
+(the lead, a probe subagent or the compactor) and how many turns that
 conversation already holds. A request it has no turn for gets a 400 naming it,
 which `claude` reports and exits on, where a 500 would be retried until timeout.
 The failing subagent gets a 400 on every request, so it ends in a StopFailure.
+A subagent lead resumes the subagent it spawned, which runs beside it.
 """
 
 import json
+import re
 import threading
 from dataclasses import dataclass
 from enum import Enum
@@ -30,6 +32,26 @@ SUBAGENT_TYPE = "probe"
 # to the lead fires none (2.1.348), so a second subagent takes it.
 FAILING_SUBAGENT_MARKER = "HOOK-PROBE-FAILING"
 FAILING_SUBAGENT_TYPE = "probe-failing"
+# A subagent lead resumes the subagent it spawned with SendMessage, as a
+# review-lead resumes its reviewer. Neither marker holds SUBAGENT_MARKER.
+SUBLEAD_MARKER = "HOOK-PROBE-SUBLEAD"
+SUBLEAD_TYPE = "probe-sublead"
+RESUMED_MARKER = "HOOK-PROBE-RESUMED"
+RESUMED_TYPE = "probe-resumed"
+# The SendMessage `to` the script holds until the reply names the agent id
+# the spawn's result gave.
+RESUMED_AGENT = "<the resumed agent's id>"
+AGENT_ID = re.compile(r"agentId:\s*([A-Za-z0-9_-]+)")
+# The subagent lead waits for the resumed agent's second hand-back, as
+# `state await` does: a bounded poll of the hook log, whose lines are
+# `json.dumps` of the payload (client.hook). The resumed agent calls no
+# other tool, so its PostToolUse lines are its hand-backs.
+AWAIT_COMMAND = (
+    "for i in $(seq 1 100); do"
+    """ [ "$(grep '"hook_event_name": "PostToolUse"' "$PROBE_HOOK_LOG" """
+    f"""| grep -c '"agent_type": "{RESUMED_TYPE}"')" -ge 2 ] && break;"""
+    " sleep 0.5; done; echo AWAITED"
+)
 
 # The probe's hook rewrites three inputs, each leaving its tag where the
 # next request shows the client honoured the rewrite.
@@ -50,6 +72,8 @@ class Speaker(Enum):
     LEAD = "lead"
     SUBAGENT = "subagent"
     FAILING_SUBAGENT = "failing subagent"
+    SUBLEAD = "subagent lead"
+    RESUMED = "resumed subagent"
     COMPACT = "compact"
     # Auto mode's safety classifier, asked before a call no rule allows.
     CLASSIFIER = "classifier"
@@ -115,6 +139,15 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
                 "run_in_background": False,
             },
         ),
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": SUBLEAD_TYPE,
+                "description": "Probe a subagent's resume",
+                "prompt": "Resume your subagent.",
+                "run_in_background": False,
+            },
+        ),
         Text("LEAD-DONE"),
     ),
     Speaker.SUBAGENT: (
@@ -122,6 +155,28 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash("cd .."),
         bash("pwd"),
         ToolUse("SubagentHandback", {"message": HANDBACK_MESSAGE}),
+    ),
+    # It waits for the resume inside its turn: one that ends its turn
+    # orphans the resumed agent, whose report then reaches the lead.
+    Speaker.SUBLEAD: (
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": RESUMED_TYPE,
+                "description": "Probe the resumed subagent",
+                "prompt": "Hand back, then resume.",
+                "run_in_background": False,
+            },
+        ),
+        ToolUse("SendMessage", {"to": RESUMED_AGENT, "message": "Resume the probe."}),
+        bash(AWAIT_COMMAND),
+        ToolUse("SubagentHandback", {"message": "PROBE-SUBLEAD-HANDBACK"}),
+    ),
+    # Resumed, it first ends in text: Claude nudges it to hand back.
+    Speaker.RESUMED: (
+        ToolUse("SubagentHandback", {"message": "PROBE-FIRST-HANDBACK"}),
+        Text("PROBE-NO-HANDBACK"),
+        ToolUse("SubagentHandback", {"message": "PROBE-SECOND-HANDBACK"}),
     ),
 }
 
@@ -159,12 +214,28 @@ def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
             return SUMMARY
         case Speaker.FAILING_SUBAGENT:
             return Rejected("the probe's failing subagent fails every request")
-        case (Speaker.LEAD | Speaker.SUBAGENT) as who:
+        case (
+            Speaker.LEAD | Speaker.SUBAGENT | Speaker.SUBLEAD | Speaker.RESUMED
+        ) as who:
             step = sum(
                 1 for message in messages(request) if message.get("role") == "assistant"
             )
             script = SCRIPTS[who]
-            return script[step] if step < len(script) else Unscripted(who, step)
+            return (
+                addressed(script[step], request)
+                if step < len(script)
+                else Unscripted(who, step)
+            )
+
+
+def addressed(turn: Turn, request: dict[str, Json]) -> Turn:
+    """The turn with RESUMED_AGENT replaced by the id the spawn's result
+    names (`agentId: <id>`, 2.1.348), the one input no script can know."""
+    match turn, AGENT_ID.search(text_of(request.get("messages"))):
+        case ToolUse(name, {"to": to, **rest}), found if to == RESUMED_AGENT:
+            return ToolUse(name, {"to": found[1] if found else to, **rest})
+        case _:
+            return turn
 
 
 def seen(request: dict[str, Json]) -> Seen:
@@ -246,6 +317,10 @@ def speaker(request: dict[str, Json]) -> Speaker:
             return Speaker.SUBAGENT
         case _ if FAILING_SUBAGENT_MARKER in text_of(request.get("system")):
             return Speaker.FAILING_SUBAGENT
+        case _ if SUBLEAD_MARKER in text_of(request.get("system")):
+            return Speaker.SUBLEAD
+        case _ if RESUMED_MARKER in text_of(request.get("system")):
+            return Speaker.RESUMED
         case _:
             return Speaker.LEAD
 
