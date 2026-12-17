@@ -2,6 +2,7 @@
 one line per content block, every one with its model call's usage."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -54,11 +55,17 @@ def tool_result(use_id: str) -> JsonObject:
     }
 
 
-def write_transcript(path: Path, lines: list[JsonObject], filler: int = 0) -> None:
-    """Writes a transcript, after `filler` bytes of older lines when asked."""
+def write_transcript(
+    path: Path,
+    lines: list[JsonObject],
+    filler: int = 0,
+    head: Sequence[JsonObject] = (),
+) -> None:
+    """Writes a transcript, after `filler` bytes of older lines when asked,
+    and after `head`, its oldest lines, before even those."""
     path.parent.mkdir(parents=True, exist_ok=True)
     old = model_call("m0", 1_000, bash("toolu_00", "make old")) if filler else []
-    text = "".join(json.dumps(line) + "\n" for line in old)
+    text = "".join(json.dumps(line) + "\n" for line in [*head, *old])
     text += json.dumps({"type": "user", "pad": "x" * filler}) + "\n" if filler else ""
     _ = path.write_text(text + "".join(json.dumps(line) + "\n" for line in lines))
 

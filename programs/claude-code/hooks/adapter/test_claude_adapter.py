@@ -908,7 +908,9 @@ def every_count(fresh: int, read: int, written: int, output: int) -> JsonObject:
 
 
 def peak_of(lines: list[JsonObject]) -> int | None:
-    match parse_claude(SESSION_END, TOOLS, transcripts({SESSION_END_TRANSCRIPT: lines})):
+    match parse_claude(
+        SESSION_END, TOOLS, transcripts({SESSION_END_TRANSCRIPT: lines})
+    ):
         case SessionEnded(context_peak=peak):
             return peak
         case other:
@@ -974,7 +976,6 @@ def test_a_lead_whose_transcript_cannot_be_read_has_no_peak() -> None:
             assert peak is None
         case other:
             pytest.fail(f"not a session end: {other!r}")
-
 
 
 SUBAGENT_STOP: JsonObject = {
@@ -1269,7 +1270,9 @@ def test_the_closing_message_claude_names_reaches_the_wire_verbatim(said: str) -
     ],
 )
 def test_no_event_carries_a_summed_usage(payload: JsonObject) -> None:
-    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR, MAIN_TRANSCRIPT: WORKER_SO_FAR})
+    disk = transcripts(
+        {WORKER_TRANSCRIPT: WORKER_SO_FAR, MAIN_TRANSCRIPT: WORKER_SO_FAR}
+    )
 
     assert "usage" not in json.loads(emit_event(parse_claude(payload, TOOLS, disk)))
 
@@ -1665,6 +1668,46 @@ def test_the_built_adapter_hands_a_starting_subagents_hook_its_prompt(
     )
 
     assert echoed(done) == {"id": "a1b2", "role": "implementer", "prompt": SPAWN_PROMPT}
+
+
+def test_the_built_adapter_hands_a_long_running_subagents_hook_its_prompt(
+    tmp_path: Path,
+) -> None:
+    # Line 0 lies before the last TAIL_BYTES: only a read of the head finds it.
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        WORKER_SO_FAR,
+        filler=TAIL_BYTES,
+        head=[spawned_with(SPAWN_PROMPT)],
+    )
+
+    done = adapter(tmp_path, {"beforeTool": [echo("agent")]}, at(tmp_path, SHELL_CALL))
+
+    assert echoed(done) == {"id": "a1b2", "role": "implementer", "prompt": SPAWN_PROMPT}
+
+
+def test_the_built_adapter_hands_a_long_running_subagents_stop_its_every_request(
+    tmp_path: Path,
+) -> None:
+    # The requests lie before the last TAIL_BYTES: only a whole read finds them.
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        WORKER_SO_FAR,
+        filler=TAIL_BYTES,
+        head=[spawned_with(SPAWN_PROMPT), *REQUESTS_TURN],
+    )
+
+    seen = tmp_path / "seen.json"
+
+    done = adapter(
+        tmp_path, {"agentStop": [recording(seen)]}, at(tmp_path, WORKER_STOP)
+    )
+
+    assert done.returncode == 0, done.stderr
+    event = cast("dict[str, list[dict[str, Json]]]", json.loads(seen.read_text()))
+    assert [request["request_id"] for request in event["requests"]] == [
+        request.id for request in LOGGED_REQUESTS
+    ]
 
 
 def test_the_built_adapter_hands_a_typed_skills_hook_its_name(
