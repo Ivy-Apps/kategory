@@ -334,12 +334,11 @@ spec = describe "the hooks" $ do
                     , launchDir = absPath "/w"
                     , trigger = ByHarness Resumed
                     , model = Just claudeModel
-                    , agent = Nothing
                     }
 
         it
             "names the subagent whose state init binds a run's session, as a child run's lead"
-            $ ( (.agent)
+            $ ( (.trigger)
                     <$> initSession
                         ( called
                             (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
@@ -347,7 +346,7 @@ spec = describe "the hooks" $ do
                         Nothing
                         []
               )
-                `shouldBe` Just (Just (AgentId "a1"))
+                `shouldBe` Just (ByInit (Just (AgentId "a1")))
 
         it "reads a subagent's start, by its agent" $
             parseHookEvent (agentStart "engineer")

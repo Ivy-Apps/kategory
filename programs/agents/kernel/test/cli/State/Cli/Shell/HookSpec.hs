@@ -28,6 +28,7 @@ import State.Run.Event (
     AgentId (..),
     AgentRole (..),
     Branch (..),
+    Checkout (..),
     Envelope (..),
     Event (
         Gapped,
@@ -46,6 +47,7 @@ import State.Run.Event (
     Provider (..),
     Response (..),
     Session (..),
+    Sha,
     SpanEnding (WithHandback),
     SpanId (..),
     SpanOrigin (..),
@@ -107,7 +109,6 @@ spec = describe "state-hook over the doubles" $ do
                                             (absPath transcriptFile)
                                             (absPath "/work")
                                             (ByHarness Startup)
-                                            Nothing
                                             Nothing
                                         )
                                    ]
@@ -922,18 +923,26 @@ spec = describe "state-hook over the doubles" $ do
                     brief <- sliceBrief world "s1"
                     contextOf resumed `shouldBe` Just brief
 
-            it "links a worker by its spawn's call over the job its start took" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                -- The one open span is s1's, so i2's start takes it.
-                _ <- started world "i2"
-                _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
-                _ <- hook world "bind" (spawnResultOf "implementer" "i2")
+            it
+                "keeps two implementers spawned at once with one prompt on the spans their starts bound, as their spawns' calls end"
+                $ \world -> do
+                    _ <- drive world twoSlices
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+                    -- Each start takes the newest span its prompt briefed that no other agent holds.
+                    _ <- startedBy world "i1" (slicePrompt "s1")
+                    _ <- startedBy world "i2" (slicePrompt "s1")
+                    atStart <- spanBinds world
 
-                resumed <- started world "i2"
+                    _ <- hook world "bind" (spawnResultOf "implementer" "i1")
+                    _ <- hook world "bind" (spawnResultOf "implementer" "i2")
 
-                brief <- sliceBrief world "s2"
-                contextOf resumed `shouldBe` Just brief
+                    spans <- spanStarts world
+                    bound <- spanBinds world
+                    (atStart, bound)
+                        `shouldBe` ( [(span', AgentId agent) | (span', agent) <- zip (reverse spans) ["i1", "i2"]]
+                                   , atStart
+                                   )
 
             it "logs a worker's bind once when its start and its spawn's call both link it" $ \world -> do
                 _ <- drive world twoSlices
@@ -988,6 +997,22 @@ spec = describe "state-hook over the doubles" $ do
                         ]
                 (length continuations, followers)
                     `shouldBe` (1, [SpanBound (SpanId seq') (AgentId "i1") | seq' <- continuations])
+
+            it "starts a continuation at the commit its worktree is at as it starts again" $ \world -> do
+                _ <- drive world twoSlices
+                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                _ <- started world "i1"
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+                spawnedAt <- (.commits) <$> readIORef world
+                modifyIORef' world (\w -> w {commits = w.commits + 1})
+
+                _ <- started world "i1"
+
+                envelopes <- logged world
+                [revision start.checkout | Envelope {event = SpanStarted start} <- envelopes]
+                    `shouldBe` map (Just . headOf) [spawnedAt, spawnedAt + 1]
 
             it
                 "logs nothing more for an implementer's start replayed after it continued its span"
@@ -2136,6 +2161,12 @@ spanEnds :: IORef World -> IO [SpanId]
 spanEnds world =
     (\envelopes -> [span' | e <- envelopes, SpanEnded span' _ _ _ <- [e.event]])
         <$> logged world
+
+-- | The commit a span's checkout is at, if it is in a repository.
+revision :: Checkout -> Maybe Sha
+revision = \case
+    InRepo _ sha -> Just sha
+    NoRepo -> Nothing
 
 -- | The binds the run's log holds, each span to its agent, oldest first.
 spanBinds :: IORef World -> IO [(SpanId, AgentId)]

@@ -259,7 +259,31 @@ spec = describe "v_usage" $ do
                     spanTotals dir
                 new === old
 
-    describe "state report runs" $
+    describe "state report runs" $ do
+        it
+            "counts no request of a subagent no span binds beside the span totals its end reported, as a log from before span_bound"
+            $ withSystemTempDirectory "state-usage"
+            $ \dir -> do
+                atStore
+                    dir
+                    ( locked
+                        run
+                        ( const
+                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
+                            , ()
+                            )
+                        )
+                    )
+                stored
+                    dir
+                    [ (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
+                    , lead "lead" "s1" 0 (Hook Nothing Nothing)
+                    ]
+                runTokens <-
+                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
+                map (`column` runTokens) ["input_tokens", "output_tokens"]
+                    `shouldBe` [["400"], ["27"]]
+
         it "counts a run's tokens as its spans' totals plus its lead's requests" $
             withSystemTempDirectory "state-usage" $ \dir -> do
                 atStore
@@ -387,9 +411,8 @@ spec = describe "v_usage" $ do
                 (Event.Harness "claude-code")
                 Nothing
                 Nothing
-                ByInit
+                (ByInit (Just (AgentId agent)))
                 Nothing
-                (Just (AgentId agent))
         ]
     -- A run's first line, written in session s1 this many seconds after 'epoch'.
     begin ofRun at principal = line ofRun 1 at (Started start {principal})

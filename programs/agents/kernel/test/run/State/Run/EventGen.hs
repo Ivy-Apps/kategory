@@ -320,9 +320,9 @@ genEvent =
                     <$> Gen.mapMaybe parseHarness genText
                     <*> Gen.maybe genAbsPath
                     <*> Gen.maybe genAbsPath
-                    <*> Gen.choice [pure ByInit, ByHarness <$> Gen.enumBounded]
+                    <*> Gen.choice
+                        [ByInit <$> Gen.maybe (AgentId <$> genText), ByHarness <$> Gen.enumBounded]
                     <*> Gen.maybe genModel
-                    <*> Gen.maybe (AgentId <$> genText)
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded

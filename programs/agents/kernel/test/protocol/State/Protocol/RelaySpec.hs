@@ -24,6 +24,7 @@ import State.Run.Event (
     Harness (..),
     Session (..),
     SessionId (..),
+    SpanId (..),
     SpanOrigin (..),
     SpanStart (..),
     TaskRef (..),
@@ -240,6 +241,20 @@ spec = describe "State.Protocol.Relay" $ do
                 (numbered (events <> [Spawning task, drain, leadSpawn researcher]))
                 === Owes (task.task :| [])
 
+        it "still owes a spawn after a continuation of the lead's span: it is no spawn"
+            . hedgehog
+            $ do
+                events <- forAll genLog
+                task <- forAll genTaskRef
+                role <- forAll (Gen.filter (/= researcher) genRole)
+                let drain = SelfResumed (DrainStarted (Tokens 1))
+                owing
+                    Nothing
+                    ( numbered
+                        (events <> [Spawning task, drain, leadSpan (Continues (SpanId 1)) role])
+                    )
+                    === Owes (task.task :| [])
+
         it "owes nothing once a restart freed the tasks" . hedgehog $ do
             events <- forAll genLog
             task <- forAll genTaskRef
@@ -405,7 +420,7 @@ shown said = fromMaybe (ShownOther said) $ case Text.words said of
 startedIn :: Maybe AbsPath -> Event
 startedIn dir =
     SessionStarted
-        (Session (Harness "claude-code") Nothing dir ByInit Nothing Nothing)
+        (Session (Harness "claude-code") Nothing dir (ByInit Nothing) Nothing)
 
 repo :: AbsPath
 repo = absolutePath "/home/u/repo"
@@ -432,7 +447,11 @@ genLog = do
 
 -- | The lead's own spawn of this role: its span under no other.
 leadSpawn :: AgentRole -> Event
-leadSpawn role =
+leadSpawn = leadSpan Fresh
+
+-- | A span of the lead's own, begun this way.
+leadSpan :: SpanOrigin -> AgentRole -> Event
+leadSpan begun role =
     SpanStarted
         SpanStart
             { role
@@ -443,7 +462,7 @@ leadSpawn role =
             , model = Nothing
             , step = Nothing
             , checkout = NoRepo
-            , origin = Fresh
+            , origin = begun
             }
 
 genHandover :: Gen Event

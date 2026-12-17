@@ -437,7 +437,6 @@ sessionOf call opened =
         , launchDir = call.launchDir
         , trigger = ByHarness opened.source
         , model = opened.model
-        , agent = Nothing
         }
 
 {- | The session a bind by @state init@ starts on its run: the caller's, by
@@ -461,9 +460,8 @@ initSession call model logged = case call.session of
                     { harness = call.harness
                     , transcript = call.transcript
                     , launchDir = call.launchDir
-                    , trigger = ByInit
+                    , trigger = ByInit (call.agent >>= (.agentId))
                     , model
-                    , agent = call.agent >>= (.agentId)
                     }
     _ -> Nothing
 
@@ -488,7 +486,7 @@ latestClaim logged =
         )
   where
     isBind = \case
-        ByInit -> True
+        ByInit _ -> True
         ByHarness _ -> False
 
 {- | Whether the caller must take the run over before it drives it: the

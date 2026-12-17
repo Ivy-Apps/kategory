@@ -1367,7 +1367,6 @@ spec = describe "Data.Payload.Event" $ do
                                 Nothing
                                 (ByHarness Trigger.Resumed)
                                 Nothing
-                                Nothing
                             )
                     }
                 `replacing` ("\"harness\":\"opencode\"", "\"harness\":\"\"")
@@ -1386,10 +1385,27 @@ spec = describe "Data.Payload.Event" $ do
                                 Nothing
                                 (ByHarness Trigger.Resumed)
                                 (Just (Model "glm-5" (Just (Provider "zhipuai"))))
-                                Nothing
                             )
                     }
                 `replacing` ("\"request_model\":\"glm-5\",", "")
+            )
+            `shouldSatisfy` malformed
+
+    it "refuses a harness's session start naming an agent, as only a bind names one" $
+        decodeLine
+            ( encodeLine
+                reviewRows
+                    { event =
+                        SessionStarted
+                            ( Session
+                                (Harness "claude-code")
+                                Nothing
+                                Nothing
+                                (ByInit (Just (AgentId "a1")))
+                                Nothing
+                            )
+                    }
+                `replacing` ("\"source\":\"init\"", "\"source\":\"resume\"")
             )
             `shouldSatisfy` malformed
 
@@ -1918,7 +1934,6 @@ eventGoldens =
             (Just (absolutePath "/home/u/repo"))
             (ByHarness Startup)
             (Just (Model "opus" (Just (Provider "anthropic"))))
-            Nothing
         )
         :| [ SessionStarted
                 ( Session
@@ -1926,7 +1941,6 @@ eventGoldens =
                     Nothing
                     Nothing
                     (ByHarness Trigger.Resumed)
-                    Nothing
                     Nothing
                 )
            , SessionStarted
@@ -1936,16 +1950,14 @@ eventGoldens =
                     Nothing
                     (ByHarness Trigger.Resumed)
                     (Just (Model "glm-5" Nothing))
-                    Nothing
                 )
            , SessionStarted
                 ( Session
                     (Harness "claude-code")
                     Nothing
                     Nothing
-                    ByInit
+                    (ByInit (Just (AgentId "a1b2c3")))
                     Nothing
-                    (Just (AgentId "a1b2c3"))
                 )
            ]
     , SpanStarted

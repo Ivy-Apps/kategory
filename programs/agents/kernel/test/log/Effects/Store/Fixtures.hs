@@ -358,7 +358,6 @@ contextRun =
                             Nothing
                             (ByHarness Startup)
                             (Just (Model "claude-opus-5-5" (Just (Provider "anthropic"))))
-                            Nothing
                         )
                    )
                , (s1, Noted "traps" "cold cache" mempty Useful)

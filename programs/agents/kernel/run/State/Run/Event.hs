@@ -592,11 +592,6 @@ data Session = Session
     -- ^ Why the session started on this run. Not @source@: an envelope's is who wrote it.
     , model :: Maybe Model
     -- ^ The model the harness asked for, when the hook names it.
-    , agent :: Maybe AgentId
-    {- ^ The subagent whose @state init@ bound the session: a child run's
-    lead, so its token rows count to this run. None for a root session, a
-    harness start, or a log written before the key existed.
-    -}
     }
     deriving stock (Eq, Show)
 

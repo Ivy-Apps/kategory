@@ -278,7 +278,7 @@ import State.Run.SelfResume (
  )
 import State.Run.Stopgap (StopgapAt (..), parseStopgapKey, stopgapKeyText)
 import State.Run.Tier (Tier (..), tierText)
-import State.Run.Trigger (parseTrigger, triggerText)
+import State.Run.Trigger (Trigger (..), parseTrigger, triggerText)
 import State.Step.Artifact (
     areaName,
     named,
@@ -517,7 +517,9 @@ eventData = \case
             <> foldMap (("launch_dir" .=) . absPathText) session.launchDir
             <> "source" .= triggerText session.trigger
             <> modelData session.model
-            <> foldMap (("agent" .=) . (.agentIdText)) session.agent
+            <> case session.trigger of
+                ByInit agent -> foldMap (("agent" .=) . (.agentIdText)) agent
+                ByHarness _ -> mempty
     -- The gap is its line's seq in this run, as a void names its line.
     GapMoved n move ->
         "gap" .= n <> case move of
@@ -806,9 +808,10 @@ eventDecoders =
                         <$> (obj .: "harness" >>= named "harness" parseHarness)
                         <*> (obj .:? "transcript_path" >>= traverse pathOf)
                         <*> (obj .:? "launch_dir" >>= traverse pathOf)
-                        <*> (obj .: "source" >>= named "source" parseTrigger)
+                        <*> ( obj .:? "agent"
+                                >>= \agent -> obj .: "source" >>= named "source" (parseTrigger (AgentId <$> agent))
+                            )
                         <*> modelOf obj
-                        <*> (fmap AgentId <$> obj .:? "agent")
                     )
         )
     ,

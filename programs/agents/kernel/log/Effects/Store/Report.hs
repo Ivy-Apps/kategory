@@ -59,10 +59,13 @@ the log and them. A gap is open when its status is one of these spellings:
 the caller passes the one open-gap rule (ruling 1a136e0a:2.9). @--since@ is
 by the run's last event.
 
-A run's tokens are its spans' totals plus the requests @v_usage@ puts in the
-run outside them: its lead's. A child run's lead's requests count in both
-runs, in the parent's by the span that spawned it. That is on purpose: each
-run's total covers its own tree, what that run cost, so a sum over runs
+A run's tokens are its spans' totals plus its lead's requests: the
+session's own (no agent id) and those of the agent whose @state init@ bound
+it. No other agent's: a span of a log from before @span_bound@ binds no
+agent, so its requests reach the run by its session alone, and its end's
+reported totals count them already. A child run's lead's requests count in
+both runs, in the parent's by the span that spawned it. That is on purpose:
+each run's total covers its own tree, what that run cost, so a sum over runs
 counts a child twice.
 -}
 runs :: [Text] -> ReadOnly -> Filter -> IO Result
@@ -76,7 +79,10 @@ runs open ro window = do
         , "  SELECT run_id, sum(input_tokens), sum(output_tokens) FROM ("
         , "    SELECT run_id, total_input_tokens AS input_tokens, total_output_tokens AS output_tokens FROM v_spans"
         , "    UNION ALL"
-        , "    SELECT run_id, input_tokens, output_tokens FROM v_usage WHERE span_run_id IS NOT run_id)"
+        , "    SELECT run_id, input_tokens, output_tokens FROM v_usage"
+        , "    WHERE agent_id IS NULL OR agent_id IN ("
+        , "      SELECT data ->> '$.agent' FROM events"
+        , "      WHERE type = 'session_started' AND events.run_id = v_usage.run_id))"
         , "  GROUP BY run_id)"
         , "SELECT"
         , "  runs.id AS run_id,"

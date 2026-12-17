@@ -116,7 +116,7 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask
 import State.Run.Event hiding (Fresh, Merge)
-import State.Run.Event qualified as Event (SpanOrigin (Fresh))
+import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
     absolutePath,
     bareGap,
@@ -1397,6 +1397,25 @@ spec = describe "State.Run.Fold" $ do
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
         it
+            "opens a continuation of a slice's ended span on no plan node, as the same worker again"
+            $ let implementer = AgentRole "implementer"
+                  briefed origin =
+                    SpanStarted
+                        ( SpanStart
+                            implementer
+                            implementer
+                            (Harness "claude-code")
+                            "Slice: s1\nBrief: v1\n"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            origin
+                        )
+               in (`Fold.spanNode` SpanId 3)
+                    <$> afterLog [briefed Event.Fresh, ended 1, briefed (Event.Continues (SpanId 1))]
+                    `shouldBe` Right (Just OnNoNode)
+        it
             "ends the span of the reviewer a hand-back by hand names, not an older slot's"
             $ ( \state ->
                     returnOf
@@ -2351,7 +2370,7 @@ spec = describe "State.Run.Fold" $ do
         map
             (fmap (.at) . afterFinish)
             [ SessionStarted
-                (Session (Harness "claude-code") Nothing Nothing ByInit Nothing Nothing)
+                (Session (Harness "claude-code") Nothing Nothing (ByInit Nothing) Nothing)
             , Restarted
             ]
             `shouldBe` replicate 2 (Right Out)
