@@ -14,6 +14,7 @@ module State.Review.Finding (
     exposureName,
     exposureOf,
     Stated (..),
+    statedName,
     bareWord,
     Round,
     roundFrom,
@@ -219,6 +220,12 @@ exposureOf = parseByNameAnyCase exposureText . bareWord
 -}
 data Stated = Stated Exposure | Unstated
     deriving stock (Eq, Show)
+
+-- | As a report spells it: the exposure's 'exposureName', @unstated@ for none.
+statedName :: Stated -> Text
+statedName = \case
+    Stated exposure -> exposureName exposure
+    Unstated -> "unstated"
 
 -- | A word a model wrote, without the markdown and punctuation around it: @**Major**,@ is @Major@.
 bareWord :: Text -> Text

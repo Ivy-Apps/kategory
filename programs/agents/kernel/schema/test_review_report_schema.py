@@ -362,6 +362,49 @@ def test_an_unsettled_finding_validates() -> None:
     assert valid(run_report)
 
 
+PR_REVIEW_KEPT: dict[str, Json] = {
+    "exposure": "unstated",
+    "verification": "proven",
+    "reportedSeverity": "blocker",
+    "cappedBy": "exposure",
+}
+
+
+def test_a_pr_reviews_capped_finding_validates() -> None:
+    run_report = report()
+    kept(run_report).update(PR_REVIEW_KEPT)
+    dropped(run_report)["exposure"] = "stored"
+
+    assert valid(run_report)
+
+
+@pytest.mark.parametrize(
+    ("dropped_key", "implied_by"),
+    [
+        ("reportedSeverity", "cappedBy"),
+        ("verification", "reportedSeverity"),
+        ("exposure", "verification"),
+    ],
+)
+def test_a_pr_review_finding_short_of_what_a_property_implies_is_invalid(
+    dropped_key: str, implied_by: str
+) -> None:
+    run_report = report()
+    properties = kept(run_report)
+    properties.update(PR_REVIEW_KEPT)
+    del properties[dropped_key]
+
+    assert not valid(run_report), f"{implied_by} without {dropped_key}"
+
+
+@pytest.mark.parametrize("key", ["verification", "reportedSeverity", "cappedBy"])
+def test_a_dropped_finding_with_a_verification_fact_is_invalid(key: str) -> None:
+    run_report = report()
+    dropped(run_report).update({"exposure": "stored", key: PR_REVIEW_KEPT[key]})
+
+    assert not valid(run_report)
+
+
 CATEGORY_DATA: dict[str, dict[str, Json]] = {
     "bug": {"confidence": "confirmed"},
     "security": {"confidence": "potential"},

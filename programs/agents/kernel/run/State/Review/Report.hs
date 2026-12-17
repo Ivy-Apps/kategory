@@ -22,7 +22,9 @@ module State.Review.Report (
     level,
     Shown (..),
     Reported (..),
+    Weighed (..),
     reported,
+    checkingName,
     schemaName,
 ) where
 
@@ -44,6 +46,7 @@ import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel)
 import State.FlowName (ReviewedFlow (..))
 import State.Requirement.Id (RequirementId, requirementIdText)
+import State.Review.Clamp (Capped (..), capSourceName)
 import State.Review.Finding (
     Category (..),
     Decision (..),
@@ -62,6 +65,7 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage,
+    Stated,
     Verdict (..),
     categoryCase,
     categoryCaseText,
@@ -81,6 +85,7 @@ import State.Review.Finding (
     pathText,
     roundText,
     severityName,
+    statedName,
  )
 import State.Review.Log qualified as Log
 import State.Review.Post (
@@ -117,10 +122,15 @@ import State.Review.Render (
 import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
+    Checking (..),
     Dropped (..),
     NonBlocking (..),
+    Treatment (..),
     blocking,
+    checking,
     shownSeverity,
+    verificationCase,
+    verificationCaseText,
  )
 import State.Run.Event (
     Envelope (..),
@@ -472,6 +482,7 @@ findingJson finding stated =
                   ]
                     <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
                     <> shownProperties stated.shown
+                    <> weighedProperties stated.weighed
                 )
         ]
             <> taxa stated.shown
@@ -505,6 +516,31 @@ shownProperties = \case
             Refuted -> []
   where
     confidenceJson confidence = "confidence" .= confidenceText confidence
+
+{- | How a pr-review weighed the finding, as properties: the exposure its
+reviewer stated, and of a kept one the verifier's word on it and, of a
+proven one, the severity it proved and the cap that lowered it, if any.
+The result's @severity@ and @level@ are the one shown, after the caps.
+-}
+weighedProperties :: Weighed -> [(Aeson.Key, Value)]
+weighedProperties = \case
+    Unweighed -> []
+    WeighedDropped stated -> [exposureJson stated]
+    WeighedKept stated checked treatment ->
+        exposureJson stated
+            : ("verification" .= checkingName checked)
+            : clamped treatment
+  where
+    exposureJson stated = "exposure" .= statedName stated
+    clamped = \case
+        Counts proved cap _ ->
+            ("reportedSeverity" .= severityName proved) : case cap of
+                Uncapped -> []
+                CappedBy source _ -> ["cappedBy" .= capSourceName source]
+        CountsPending _ -> []
+        CountsUnchecked _ _ -> []
+        Flagged _ -> []
+        Collapsed _ -> []
 
 {- | A Security finding's CWE as a taxon reference (SARIF §3.27.8), into
 the CWE taxonomy by its name, the id the CWE's number.
@@ -595,6 +631,13 @@ placementName = \case
     Posted _ (CollapsedAs (DroppedUnsettled _)) -> Just "unsettled"
     Suppressed _ -> Nothing
 
+-- | Where a kept finding's verification stands: the verifier's verdict, else @pending@ or @not_checked@.
+checkingName :: Checking -> Text
+checkingName = \case
+    Checked verification -> verificationCaseText (verificationCase verification)
+    Pending -> "pending"
+    NotChecked _ -> "not_checked"
+
 verdictName :: Verdict -> Text
 verdictName = \case
     Judged Mergeable -> "mergeable"
@@ -679,7 +722,23 @@ data Reported = Reported
     , severity :: Severity
     , location :: Location
     , shown :: Shown
+    , weighed :: Weighed
     }
+    deriving stock (Eq, Show)
+
+{- | How a pr-review weighed a finding beyond its shown severity. An
+engineer's child review states none of it, so its report reads as it did
+before pr-review clamped severities.
+-}
+data Weighed
+    = -- | An engineer's child review's finding.
+      Unweighed
+    | -- | A pr-review finding the lead dropped, by the exposure its reviewer stated.
+      WeighedDropped Stated
+    | {- | A pr-review finding the lead kept: the exposure its reviewer stated,
+      where its verification stands, and how the review treats it.
+      -}
+      WeighedKept Stated Checking Treatment
     deriving stock (Eq, Show)
 
 reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
@@ -703,5 +762,21 @@ reported hunks view (finding, decision) = case (origin current finding.id, decis
             (shownSeverity held.treatment)
             held.finding.location
             (Posted held.category (placement hunks current held))
+            ( case view.flow of
+                Review -> Unweighed
+                PrReview ->
+                    WeighedKept
+                        finding.exposure
+                        (checking view.verifications view.standings finding.id)
+                        held.treatment
+            )
     suppressedAs baseline reason =
-        Reported baseline finding.severity finding.location (Suppressed reason)
+        Reported
+            baseline
+            finding.severity
+            finding.location
+            (Suppressed reason)
+            ( case view.flow of
+                Review -> Unweighed
+                PrReview -> WeighedDropped finding.exposure
+            )

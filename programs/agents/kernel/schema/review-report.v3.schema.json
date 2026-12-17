@@ -305,7 +305,10 @@
               "description": "The id the posted review's markers carry.",
               "$ref": "#/$defs/findingId"
             },
-            "severity": { "enum": ["blocker", "major", "minor", "nit"] },
+            "severity": {
+              "description": "The severity the review shows the finding at, which `level` derives from. In a pr-review a proven finding shows its verifier's severity and an unsettled one triage's, each after the kernel's caps; an unproven or disproven one shows triage's.",
+              "enum": ["blocker", "major", "minor", "nit"]
+            },
             "reviewer": {
               "description": "The reviewer that raised it this round.",
               "$ref": "#/$defs/reviewer"
@@ -361,7 +364,28 @@
               "description": "A false positive's evidence: the line, at the reviewed head, that shows the finding wrong. A SARIF physicalLocation.",
               "type": "object",
               "required": ["artifactLocation", "region"]
+            },
+            "exposure": {
+              "description": "A pr-review finding's exposure, as its reviewer stated it: who the flaw reaches if it ships. `unstated` for none. Absent in an engineer's child review.",
+              "enum": ["unshipped", "exposed", "stored", "published", "internal", "unstated"]
+            },
+            "verification": {
+              "description": "Where a kept pr-review finding's verification stands: its verifier's verdict, else `pending` while a verifier may still give one, or `not_checked` once none will. Absent in an engineer's child review.",
+              "enum": ["proven", "unproven", "disproven", "pending", "not_checked"]
+            },
+            "reportedSeverity": {
+              "description": "A proven pr-review finding's severity as its verifier proved it, before the kernel's caps. `severity` is the one shown, after them.",
+              "enum": ["blocker", "major", "minor", "nit"]
+            },
+            "cappedBy": {
+              "description": "Of a proven pr-review finding whose severity a cap lowered, the cap that did: every location test code, the exposure stated, or its category. Absent when no cap lowered it.",
+              "enum": ["test_code", "exposure", "category"]
             }
+          },
+          "dependentRequired": {
+            "cappedBy": ["reportedSeverity"],
+            "reportedSeverity": ["verification"],
+            "verification": ["exposure"]
           },
           "$comment": "Each category and discard reason that carries data always writes it.",
           "allOf": [
@@ -396,7 +420,7 @@
           ]
         }
       },
-      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and its data, and no placement or category data; a kept one, with none, its category, its data and its placement, and no discard data.",
+      "$comment": "The lead's decision is a sum: a dropped finding, with its one suppression, states its discardReason and its data, and no placement, category data or verification; a kept one, with none, its category, its data and its placement, and no discard data.",
       "if": {
         "properties": { "suppressions": { "minItems": 1 } }
       },
@@ -410,7 +434,10 @@
                 { "required": ["category"] },
                 { "required": ["confidence"] },
                 { "required": ["requirement"] },
-                { "required": ["rulePath"] }
+                { "required": ["rulePath"] },
+                { "required": ["verification"] },
+                { "required": ["reportedSeverity"] },
+                { "required": ["cappedBy"] }
               ]
             }
           }

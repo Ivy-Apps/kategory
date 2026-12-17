@@ -19,6 +19,7 @@ import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Review.Clamp (capSourceName)
 import State.Review.Finding (
     Category (..),
     Confidence (..),
@@ -44,6 +45,7 @@ import State.Review.Finding (
     oneLine,
     parseMarker,
     spanning,
+    statedName,
  )
 import State.Review.FindingGen (genFinishedShortfall, genSeverity, genStage)
 import State.Review.Fixtures (
@@ -85,6 +87,8 @@ import State.Review.Report (
     Reported (..),
     ReviewReport (..),
     Shown (..),
+    Weighed (..),
+    checkingName,
     level,
     printed,
     progressOf,
@@ -96,10 +100,13 @@ import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
+    Checking (..),
     Evidence (..),
     FixVerdict (..),
+    GroupStanding (..),
     Quote (..),
     Reason (..),
+    Unchecked (..),
     Verification (..),
  )
 import State.Run.Event (
@@ -141,17 +148,25 @@ spec = describe "State.Review.Report" $ do
                                 Major
                                 inHunk
                                 (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                                Unweighed
                            , Reported
                                 New
                                 Major
                                 outsideHunk
                                 (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                                Unweighed
                            , Reported
                                 New
                                 Major
                                 (InFile (path "src/a.ts"))
                                 (Posted Other (Posts (FileLevel (path "src/a.ts"))))
-                           , Reported New Major (InFile (path "src/b.ts")) (Posted Other (Posts Summary))
+                                Unweighed
+                           , Reported
+                                New
+                                Major
+                                (InFile (path "src/b.ts"))
+                                (Posted Other (Posts Summary))
+                                Unweighed
                            ]
 
         it
@@ -295,7 +310,7 @@ spec = describe "State.Review.Report" $ do
                 Map.empty
                 Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
-                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff)
+                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff) Unweighed
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
@@ -304,8 +319,8 @@ spec = describe "State.Review.Report" $ do
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary))
-                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary))
+                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary)) Unweighed
+                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary)) Unweighed
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
@@ -319,9 +334,9 @@ spec = describe "State.Review.Report" $ do
                         (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
-                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed)
-                           , Reported Unchanged Major inHunk (Suppressed Refuted)
-                           , Reported Unchanged Major inHunk (Suppressed outsideDiff)
+                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed) Unweighed
+                           , Reported Unchanged Major inHunk (Suppressed Refuted) Unweighed
+                           , Reported Unchanged Major inHunk (Suppressed outsideDiff) Unweighed
                            ]
 
     describe "a finding's SARIF result" $ do
@@ -400,19 +415,81 @@ spec = describe "State.Review.Report" $ do
                            , Just (Aeson.object ["discardReason" .= ("refuted" :: Text)])
                            ]
 
-    describe "the schema's closed lists" $
-        it "are the kernel's wire names of each category, confidence and drop reason" $
-            golden
-                "report/sarif-enums.json"
-                ( jsonText
-                    ( Aeson.object
-                        [ "category" .= map categoryCaseText [minBound .. maxBound]
-                        , "confidence" .= map confidenceText [minBound .. maxBound]
-                        , "discardReason" .= map dropReasonCaseText [minBound .. maxBound]
+        it
+            "states how a pr-review weighed each finding: its level by the clamped severity, the reported one and the cap beside it"
+            $ weighedFacts (weighable PrReview)
+                `shouldBe` Just
+                    [ Aeson.object
+                        [ "level" .= ("warning" :: Text)
+                        , "severity" .= ("minor" :: Text)
+                        , "reportedSeverity" .= ("blocker" :: Text)
+                        , "cappedBy" .= ("exposure" :: Text)
+                        , "exposure" .= ("unstated" :: Text)
+                        , "verification" .= ("proven" :: Text)
                         ]
-                    )
-                    <> "\n"
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("blocker" :: Text)
+                        , "reportedSeverity" .= ("blocker" :: Text)
+                        , "exposure" .= ("stored" :: Text)
+                        , "verification" .= ("proven" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("exposed" :: Text)
+                        , "verification" .= ("not_checked" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("exposed" :: Text)
+                        , "verification" .= ("pending" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("published" :: Text)
+                        ]
+                    ]
+
+        it "states none of it of an engineer's child review's finding" $
+            weighedFacts (weighable Review)
+                `shouldBe` Just
+                    [ Aeson.object ["level" .= ("error" :: Text), "severity" .= (severity :: Text)]
+                    | severity <- ["blocker", "blocker", "major", "major", "major"]
+                    ]
+
+    describe "the schema's closed lists"
+        $ it
+            "are the kernel's wire names of each category, confidence, drop reason, exposure, cap and verification"
+        $ golden
+            "report/sarif-enums.json"
+            ( jsonText
+                ( Aeson.object
+                    [ "category" .= map categoryCaseText [minBound .. maxBound]
+                    , "confidence" .= map confidenceText [minBound .. maxBound]
+                    , "discardReason" .= map dropReasonCaseText [minBound .. maxBound]
+                    , "exposure"
+                        .= map statedName (map Stated [minBound .. maxBound] <> [Unstated])
+                    , "cappedBy" .= map capSourceName [minBound .. maxBound]
+                    , "verification"
+                        .= map
+                            checkingName
+                            ( map
+                                Checked
+                                [ provenAt Major
+                                , Unproven (Reason (text "No trace found."))
+                                , Disproven
+                                    (Reason (text "It holds."))
+                                    (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                                ]
+                                <> [Pending, NotChecked VerifierGaveNone]
+                            )
+                    ]
                 )
+                <> "\n"
+            )
 
     describe "level"
         $ it
@@ -807,6 +884,60 @@ spec = describe "State.Review.Report" $ do
                     <> KeyMap.filterWithKey (\key _ -> key == "taxa") result
                 )
             )
+    -- Of each finding's result, its level and the properties that state its weighing.
+    weighedFacts view = do
+        Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
+        Aeson.Array results <- KeyMap.lookup "findings" json
+        traverse
+            ( \result -> do
+                Aeson.Object fields <- pure result
+                level' <- KeyMap.lookup "level" fields
+                Aeson.Object properties <- KeyMap.lookup "properties" fields
+                pure
+                    ( Aeson.Object
+                        ( KeyMap.insert
+                            "level"
+                            level'
+                            ( KeyMap.filterWithKey
+                                ( \key _ ->
+                                    key
+                                        `elem` [ "severity"
+                                               , "reportedSeverity"
+                                               , "cappedBy"
+                                               , "exposure"
+                                               , "verification"
+                                               ]
+                                )
+                                properties
+                            )
+                        )
+                    )
+            )
+            (toList results)
+    -- Of this round, in a view of this flow: two Blockers proven, one with no
+    -- exposure stated; a Major no verifier ran on, one still pending; and a
+    -- Major the lead dropped.
+    weighable flow' =
+        let raised n exposure severity =
+                (findingAt ("2.blockers." <> n) inHunk severity) {exposure}
+            unstated = raised "1" Unstated Blocker
+            stored = raised "2" (Stated Stored) Blocker
+            unchecked = raised "3" (Stated Exposed) Major
+            pending = raised "4" (Stated Exposed) Major
+            dropped = raised "5" (Stated Published) Major
+         in (finished [])
+                { flow = flow'
+                , findings =
+                    [ (unstated, Kept Blocker Other)
+                    , (stored, Kept Blocker Other)
+                    , (unchecked, Kept Major Other)
+                    , (pending, Kept Major Other)
+                    , (dropped, Dropped outsideDiff)
+                    ]
+                , verifications =
+                    Map.fromList [(unstated.id, provenAt Blocker), (stored.id, provenAt Blocker)]
+                , standings = Map.singleton unchecked.id PastCap
+                }
     reviewer = AgentRole "reviewer"
     spawned role brief model =
         SpanStarted
