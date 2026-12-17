@@ -242,20 +242,20 @@ reviewReport pr events state =
             , (Keyed rid _, judgement) <- Map.toList picks.verdicts
             ]
 
-{- | How the run went, from its whole log. A reviewer span is one whose
-brief names a slot ('Reviewer.briefSlot'); 'spenderOf' says whose tokens
-each span spent. A spender's tokens sum the spans whose end reported both
-counts: a span that reported none, as a failed one, adds nothing.
+{- | How the run went, from its whole log. 'spenderOf' says whose spawn
+each span is: each counts, a retry too, in log order. A spender's tokens
+sum the spans whose end reported both counts: a span that reported none,
+as a failed one, adds nothing.
 -}
 runFacts :: NonEmpty Envelope -> RunFacts
 runFacts events =
     RunFacts
-        { reviewers =
+        { spawns =
             Map.fromListWith
-                Set.union
-                [ (slot, foldMap Set.singleton (modelName =<< start.model))
+                (flip (<>))
+                [ (spender, [modelName =<< start.model])
                 | (_, start) <- spans
-                , Just slot <- [Reviewer.briefSlot start.family start.brief]
+                , Just spender <- [spenderOf start.family start.brief]
                 ]
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
         , tokens =

@@ -405,7 +405,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "runFacts" $ do
         it
-            "states each reviewer slot once with its spans' models, the wall time and the reviewers' tokens"
+            "states each reviewer spawn with the model it named, the wall time and the reviewers' tokens"
             $ runFacts
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
@@ -420,19 +420,32 @@ spec = describe "State.Review.Report" $ do
                     )
                 )
                 `shouldBe` RunFacts
-                    { reviewers =
-                        Map.fromList
-                            [ (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
-                            ,
-                                ( Slot (LaneId TestsLane) (Planned (shardId "api"))
-                                , Set.singleton (text "claude-sonnet-4-5")
-                                )
-                            , (Slot (LaneId TestsLane) (Planned (shardId "ui")), Set.empty)
-                            ]
+                    { spawns =
+                        Map.singleton
+                            Reviewers
+                            [Just (text "claude-opus-4-5"), Just (text "claude-sonnet-4-5"), Nothing]
                     , wallTime = 7
                     , tokens =
                         Map.singleton Reviewers Tokens {input = 2000, cached = Just 1200, output = 100}
                     }
+
+        it "counts each spawn by spender, a retried reviewer slot twice" $
+            ( runFacts
+                ( logOf
+                    ( spawned reviewer "Reviewer: G1" Nothing
+                        :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                           , spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                           , spawned (AgentRole "verifier") "Verifier: 1" (Just "claude-haiku-4-5")
+                           , spawned (AgentRole "implementer") "Build the cache" Nothing
+                           ]
+                    )
+                )
+            ).spawns
+                `shouldBe` Map.fromList
+                    [ (Reviewers, [Nothing, Just (text "claude-opus-4-5")])
+                    , (Skeptic, [Nothing])
+                    , (Verifiers, [Just (text "claude-haiku-4-5")])
+                    ]
 
         it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
             ( runFacts

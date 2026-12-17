@@ -49,7 +49,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -60,6 +60,7 @@ import Data.Time (NominalDiffTime)
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import State.Artifact (sha256Of, sha256Text)
+import State.Category.Compact (compact, percent)
 import State.Category.Fuel (Fuel, fuelLabel, parseByName)
 import State.Requirement.Id (RequirementId, requirementIdText)
 import State.Review.Finding (
@@ -121,7 +122,6 @@ import State.Review.Handback (Concern, concernItems)
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
-import State.Review.Slot (Slot)
 import State.Review.Verification (
     Checking (..),
     Dropped (..),
@@ -131,11 +131,14 @@ import State.Review.Verification (
     Treatment,
     Unchecked (..),
     Verification (..),
+    VerificationCase,
     checking,
     countedSeverity,
     shownSeverity,
     stageOf,
     treatment,
+    verificationCase,
+    verificationCaseText,
  )
 import State.Review.Verification qualified as Treatment (Treatment (..))
 import State.Show (counted, tshow)
@@ -203,21 +206,21 @@ data ReviewView = ReviewView
     }
     deriving stock (Eq, Show)
 
-{- | How the run went, from its log: each reviewer slot the lead spawned
-with the names of the models its spawns asked for, none when they named
-none (each name free text a model wrote, so posted escaped); the time from
-its first event to its last; and each spender's tokens, over the spans that
-reported both counts: none for a spender with no such span. The lead's own
-tokens are never logged.
+{- | How the run went, from its log: each subagent spawn, retries too, by
+spender, with the name of the model it asked for, none when it named none
+(free text a model wrote, so posted escaped); the time from its first event
+to its last; and each spender's tokens, over the spans that reported both
+counts: none for a spender with no such span. The lead's own tokens are
+never logged.
 -}
 data RunFacts = RunFacts
-    { reviewers :: Map Slot (Set NonBlank)
+    { spawns :: Map Spender [Maybe NonBlank]
     , wallTime :: NominalDiffTime
     , tokens :: Map Spender Tokens
     }
     deriving stock (Eq, Show)
 
--- | Who spent the tokens the footer shows, in the order it shows them.
+-- | Who the run spawned and whose tokens the footer shows, in the order it shows them.
 data Spender = Reviewers | Skeptic | Verifiers
     deriving stock (Eq, Ord, Show)
 
@@ -482,7 +485,20 @@ summaryParts commentsOf view =
                 (sinceLastReview view.round view.findings)
            , section
                 (Collapsed "How this review ran")
-                (howItRan view.round view.fuel view.ran)
+                ( howItRan
+                    view.round
+                    view.fuel
+                    view.ran
+                    view.filesRead
+                    -- Before triage the view holds no decided finding, so no funnel.
+                    [ funnelLine
+                        view.round
+                        view.findings
+                        (length view.discardedConcerns)
+                        view.verifications
+                    | NotTerminal Untriaged `notElem` view.shortfalls
+                    ]
+                )
            ]
   where
     verdict = verdictOf view
@@ -913,51 +929,124 @@ fateText = \case
     RefutedSince -> "Refuted"
     DiscardedSince -> "Discarded"
 
-{- | The round, fuel and wall time; how many reviewer slots ran on each
-model, by count alone, as no reviewer id shows outside a marker; and each
-spender's tokens when known.
+{- | The round, fuel and wall time; the subagents the run spawned, by
+spender and by the model each spawn named, by count alone, as no reviewer
+id shows outside a marker; the files read; the funnel given, none before
+triage; and each spender's tokens when known.
 -}
-howItRan :: Round -> Fuel -> RunFacts -> [Text]
-howItRan round' fuel ran =
+howItRan :: Round -> Fuel -> RunFacts -> Coverage -> [Text] -> [Text]
+howItRan round' fuel ran coverage funnel =
     [ Text.intercalate
         " · "
         [ "Round " <> roundText round'
         , "Fuel " <> fuelLabel fuel
         , durationText ran.wallTime
         ]
-    , counted (Map.size ran.reviewers) "reviewer" "reviewers"
-        <> case tally (concatMap modelsOf (Map.elems ran.reviewers)) of
+    , counted (length spawns) "subagent" "subagents"
+        <> case Map.toAscList ran.spawns of
             [] -> ""
-            onModels ->
+            bySpender ->
                 ": "
                     <> Text.intercalate
                         " · "
-                        [tshow n <> " on " <> reviewerText model | (model, n) <- onModels]
+                        [spenderCount spender (length spawned) | (spender, spawned) <- bySpender]
     ]
-        <> map (uncurry tokensLine) (Map.toAscList ran.tokens)
+        <> [ "Models: "
+                <> Text.intercalate
+                    " · "
+                    [tshow n <> " on " <> reviewerText model | (model, n) <- onModels]
+           | let onModels = tally (map modelOf spawns)
+           , not (null onModels)
+           ]
+        <> ["Read " <> readOf coverage]
+        <> funnel
+        <> [ Text.intercalate
+                "\n"
+                ( "Subagent tokens:"
+                    : [ "- "
+                            <> spenderCount spender (length (Map.findWithDefault [] spender ran.spawns))
+                            <> ": "
+                            <> tokensText tokens
+                      | (spender, tokens) <- Map.toAscList ran.tokens
+                      ]
+                )
+           | not (Map.null ran.tokens)
+           ]
   where
+    spawns = concat (Map.elems ran.spawns)
     -- A spawn that named no model ran on its harness's default.
-    modelsOf models = case Set.toAscList models of
-        [] -> [knownNonBlank "the default model"]
-        named -> named
+    modelOf = fromMaybe (knownNonBlank "the default model")
 
--- | @Skeptic tokens: 2000 in (1200 cached) · 100 out (incl. reasoning)@.
-tokensLine :: Spender -> Tokens -> Text
-tokensLine spender tokens =
-    spenderName spender
-        <> " tokens: "
-        <> tshow tokens.input
+{- | @464K in (92% cached) · 12K out@, in CLDR's short compact form: the
+cached share of the input, which includes it, only when known and within
+it. The output includes any reasoning.
+-}
+tokensText :: Tokens -> Text
+tokensText tokens =
+    compact tokens.input
         <> " in"
-        <> foldMap (\cached -> " (" <> tshow cached <> " cached)") tokens.cached
+        <> foldMap
+            (\share -> " (" <> tshow share <> "% cached)")
+            (tokens.cached >>= (`percent` tokens.input))
         <> " · "
-        <> tshow tokens.output
-        <> " out (incl. reasoning)"
+        <> compact tokens.output
+        <> " out"
 
-spenderName :: Spender -> Text
-spenderName = \case
-    Reviewers -> "Reviewer"
-    Skeptic -> "Skeptic"
-    Verifiers -> "Verifier"
+-- | @4 reviewers@: one spelling for the subagents line and the tokens lines.
+spenderCount :: Spender -> Int -> Text
+spenderCount spender n = case spender of
+    Reviewers -> counted n "reviewer" "reviewers"
+    Skeptic -> counted n "skeptic" "skeptics"
+    Verifiers -> counted n "verifier" "verifiers"
+
+{- | @This round: 12 raised → 9 kept → 3 proven · 6 unchecked@. Raised:
+this round's findings, whatever the lead decided, and the reviewers'
+concerns it discarded, as the Discarded section lists them; a concern the
+lead raised as a finding counts once, as that finding. Kept: this round's
+kept findings, each in one bucket by its verifier's verdict, so the buckets
+sum to it. Earlier rounds' findings, carried in the view, count nowhere.
+-}
+funnelLine ::
+    Round ->
+    [(Finding FindingId, Decision)] ->
+    Int ->
+    Map FindingId Verification ->
+    Text
+funnelLine current findings discardedConcerns verifications =
+    "This round: "
+        <> tshow (length thisRound + discardedConcerns)
+        <> " raised → "
+        <> tshow (length buckets)
+        <> " kept"
+        <> case tally buckets of
+            [] -> ""
+            counts ->
+                " → "
+                    <> Text.intercalate
+                        " · "
+                        [tshow n <> " " <> bucketText bucket | (bucket, n) <- counts]
+  where
+    thisRound =
+        [entry | entry@(finding, _) <- findings, origin current finding.id == ThisRound]
+    buckets =
+        [ maybe
+            Unchecked
+            (CheckedAs . verificationCase)
+            (Map.lookup finding.id verifications)
+        | (finding, Kept _ _) <- thisRound
+        ]
+
+{- | Where a kept finding's checking stands in the funnel: a verifier's
+verdict, the latest, which wins whatever its group's standing ('checking'),
+or none yet, pending or never to come. Ordered as the funnel shows them.
+-}
+data Bucket = CheckedAs VerificationCase | Unchecked
+    deriving stock (Eq, Ord)
+
+bucketText :: Bucket -> Text
+bucketText = \case
+    CheckedAs case' -> verificationCaseText case'
+    Unchecked -> "unchecked"
 
 -- | Whole seconds, as @1h 2m 3s@: the hours and minutes from the first not zero.
 durationText :: NominalDiffTime -> Text

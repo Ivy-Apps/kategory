@@ -88,6 +88,12 @@ Fix the parser first.
 
 Round 2 · Fuel Balanced · 0s
 
-3 reviewers: 3 on the default model
+3 subagents: 3 reviewers
+
+Models: 3 on the default model
+
+Read 1 of 1 file
+
+This round: 3 raised → 2 kept → 2 unchecked
 
 </details>

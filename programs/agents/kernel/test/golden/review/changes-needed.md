@@ -105,13 +105,18 @@ This PR adds rate limiting to the API. One problem: the limit resets when the se
 
 Round 2 · Fuel Max · 12m 34s
 
-5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
+8 subagents: 5 reviewers · 1 skeptic · 2 verifiers
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+Models: 3 on claude-opus-4-5 · 4 on claude-sonnet-4-5 · 1 on the default model
 
-Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+Read 9 of 10 files
 
-Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
+This round: 4 raised → 2 kept → 2 unchecked
+
+Subagent tokens:
+- 5 reviewers: 182K in (82% cached) · 9.3K out
+- 1 skeptic: 30K in · 1.2K out
+- 2 verifiers: 52K in (77% cached) · 2.1K out
 
 </details>
 
