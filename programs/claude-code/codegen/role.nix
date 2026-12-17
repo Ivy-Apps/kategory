@@ -24,6 +24,7 @@ let
       shell
       web
       delegate
+      continueAgent
       skill
       ;
     edit = claudeTools.edit ++ claudeTools.write;

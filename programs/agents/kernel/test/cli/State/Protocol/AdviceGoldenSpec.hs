@@ -11,6 +11,7 @@ module State.Protocol.AdviceGoldenSpec (spec) where
 import Control.Applicative ((<|>))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -63,7 +64,7 @@ import State.Review.Seed (
     Tier (..),
     Tiered (..),
  )
-import State.Review.Slot (ShardRef (WholeDiff), wholeDiff)
+import State.Review.Slot (ShardRef (WholeDiff), placedSlot, wholeDiff)
 import State.Run.Ask (Kind (..), Op (Spawner), QId (..), Question (..))
 import State.Run.Event (
     AgentRole (..),
@@ -108,6 +109,7 @@ import State.Run.Fold (
     WorkerNode (..),
     replay,
  )
+import State.Run.Id (AgentId (..))
 import State.Run.RunGen (
     childLead,
     g,
@@ -194,7 +196,7 @@ spec = describe "the advice at every state" $ do
         $ [ (action, problem)
           | action <- arms
           , from <- [userLead, childLead]
-          , problem <- firstLineProblems from action (deliver Nothing from action)
+          , problem <- firstLineProblems from action (deliver Map.empty from action)
           ]
             `shouldBe` []
     it
@@ -464,7 +466,9 @@ armLines steps action =
         ( ("== " <> name <> ", " <> lead <> " lead, " <> whoName who)
             : flowLines who
                 <> ["at: " <> stateNameText state | Just state <- [seedAt]]
-                <> (deliver Nothing from action : expectLines (toList (expected steps from action)))
+                <> ( deliver Map.empty from action
+                        : expectLines (toList (expected steps from action))
+                   )
         )
     | (lead, from) <- [("user", userLead), ("child", childLead)]
     ]
@@ -488,6 +492,10 @@ arms =
     , OnHold question (oneLine "the plan waits on it")
     , AwaitOn (CiOn (PrsKnown (Url "https://pr/1" :| [])))
     , Resume (runId "c1") "with the answer to c1:1: postgres"
+    , ResumeReviewer
+        (AgentId "a5")
+        (placedSlot (wholeDiff (Locked HouseRules)))
+        (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
     , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop Blocked "no access")
     , TriageHandback (AgentRole "implementer") (oneLine "FAILED tests red")
     , AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode)
@@ -525,6 +533,8 @@ armOf = \case
     OnHold {} -> ("on hold", Engineer, Nothing)
     AwaitOn {} -> ("await on", Engineer, Just (StateName "await_ci"))
     Resume {} -> ("resume", TenX, Nothing)
+    -- A review run's lead resumes its reviewer: the engineer's review step runs one.
+    ResumeReviewer {} -> ("resume reviewer", Engineer, Nothing)
     TriageStop {} -> ("triage stop", TenX, Nothing)
     TriageHandback {} -> ("triage hand-back", Engineer, Nothing)
     AwaitWorker {} -> ("await worker", Engineer, Nothing)
@@ -567,7 +577,7 @@ probeLines steps (name, notice, action) =
         "\n"
         ( ("== " <> name <> ", user lead, " <> whoName who)
             : flowLines who
-                <> ( Text.stripEnd notice <> " " <> deliver Nothing userLead action
+                <> ( Text.stripEnd notice <> " " <> deliver Map.empty userLead action
                         : expectLines (toList (expected steps userLead action))
                    )
         )

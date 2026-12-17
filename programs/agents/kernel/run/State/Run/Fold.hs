@@ -443,6 +443,13 @@ data RunState = RunState
     closing message, if it left one: @state next@ asks the lead to pipe the
     hand-back in.
     -}
+    , agents :: Map SpanId AgentId
+    -- ^ Each span's agent, as its @span_bound@ told: a resumed worker is sent to it.
+    , stoppedSpans :: Set SpanId
+    {- ^ The sent spans whose resume the kernel stopped waiting on
+    (@reviewer_stopped@), each the reviewer's latest sent worker then: its
+    agent is never resumed again, even when its continuation never started.
+    -}
     , endedNoHandback :: [Worker]
     {- ^ The workers whose span ended with no hand-back, oldest first: a
     real hand-back may still replace that end ('endSpan'), with a closing
@@ -883,6 +890,8 @@ begin g envelope = case runStart envelope.event of
                 , review = Log.empty
                 , endedUnreported = Map.empty
                 , endedNoHandback = []
+                , agents = Map.empty
+                , stoppedSpans = Set.empty
                 , ticket = Nothing
                 , epics = Map.empty
                 , instructions = Map.empty
@@ -1249,7 +1258,7 @@ applyArm g state n = \case
     Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
-    SpanBound _ _ -> going (Right state)
+    SpanBound span' agent -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
     GapMoved target move ->
         (\after -> after {refused = Nothing})
@@ -1260,10 +1269,25 @@ applyArm g state n = \case
             <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
     {- A continuation is the same worker at work again: open, so its end
-    and the drain count it, but on no plan node, so it spends no reviewer or
-    verifier budget, and its end moves or fails none. -}
-    SpanStarted SpanStart {role, family, origin = Continues _} ->
-        going (Right state {workers = state.workers <> [Worker role family n OnNoNode]})
+    and the drain count it. A reviewer's worker that handed over, resumed,
+    works its slot again as a continued attempt ('Reviewer.continued'): it
+    spends no budget, and its end moves its slot. Any other is on no plan
+    node, so its end moves or fails none: a resume the kernel stopped
+    ('stoppedSpans') too, though it starts before the successor does. -}
+    SpanStarted start@SpanStart {origin = Continues old} ->
+        let continuedOn = case ( Set.member old state.stoppedSpans
+                               , briefedNode state.slices start.family start.brief
+                               ) of
+                (True, _) -> Nothing
+                (False, OnReviewer reviewer) ->
+                    (\reviewers -> (OnReviewer reviewer, state {reviewers}))
+                        <$> Reviewer.continued (fuelOf state) reviewer old (SpanId n) state.reviewers
+                (False, OnSlice _) -> Nothing
+                (False, OnVerifier _) -> Nothing
+                (False, OnNoNode) -> Nothing
+            (node, moved) = fromMaybe (OnNoNode, state) continuedOn
+         in going
+                (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
     SpanStarted start@SpanStart {origin = Fresh} ->
         let worker =
                 Worker
@@ -1277,10 +1301,14 @@ applyArm g state n = \case
                         OnSlice slice -> Right state {endedUnreported = Map.delete slice state.endedUnreported}
                         OnReviewer reviewer ->
                             Right
-                                state {reviewers = Reviewer.spanned (fuelOf state) reviewer state.reviewers}
+                                state
+                                    { reviewers = Reviewer.spanned (fuelOf state) reviewer (SpanId n) state.reviewers
+                                    }
                         OnVerifier group ->
                             Right
-                                state {verifiers = Verifier.spanned (fuelOf state) group state.verifiers}
+                                state
+                                    { verifiers = Verifier.spanned (fuelOf state) group (SpanId n) state.verifiers
+                                    }
                         OnNoNode -> Right state
                 )
     SpanEnded ended ending _ _ -> going $ case break (isSpan ended) state.workers of
@@ -1307,7 +1335,7 @@ applyArm g state n = \case
                                 | otherwise -> endedWith reviewer (rejection told) moved
                             NoHandback _ -> endedWith reviewer Nothing moved
                         )
-                            <$> inReviewers (Reviewer.ended reviewer ending)
+                            <$> inReviewers (Reviewer.ended reviewer ended ending)
                     OnVerifier group ->
                         Right state {verifiers = Verifier.ended group ending state.verifiers}
                     OnSlice _ -> Right state
@@ -1388,6 +1416,13 @@ applyArm g state n = \case
             ( ( case move of
                     Event.ReviewerHandedBack told _ -> handedBack reviewer told
                     Event.ReviewerSent -> id
+                    Event.ReviewerStopped -> \moved ->
+                        moved
+                            { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
+                            , stoppedSpans =
+                                foldMap Set.singleton (Reviewer.lastSent moved.reviewers reviewer)
+                                    <> moved.stoppedSpans
+                            }
               )
                 <$> inReviewers (Reviewer.recorded (fuelOf state) reviewer move)
             )
@@ -1592,6 +1627,19 @@ spanOpen state span' = any (isSpan span') state.workers
 
 isSpan :: SpanId -> Worker -> Bool
 isSpan ended worker = SpanId worker.spawnedAt == ended
+
+{- | The worker once its reviewer's resumed worker was stopped
+(@reviewer_stopped@): on no node when it is that continuation, so its late
+end moves no slot, nor logs a rejection on it.
+-}
+stoppedOn :: Slot -> ReviewerWork -> Worker -> Worker
+stoppedOn reviewer reviewers worker =
+    case ( worker.node == OnReviewer reviewer
+         , Reviewer.continues reviewers reviewer (SpanId worker.spawnedAt)
+         ) of
+        (True, True) -> worker {node = OnNoNode}
+        (True, False) -> worker
+        (False, _) -> worker
 
 -- | The worker's oldest hand-back gone, once the run asked it as a question.
 triagedBy :: AgentRole -> [(AgentRole, OneLine)] -> [(AgentRole, OneLine)]

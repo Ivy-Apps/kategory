@@ -113,6 +113,7 @@ stateCalls steps cwd command =
         RelaySuccessor _ -> True
         RelayEnded -> True
         Wake _ -> True
+        AwaitResumes -> True
         Register {} -> True
         -- It writes nothing, whatever run it reads.
         Resume _ _ -> False

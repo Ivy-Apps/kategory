@@ -920,6 +920,7 @@ test-suite state-e2e
     State.E2E.ListenerSpec
     State.E2E.PosterSpec
     State.E2E.ResumeSpec
+    State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
     Upgrader.AdrCheckSpec

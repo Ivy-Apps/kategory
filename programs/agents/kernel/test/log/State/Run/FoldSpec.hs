@@ -205,6 +205,7 @@ import State.Run.RunGen (
 import State.Run.Tier (Tier (..))
 import State.Run.Trigger (Trigger (ByInit))
 import State.Run.Work qualified as Work
+import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Step.Artifact (nonBlankText)
@@ -1161,6 +1162,41 @@ spec = describe "State.Run.Fold" $ do
                 [ ReviewerMoved reviewer ReviewerSent
                 , ReviewerMoved reviewer (ReviewerHandedBack (Told ReadyWord) Nothing)
                 ]
+            reviewerSpan origin =
+                SpanStarted
+                    ( SpanStart
+                        (AgentRole "reviewer")
+                        (AgentRole "reviewer")
+                        (Harness "claude-code")
+                        "Review it.\nReviewer: G2\n"
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                        origin
+                    )
+            -- After planted and g1 reviewed: G2's span 5 hands over, then its agent is resumed as span 7.
+            resumed =
+                [ reviewerSpan Event.Fresh
+                , SpanEnded
+                    (SpanId 5)
+                    (WithHandback (Told AwaitWord) "AWAIT files left")
+                    unreported
+                    Nothing
+                , reviewerSpan (Event.Continues (SpanId 5))
+                ]
+            stateAfter events =
+                replay
+                    (awaitingBy (AgentRole "reviewer") reviewAgents)
+                    (logOf (started :| events))
+            doneAfter events =
+                (\state -> Reviewer.lifecycle Balanced state.reviewers g2) <$> stateAfter events
+            continuationEnds n word =
+                SpanEnded
+                    (SpanId n)
+                    (WithHandback (Told word) "READY reviewed")
+                    unreported
+                    Nothing
         it "stays at the implementers' await while a slice is unsettled" $
             after implementers (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing)])
                 `shouldBe` Right (Just (StateName "implementers"))
@@ -1302,6 +1338,83 @@ spec = describe "State.Run.Fold" $ do
                         )
                     )
                 `shouldBe` Right [2]
+        it "does a reviewer by its resumed worker's hand-back" $
+            doneAfter (planted <> reviewed g1 <> resumed <> [continuationEnds 7 ReadyWord])
+                `shouldBe` Right Reviewer.Done
+        it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
+            doneAfter
+                (planted <> reviewed g1 <> resumed <> [ReviewerMoved g2 ReviewerStopped])
+                `shouldBe` Right Reviewer.Planned
+        it "moves nothing by a stopped resumed reviewer's late hand-back" $
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ReviewerMoved g2 ReviewerStopped, continuationEnds 7 ReadyWord]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "leaves the successor of a stopped resumed reviewer running at its late hand-back"
+            $
+            -- The successor is span 9; the late hand-back ends span 7.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan Event.Fresh
+                       , continuationEnds 7 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Running
+        it
+            "logs no rejection on its slot for a stopped resumed reviewer's late hand-back"
+            $ ( (\state -> Map.lookup g2 state.review.rejected)
+                    <$> stateAfter
+                        ( planted
+                            <> reviewed g1
+                            <> resumed
+                            <> [ ReviewerMoved g2 ReviewerStopped
+                               , SpanEnded
+                                    (SpanId 7)
+                                    (WithHandback (Rejected (titled "no Coverage")) "READY")
+                                    unreported
+                                    Nothing
+                               ]
+                        )
+              )
+                `shouldBe` Right Nothing
+        it
+            "keeps the sent span whose resume the kernel stopped, though its continuation never started"
+            $ ( (.stoppedSpans)
+                    <$> stateAfter
+                        (planted <> reviewed g1 <> take 2 resumed <> [ReviewerMoved g2 ReviewerStopped])
+              )
+                `shouldBe` Right (Set.singleton (SpanId 5))
+        it
+            "moves nothing by a continuation that starts after the kernel stopped its resume"
+            $
+            -- The stop is event 7, the continuation span 8.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> take 2 resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan (Event.Continues (SpanId 5))
+                       , continuationEnds 8 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "replays an older log whose lead recorded a resumed reviewer's spawn and hand-back after it ended"
+            $ doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [continuationEnds 7 ReadyWord]
+                    <> reviewed g2
+                )
+                `shouldBe` Right Reviewer.Done
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"

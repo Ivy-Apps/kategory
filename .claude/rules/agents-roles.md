@@ -30,7 +30,7 @@ prose defines each term it uses, so a worker never needs it.
   `cache` (`default`, or `long` for a role that waits long on its workers),
   and an optional `family`.
   `roles/default.nix` adds the rest from `lib/derive.nix`: `capabilities`
-  (`read edit shell web delegate skill`), `skills`, `operations` and the
+  (`read edit shell web delegate continueAgent skill`), `skills`, `operations` and the
   `prose` fragments, each the union over the steps of `flows/steps.nix` the role
   runs. `mkRole` throws on anything else (`agents-lib.md`).
 - `family` (optional) names the role whose fan this role joins: a

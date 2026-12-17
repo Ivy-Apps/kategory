@@ -435,9 +435,10 @@ data ChildTask task = Tasked task | Untasked
 {- | What the run's interface can do: a subagent cannot ask the user or wait.
 'Spawner': the harness gives the lead a tool that starts the spawns the
 kernel lists, which a strict run's spawns go through
-('State.Run.Strictness.spawning').
+('State.Run.Strictness.spawning'). 'Continuer': it gives the lead a tool
+that continues a subagent which handed back, with its context kept.
 -}
-data Op = AskUser | Await | Notify | Hooks | Background | Spawner
+data Op = AskUser | Await | Notify | Hooks | Background | Spawner | Continuer
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | Where a question goes next.

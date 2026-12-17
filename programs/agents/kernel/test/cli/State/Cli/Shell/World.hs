@@ -38,6 +38,7 @@ module State.Cli.Shell.World (
     childRun,
     childReview,
     reviewerRole,
+    readyReview,
     spawnReviewer,
     spawnReviewerAs,
     reviewerHandsBack,
@@ -857,6 +858,11 @@ reviewerRole slot =
         (error ("no reviewer slot: " <> Text.unpack slot))
         (\parsed -> roleText (Reviewer.roleOf parsed.reviewer))
         (Review.parseSlot slot)
+
+-- | A reviewer's READY hand-back that read these files and lists these finding lines.
+readyReview :: [Text] -> [Text] -> Text
+readyReview files findings =
+    Text.unlines (["READY", "## Coverage"] <> files <> ["## Findings"] <> findings)
 
 -- | An architect run whose engineer's prompt hands the work to a child engineer: at the fork that spawns it.
 delegating :: IORef World -> IO Text

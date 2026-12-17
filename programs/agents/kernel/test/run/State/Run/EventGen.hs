@@ -390,6 +390,7 @@ genEvent =
             <*> Gen.choice
                 [ pure ReviewerSent
                 , ReviewerHandedBack <$> genTold <*> Gen.maybe genText
+                , pure ReviewerStopped
                 ]
         , ReviewGathered <$> Gen.enumBounded <*> genSource
         , CausesListed

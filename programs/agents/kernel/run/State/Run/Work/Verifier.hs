@@ -58,6 +58,7 @@ import State.Run.Event (
     ChildTask (..),
     Event (VerifierPlanted, VerifiersPastCap),
     SpanEnding (..),
+    SpanId,
     Told (..),
  )
 import State.Run.Work (
@@ -260,9 +261,11 @@ sendable fuel work =
 attempt. A group the plan lacks, or one past its cap of workers, moves none:
 the hook refuses such a spawn as it starts, so the fold replays any log.
 -}
-spanned :: Fuel -> VerifierGroup -> VerifierWork -> VerifierWork
-spanned fuel group work =
-    fromRight work (Work.started kind fuel group (Work.versionOf work group) work)
+spanned :: Fuel -> VerifierGroup -> SpanId -> VerifierWork -> VerifierWork
+spanned fuel group span' work =
+    fromRight
+        work
+        (Work.started kind fuel group (Work.versionOf work group) (Work.Sent span') work)
 
 {- | A worker's span on the group ended: with no hand-back it failed, else as
 its token says. The fold ends only a span it holds open, so the work never
