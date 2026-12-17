@@ -30,6 +30,7 @@ module State.Review.Render (
     placement,
     anchored,
     codeSpan,
+    permalink,
     PostedBullet (..),
     parseBullets,
     parseInline,
@@ -45,7 +46,7 @@ module State.Review.Render (
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
-import Data.Either (partitionEithers)
+import Data.Either (isRight, partitionEithers)
 import Data.Foldable (toList)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -121,8 +122,10 @@ import State.Review.Finding (
     readLines,
     renderMarker,
     roundText,
+    severityName,
     severityText,
     severityVerdict,
+    titleKey,
     verdictFrom,
  )
 import State.Review.Finding qualified as Finding (Finding (location))
@@ -156,8 +159,9 @@ import State.Step.Artifact (
     Judgement (..),
     NonBlank,
     PrAddress (..),
+    Repo,
     Sha,
-    Url,
+    Url (..),
     judgementLabel,
     knownNonBlank,
     nonBlankText,
@@ -314,20 +318,143 @@ reviewParts hunks view =
 
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
-spilled hunks view =
-    fitParts
-        bodyLimit
-        (summaryParts (toList . findingComment hunks view.round (reviewStage view)) view)
+spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks view) view)
+
+{- | The comments a kept finding's bullet carries. The Review flow posts one
+per finding. A pr-review posts one per group of repeats ('repeats'), on its
+anchor's bullet, which lists every place: a member's bullet carries none.
+-}
+keptComments :: Hunks -> ReviewView -> Kept -> [Comment]
+keptComments hunks view = case view.flow of
+    Review -> toList . findingComment hunks view.round stage Nothing
+    PrReview -> \kept -> toList (Map.lookup kept.finding.id grouped)
+  where
+    stage = reviewStage view
+    grouped =
+        Map.fromList
+            [ (anchor.finding.id, comment)
+            | members@(anchor :| _) <- repeats hunks view.round (keptFindings view)
+            , Just comment <-
+                [ findingComment
+                    hunks
+                    view.round
+                    stage
+                    (placesBlock (placeLink view.pr view.headSha) members)
+                    anchor
+                ]
+            ]
 
 -- | The comment a finding posts where 'placement' puts it, in the inline body's shape: none in the summary alone.
-findingComment :: Hunks -> Round -> Stage -> Kept -> Maybe Comment
-findingComment hunks current stage kept = case placement hunks current kept of
+findingComment :: Hunks -> Round -> Stage -> Maybe Text -> Kept -> Maybe Comment
+findingComment hunks current stage places kept = case placement hunks current kept of
     Posts (Inline path lines') -> Just (OnLines InlineComment {path, lines = lines', body})
     Posts (FileLevel path) -> Just (OnFile FileComment {path, body})
     Posts Summary -> Nothing
     CollapsedAs _ -> Nothing
   where
-    body = Markdown (inlineBody current stage kept)
+    body = Markdown (inlineBody current stage places kept)
+
+{- | The kept findings that post a comment, inline or on a file, grouped as
+repeats: one category case and one 'titleKey'. Each group in 'placeOrder',
+whatever the input order: its head, the most severe, is the anchor its
+comment posts at.
+-}
+repeats :: Hunks -> Round -> [Kept] -> [NonEmpty Kept]
+repeats hunks current keptAll =
+    NonEmpty.sortOn placeOrder
+        <$> Map.elems
+            ( Map.fromListWith
+                (<>)
+                [ ((categoryCase kept.category, titleKey kept.finding.title), kept :| [])
+                | kept <- keptAll
+                , posts (placement hunks current kept)
+                ]
+            )
+  where
+    posts = \case
+        Posts (Inline _ _) -> True
+        Posts (FileLevel _) -> True
+        Posts Summary -> False
+        CollapsedAs _ -> False
+
+{- | Worst first, then by place, then by id: total, as no two kept findings
+share an id, so a group's order never hangs on its input's.
+-}
+placeOrder :: Kept -> (Down Severity, Path, Maybe (Line, Line), FindingId)
+placeOrder kept =
+    ( Down (shownSeverity kept.treatment)
+    , locationPath kept.finding.location
+    , case kept.finding.location of
+        InFile _ -> Nothing
+        AtLines _ lines' -> Just (linesStart lines', linesEnd lines')
+    , kept.finding.id
+    )
+
+{- | A group's places, one line each, in its order, its severity shown where
+it differs from the anchor's: none for a group of one, whose comment stays a
+single finding's. At most 'placesShown' lines within 'placesCap' bytes; the
+rest only counted, as each is in the summary. The link text is a code span,
+as a path's @_@ or @*@ would read as emphasis; never a bare URL, which
+GitHub expands into a code snippet.
+-}
+placesBlock :: (Location -> Text) -> NonEmpty Kept -> Maybe Text
+placesBlock link (anchor :| members) = case members of
+    [] -> Nothing
+    _ : _ ->
+        Just
+            ( Text.intercalate
+                "\n"
+                ( ("**Found in " <> tshow (length group) <> " places:**")
+                    : listed
+                        <> [ "- and "
+                                <> counted (length group - length listed) "more place" "more places"
+                                <> ", listed in the summary"
+                           | length listed < length group
+                           ]
+                )
+            )
+  where
+    group = anchor : members
+    listed = withinBytes placesCap (map place (take placesShown group))
+    place kept =
+        "- ["
+            <> codeSpan (locationText kept.finding.location)
+            <> "]("
+            <> link kept.finding.location
+            <> ")"
+            <> severityNote (shownSeverity kept.treatment)
+    severityNote severity
+        | severity == shownSeverity anchor.treatment = ""
+        | otherwise = " · " <> severityLabel severity
+
+-- | The longest prefix of the lines whose bytes, newlines too, stay within the budget.
+withinBytes :: Int -> [Text] -> [Text]
+withinBytes room = \case
+    line : rest | bytes line <= room -> line : withinBytes (room - bytes line) rest
+    _ -> []
+  where
+    bytes line = bodyBytes line + 1
+
+-- | A group's comment lists at most this many places.
+placesShown :: Int
+placesShown = 20
+
+{- | The bytes a group's listed places take at most: half the sixth of a body
+'textCap' leaves for headers, links and markers, so the comment stays within
+'bodyLimit' whatever its paths.
+-}
+placesCap :: Int
+placesCap = bodyLimit `div` 12
+
+{- | A place's link: its permalink at the reviewed commit, or its place in
+the PR's Files tab when the commit or the PR's GitHub repo is unknown.
+-}
+placeLink :: Url -> Maybe Sha -> Location -> Text
+placeLink pr headSha location =
+    maybe
+        (diffAnchor pr location)
+        (\(repo, sha) -> permalink repo sha location)
+        (reviewedCommit pr headSha)
 
 {- | How far the review got, which the labels read. The labels are only on
 kept findings, each of which the lead triaged, so the judgement is taken as
@@ -479,7 +606,7 @@ summaryParts commentsOf view =
     , Stays
         ( impactOf
             verdict
-            (countedSeverities keptAll)
+            counts
             (countedJudgements view)
         )
     ]
@@ -504,7 +631,9 @@ summaryParts commentsOf view =
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
            , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section (Collapsed "Why this verdict") (legend view.flow)
+           , section
+                (Collapsed "Why this verdict")
+                (whyThisVerdict view.flow verdict counts)
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
@@ -530,6 +659,7 @@ summaryParts commentsOf view =
   where
     verdict = verdictOf view
     keptAll = keptFindings view
+    counts = countedSeverities keptAll
     onShelf shelf =
         [ detailed kept
         | kept <- sortOn keptOrder keptAll
@@ -662,7 +792,10 @@ priorityOf = \case
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
     Judged verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
-    Incomplete _ -> "## ❓ Review incomplete"
+    Incomplete _ -> "## ❓ " <> incompleteTitle
+
+incompleteTitle :: Text
+incompleteTitle = "Review incomplete"
 
 verdictEmoji :: MergeVerdict -> Text
 verdictEmoji = \case
@@ -824,23 +957,65 @@ diffAnchor pr location =
         <> sha256Text (sha256Of (encodeUtf8 (pathText (locationPath location))))
         <> case location of
             InFile _ -> ""
-            AtLines _ lines' ->
-                "R"
-                    <> lineText (linesStart lines')
-                    <> foldMap (("-R" <>) . lineText) (rangeEnd lines')
+            AtLines _ lines' -> lineAnchor R lines'
 
-{- | The reviewed commit as a link, its short sha the text: none unless both
-the commit and the PR's GitHub repo are known.
+{- | The finding's place in its file at a commit, as GitHub's permanent link
+to a file: @https://github.com/O/R/blob/<sha>/<path>?plain=1#L3-L5@. The
+@?plain=1@ goes on every file: a rendered one (Markdown, reStructuredText,
+a notebook) needs it for its line anchors, and a code file has nothing to
+render. The path escapes as 'escapedPath' does. Display alone, never read
+back.
 -}
-commitLine :: Url -> Maybe Sha -> Maybe Text
-commitLine pr headSha = do
+permalink :: Url -> Sha -> Location -> Text
+permalink repo sha location =
+    urlText repo
+        <> "/blob/"
+        <> shaText sha
+        <> "/"
+        <> escapedPath (locationPath location)
+        <> "?plain=1"
+        <> case location of
+            InFile _ -> ""
+            AtLines _ lines' -> "#" <> lineAnchor L lines'
+
+{- | Which lines a GitHub line fragment names: @R@ the diff's new side in a
+PR's Files tab, @L@ a file's own lines in a blob view.
+-}
+data Side = L | R
+
+-- | @L3@, or @L3-L5@ for more than one line: GitHub's line fragment, with no @#@.
+lineAnchor :: Side -> Lines -> Text
+lineAnchor side lines' =
+    letter
+        <> lineText (linesStart lines')
+        <> foldMap (("-" <>) . (letter <>) . lineText) (rangeEnd lines')
+  where
+    letter = case side of
+        L -> "L"
+        R -> "R"
+
+-- | A GitHub repository's web page, @https://github.com/O/R@.
+repoUrl :: Repo -> Url
+repoUrl repo = Url ("https://github.com/" <> repoText repo)
+
+{- | The reviewed commit's repository page and sha: none unless both the
+commit and the PR's GitHub repo are known.
+-}
+reviewedCommit :: Url -> Maybe Sha -> Maybe (Url, Sha)
+reviewedCommit pr headSha = do
     address <- prAddress pr
     sha <- headSha
+    pure (repoUrl address.repo, sha)
+
+-- | The reviewed commit as a link, its short sha the text ('reviewedCommit').
+commitLine :: Url -> Maybe Sha -> Maybe Text
+commitLine pr headSha = do
+    (repo, sha) <- reviewedCommit pr headSha
     pure
         ( "Reviewed commit ["
             <> shortSha sha
-            <> "](https://github.com/"
-            <> repoText address.repo
+            <> "]("
+            <> urlText repo
             <> "/commit/"
             <> shaText sha
             <> ")"
@@ -859,42 +1034,121 @@ requirementLines requirements =
     | (rid, (judgement, why)) <- Map.toList requirements
     ]
 
-{- | What each severity and, in an engineer's child review, a requirement not
-met say about merging, worst first ('countedJudgements').
+{- | The summary's "Why this verdict": an engineer's child review lists the
+whole 'legend'; a pr-review states the rule that gave this verdict, then what
+each other verdict needs.
 -}
-legend :: ReviewedFlow -> [Text]
-legend flow =
+whyThisVerdict :: ReviewedFlow -> Verdict -> [Severity] -> [Text]
+whyThisVerdict flow verdict severities = case flow of
+    Review -> legend
+    PrReview ->
+        [ "- " <> firedRule verdict severities
+        , "- " <> otherVerdicts verdict
+        , confidenceLine
+        ]
+
+{- | What each severity and a requirement not met say about merging, worst
+first ('countedJudgements'), in an engineer's child review.
+-}
+legend :: [Text]
+legend =
     [ "- "
         <> severityLabel severity
         <> ": "
-        <> Text.toLower (verdictTitle (severityVerdict severity))
-    | severity <- reverse [minBound .. maxBound]
+        <> mergeVerdictText (severityVerdict severity)
+    | severity <- worstFirst
     ]
-        <> requirementLine
-        <> [ "- "
-                <> Text.unwords
-                    [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
-                    | confidence <- [minBound .. maxBound]
-                    ]
-           , noVerdictLine
+        <> [ "- A requirement not met: "
+                <> mergeVerdictText (judgementVerdict NotMet)
+           , confidenceLine
+           , "- No verdict while a reviewer failed or the review read under "
+                <> tshow coveragePercent
+                <> "% of its files."
            ]
-  where
-    requirementLine = case flow of
-        Review ->
-            [ "- A requirement not met: "
-                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
+
+confidenceLine :: Text
+confidenceLine =
+    "- "
+        <> Text.unwords
+            [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
+            | confidence <- [minBound .. maxBound]
             ]
-        PrReview -> []
-    noVerdictLine = case flow of
-        Review ->
-            "- No verdict while a reviewer failed or the review read under "
-                <> readShare
-                <> "."
-        PrReview ->
-            "- No verdict while a reviewer failed, the review read under "
-                <> readShare
-                <> " or a blocker or major went unverified."
-    readShare = tshow coveragePercent <> "% of its files"
+
+{- | The rule that gave a pr-review this verdict, with the counted (proven)
+severities that fired it. 'impactOf' says what to do; this says why. An
+incomplete review's reasons are 'shortfallList', above it.
+-}
+firedRule :: Verdict -> [Severity] -> Text
+firedRule verdict severities = case verdict of
+    Judged DontMerge ->
+        provenCount DontMerge <> ". Any " <> means DontMerge
+    Judged ChangesNeeded ->
+        provenCount ChangesNeeded
+            <> " and no "
+            <> provenTrigger DontMerge
+            <> ". A "
+            <> means ChangesNeeded
+    Judged Mergeable ->
+        "No " <> provenBlocking <> ". Unproven findings are listed but never count."
+    Incomplete _ ->
+        "No verdict: "
+            <> missingData
+            <> ", as listed above. Missing data never reads as "
+            <> verdictTitle Mergeable
+            <> "."
+  where
+    provenCount merge =
+        let trigger = verdictTrigger merge
+         in counted
+                (length (filter (`elem` trigger) severities))
+                (provenTrigger merge)
+                (proven ((<> "s") . severityName) trigger)
+    means merge = provenTrigger merge <> " means " <> mergeVerdictText merge <> "."
+
+-- | One short line on what each verdict but this one needs, worst first.
+otherVerdicts :: Verdict -> Text
+otherVerdicts fired =
+    "Other verdicts: "
+        <> Text.unwords
+            ( [needs merge | merge <- reverse [minBound .. maxBound], Judged merge /= fired]
+                <> [ incompleteTitle <> " means " <> missingData <> "."
+                   | Judged _ <- [fired]
+                   ]
+            )
+  where
+    needs merge =
+        verdictTitle merge <> case merge of
+            DontMerge -> needsTrigger merge
+            ChangesNeeded -> needsTrigger merge
+            Mergeable -> " needs no " <> provenBlocking <> "."
+    needsTrigger merge = " needs a " <> provenTrigger merge <> "."
+
+-- | Why a review gives no verdict, in running text.
+missingData :: Text
+missingData = "data a verdict needs is missing"
+
+-- | @proven blocker@: what this verdict takes ('verdictTrigger').
+provenTrigger :: MergeVerdict -> Text
+provenTrigger = proven severityName . verdictTrigger
+
+-- | The severities whose proof gives this verdict, worst first ('severityVerdict').
+verdictTrigger :: MergeVerdict -> [Severity]
+verdictTrigger merge = filter ((== merge) . severityVerdict) worstFirst
+
+-- | @proven blocker or major@: the severities that would block, had they been proven ('blocking').
+provenBlocking :: Text
+provenBlocking = proven severityName (filter (isRight . blocking) worstFirst)
+
+-- | @proven blocker or major@: these severities, each spelt by this noun.
+proven :: (Severity -> Text) -> [Severity] -> Text
+proven noun = ("proven " <>) . Text.intercalate " or " . map noun
+
+-- | A merge verdict in running text: @don't merge@.
+mergeVerdictText :: MergeVerdict -> Text
+mergeVerdictText = Text.toLower . verdictTitle
+
+worstFirst :: [Severity]
+worstFirst = reverse [minBound .. maxBound]
 
 {- | The files to review no reviewer read: those the counts line leaves
 unread ('toCover' less those read), less those out of the plan, which the
@@ -1370,16 +1624,19 @@ confidenceMeaning = \case
 
 -- * The inline comment
 
-{- | The header, the title, the why's first sentence as the impact, the fix,
-the rest of the why collapsed, then the location and the marker.
+{- | The header, the title, a group's places ('placesBlock'), the why's
+first sentence as the impact, the fix, the rest of the why collapsed, then
+the location and the marker. The places go before the why, so a reader that
+caps the body keeps them.
 -}
-inlineBody :: Round -> Stage -> Kept -> Text
-inlineBody posted stage kept =
+inlineBody :: Round -> Stage -> Maybe Text -> Kept -> Text
+inlineBody posted stage places kept =
     Text.intercalate
         "\n\n"
         ( [ header (shownSeverity kept.treatment) kept.category
           , "**" <> reviewerText kept.finding.title <> "**"
           ]
+            <> toList places
             <> commentDetail stage kept
             <> [ locationMarker kept.finding.location
                     <> "\n"
@@ -1465,10 +1722,11 @@ firstSentence text = case ends of
         ]
 
 {- | An inline comment's body read back into its finding, at the location
-and with the round its markers name: 'inlineBody' undone.
+and with the round its markers name: 'inlineBody' undone. A group's comment
+reads back as its anchor, its places dropped.
 -}
 parseInline :: Text -> Maybe (Finding FindingId, Round)
-parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
+parseInline body = case withoutPlaces (Text.splitOn "\n\n" (Text.strip body)) of
     [heading, bold, impact, fix', markers] -> readBack heading bold impact fix' Nothing markers
     [heading, bold, impact, fix', opened, more, closed, markers]
         | opened == detailsOpening whyTitle
@@ -1502,6 +1760,18 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
             ( Finding {id = fid, location, severity, title, why, fix, exposure}
             , posted
             )
+    -- Only the places' shape drops the third block: their heading, then list
+    -- items. The impact it would otherwise be is one line of reviewer text,
+    -- or a label then that line, so it never has that shape.
+    withoutPlaces = \case
+        heading : bold : places : rest | isPlaces places -> heading : bold : rest
+        blocks -> blocks
+    isPlaces block = case Text.lines block of
+        heading : item : items ->
+            "**Found in " `Text.isPrefixOf` heading
+                && " places:**" `Text.isSuffixOf` heading
+                && all ("- " `Text.isPrefixOf`) (item : items)
+        _ -> False
 
 -- * The location marker
 
@@ -1513,12 +1783,20 @@ path early.
 locationMarker :: Location -> Text
 locationMarker location =
     "<!-- review-location: "
-        <> Text.pack
-            (escapeURIString unescaped (Text.unpack (pathText (locationPath location))))
+        <> escapedPath (locationPath location)
         <> case location of
             InFile _ -> ""
             AtLines _ lines' -> ":" <> linesText lines'
         <> " -->"
+
+{- | A path percent-encoded (RFC 3986 §2.1) past its unreserved characters
+and slashes, a non-ASCII character as its UTF-8 bytes. On purpose it also
+encodes the @:@, @\@@ and sub-delims a URL path may hold bare: one escaper
+for the location marker, where a colon must not end the path, and for a
+permalink, which GitHub decodes either way.
+-}
+escapedPath :: Path -> Text
+escapedPath path = Text.pack (escapeURIString unescaped (Text.unpack (pathText path)))
   where
     unescaped c = isUnreserved c || c == '/'
 
