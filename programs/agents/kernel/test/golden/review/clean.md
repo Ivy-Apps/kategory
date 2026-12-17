@@ -2,15 +2,21 @@
 
 Nothing to change was found.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **0 findings** · read 2 of 2 files
 
 <details><summary>What this PR does</summary>
 
 This PR adds rate limiting to the API.
 
-- R1 Met: Each client gets its own limit.
+</details>
 
-- R2 Met
+<details><summary>Requirements (2)</summary>
+
+- ✅ Met · R1: Each client gets its own limit.
+
+- ✅ Met · R2
 
 </details>
 

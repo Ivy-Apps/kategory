@@ -671,7 +671,7 @@ planOf logged = case Report.reviewReport
     logged
     (either (error . show) id (replay reviewGraph logged)) of
     Left refusal -> error ("the review does not report: " <> show refusal)
-    Right report -> case report.headSha of
+    Right report -> case Report.reportHead report of
         Nothing -> error "the fixture's gather read no head"
         Just sha -> Report.postPlan sha report
 

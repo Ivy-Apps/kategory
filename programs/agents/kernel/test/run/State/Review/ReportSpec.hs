@@ -519,7 +519,6 @@ spec = describe "State.Review.Report" $ do
                         ReviewReport
                             { run = known (parseRunId "00010203")
                             , pr = prUrl
-                            , headSha = Nothing
                             , round = round' 2
                             , outcome =
                                 Finished
@@ -792,7 +791,6 @@ spec = describe "State.Review.Report" $ do
         ReviewReport
             { run = known (parseRunId "00010203")
             , pr = prUrl
-            , headSha = Nothing
             , round = round' 2
             , outcome = Finished hunks view
             }
@@ -817,6 +815,7 @@ spec = describe "State.Review.Report" $ do
         ReviewView
             { round = round' 2
             , pr = prUrl
+            , headSha = Nothing
             , fuel = Balanced
             , ran = bareRun
             , assessment = Nothing

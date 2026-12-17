@@ -122,7 +122,7 @@ import State.Review.Verification (
     Verification (..),
  )
 import State.Run.Id (seamsShard)
-import State.Step.Artifact (Judgement (..), nonBlankText)
+import State.Step.Artifact (Judgement (..), Sha (..), Url (..), nonBlankText)
 import Test.Hspec (
     Spec,
     describe,
@@ -277,6 +277,7 @@ spec = describe "State.Review.Render" $ do
                             [ (path "big.lock", Filtered Generated)
                             , (apiTest, Deferred (text "next round"))
                             ]
+                        , requirements = Map.singleton (rid "R1") (Met, Nothing)
                         }
                 summary = summaryOf (rendered Map.empty view)
                 headings =
@@ -288,6 +289,7 @@ spec = describe "State.Review.Render" $ do
                     , "<summary>Deferred files (1)</summary>"
                     , "### Not blocking (1)"
                     , "<summary>What this PR does</summary>"
+                    , "<summary>Requirements (1)</summary>"
                     , "<summary>Why this verdict</summary>"
                     , "<summary>Nits (1)</summary>"
                     , "<summary>How this review ran</summary>"
@@ -371,10 +373,39 @@ spec = describe "State.Review.Render" $ do
                     "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `src/store.ts`\n\n</details>"
 
     describe "summary" $ do
-        it "opens with the verdict, one impact sentence and the counts" $
-            Text.unlines
-                (take 5 (Text.lines (summaryOf (rendered limiterHunks changesNeededView))))
-                `shouldBe` "## 🟠 Changes needed\n\n1 major finding should be fixed before merge, and 1 requirement is not met.\n\n**2 findings** · 1 nit · read 9 of 10 files\n"
+        it
+            "opens with the verdict, one impact sentence, the reviewed commit and the counts"
+            $ Text.unlines
+                (take 7 (Text.lines (summaryOf (rendered limiterHunks changesNeededView))))
+                `shouldBe` "## 🟠 Changes needed\n\n1 major finding should be fixed before merge, and 1 requirement is not met.\n\nReviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)\n\n**2 findings** · 1 nit · read 9 of 10 files\n"
+
+        it "names no commit before gather logged one" $
+            summaryOf (rendered Map.empty (viewOf []) {headSha = Nothing})
+                `shouldNotSatisfy` Text.isInfixOf "Reviewed commit"
+
+        it "names no commit of a PR outside GitHub, whose repo it cannot link" $
+            summaryOf
+                ( rendered
+                    Map.empty
+                    (viewOf []) {pr = Url "https://gitlab.com/o/r/-/merge_requests/1"}
+                )
+                `shouldNotSatisfy` Text.isInfixOf "Reviewed commit"
+
+        it
+            "lists each requirement's verdict as an emoji and its word, collapsed, with the reviewers' reason"
+            $ do
+                let view =
+                        (viewOf [])
+                            { requirements =
+                                Map.fromList
+                                    [ (rid "R1", (Met, Just (text "Each client gets its own limit.")))
+                                    , (rid "R2", (NotMet, Nothing))
+                                    , (rid "R3", (Unverified, Just (text "No test reaches it.")))
+                                    ]
+                            }
+                summaryOf (rendered Map.empty view)
+                    `shouldSatisfy` Text.isInfixOf
+                        "<details><summary>Requirements (3)</summary>\n\n- ✅ Met · R1: Each client gets its own limit.\n\n- ❌ Not met · R2\n\n- ❔ Unverified · R3: No test reaches it.\n\n</details>"
 
         it "needs changes for a requirement Not met, with only a Minor kept" $ do
             let view =
@@ -533,12 +564,13 @@ spec = describe "State.Review.Render" $ do
                 (`Text.isInfixOf` summary)
                 [ "more finding"
                 , "What this PR does"
+                , "Requirements"
                 , "Files not read"
                 , "Discarded"
                 , "Nits"
                 , "Since last review"
                 ]
-                `shouldBe` replicate 6 False
+                `shouldBe` replicate 7 False
 
         it
             "tells how the review ran: round, fuel, wall time, reviewer slots by model and each spender's tokens"
@@ -1527,6 +1559,7 @@ viewWith current findings =
     ReviewView
         { round = current
         , pr = prUrl
+        , headSha = Just (Sha "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")
         , fuel = Max
         , ran =
             RunFacts
