@@ -23,8 +23,6 @@ out_of_budget
   fix: state record gather.research
 still_open
   fix: state next
-resume_runs
-  fix: state await  # waits for it, then prints the next step
 nothing_to_extend
   fix: state next
 no_single_state

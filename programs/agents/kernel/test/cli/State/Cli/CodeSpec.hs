@@ -288,7 +288,6 @@ foldReachableWhenStrict = \case
     NotSkippable {} -> True
     OutOfBudget {} -> True
     StillOpen {} -> True
-    ResumeRuns -> True
     NothingToExtend -> True
     AskedTwice {} -> True
     NotPending {} -> True
@@ -668,7 +667,6 @@ constructorSamples given =
         , NotSkippable "engineer/ready"
         , OutOfBudget cap 3
         , StillOpen 2
-        , ResumeRuns
         , NothingToExtend
         , NoSingleState (StateName "nowhere")
         , AskedTwice qid
