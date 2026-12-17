@@ -72,7 +72,9 @@ spec = stateSpec $ \bin hookBin -> do
                         , Just span' <- [field "span" payload]
                         ]
                 -- Its first span, then the continuation that resumes it.
-                (length blockersSpans, [c | ("span_started", payload) <- spans, Just c <- [field "continues" payload]])
+                ( length blockersSpans
+                    , [c | ("span_started", payload) <- spans, Just c <- [field "continues" payload]]
+                    )
                     `shouldBe` (2, take 1 blockersSpans)
                 findings `shouldBe` ["finding_id\tpath", "1.blockers.1\tsrc/Ui.hs"]
                 (filter (== "reviewer_stopped") types, take 1 done)
@@ -109,10 +111,15 @@ skippedFiles bin hookBin repo = do
             Null
             repo
             ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
-    mapM_ lead [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
+    mapM_
+        lead
+        [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
     _ <- hooked "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
     _ <- hooked "bind" (spawnResult repo Null "skeptic" "a-skeptic")
-    _ <- hooked "handback" (reportedBy repo (worker "a-skeptic" "skeptic") "READY\nThe facts.\n")
+    _ <-
+        hooked
+            "handback"
+            (reportedBy repo (worker "a-skeptic" "skeptic") "READY\nThe facts.\n")
     mapM_
         lead
         [ ["record", "risk.enough"]
@@ -139,7 +146,11 @@ skippedFiles bin hookBin repo = do
         _ <- hooked "bind" (spawnResult repo Null role agent)
         hooked
             "handback"
-            (reportedBy repo (worker agent role) (review read' ["none"] <> Text.unlines judged))
+            ( reportedBy
+                repo
+                (worker agent role)
+                (review read' ["none"] <> Text.unlines judged)
+            )
     pure run
 
 -- | A reviewer's READY hand-back that read these files and lists these finding lines.
