@@ -1276,6 +1276,42 @@ spec = describe "State.Review.Render" $ do
             map (.path) (rendered limiterHunks prReviewView).inline
                 `shouldBe` [limiter, apiTest]
         it
+            "posts a Proven Minor internal data-model finding and a Proven house-rule finding inline"
+            $ let modeling =
+                    ( exposedAt
+                        "1.data-model.1"
+                        (atLine limiter (line 46))
+                        "The user id is a bare String."
+                    )
+                        { severity = Minor
+                        , exposure = Stated Internal
+                        }
+                  houseRule =
+                    ( exposedAt
+                        "1.house-rules.1"
+                        (atLine limiter (line 48))
+                        "An early return guards a sum type."
+                    )
+                        { severity = Minor
+                        }
+                  proven at = Proven Minor (quoted "src/limiter.ts" at "userId") Nothing FixKept
+                  view =
+                    prReviewView
+                        { findings =
+                            prReviewView.findings
+                                <> [ (modeling, Kept Minor (DataIntegrity Confirmed))
+                                   , (houseRule, Kept Minor (Rule (path "engineering")))
+                                   ]
+                        , verifications =
+                            prReviewView.verifications
+                                <> Map.fromList [(modeling.id, proven 46), (houseRule.id, proven 48)]
+                        }
+                  bodies = map (markdownText . (.body)) (rendered limiterHunks view).inline
+               in map
+                    (\title -> any (Text.isInfixOf title) bodies)
+                    ["The user id is a bare String.", "An early return guards a sum type."]
+                    `shouldBe` [True, True]
+        it
             "lists its Unproven, Disproven and unchecked findings collapsed, never as bullets"
             $ let summary = (rendered limiterHunks prReviewView).summary
                   -- Shown once, and that once is its collapsed line.
