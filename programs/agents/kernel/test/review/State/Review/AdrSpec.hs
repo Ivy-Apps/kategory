@@ -49,25 +49,25 @@ spec = do
         it "keeps the blobs of ls-tree -z -l output, with their mode and size" $
             parseListing
                 ( records
-                    [ "100644 blob 0a1b 1234\tdocs/adr/0001-a.md"
-                    , "100755 blob 0a1c   17\tdocs/adr/0002-b.md"
-                    , "120000 blob 0a1d   20\tdocs/adr/0003-c.md"
+                    [ "100644 blob 0a1b 1234\tdocs/adrs/0001-a.md"
+                    , "100755 blob 0a1c   17\tdocs/adrs/0002-b.md"
+                    , "120000 blob 0a1d   20\tdocs/adrs/0003-c.md"
                     ]
                 )
-                `shouldBe` [ Listed (path "docs/adr/0001-a.md") Regular (BlobId "0a1b") 1234
-                           , Listed (path "docs/adr/0002-b.md") Executable (BlobId "0a1c") 17
-                           , Listed (path "docs/adr/0003-c.md") Symlink (BlobId "0a1d") 20
+                `shouldBe` [ Listed (path "docs/adrs/0001-a.md") Regular (BlobId "0a1b") 1234
+                           , Listed (path "docs/adrs/0002-b.md") Executable (BlobId "0a1c") 17
+                           , Listed (path "docs/adrs/0003-c.md") Symlink (BlobId "0a1d") 20
                            ]
 
         it "drops trees, submodules and names no path takes" $
             parseListing
                 ( records
-                    [ "040000 tree 0a1b       -\tdocs/adr/templates"
+                    [ "040000 tree 0a1b       -\tdocs/adrs/templates"
                     , "160000 commit 0a1b       -\tvendor/lib"
-                    , "100644 blob 0a1b      9\tdocs/adr/0001 two words.md"
-                    , "100644 blob 0a1b      9\tdocs/adr/0001-line\nbreak.md"
-                    , "100644 blob 0a1b      -\tdocs/adr/0001-no-size.md"
-                    , "100644 blob not-hex      9\tdocs/adr/0001-bad-id.md"
+                    , "100644 blob 0a1b      9\tdocs/adrs/0001 two words.md"
+                    , "100644 blob 0a1b      9\tdocs/adrs/0001-line\nbreak.md"
+                    , "100644 blob 0a1b      -\tdocs/adrs/0001-no-size.md"
+                    , "100644 blob not-hex      9\tdocs/adrs/0001-bad-id.md"
                     ]
                 )
                 `shouldBe` []
@@ -134,7 +134,7 @@ spec = do
             discover
                 (Configs Nothing Nothing)
                 ( [ blobAt "doc/adr/README.md" Regular 10
-                  , blobAt "docs/decisions/0001-x.md" Regular 10
+                  , blobAt "docs/architecture/decisions/0001-x.md" Regular 10
                   ]
                     <> adrListing
                 )
@@ -207,7 +207,7 @@ spec = do
                 (Text.unlines [describeEntry (parse at text) | (at, text) <- samples])
 
         it "takes the file's name as the title of an ADR with none" $
-            (parse (path "docs/adr/0001-no-title.md") "Some text.\n## Not a title").title
+            (parse (path "docs/adrs/0001-no-title.md") "Some text.\n## Not a title").title
                 `shouldBe` "0001-no-title"
 
         it "reads a title with CRLF lines, a byte order mark and closing hashes" $
@@ -274,7 +274,7 @@ spec = do
                     "adr/index.txt"
                     ( fromMaybe "no index" $
                         indexBody
-                            (Set.fromList [path "docs/adr/0009-tech-checks.md", path "src/x.hs"])
+                            (Set.fromList [path "docs/adrs/0009-tech-checks.md", path "src/x.hs"])
                             entries
                             (glossaries listing)
                     )
@@ -285,14 +285,14 @@ spec = do
                 ( indexBody
                     Set.empty
                     [ Entry
-                        (path ("docs/adr/" <> Text.pack (show n) <> "-x.md"))
+                        (path ("docs/adrs/" <> Text.pack (show n) <> "-x.md"))
                         (Text.replicate 100 "t")
                         (Current Nothing)
                     | n <- [1 .. 60 :: Int]
                     ]
                     []
                 )
-                `shouldBe` Just "29 ADRs in docs/adr left out."
+                `shouldBe` Just "29 ADRs in docs/adrs left out."
 
         it "gives none with no current ADR and no glossary" $
             indexBody Set.empty [Entry (path "d/0001-a.md") "A" Dropped] []
@@ -317,7 +317,7 @@ spec = do
                 isDropped <- forAll (Gen.list (Range.singleton (length numbers)) Gen.bool)
                 let entries =
                         [ Entry
-                            (path ("docs/adr/" <> Text.pack (show n) <> "-x.md"))
+                            (path ("docs/adrs/" <> Text.pack (show n) <> "-x.md"))
                             t
                             (if d then Dropped else Current Nothing)
                         | (n, t, d) <- zip3 numbers titles isDropped
@@ -336,29 +336,29 @@ spec = do
   where
     dropped = (== Dropped) . (.status) . parse (path "a.md")
     statusSection lines' = Text.unlines ("# T" : "" : "## Status" : "" : lines')
-    numberOf line = case Text.stripPrefix "- docs/adr/" line of
-        Just rest -> Just (read (Text.unpack (Text.takeWhile (/= '-') rest)) :: Int)
-        Nothing -> Nothing
+    numberOf line =
+        read @Int . Text.unpack . Text.takeWhile (/= '-')
+            <$> Text.stripPrefix "- docs/adrs/" line
 
 -- | Each fixture under @test/golden/adr/in@, and the path it sits at in the golden's repository.
 fixtures :: [(FilePath, Text)]
 fixtures =
-    [ ("adr-tools", "docs/adr/0001-record-architecture-decisions.md")
-    , ("adr-tools-superseded", "docs/adr/0002-use-mysql.md")
-    , ("madr-v2", "docs/adr/0003-use-postgresql-for-the-write-model.md")
-    , ("madr-v3", "docs/adr/0004-use-markdown-any-decision-records.md")
-    , ("madr-v4", "docs/adr/0005-use-yaml-front-matter.md")
-    , ("madr-v4-nostatus", "docs/adr/0006-use-dashes-in-filenames.md")
-    , ("grill-with-docs", "docs/adr/0007-ordering-and-billing-events.md")
-    , ("grill-with-docs-old-status", "docs/adr/0008-use-a-rest-api.md")
-    , ("kategory-0009-tech-checks", "docs/adr/0009-tech-checks.md")
+    [ ("adr-tools", "docs/adrs/0001-record-architecture-decisions.md")
+    , ("adr-tools-superseded", "docs/adrs/0002-use-mysql.md")
+    , ("madr-v2", "docs/adrs/0003-use-postgresql-for-the-write-model.md")
+    , ("madr-v3", "docs/adrs/0004-use-markdown-any-decision-records.md")
+    , ("madr-v4", "docs/adrs/0005-use-yaml-front-matter.md")
+    , ("madr-v4-nostatus", "docs/adrs/0006-use-dashes-in-filenames.md")
+    , ("grill-with-docs", "docs/adrs/0007-ordering-and-billing-events.md")
+    , ("grill-with-docs-old-status", "docs/adrs/0008-use-a-rest-api.md")
+    , ("kategory-0009-tech-checks", "docs/adrs/0009-tech-checks.md")
     ,
         ( "kategory-0014-pure-core-event-sourced-flow"
-        , "docs/adr/0014-pure-core-event-sourced-flow.md"
+        , "docs/adrs/0014-pure-core-event-sourced-flow.md"
         )
-    , ("log4brains-draft", "docs/adr/20201030-draft-adr.md")
-    , ("log4brains", "docs/adr/20201103-use-lunr-for-search.md")
-    , ("kategory-0000-index", "docs/adr/0000-index.md")
+    , ("log4brains-draft", "docs/adrs/20201030-draft-adr.md")
+    , ("log4brains", "docs/adrs/20201103-use-lunr-for-search.md")
+    , ("kategory-0000-index", "docs/adrs/0000-index.md")
     ]
 
 sample :: (FilePath, Text) -> IO (Path, Text)
@@ -384,12 +384,12 @@ listedRecord (at, text) = record (Listed at Regular (BlobId "0a") (Text.length t
 -- | What else the golden's repository holds beside the samples.
 extraRecords :: [Text]
 extraRecords =
-    [ "100644 blob 0b 10\tdocs/adr/README.md"
-    , "100644 blob 0b 10\tdocs/adr/adr-template.md"
-    , "100644 blob 0b 10\tdocs/adr/0010-diagram.png"
-    , "120000 blob 0b 10\tdocs/adr/0011-link.md"
-    , "100644 blob 0b 70000\tdocs/adr/0012-huge.md"
-    , "040000 tree 0b -\tdocs/adr/templates"
+    [ "100644 blob 0b 10\tdocs/adrs/README.md"
+    , "100644 blob 0b 10\tdocs/adrs/adr-template.md"
+    , "100644 blob 0b 10\tdocs/adrs/0010-diagram.png"
+    , "120000 blob 0b 10\tdocs/adrs/0011-link.md"
+    , "100644 blob 0b 70000\tdocs/adrs/0012-huge.md"
+    , "040000 tree 0b -\tdocs/adrs/templates"
     , "100644 blob 0b 10\tCONTEXT.md"
     ]
 
@@ -421,7 +421,9 @@ blobAt at mode = Listed (path at) mode (BlobId "0a")
 -- | A small ADR directory's listing, as a fallback directory holds it.
 adrListing :: [Listed]
 adrListing =
-    [blobAt "docs/adr/0001-x.md" Regular 10, blobAt "docs/adr/0002-y.md" Regular 10]
+    [ blobAt "docs/adrs/0001-x.md" Regular 10
+    , blobAt "docs/adrs/0002-y.md" Regular 10
+    ]
 
 -- | Names 'adrFiles' keeps.
 kept :: [Text]
@@ -490,7 +492,7 @@ genJunk = Text.concat <$> Gen.list (Range.linear 0 40) piece
         , "../"
         , "100644 blob 0a 12\t"
         , "\t"
-        , "docs/adr/0001-x.md"
+        , "docs/adrs/0001-x.md"
         ]
 
 -- | A line of an ADR's status section, as the formats write one.

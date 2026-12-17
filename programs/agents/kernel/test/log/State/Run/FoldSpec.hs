@@ -695,13 +695,13 @@ spec = describe "State.Run.Fold" $ do
             "ends a gather an older kernel logged without an ADR index, and keeps one logged"
             $ do
                 let adrIndex =
-                        ReviewGathered Log.Gathered (Log.Body Log.AdrIndex "- docs/adr/0001-x.md - X")
+                        ReviewGathered Log.Gathered (Log.Body Log.AdrIndex "- docs/adrs/0001-x.md - X")
                     childWrite = Fold.gatherWrite mempty (parentOf Engineer [])
                 atName <$> replayed (childWrite mechanical)
                     `shouldBe` Right (Just (StateName "review_plan"))
                 Map.lookup (Log.BodyOf Log.AdrIndex)
                     <$> gathered (childWrite (mechanical <> [adrIndex]))
-                    `shouldBe` Right (Just (Log.Gathered, Log.Body Log.AdrIndex "- docs/adr/0001-x.md - X"))
+                    `shouldBe` Right (Just (Log.Gathered, Log.Body Log.AdrIndex "- docs/adrs/0001-x.md - X"))
         it
             "inherits an engineer's gather hand-backs as code context and its derisk ones as risk"
             $ inheritedFrom

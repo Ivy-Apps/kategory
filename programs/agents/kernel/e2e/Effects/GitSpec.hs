@@ -126,18 +126,18 @@ blobs = describe "listBlobs" $ do
     it
         "answers as git does: exact names, a directory's own files, each once in tree order, sizes in bytes, the text of each"
         $ \repo -> do
-            writeIn repo.work ("docs/adr/0002-b.md", "# B \233t\233\n")
+            writeIn repo.work ("docs/adrs/0002-b.md", "# B \233t\233\n")
             sha <-
                 commitIn repo.work (map (bimap Text.unpack Text.unpack) asciiFiles) "files"
-            let files = ("docs/adr/0002-b.md", "# B \233t\233\n") : asciiFiles
+            let files = ("docs/adrs/0002-b.md", "# B \233t\233\n") : asciiFiles
                 program :: (Git :> es) => Eff es [(Path, Mode, Int, Text.Text)]
                 program =
                     listBlobs
                         sha
                         ( Adr.Exact (path "CONTEXT.md")
                             :| [ Adr.Exact (path "GLOSSARY.md")
-                               , Adr.Children (path "docs/adr")
-                               , Adr.Exact (path "docs/adr/0001-a.md")
+                               , Adr.Children (path "docs/adrs")
+                               , Adr.Exact (path "docs/adrs/0001-a.md")
                                , Adr.Children (path "doc/adr")
                                , Adr.Exact (path ".adr-dir")
                                ]
@@ -148,24 +148,13 @@ blobs = describe "listBlobs" $ do
 
             real
                 `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just sha
-                        , branch = Just (Branch "main")
-                        , numstats = []
-                        , origin = Nothing
-                        , history = []
-                        , onOrigin = []
-                        , pullHeads = []
-                        , committed = [((sha, file), text) | (file, text) <- files]
-                        , mergeBases = []
-                        }
+                    (bare (Just sha)) {committed = [((sha, file), text) | (file, text) <- files]}
                     program
             real
                 `shouldBe` [ (path ".adr-dir", Regular, 9, "docs/adr\n")
                            , (path "CONTEXT.md", Regular, 4, "ctx\n")
-                           , (path "docs/adr/0001-a.md", Regular, 4, "# A\n")
-                           , (path "docs/adr/0002-b.md", Regular, 10, "# B \233t\233\n")
+                           , (path "docs/adrs/0001-a.md", Regular, 4, "# A\n")
+                           , (path "docs/adrs/0002-b.md", Regular, 10, "# B \233t\233\n")
                            ]
 
     it "lists nothing for a directory the commit lacks" $ \repo -> do
@@ -200,9 +189,9 @@ blobs = describe "listBlobs" $ do
         [ (".adr-dir", "docs/adr\n")
         , ("CONTEXT.md", "ctx\n")
         , ("README.md", "readme\n")
-        , ("docs/adr/0001-a.md", "# A\n")
-        , ("docs/adr/sub/0003-c.md", "# C\n")
-        , ("docs/adr.md", "not in the directory\n")
+        , ("docs/adrs/0001-a.md", "# A\n")
+        , ("docs/adrs/sub/0003-c.md", "# C\n")
+        , ("docs/adrs.md", "not in the directory\n")
         ]
 
 counts :: SpecWith Repo

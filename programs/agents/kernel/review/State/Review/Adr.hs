@@ -188,8 +188,11 @@ configsOf :: [Listed] -> Configs BlobId
 configsOf listing =
     Configs {adrDir = readable adrDirName, log4brains = readable log4brainsName}
   where
-    readable name =
-        (.blob) <$> find (\l -> pathText l.path == name && small l) listing
+    readable name = (.blob) <$> find small (named name listing)
+
+-- | The listing's entries at this path from the top.
+named :: Text -> [Listed] -> [Listed]
+named name = filter ((== name) . pathText . (.path))
 
 -- | Where the ADRs are, as the first listing and the config files say.
 data Discovery
@@ -276,10 +279,14 @@ isAdr names dir file =
 
 numbered :: Names -> Text -> Bool
 numbered names name = case names of
-    Numbered -> startsWithDigit (fromMaybe name (Text.stripPrefix "adr-" name))
+    Numbered -> startsWithDigit (numberFirst name)
     AdrPrefixed -> maybe False startsWithDigit (Text.stripPrefix "adr-" name)
   where
     startsWithDigit = maybe False (isDigit . fst) . Text.uncons
+
+-- | A file name from where its number starts: an optional @adr-@ dropped.
+numberFirst :: Text -> Text
+numberFirst name = fromMaybe name (Text.stripPrefix "adr-" name)
 
 -- | Not a symlink, and small enough that reading it costs little.
 small :: Listed -> Bool
@@ -294,7 +301,7 @@ glossaries :: [Listed] -> [Path]
 glossaries listing =
     [ file.path
     | name <- glossaryNames
-    , Just file <- [find (\l -> pathText l.path == name && l.mode /= Symlink) listing]
+    , Just file <- [find ((/= Symlink) . (.mode)) (named name listing)]
     ]
 
 -- | The directory and the name of a path.
@@ -431,8 +438,9 @@ sanitize = Text.take 120 . Text.unwords . Text.words . Text.filter (not . unsafe
 
 -- | The file's name without @.md@, the title of an ADR with none.
 stem :: Path -> Text
-stem path = case splitName path of
-    (_, name) -> fromMaybe name (Text.stripSuffix ".md" name)
+stem path = fromMaybe name (Text.stripSuffix ".md" name)
+  where
+    name = snd (splitName path)
 
 -- * The index
 
@@ -485,7 +493,7 @@ newestFirst :: Path -> (Down (Maybe Integer), Text)
 newestFirst path = (Down number, pathText path)
   where
     name = Text.toLower (snd (splitName path))
-    digits = Text.takeWhile isDigit (fromMaybe name (Text.stripPrefix "adr-" name))
+    digits = Text.takeWhile isDigit (numberFirst name)
     number
         | Text.null digits = Nothing
         | otherwise = Just (read (Text.unpack digits))
