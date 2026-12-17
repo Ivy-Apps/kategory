@@ -3,6 +3,8 @@ real repo, and the double the shell specs run on answering as git does.
 -}
 module Effects.GitSpec (spec) where
 
+import Data.Bifunctor (bimap)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -20,11 +22,13 @@ import Effects.Git (
     Fetch (..),
     Git,
     Since (..),
+    blobText,
     diffCounts,
     fetchCommit,
     fileAt,
     headBranch,
     headSha,
+    listBlobs,
     mergeBase,
     runGitIO,
     toplevel,
@@ -32,16 +36,22 @@ import Effects.Git (
     worktreePrune,
     worktreeRemove,
  )
-import Effects.TempRepo (commitIn, gitIn, headIn)
+import Effects.TempRepo (commitIn, gitIn, headIn, writeIn)
 import State.LineCounts (LineCounts (..), Lines (..))
-import State.Review.Finding (FileAt (..))
+import State.Review.Adr (Listed (Listed), Mode (..))
+import State.Review.Adr qualified as Adr
+import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures (path)
 import State.Run.Event (Branch (..), Sha (..))
 import State.Step.Artifact (shaText)
 import System.Directory (
     canonicalizePath,
+    createFileLink,
     doesDirectoryExist,
+    getPermissions,
     removeDirectoryRecursive,
+    setOwnerExecutable,
+    setPermissions,
  )
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -62,6 +72,7 @@ spec = describe "Effects.Git" $ do
     worktrees
     around withOrigin fetches
     around withRepo filesAt
+    around withRepo blobs
     around withRepo counts
     around withRepo merges
 
@@ -109,6 +120,90 @@ filesAt = describe "fileAt" $ do
   where
     contents =
         [("a.txt", "one\ntwo\nthree\n"), ("dir/b.txt", "one\ntwo"), ("empty.txt", "")]
+
+blobs :: SpecWith Repo
+blobs = describe "listBlobs" $ do
+    it
+        "answers as git does: exact names, a directory's own files, each once in tree order, sizes in bytes, the text of each"
+        $ \repo -> do
+            writeIn repo.work ("docs/adr/0002-b.md", "# B \233t\233\n")
+            sha <-
+                commitIn repo.work (map (bimap Text.unpack Text.unpack) asciiFiles) "files"
+            let files = ("docs/adr/0002-b.md", "# B \233t\233\n") : asciiFiles
+                program :: (Git :> es) => Eff es [(Path, Mode, Int, Text.Text)]
+                program =
+                    listBlobs
+                        sha
+                        ( Adr.Exact (path "CONTEXT.md")
+                            :| [ Adr.Exact (path "GLOSSARY.md")
+                               , Adr.Children (path "docs/adr")
+                               , Adr.Exact (path "docs/adr/0001-a.md")
+                               , Adr.Children (path "doc/adr")
+                               , Adr.Exact (path ".adr-dir")
+                               ]
+                        )
+                        >>= traverse (\(Listed at mode id' size) -> (at,mode,size,) <$> blobText id')
+
+            real <- inRepo repo program
+
+            real
+                `shouldBe` inDoubleOn
+                    Worktree
+                        { gitDir = Right "/work/.git"
+                        , head = Just sha
+                        , branch = Just (Branch "main")
+                        , numstats = []
+                        , origin = Nothing
+                        , history = []
+                        , onOrigin = []
+                        , pullHeads = []
+                        , committed = [((sha, file), text) | (file, text) <- files]
+                        , mergeBases = []
+                        }
+                    program
+            real
+                `shouldBe` [ (path ".adr-dir", Regular, 9, "docs/adr\n")
+                           , (path "CONTEXT.md", Regular, 4, "ctx\n")
+                           , (path "docs/adr/0001-a.md", Regular, 4, "# A\n")
+                           , (path "docs/adr/0002-b.md", Regular, 10, "# B \233t\233\n")
+                           ]
+
+    it "lists nothing for a directory the commit lacks" $ \repo -> do
+        let program :: (Git :> es) => Eff es [Listed]
+            program = listBlobs repo.head (Adr.Children (path "docs/adr") :| [])
+
+        real <- inRepo repo program
+
+        real `shouldBe` []
+        real `shouldBe` inDoubleOn (bare (Just repo.head)) program
+
+    it "reads a symlink's and an executable's mode as git stores them" $ \repo -> do
+        _ <- commitIn repo.work [("run.sh", "true\n")] "script"
+        permissions <- getPermissions (repo.work </> "run.sh")
+        setPermissions (repo.work </> "run.sh") (setOwnerExecutable True permissions)
+        createFileLink "run.sh" (repo.work </> "link.sh")
+        sha <- commitIn repo.work [] "modes"
+
+        map (\(Listed _ mode _ _) -> mode)
+            <$> inRepo
+                repo
+                (listBlobs sha (Adr.Exact (path "link.sh") :| [Adr.Exact (path "run.sh")]))
+            `shouldReturn` [Symlink, Executable]
+
+    it "throws at a commit the repo lacks" $ \repo ->
+        inRepo
+            repo
+            (listBlobs (Sha (Text.replicate 40 "f")) (Adr.Exact (path "a.txt") :| []))
+            `shouldThrow` anyIOException
+  where
+    asciiFiles =
+        [ (".adr-dir", "docs/adr\n")
+        , ("CONTEXT.md", "ctx\n")
+        , ("README.md", "readme\n")
+        , ("docs/adr/0001-a.md", "# A\n")
+        , ("docs/adr/sub/0003-c.md", "# C\n")
+        , ("docs/adr.md", "not in the directory\n")
+        ]
 
 counts :: SpecWith Repo
 counts = describe "diffCounts" $ do
@@ -352,20 +447,23 @@ inRepo repo = runEff . runFileSystemIO . runGitIO . inDirectory repo.work
 -- | The program on the double, run in its main worktree @/work@.
 inDouble ::
     Eff '[Git, WrFileSystem, RoFileSystem, State OtherTops, State Disk] a -> a
-inDouble =
-    inDoubleOn
-        Worktree
-            { gitDir = Right "/work/.git"
-            , head = Nothing
-            , branch = Just (Branch "main")
-            , numstats = []
-            , origin = Nothing
-            , history = []
-            , onOrigin = []
-            , pullHeads = []
-            , committed = []
-            , mergeBases = []
-            }
+inDouble = inDoubleOn (bare Nothing)
+
+-- | A worktree at this HEAD with nothing committed, at @/work@ on @main@.
+bare :: Maybe Sha -> Worktree
+bare at =
+    Worktree
+        { gitDir = Right "/work/.git"
+        , head = at
+        , branch = Just (Branch "main")
+        , numstats = []
+        , origin = Nothing
+        , history = []
+        , onOrigin = []
+        , pullHeads = []
+        , committed = []
+        , mergeBases = []
+        }
 
 -- | The program on the double of this worktree, run in it at @/work@.
 inDoubleOn ::

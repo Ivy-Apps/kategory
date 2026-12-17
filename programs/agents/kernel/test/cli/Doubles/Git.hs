@@ -12,11 +12,13 @@ module Doubles.Git (
     runGitMissing,
 ) where
 
-import Data.List (isPrefixOf)
+import Data.ByteString qualified as ByteString
+import Data.List (isPrefixOf, nub, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Doubles.FileSystem (Disk (..), absolute, ancestors)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
@@ -29,8 +31,10 @@ import Effects.Git (
     fetchRef,
     numstatRange,
  )
+import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
-import State.Review.Finding (FileAt (..), pathText)
+import State.Review.Adr (BlobId (..), Listed (..), Mode (Regular), Spec (..))
+import State.Review.Finding (parsePath, pathText)
 import State.Run.Event (Branch (..), Sha (..))
 import System.FilePath (splitDirectories, takeDirectory, (</>))
 import System.IO.Error (doesNotExistErrorType, mkIOError)
@@ -51,7 +55,7 @@ data Worktree = Worktree
     , pullHeads :: [(Natural, Sha)]
     -- ^ Origin's @pull/<n>/head@ refs, each at its PR's head.
     , committed :: [((Sha, Text), Text)]
-    -- ^ Each file's text at a commit, by its path from the top: the repo has each such commit.
+    -- ^ Each regular file's text at a commit, by its path from the top: the repo has each such commit.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
     }
@@ -179,17 +183,33 @@ runGitScripted worktree = interpret $ \_ -> \case
                         )
       where
         ref = fetchRef sha from
-    FileAtCommit sha@(Sha text) path
+    ListBlobs sha@(Sha text) specs
         | hasCommit worktree sha ->
             pure
-                ( maybe
-                    Absent
-                    (Present . Text.lines)
-                    (lookup (sha, pathText path) worktree.committed)
-                )
+                [ Listed
+                    { path = at
+                    , mode = Regular
+                    , blob = blobId worktree fileText
+                    , size = bytes fileText
+                    }
+                | ((commit, name), fileText) <- sortOn (snd . fst) worktree.committed
+                , commit == sha
+                , Just at <- [parsePath name]
+                , any (names at) specs
+                ]
         | otherwise ->
             throwIO
                 (userError ("git ls-tree: fatal: not a tree object " <> Text.unpack text))
+      where
+        names at = \case
+            Exact path -> at == path
+            Children dir -> case Text.breakOnEnd "/" (pathText at) of
+                (parent, _) -> parent == pathText dir <> "/"
+        bytes = ByteString.length . encodeUtf8
+    BlobText (BlobId object) -> case [drop n (texts worktree) | (n, "") <- readHex (Text.unpack object)] of
+        [found : _] -> pure found
+        _ ->
+            throwIO (userError ("git cat-file blob " <> Text.unpack object <> ": exit 128"))
     MergeBase sha@(Sha text) base
         | hasCommit worktree sha -> pure (lookup (sha, base) worktree.mergeBases)
         | otherwise ->
@@ -197,6 +217,16 @@ runGitScripted worktree = interpret $ \_ -> \case
                 ( userError
                     ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
                 )
+
+{- | Each text committed, once. Its blob is its place here, in hex: one
+text has one blob, as git names a blob by its content.
+-}
+texts :: Worktree -> [Text]
+texts worktree = nub (map snd worktree.committed)
+
+blobId :: Worktree -> Text -> BlobId
+blobId worktree text =
+    BlobId (Text.pack (showHex (length (takeWhile (/= text) (texts worktree))) ""))
 
 -- | Whether the repo holds the commit: its HEAD, one in its history, or one a file was committed at.
 hasCommit :: Worktree -> Sha -> Bool
