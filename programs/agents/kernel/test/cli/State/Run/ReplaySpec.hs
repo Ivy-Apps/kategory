@@ -178,7 +178,7 @@ spec = describe "an in-flight log, as stored" $ do
             <$> Bifunctor.first
                 show
                 ( uncurry
-                    (Report.reviewReport prUrl)
+                    (Report.reviewReport prUrl Map.empty)
                     (replayed reviewGraph runC)
                 )
         )
@@ -691,6 +691,7 @@ read, as 'plannedJson' states it.
 planOf :: NonEmpty Envelope -> Post.PostPlan
 planOf logged = case Report.reviewReport
     prUrl
+    Map.empty
     logged
     (either (error . show) id (replay reviewGraph logged)) of
     Left refusal -> error ("the review does not report: " <> show refusal)

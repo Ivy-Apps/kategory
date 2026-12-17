@@ -66,6 +66,7 @@ import State.Run.Event (
     Session (..),
     SessionId (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -133,7 +134,7 @@ spec = describe "the hooks" $ do
                 (beforeTool "handback" fixer (object ["message" .= ("READY" :: Text)]))
                 `shouldBe` Right
                     ( BeforeTool
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         HandbackTool
                         Nothing
                         (message "READY")
@@ -335,12 +336,38 @@ spec = describe "the hooks" $ do
                     , model = Just claudeModel
                     }
 
+        it
+            "names the subagent whose state init binds a run's session, as a child run's lead"
+            $ ( (.trigger)
+                    <$> initSession
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
+                        Nothing
+                        []
+              )
+                `shouldBe` Just (ByInit (Just (AgentId "a1")))
+
         it "reads a subagent's start, by its agent" $
             parseHookEvent (agentStart "engineer")
                 `shouldBe` Right
                     ( AgentStart
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")))))
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
                     )
+
+        it "reads a subagent's prompt, none when left out or null" $
+            map
+                (fmap (fmap (.prompt) . (.agent) . callOf) . parseHookEvent . agentStartWith)
+                [ []
+                , [("prompt", Null)]
+                , [("prompt", String "Fuel: Low\nFix the parser.")]
+                ]
+                `shouldBe` [ Right (Just Nothing)
+                           , Right (Just Nothing)
+                           , Right (Just (Just "Fuel: Low\nFix the parser."))
+                           ]
 
         it
             "reads a typed prompt's expansion, by the skill it names, with the words typed after it"
@@ -358,7 +385,7 @@ spec = describe "the hooks" $ do
             map parseHookEvent [agentStop fixer ["a1", "b2"], agentStop Null []]
                 `shouldBe` [ Right
                                 ( AgentStop
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     [AgentId "a1", AgentId "b2"]
                                     unreported
                                     Nothing
@@ -372,13 +399,22 @@ spec = describe "the hooks" $ do
             parseHookEvent (agentStopSaying fixer "Done: the build passes")
                 `shouldBe` Right
                     ( AgentStop
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         []
                         unreported
                         (Just "Done: the build passes")
                         []
                         noRequests
                     )
+
+        it
+            "ignores the summed usage an older adapter still sends: v_usage sums the requests"
+            $ parseHookEvent
+                ( edited
+                    (KeyMap.insert "usage" (object ["input_tokens" .= (1200 :: Int)]))
+                    (agentStop Null [])
+                )
+                `shouldBe` parseHookEvent (agentStop Null [])
 
         it
             "reads the model that answered an agent's stop or hand-back, none when left out or null, an empty one refused"
@@ -463,7 +499,7 @@ spec = describe "the hooks" $ do
                 ]
                 `shouldBe` [ Right
                                 ( AgentError
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     InvalidRequest
                                     "no such model"
                                 )
@@ -573,7 +609,7 @@ spec = describe "the hooks" $ do
                         ResumeHook
                         (SessionStart (called agent) (claudeOpened Startup))
                 )
-                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")))]
+                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")) Nothing)]
                 `shouldBe` [ Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            , Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            ]
@@ -728,8 +764,8 @@ spec = describe "the hooks" $ do
                 )
             | agent <-
                 [ reviewLead
-                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker"))
-                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer"))
+                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker")) Nothing
+                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer")) Nothing
                 ]
             ]
                 `shouldBe` [ Right
@@ -864,7 +900,9 @@ spec = describe "the hooks" $ do
                 wants
                     steps
                     BeginHook
-                    (AgentStart (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role)))))
+                    ( AgentStart
+                        (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role) Nothing)))
+                    )
             skillCall tool skill =
                 wants
                     steps
@@ -1174,7 +1212,7 @@ spec = describe "the hooks" $ do
                 take 2
                     . hookSources
                         run
-                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                         (AgentRole "fixer")
         it "differ between hand-backs" $
             ids "READY" `shouldNotBe` ids "READY abc"
@@ -1186,7 +1224,7 @@ spec = describe "the hooks" $ do
         let sources =
                 hookSources
                     run
-                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                     (AgentRole "fixer")
                     "READY"
             -- The fixer's done, as the hook records it under its record's id.
@@ -1246,6 +1284,7 @@ spec = describe "the hooks" $ do
                                     Nothing
                                     Nothing
                                     NoRepo
+                                    Fresh
                                 )
                             ]
                         )
@@ -1337,11 +1376,11 @@ fixer = object ["id" .= ("a1" :: Text), "role" .= ("fixer" :: Text)]
 reviewLeadJson = object ["id" .= ("a2" :: Text), "role" .= ("review-lead" :: Text)]
 
 reviewLead :: Agent
-reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead"))
+reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead")) Nothing
 
 -- | A subagent of this role.
 agentOf :: Text -> Agent
-agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name))
+agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name)) Nothing
 
 {- | How a fan takes a role: what its spawn records at each place of the
 flows that fork it, the warning off each advice, whether the run follows its
@@ -1451,7 +1490,6 @@ beforeTool tool agent input =
                 , ("call", Null)
                 , ("input", input)
                 , ("history", Array mempty)
-                , ("usage", Null)
                 ]
         )
 
@@ -1518,7 +1556,6 @@ agentStopWith agent running said =
             <> KeyMap.fromList
                 [ ("event", "agentStop")
                 , ("running", toJSON running)
-                , ("usage", Null)
                 , ("final_message", said)
                 , ("waits", toJSON ([] :: [Value]))
                 ]
@@ -1647,6 +1684,15 @@ agentStart :: Text -> LBS.ByteString
 agentStart role =
     encodeObject
         ( common (object ["id" .= ("a1" :: Text), "role" .= role])
+            <> KeyMap.fromList [("event", "agentStart")]
+        )
+
+-- | An engineer starting, its agent object carrying these extra keys.
+agentStartWith :: [(Key.Key, Value)] -> LBS.ByteString
+agentStartWith extra =
+    encodeObject
+        ( common
+            (Object (KeyMap.fromList ([("id", "a1"), ("role", "engineer")] <> extra)))
             <> KeyMap.fromList [("event", "agentStart")]
         )
 

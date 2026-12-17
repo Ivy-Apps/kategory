@@ -54,7 +54,6 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
-    Usage,
     Verdict,
     WatchdogWait,
     caller,
@@ -201,8 +200,9 @@ def transcripts(by_path: dict[Path, list[JsonObject]]) -> Reads:
 
 
 def on_disk(read: ReadLines) -> Reads:
-    """Files small enough that their tail is the whole file."""
-    return Reads(read, read, lambda path: reversed(read(path)))
+    """Files small enough that their tail is the whole file; their head reads
+    every line, of which the adapter takes the first."""
+    return Reads(read, read, lambda path: reversed(read(path)), read)
 
 
 NO_TRANSCRIPT = transcripts({})
@@ -476,6 +476,86 @@ def test_a_recorded_subagent_start_is_that_subagent_starting(
         harness=HARNESS,
         transcript=parse_transcript(payload["transcript_path"]),
     )
+
+
+# A worker's start and its stop, shaped as the recorded ones.
+WORKER_START: JsonObject = {**COMMON, **WORKER, "hook_event_name": "SubagentStart"}
+WORKER_STOP: JsonObject = {**COMMON, **WORKER, "hook_event_name": "SubagentStop"}
+# Multi-line, as a real brief is.
+SPAWN_PROMPT = "Fuel: Max\nSlice: s1\n\nBuild the parser."
+
+
+def spawned_with(text: str) -> JsonObject:
+    """Line 0 of a subagent's transcript, as Claude Code 2.1.332 writes it."""
+    return {
+        "parentUuid": None,
+        "isSidechain": True,
+        "agentId": "a1b2",
+        "type": "user",
+        "message": {"role": "user", "content": text},
+        "timestamp": "2026-12-16T23:50:42.939Z",
+    }
+
+
+def prompt_of(payload: JsonObject, disk: Reads) -> str | None:
+    match caller(parse_claude(payload, TOOLS, disk)):
+        case Spawned(agent=Agent(prompt=read)):
+            return read
+        case other:
+            raise AssertionError(f"not a subagent: {other!r}")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(WORKER_START, id="start"),
+        pytest.param(SHELL_CALL, id="tool call"),
+        pytest.param(RAN, id="tool result"),
+        pytest.param(HANDBACK, id="hand-back"),
+        pytest.param(WORKER_STOP, id="stop"),
+    ],
+)
+def test_every_subagent_event_carries_the_prompt_line_0_of_its_transcript_holds(
+    payload: JsonObject,
+) -> None:
+    disk = transcripts(
+        {WORKER_TRANSCRIPT: [spawned_with(SPAWN_PROMPT), *WORKER_SO_FAR]}
+    )
+
+    assert prompt_of(payload, disk) == SPAWN_PROMPT
+
+
+@pytest.mark.parametrize(
+    "line_0",
+    [
+        pytest.param(b'{"type": "user", "message": {"role": "us', id="still written"),
+        pytest.param(b"not json", id="not json"),
+        pytest.param(
+            json.dumps(WORKER_SO_FAR[0]).encode(), id="a model call, no prompt"
+        ),
+        pytest.param(
+            json.dumps(
+                spawned_with("x") | {"message": {"content": [{"type": "text"}]}}
+            ).encode(),
+            id="content no text",
+        ),
+        pytest.param(b"\xff\xfe", id="not utf-8"),
+    ],
+)
+def test_a_line_0_that_holds_no_prompt_gives_none(line_0: bytes) -> None:
+    disk = on_disk(lambda path: [line_0] if path == WORKER_TRANSCRIPT else [])
+
+    assert prompt_of(WORKER_START, disk) is None
+
+
+def test_a_subagent_with_no_transcript_yet_has_no_prompt() -> None:
+    assert prompt_of(WORKER_START, NO_TRANSCRIPT) is None
+
+
+def test_a_subagent_reads_its_own_line_0_not_its_spawners() -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: [spawned_with(SPAWN_PROMPT)]})
+
+    assert prompt_of(WORKER_START, disk) is None
 
 
 @pytest.mark.parametrize("payload", RECORDED_EXPANSIONS)
@@ -827,42 +907,27 @@ def every_count(fresh: int, read: int, written: int, output: int) -> JsonObject:
     }
 
 
-def usage_of(payload: JsonObject, disk: Reads) -> Usage | None:
-    match parse_claude(payload, TOOLS, disk):
-        case BeforeTool(usage=usage) | AgentStop(usage=usage):
-            return usage
+def peak_of(lines: list[JsonObject]) -> int | None:
+    match parse_claude(
+        SESSION_END, TOOLS, transcripts({SESSION_END_TRANSCRIPT: lines})
+    ):
+        case SessionEnded(context_peak=peak):
+            return peak
         case other:
-            pytest.fail(f"no event with usage: {other!r}")
+            pytest.fail(f"not a session end: {other!r}")
 
 
-def test_a_hand_back_carries_the_sum_of_its_agents_requests() -> None:
-    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR})
-
-    # Each request: input 3, cache read its context less 13, cache write 10.
-    assert usage_of(HANDBACK, disk) == Usage(
-        input=40_000 + 60_000 + 70_000,
-        output=3 * 99,
-        cache_read=39_987 + 59_987 + 69_987,
-        cache_write=3 * 10,
-        context_peak=70_000,
-    )
-
-
-def test_a_request_written_over_several_lines_counts_once_by_its_last() -> None:
+def test_a_request_written_over_several_lines_counts_once_toward_the_peak() -> None:
     lines = [
         assistant("m1", every_count(1, 2, 3, output=5), THINKING),
-        assistant("m1", every_count(1, 2, 3, output=40), bash("t1", "ls")),
-        assistant("m2", every_count(10, 20, 30, output=7), THINKING),
+        assistant("m1", every_count(10, 2, 3, output=40), bash("t1", "ls")),
+        assistant("m2", every_count(1, 2, 3, output=7), THINKING),
     ]
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage == Usage(
-        input=66, output=47, cache_read=22, cache_write=33, context_peak=60
-    )
+    assert peak_of(lines) == 15
 
 
-def test_a_count_one_request_does_not_report_is_missing_not_zero() -> None:
+def test_a_request_that_does_not_report_every_input_count_sets_no_peak() -> None:
     lines = [
         assistant("m1", every_count(1, 2, 3, output=5), THINKING),
         assistant(
@@ -876,62 +941,7 @@ def test_a_count_one_request_does_not_report_is_missing_not_zero() -> None:
         ),
     ]
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage == Usage(
-        input=None, output=12, cache_read=None, cache_write=33, context_peak=6
-    )
-
-
-claude_counts = st.none() | st.integers(min_value=0, max_value=10**9)
-
-
-@given(
-    st.lists(
-        st.tuples(claude_counts, claude_counts, claude_counts, claude_counts),
-        min_size=1,
-        max_size=5,
-    )
-)
-def test_a_summed_count_is_present_iff_every_request_reports_it(
-    requests: list[tuple[int | None, int | None, int | None, int | None]],
-) -> None:
-    keys = every_count(0, 0, 0, 0).keys()
-    lines = [
-        assistant(
-            f"m{number}",
-            {key: n for key, n in zip(keys, counts, strict=True) if n is not None},
-            THINKING,
-        )
-        for number, counts in enumerate(requests)
-    ]
-
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    fresh, read, written, output = map(list, zip(*requests, strict=True))
-    for summed, reported in [
-        (usage.output, output),
-        (usage.cache_read, read),
-        (usage.cache_write, written),
-    ]:
-        assert summed == (
-            None if None in reported else sum(cast("list[int]", reported))
-        )
-    assert (usage.input is None) == (None in fresh + read + written)
-
-
-def test_a_repeated_request_counts_once_toward_the_peak_and_the_sum() -> None:
-    lines = [
-        *model_call("m1", 1_000),
-        *model_call("m2", 9_000, THINKING, bash("t1", "ls"), read("t2")),
-        *model_call("m1", 1_000),
-    ]
-
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    assert (usage.context_peak, usage.input) == (9_000, 10_000)
+    assert peak_of(lines) == 6
 
 
 @given(
@@ -957,28 +967,15 @@ def test_the_peak_is_the_largest_request_whatever_its_repeats_and_order(
     ]
     order.shuffle(lines)
 
-    usage = usage_of(HANDBACK, transcripts({WORKER_TRANSCRIPT: lines}))
-
-    assert usage is not None
-    assert usage.context_peak == max(tokens + 13 for tokens, _ in requests.values())
+    assert peak_of(lines) == max(tokens + 13 for tokens, _ in requests.values())
 
 
-def test_an_agent_whose_transcript_cannot_be_read_has_no_usage() -> None:
-    assert usage_of(HANDBACK, NO_TRANSCRIPT) is None
-
-
-def test_a_nested_spawns_tokens_are_its_own_not_its_parents() -> None:
-    nested = WORKER_TRANSCRIPT.with_name("agent-c3d4.jsonl")
-    disk = transcripts(
-        {
-            WORKER_TRANSCRIPT: model_call("m1", 1_000),
-            nested: model_call("n1", 50_000),
-        }
-    )
-    nested_handback = HANDBACK | {"agent_id": "c3d4", "agent_type": "researcher"}
-
-    assert usage_of(HANDBACK, disk) == Usage(1_000, 99, 987, 10, 1_000)
-    assert usage_of(nested_handback, disk) == Usage(50_000, 99, 49_987, 10, 50_000)
+def test_a_lead_whose_transcript_cannot_be_read_has_no_peak() -> None:
+    match parse_claude(SESSION_END, TOOLS, NO_TRANSCRIPT):
+        case SessionEnded(context_peak=peak):
+            assert peak is None
+        case other:
+            pytest.fail(f"not a session end: {other!r}")
 
 
 SUBAGENT_STOP: JsonObject = {
@@ -988,18 +985,6 @@ SUBAGENT_STOP: JsonObject = {
     "stop_hook_active": False,
     "agent_transcript_path": str(WORKER_TRANSCRIPT),
 }
-
-
-def test_a_subagents_stop_carries_its_usage_and_the_leads_none() -> None:
-    disk = transcripts(
-        {
-            WORKER_TRANSCRIPT: model_call("m1", 1_000),
-            MAIN_TRANSCRIPT: model_call("l1", 9_000),
-        }
-    )
-
-    assert usage_of(SUBAGENT_STOP, disk) == Usage(1_000, 99, 987, 10, 1_000)
-    assert usage_of(LEAD_STOP, disk) is None
 
 
 def requests_of(payload: JsonObject, disk: Reads) -> tuple[Request, ...]:
@@ -1047,11 +1032,10 @@ def test_a_subagents_stop_carries_each_request_once_as_claude_counted_it() -> No
     assert requests_of(SUBAGENT_STOP, disk) == LOGGED_REQUESTS
 
 
-def test_the_leads_stop_carries_its_requests_but_still_no_usage() -> None:
+def test_the_leads_stop_carries_its_requests() -> None:
     disk = transcripts({MAIN_TRANSCRIPT: REQUESTS_TURN})
 
     assert requests_of(LEAD_STOP, disk) == LOGGED_REQUESTS
-    assert usage_of(LEAD_STOP, disk) is None
 
 
 def test_a_request_logged_with_no_time_or_model_is_left_out() -> None:
@@ -1110,7 +1094,7 @@ def test_a_line_with_no_effort_names_none() -> None:
     ),
     st.randoms(use_true_random=False),
 )
-def test_a_spans_usage_sums_the_requests_its_stop_carries(
+def test_a_stop_carries_each_request_once_whatever_its_repeats_and_order(
     calls: dict[str, tuple[tuple[int, int, int, int], int]], order: Random
 ) -> None:
     lines = [
@@ -1127,16 +1111,8 @@ def test_a_spans_usage_sums_the_requests_its_stop_carries(
     disk = transcripts({WORKER_TRANSCRIPT: lines})
 
     requests = requests_of(SUBAGENT_STOP, disk)
-    usage = usage_of(SUBAGENT_STOP, disk)
 
     assert sorted(request.id for request in requests) == sorted(calls)
-    assert usage is not None
-    assert (usage.input, usage.output, usage.cache_read, usage.cache_write) == (
-        sum(r.input + r.cache_read + r.cache_write for r in requests),
-        sum(r.output for r in requests),
-        sum(r.cache_read for r in requests),
-        sum(r.cache_write for r in requests),
-    )
 
 
 def answered(model: str, lines: list[JsonObject]) -> list[JsonObject]:
@@ -1284,10 +1260,21 @@ def test_the_closing_message_claude_names_reaches_the_wire_verbatim(said: str) -
     assert json.loads(emit_event(event))["final_message"] == said
 
 
-def test_only_a_hand_back_carries_usage() -> None:
-    disk = transcripts({WORKER_TRANSCRIPT: WORKER_SO_FAR})
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(HANDBACK, id="a hand-back"),
+        pytest.param(SUBAGENT_STOP, id="a subagent's stop"),
+        pytest.param(LEAD_STOP, id="the lead's stop"),
+        pytest.param(SHELL_CALL, id="a shell call"),
+    ],
+)
+def test_no_event_carries_a_summed_usage(payload: JsonObject) -> None:
+    disk = transcripts(
+        {WORKER_TRANSCRIPT: WORKER_SO_FAR, MAIN_TRANSCRIPT: WORKER_SO_FAR}
+    )
 
-    assert usage_of(SHELL_CALL, disk) is None
+    assert "usage" not in json.loads(emit_event(parse_claude(payload, TOOLS, disk)))
 
 
 @pytest.mark.parametrize("session", ["abc123", "a b", "it's", "$HOME `ls`", "a\nb"])
@@ -1596,24 +1583,6 @@ def test_the_built_adapter_hands_a_subagents_hook_its_recent_shell_commands(
     assert echoed(done) == ["git status", "gh pr checks 7"]
 
 
-def test_the_built_adapter_sums_a_hand_backs_whole_transcript(
-    tmp_path: Path,
-) -> None:
-    worker_transcript = tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl"
-    write_transcript(worker_transcript, WORKER_SO_FAR, filler=TAIL_BYTES)
-
-    done = adapter(tmp_path, {"beforeTool": [echo("usage")]}, at(tmp_path, HANDBACK))
-
-    # The filler's own request, 1,000 tokens, lies before the last TAIL_BYTES.
-    assert echoed(done) == {
-        "input_tokens": 1_000 + 170_000,
-        "output_tokens": 4 * 99,
-        "cache_read_input_tokens": 987 + 169_961,
-        "cache_write_input_tokens": 4 * 10,
-        "context_peak_tokens": 70_000,
-    }
-
-
 def test_the_built_adapter_exports_the_session_to_claudes_env_file(
     tmp_path: Path,
 ) -> None:
@@ -1682,7 +1651,63 @@ def test_the_built_adapter_hands_a_starting_subagents_hook_its_agent(
     assert echoed(done) == {
         "id": SUBAGENT_START["agent_id"],
         "role": SUBAGENT_START["agent_type"],
+        "prompt": None,
     }
+
+
+def test_the_built_adapter_hands_a_starting_subagents_hook_its_prompt(
+    tmp_path: Path,
+) -> None:
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        [spawned_with(SPAWN_PROMPT), *WORKER_SO_FAR],
+    )
+
+    done = adapter(
+        tmp_path, {"agentStart": [echo("agent")]}, at(tmp_path, WORKER_START)
+    )
+
+    assert echoed(done) == {"id": "a1b2", "role": "implementer", "prompt": SPAWN_PROMPT}
+
+
+def test_the_built_adapter_hands_a_long_running_subagents_hook_its_prompt(
+    tmp_path: Path,
+) -> None:
+    # Line 0 lies before the last TAIL_BYTES: only a read of the head finds it.
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        WORKER_SO_FAR,
+        filler=TAIL_BYTES,
+        head=[spawned_with(SPAWN_PROMPT)],
+    )
+
+    done = adapter(tmp_path, {"beforeTool": [echo("agent")]}, at(tmp_path, SHELL_CALL))
+
+    assert echoed(done) == {"id": "a1b2", "role": "implementer", "prompt": SPAWN_PROMPT}
+
+
+def test_the_built_adapter_hands_a_long_running_subagents_stop_its_every_request(
+    tmp_path: Path,
+) -> None:
+    # The requests lie before the last TAIL_BYTES: only a whole read finds them.
+    write_transcript(
+        tmp_path / "abc123" / "subagents" / "agent-a1b2.jsonl",
+        WORKER_SO_FAR,
+        filler=TAIL_BYTES,
+        head=[spawned_with(SPAWN_PROMPT), *REQUESTS_TURN],
+    )
+
+    seen = tmp_path / "seen.json"
+
+    done = adapter(
+        tmp_path, {"agentStop": [recording(seen)]}, at(tmp_path, WORKER_STOP)
+    )
+
+    assert done.returncode == 0, done.stderr
+    event = cast("dict[str, list[dict[str, Json]]]", json.loads(seen.read_text()))
+    assert [request["request_id"] for request in event["requests"]] == [
+        request.id for request in LOGGED_REQUESTS
+    ]
 
 
 def test_the_built_adapter_hands_a_typed_skills_hook_its_name(
@@ -1726,7 +1751,6 @@ def test_the_built_adapter_runs_an_agent_stops_hook_and_lets_the_agent_stop(
         "transcript_path": "/home/u/.claude/projects/p/abc123.jsonl",
         "launch_dir": None,
         "running": ["b1"],
-        "usage": None,
         "response_model": None,
         "final_message": None,
         "waits": [],
@@ -1901,7 +1925,11 @@ def test_each_session_end_reason_is_its_neutral_reason(
             SUBAGENT_FAILED,
             {
                 "event": "agentError",
-                "agent": {"id": "a7574cbf10c57090f", "role": "bad-child"},
+                "agent": {
+                    "id": "a7574cbf10c57090f",
+                    "role": "bad-child",
+                    "prompt": None,
+                },
                 "lead_role": None,
                 "error_type": "invalid_request",
                 "detail": SUBAGENT_FAILED["last_assistant_message"],

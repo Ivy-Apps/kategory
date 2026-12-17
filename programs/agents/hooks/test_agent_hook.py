@@ -61,7 +61,6 @@ from agent_hook import (
     Tool,
     ToolCallEnded,
     ToolName,
-    Usage,
     Verdict,
     WatchdogWait,
     append_tool_call,
@@ -136,7 +135,10 @@ COMMON: dict[str, Json] = {
 
 texts = st.text(min_size=1)
 subagents = st.builds(
-    Agent, st.none() | st.text().map(AgentId), st.none() | st.text().map(Role)
+    Agent,
+    st.none() | st.text().map(AgentId),
+    st.none() | st.text().map(Role),
+    st.none() | st.text(),
 )
 callers = st.builds(Root, st.none() | st.text().map(Role)) | st.builds(
     Spawned, subagents
@@ -151,14 +153,6 @@ abs_paths = st.lists(st.text(alphabet="abc", min_size=1)).map(
 sessions = st.text().map(SessionId)
 harnesses = texts.map(Harness)
 calls = st.none() | st.text().map(CallId)
-usages = st.none() | st.builds(
-    Usage,
-    st.none() | counts,
-    st.none() | counts,
-    st.none() | counts,
-    st.none() | counts,
-    st.none() | counts,
-)
 # Times as the wire carries them: UTC, to the millisecond.
 times = st.datetimes(
     min_value=datetime(2000, 1, 1),  # noqa: DTZ001 - hypothesis takes naive bounds
@@ -228,7 +222,6 @@ events: st.SearchStrategy[Event] = st.one_of(
             transcript=st.none() | abs_paths,
             launch_dir=st.none() | abs_paths,
             call=calls,
-            usage=usages,
             response_model=response_models,
             origin=st.sampled_from(Origin),
             denied=st.booleans(),
@@ -278,7 +271,6 @@ events: st.SearchStrategy[Event] = st.one_of(
         harness=harnesses,
         transcript=st.none() | abs_paths,
         launch_dir=st.none() | abs_paths,
-        usage=usages,
         response_model=response_models,
         final_message=st.none() | st.text(),
         waits=st.lists(waits).map(tuple),
@@ -362,7 +354,6 @@ BEFORE_SHELL: dict[str, Json] = ANY | {
     "call": None,
     "input": {},
     "history": [],
-    "usage": None,
 }
 AFTER_SHELL: dict[str, Json] = ANY | {
     "event": "afterTool",
@@ -380,7 +371,6 @@ SESSION_START: dict[str, Json] = ANY | {
 AGENT_STOP: dict[str, Json] = ANY | {
     "event": "agentStop",
     "running": [],
-    "usage": None,
     "final_message": None,
     "waits": [],
 }
@@ -486,26 +476,11 @@ def without(wire: dict[str, Json], key: str) -> Json:
         pytest.param(without(AFTER_SHELL, "call"), id="after a tool with no call key"),
         pytest.param(BEFORE_SHELL | {"call": 7}, id="call not a string"),
         pytest.param(
-            without(BEFORE_SHELL, "usage"), id="before a tool with no usage key"
-        ),
-        pytest.param(without(AGENT_STOP, "usage"), id="agent stop with no usage key"),
-        pytest.param(
             without(AGENT_STOP, "final_message"),
             id="agent stop with no final message key",
         ),
         pytest.param(
             AGENT_STOP | {"final_message": 7}, id="final message not a string"
-        ),
-        pytest.param(
-            AGENT_STOP | {"usage": {"input_tokens": -1}}, id="negative token count"
-        ),
-        pytest.param(
-            AGENT_STOP | {"usage": {"input_tokens": "12k"}},
-            id="token count not a count",
-        ),
-        pytest.param(
-            AGENT_STOP | {"usage": {"total_tokens": 12}},
-            id="usage with an unknown count",
         ),
         pytest.param(
             AFTER_SHELL | {"context": {"tokens": "150k", "previous": None}},
@@ -584,6 +559,10 @@ def without(wire: dict[str, Json], key: str) -> Json:
         pytest.param(BEFORE_SHELL | {"origin": "plugin"}, id="an unknown origin"),
         pytest.param(BEFORE_SHELL | {"origin": 7}, id="origin not a string"),
         pytest.param(BEFORE_SHELL | {"denied": "yes"}, id="denied not a boolean"),
+        pytest.param(
+            BEFORE_SHELL | {"agent": {"id": "a", "role": "fixer", "prompt": 7}},
+            id="agent prompt not a string",
+        ),
     ],
 )
 def test_an_event_outside_the_contract_is_an_error(wire: Json) -> None:
@@ -607,7 +586,26 @@ def test_an_event_reads_as_the_wire_names_it() -> None:
     )
 
 
-def test_a_hand_back_reads_its_usage_a_count_left_out_staying_unknown() -> None:
+@pytest.mark.parametrize(
+    ("agent", "prompt"),
+    [
+        pytest.param({"id": "a1", "role": "fixer"}, None, id="left out"),
+        pytest.param({"id": "a1", "role": "fixer", "prompt": None}, None, id="null"),
+        pytest.param(
+            {"id": "a1", "role": "fixer", "prompt": "Fuel: Max"}, "Fuel: Max", id="text"
+        ),
+    ],
+)
+def test_a_subagents_prompt_reads_as_the_wire_names_it(
+    agent: dict[str, Json], prompt: str | None
+) -> None:
+    event = parse_event(json.dumps(ANY | {"event": "agentStart", "agent": agent}))
+
+    assert isinstance(event, AgentStart)
+    assert event.agent == Agent(AgentId("a1"), Role("fixer"), prompt)
+
+
+def test_a_hand_back_reads_its_response_model_and_ignores_an_older_usage() -> None:
     wire = COMMON | {
         "event": "beforeTool",
         "agent": {"id": "a1", "role": "implementer"},
@@ -629,7 +627,6 @@ def test_a_hand_back_reads_its_usage_a_count_left_out_staying_unknown() -> None:
         harness=CLAUDE,
         transcript=TRANSCRIPT,
         call=CallId("toolu_02"),
-        usage=Usage(input=1200, cache_read=1000),
         response_model=ModelId("claude-opus-4-5"),
     )
 
@@ -711,7 +708,7 @@ def test_a_stop_reads_its_requests_as_the_wire_names_them() -> None:
 )
 def test_a_stop_leaves_out_a_bad_request_and_keeps_the_rest(bad: Json) -> None:
     good = [REQUEST, REQUEST | {"request_id": "req_02"}]
-    stop = AGENT_STOP | {"usage": {"input_tokens": 12}}
+    stop = AGENT_STOP
 
     read = parse_event(json.dumps(stop | {"requests": [good[0], bad, good[1]]}))
 
@@ -750,10 +747,8 @@ def test_a_tool_call_from_an_adapter_older_than_denied_reads_not_denied(
     assert call.denied is False
 
 
-def test_a_count_left_out_is_left_out_on_the_wire_never_zero() -> None:
-    event = replace(STOPPED, usage=Usage(output=0))
-
-    assert json.loads(emit_event(event))["usage"] == {"output_tokens": 0}
+def test_no_event_carries_a_summed_usage_on_the_wire() -> None:
+    assert "usage" not in json.loads(emit_event(STOPPED))
 
 
 def test_a_session_start_reads_as_the_wire_names_it() -> None:
@@ -837,7 +832,6 @@ def test_a_spawn_reads_the_provider_of_its_agents_model() -> None:
         "call": None,
         "input": {"prompt": "brief", "model": "glm-5"},
         "history": [],
-        "usage": None,
         "provider_name": "zai",
     }
 
@@ -885,7 +879,6 @@ def test_an_agent_stop_reads_as_the_wire_names_it() -> None:
         "event": "agentStop",
         "agent": {"id": "a1", "role": "implementer"},
         "running": ["a1", "a2"],
-        "usage": None,
         "final_message": None,
         "waits": [],
     }
@@ -957,7 +950,6 @@ def test_a_subagent_its_agent_names_no_role_reads_as_one_with_no_role() -> None:
         "input": {"command": "ls"},
         "agent": {"id": "a1", "role": None},
         "history": ["git status"],
-        "usage": None,
     }
 
     assert parse_event(json.dumps(wire)) == BeforeTool(
@@ -981,7 +973,11 @@ def test_a_subagent_its_agent_gives_no_id_reads_as_one_with_no_id() -> None:
         harness=CLAUDE,
     )
 
-    assert json.loads(emit_event(event))["agent"] == {"id": None, "role": "implementer"}
+    assert json.loads(emit_event(event))["agent"] == {
+        "id": None,
+        "role": "implementer",
+        "prompt": None,
+    }
     assert parse_event(emit_event(event)) == event
 
 

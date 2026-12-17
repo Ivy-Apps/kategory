@@ -368,7 +368,8 @@
       ],
       "cwd": "sub",
       "hook_runs_in_cwd": true,
-      "agent_type": "probe"
+      "agent_type": "probe",
+      "line_0": null
     },
     {
       "event": "PreToolUse",
@@ -731,7 +732,8 @@
       ],
       "cwd": "sub",
       "hook_runs_in_cwd": true,
-      "agent_type": "probe-failing"
+      "agent_type": "probe-failing",
+      "line_0": null
     },
     {
       "event": "PostToolUseFailure",

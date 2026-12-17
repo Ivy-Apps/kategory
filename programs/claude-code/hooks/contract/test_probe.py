@@ -2,10 +2,13 @@
 and a client that breaks the contract shows in the diff. The run itself needs
 the real `claude`: `just probe-agents-hooks`."""
 
+import json
 from dataclasses import replace
 from enum import Enum, auto
 from pathlib import Path
+from typing import cast
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from model import (
@@ -21,10 +24,12 @@ from probe import (
     Logs,
     RequestIds,
     diff,
+    event,
     exporting_to,
     record,
     rewrite,
     transcript_request,
+    with_line_0,
 )
 
 LEAD_TOOLS: list[Json] = ["Agent", "Bash", "Read", "Write"]
@@ -387,3 +392,53 @@ def as_dict(value: Json) -> Payload:
 def as_list(value: Json) -> list[Json]:
     assert isinstance(value, list)
     return value
+
+
+def started(tmp_path: Path, line_0: str | None) -> Json:
+    """A SubagentStart as the probe records it, its agent's transcript
+    holding `line_0`, or none at all."""
+    main = tmp_path / "session.jsonl"
+    if line_0 is not None:
+        own = tmp_path / "session" / "subagents" / "agent-a1.jsonl"
+        own.parent.mkdir(parents=True)
+        _ = own.write_text(line_0)
+    payload: Payload = {
+        "hook_event_name": "SubagentStart",
+        "agent_id": "a1",
+        "agent_type": "probe",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "transcript_path": str(main),
+    }
+    return event(cast("Payload", json.loads(with_line_0(json.dumps(payload)))), REPO)
+
+
+def test_a_subagent_start_records_line_0_of_its_transcript(tmp_path: Path) -> None:
+    line = {"type": "user", "message": {"role": "user", "content": "Run it."}}
+
+    shown = started(tmp_path, json.dumps(line) + "\n{}\n")
+
+    assert shown == {
+        "event": "SubagentStart",
+        "keys": ["agent_id", "agent_type", "cwd", "hook_event_name", "transcript_path"],
+        "cwd": ".",
+        "hook_runs_in_cwd": True,
+        "agent_type": "probe",
+        "line_0": {"type": "user", "content": "Run it."},
+    }
+
+
+@pytest.mark.parametrize(
+    "line_0",
+    [
+        pytest.param(None, id="no transcript yet"),
+        pytest.param('{"type": "user", "mess', id="line 0 still written"),
+    ],
+)
+def test_a_subagent_start_with_no_whole_line_0_records_none(
+    tmp_path: Path, line_0: str | None
+) -> None:
+    shown = started(tmp_path, line_0)
+
+    assert isinstance(shown, dict)
+    assert shown["line_0"] is None

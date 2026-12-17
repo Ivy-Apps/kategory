@@ -320,7 +320,8 @@ genEvent =
                     <$> Gen.mapMaybe parseHarness genText
                     <*> Gen.maybe genAbsPath
                     <*> Gen.maybe genAbsPath
-                    <*> Gen.choice [pure ByInit, ByHarness <$> Gen.enumBounded]
+                    <*> Gen.choice
+                        [ByInit <$> Gen.maybe (AgentId <$> genText), ByHarness <$> Gen.enumBounded]
                     <*> Gen.maybe genModel
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
@@ -338,12 +339,14 @@ genEvent =
                         <*> Gen.maybe genModel
                         <*> Gen.maybe (StateName <$> genText)
                         <*> genCheckout
+                        <*> Gen.choice [pure Fresh, Continues . SpanId <$> genIJsonNatural]
                     )
         , SpanEnded . SpanId
             <$> genIJsonNatural
             <*> genSpanEnding
             <*> genResponse
             <*> Gen.maybe genSha
+        , SpanBound . SpanId <$> genIJsonNatural <*> (AgentId <$> genText)
         , EpicMoved <$> genEpicName <*> genEpicMove
         , TaskHead <$> genTaskRef <*> genSha
         , TaskDropped <$> genTaskRef

@@ -23,15 +23,16 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow (..))
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Run (RunRow (..))
+import Data.Entity.Usage qualified as Stored
 import Data.Field qualified as Field
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
-import Data.List (sortOn)
+import Data.List (minimumBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
-import Data.Ord (Down (..))
+import Data.Ord (Down (..), comparing)
 import Data.Payload.Event (dumpLine)
 import Data.Payload.Upcast (Upcasts)
 import Data.Projection (Projections (..))
@@ -57,6 +58,7 @@ import Effects.Log (
     linkedRoots,
     loggedUntil,
     openRootRead,
+    usageRow,
  )
 import Effects.Log qualified as Log
 import Effects.Store.Events (
@@ -74,13 +76,16 @@ import State.Run.Event (
     RunFlow (Reviews),
     RunId,
     Start (flow),
+    Usage (..),
     runIdText,
  )
+import State.Run.Id (SpanId (..))
 
 {- | Each run as the store keeps it, in the order they started, as the
-store's rowid keeps them, and the store's blobs by key.
+store's rowid keeps them, the store's blobs by key, and its @usage@ rows in
+the order they were stored.
 -}
-data Runs = Runs Access [(RunId, Kept)] (Map Text BlobRow)
+data Runs = Runs Access [(RunId, Kept)] (Map Text BlobRow) [Stored.UsageRow]
 
 {- | Whether the store takes writes: read-only, every lock throws, as a full
 disk or a lock held past the wait fails the real store's.
@@ -101,11 +106,11 @@ data Placed = Placed {worktree :: Text, status :: Text, since :: Int}
 
 -- | A writable store with no run.
 noRuns :: Runs
-noRuns = Runs Writable [] Map.empty
+noRuns = Runs Writable [] Map.empty []
 
 -- | The same runs, writable or not.
 withAccess :: Access -> Runs -> Runs
-withAccess access (Runs _ kept blobs) = Runs access kept blobs
+withAccess access (Runs _ kept blobs requests) = Runs access kept blobs requests
 
 runLogInMemory :: (State Runs :> es) => Upcasts -> Eff (Log : es) a -> Eff es a
 runLogInMemory upcasts = interpret $ \_ -> \case
@@ -117,16 +122,16 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     LockedAt beside run decide ->
         lockedIn upcasts run (decide . besideIn upcasts beside)
     ReadBlob key ->
-        get >>= \(Runs _ _ blobs) ->
+        get >>= \(Runs _ _ blobs _) ->
             either
                 (throwIO . userError)
                 pure
                 (blobRead key (Map.lookup (Field.encode Field.sha256 key) blobs))
-    -- Nothing reads usage back but SQL, which this double has none of: it keeps no row.
-    AppendUsage _ ->
+    AppendUsage new ->
         get >>= \case
-            Runs ReadOnly _ _ -> throwIO (userError "the run store is read-only")
-            Runs Writable _ _ -> pure ()
+            Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
+            Runs Writable kept blobs requests ->
+                put (Runs Writable kept blobs (foldl' storedOnce requests (fmap usageRow new)))
     -- The double opens no file: nothing to migrate.
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
@@ -136,7 +141,7 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         fmap fst . listToMaybe . sortOn (Down . (.since) . snd) . placedIn worktree
             <$> get
     PlaceOf run ->
-        get <&> \(Runs _ kept _) -> case lookup run kept of
+        get <&> \(Runs _ kept _ _) -> case lookup run kept of
             Just Kept {placed = Just at} -> Just (Text.unpack at.worktree)
             _ -> Nothing
     LatestReviewOf pr ->
@@ -150,6 +155,7 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , reviewed == pr
                     ]
                 )
+    SpanTotals run -> totalsIn upcasts run <$> get
     OpenGaps ->
         get
             >>= either (throwIO . userError) pure
@@ -170,8 +176,8 @@ lockedIn ::
     Upcasts -> RunId -> (Runs -> Either Unread Logged -> (Appending, a)) -> Eff es a
 lockedIn upcasts run decide =
     get >>= \case
-        Runs ReadOnly _ _ -> throwIO (userError "the run store is read-only")
-        store@(Runs Writable _ _) -> do
+        Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
+        store@(Runs Writable _ _ _) -> do
             let (write, result) = decision upcasts (decide store) (rowsIn run store)
             for_ write $ \new ->
                 either
@@ -184,7 +190,7 @@ lockedIn upcasts run decide =
 row, in the order they started.
 -}
 placedIn :: FilePath -> Runs -> [(RunId, Placed)]
-placedIn worktree (Runs _ kept _) =
+placedIn worktree (Runs _ kept _ _) =
     [ (run, at)
     | (run, Kept {placed = Just at}) <- kept
     , at.worktree == Text.pack worktree
@@ -195,13 +201,14 @@ the store's append replaces it after this write: none for rows that do not
 fold. A write with a placing event ('placingTypes') places the run anew.
 -}
 projected :: Upcasts -> RunId -> Write -> Runs -> Runs
-projected upcasts run write (Runs access kept blobs) =
+projected upcasts run write (Runs access kept blobs requests) =
     Runs
         access
         [ (found, if found == run then k {placed = placement k} else k)
         | (found, k) <- kept
         ]
         blobs
+        requests
   where
     since k
         | any ((`elem` placingTypes) . (.eventType)) (writtenRows write) =
@@ -258,6 +265,96 @@ openIn upcasts store =
     , Just (SqlText text) <- [cell "text"]
     ]
 
+-- | The requests with this row, unless one of its request and source is stored already: that one is kept.
+storedOnce :: [Stored.UsageRow] -> Stored.UsageRow -> [Stored.UsageRow]
+storedOnce requests new
+    | any (\r -> (r.requestId, r.source) == (new.requestId, new.source)) requests =
+        requests
+    | otherwise = requests <> [new]
+
+-- | A @spans@ row as the store holds it, folded from its run's rows: its key, agent, start and the totals its end stored.
+data StoredSpan = StoredSpan
+    { run :: RunId
+    , spanId :: SpanId
+    , agent :: Maybe Text
+    , startedAt :: Text
+    , ended :: Usage
+    }
+
+{- | Each span of the run and its tokens, as @v_spans@ derives them: its
+requests' sums, else what its end stored; its context peak the stored one.
+A request is its best row, OTel's over a hook's or a plugin's, and a span's
+when its agent's latest span started by the request's time is that span, in
+any run, as @v_usage@ finds it.
+-}
+totalsIn :: Upcasts -> RunId -> Runs -> Map SpanId Usage
+totalsIn upcasts run store@(Runs _ _ _ requests) =
+    Map.fromList
+        [ ( spanned.spanId
+          , totalOf
+                (Map.findWithDefault [] (spanned.run, spanned.spanId) claimed)
+                spanned.ended
+          )
+        | spanned <- spans
+        , spanned.run == run
+        ]
+  where
+    spans =
+        [ StoredSpan
+            { run = ofRun
+            , spanId = SpanId (fromIntegral span')
+            , agent = case cell "harness_agent_id" of
+                Just (SqlText named) -> Just named
+                _ -> Nothing
+            , startedAt
+            , ended =
+                Usage
+                    (count "input_tokens")
+                    (count "output_tokens")
+                    (count "cache_read_input_tokens")
+                    (count "cache_write_input_tokens")
+                    (count "context_peak_tokens")
+            }
+        | (ofRun, rows) <- rowsOf store
+        , Insert {table = "spans", values} <- (Log.projected upcasts).refold rows
+        , let cell name = lookup name (toList values)
+              count name = case cell name of
+                Just (SqlInteger n) -> Just (fromIntegral n)
+                _ -> Nothing
+        , Just (SqlInteger span') <- [cell "id"]
+        , Just (SqlText startedAt) <- [cell "started_at"]
+        ]
+    claimed =
+        Map.fromListWith
+            (flip (<>))
+            [ ((spanned.run, spanned.spanId), [request])
+            | request <- bestOf requests
+            , Just agent <- [request.agentId]
+            , spanned : _ <-
+                [ sortOn
+                    (Down . (.startedAt))
+                    [s | s <- spans, s.agent == Just agent, s.startedAt <= request.time]
+                ]
+            ]
+    totalOf spanRequests ended = case spanRequests of
+        [] -> ended
+        _ ->
+            Usage
+                (summed (.inputTokens))
+                (summed (.outputTokens))
+                (summed (.cacheReadInputTokens))
+                (summed (.cacheWriteInputTokens))
+                ended.contextPeakTokens
+          where
+            summed field = Just (fromIntegral (sum (map field spanRequests)))
+
+-- | Each request's best row: OTel's, else the first source by name.
+bestOf :: [Stored.UsageRow] -> [Stored.UsageRow]
+bestOf requests =
+    [ minimumBy (comparing (\r -> (r.source /= "otel", r.source))) rows
+    | rows <- Map.elems (Map.fromListWith (<>) [(r.requestId, [r]) | r <- requests])
+    ]
+
 -- | The runs 'placedIn' this worktree and active.
 activeIn :: FilePath -> Runs -> [RunId]
 activeIn worktree store =
@@ -266,29 +363,31 @@ activeIn worktree store =
 
 -- | The rows of every run.
 rowsOf :: Runs -> [(RunId, [EventRow])]
-rowsOf (Runs _ kept _) = [(run, k.rows) | (run, k) <- kept]
+rowsOf (Runs _ kept _ _) = [(run, k.rows) | (run, k) <- kept]
 
 -- | The run's rows edited by hand, as a store's rows are; its @runs@ row kept, the store writable again.
 editRows :: RunId -> ([EventRow] -> [EventRow]) -> Runs -> Runs
-editRows run edit (Runs _ kept blobs) =
+editRows run edit (Runs _ kept blobs requests) =
     Runs
         Writable
         [ (found, if found == run then Kept k.index (edit k.rows) k.placed else k)
         | (found, k) <- kept
         ]
         blobs
+        requests
 
 {- | The store with this batch to the run, as the store's own append writes
 it under the lock, the store writable again; or why the store refuses it,
 as its constraints do. A blob whose key is stored already is left as it is.
 -}
 written :: RunId -> Batch -> Runs -> Either String Runs
-written run Batch {write, blobs = new} (Runs _ kept blobs) = case (lookup run kept, write) of
+written run Batch {write, blobs = new} (Runs _ kept blobs requests) = case (lookup run kept, write) of
     (Nothing, Start index rows) ->
-        (\logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored)
+        ( \logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored requests
+        )
             <$> appended [] rows
     (Just k, Append rows) ->
-        (\logged -> editRows run (const logged) (Runs Writable kept stored))
+        (\logged -> editRows run (const logged) (Runs Writable kept stored requests))
             <$> appended k.rows rows
     (Nothing, Append _) -> Left "events for a run never started"
     (Just _, Start _ _) -> Left "the run was started already"
@@ -313,4 +412,4 @@ rowsIn run = fromMaybe [] . lookup run . rowsOf
 
 -- | The runs whose @runs@ row holds, oldest first, as the store's rowid orders them.
 indexed :: (RunRow -> Bool) -> Runs -> [RunId]
-indexed holds (Runs _ kept _) = [run | (run, k) <- kept, holds k.index]
+indexed holds (Runs _ kept _ _) = [run | (run, k) <- kept, holds k.index]

@@ -16,12 +16,12 @@ views =
     [ sessions
     , signals
     , steps
-    , spans
     , coverage
     , findings
     , reviews
     , sliceMerges
     , usage
+    , spans
     ]
 
 statement :: [Text] -> Text
@@ -151,21 +151,48 @@ signals =
 the hook's session stamps the span_started line, and the run is one
 conversation, so it is the lead's root session for every span, a span the
 spawner started included.
+
+A span's tokens derive from its requests in @v_usage@, keyed on the span's
+run and id: a span id is a seq, unique only within its run. A log from
+before @v_usage@ has no requests for its spans, so its span_ended totals
+stand. The context peak is not a sum, so it stays the stored column.
 -}
 spans :: Text
 spans =
     statement
         [ "CREATE VIEW v_spans AS"
-        , "-- Each subagent span with the conversation it belongs to. The columns of spans, then:"
+        , "-- Each subagent span with the conversation it belongs to and its tokens. The columns of spans, then:"
+        , "WITH"
+        , "  requests AS MATERIALIZED ("
+        , "    SELECT"
+        , "      span_run_id, span_id,"
+        , "      sum(input_tokens) AS input_tokens,"
+        , "      sum(output_tokens) AS output_tokens,"
+        , "      sum(cache_read_input_tokens) AS cache_read_input_tokens,"
+        , "      sum(cache_write_input_tokens) AS cache_write_input_tokens"
+        , "    FROM v_usage"
+        , "    WHERE span_id IS NOT NULL"
+        , "    GROUP BY span_run_id, span_id"
+        , "  )"
         , "SELECT"
         , "  spans.*,"
         , "  spans.head_revision = spans.base_revision AS no_op,"
         , "                                        -- 1: the agent ended at the commit it started at, so committed nothing."
         , "                                        -- NULL: no head_revision"
-        , "  events.session_id AS conversation_id  -- gen_ai.conversation.id: the run's root harness session."
+        , "  events.session_id AS conversation_id, -- gen_ai.conversation.id: the run's root harness session."
         , "                                        -- NULL: the line that started it named no session"
+        , "  coalesce(requests.input_tokens, spans.input_tokens) AS total_input_tokens,"
+        , "                                        -- the input of the span's requests in v_usage, else what its end"
+        , "                                        -- reported, as a log from before v_usage has. NULL: neither"
+        , "  coalesce(requests.output_tokens, spans.output_tokens) AS total_output_tokens,"
+        , "                                        -- the output, summed alike"
+        , "  coalesce(requests.cache_read_input_tokens, spans.cache_read_input_tokens) AS total_cache_read_input_tokens,"
+        , "                                        -- the input read from the cache, summed alike"
+        , "  coalesce(requests.cache_write_input_tokens, spans.cache_write_input_tokens) AS total_cache_write_input_tokens"
+        , "                                        -- the input written to the cache, summed alike"
         , "FROM spans"
         , "JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id"
+        , "LEFT JOIN requests ON requests.span_run_id = spans.run_id AND requests.span_id = spans.id"
         ]
 
 steps :: Text
@@ -222,7 +249,12 @@ sliceMerges =
 plugin's, an estimate, by an explicit rank, so a row stored later never
 displaces it. OTel sends no reasoning, so the estimate's fills it in.
 
-A row finds its run when read, never when written: an agent's row by the
+A row finds its run when read, never when written. An agent that bound a
+child run's session by @state init@ (its @session_started@ names it) is that
+child's lead: its rows go to that child run, the latest it bound by the
+row's time, else the first, as it reads its brief before it binds. Its span
+lives in the parent run, so the role, step and span still come from the span
+lookup. Any other agent's row goes by the
 span of its harness agent id started by then, with no end bound, as
 SendMessage continues an agent past its span's end. A lead's row, or one no span claims, goes to the
 root run of its session whose events span the row's time, the latest started
@@ -247,6 +279,10 @@ usage =
         , "  ),"
         , "  agents AS MATERIALIZED ("
         , "    SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL"
+        , "  ),"
+        , "  leads AS MATERIALIZED ("
+        , "    SELECT data ->> '$.agent' AS harness_agent_id, run_id, time FROM events"
+        , "    WHERE type = 'session_started' AND data ->> '$.agent' IS NOT NULL"
         , "  ),"
         , "  ranked AS ("
         , "    SELECT"
@@ -276,7 +312,20 @@ usage =
         , "  coalesce(ranked.reasoning_output_tokens, ranked.reported_reasoning) AS reasoning_output_tokens,"
         , "                                        -- the row's own, else another source's for the request. NULL: none reported"
         , "  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
-        , "  coalesce(span.run_id, ("
+        , "  ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,"
+        , "                                        -- 1: run_id's lead sent it: the session's own, or the agent whose"
+        , "                                        -- state init bound that run"
+        , "  coalesce(("
+        , "    SELECT leads.run_id FROM leads"
+        , "    WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time"
+        , "    ORDER BY leads.time DESC"
+        , "    LIMIT 1"
+        , "  ), ("
+        , "    SELECT leads.run_id FROM leads"
+        , "    WHERE leads.harness_agent_id = ranked.agent_id"
+        , "    ORDER BY leads.time"
+        , "    LIMIT 1"
+        , "  ), span.run_id, ("
         , "    SELECT roots.run_id FROM roots"
         , "    WHERE roots.session_id = ranked.session_id"
         , "      AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
@@ -287,11 +336,15 @@ usage =
         , "    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
         , "    ORDER BY roots.started_at DESC"
         , "    LIMIT 1"
-        , "  )) AS run_id,                         -- the run of the agent's span, else the latest root run whose session's"
-        , "                                        -- events span the row's time, else the latest the session was in by then."
-        , "                                        -- NULL: in no run"
+        , "  )) AS run_id,                         -- the child run the agent leads, else the run of the agent's span, else"
+        , "                                        -- the latest root run whose session's events span the row's time, else"
+        , "                                        -- the latest the session was in by then. NULL: in no run"
         , "  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent"
-        , "  span.step                             -- the step the agent was spawned at. NULL: no span, or none recorded"
+        , "  span.step,                            -- the step the agent was spawned at. NULL: no span, or none recorded"
+        , "  span.id AS span_id,                   -- the agent's span, in the run that started it: a child run's lead's"
+        , "                                        -- is in the parent run. NULL: no span"
+        , "  span.run_id AS span_run_id            -- the run that started that span: with span_id, the span's key."
+        , "                                        -- NULL: no span"
         , "FROM ranked"
         , "LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
         , "  SELECT run_id, id FROM agents"

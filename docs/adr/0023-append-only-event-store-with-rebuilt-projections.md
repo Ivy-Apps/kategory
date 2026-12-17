@@ -49,10 +49,21 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `estimated`. An explicit rank decides, so no row stored later displaces
   an OTel row, and the view is the same whatever order the rows came in.
   OTel reports no reasoning, so an OTel row takes the request's reasoning
-  from its estimate's row. The run is resolved when read: an agent's row
-  by its span's harness agent id. Else the latest root run whose session's
+  from its estimate's row. The run is resolved when read: a child run's
+  lead's row goes to the child run whose `session_started` names its
+  agent. Else an agent's row goes by its span's harness agent id. Its role,
+  step and span always come from the span. Else the latest root run whose session's
   events span the row's time, as runs of one session may overlap. Else the
   latest root run its session was in by then.
+- **Token totals derive from `v_usage`.** No hook event carries a summed
+  usage: an agentStop carries its `requests`, and a hand-back none. A new
+  `span_ended` stores no tokens. `v_spans` sums each span's `v_usage` rows,
+  else falls back to the totals an old `span_ended` stored, per span, since
+  a run may straddle the change. A run's total is its spans' totals plus
+  its lead's own rows plus the rows of its agents that no span binds. A
+  run whose span ended with stored totals, from an old log, skips that
+  last part, so no row counts twice. A span's context peak is not
+  derived: a new span leaves it null. The old keys still decode, so no event version changes.
 - **Harness token quirks live in one kernel module.** Each harness counts
   tokens its own way. `State.Protocol.Usage` normalizes every source to
   the OpenTelemetry GenAI conventions (input includes the cache, output
@@ -95,6 +106,11 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
   `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
+  An optional key that changes what an older kernel's fold makes of the
+  event is safe only beside a type that kernel cannot read. So
+  `span_started`'s `continues` (an OpenTelemetry span Link to the span a
+  resumed agent continues) is always followed by its `span_bound`: an older
+  kernel reads that as `Unknown` and refuses to append to or resume the log.
 - **Decode is total.** Every row decodes to one of three cases:
 
   | Case | Meaning | The run |

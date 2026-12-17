@@ -43,7 +43,6 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
-    Usage,
     Verdict,
     emit_event,
     parse_event,
@@ -594,9 +593,6 @@ CHILD_REQUEST = Request(
     30,
     reasoning=7,
 )
-CHILD_USAGE = Usage(
-    input=125, output=37, cache_read=20, cache_write=5, context_peak=125
-)
 
 
 def test_a_completed_child_hands_its_last_reply_back_then_stops() -> None:
@@ -610,7 +606,6 @@ def test_a_completed_child_hands_its_last_reply_back_then_stops() -> None:
             Tool.HANDBACK,
             {"message": "READY abc"},
             harness=HARNESS,
-            usage=CHILD_USAGE,
         ),
         AgentStop(
             SESSION,
@@ -618,7 +613,6 @@ def test_a_completed_child_hands_its_last_reply_back_then_stops() -> None:
             Spawned(WORKER),
             (AgentId("ses_other"),),
             harness=HARNESS,
-            usage=CHILD_USAGE,
             requests=(CHILD_REQUEST,),
         ),
     )
@@ -638,7 +632,7 @@ def test_a_hand_back_is_the_text_of_the_child_last_message() -> None:
             pytest.fail(f"not a hand-back then a stop: {other!r}")
 
 
-def test_a_cancelled_child_only_stops_with_what_it_spent() -> None:
+def test_a_cancelled_child_only_stops_with_its_requests() -> None:
     assert parse_opencode(ended("cancelled", [CHILD_CALL]), TOOLS) == (
         AgentStop(
             SESSION,
@@ -646,7 +640,6 @@ def test_a_cancelled_child_only_stops_with_what_it_spent() -> None:
             Spawned(WORKER),
             (),
             harness=HARNESS,
-            usage=CHILD_USAGE,
             requests=(CHILD_REQUEST,),
         ),
     )
@@ -662,15 +655,15 @@ def test_a_child_end_state_opencode_does_not_name_is_refused() -> None:
         _ = parse_opencode(ended("paused", [CHILD_CALL]), TOOLS)
 
 
-def test_a_child_with_no_finished_model_call_hands_back_nothing_and_spent_none() -> (
+def test_a_child_with_no_finished_model_call_hands_back_nothing_and_no_request() -> (
     None
 ):
     in_flight = assistant("msg_1", None, completed=None)
 
     match parse_opencode(ended("completed", [in_flight]), TOOLS):
         case (
-            BeforeTool(input=handed, usage=None),
-            AgentStop(usage=None, requests=()),
+            BeforeTool(input=handed),
+            AgentStop(requests=()),
         ):
             assert handed == {"message": ""}
         case other:
@@ -816,7 +809,7 @@ def test_the_root_going_idle_stops_the_lead_with_its_running_children() -> None:
     )
 
 
-def test_the_leads_stop_names_its_requests_but_no_usage() -> None:
+def test_the_leads_stop_names_its_requests() -> None:
     assert parse_opencode(idle(messages=[CHILD_CALL]), TOOLS) == (
         AgentStop(
             SESSION, CWD, BUILD_LEAD, (), harness=HARNESS, requests=(CHILD_REQUEST,)
@@ -1220,65 +1213,6 @@ def stop_of(payload: JsonObject) -> AgentStop:
             pytest.fail(f"no stop: {other!r}")
 
 
-@pytest.mark.parametrize("state", ["completed", "cancelled"])
-def test_a_child_stop_sums_its_calls_and_peaks_at_the_largest_context(
-    state: str,
-) -> None:
-    # The larger context comes first, so the peak is not merely the newest.
-    messages = [
-        assistant("msg_1", call_tokens(10, read=200, output=3)),
-        assistant("msg_2", call_tokens(100, read=20, write=5, output=30, reasoning=7)),
-    ]
-
-    assert stop_of(ended(state, messages)).usage == Usage(
-        input=335, output=40, cache_read=220, cache_write=5, context_peak=210
-    )
-
-
-@given(
-    st.sampled_from(["completed", "cancelled"]),
-    st.lists(finished_messages, max_size=3),
-    st.lists(finished_messages, max_size=3),
-)
-def test_a_child_stop_spends_what_its_earlier_and_later_calls_spend(
-    state: str, earlier: list[Json], later: list[Json]
-) -> None:
-    whole = stop_of(ended(state, earlier + later)).usage
-    first = stop_of(ended(state, earlier)).usage
-    second = stop_of(ended(state, later)).usage
-
-    assert totals(whole) == tuple(
-        a + b for a, b in zip(totals(first), totals(second), strict=True)
-    )
-    assert peak(whole) == max(peak(first), peak(second))
-
-
-def totals(usage: Usage | None) -> tuple[int, int, int, int]:
-    """A stop's summed counts, nothing spent as 0."""
-    match usage:
-        case None:
-            return (0, 0, 0, 0)
-        case Usage(
-            input=int(sent),
-            output=int(out),
-            cache_read=int(read),
-            cache_write=int(wrote),
-        ):
-            return (sent, out, read, wrote)
-        case other:
-            pytest.fail(f"a stop's usage leaves a count out: {other!r}")
-
-
-def peak(usage: Usage | None) -> int:
-    match usage:
-        case None:
-            return 0
-        case Usage(context_peak=int(most)):
-            return most
-        case other:
-            pytest.fail(f"a stop's usage names no context peak: {other!r}")
-
-
 @given(interleaved_messages())
 def test_a_stop_names_one_request_per_finished_message_with_its_counts_raw(
     drawn: tuple[list[JsonObject], list[JsonObject]],
@@ -1302,15 +1236,6 @@ def test_a_stop_names_one_request_per_finished_message_with_its_counts_raw(
         for message in finished
         for tokens in [cast("JsonObject", message["tokens"])]
     ]
-
-
-@given(st.lists(finished_messages, max_size=4))
-def test_a_child_hand_back_spends_what_its_stop_does(messages: list[Json]) -> None:
-    match events_of(ended("completed", messages)):
-        case (BeforeTool(usage=handed), AgentStop(usage=stopped)):
-            assert handed == stopped
-        case other:
-            pytest.fail(f"not a hand-back then a stop: {other!r}")
 
 
 @given(
@@ -1738,24 +1663,13 @@ def comparable(line: str) -> JsonObject:
     runs as an agent, its default `build` too, and Claude's as none without
     --agent: SAME_CALLERS holds the role to Claude's), a spawn's output but
     for `agentId` (Claude's has its own fields), a hand-back's call
-    (OpenCode's is no tool call, so it names none), a usage's context peak
-    (Claude Code's adapter reads the child's whole transcript, OpenCode's
-    plugin its messages, of a different count each here), a stop's requests
+    (OpenCode's is no tool call, so it names none), a stop's requests
     (each harness keys, times and sources its own) and the stopping agent
     among its stop's running ones (Claude Code still lists a background child
     at its own stop, as AgentStop allows)."""
     event = cast("JsonObject", json.loads(line))
     del event["harness"], event["transcript_path"], event["launch_dir"]
     del event["lead_role"]
-    match event:
-        case {"usage": dict() as usage}:
-            event["usage"] = {
-                key: count
-                for key, count in usage.items()
-                if key != "context_peak_tokens"
-            }
-        case _:
-            pass
     match event:
         case {"tool": "delegate", "output": {"agentId": child}}:
             return event | {"output": {"agentId": child}}

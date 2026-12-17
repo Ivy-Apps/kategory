@@ -163,9 +163,6 @@ expect: state init
 == begin spawned worker, leads a fork, worker
 state: this lead's run is driven by `state`. Its first command is the `state init` line in its prompt, as written; then `state next`, until it prints DONE.
 expect: state init
-== begin spawned worker, unresolved, worker
-state: this worker's brief is printed by `state brief --self`: with several open jobs, it lists a `state brief` line for each, and the id in the prompt names the one.
-expect: state brief
 == begin typed skill, engineer
 flow: engineer
 state: this skill begins with `state`: `state init ...`, then `state next`.

@@ -452,10 +452,6 @@ first_case() {
       agent=(--agent "$target")
       prompt="Your brief's first line: state init --notes $run/notes/$n --child"$'\n'"Fuel: $fuel"$'\n'"$text"
       ;;
-    "begin spawned worker, unresolved")
-      agent=(--agent "$target")
-      prompt="Your job: s1"$'\n'"Fuel: $fuel"$'\n'"$text"
-      ;;
     *)
       echo "harness-dry-run: a case kind the first flow does not know: $base" >&2
       return

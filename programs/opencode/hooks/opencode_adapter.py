@@ -92,8 +92,8 @@ call and its `agentStop`, as Claude Code sends them; the hand-back names no
 call, as no tool call made it. Its `agentStop` names no `final_message`: the
 last reply is the hand-back already. A `cancelled` child only stops. An
 `error` one gives no event: its own `failed` envelope is its agentError, and
-no agentStop follows one. A lead stops when it goes idle, with its requests
-and no usage, as Claude Code's lead. The session is the root's, so a child's
+no agentStop follows one. A lead stops when it goes idle, with its requests,
+as Claude Code's lead. The session is the root's, so a child's
 bindings sit beside its lead's; the child is the agent, named by its own
 session id.
 
@@ -168,7 +168,6 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
-    Usage,
     Verdict,
     as_list,
     as_str,
@@ -814,8 +813,8 @@ def idled(
     calls: Sequence[ModelCall],
 ) -> tuple[Event, ...]:
     """Only the lead going idle is a stop: a child stops when its end reaches
-    its parent (child_ended). The lead's stop names its requests but no
-    usage, as Claude Code's lead does."""
+    its parent (child_ended). The lead's stop names its requests, as Claude
+    Code's does."""
     match caller:
         case Root():
             return (
@@ -898,22 +897,6 @@ def plugin_requests(calls: Sequence[ModelCall]) -> tuple[Request, ...]:
     )
 
 
-def calls_usage(calls: Sequence[ModelCall]) -> Usage | None:
-    """The calls' sum in the neutral kinds, None with no call: `input` holds
-    the cache, `output` the reasoning."""
-    match calls:
-        case []:
-            return None
-        case _:
-            return Usage(
-                sum(call.context for call in calls),
-                sum(call.output + call.reasoning for call in calls),
-                sum(call.cache_read for call in calls),
-                sum(call.cache_write for call in calls),
-                max(call.context for call in calls),
-            )
-
-
 def context_size(calls: Sequence[ModelCall]) -> ContextSize | None:
     """The context the newest finished call sent, and the one before it. The
     call whose tool this is may still be in flight, so this can lag it by
@@ -938,13 +921,11 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
     messages: list[Json],
 ) -> tuple[Event, ...]:
     """A completed child's hand-back, its last reply, and its stop; a
-    cancelled one's stop. Each carries the tokens it spent, the stop its
-    requests too. The child is running no more, whatever the plugin last
+    cancelled one's stop, which carries its requests. The child is running no more, whatever the plugin last
     saw. A running one has not ended; a failed one's agentError comes in its
     own failed envelope."""
     still = tuple(agent for agent in running if agent != child.id)
     calls = model_calls(messages)
-    usage = calls_usage(calls)
     caller = Spawned(child)
     stopped = AgentStop(
         session,
@@ -952,7 +933,6 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
         caller,
         still,
         harness=HARNESS,
-        usage=usage,
         requests=plugin_requests(calls),
     )
     match state:
@@ -969,7 +949,6 @@ def child_ended(  # noqa: PLR0913 - each a fact of the envelope its events carry
                 Tool.HANDBACK,
                 {"message": last_reply(messages)},
                 harness=HARNESS,
-                usage=usage,
             )
             return (handback, stopped)
         case ChildEnd.CANCELLED:

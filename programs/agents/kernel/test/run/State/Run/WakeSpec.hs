@@ -19,6 +19,7 @@ import State.Run.Event (
     Harness (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     TokenWord (..),
     Told (..),
@@ -253,6 +254,7 @@ spawnedLog parents events =
                 Nothing
                 Nothing
                 NoRepo
+                Fresh
             )
 
 now :: UTCTime

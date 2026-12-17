@@ -81,22 +81,30 @@ the raw `tool_name`, `duration_ms`, a Bash `command` cut to 200 characters,
 line of `error`, `interrupted` from `is_interrupt`, else `_OTHER`. A line it
 cannot write is lost silently: the answer and exit stay the same. A
 `SubagentHandback` call
-and a `SubagentStop` carry the subagent's `usage`: the sum over its whole
-transcript (`subagents/agent-<id>.jsonl`), each request once by its last
-line per `requestId`, `input_tokens` with what the cache read and wrote. Not
-the `Agent` result's `usage`: per the hooks docs it covers the final request
-only. They carry its `response_model` too: the last `message.model` of that
-transcript, skipping `<synthetic>`, which Claude writes on lines it made
-itself, with no `requestId`. A `SubagentStop` and the lead's `Stop` carry
-`requests`: each request of the agent's whole transcript, the lead's its own
-file, from the same per-request lines. They are Claude's raw counts:
-`input_tokens` without the cache, unlike `usage`'s, the cache writes and their
-5m/1h split, `output_tokens` with the thinking, and the thinking from
+and a `SubagentStop` carry the subagent's `response_model`: the last
+`message.model` of its whole transcript (`subagents/agent-<id>.jsonl`),
+skipping `<synthetic>`, which Claude writes on lines it made itself, with no
+`requestId`. A `SubagentStop` and the lead's `Stop` carry `requests`: each
+request of the agent's whole transcript, the lead's its own file, once by
+its last line per `requestId`. They are Claude's raw counts: `input_tokens`
+without the cache, the cache writes and their 5m/1h split, `output_tokens`
+with the thinking, and the thinking from
 `output_tokens_details.thinking_tokens`, beside `timestamp`, `message.model`
-and `effort`. A line lacking a time, model or count is no request. The lead's
-`usage` stays null: its requests ride beside it. A
+and `effort`. A line lacking a time, model or count is no request. No event
+carries a summed `usage`: a span's and a run's token totals derive from
+`v_usage`, so the `Agent` result's `usage`, which per the hooks docs covers
+the final request only, is never read. A log from before `v_usage` keeps
+the totals its `span_ended` events stored, and `v_spans` falls back to them
+per span. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
 `$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
+
+Every subagent event names the agent's `prompt` (`agent.prompt`): the text
+of line 0 of its own transcript, a `user` line whose `message.content` is
+the spawn's prompt byte for byte. Claude's hooks never send the prompt, and
+that format is undocumented: a line 0 that does not match, or none yet,
+gives none. `probe-agents-hooks` pins that there is no line 0 yet at
+`SubagentStart`: a worker binds by its prompt at its next hook.
 
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
 one (only when the agent's last block is text), else the last text of the
@@ -139,11 +147,19 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   prints. The run store places the run at its worktree, and no pointer file
   exists. `PostToolUse` on `Bash` binds the caller
   when the command ran `state init`, `state init --resume <run>` too, and
-  records `session_started` (trigger `init`) when another session bound the run last; on `Agent`, `tool_response.agentId` binds a spawned worker to
-  its spawner's run and links it to the span its spawn's `tool_use_id`
-  opened. It fires at launch for a background spawn, after the
-  hand-back for a foreground one, so a hand-back seen first is stashed in
-  `handback-<agent_id>.json` and recorded at the bind.
+  records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
+  the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
+  same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
+  named. A spawned worker binds at its `SubagentStart` to the newest open
+  span of its role no agent holds whose brief equals its `prompt`, and to
+  that span's run; with no prompt yet, at its first later hook that names
+  one, before a hand-back is recorded. Identical prompts of one role are
+  interchangeable spans. No hook rewrites the spawn's input. On `Agent`,
+  `tool_response.agentId` binds a worker still unbound to the span its
+  spawn's `tool_use_id` opened. It fires at launch for a background spawn,
+  after the hand-back for a foreground one. A hand-back seen before any
+  bind is stashed in `handback-<agent_id>.json` and recorded at the bind.
+  Each bind logs `span_bound`.
 - **Resolution.** A hook acts on the caller's bound run; only the lead falls
   back to its `cwd`, the live run the store places at that worktree. A
   subagent's `cwd` is its spawner's. Once the bound
@@ -176,11 +192,12 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   role.
 - **Begin.** `SubagentStart` tells a lead role, and a review-lead at a
   review fork, its run starts at the `state init` line in its prompt. A
-  worker in a run gets one job's brief: the one open span of its role no
-  other agent holds, which it binds. With
-  none or several, or a reply over the 10,000-unit context cap, it gets one
-  line naming `state brief --self`. An agent already bound keeps its job.
-  With no run in its cwd, a worker gets nothing: its prompt is its brief.
+  worker in a run gets the brief of the span it binds by its prompt
+  (**Binding**); with no prompt, the one open span of its role no other
+  agent holds. A brief over the 10,000-unit context cap prints the
+  `state brief` command that reads it. A worker it cannot bind yet gets
+  nothing: its prompt is its brief. An agent already bound keeps its job.
+  With no run in its cwd, a worker gets nothing either.
   `UserPromptExpansion` of a typed lead skill (`/engineer`,
   `/10x-engineer` or `/architect`), and `PreToolUse` on `Skill`
   naming one, tell it to begin with `state` and mark it a lead. The typed

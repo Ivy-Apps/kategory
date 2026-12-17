@@ -277,6 +277,8 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
+    SpanStart (..),
     Start (..),
     StateName (..),
     Stop,
@@ -934,6 +936,7 @@ runStart = \case
     GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
+    SpanBound _ _ -> Nothing
     EpicMoved _ _ -> Nothing
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
@@ -1013,6 +1016,7 @@ outcomeOf = \case
     GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
+    SpanBound _ _ -> Nothing
     EpicMoved _ _ -> Nothing
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
@@ -1245,6 +1249,7 @@ applyArm g state n = \case
     Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
+    SpanBound _ _ -> going (Right state)
     -- A gap's fix may land after its run stopped or finished: taken in any state.
     GapMoved target move ->
         (\after -> after {refused = Nothing})
@@ -1254,7 +1259,12 @@ applyArm g state n = \case
         (\after -> after {refused = Nothing})
             <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
-    SpanStarted start ->
+    {- A continuation is the same worker at work again: open, so its end
+    and the drain count it, but on no plan node, so it spends no reviewer or
+    verifier budget, and its end moves or fails none. -}
+    SpanStarted SpanStart {role, family, origin = Continues _} ->
+        going (Right state {workers = state.workers <> [Worker role family n OnNoNode]})
+    SpanStarted start@SpanStart {origin = Fresh} ->
         let worker =
                 Worker
                     start.role
@@ -2861,6 +2871,7 @@ reviewerRefused state = \case
     GapSame _ _ -> Right ()
     SpanStarted _ -> Right ()
     SpanEnded {} -> Right ()
+    SpanBound _ _ -> Right ()
     EpicMoved _ _ -> Right ()
     TaskHead _ _ -> Right ()
     TaskBaseChanged {} -> Right ()

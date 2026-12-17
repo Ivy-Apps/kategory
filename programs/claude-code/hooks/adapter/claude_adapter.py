@@ -11,15 +11,17 @@ name is `other`, which only hooks naming no tools see.
 
 A shell call's `history` and a tool result's `context` come from the calling
 agent's own transcript, its last TAIL_BYTES only. A subagent's hand-back and
-its stop carry the `usage` of its whole transcript and its `response_model`,
-the last `message.model` there but `<synthetic>`, and a session's end the
-context peak of the lead's. Every stop, the lead's too, carries the
-`requests` of the agent's whole transcript, each by its last line, as Claude
-counted them; the lead's span `usage` stays none. A stop's `final_message`
+its stop carry the `response_model` of its whole transcript, the last
+`message.model` there but `<synthetic>`, and a session's end the context peak
+of the lead's. Every stop, the lead's too, carries the `requests` of the
+agent's whole transcript, each by its last line, as Claude counted them: the
+kernel sums them, so no event carries a summed usage. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
-the end of its transcript to the turn's prompt. A transcript it cannot read
-gives none: they are facts a hook may use, never a reason to fail the call.
+the end of its transcript to the turn's prompt. Every subagent event names
+the agent's `prompt`, the text of line 0 of its own transcript. A transcript
+it cannot read gives none: they are facts a hook may use, never a reason to
+fail the call.
 
 A StopFailure is the neutral `agentError`, Claude's `error` mapped to a
 neutral kind, and a SessionEnd `sessionEnded`: Claude ignores what either
@@ -103,7 +105,6 @@ from agent_hook import (
     ToolCallEnded,
     ToolName,
     ToolShape,
-    Usage,
     Verdict,
     WatchdogWait,
     append_tool_call,
@@ -135,12 +136,14 @@ type ReadBackwards = Callable[[Path], Iterable[bytes]]
 @dataclass(frozen=True, slots=True)
 class Reads:
     """The ways the adapter reads a transcript: its tail, enough for the
-    recent facts; the whole file, for the tokens of every request; or back
-    from its end, as far as the last turn goes."""
+    recent facts; the whole file, for the tokens of every request; back
+    from its end, as far as the last turn goes; or its first line alone, the
+    prompt."""
 
     tail: ReadLines
     whole: ReadLines
     backwards: ReadBackwards
+    head: ReadLines
 
 
 # Enough for two model calls unless a single result is larger, which only
@@ -161,7 +164,7 @@ def main() -> None:
         event = parse_hook(
             payload,
             tools,
-            Reads(tail_lines, whole_lines, lines_backwards),
+            Reads(tail_lines, whole_lines, lines_backwards, head_lines),
             os.environ.get("CLAUDE_PROJECT_DIR"),
         )
         ended = tool_call_ended(payload, tools, end)
@@ -370,7 +373,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return SessionStart(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 Source(source),
                 HARNESS,
                 session_transcript,
@@ -383,7 +386,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "tool_name": str(name),
             "tool_input": dict() as tool_input,
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             tool = vendor_free(tools, name)
             handed_back = (
                 spanned(
@@ -409,7 +412,6 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 harness=HARNESS,
                 transcript=session_transcript,
                 call=parse_call(payload.get("tool_use_id")),
-                usage=agent_usage(handed_back),
                 response_model=answering_model(handed_back),
             )
         case {
@@ -420,7 +422,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "tool_input": dict() as tool_input,
             "tool_response": output,
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             return AfterTool(
                 SessionId(session),
                 Path(cwd),
@@ -440,7 +442,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "session_id": str(session),
             "cwd": str(cwd),
         }:
-            match parse_caller(payload):
+            match calling(payload, read.head):
                 case Spawned(agent=agent):
                     return AgentStart(
                         SessionId(session),
@@ -460,7 +462,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return PromptExpansion(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 SkillName(skill),
                 typed_args(payload),
                 harness=HARNESS,
@@ -471,7 +473,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             "session_id": str(session),
             "cwd": str(cwd),
         }:
-            caller = parse_caller(payload)
+            caller = calling(payload, read.head)
             own = transcript(payload.get("transcript_path"), caller, read.whole)
             stopped = spanned(own, caller)
             return AgentStop(
@@ -481,7 +483,6 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 running_agents(payload.get("background_tasks")),
                 harness=HARNESS,
                 transcript=session_transcript,
-                usage=agent_usage(stopped),
                 response_model=answering_model(stopped),
                 final_message=closing_message(payload, caller, read.tail),
                 waits=lead_waits(
@@ -497,7 +498,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             return AgentError(
                 SessionId(session),
                 Path(cwd),
-                parse_caller(payload),
+                calling(payload, read.head),
                 error_kind(payload.get("error")),
                 error_detail(payload),
                 harness=HARNESS,
@@ -611,6 +612,38 @@ def typed_args(payload: JsonObject) -> str | None:
             return None
 
 
+def calling(payload: JsonObject, read: ReadLines) -> Caller:
+    """The caller, a subagent with the prompt it was spawned with: the text
+    of line 0 of its own transcript. Claude's hooks never send the prompt, so
+    this reads an undocumented transcript format: a line 0 that does not
+    match, or none yet, gives no prompt."""
+    match parse_caller(payload), payload.get("transcript_path"):
+        case Spawned(agent=Agent(id=str(agent_id)) as agent), str(main):
+            own = subagent_transcript(main, agent_id)
+            return Spawned(replace(agent, prompt=spawn_prompt(read(own))))
+        case caller, _:
+            return caller
+
+
+def spawn_prompt(lines: Sequence[bytes]) -> str | None:
+    """The prompt line 0 holds: a `user` line whose content is the prompt's
+    text, as Claude writes it before the agent's first request. A line 0
+    still being written does not parse, so it gives none."""
+    match lines:
+        case [first, *_]:
+            try:
+                parsed = parse_json(first.decode())
+            except ValueError:
+                return None
+        case _:
+            return None
+    match parsed:
+        case {"type": "user", "message": {"content": str(prompt)}}:
+            return prompt
+        case _:
+            return None
+
+
 def parse_caller(payload: JsonObject) -> Caller:
     """Claude names a subagent by `agent_id` and its type, `agent_type`. The
     lead has no `agent_id`: under `--agent` (or settings' `agent`) its
@@ -674,7 +707,8 @@ class ToolUse:
 @dataclass(frozen=True, slots=True)
 class ModelLine:
     """One content block of a model call: the transcript writes each block as
-    its own line, every one with the call's usage: each count it reports.
+    its own line, every one with the call's usage. `input` is all the
+    context the call sent, None unless it reports every count of it;
     `context` is the context it sent from the counts it reports, 0 with none;
     `texts` the text it wrote, none blank; `model` the model that answered,
     None when the line names none or Claude wrote the line itself.
@@ -683,7 +717,7 @@ class ModelLine:
     when the line lacks a fact it needs."""
 
     request_id: RequestId | None
-    usage: Usage
+    input: int | None
     context: int
     tool_uses: list[ToolUse]
     texts: list[str]
@@ -704,10 +738,24 @@ def transcript(path: Json, caller: Caller, read: ReadLines) -> list[ModelLine]:
         case _, Spawned(agent=Agent(id=None)):
             return []
         case str(main), Spawned(agent=Agent(id=str(agent_id))):
-            own = Path(main).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+            own = subagent_transcript(main, agent_id)
         case _:
             return []
     return [line for raw in read(own) if (line := parse_model_line(raw)) is not None]
+
+
+def subagent_transcript(main: str, agent_id: str) -> Path:
+    return Path(main).with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
+
+
+def head_lines(path: Path) -> list[bytes]:
+    """The file's first line alone; none when it cannot be read, as
+    tail_lines."""
+    try:
+        with path.open("rb") as file:
+            return file.readline().splitlines()
+    except OSError:
+        return []
 
 
 def tail_lines(path: Path) -> list[bytes]:
@@ -756,7 +804,7 @@ def whole_lines(path: Path) -> list[bytes]:
 
 
 def spanned(lines: list[ModelLine], caller: Caller) -> list[ModelLine]:
-    """The model calls a span's usage sums: a subagent's own, from its whole
+    """The model calls a span's model is read from: a subagent's own, from its whole
     transcript, for its subagents write their own. The lead runs no span, so
     it has none."""
     match caller:
@@ -808,28 +856,11 @@ def last_text(lines: list[ModelLine]) -> str | None:
     )
 
 
-def agent_usage(lines: list[ModelLine]) -> Usage | None:
-    """The sum over the agent's requests and their context peak. A count is
-    summed only when every request reports it, and there is none with no
-    request."""
-    match [line.usage for line in requests(lines)]:
-        case []:
-            return None
-        case usages:
-            return Usage(
-                summed([usage.input for usage in usages]),
-                summed([usage.output for usage in usages]),
-                summed([usage.cache_read for usage in usages]),
-                summed([usage.cache_write for usage in usages]),
-                context_peak(lines),
-            )
-
-
 def context_peak(lines: list[ModelLine]) -> int | None:
     """The most context one request sent: the largest `input` of a request,
     None when none reports it."""
     return max(
-        (line.usage.input for line in requests(lines) if line.usage.input is not None),
+        (line.input for line in requests(lines) if line.input is not None),
         default=None,
     )
 
@@ -847,11 +878,6 @@ def requests(lines: list[ModelLine]) -> list[ModelLine]:
     names no request: Claude wrote it itself (`<synthetic>`)."""
     last = {line.request_id: line for line in lines if line.request_id is not None}
     return list(last.values())
-
-
-def summed(counts: list[int | None]) -> int | None:
-    known = [count for count in counts if count is not None]
-    return sum(known) if len(known) == len(counts) else None
 
 
 def shell_history(
@@ -912,7 +938,7 @@ def parse_model_line(line: bytes) -> ModelLine | None:
                 RequestId(request_id)
                 if isinstance(request_id, str) and request_id
                 else None,
-                request_usage(message.get("usage")),
+                sent_tokens(message.get("usage")),
                 context_tokens(message.get("usage")),
                 [
                     use
@@ -1020,10 +1046,10 @@ def answered_by(model: Json) -> ModelId | None:
             return None
 
 
-def request_usage(usage: Json) -> Usage:
-    """One request's counts in the contract's terms. Claude's `input_tokens`
-    leaves out what the cache read and wrote, so `input`, all the context the
-    request sent, adds both, and is known only when all three are."""
+def sent_tokens(usage: Json) -> int | None:
+    """All the context a request sent. Claude's `input_tokens` leaves out what
+    the cache read and wrote, so this adds both, and is known only when all
+    three are."""
     match usage:
         case dict() as counts:
             fresh, read, written = (
@@ -1036,17 +1062,16 @@ def request_usage(usage: Json) -> Usage:
             )
             match fresh, read, written:
                 case int(), int(), int():
-                    sent = fresh + read + written
+                    return fresh + read + written
                 case _:
-                    sent = None
-            return Usage(sent, claude_count(counts, "output_tokens"), read, written)
+                    return None
         case _:
-            return Usage()
+            return None
 
 
 def context_tokens(usage: Json) -> int:
     """All the context a call sent, from the counts it reports: fresh input
-    plus what the cache read and wrote. Unlike a span's `input`, a call that
+    plus what the cache read and wrote. Unlike `sent_tokens`, a call that
     leaves a count out still sizes its context: the guard needs one."""
     match usage:
         case dict() as counts:

@@ -43,7 +43,10 @@ safe:
   lead pipes the hand-back into `state handback <role>`.
 - **Each subagent is a span.** The spawn hook logs `span_started` with the
   brief in full; the hand-back, or a stop with none, logs `span_ended` with
-  the hand-back text. A spawn whose child is a run (a review-lead under an
+  the hand-back text. The agent binds to its span by its prompt, which the
+  hook contract names as `agent.prompt`: at its start, the newest open span
+  of its role no agent holds whose brief equals the prompt, else at its
+  first later hook that names one. `span_bound` logs the bind. A spawn whose child is a run (a review-lead under an
   engineer, an engineer under a 10x, a delegate) opens a span that is
   telemetry only: the spawned lead's own hooks end it, and the child run's
   hand-back never does. The parent's await counts the child runs alone.

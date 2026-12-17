@@ -1004,20 +1004,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 said `shouldBe` Just brief
 
         it
-            "gives a reviewer started while two reviewers' spans are open the line naming state brief --self"
+            "gives a reviewer started while two reviewers' spans are open its own brief, by its prompt"
             $ \world -> do
                 grouped world
                 _ <- spawn world "r1" "blockers"
                 _ <- spawn world "r2" "G1"
 
-                said <- started world "r1"
-                self <- state world ["brief", "--self"]
+                said <-
+                    contextOf
+                        <$> hook
+                            world
+                            "begin"
+                            (withPrompt "Reviewer: blockers\nReview it.\n" (agentStartedAs "reviewer" "r1"))
 
-                said `shouldSatisfy` maybe False ("`state brief --self`" `Text.isInfixOf`)
-                filter ("fix: " `Text.isPrefixOf`) self.err
-                    `shouldBe` [ "fix: state brief reviewer --reviewer blockers"
-                               , "fix: state brief reviewer --reviewer G1"
-                               ]
+                brief <- briefOf world "blockers"
+                said `shouldBe` Just brief
 
         it
             "gives a respawn every line of its slot's first brief, and what the first attempt left"
@@ -1072,6 +1073,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         fifth.out
                     )
                     `shouldBe` (4, 4, True)
+
+        it
+            "counts a failed reviewer resumed and failing again as one of its slot's workers"
+            $ \world -> do
+                grouped world
+                for_ ["a1", "a2", "a3"] $ \agent -> do
+                    spawnReviewer world agent "G1"
+                    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+
+                _ <- hook world "begin" (agentStartedAs "reviewer" "a3")
+                _ <-
+                    hook world "handback" (handedBackBy "reviewer" "a3" "FAILED\nIt broke again.\n")
+
+                advised <- spawnsAdvised world
+                filter ("--reviewer G1" `Text.isInfixOf`) advised `shouldSatisfy` (not . null)
 
     describe "each reviewer's hand-back, read as it ends" $ do
         it

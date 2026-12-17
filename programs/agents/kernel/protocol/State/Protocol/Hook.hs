@@ -78,6 +78,7 @@ module State.Protocol.Hook (
     Gate (..),
     wants,
     keyOf,
+    spawnedBegin,
     Delivery (..),
     delivery,
     wantRun,
@@ -94,6 +95,7 @@ module State.Protocol.Hook (
     opensChild,
     hookSources,
     spanStartedSource,
+    spanContinuedSource,
     spanEndedSource,
     spanReplacedSource,
     sliceSentSource,
@@ -177,7 +179,6 @@ import State.Run.Codec (
     ijsonNatural,
     modelOf,
     responseModelOf,
-    usageOf,
     watchdogWaitOf,
  )
 import State.Run.Event (
@@ -196,6 +197,7 @@ import State.Run.Event (
     SessionId,
     Source (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Verbatim,
     namedModel,
@@ -401,8 +403,11 @@ earlierFrom = \case
     Just False -> EarlierAllowed
     Nothing -> EarlierAllowed
 
--- | The subagent making the call; the lead is none. Either field is absent when its agent gives none.
-data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole}
+{- | The subagent making the call; the lead is none. Each field is absent
+when its harness gives none. Its prompt is the brief it was spawned with,
+word for word: what binds it to its span when it starts (OpenCode gives none).
+-}
+data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole, prompt :: Maybe Text}
     deriving stock (Eq, Show)
 
 -- | @vocabulary.json@'s tools, in its order.
@@ -438,7 +443,12 @@ sessionOf call opened =
 its own facts and the model its session started with, unless the caller
 names no session or the run's latest bind is the caller's already
 ('latestClaim'). A bind after another session's takes the run over from it,
-so it is logged again.
+so it is logged again. A subagent's bind names it: it leads a child run.
+
+Known gap: the dedup is on the session only, so a fresh subagent that runs
+@state init --resume@ on a child run its session already bound logs nothing,
+and its tokens stay with its span's run. Keying it on the agent too would log
+@restarted@ for each such bind and move the take-over seq.
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
@@ -450,7 +460,7 @@ initSession call model logged = case call.session of
                     { harness = call.harness
                     , transcript = call.transcript
                     , launchDir = call.launchDir
-                    , trigger = ByInit
+                    , trigger = ByInit (call.agent >>= (.agentId))
                     , model
                     }
     _ -> Nothing
@@ -476,7 +486,7 @@ latestClaim logged =
         )
   where
     isBind = \case
-        ByInit -> True
+        ByInit _ -> True
         ByHarness _ -> False
 
 {- | Whether the caller must take the run over before it drives it: the
@@ -564,12 +574,12 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
     tool o = o .: "tool" >>= named "tool" toolName
     contextSize c = Tokens <$> c .: "tokens"
     toolCall o = fmap ToolCallId <$> o .: "call"
-    -- A usage left out, or a count left out of it, is not reported, never 0.
-    response o =
-        Response
-            <$> (o .: "usage" >>= maybe (pure noTokens) (withObject "usage" usageOf))
-            <*> responseModelOf o
-    -- Both keys are required, as @agent_hook.py@ sends them; null is none.
+    -- No hook event carries a summed usage: v_usage sums the agent's
+    -- requests, so a span records none, and the key an older adapter
+    -- still sends is ignored.
+    response o = Response noTokens <$> responseModelOf o
+    -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
+    -- prompt is optional: left out, as a harness that reads none sends it, is none.
     callerOf = \case
         (Null, role) -> pure (Root (AgentRole <$> role))
         (value, Nothing) ->
@@ -577,7 +587,11 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                 "agent"
                 ( \a ->
                     SpawnedAgent
-                        <$> (Agent . fmap AgentId <$> a .: "id" <*> (fmap AgentRole <$> a .: "role"))
+                        <$> ( Agent . fmap AgentId
+                                <$> a .: "id"
+                                <*> (fmap AgentRole <$> a .: "role")
+                                <*> a .:? "prompt"
+                            )
                 )
                 value
         (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"
@@ -1447,7 +1461,23 @@ spanStartOf steps harness parent step checkout spawn =
         , model = spawn.model
         , step = Just step
         , checkout
+        , origin = Fresh
         }
+
+{- | The id of a continuation's start: a hash of the run, the agent and the
+span it continues, so a start hook fired twice logs one, and each later
+continuation of the agent, of the span before it, logs its own.
+-}
+spanContinuedSource :: RunId -> AgentId -> SpanId -> Source
+spanContinuedSource run agent continued =
+    Hook
+        ( digestOf
+            [ runIdText run
+            , agent.agentIdText
+            , Text.pack (show continued.spanSeq)
+            , "span_continued"
+            ]
+        )
 
 {- | A hand-back the log holds already: its first record's id is logged. The
 hook then records nothing, not even a refusal of the step it moved past.

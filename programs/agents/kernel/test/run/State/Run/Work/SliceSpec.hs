@@ -31,6 +31,7 @@ import State.Run.Event (
     Source (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     unreported,
  )
@@ -183,6 +184,7 @@ spec = describe "State.Run.Work.Slice" $ do
                         Nothing
                         Nothing
                         (InRepo (absolutePath "/work/slice") base)
+                        Fresh
                     )
             endedAt seq' = SpanEnded (SpanId seq') (NoHandback Nothing) unreported
         it "is the worktree the lead cut last for the slice" $

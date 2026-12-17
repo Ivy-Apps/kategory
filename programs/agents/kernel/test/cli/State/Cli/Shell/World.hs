@@ -116,6 +116,8 @@ module State.Cli.Shell.World (
     spawned,
     spawnedAs,
     spawnedSlice,
+    slicePrompt,
+    withPrompt,
     spawnedSliceBy,
     agentStarted,
     agentStartedAs,
@@ -130,7 +132,7 @@ module State.Cli.Shell.World (
     leadInitRan,
     typedSkill,
     agentStop,
-    agentStopUsing,
+    agentStopAnsweredBy,
     agentStopSaying,
     agentStopRequesting,
     leadStop,
@@ -248,6 +250,7 @@ import State.Run.Event (
     RunId,
     Sha (..),
     Source (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     Task (..),
@@ -1126,6 +1129,7 @@ appendSpan role =
                 Nothing
                 Nothing
                 NoRepo
+                Fresh
             )
         )
 
@@ -1339,7 +1343,6 @@ handedBackBy role agent report =
         , "call" .= Null
         , "input" .= object ["message" .= report]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 -- | The lead spawns a subagent @a1@ of this role.
@@ -1356,14 +1359,14 @@ spawnedSlice slice = spawnedSliceBy slice "a1"
 
 -- | The lead spawns an implementer of this id with its brief for this slice at v1.
 spawnedSliceBy :: Text -> Text -> LBS.ByteString
-spawnedSliceBy slice agent =
-    spawnedWith
-        "implementer"
-        agent
-        ( "Slice: "
-            <> slice
-            <> "\nBrief: v1\nHand back with the line `Brief: v1`.\n\nBuild it.\n"
-        )
+spawnedSliceBy slice agent = spawnedWith "implementer" agent (slicePrompt slice)
+
+-- | An implementer's brief for this slice at v1, as @state brief@ prints it.
+slicePrompt :: Text -> Text
+slicePrompt slice =
+    "Slice: "
+        <> slice
+        <> "\nBrief: v1\nHand back with the line `Brief: v1`.\n\nBuild it.\n"
 
 -- | The lead spawns a subagent of this role and id with this prompt.
 spawnedWith :: Text -> Text -> Text -> LBS.ByteString
@@ -1375,7 +1378,6 @@ spawnedWith role agent prompt =
         , "call" .= spawnCall agent
         , "input" .= object ["subagent_type" .= role, "prompt" .= prompt]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 {- | The lead's spawn as its harness starts it: by the harness's spawner
@@ -1413,6 +1415,17 @@ agentStartedAs role agent =
         (subagentOf role agent)
         ["event" .= String "agentStart"]
 
+-- | A subagent's event naming its prompt, as the Claude adapter reads it from the agent's transcript.
+withPrompt :: Text -> LBS.ByteString -> LBS.ByteString
+withPrompt prompt =
+    editedEvent
+        ( \fields -> KeyMap.insert "agent" (prompted (KeyMap.lookup "agent" fields)) fields
+        )
+  where
+    prompted = \case
+        Just (Object agent) -> Object (KeyMap.insert "prompt" (String prompt) agent)
+        other -> error ("a test's hook event names no agent object: " <> show other)
+
 -- | A subagent of this role and id, as a hook event names its agent.
 subagentOf :: Text -> Text -> Value
 subagentOf role agent = object ["id" .= agent, "role" .= role]
@@ -1427,7 +1440,6 @@ editCall =
         , "call" .= Null
         , "input" .= object ["file_path" .= String "/work/a.hs"]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 -- | The lead about to run this shell command in the worktree.
@@ -1444,7 +1456,6 @@ stateCallFrom agent command =
         , "call" .= Null
         , "input" .= object ["command" .= command]
         , "history" .= ([] :: [Text])
-        , "usage" .= Null
         ]
 
 -- | The lead's spawn of a subagent @a1@ of this role, done: its result names the agent.
@@ -1502,36 +1513,35 @@ typedSkill skill args =
 
 -- | A subagent of this role and id stops, these agents running in the session.
 agentStop :: Text -> Text -> [Text] -> LBS.ByteString
-agentStop role agent = agentStopUsing role agent Null Null
+agentStop role agent = agentStopAnsweredBy role agent Null
 
--- | 'agentStop', having used these tokens, answered by this model (@Null@: unknown).
-agentStopUsing :: Text -> Text -> Value -> Value -> [Text] -> LBS.ByteString
-agentStopUsing role agent usage model = stopOf (subagentOf role agent) usage model Null
+-- | 'agentStop', answered by this model (@Null@: unknown).
+agentStopAnsweredBy :: Text -> Text -> Value -> [Text] -> LBS.ByteString
+agentStopAnsweredBy role agent model = stopOf (subagentOf role agent) model Null
 
 -- | 'agentStop', none running, its agent leaving this closing message.
 agentStopSaying :: Text -> Text -> Text -> LBS.ByteString
-agentStopSaying role agent message = stopOf (subagentOf role agent) Null Null (String message) []
+agentStopSaying role agent message = stopOf (subagentOf role agent) Null (String message) []
 
 -- | 'agentStop', none running, its agent reporting these requests.
 agentStopRequesting :: Text -> Text -> [Value] -> LBS.ByteString
 agentStopRequesting role agent requests =
     hookEvent
         (subagentOf role agent)
-        (("requests" .= requests) : stopFields Null Null Null [])
+        (("requests" .= requests) : stopFields Null Null [])
 
 -- | The lead stops, these agents running in the session.
 leadStop :: [Text] -> LBS.ByteString
-leadStop = stopOf Null Null Null Null
+leadStop = stopOf Null Null Null
 
-stopOf :: Value -> Value -> Value -> Value -> [Text] -> LBS.ByteString
-stopOf agent usage model message running =
-    hookEvent agent (stopFields usage model message running)
+stopOf :: Value -> Value -> Value -> [Text] -> LBS.ByteString
+stopOf agent model message running =
+    hookEvent agent (stopFields model message running)
 
-stopFields :: Value -> Value -> Value -> [Text] -> [Pair]
-stopFields usage model message running =
+stopFields :: Value -> Value -> [Text] -> [Pair]
+stopFields model message running =
     [ "event" .= String "agentStop"
     , "running" .= running
-    , "usage" .= usage
     , "response_model" .= model
     , "final_message" .= message
     , "waits" .= ([] :: [Value])

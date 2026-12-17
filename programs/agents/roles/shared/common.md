@@ -11,8 +11,8 @@ These rules hold for every role.
   caller can ask the user, and a guess nobody saw is hard to undo.
 - Wait for every agent you spawned before you finish. Ending your turn is
   your hand-back, and an agent still running then has no owner.
-- In a `state` run your brief comes as `state:` context at your start. When
-  it is missing or names `state brief --self`, run that command.
+- In a `state` run your brief comes as `state:` context at your start, or
+  your prompt is your brief.
 - Work with `git -C <path>` or on your own branch. Never check out the branch
   your caller's worktree holds: git refuses a branch another worktree has
   checked out.

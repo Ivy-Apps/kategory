@@ -115,7 +115,8 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
-import State.Run.Event hiding (Merge)
+import State.Run.Event hiding (Fresh, Merge)
+import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
     absolutePath,
     bareGap,
@@ -529,6 +530,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
                 , SpanEnded (SpanId n) (WithHandback told text) unreported Nothing
                 ]
@@ -612,6 +614,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
                 , SpanEnded
                     (SpanId 11)
@@ -1216,6 +1219,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                   closed message =
                     planted
@@ -1251,6 +1255,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                 endedStopped =
                     [ briefed
@@ -1291,6 +1296,7 @@ spec = describe "State.Run.Fold" $ do
                                         Nothing
                                         Nothing
                                         NoRepo
+                                        Event.Fresh
                                     )
                                ]
                         )
@@ -1311,6 +1317,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
             ended n =
                 SpanEnded
@@ -1333,6 +1340,7 @@ spec = describe "State.Run.Fold" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Event.Fresh
                     )
             groupSlot n = Slot (GroupId n) WholeDiff
             afterLog events = replay g (logOf (Started (startOf Engineer (ByUser OwnPr)) :| events))
@@ -1376,6 +1384,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
              in ( \state ->
                     returnOf
@@ -1387,6 +1396,25 @@ spec = describe "State.Run.Fold" $ do
                 )
                     <$> afterLog [briefed "s1", briefed "s2"]
                     `shouldBe` Right (Just (SpanEnded (SpanId 2) (NoHandback Nothing) unreported Nothing))
+        it
+            "opens a continuation of a slice's ended span on no plan node, as the same worker again"
+            $ let implementer = AgentRole "implementer"
+                  briefed origin =
+                    SpanStarted
+                        ( SpanStart
+                            implementer
+                            implementer
+                            (Harness "claude-code")
+                            "Slice: s1\nBrief: v1\n"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            origin
+                        )
+               in (`Fold.spanNode` SpanId 3)
+                    <$> afterLog [briefed Event.Fresh, ended 1, briefed (Event.Continues (SpanId 1))]
+                    `shouldBe` Right (Just OnNoNode)
         it
             "ends the span of the reviewer a hand-back by hand names, not an older slot's"
             $ ( \state ->
@@ -1519,6 +1547,7 @@ spec = describe "State.Run.Fold" $ do
                                 Nothing
                                 Nothing
                                 NoRepo
+                                Event.Fresh
                             )
                     handedBack = SpanEnded (SpanId 1) (WithHandback (Told ReadyWord) text) unreported Nothing
                     after events =
@@ -1552,6 +1581,7 @@ spec = describe "State.Run.Fold" $ do
                             Nothing
                             Nothing
                             NoRepo
+                            Event.Fresh
                         )
                 unreportedAfter events = (.endedUnreported) <$> afterLog events
              in map
@@ -2339,7 +2369,8 @@ spec = describe "State.Run.Fold" $ do
     it "logs a session's start and its restart after the run finished, still at out" $
         map
             (fmap (.at) . afterFinish)
-            [ SessionStarted (Session (Harness "claude-code") Nothing Nothing ByInit Nothing)
+            [ SessionStarted
+                (Session (Harness "claude-code") Nothing Nothing (ByInit Nothing) Nothing)
             , Restarted
             ]
             `shouldBe` replicate 2 (Right Out)
@@ -2459,6 +2490,7 @@ spec = describe "State.Run.Fold" $ do
                 Nothing
                 Nothing
                 NoRepo
+                Event.Fresh
             )
 
 -- | The engineer's gather, past its Fuel step.
@@ -2868,6 +2900,7 @@ gatherBudgets = describe "the gather's choice" $ do
                 Nothing
                 Nothing
                 NoRepo
+                Event.Fresh
             )
     {- A researcher's return ends its span: the oldest of its role, as a
     hand-back by hand names no agent id ('returnOf'). Its span is known only

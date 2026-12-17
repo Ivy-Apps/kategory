@@ -10,7 +10,9 @@ shipped `withHooks`, so it sees each Claude event our hooks use, with the
 shipped matchers and timeouts. It rewrites three inputs, and the mock sees
 whether the rewrites reached the next turn. A scripted shell call fails, for
 the PostToolUseFailure and its error's first line; a subagent the mock fails
-ends in a StopFailure. The settings' telemetry goes to a `state listener` of
+ends in a StopFailure. At each SubagentStart the hook records line 0 of the
+starting agent's transcript. Claude has written none yet, so a worker binds
+by its prompt at its next hook, not its start. The settings' telemetry goes to a `state listener` of
 the run's own, and each request the transcripts name must have its one usage
 row there, under the same session and agent.
 
@@ -121,7 +123,9 @@ class UnscriptedCallError(Exception):
 def main(argv: list[str]) -> int:  # noqa: PLR0911 - one return per mode
     match argv:
         case ["hook"]:
-            return hook(Path(os.environ[HOOK_LOG]), sys.stdin.read(), rewrite)
+            return hook(
+                Path(os.environ[HOOK_LOG]), with_line_0(sys.stdin.read()), rewrite
+            )
         case ["live-hook", log]:
             return hook(Path(log), sys.stdin.read(), live.respond)
         case ["--live"]:
@@ -393,6 +397,42 @@ PROBE_AGENTS = {
 }
 
 
+# The key the recording hook adds to a SubagentStart's payload: no Claude key.
+LINE_0 = "probe_line_0"
+
+
+def with_line_0(stdin: str) -> str:
+    """A SubagentStart's payload with line 0 of the starting agent's own
+    transcript as the hook found it, the agent's prompt (claude_adapter's
+    `calling`); any other payload as it came."""
+    payload = cast("Payload", json.loads(stdin))
+    match payload:
+        case {
+            "hook_event_name": "SubagentStart",
+            "transcript_path": str(main),
+            "agent_id": str(agent),
+        }:
+            own = Path(main).with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
+            return json.dumps(payload | {LINE_0: first_line(own)})
+        case _:
+            return stdin
+
+
+def first_line(path: Path) -> Json:
+    """Line 0's type and content, or None when there is no whole line 0."""
+    try:
+        with path.open() as file:
+            line = file.readline()
+        parsed = cast("Json", json.loads(line))
+    except (OSError, ValueError):
+        return None
+    match parsed:
+        case {"type": kind, "message": {"content": content}}:
+            return {"type": kind, "content": content}
+        case _:
+            return None
+
+
 def rewrite(payload: Payload) -> Json:
     """The PreToolUse output that rewrites one of the three probed inputs."""
     match payload:
@@ -494,10 +534,13 @@ def event(payload: Payload, repo: Path) -> Json:
     the tool's input and output that our hooks read."""
     shown: Payload = {
         "event": payload.get("hook_event_name"),
-        "keys": names(key for key in payload if key != "pwd"),
+        "keys": names(key for key in payload if key not in ("pwd", LINE_0)),
         "cwd": relative(str(payload.get("cwd")), repo),
         "hook_runs_in_cwd": payload.get("pwd") == payload.get("cwd"),
         **{key: payload[key] for key in ("source", "agent_type") if key in payload},
+        # At a SubagentStart: line 0, which the binding reads. Claude has not
+        # written it yet, so the start binds nothing and the next hook does.
+        **({"line_0": payload[LINE_0]} if LINE_0 in payload else {}),
     }
     match payload:
         case {"tool_name": name, "tool_input": tool_input}:
