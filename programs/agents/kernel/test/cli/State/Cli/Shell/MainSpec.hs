@@ -17,11 +17,12 @@ import Data.Traversable (for)
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Category.Fuel (Fuel (Max))
+import State.Category.Fuel (Fuel (Balanced, Max))
 import State.Cli.Command (help)
 import State.Cli.Render qualified as Render
 import State.Cli.Shell.World
 import State.Protocol.Advice (PrView (..), Readiness (..))
+import State.Role (leadOf)
 import State.Run.Ask qualified as Ask
 import State.Run.Codec (eventType)
 import State.Run.Event (
@@ -32,7 +33,7 @@ import State.Run.Event (
     ChildTask (..),
     Envelope (..),
     Event (Asked, HandedBack, Observed, Spawned, Spawning, TaskHead, WorktreeMoved),
-    FlowName (TenXFlow),
+    FlowName (EngineerFlow, TenXFlow),
     PlanCall (..),
     Repo (..),
     SessionId (..),
@@ -308,6 +309,29 @@ spec = describe "state over the doubles" $ do
                 advice <- succeeded =<< state world ["next"]
 
                 take 1 advice `shouldBe` ["RUN state record plan.done <path>"]
+
+            it
+                "prints the lead's Fuel rows at the level fuel.set set, until the run takes its next step"
+                $ \world -> do
+                    [unset, set, taken] <-
+                        driveOut world [Record ["fuel.set", "balanced"], Record ["gather.enough"]]
+
+                    let rows = Text.lines (Render.fuelAt Balanced (Render.Lead (leadOf EngineerFlow)))
+                        caption = filter ("Your Fuel rows" `Text.isPrefixOf`)
+                    (caption unset, caption set, caption taken)
+                        `shouldBe` ([], ["Your Fuel rows at Balanced:"], [])
+                    set `shouldContain` rows
+
+            it "prints a 10x lead's Fuel rows at Max, the level its init sets" $ \world -> do
+                _ <- startedIn world ["--flow", "10x"]
+
+                advice <- succeeded =<< state world ["next"]
+
+                advice
+                    `shouldContain` ( "Your Fuel rows at Max:"
+                                        : ""
+                                        : Text.lines (Render.fuelAt Max (Render.Lead (leadOf TenXFlow)))
+                                    )
 
             it "goes on without GitHub when gh cannot be read, saying why" $ \world -> do
                 _ <- startedRun world

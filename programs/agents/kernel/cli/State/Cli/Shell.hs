@@ -117,7 +117,13 @@ import State.Artifact (
 import State.Category.Flow (ScopePath)
 import State.Category.Fuel (Area, Fuel, unrecorded)
 import State.Category.Graph (Node (..), OpenGraph (..), Place (..), atStepOf)
-import State.Category.Step (EventName, StateName, stateNameText, stepName)
+import State.Category.Step (
+    EventName,
+    SomeOutcome (..),
+    StateName,
+    stateNameText,
+    stepName,
+ )
 import State.Cli.Command (
     Block (..),
     BriefPart (..),
@@ -531,7 +537,7 @@ import State.Step.Artifact (
     urlText,
  )
 import State.Step.Artifact qualified as Artifact
-import State.Step.Catalog (outcome)
+import State.Step.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import State.Step.Fan (fanNamed)
 import State.Step.Fuel (Outcome (LevelSet))
 import State.Step.ReviewRun qualified as ReviewRun
@@ -2565,7 +2571,7 @@ execute steps = \case
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
-    RenderFuel fuelRole -> saying $ pure (Right (Render.fuel fuelRole))
+    RenderFuel fuelRole -> saying $ pure (Right (Render.fuelRendered fuelRole))
     Reviewers fuel tiered groups ->
         saying . pure . Right $
             "locked reviewers: "
@@ -2615,6 +2621,7 @@ execute steps = \case
                                             , Right
                                                 ( printed (recordedLines written)
                                                     <> out
+                                                    <> printed (fuelSetText after)
                                                     <> printed (gatheredText advice.gathered)
                                                 )
                                             )
@@ -5617,6 +5624,27 @@ gatheredText :: [Text] -> Text
 gatheredText = \case
     [] -> ""
     lines' -> Text.unlines ("" : lines')
+
+{- | The lead's Fuel rows at its run's level, after a blank line, while the
+newest step the run took set that level: init's for a task child or a 10x,
+else @fuel.set@'s. Not after, so later calls spend no tokens on it.
+-}
+fuelSetText :: Loaded -> Text
+fuelSetText run =
+    foldMap
+        ("\n" <>)
+        ( Render.fuelBlock (runFlowName run.state.start.flow)
+            =<< levelJustSet (keptLines run)
+        )
+
+-- | The level the run's newest taken step set, if it set one.
+levelJustSet :: [Envelope] -> Maybe Fuel
+levelJustSet logged =
+    listToMaybe
+        [ level
+        | AnyOutcome FuelLayer (SomeOutcome _ _ (LevelSet level)) <-
+            take 1 [taken | Took _ taken <- map (.event) (reverse logged)]
+        ]
 
 {- | The stall report of a live run as it was loaded, before this command
 wrote: one line per run, open span or running child run quiet past
