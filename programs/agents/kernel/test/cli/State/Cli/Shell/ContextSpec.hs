@@ -624,6 +624,7 @@ atPlan world =
         [ ["fuel.set", "balanced"]
         , ["gather.enough"]
         , ["gather/notes.done"]
+        , ["skip_derisk.run"]
         , ["derisk.enough"]
         , ["derisk/notes.done"]
         ]

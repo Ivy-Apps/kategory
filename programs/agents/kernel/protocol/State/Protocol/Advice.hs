@@ -704,6 +704,7 @@ due facts state = case (state.stopped, state.at) of
                 [ if changed <= most then skip.skips else skip.runs
                 | Just changed <- [facts.changedLines]
                 ]
+            Always -> [skip.skips]
         Nothing -> []
 
 {- | What decides the skip the run's Fuel leaves to the agent here: the
@@ -719,6 +720,7 @@ skippable state = case (state.stopped, state.at) of
                 <> " changed lines, else run it"
             ]
         Never -> []
+        Always -> []
     _ -> []
   where
     level = fuelOf state

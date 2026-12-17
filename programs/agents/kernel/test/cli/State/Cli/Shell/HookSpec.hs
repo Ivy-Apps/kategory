@@ -1162,6 +1162,7 @@ spec = describe "state-hook over the doubles" $ do
                                        , "fuel.set"
                                        , "gather.enough"
                                        , "gather/notes.done"
+                                       , "skip_derisk.run"
                                        , "derisk.enough"
                                        , "derisk/notes.done"
                                        , "span_started"

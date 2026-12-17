@@ -32,34 +32,37 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Category.Flow (Name, namedState)
+import State.Category.Flow (Name, nameText)
 import State.Category.Fuel (
     Fuel (..),
     PerFuel (..),
     SkipWhen (..),
+    UnreadFiles (..),
     atFuel,
     byLevel,
     fuelLabel,
     fullReview,
     largeFixWidens,
     skepticCalls,
+    unreadFiles,
  )
 import State.Category.Graph (
     Cap (..),
     Edge (..),
     GroupAt (..),
+    Metered (..),
     Node (..),
     OpenGraph (..),
     Place (..),
     eventLabel,
     placeName,
     places,
+    reachable,
     shownOrder,
  )
 import State.Category.Meter (Limit (..), SomeMeter (..), someMeterName)
 import State.Category.Step (
     SomeStep (..),
-    StepSet (stepName),
     stateNameText,
  )
 import State.FlowName (flowText)
@@ -104,7 +107,6 @@ import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
-import State.Step.Build (Sing (Refactor))
 import State.Step.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import State.Step.Gather (Sing (DeriskResearch, Research))
 import State.Step.Review (Sing (PickRows), skillDryRun)
@@ -208,32 +210,40 @@ fuelTables = \case
 {- | The meters a level caps differently, read off the flow's graph, which
 carries its term's budgets: a meter is a row by its name, in the flow's
 order, a choice's actions in the order the term declares them. One capped
-alike at every level is no row.
+alike at every level is no row. At a level whose skips leave its state
+unreached, such as Low's derisk, its cell says so.
 -}
 meterRows :: OpenGraph -> [FuelRow]
 meterRows g =
     [ FuelRow
         (someMeterName cap.meter)
-        (byLevel (\level -> meterCell cap.meter level (atFuel level cap.limit)))
-    | (_, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
+        ( byLevel
+            ( \level ->
+                if Set.member metered.place (reachedAt level)
+                    then meterCell cap.meter level (atFuel level cap.limit)
+                    else "skipped"
+            )
+        )
+    | (metered, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
     , varies cap.limit
     ]
+  where
+    reachedAt level = reachable g.inPort (Role.fuelGraph level g).edges
 
-{- | When the refactor runs, by level, for a flow that draws it as optional
-('State.Flow.Combinator.skippable'). A flow with no refactor has no row.
+{- | When each optional block runs, by level, one row per block the flow
+draws as optional ('State.Flow.Combinator.skippable'), titled by its name:
+a block a flow draws twice is one row.
 -}
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
 skipRows skips =
-    take
-        1
-        [ FuelRow "Refactor" (fmap refactor when)
-        | (name, when) <- skips
-        , namedState name == stepName Refactor
-        ]
+    [ FuelRow (Text.toTitle (nameText name)) (fmap runs when)
+    | (name, when) <- nub skips
+    ]
   where
-    refactor = \case
+    runs = \case
         Never -> "always"
         AtOrBelow most -> "above about " <> tshow most <> " changed lines"
+        Always -> "never"
 
 -- | The rows of the work a lead spawns and reviews itself, past its flow's meters.
 spawnRows :: FlowName -> [FuelRow]
@@ -264,7 +274,11 @@ spawnRows = \case
                     (byLevel (const ("up to " <> tshow ReviewLog.maxShardFiles)))
                , FuelRow "Requirement groups" groupsCells
                , FuelRow "Review agents" reviewAgents
+               , FuelRow "Unread files" (fmap unreadCell unreadFiles)
                ]
+    unreadCell = \case
+        LeaveUnread -> "left unread, listed in the review"
+        HandToSuccessor -> "a successor reads them"
     fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
     areasText areas =
         Text.intercalate

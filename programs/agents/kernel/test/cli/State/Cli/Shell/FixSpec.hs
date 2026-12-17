@@ -713,11 +713,11 @@ goingOn =
             _ <-
                 driveOut
                     world
-                    ( Record ["fuel.set", "low"]
+                    ( Record ["fuel.set", "balanced"]
                         : throughDerisk
                             <> [Planned]
                             <> refinePasses
-                            <> concat (replicate 10 [Record ["confirm.questions"], Record ["present.done"]])
+                            <> concat (replicate 20 [Record ["confirm.questions"], Record ["present.done"]])
                     )
             fixedAfter world code ["record", "confirm.questions"]
         )

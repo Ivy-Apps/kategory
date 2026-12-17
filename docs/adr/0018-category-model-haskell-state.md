@@ -37,9 +37,12 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   `fuel.set`: the user's, or a 10x picks each child's. Fuel picks which
   optional steps a run may skip, each meter's limit and the full-review
   areas. It never rewires a flow. Every run ends merge-ready.
-- **Fuel and the changed lines decide a skip.** No level skips `refine`.
-  At Low and Balanced the kernel skips the refactor at 100 changed lines or
-  fewer; Max skips nothing. No judgement of the task's kind skips a step.
+- **Fuel and the changed lines decide a skip.** Low is a short fixed
+  line: it skips `derisk` (so no skeptic), `refine`, the refactor and the
+  PR body's `polish` (`visual`, `simplify_pr`), on any task, sensitive or
+  not. Balanced skips the refactor at 100 changed lines or fewer; Max
+  skips nothing. The kernel records each skip itself. No judgement of the
+  task's kind skips a step.
 - **A worker only stops; its lead triages.** A worker that meets a
   question the repo, brief and plan do not settle commits, pushes and hands
   back `NEEDS_DECISION`. The lead holds the goals and the user's answers,
@@ -51,7 +54,8 @@ time, not in a user's run. Every rule should be a law with a test. ADR
 - **The review loop.** A child review run judges the diff; then pick, fix
   and re-review, until a pick is final, a re-review is clean, or the
   re-review cap is spent. A Not met verdict is always fixed. Then
-  `describe`, `visual` and `simplify_pr` write the PR body.
+  `describe` writes the PR body, and above Low `visual` and `simplify_pr`
+  polish it.
 - **Hand-over is a ready PR on green CI.**
 - **Every law is a test.** A law names its test, or says Assumed and why:
   [Laws and tests](../harness/CATEGORY-THEORY.md#laws-and-tests).

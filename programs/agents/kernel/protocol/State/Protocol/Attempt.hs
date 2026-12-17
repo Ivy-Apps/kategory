@@ -23,6 +23,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.Category.Fuel (Fuel, UnreadFiles (..), atFuel, unreadFiles)
 import State.Protocol.Handback (
     lineOneWord,
     messageGaps,
@@ -77,12 +78,14 @@ data AttemptCtx = AttemptCtx
     deriving stock (Eq, Show)
 
 {- | The context of the slot's next settled attempt, by the span given, in
-this review: none for a slot the plan lacks, whose end the work graph
-refuses or ignores.
+this review at its Fuel: none for a slot the plan lacks, whose end the work
+graph refuses or ignores. A level that leaves unread files unread
+('unreadFiles') never hands over: a @READY@ stays @READY@, and the files
+stay in the review's unread list ('Log.uncovered').
 -}
 attemptCtx ::
-    ReviewLog -> ReviewerWork -> Slot -> Maybe SpanId -> Maybe AttemptCtx
-attemptCtx log' work slot by =
+    Fuel -> ReviewLog -> ReviewerWork -> Slot -> Maybe SpanId -> Maybe AttemptCtx
+attemptCtx fuel log' work slot by =
     either (const Nothing) (Just . ctxOf) (Work.known Reviewer.kind slot work)
   where
     ctxOf placed =
@@ -93,7 +96,9 @@ attemptCtx log' work slot by =
                 Locked _ -> Set.empty
                 Grouped _ requirements -> Set.fromList (toList requirements)
             , freshIds = Log.freshFindingIds slot.reviewer log'
-            , handover = Log.remaining slot log'
+            , handover = case atFuel fuel unreadFiles of
+                LeaveUnread -> Log.NeverHandsOver
+                HandToSuccessor -> Log.remaining slot log'
             , by
             }
 

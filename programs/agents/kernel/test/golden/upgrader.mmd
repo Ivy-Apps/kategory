@@ -17,9 +17,11 @@ stateDiagram-v2
   gather --> gather__research: research
   gather__researchers --> gather__notes: done
   gather__researchers --> gather__researchers: handed_back
-  gather__notes --> derisk: done
+  gather__notes --> skip_derisk: done
   gather__research --> gather: spawned
   interview --> gather: asked
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -39,7 +41,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> ticket: done
   ticket --> 10x__brief: written
   10x__brief --> [*]: written

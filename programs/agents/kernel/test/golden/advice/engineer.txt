@@ -37,7 +37,7 @@ RUN state record gather/notes.done
   at gather/notes: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record gather/notes.done - on to derisk
+    state record gather/notes.done - on to skip_derisk
   fuel: low
   Researchers: 0 of 1 used, 1 left
   Interview questions: 0 of 15 used, 15 left
@@ -65,6 +65,15 @@ RUN state record interview.asked
   Researchers: 0 of 1 used, 1 left
   Interview questions: 0 of 15 used, 15 left
 Gather: interview as the `grilling` skill says - read its SKILL.md first; one question at a time, each through `state ask`; once this round's are answered, `state record interview.asked` takes you back to the gather. There `state record gather.research` spawns a researcher for any fact an answer opens, and `state record gather.enough`, when nothing is open, waits for every researcher a hook recorded: pipe the hand-back of one you recorded by hand into `state handback researcher` first. At either Fuel budget's end, asked whether to go on: yes is `state record extend <why>`, no is `state record gather.enough`.
+
+== skip_derisk
+RUN state record skip_derisk.skip
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.skip - on to plan
+  fuel: low
+  Plan rounds: 0 of 5 used, 5 left
 
 == derisk
 RUN one option below
@@ -135,11 +144,11 @@ RUN state record plan.done <path>
 Propose: write the plan in the notes directory, as the skill's Propose block says.
 
 == skip_refine
-RUN state record skip_refine.run
+RUN state record skip_refine.skip
   at skip_refine: an optional block
   next: take one option below, then state next
   options:
-    state record skip_refine.run - on to simplify_plan
+    state record skip_refine.skip - on to present
   fuel: low
   Plan rounds: 0 of 5 used, 5 left
 
@@ -253,14 +262,12 @@ RUN state slice add <id> [--after <id>,...] "<brief>"
 Build: one implementer per ready slice, each on its own branch and worktree off the PR branch. Record each worktree's absolute path before its spawn: `state slice worktree <id> <path>`. Its prompt names the slice on a `Slice: <id>` line, runs `state brief implementer --slice <id>` and pastes its output, which then holds its `Worktree:` line. Merge each done slice into the PR branch and push it, then `state slice merged <id> <sha>`. Each implementer's task: Build the slice your prompt names, as the plan says.
 
 == skip_refactor
-RUN one option below
+RUN state record skip_refactor.skip
   at skip_refactor: an optional block
   next: take one option below, then state next
   options:
-    state record skip_refactor.run - on to refactor
     state record skip_refactor.skip - on to spawn_review
   fuel: low
-  Low: skip it at or below 100 changed lines, else run it
 
 == refactor
 SPAWN refactorer background: no
@@ -337,9 +344,17 @@ SPAWN pr-describer background: no
   next: spawn it with the task below, then state next
   if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback pr-describer, or echo FAILED "<why>" | state handback pr-describer if it died with none
   outcomes:
-    done - on to visual
+    done - on to skip_polish
   fuel: low
 Describe: one pr-describer for R0 and the final round's picked rows. Write row R0 and fix the picked rows your prompt names.
+
+== skip_polish
+RUN state record skip_polish.skip
+  at skip_polish: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_polish.skip - on to await_ci
+  fuel: low
 
 == visual
 SPAWN pr-visualizer background: no
@@ -441,7 +456,7 @@ RUN state record gather/notes.done
   at gather/notes: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record gather/notes.done - on to derisk
+    state record gather/notes.done - on to skip_derisk
   fuel: balanced
   Researchers: 0 of 10 used, 10 left
   Interview questions: 0 of 60 used, 60 left
@@ -469,6 +484,15 @@ RUN state record interview.asked
   Researchers: 0 of 10 used, 10 left
   Interview questions: 0 of 60 used, 60 left
 Gather: interview as the `grilling` skill says - read its SKILL.md first; one question at a time, each through `state ask`; once this round's are answered, `state record interview.asked` takes you back to the gather. There `state record gather.research` spawns a researcher for any fact an answer opens, and `state record gather.enough`, when nothing is open, waits for every researcher a hook recorded: pipe the hand-back of one you recorded by hand into `state handback researcher` first. At either Fuel budget's end, asked whether to go on: yes is `state record extend <why>`, no is `state record gather.enough`.
+
+== skip_derisk
+RUN state record skip_derisk.run
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.run - on to derisk
+  fuel: balanced
+  Plan rounds: 0 of 10 used, 10 left
 
 == derisk
 RUN one option below
@@ -741,9 +765,17 @@ SPAWN pr-describer background: no
   next: spawn it with the task below, then state next
   if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback pr-describer, or echo FAILED "<why>" | state handback pr-describer if it died with none
   outcomes:
-    done - on to visual
+    done - on to skip_polish
   fuel: balanced
 Describe: one pr-describer for R0 and the final round's picked rows. Write row R0 and fix the picked rows your prompt names.
+
+== skip_polish
+RUN state record skip_polish.run
+  at skip_polish: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_polish.run - on to visual
+  fuel: balanced
 
 == visual
 SPAWN pr-visualizer background: no
@@ -845,7 +877,7 @@ RUN state record gather/notes.done
   at gather/notes: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record gather/notes.done - on to derisk
+    state record gather/notes.done - on to skip_derisk
   fuel: max
   Researchers: 0 used, one per group
   Interview questions: 0 of 200 used, 200 left
@@ -873,6 +905,15 @@ RUN state record interview.asked
   Researchers: 0 used, one per group
   Interview questions: 0 of 200 used, 200 left
 Gather: interview as the `grilling` skill says - read its SKILL.md first; one question at a time, each through `state ask`; once this round's are answered, `state record interview.asked` takes you back to the gather. There `state record gather.research` spawns a researcher for any fact an answer opens, and `state record gather.enough`, when nothing is open, waits for every researcher a hook recorded: pipe the hand-back of one you recorded by hand into `state handback researcher` first. At either Fuel budget's end, asked whether to go on: yes is `state record extend <why>`, no is `state record gather.enough`.
+
+== skip_derisk
+RUN state record skip_derisk.run
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.run - on to derisk
+  fuel: max
+  Plan rounds: 0 of 30 used, 30 left
 
 == derisk
 RUN one option below
@@ -1143,9 +1184,17 @@ SPAWN pr-describer background: no
   next: spawn it with the task below, then state next
   if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback pr-describer, or echo FAILED "<why>" | state handback pr-describer if it died with none
   outcomes:
-    done - on to visual
+    done - on to skip_polish
   fuel: max
 Describe: one pr-describer for R0 and the final round's picked rows. Write row R0 and fix the picked rows your prompt names.
+
+== skip_polish
+RUN state record skip_polish.run
+  at skip_polish: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_polish.run - on to visual
+  fuel: max
 
 == visual
 SPAWN pr-visualizer background: no

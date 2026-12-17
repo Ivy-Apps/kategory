@@ -251,8 +251,10 @@ change is for, in two or three sentences of your own.
    Past the cap, `state shard defer` files no reviewer needs, with a
    reason. Name the code a shard moves or rewrites with `--port`.
 
-The kernel seeds the locked reviewers from the tier and facts, house-rules
-always: never drop one.
+The kernel seeds the locked reviewers from the Fuel, tier and facts,
+house-rules always: never drop one. Low seeds house-rules and blockers
+alone, on every tier. Your Unread files row says what happens to files a
+reviewer left unread.
 
 ### owners
 
@@ -461,6 +463,7 @@ In the `review` flow:
 | Files per shard | up to 12 | up to 12 | up to 12 |
 | Requirement groups | up to 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements |
 | Review agents | `state reviewers`, one per group | `state reviewers`, one per group | `state reviewers`, one per group |
+| Unread files | left unread, listed in the review | a successor reads them | a successor reads them |
 | Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |
 | Large fix widens on | rewritten history | rewritten history | history, size, file count |
 
@@ -475,6 +478,7 @@ In the `pr-review` flow:
 | Files per shard | up to 12 | up to 12 | up to 12 |
 | Requirement groups | up to 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements |
 | Review agents | `state reviewers`, one per group | `state reviewers`, one per group | `state reviewers`, one per group |
+| Unread files | left unread, listed in the review | a successor reads them | a successor reads them |
 | Skeptic calls | up to 8 | up to 15 | up to 40 |
 | Verifiers per plan | up to 8 | up to 20 | up to 60 |
 | Attempts per verifier | 2 attempts (1 + 1 respawns) | 2 attempts (1 + 1 respawns) | 2 attempts (1 + 1 respawns) |
