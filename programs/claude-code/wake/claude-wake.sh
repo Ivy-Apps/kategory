@@ -18,12 +18,19 @@
 # hand-back would wait out the whole sleep. Exiting lets the turn close and
 # the child's notification start the next one, whose Stop arms again. Only a
 # child's end may exit early: no other event is sure to start a turn.
+#
+# KATEGORY_WAKE=off, that exact value only, exits 0 at once: no arm, no
+# sleep. It is for a headless `claude -p` caller, whose session would
+# otherwise stay open the whole sleep after its last answer. The sleeper
+# stays on by default in every other session: it keeps a stalled lead
+# moving and its cache warm.
 
 poll_seconds=10
 
 main() {
   local payload agent session cwd
   payload=$(cat)
+  [ "${KATEGORY_WAKE:-}" != off ] || exit 0
   agent=$(field '.agent_id // empty')
   # A subagent's StopFailure: only the lead has a sleeper.
   [ -z "$agent" ] || exit 0

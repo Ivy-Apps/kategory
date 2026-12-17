@@ -4,21 +4,31 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime, addUTCTime)
 import Doubles.Gh (printedPr)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (..))
-import State.FlowName (ReviewedFlow (..))
+import State.Category.Graph (Node (..), Place (..), placeName, places)
+import State.FlowName (ReviewedFlow (..), flowText)
 import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
 import State.Protocol.Record (Option (..), commandOption, spawnChildOption)
-import State.Role (Rung (Lead))
+import State.Review.Fixtures (path)
+import State.Review.Log (Shard (..), ShardScope (Whole))
+import State.Review.Reviewer (LockedReviewer (..), Reviewer (..))
+import State.Review.Seed (Tier (Code), Tiered (..))
+import State.Review.Seed qualified as Seed
+import State.Review.Slot (Placed (..), Slot, placedSlot)
+import State.Review.Slot qualified as Slot
+import State.Role (Rung (Lead), skipHere)
 import State.Run.Ask (
     Above (..),
     Kind (..),
@@ -49,8 +59,10 @@ import State.Run.EventGen (
     oneLine,
     run,
     runId,
+    shardId,
     start,
     started,
+    titled,
  )
 import State.Run.Fold (
     RunState (..),
@@ -59,6 +71,7 @@ import State.Run.Fold (
     WorkerNode (..),
     replay,
  )
+import State.Run.Fold qualified as Fold
 import State.Run.RunGen (
     architectGraph,
     childOf,
@@ -76,6 +89,7 @@ import State.Run.RunGen (
     plainTask,
     refTo,
     resumeTail,
+    reviewGraph,
     runAt,
     runOf,
     runUnder,
@@ -97,6 +111,7 @@ import State.Step.Build (Outcome (..))
 import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..))
 import State.Step.Review (Outcome (..))
+import State.Step.ReviewRun (Outcome (ReviewPlanDone))
 import State.Step.Ship (Outcome (..))
 import State.Step.Ticket (Outcome (..))
 import Test.Hspec (
@@ -117,7 +132,7 @@ spec = describe "State.Protocol.Advice" $ do
                 (advise steps (flowGraph (runFlowName state.start.flow)) facts state).action
         explainedAt state =
             explained
-                Nothing
+                Map.empty
                 state.start
                 (advise steps (flowGraph (runFlowName state.start.flow)) noFacts state)
 
@@ -211,7 +226,7 @@ spec = describe "State.Protocol.Advice" $ do
             "says the research pick spawns a researcher in the background where the interface can"
             $ last
                 ( explained
-                    Nothing
+                    Map.empty
                     start {interface = Set.insert Background start.interface}
                     (advise steps g noFacts (runAt (knobs Balanced)))
                 )
@@ -221,7 +236,7 @@ spec = describe "State.Protocol.Advice" $ do
             "says the research pick spawns a researcher by the spawner tool in a run whose spawner spawns"
             $ last
                 ( explained
-                    (Just (SpawnerTool "spawn_agents"))
+                    (Map.singleton SpawnerTool (ToolName "spawn_agents"))
                     start
                         { flow = Reviews Review (ReviewsFrom (Branch "main"))
                         , principal = ByUser OwnPr
@@ -235,7 +250,7 @@ spec = describe "State.Protocol.Advice" $ do
             "advises a researcher's spawn at the research state, the hook recording it, as its SPAWN says"
             $ do
                 explained
-                    Nothing
+                    Map.empty
                     child
                     (advise steps g noFacts (runAt (knobs Balanced <> [pickResearch])))
                     `shouldBe` [ "at gather/research: a step a researcher subagent runs"
@@ -244,7 +259,7 @@ spec = describe "State.Protocol.Advice" $ do
                                , "outcomes:"
                                , "  spawned - back to gather, the gather loop's next round"
                                ]
-                deliver Nothing child (Spawn (AgentRole "researcher") Nothing)
+                deliver Map.empty child (Spawn (AgentRole "researcher") Nothing)
                     `shouldBe` "SPAWN researcher background: no"
 
         it
@@ -537,8 +552,13 @@ spec = describe "State.Protocol.Advice" $ do
             next noFacts (architectRun [Took mempty (pickOf "architect" "review")])
                 `shouldBe` Spawn (AgentRole "review-lead") Nothing
 
-        it "opens finalize at derisk's pick, as the engineer's derisk" $
-            next noFacts (architectRun [Took mempty (pickOf "architect" "finalize")])
+        it
+            "opens finalize at derisk's pick once its skip runs it, as the engineer's derisk"
+            $ next
+                noFacts
+                ( architectRun
+                    [Took mempty (pickOf "architect" "finalize"), Took mempty (runOf "derisk")]
+                )
                 `shouldBe` offering
                     [ "state record derisk.enough"
                     , "state record derisk.interview"
@@ -713,6 +733,29 @@ spec = describe "State.Protocol.Advice" $ do
                 (\changed -> due noFacts {changedLines = changed} atRefactor)
                 [Just 101, Nothing]
                 `shouldBe` [Just (Took mempty (runOf "refactor")), Nothing]
+
+        -- Fuel is the only dial: no skip state waits on an agent's pick once the changed lines are read.
+        it
+            "fuel_is_the_only_dial: records the way on at every skip state, in every flow, at every Fuel"
+            $ [ (flowText flowName, placeName place, fuel, changed)
+              | flowName <- [minBound .. maxBound]
+              , place <- Set.toList (places (flowGraph flowName))
+              , isJust (skipHere place.name)
+              , fuel <- [minBound .. maxBound]
+              , changed <- [0, 100, 101, 1000]
+              , isNothing
+                    ( due
+                        noFacts {changedLines = Just changed}
+                        (runAt (knobs fuel)) {Fold.at = At place}
+                    )
+              ]
+                `shouldBe` []
+
+        it "skips a block its Fuel always skips, whatever the changed lines" $
+            [ due noFacts {changedLines = changed} atLowRefactor
+            | changed <- [Just 0, Just 1000, Nothing]
+            ]
+                `shouldBe` replicate 3 (Just (Took mempty (skipOf "refactor")))
 
         it "says what decides the refactor when its changed lines are unknown" $
             skippable atRefactor
@@ -1260,6 +1303,93 @@ spec = describe "State.Protocol.Advice" $ do
                         (tenXReplay tasks (events <> [Gone gone cause, Resumed gone Nothing]))
                 freshFor gone resumed === []
 
+    describe "the reviewers' await" $ do
+        let workerOf ops fuel events =
+                take 4 (Text.words (deliver Map.empty state.start advice.action))
+              where
+                state = reviewersAt ops fuel events
+                advice = advise steps reviewGraph noFacts state
+            continues = Set.singleton Continuer
+        it
+            "resumes a reviewer's agent that handed over files unread, where the interface continues one"
+            $ let state = reviewersAt continues Balanced handedOver
+               in deliver
+                    (Map.singleton ContinuerTool (ToolName "SendMessage"))
+                    state.start
+                    (advise steps reviewGraph noFacts state).action
+                    `shouldBe` "RESUME a6 --reviewer house-rules@api with SendMessage - send it: Files still to read, the others read already: none. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back."
+        it "spawns a successor, not a RESUME, once the resume's window passed" $
+            let state = reviewersAt continues Balanced handedOver
+                workerAt seconds =
+                    take 4 . Text.words . deliver Map.empty state.start $
+                        ( resumesLapsed
+                            (addUTCTime (seconds + resumeWindow) handedBackAt)
+                            (reviewersLog continues Balanced handedOver)
+                            state
+                            (advise steps reviewGraph noFacts state)
+                        ).action
+             in map workerAt [-1, 0]
+                    `shouldBe` [["RESUME", "a6", "--reviewer", "house-rules@api"], reviewerSpawned]
+        it "spawns a successor where the interface continues no agent" $
+            workerOf Set.empty Balanced handedOver
+                `shouldBe` reviewerSpawned
+        it "spawns a successor once the kernel stopped waiting on the resumed agent" $
+            workerOf
+                continues
+                Balanced
+                (handedOver <> [continuation, ReviewerMoved apiHouseRules ReviewerStopped])
+                `shouldBe` reviewerSpawned
+        it "spawns a successor where the resumed agent handed over again" $
+            workerOf
+                continues
+                Balanced
+                ( handedOver
+                    <> [continuation, SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)]
+                )
+                `shouldBe` reviewerSpawned
+        it "never resumes a reviewer's agent at Low, which leaves its files unread" $
+            workerOf continues Low handedOver `shouldBe` reviewerSpawned
+        it
+            "has the lead wait with state await, not end its turn, while a resumed agent works"
+            $ take 3 (workerOf continues Balanced (handedOver <> [continuation]))
+                `shouldBe` ["RUN", "state", "await"]
+        it "has the lead await, not resume again, once it sent the RESUME" $
+            let state = reviewersAt continues Balanced handedOver
+                advice = resumesSent (advise steps reviewGraph noFacts state)
+             in map
+                    (take 3 . Text.words . deliver Map.empty state.start)
+                    (advice.action : advice.more)
+                    `shouldBe` [["RUN", "state", "await"]]
+
+    describe "awaitStep" $ do
+        let stepAt seconds events =
+                awaitStep
+                    (addUTCTime (seconds + resumeWindow) handedBackAt)
+                    (reviewersLog continues Balanced events)
+                    (reviewersAt continues Balanced events)
+            continues = Set.singleton Continuer
+            running = handedOver <> [continuation]
+        it "waits on a resume advised but not yet started until its window ends" $
+            map (`stepAt` handedOver) [-1, 0]
+                `shouldBe` [InWindow, Expired (apiHouseRules :| [])]
+        it "waits on a resumed agent at work until its window ends" $
+            map (`stepAt` running) [-1, 0]
+                `shouldBe` [InWindow, Expired (apiHouseRules :| [])]
+        it "has landed once the resumed agent handed back" $
+            stepAt
+                0
+                (running <> [SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)])
+                `shouldBe` Landed
+        it "has landed once the kernel stopped waiting on the resume" $
+            stepAt 0 (running <> [ReviewerMoved apiHouseRules ReviewerStopped])
+                `shouldBe` Landed
+        it "awaits nothing where the interface continues no agent" $
+            awaitStep
+                (addUTCTime resumeWindow handedBackAt)
+                (reviewersLog Set.empty Balanced handedOver)
+                (reviewersAt Set.empty Balanced handedOver)
+                `shouldBe` Landed
+
     describe "expected" $ do
         it "never has a lead under a parent run or a caller ask the user" . hedgehog $ do
             from <- forAll (Gen.filter ((/= TheUser) . Ask.deliver . (.principal)) genStart)
@@ -1272,16 +1402,16 @@ spec = describe "State.Protocol.Advice" $ do
                 from <- forAll genStart
                 action <- forAll genAction
                 let calls = expected steps from action
-                cover 10 "hands back" (handsBack (deliver Nothing from action))
+                cover 10 "hands back" (handsBack (deliver Map.empty from action))
                 (all handingBack calls, any handingBack calls)
-                    === ( handsBack (deliver Nothing from action)
-                        , handsBack (deliver Nothing from action)
+                    === ( handsBack (deliver Map.empty from action)
+                        , handsBack (deliver Map.empty from action)
                         )
 
         it "expects only calls of the kind deliver's line 1 names" . hedgehog $ do
             from <- forAll genStart
             action <- forAll genAction
-            let line = Text.words (deliver Nothing from action)
+            let line = Text.words (deliver Map.empty from action)
             cover 5 "a spawn" (take 1 line == ["SPAWN"])
             cover 5 "a run" (take 1 line == ["RUN"])
             cover 5 "an ask" (take 1 line == ["ASK"])
@@ -1293,7 +1423,7 @@ spec = describe "State.Protocol.Advice" $ do
             map
                 ( \ops ->
                     deliver
-                        Nothing
+                        Map.empty
                         start {interface = Set.fromList ops}
                         (Spawn (AgentRole "implementer") Nothing)
                 )
@@ -1310,10 +1440,22 @@ spec = describe "State.Protocol.Advice" $ do
                         }
                in [ deliver tool (review principal ops) (Spawn (AgentRole "researcher") Nothing)
                   | (tool, principal, ops) <-
-                        [ (Just (SpawnerTool "spawn_agents"), ByUser OwnPr, [Background, Spawner])
-                        , (Nothing, ByUser OwnPr, [Spawner])
-                        , (Just (SpawnerTool "spawn_agents"), ByUser OwnPr, [Background])
-                        , (Just (SpawnerTool "spawn_agents"), ByCaller OwnPr, [Background, Spawner])
+                        [
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByUser OwnPr
+                            , [Background, Spawner]
+                            )
+                        , (Map.empty, ByUser OwnPr, [Spawner])
+                        ,
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByUser OwnPr
+                            , [Background]
+                            )
+                        ,
+                            ( Map.singleton SpawnerTool (ToolName "spawn_agents")
+                            , ByCaller OwnPr
+                            , [Background, Spawner]
+                            )
                         ]
                   ]
                     `shouldBe` [ "SPAWN researcher by spawn_agents"
@@ -1326,7 +1468,7 @@ spec = describe "State.Protocol.Advice" $ do
             map
                 ( \kind ->
                     deliver
-                        Nothing
+                        Map.empty
                         start
                         (Triage (Question which.qid kind which.text) RulesOrForwards)
                 )
@@ -1336,21 +1478,21 @@ spec = describe "State.Protocol.Advice" $ do
                            ]
 
         it "asks the user a forwarded question, or hands it back to a parent run" $
-            [deliver Nothing from (AwaitAnswer which) | from <- [start, child]]
+            [deliver Map.empty from (AwaitAnswer which) | from <- [start, child]]
                 `shouldBe` [ "ASK Design r7f2:1: which store? - " <> asText
                            , "HANDBACK NEEDS_DECISION Design r7f2:1: which store?"
                            ]
 
         it "names the task an engineer is spawned for" $
             deliver
-                Nothing
+                Map.empty
                 start {interface = Set.fromList [Background]}
                 (Spawn (AgentRole "engineer") (Just (ForTask (TaskId "t1"))))
                 `shouldBe` "SPAWN engineer --task t1 background: yes"
 
         it "resumes a child, or waits on the children" $
             map
-                (deliver Nothing start {interface = Set.singleton Await})
+                (deliver Map.empty start {interface = Set.singleton Await})
                 [ Resume (runId "c1") "with the answer to c1:1: postgres"
                 , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
                 , AwaitMerge ((TaskId "t1", Just prUrl) :| [])
@@ -1363,14 +1505,17 @@ spec = describe "State.Protocol.Advice" $ do
         it
             "hands the merges it awaits up by their PRs where the interface cannot wait, a task with none by its id"
             $ deliver
-                Nothing
+                Map.empty
                 child
                 (AwaitMerge ((TaskId "t1", Just prUrl) :| [(TaskId "t2", Nothing)]))
                 `shouldBe` "HANDBACK AWAIT merge https://pr/1 t2"
 
         it
             "puts a child's stop to triage as a retry of its task while one is left, else as a question from the child"
-            $ [ deliver Nothing start (TriageStop (runId "c1") task (Stop Blocked "no access"))
+            $ [ deliver
+                    Map.empty
+                    start
+                    (TriageStop (runId "c1") task (Stop Blocked "no access"))
               | task <- [Just (TaskId "t1"), Nothing]
               ]
                 `shouldBe` [ "RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from c1 <question> - triage: BLOCKED no access"
@@ -1378,7 +1523,7 @@ spec = describe "State.Protocol.Advice" $ do
                            ]
 
         it "waits on CI or a merge itself only where the interface can" $
-            [ deliver Nothing from (AwaitOn awaited)
+            [ deliver Map.empty from (AwaitOn awaited)
             | awaited <- [CiOn (PrsKnown (prUrl :| [])), MergeOf "u"]
             , from <- [start {interface = Set.singleton Await}, start]
             ]
@@ -1390,13 +1535,13 @@ spec = describe "State.Protocol.Advice" $ do
 
         it "names one CI wait per PR it waits on" $
             deliver
-                Nothing
+                Map.empty
                 start {interface = Set.singleton Await}
                 (AwaitOn (CiOn (PrsKnown (prUrl :| [Url "https://pr/2"]))))
                 `shouldBe` "AWAIT ci https://pr/1 https://pr/2 - run `pr-ci-wait https://pr/1`, `pr-ci-wait https://pr/2` as background shell tasks, one each; each last line names its PR's outcome"
 
         it "names no CI wait command while the PR is unknown" $
-            [ deliver Nothing from (AwaitOn (CiOn PrUnknown))
+            [ deliver Map.empty from (AwaitOn (CiOn PrUnknown))
             | from <- [start {interface = Set.singleton Await}, start]
             ]
                 `shouldBe` [ "AWAIT ci the PR - wait for CI as your instructions say, then record its result"
@@ -1421,7 +1566,7 @@ spec = describe "State.Protocol.Advice" $ do
                         ""
                         False
                         []
-            [ deliverMore Nothing from (beside first)
+            [ deliverMore Map.empty from (beside first)
               | (from, first) <-
                     [ (start, AwaitAnswer which)
                     , (child, AwaitAnswer which)
@@ -1440,13 +1585,13 @@ spec = describe "State.Protocol.Advice" $ do
                 map (`deliverPrompt` ready) [start {interface = Set.singleton Notify}, child]
                     `shouldBe` [ready.prompt <> " Then notify.", ready.prompt]
         it "ends as DONE for the user, READY for a parent run" $
-            [ deliver Nothing from (Done (OutputEnd (Just (Url "https://pr/1"))))
+            [ deliver Map.empty from (Done (OutputEnd (Just (Url "https://pr/1"))))
             | from <- [start, child]
             ]
                 `shouldBe` ["DONE https://pr/1", "HANDBACK READY https://pr/1"]
 
         it "stops for the user, or hands the stop back to a parent run" $
-            [ deliver Nothing from (Stopped (Stop OutOfRounds "review"))
+            [ deliver Map.empty from (Stopped (Stop OutOfRounds "review"))
             | from <- [start, child]
             ]
                 `shouldBe` [ "STOP rounds review - the run is over: say why in one line"
@@ -1487,7 +1632,7 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` [finished, finished, finished {action = Spawn (AgentRole "fixer") Nothing}]
         it "awaits the worker by its role and the event that spawned it" $
             deliver
-                Nothing
+                Map.empty
                 child
                 (AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode))
                 `shouldBe` "AWAIT worker fixer (spawned at event 7) - end your turn; its hand-back wakes you"
@@ -1616,6 +1761,7 @@ spec = describe "State.Protocol.Advice" $ do
         [ line | line <- factLines g noFacts state, (meter <> ": ") `Text.isPrefixOf` line
         ]
     atRefactor = runAt (knobs Balanced <> take 21 happyPath)
+    atLowRefactor = runAt (knobs Low <> take 21 happyPath)
     -- This many question rounds on the presented plan, each back through present.
     questioned n = concat (replicate n [stepTook ConfirmQuestions, stepTook PresentDone])
     tenXRun events =
@@ -1639,6 +1785,7 @@ spec = describe "State.Protocol.Advice" $ do
                         Nothing
                         Nothing
                         NoRepo
+                        Fresh
                     )
                ]
     pickResearch = Took mempty (pickOf "gather" "research")
@@ -1814,6 +1961,7 @@ handingBack = \case
     EndsTurn -> False
     AsksUser -> False
     Resumes _ -> False
+    ContinuesAgent _ -> False
 
 {- | Whether a call is of the kind a delivered line's words name by their
 token: a hand-back and a resume by their second word too.
@@ -1827,8 +1975,97 @@ fits line = \case
     AsksUser -> token == ["ASK"]
     HandsBack word -> take 2 line == ["HANDBACK", tokenWordText word]
     Resumes child -> take 2 line == ["RESUME", runIdText child]
+    ContinuesAgent agent -> take 2 line == ["RESUME", agent.agentIdText]
   where
     token = take 1 line
+
+{- | A review run of a branch at this Fuel, its interface these ops, after
+its plan and these events: at its reviewers' await while one is unsettled.
+-}
+reviewersAt :: Set.Set Op -> Fuel -> [Event] -> RunState
+reviewersAt ops fuel events =
+    either (error . show) id (replay reviewGraph (reviewersLog ops fuel events))
+
+-- | The log 'reviewersAt' replays: its line at seq n logged n seconds after the first.
+reviewersLog :: Set.Set Op -> Fuel -> [Event] -> NonEmpty Envelope
+reviewersLog ops fuel events =
+    logOf
+        ( Started
+            start
+                { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
+                , interface = ops
+                }
+            :| [ fuelSet fuel
+               , Overridden (StateName "review_plan") "the sources are gathered"
+               ]
+            <> events
+        )
+
+-- | When 'handedOver''s span 6 handed over: its line is seq 8 of 'reviewersLog'.
+handedBackAt :: UTCTime
+handedBackAt = (NonEmpty.last (reviewersLog Set.empty Balanced handedOver)).ts
+
+-- | The house-rules lane on shard api, which reads src/Api.hs and src/Ui.hs.
+apiHouseRules :: Slot
+apiHouseRules = placedSlot apiPlaced
+
+apiPlaced :: Placed
+apiPlaced = Placed (Locked HouseRules) (Slot.Planned (shardId "api"))
+
+{- | The house-rules lane planted on shard api, the plan done, then the lane
+sent as span 6, bound to agent a6, which handed over with its files unread.
+-}
+handedOver :: [Event]
+handedOver =
+    [ ReviewerPlanted apiPlaced
+    , ShardPlanned
+        ( Shard
+            (shardId "api")
+            (titled "the API")
+            (titled "its handlers change together")
+            (path "src/Api.hs" :| [path "src/Ui.hs"])
+            []
+            []
+            Whole
+        )
+    , stepTook (ReviewPlanDone (Tiered Code Seed.noFacts) [])
+    , reviewerSpan Fresh
+    , SpanBound (SpanId 6) (AgentId "a6")
+    , handsOver (SpanId 6)
+    ]
+
+-- | Span 6's agent resumed, as span 9.
+continuation :: Event
+continuation = reviewerSpan (Continues (SpanId 6))
+
+-- | A span of the house-rules lane on shard api.
+reviewerSpan :: SpanOrigin -> Event
+reviewerSpan origin =
+    SpanStarted
+        ( SpanStart
+            (AgentRole "house-rules-reviewer")
+            (AgentRole "reviewer")
+            (Harness "claude-code")
+            "Review it.\nReviewer: house-rules@api\n"
+            Nothing
+            Nothing
+            Nothing
+            NoRepo
+            origin
+        )
+
+-- | This span handed over: its AWAIT.
+handsOver :: SpanId -> Event
+handsOver span' =
+    SpanEnded
+        span'
+        (WithHandback (Told AwaitWord) "AWAIT files left")
+        unreported
+        Nothing
+
+-- | The fresh spawn of the house-rules lane on shard api, its first words.
+reviewerSpawned :: [Text]
+reviewerSpawned = ["SPAWN", "house-rules-reviewer", "--reviewer", "house-rules@api"]
 
 -- | A run's flow that names no PR: a lead, or a review of a base branch.
 genFlowNamingNoPr :: Gen RunFlow

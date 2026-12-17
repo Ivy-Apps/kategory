@@ -3,6 +3,7 @@ module State.Protocol.HandbackSpec (spec) where
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -84,6 +85,7 @@ import State.Step.Catalog (outcome)
 import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..))
 import State.Step.Review (Outcome (..))
+import State.Step.Ship (Outcome (..))
 import Test.Hspec (
     Spec,
     describe,
@@ -347,6 +349,16 @@ typing = describe "typeHandback" $ do
 
     it "refuses a line 1 with no token from any other role" $
         typed atImplement "implementer" "built it" `shouldBe` Left NoToken
+
+    it "records a pr-simplifier's tokenless hand-back done on its Simplified: line" $
+        map
+            (typed atSimplifyPr "pr-simplifier")
+            ["Simplified: 9f8e7d6", "Cut the body to the facts.\nSimplified: 9f8e7d6"]
+            `shouldBe` replicate 2 (Right (Typed [stepTook (SimplifyPrDone (Sha "9f8e7d6"))] Nothing))
+
+    it "refuses a pr-simplifier's tokenless hand-back with no Simplified: line" $
+        typed atSimplifyPr "pr-simplifier" "Cut the body to the facts."
+            `shouldBe` Left NoToken
 
     it
         "closes a researcher's child at the gather on its report, which opens with no token"
@@ -653,6 +665,9 @@ typing = describe "typeHandback" $ do
     implementDone =
         stepTook (ImplementDone (Commit sha (Set.fromList [minBound .. maxBound])))
     atReReview = runAt (fixEvents <> [stepTook (FixDone (Commit sha Set.empty))])
+    atSimplifyPr =
+        runAt
+            (fuelSet Balanced : takeWhile (/= stepTook (SimplifyPrDone sha)) happyPath)
     -- At the fix: a pick that drew no fix slice passes the fixers' await at once.
     atFix = runAt fixEvents
     -- At the fixers' await, a fixer at work: its span open.
@@ -669,6 +684,7 @@ typing = describe "typeHandback" $ do
                             Nothing
                             Nothing
                             Event.NoRepo
+                            Event.Fresh
                         )
                    ]
             )
@@ -725,25 +741,27 @@ blank token = Handback token Nothing Nothing Nothing Nothing Nothing Nothing [] 
 
 genHandback :: Gen Handback
 genHandback =
-    Handback
-        <$> Gen.maybe genToken
-        <*> Gen.maybe genRunId
-        <*> Gen.maybe genSha
-        <*> Gen.maybe genSha
-        <*> Gen.maybe (Set.fromList <$> Gen.subsequence [minBound .. maxBound])
-        <*> Gen.maybe (Gen.integral (Range.linear 1 9))
-        -- A Remaining: line that says none parses as no line.
-        <*> Gen.maybe
-            ( Gen.mapMaybe nonNone $
-                Text.unwords
+    -- One with no token and a Simplified: line reads as READY.
+    Gen.filter (\handback -> isJust handback.token || isNothing handback.simplified) $
+        Handback
+            <$> Gen.maybe genToken
+            <*> Gen.maybe genRunId
+            <*> Gen.maybe genSha
+            <*> Gen.maybe genSha
+            <*> Gen.maybe (Set.fromList <$> Gen.subsequence [minBound .. maxBound])
+            <*> Gen.maybe (Gen.integral (Range.linear 1 9))
+            -- A Remaining: line that says none parses as no line.
+            <*> Gen.maybe
+                ( Gen.mapMaybe nonNone $
+                    Text.unwords
+                        <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
+                )
+            <*> Gen.list (Range.linear 0 3) genGapLine
+            <*> Gen.list
+                (Range.linear 0 2)
+                ( Text.unwords
                     <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
-            )
-        <*> Gen.list (Range.linear 0 3) genGapLine
-        <*> Gen.list
-            (Range.linear 0 2)
-            ( Text.unwords
-                <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
-            )
+                )
 
 genToken :: Gen Token
 genToken =

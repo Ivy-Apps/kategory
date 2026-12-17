@@ -176,7 +176,6 @@ import State.Review.Seed (
     DiffFacts (..),
     Tier (..),
     Tiered (..),
-    Triviality (NotTrivial),
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
@@ -322,7 +321,8 @@ genEvent =
                     <$> Gen.mapMaybe parseHarness genText
                     <*> Gen.maybe genAbsPath
                     <*> Gen.maybe genAbsPath
-                    <*> Gen.choice [pure ByInit, ByHarness <$> Gen.enumBounded]
+                    <*> Gen.choice
+                        [ByInit <$> Gen.maybe (AgentId <$> genText), ByHarness <$> Gen.enumBounded]
                     <*> Gen.maybe genModel
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
@@ -340,12 +340,14 @@ genEvent =
                         <*> Gen.maybe genModel
                         <*> Gen.maybe (StateName <$> genText)
                         <*> genCheckout
+                        <*> Gen.choice [pure Fresh, Continues . SpanId <$> genIJsonNatural]
                     )
         , SpanEnded . SpanId
             <$> genIJsonNatural
             <*> genSpanEnding
             <*> genResponse
             <*> Gen.maybe genSha
+        , SpanBound . SpanId <$> genIJsonNatural <*> (AgentId <$> genText)
         , EpicMoved <$> genEpicName <*> genEpicMove
         , TaskHead <$> genTaskRef <*> genSha
         , TaskDropped <$> genTaskRef
@@ -389,6 +391,7 @@ genEvent =
             <*> Gen.choice
                 [ pure ReviewerSent
                 , ReviewerHandedBack <$> genTold <*> Gen.maybe genText
+                , pure ReviewerStopped
                 ]
         , ReviewGathered <$> Gen.enumBounded <*> genSource
         , CausesListed
@@ -1243,7 +1246,7 @@ templates =
     , outcome (FixDone (Commit (Sha "") Set.empty))
     , outcome (ReReviewClean (Sha ""))
     , outcome (ReReviewRows (Sha ""))
-    , outcome (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) [])
+    , outcome (ReviewPlanDone (Tiered Code noFacts) [])
     , outcome ReviewGroupDone
     , outcome (TriageDone Map.empty)
     , outcome TriageRegroup
@@ -1587,12 +1590,12 @@ hookLine digest n event = (line n event) {source = Hook (Digest digest)}
 logOf :: NonEmpty Event -> NonEmpty Envelope
 logOf = NonEmpty.zipWith line (0 :| [1 ..])
 
--- | Any tier: docs-only, swept clean or hit, or code, trivial or not, or sensitive.
+-- | Any tier: docs-only, swept clean or hit, or code, or sensitive.
 genTier :: Gen Tier
 genTier =
     Gen.choice
-        [ DocsOnly <$> Gen.enumBounded <*> Gen.enumBounded
-        , Code <$> Gen.enumBounded
+        [ DocsOnly <$> Gen.enumBounded
+        , pure Code
         , pure Sensitive
         ]
 

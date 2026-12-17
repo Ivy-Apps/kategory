@@ -34,10 +34,12 @@ let
   # driver's every wake would wait the whole sleep. The short sleep's check
   # finds no stall and exits 0, the session ends and the driver resumes it.
   # In a dry run the sleeper never wakes anything, so a longer one only adds
-  # to every session's time.
+  # to every session's time. No telemetry: a session would start a listener
+  # writing into the run's throwaway store, holding the port after it.
   harness = kategory.override {
     inherit gh;
     wakeSleep = 15;
+    telemetry = false;
   };
 
   # The seconds the claude-wake a harness's settings run on Stop sleeps: its
@@ -101,12 +103,16 @@ rec {
   };
 
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
-  # sleeps 15 s where the real harness's sleeps 1860 s, and the cli builds:
+  # sleeps 15 s where the real harness's sleeps 1860 s, it exports no
+  # telemetry and starts no listener, and the cli builds:
   # its shellcheck runs on its fragments joined.
   check = pkgs.runCommand "harness-dry-run-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
     [ "$(PATH=${harness.runtimePath} command -v gh)" = ${pkgs.lib.getExe gh} ]
     [ ${wakeSleepOf harness} = 15 ]
     [ ${wakeSleepOf kategory} = 1860 ]
+    jq -e '.env.OTEL_LOGS_EXPORTER == null and .env.CLAUDE_CODE_ENABLE_TELEMETRY == null
+      and ([.hooks.SessionStart[].hooks[].command | select(endswith("/bin/state-listener-start"))] == [])' \
+      ${harness.settingsFile}
     [ -x ${pkgs.lib.getExe cli} ]
     touch "$out"
   '';

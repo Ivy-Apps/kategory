@@ -1,12 +1,9 @@
 ## Fuel
 
 An agent may raise or lower a subtask's Fuel. Only your Fuel rows change a
-step by Fuel. They sit in your skill or role, rendered from the kernel: a
-row says what each level runs, the text around them says how.
-
-A task is trivial when it is clear, a revert undoes it, it is about 100
-changed lines, and it touches no auth, CI, database, secrets, deploy, data
-model, or skill and instruction beyond a typo.
+step by Fuel. They come from the kernel: `state next` prints a lead's at
+its run's Fuel, and a worker's role pastes its own. A row says what a
+level runs, the text around it says how.
 
 Changed lines are additions plus deletions (`gh pr view --json
 additions,deletions`), generated lockfiles aside.

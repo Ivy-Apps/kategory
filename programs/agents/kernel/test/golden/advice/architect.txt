@@ -16,7 +16,7 @@ RUN one option below
     state record architect.discuss - on to discuss
     state record architect.enough - on to architect/researchers
     state record architect.explain - on to explain
-    state record architect.finalize - on to derisk
+    state record architect.finalize - on to skip_derisk
     state record architect.prompt - on to prompt_kind
     state record architect.research - on to architect/research, which spawns a researcher in the foreground
     state record architect.review - on to review/review_code, which spawns a review-lead in the foreground
@@ -110,6 +110,15 @@ SPAWN review-lead background: no
   Spawned engineers: 0 of 1 used, 1 left
 Review: spawn a review-lead on the code the talk names, in the background or not as its SPAWN line says; the hooks record its spawn and hand-back. Relay its findings into the talk as it hands back. Its task: Review the code, branch or PR your prompt names without a run, as your role's Steps say, and hand back the report your role's Output names.
 
+== skip_derisk
+RUN state record skip_derisk.skip
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.skip - on to plan
+  fuel: low
+  Plan rounds: 0 of 5 used, 5 left
+
 == derisk
 RUN one option below
   at derisk: a branch you pick
@@ -179,15 +188,13 @@ RUN state record plan.done <path>
 Propose: write the plan in the notes directory, as the skill's Propose block says.
 
 == skip_refine
-RUN one option below
+RUN state record skip_refine.skip
   at skip_refine: an optional block
   next: take one option below, then state next
   options:
-    state record skip_refine.run - on to simplify_plan
     state record skip_refine.skip - on to present
   fuel: low
   Plan rounds: 0 of 5 used, 5 left
-  Low: skip it when the task is trivial: state record skip_refine.skip
 
 == simplify_plan
 SPAWN simplify-plan background: no
@@ -260,7 +267,7 @@ RUN state record adjust.done <correction>
   at adjust: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record adjust.done <correction> - back to derisk, the finalize loop's next round
+    state record adjust.done <correction> - back to skip_derisk, the finalize loop's next round
   fuel: low
   Plan rounds: 0 of 5 used, 5 left
 Propose: record what the user wants changed, in their words. The quoted heredoc keeps the shell from expanding them:
@@ -440,7 +447,7 @@ RUN one option below
     state record architect.discuss - on to discuss
     state record architect.enough - on to architect/researchers
     state record architect.explain - on to explain
-    state record architect.finalize - on to derisk
+    state record architect.finalize - on to skip_derisk
     state record architect.prompt - on to prompt_kind
     state record architect.research - on to architect/research, which spawns a researcher in the foreground
     state record architect.review - on to review/review_code, which spawns a review-lead in the foreground
@@ -533,6 +540,15 @@ SPAWN review-lead background: no
   Reviewers: 0 of 10 used, 10 left
   Spawned engineers: 0 of 1 used, 1 left
 Review: spawn a review-lead on the code the talk names, in the background or not as its SPAWN line says; the hooks record its spawn and hand-back. Relay its findings into the talk as it hands back. Its task: Review the code, branch or PR your prompt names without a run, as your role's Steps say, and hand back the report your role's Output names.
+
+== skip_derisk
+RUN state record skip_derisk.run
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.run - on to derisk
+  fuel: balanced
+  Plan rounds: 0 of 10 used, 10 left
 
 == derisk
 RUN one option below
@@ -682,7 +698,7 @@ RUN state record adjust.done <correction>
   at adjust: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record adjust.done <correction> - back to derisk, the finalize loop's next round
+    state record adjust.done <correction> - back to skip_derisk, the finalize loop's next round
   fuel: balanced
   Plan rounds: 0 of 10 used, 10 left
 Propose: record what the user wants changed, in their words. The quoted heredoc keeps the shell from expanding them:
@@ -862,7 +878,7 @@ RUN one option below
     state record architect.discuss - on to discuss
     state record architect.enough - on to architect/researchers
     state record architect.explain - on to explain
-    state record architect.finalize - on to derisk
+    state record architect.finalize - on to skip_derisk
     state record architect.prompt - on to prompt_kind
     state record architect.research - on to architect/research, which spawns a researcher in the foreground
     state record architect.review - on to review/review_code, which spawns a review-lead in the foreground
@@ -955,6 +971,15 @@ SPAWN review-lead background: no
   Reviewers: 0 of 30 used, 30 left
   Spawned engineers: 0 of 1 used, 1 left
 Review: spawn a review-lead on the code the talk names, in the background or not as its SPAWN line says; the hooks record its spawn and hand-back. Relay its findings into the talk as it hands back. Its task: Review the code, branch or PR your prompt names without a run, as your role's Steps say, and hand back the report your role's Output names.
+
+== skip_derisk
+RUN state record skip_derisk.run
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.run - on to derisk
+  fuel: max
+  Plan rounds: 0 of 30 used, 30 left
 
 == derisk
 RUN one option below
@@ -1104,7 +1129,7 @@ RUN state record adjust.done <correction>
   at adjust: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record adjust.done <correction> - back to derisk, the finalize loop's next round
+    state record adjust.done <correction> - back to skip_derisk, the finalize loop's next round
   fuel: max
   Plan rounds: 0 of 30 used, 30 left
 Propose: record what the user wants changed, in their words. The quoted heredoc keeps the shell from expanding them:

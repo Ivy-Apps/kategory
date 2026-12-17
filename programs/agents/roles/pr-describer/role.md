@@ -6,7 +6,8 @@ prompt names.
 ## Task
 
 Row R0: write the body's full facts in the pr-description format, the prose
-only. Rows V0 and S0 add the visuals and settle the shape after you.
+only. Above Low Fuel, rows V0 and S0 add the visuals and settle the shape
+after you. At Low nothing runs after you: your body is the final one.
 
 Then fix the picked rows your prompt names, the final round's. Nothing
 reviews your fix, so the engineer skill's `references/review.md` "Final rows"

@@ -9,7 +9,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import State.Category.Graph (placeName)
 import State.Category.Step (stateNameText)
-import State.Cli.Shell.World (nextIn, ownWorktreeNamed)
+import State.Cli.Shell.World (nextIn, ownWorktreeNamed, plantedReviewers)
 import State.E2E.Drive
 import State.E2E.Harness
 import State.Role (flowText, graphOf, roleText)
@@ -416,6 +416,18 @@ spec = stateSpec $ \bin _hookBin -> do
                 done <- strictlyReviewed bin repo
                 take 1 done `shouldBe` ["DONE R1=met findings: none"]
                 doesDirectoryExist repo.work `shouldReturn` True
+
+        it
+            "plants only the house-rules and blockers lanes at Low, on a sensitive diff that changes the model"
+            $ \repo -> do
+                let run = succeeded <=< state bin repo
+                _ <-
+                    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+                _ <- strictlyAtPlan bin repo "READY\nThe facts.\n"
+                _ <- run ["requirement", "add", "--source", "plan", "The change holds"]
+                _ <- run ["record", "review_plan.done", "sensitive", "R1", "--changes-model"]
+                tasks <- run ["tasks"]
+                plantedReviewers tasks `shouldBe` ["house-rules", "blockers", "G1"]
 
         it
             "cuts a risk too long for review_plan's advice and names the state sql that prints it whole"

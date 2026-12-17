@@ -45,7 +45,7 @@ let
   guards = import ./hooks/guards {
     inherit pkgs;
     agentHook = hooks.module;
-    editRoles = lib.attrNames (lib.filterAttrs (_: role: lib.elem "edit" role.capabilities) roles);
+    editRoles = withCapability "edit";
   };
   dedupLib = import ./lib/passes/dedup.nix {
     inherit pkgs lib;
@@ -61,8 +61,8 @@ let
     rendered = lib.attrValues fuelSkills;
   };
   # Each Fuel role's SKILL.md or role.md, by its `state render fuel --role`
-  # name: the file pastes that role's rows, and kernel/rendered.nix holds them
-  # equal.
+  # name: the file pastes that role's rows when the kernel renders a table,
+  # and kernel/rendered.nix holds them equal.
   # Literal file paths, so deslop can resolve each one.
   fuelSkills = {
     engineer = ./skills/custom/engineer/SKILL.md;
@@ -154,6 +154,8 @@ let
         fakeProof = "fake proof";
         delegated = "delegated";
         repoRules = "ours fill the gaps";
+        batching = "parallel tool calls";
+        contextBudget = "the budget the context guard names";
       };
     in
     import ./lib/passes/owned.nix {
@@ -171,6 +173,12 @@ let
           phrases = [
             phrase.handbackWords
             phrase.handbackCap
+            phrase.contextBudget
+          ];
+        }
+        {
+          owner = ./instructions/topics/checks.md;
+          phrases = [
             phrase.checkHandback
             phrase.longCheck
           ];
@@ -192,7 +200,10 @@ let
         }
         {
           owner = ./instructions/agent.md;
-          phrases = [ phrase.repoRules ];
+          phrases = [
+            phrase.repoRules
+            phrase.batching
+          ];
         }
         {
           owner = ./roles/shared/bar.md;
@@ -234,6 +245,7 @@ let
         name = "engineering-tests.md";
       };
     }}";
+    checks = topic ./instructions/topics/checks.md;
     fuel = topic ./instructions/topics/fuel.md;
     fuelLead = topic ./instructions/topics/fuel-lead.md;
     glossary = topic ./instructions/topics/glossary.md;
@@ -286,6 +298,7 @@ let
       layer = "role";
       file = ./roles/shared/researching.md;
     };
+    "topics/checks.md" = topics.checks;
     "topics/engineering.md" = topics.engineering;
     "topics/fuel.md" = topics.fuel;
     "topics/fuel-lead.md" = topics.fuelLead;
@@ -297,6 +310,9 @@ let
     inherit (roleLib) mkRole discover;
     derived = deriveLib.derive flows.table;
   };
+  # The names of the roles whose derived capabilities hold `capability`.
+  withCapability =
+    capability: lib.attrNames (lib.filterAttrs (_: role: lib.elem capability role.capabilities) roles);
   # Each role's family, as the kernel reads it (lib/role.nix's `families`).
   families = roleLib.families roles;
   # `ctx`: the review diff in a cached folder, on PATH in every session.
@@ -348,25 +364,78 @@ let
       folders // lib.mapAttrs (_: profileLib.fold) (slots // givenProfiles)
     );
 
-  # Law: every role's render holds roles/shared/common.md exactly once, and the
-  # lead's render none of it. The base profile is in every setup, and no other
-  # profile lists it.
-  commonCheck =
+  # Each role that leads a flow, by name, to the lead's render beside its own:
+  # what a root session running as that role reads on top of its role's
+  # render. Not every lead is a role: `10x` and `architect` have no record.
+  renderLeadByRole =
+    instructions:
+    lib.mapAttrs (_: role: instructionsLib.renderLeadBeside instructions role.instructions) (
+      lib.getAttrs (lib.intersectLists (lib.attrValues flows.leads) (lib.attrNames roles)) roles
+    );
+
+  # Law, per row: a role's render holds `file` exactly once if the role is in
+  # `holders`, else not at all, and the lead's render (the main session) holds
+  # it once iff `lead`. A lead role's render and its lead file together hold it
+  # once if either does. The base profile is in every setup, and no other
+  # profile lists these files.
+  holdsCheck =
     let
       inherit (profiles.base) instructions;
-      common = toString ./roles/shared/common.md;
-      held = files: lib.count (file: toString file == common) files;
-      wrong = lib.filterAttrs (
-        _: role: held (instructionsLib.renderRole instructions role.instructions) != 1
-      ) roles;
+      roleNames = lib.attrNames roles;
+      leads = withCapability "delegate";
+      table = [
+        {
+          file = ./roles/shared/common.md;
+          holders = roleNames;
+          lead = false;
+        }
+        {
+          file = ./instructions/topics/glossary.md;
+          holders = leads;
+          lead = true;
+        }
+        {
+          file = ./instructions/topics/checks.md;
+          holders = withCapability "edit" ++ leads ++ [ "checker" ];
+          lead = true;
+        }
+        {
+          file = ./instructions/topics/fuel.md;
+          holders = lib.intersectLists (lib.attrNames fuelSkills) roleNames;
+          lead = true;
+        }
+      ];
+      held = file: files: lib.count (held: toString held == toString file) files;
+      expected = holds: if holds then 1 else 0;
+      wrongIn =
+        {
+          file,
+          holders,
+          lead,
+        }:
+        lib.attrNames (
+          lib.filterAttrs (
+            name: role:
+            held file (instructionsLib.renderRole instructions role.instructions)
+            != expected (lib.elem name holders)
+          ) roles
+        )
+        ++ lib.optional (held file (instructionsLib.renderLead instructions) != expected lead) "the lead"
+        # A root session running as a lead role reads both its role's render
+        # and its lead file: one copy of each file either holds.
+        ++ lib.mapAttrsToList (name: _: "${name} as the lead") (
+          lib.filterAttrs (
+            name: leadFile:
+            held file (instructionsLib.renderRole instructions roles.${name}.instructions ++ leadFile)
+            != expected (lead || lib.elem name holders)
+          ) (renderLeadByRole instructions)
+        );
+      wrong = lib.concatMap (row: map (who: "${baseNameOf row.file} in ${who}") (wrongIn row)) table;
     in
     assert lib.assertMsg (
-      wrong == { }
-    ) "common: these roles do not hold common.md exactly once: ${toString (lib.attrNames wrong)}";
-    assert lib.assertMsg (
-      held (instructionsLib.renderLead instructions) == 0
-    ) "common: the lead's render holds common.md";
-    pkgs.writeText "common-check" "";
+      wrong == [ ]
+    ) "holds: a render holds a file a wrong number of times: ${lib.concatStringsSep ", " wrong}";
+    pkgs.writeText "holds-check" "";
 
   # A folded profile narrowed to what this host can run: servers whose secrets it
   # lacks dropped, secret names resolved to their paths. Its hook files become
@@ -395,6 +464,7 @@ in
   # docs/adr/0011-agent-compiler.md.
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
+  inherit renderLeadByRole;
 
   # What a host builds its own profile with, for the `profiles` argument:
   # `mkProfile (import ./profile.nix { inherit mkFragment mkInstructions; })`.
@@ -487,8 +557,8 @@ in
       path = dedupLib.check;
     }
     {
-      name = "common";
-      path = commonCheck;
+      name = "holds";
+      path = holdsCheck;
     }
     {
       name = "modes";

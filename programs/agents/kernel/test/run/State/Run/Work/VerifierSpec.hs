@@ -27,6 +27,7 @@ import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
 import State.Run.Event (
     Event (Started, VerifierPlanted, VerifiersPastCap),
     SpanEnding (WithHandback),
+    SpanId (..),
     Told (Rejected),
  )
 import State.Run.EventGen (logOf, start)
@@ -380,7 +381,7 @@ step op work = case op of
     Plant _ [] -> work
     Cap (f : fs) -> Verifier.pastCapped (fid f :| map fid fs) work
     Cap [] -> work
-    Start n -> Verifier.spanned Max (group n) work
+    Start n -> Verifier.spanned Max (group n) (SpanId (fromInteger n)) work
     End n ending ->
         fromRight
             work

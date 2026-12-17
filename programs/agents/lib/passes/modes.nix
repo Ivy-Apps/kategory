@@ -11,9 +11,11 @@
   # The directories whose files may only read the rows: skills, roles and
   # instructions.
   roots,
-  # The skills that paste a role's rows from `state render fuel --role`.
-  # kernel/rendered.nix holds each block equal to the kernel, so only its
-  # header line is let through: the rest of the file is still scanned.
+  # The files of the roles with Fuel rows, which may paste them from
+  # `state render fuel --role`. kernel/rendered.nix holds each block equal to
+  # the kernel, and fails a table in a file whose rows `state next` prints
+  # instead, so only the header line is let through here: the rest of the
+  # file is still scanned.
   rendered,
 }:
 

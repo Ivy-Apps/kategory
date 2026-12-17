@@ -1,5 +1,6 @@
 {- | A worker's hand-back on the wire (#360): a token on line 1, then the
-trailer lines the kernel reads anywhere below it; other lines are prose.
+trailer lines the kernel reads anywhere below it, or on a line 1 with no
+token; other lines are prose.
 'parseHandback' and 'renderHandback' are the two directions of the one
 format, and 'typeHandback' turns a parsed hand-back into what the run records.
 -}
@@ -240,9 +241,13 @@ parseHandback message = do
                 maybe (Left (Why ("Run: " <> raw <> " is no run id"))) Right (parseRunId raw)
             )
             (trailer RunLine)
-    token <- parseToken run first
+    written <- parseToken run first
     reviewedHead <- traverse (sha "Reviewed head:") (trailer ReviewedHeadLine)
     simplified <- traverse (sha "Simplified:") (trailer SimplifiedLine)
+    -- A pr-simplifier's sha is its done: one that wrote no token handed back READY.
+    token <- case (written, simplified) of
+        (Nothing, Just _) -> Just . Ready <$> Bifunctor.first Why (oneLine first)
+        _ -> Right written
     touches <- traverse parseTouches (trailer TouchesLine)
     brief <- traverse parseBrief (trailer BriefLine)
     let remaining = nonNone . Text.strip =<< trailer RemainingLine
@@ -262,7 +267,12 @@ parseHandback message = do
             }
   where
     (first, rest) = lineOne message
-    values prefix = [value | line <- rest, Just value <- [Text.stripPrefix prefix line]]
+    {- Unlike git, which never reads a trailer in the title: a line 1 with no
+    token is no title, and workers put a trailer there.
+    -}
+    values prefix =
+        [ value | line <- pastToken message, Just value <- [Text.stripPrefix prefix line]
+        ]
     -- The last such line wins, as a re-review's report repeats its head.
     trailer label = case values (trailerLabel label) of
         [] -> Nothing
@@ -300,7 +310,11 @@ lineOne message = case Text.lines message of
 among them. Line 1 is prose too when it opens with no token word.
 -}
 proseLines :: Text -> [Text]
-proseLines message = filter (not . readsLine) $ case tokenWordOf first of
+proseLines = filter (not . readsLine) . pastToken
+
+-- | The lines past line 1's token: line 1 too when it opens with none.
+pastToken :: Text -> [Text]
+pastToken message = case tokenWordOf first of
     Just _ -> rest
     Nothing -> first : rest
   where

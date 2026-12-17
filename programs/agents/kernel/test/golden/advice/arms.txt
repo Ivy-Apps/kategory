@@ -78,6 +78,14 @@ expect: resumes c1
 flow: 10x
 RESUME c1 with the answer to c1:1: postgres - run state record resumed c1, then resume it as your skill says
 expect: resumes c1
+== resume reviewer, user lead, engineer
+flow: engineer
+RESUME a5 --reviewer house-rules with your continue tool - send it: Files still to read, the others read already: src/Api.hs, src/Ui.hs. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back.
+expect: continues a5
+== resume reviewer, child lead, engineer
+flow: engineer
+RESUME a5 --reviewer house-rules with your continue tool - send it: Files still to read, the others read already: src/Api.hs, src/Ui.hs. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back.
+expect: continues a5
 == triage stop, user lead, 10x-engineer
 flow: 10x
 RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from c1 <question> - triage: BLOCKED no access
@@ -163,9 +171,6 @@ expect: state init
 == begin spawned worker, leads a fork, worker
 state: this lead's run is driven by `state`. Its first command is the `state init` line in its prompt, as written; then `state next`, until it prints DONE.
 expect: state init
-== begin spawned worker, unresolved, worker
-state: this worker's brief is printed by `state brief --self`: with several open jobs, it lists a `state brief` line for each, and the id in the prompt names the one.
-expect: state brief
 == begin typed skill, engineer
 flow: engineer
 state: this skill begins with `state`: `state init ...`, then `state next`.

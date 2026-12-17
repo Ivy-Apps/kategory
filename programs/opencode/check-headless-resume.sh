@@ -21,19 +21,19 @@ handover="state handover --reason context --summary 'Fuel set, nothing spawned.'
 # cannot echo it from its brief.
 resume="state init --resume \"\$(state report review --pr $pr_url --json | jq -r .run.id)\""
 first=(
-  "$(bash_turn "$init")"
-  "$(bash_turn "state record fuel.set balanced && state next")"
-  "$(bash_turn "$handover")"
-  "$(bash_turn "$handover --reviewed && state next")"
+  "$(shell_turn "$init")"
+  "$(shell_turn "state record fuel.set balanced && state next")"
+  "$(shell_turn "$handover")"
+  "$(shell_turn "$handover --reviewed && state next")"
   '{"text": "HEADLESS-HANDED-OVER"}'
 )
 second=(
-  "$(bash_turn "$resume")"
-  "$(bash_turn "state next")"
+  "$(shell_turn "$resume")"
+  "$(shell_turn "state next")"
   "$(spawn_turn '[{"role": "skeptic", "prompt": "Topic: the risk in hello.txt."}]')"
-  "$(bash_turn "state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next && state record risk/notes.done && state next && state record owners.done && state next")"
+  "$(shell_turn "state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next && state record risk/notes.done && state next && state record owners.done && state next")"
   "$(spawn_turn '[]')"
-  "$(bash_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
+  "$(shell_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
   '{"text": "HEADLESS-RESUME-DONE"}'
 )
 jq -n --arg lead "$lead_model" --arg worker "$worker_model" \

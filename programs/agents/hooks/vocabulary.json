@@ -19,6 +19,7 @@
     "web",
     "skill",
     "stopAgent",
+    "continueAgent",
     "other"
   ],
   "sources": ["startup", "resume", "compact", "clear"],

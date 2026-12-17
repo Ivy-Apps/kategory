@@ -197,12 +197,14 @@ breach `[Architecture]`, a bug `[Code]`.
 point and more than once: each finalize writes its own design. It runs the
 engineer's Propose on the design, then hands it back to the talk.
 
-1. **Derisk.** As the `derisk` steps say: a skeptic and researchers on the
-   notes so far, then the questions the talk skipped.
+1. **Derisk**, where your Derisk row runs it. As the `derisk` steps say: a
+   skeptic and researchers on the notes so far, then the questions the
+   talk skipped.
 2. **Propose.** Write the design in
    `${CLAUDE_SKILL_DIR}/references/deliver.md`'s sections, at the levels the
    talk settled. `state record plan.done <path>` registers it as the run's
-   plan. The refine passes review it. You alone edit the design. A finding
+   plan. The refine passes review it where your Refine row runs them. You
+   alone edit the design. A finding
    you reject for a real alternative goes into its `## Alternatives
    considered`. Log
    every row, taken or not, in your notes' `## Considered options` table,
@@ -328,7 +330,7 @@ with them.
 - **Facts.** Record `user_needed`, `instructed` and `stopgap` as
   `state record --help` says.
 - **Fuel** is in your instructions: a `Fuel:` line you are given is
-  `fuel.set`. Your Fuel rows, below, cap the talk.
+  `fuel.set`. Your Fuel rows cap the talk: see Fuel rows below.
 - **Writing.** Follow "Writing for people". Code blocks stay under ~45
   characters wide.
 
@@ -343,19 +345,10 @@ init records its own spawn, and a child run whose agent died with none takes
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers, questions and reviewers the talk may
-spawn or ask, by your run's Fuel.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | up to 10 | up to 60 | up to 200 |
-| Discussion questions | up to 50 | up to 200 | up to 500 |
-| Reviewers | up to 2 | up to 10 | up to 30 |
-| Derisk researchers | the skeptic alone | up to 5 | half the open groups |
-| Derisk questions | up to 5 | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Skippable when trivial | `refine` | none | none |
+Your Fuel rows say how many researchers, questions and reviewers the talk
+may spawn or ask. `state next` prints them once, when the run records its
+Fuel. `state resume` and a compaction print them again. No file holds them,
+so note them.
 
 ## States
 
@@ -364,13 +357,14 @@ Each step is a state; `state next` names the one you are in.
 | State | Run by | Arrows out |
 |---|---|---|
 | fuel | you | set: architect |
-| architect | you | discuss: discuss; enough: architect/researchers; explain: explain; finalize: derisk; prompt: prompt_kind; research: architect/research; review: review/review_code |
+| architect | you | discuss: discuss; enough: architect/researchers; explain: explain; finalize: skip_derisk; prompt: prompt_kind; research: architect/research; review: review/review_code |
 | architect/researchers | await | done: architect/notes; handed_back: architect/researchers |
 | architect/notes | you | done: review/reviewers |
 | architect/research | researcher | spawned: architect |
 | discuss | you | asked: architect |
 | explain | you | done: architect |
 | review/review_code | review-lead | spawned: architect |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |
@@ -384,7 +378,7 @@ Each step is a state; `state next` names the one you are in.
 | align_plan | align-plan | done: present |
 | present | you | done: confirm |
 | confirm | you | adjusted: adjust; confirmed: adopt; questions: present |
-| adjust | you | done: derisk |
+| adjust | you | done: skip_derisk |
 | adopt | you | done: deliver |
 | deliver | you | doc: doc; issue: ticket; notes: architect |
 | ticket | you | written: architect |

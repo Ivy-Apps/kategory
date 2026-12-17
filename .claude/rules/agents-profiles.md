@@ -12,8 +12,8 @@ secret name) and `hooks` (hook module files, `agents-frontend.md`). Profiles are
 flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
 
 - `base` - every flavor: the shared skills, `agent.md`, `roles/shared/common.md`
-  in `forRole` for every subagent role, `lead.md`, `fuel.md`, `fuel-lead.md`,
-  `glossary.md`, `state-lead.md`, `runtime` (listed in `base/profile.nix`)
+  in `forRole` for every subagent role, `lead.md`, `checks.md`, `fuel.md`,
+  `fuel-lead.md`, `glossary.md`, `state-lead.md`, `runtime` (listed in `base/profile.nix`)
   and the state hooks (`kernel/hooks.nix`).
 - `qa` - /qa's browser tooling on PATH (`qa-node`, `qa-mp4`, ~2.3 GiB) and
   its wallet key's `secretFiles`: every flavor but the OpenCode review one.
@@ -23,8 +23,9 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
 - `tenx` - the `10x-engineer` skill: every flavor that folds `local` or
   `factory`.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
-  lead answers every question itself and never ends its turn while work
-  remains. One exception: after a context handover it ends the turn, and
+  lead answers every question itself and, while no worker or child runs,
+  never ends its turn while work remains. A running worker or child wakes
+  it with its hand-back. One exception: after a context handover it ends the turn, and
   the workflow's `programs/pr-review/review-loop.sh` starts a fresh session
   with `state init --resume <run>`. A CI flavor adds it on top of `local`; no Claude flavor lists it.
   The OpenCode review flavor is `base headless`, without `qa`, `tenx` or

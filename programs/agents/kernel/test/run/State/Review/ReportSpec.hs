@@ -120,6 +120,7 @@ import State.Run.Event (
     Model (..),
     Response (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     TokenWord (..),
     Told (..),
@@ -503,15 +504,22 @@ spec = describe "State.Review.Report" $ do
         it
             "states each reviewer spawn with the model it named, the wall time and the reviewers' tokens"
             $ runFacts
+                ( totals
+                    [ (0, (counts 1200 80) {cacheReadTokens = Just 1000})
+                    , (1, (counts 300 20) {cacheReadTokens = Just 200})
+                    , (2, (counts 500 0) {cacheReadTokens = Just 0})
+                    , (3, noTokens)
+                    ]
+                )
                 ( logOf
                     ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
                         :| [ spawned reviewer "Reviewer: tests@api" (Just "claude-sonnet-4-5")
                            , spawned reviewer "Reviewer: tests@ui" Nothing
                            , spawned (AgentRole "implementer") "Reviewer: G2" Nothing
-                           , ended 0 (counts 1200 80) {cacheReadTokens = Just 1000}
-                           , ended 1 (counts 300 20) {cacheReadTokens = Just 200}
-                           , ended 2 (counts 500 0) {cacheReadTokens = Just 0}
-                           , ended 3 noTokens
+                           , ended 0
+                           , ended 1
+                           , ended 2
+                           , ended 3
                            ]
                     )
                 )
@@ -531,6 +539,7 @@ spec = describe "State.Review.Report" $ do
         it "counts each spawn by spender, a retried reviewer slot twice" $
             modelsIn
                 ( runFacts
+                    Map.empty
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
@@ -547,18 +556,61 @@ spec = describe "State.Review.Report" $ do
                     , (Verifiers, [Just (text "claude-haiku-4-5")])
                     ]
 
+        it "counts a resumed reviewer as one spawn, its tokens over both spans" $
+            runFacts
+                (totals [(0, counts 1200 80), (2, counts 300 20)])
+                ( logOf
+                    ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                        :| [ ended 0
+                           , continued 0 "Reviewer: G1" (Just "claude-opus-4-5")
+                           , ended 2
+                           ]
+                    )
+                )
+                `shouldBe` RunFacts
+                    { spent =
+                        Map.singleton
+                            Reviewers
+                            Spent
+                                { models = Just (text "claude-opus-4-5") :| []
+                                , tokens = Just (Tokens 1500 Nothing 100)
+                                }
+                    , wallTime = 3
+                    }
+
+        it "law: a continuation adds its tokens and no spawn nor model" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            usage <- forAll genUsage
+            let (events, spanTotals) = reviewersFrom 0 usages
+                at = fromIntegral (length events)
+                factsOf extra =
+                    runFacts
+                        (spanTotals <> totals [(at, usage)])
+                        (logOf (NonEmpty.fromList (events <> extra)))
+                before = factsOf []
+                after = factsOf [continued 0 "Reviewer: G1" Nothing]
+                -- The usage's tokens, as a lone spawn spends them.
+                alone =
+                    tokensIn
+                        ( runFacts
+                            (totals [(0, usage)])
+                            (logOf (spawned reviewer "Reviewer: G1" Nothing :| []))
+                        )
+            modelsIn after === modelsIn before
+            Map.lookup Reviewers (tokensIn after)
+                === Map.lookup Reviewers (tokensIn before) <> Map.lookup Reviewers alone
+
         it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
             tokensIn
                 ( runFacts
+                    ( totals
+                        [(0, counts 1200 80), (1, counts 300 20), (2, counts 500 10), (3, counts 100 5)]
+                    )
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
                                , spawned (AgentRole "verifier") "Verifier: 1" Nothing
                                , spawned (AgentRole "verifier") "Verifier: 2" Nothing
-                               , ended 0 (counts 1200 80)
-                               , ended 1 (counts 300 20)
-                               , ended 2 (counts 500 10)
-                               , ended 3 (counts 100 5)
                                ]
                         )
                     )
@@ -573,26 +625,40 @@ spec = describe "State.Review.Report" $ do
             "states no cached part of the reviewers' input when one reviewer span reported none"
             $ tokensIn
                 ( runFacts
+                    (totals [(0, (counts 1200 80) {cacheReadTokens = Just 1000}), (1, counts 300 20)])
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
-                            :| [ spawned reviewer "Reviewer: G2" Nothing
-                               , ended 0 (counts 1200 80) {cacheReadTokens = Just 1000}
-                               , ended 1 (counts 300 20)
-                               ]
+                            :| [spawned reviewer "Reviewer: G2" Nothing]
                         )
                     )
                 )
                 `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
-        it "sums the reviewers' tokens over the spans that reported both counts alone" $
+        it "sums the reviewers' tokens over the spans with both counts known alone" $
             tokensIn
                 ( runFacts
+                    (totals [(0, counts 1200 80), (1, noTokens {inputTokens = Just 300})])
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [ spawned reviewer "Reviewer: G2" Nothing
                                , spawned reviewer "Reviewer: G3" Nothing
-                               , ended 0 (counts 1200 80)
-                               , ended 1 noTokens {inputTokens = Just 300}
+                               ]
+                        )
+                    )
+                )
+                `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
+
+        it "takes a span's tokens from its totals, never from what its end reported" $
+            tokensIn
+                ( runFacts
+                    (totals [(0, counts 1200 80)])
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ SpanEnded
+                                    (SpanId 0)
+                                    (WithHandback (Told ReadyWord) "READY")
+                                    (Response (counts 5 5) Nothing)
+                                    Nothing
                                ]
                         )
                     )
@@ -602,9 +668,8 @@ spec = describe "State.Review.Report" $ do
         it "states no tokens when no reviewer, skeptic nor verifier ran" $
             tokensIn
                 ( runFacts
-                    ( logOf
-                        (spawned (AgentRole "implementer") "build" Nothing :| [ended 0 (counts 1 1)])
-                    )
+                    (totals [(0, counts 1 1)])
+                    (logOf (spawned (AgentRole "implementer") "build" Nothing :| [ended 0]))
                 )
                 `shouldBe` Map.empty
 
@@ -620,13 +685,17 @@ spec = describe "State.Review.Report" $ do
                         (tokensOver (reviewersFrom 0 xs))
                         (tokensOver (reviewersFrom 0 ys))
 
-        it "changes no total for a span that reported no count" . hedgehog $ do
+        it "changes no total for a span with no count known" . hedgehog $ do
             usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
-            let events = reviewersFrom 0 usages
+            let spans = reviewersFrom 0 usages
                 silent = fromIntegral (2 * length usages)
             tokensOver
-                (events <> [spawned reviewer "Reviewer: G9" Nothing, ended silent noTokens])
-                === tokensOver events
+                ( spans
+                    <> ( [spawned reviewer "Reviewer: G9" Nothing, ended silent]
+                       , totals [(silent, noTokens)]
+                       )
+                )
+                === tokensOver spans
 
     describe "printed" $
         it "writes an inline comment's startLine only when it spans more than its line" $ do
@@ -942,32 +1011,38 @@ spec = describe "State.Review.Report" $ do
                 , standings = Map.singleton unchecked.id PastCap
                 }
     reviewer = AgentRole "reviewer"
-    spawned role brief model =
-        SpanStarted
-            ( SpanStart
-                role
-                role
-                (Harness "claude-code")
-                brief
-                Nothing
-                ((`Model` Nothing) <$> model)
-                Nothing
-                NoRepo
-            )
-    ended span' usage =
+    spawned role brief model = SpanStarted (spanStart role brief model Fresh)
+    -- A reviewer resumed in place, continuing the span at this seq.
+    continued span' brief model =
+        SpanStarted (spanStart reviewer brief model (Continues (SpanId span')))
+    spanStart role brief model =
+        SpanStart
+            role
+            role
+            (Harness "claude-code")
+            brief
+            Nothing
+            ((`Model` Nothing) <$> model)
+            Nothing
+            NoRepo
+    ended span' =
         SpanEnded
             (SpanId span')
             (WithHandback (Told ReadyWord) "READY")
-            (Response usage Nothing)
+            (Response noTokens Nothing)
             Nothing
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
-    -- One reviewer span per usage, each ended with it, its spawn the
-    -- log's event at seq first and on.
+    -- Each span's tokens, as the store derives them, by the span's seq.
+    totals = Map.mapKeys SpanId . Map.fromList
+    -- One reviewer span per usage, each ended, its spawn the log's event at
+    -- seq first and on; and the usage as that span's tokens.
     reviewersFrom first usages =
-        [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
-        ]
-            <> [ended (first + n) usage | (n, usage) <- zip [0 ..] usages]
-    tokensOver = tokensIn . runFacts . logOf . NonEmpty.fromList
+        ( [ spawned reviewer ("Reviewer: G" <> tshow n) Nothing | n <- [1 .. length usages]
+          ]
+            <> [ended (first + n) | (n, _) <- zip [0 ..] usages]
+        , totals (zip [first ..] usages)
+        )
+    tokensOver (events, spanTotals) = tokensIn (runFacts spanTotals (logOf (NonEmpty.fromList events)))
     tokensIn = Map.mapMaybe (.tokens) . (.spent)
     modelsIn = fmap (toList . (.models)) . (.spent)
     -- Each finding's placement as the report states it.

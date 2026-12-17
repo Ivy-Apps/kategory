@@ -42,6 +42,7 @@ import State.Run.Event (
     Harness (..),
     Slice (..),
     SliceJob (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     StateName (..),
@@ -58,7 +59,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (RunState (..), Worker (..), replay)
 import State.Run.Id (Key (..), SpanId (..))
-import State.Run.Job (BriefPart (..), Job (..))
+import State.Run.Job (BriefPart (..), Job (..), Prompted (..))
 import State.Run.Observation (
     ErrorKind (..),
     Observation (..),
@@ -67,6 +68,7 @@ import State.Run.Observation (
 import State.Run.RunGen (forkGraph, g, happyPath, loadSteps, runAt, toSlice)
 import State.Run.SelfResume (Tokens (..))
 import State.Run.Tier (Tier (..))
+import State.Step.Artifact (Branch (..), DraftPr (..), Url (..))
 import State.Step.Build (Outcome (SliceDone))
 import State.Step.Catalog (outcome)
 import State.Table (Steps, agentRoles)
@@ -247,7 +249,6 @@ spec = describe "the texts that need no run" $ do
         let reviewer = AgentRole "reviewer"
             alignPlan = AgentRole "align-plan"
             implementer = AgentRole "implementer"
-            selfLine = Text.isInfixOf "`state brief --self`"
 
         it
             "gives a step runner with no run in its worktree nothing, for every step runner"
@@ -259,7 +260,7 @@ spec = describe "the texts that need no run" $ do
             let state = spawned atAlignPlanEvents [(alignPlan, "Check the plan.")]
             beginText
                 steps
-                (begun steps state alignPlan (Unlinked mempty))
+                (begun steps state alignPlan (Unlinked mempty Unprompted))
                 (SpawnedWorker alignPlan)
                 `shouldBe` fromRight "" (briefSection steps alignPlan (StateName "align_plan"))
 
@@ -271,31 +272,48 @@ spec = describe "the texts that need no run" $ do
                     steps
                     (spawned atReviewEvents [(reviewer, "Look.")])
                     reviewer
-                    (Unlinked mempty)
+                    (Unlinked mempty Unprompted)
                 )
                 (SpawnedWorker reviewer)
                 `shouldBe` ""
 
         it
-            "gives a worker with no open span of its role the line naming state brief --self"
+            "tells a worker with no open span of its role nothing: its prompt is its brief"
             $ beginText
                 steps
-                (begun steps (runAt atAlignPlanEvents) alignPlan (Unlinked mempty))
+                (begun steps (runAt atAlignPlanEvents) alignPlan (Unlinked mempty Unprompted))
                 (SpawnedWorker alignPlan)
-                `shouldSatisfy` selfLine
+                `shouldBe` ""
 
         it
-            "gives one of two implementers both unheld the line naming state brief --self"
+            "tells an unprompted one of two implementers both unheld nothing"
             $ beginText
                 steps
-                (begun steps twoSlices implementer (Unlinked mempty))
+                (begun steps twoSlices implementer (Unlinked mempty Unprompted))
                 (SpawnedWorker implementer)
-                `shouldSatisfy` selfLine
+                `shouldBe` ""
+
+        it "gives one of two implementers both unheld the slice its prompt briefed" $
+            beginText
+                steps
+                ( begun
+                    steps
+                    twoSlices
+                    implementer
+                    (Unlinked mempty (Briefed (Set.singleton firstSpan)))
+                )
+                (SpawnedWorker implementer)
+                `shouldSatisfy` Text.isPrefixOf "Slice: s1\n"
 
         it "gives an implementer the slice whose span no other agent holds" $
             beginText
                 steps
-                (begun steps twoSlices implementer (Unlinked (Set.singleton firstSpan)))
+                ( begun
+                    steps
+                    twoSlices
+                    implementer
+                    (Unlinked (Set.singleton firstSpan) Unprompted)
+                )
                 (SpawnedWorker implementer)
                 `shouldBe` fromRight
                     ""
@@ -329,15 +347,15 @@ spec = describe "the texts that need no run" $ do
                 `shouldBe` ""
 
         it
-            "gives the line naming state brief --self for a brief past 10,000 UTF-16 units"
+            "gives the line naming its state brief for a brief past 10,000 UTF-16 units"
             $ do
                 let state =
                         sliced (Text.replicate 5000 "\x1F600") [(implementer, "Slice: s1\nBrief: v1")]
                 beginText
                     steps
-                    (begun steps state implementer (Unlinked mempty))
+                    (begun steps state implementer (Unlinked mempty Unprompted))
                     (SpawnedWorker implementer)
-                    `shouldSatisfy` selfLine
+                    `shouldBe` "state: this worker's brief is printed by `state brief implementer --slice s1`.\n"
 
         it
             "holds at most one step's section and at most 10,000 UTF-16 units, for any spans and holding"
@@ -359,7 +377,10 @@ spec = describe "the texts that need no run" $ do
                     forAll
                         ( Gen.choice
                             [ Linked <$> Gen.element spans
-                            , Unlinked . Set.fromList <$> Gen.subsequence spans
+                            , Unlinked . Set.fromList
+                                <$> Gen.subsequence spans
+                                <*> Gen.choice
+                                    [pure Unprompted, Briefed . Set.fromList <$> Gen.subsequence spans]
                             ]
                         )
                 let told = beginText steps (begun steps state role holding) (SpawnedWorker role)
@@ -399,6 +420,26 @@ spec = describe "the texts that need no run" $ do
                                 <> " && state init --notes <dir> --flow review --parent "
                                 <> runIdText run.run
                                 <> " --base <branch>"
+                            )
+                        )
+
+        it
+            "gives a review-lead under a run drafted locally the line that reviews its diff from the drafted base"
+            $ do
+                let (kids, forked) = forkedAt (Agents (AgentRole "review-lead"))
+                    run =
+                        forked
+                            { drafted = Just (DraftPr (Url "local") (Branch "epic/base") (Branch "feature"))
+                            }
+                (Text.lines <$> briefAt steps kids run (AgentRole "review-lead") Nothing)
+                    `shouldSatisfy` either
+                        (const False)
+                        ( elem
+                            ( "cd "
+                                <> Text.pack (absPathText run.start.worktree)
+                                <> " && state init --notes <dir> --flow review --parent "
+                                <> runIdText run.run
+                                <> " --base epic/base"
                             )
                         )
 
@@ -463,7 +504,17 @@ spec = describe "the texts that need no run" $ do
         runAt
             ( events
                 <> [ SpanStarted
-                        (SpanStart role role (Harness "claude-code") text Nothing Nothing Nothing NoRepo)
+                        ( SpanStart
+                            role
+                            role
+                            (Harness "claude-code")
+                            text
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Fresh
+                        )
                    | (role, text) <- opened
                    ]
             )
@@ -482,7 +533,7 @@ spec = describe "the texts that need no run" $ do
                 ( kids
                 , state
                 , state.start.worktree
-                , workerBegin steps kids state role (Unlinked mempty)
+                , workerBegin steps kids state role (Unlinked mempty Unprompted)
                 )
     -- The run just started, at the @kids@ fork of 'forkGraph'.
     forkedAt runner =

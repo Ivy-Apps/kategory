@@ -1,6 +1,7 @@
 # What every setup gets. agent.md reaches every agent, subagent roles included;
 # common.md every subagent role and no lead; lead.md is the lead's own role, and
-# the lead also gets the engineering, Fuel, glossary and state-lead topics.
+# the lead also gets the engineering, Checks, Fuel, glossary and state-lead
+# topics.
 {
   mkFragment,
   mkInstructions,
@@ -48,6 +49,7 @@
         file = ../../instructions/lead.md;
       })
       topics.engineering
+      topics.checks
       topics.fuel
       topics.fuelLead
       topics.glossary

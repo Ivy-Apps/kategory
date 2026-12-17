@@ -134,7 +134,6 @@ import State.Review.Seed (
     Reach (..),
     Tier (..),
     Tiered (..),
-    Triviality (..),
     shardsPerReviewer,
  )
 import State.Review.Skip (Filter (..), Skip (..))
@@ -1275,7 +1274,7 @@ spec = describe "State.Review.Log" $ do
 staffed :: [Slot] -> Staffing
 staffed live =
     Staffing
-        { tiered = Just (Tiered (Code NotTrivial) (DiffFacts False False))
+        { tiered = Just (Tiered Code (DiffFacts False False))
         , live = map (,LiveSettled) live
         , standings = Map.empty
         }

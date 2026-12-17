@@ -16,8 +16,8 @@
 # origin.git as GitHub does. `pr review --approve` is refused, as GitHub
 # refuses an author's self-approval, unless HARNESS_DRY_RUN_AS_OWNER=1 says
 # the repo's owner calls. `api` answers a compare, a commit's check-runs, a
-# PR's commits and files, the branches and the default branch's root
-# contents, all GET. It also lists a PR's reviews, and creates one by a POST
+# PR's commits and files, the branches, the default branch's root contents
+# and a file's contents at a ref, main by default, all GET. It also lists a PR's reviews, and creates one by a POST
 # of the JSON body
 # --input names, as github-actions[bot]: a create-review's comments become
 # review threads. A seeded file review-422 in the state dir fails the next
@@ -560,6 +560,7 @@ api() {
       ;;
     "GET repos/"*/*/branches) branches ;;
     "GET repos/"*/*/contents) contents ;;
+    "GET repos/"*/*/contents/*) content_file "$endpoint" "$@" ;;
     "GET "*) unserved_read "$endpoint" "$@" ;;
     *) no_fake "$@" ;;
   esac
@@ -832,6 +833,32 @@ contents() {
   tree=$(git --git-dir="$origin" ls-tree main)
   out=$(jq -R -s -c 'split("\n") | map(select(. != "") | split("\t") as [$meta, $name] | ($meta | split(" ")) as [$mode, $type, $sha]
       | {name: $name, path: $name, sha: $sha, type: (if $type == "tree" then "dir" else "file" end)})' <<<"$tree")
+  print "$out"
+}
+
+# The file at the contents endpoint $1, at its ?ref= or main, as GitHub gives
+# one: its blob base64 in lines of 60. The URL fields are left out: no caller
+# reads them. A directory is not served; a missing path is GitHub's 404.
+content_file() {
+  local endpoint=$1 path ref=main object sha size content out
+  shift
+  path=${endpoint#repos/*/*/contents/}
+  path=${path%%\?*}
+  [[ $endpoint =~ [?\&]ref=([^\&]*) ]] && ref=${BASH_REMATCH[1]}
+  object="$ref:$path"
+  case $(git --git-dir="$origin" cat-file -t "$object" 2>/dev/null) in
+    blob) ;;
+    tree) unserved_read "$endpoint" "$@" ;;
+    *) http_error 404 "Not Found" '[]' ;;
+  esac
+  sha=$(git --git-dir="$origin" rev-parse "$object")
+  size=$(git --git-dir="$origin" cat-file -s "$object")
+  # shellcheck disable=SC2312 # pipefail is on: a git failure fails the assignment
+  content=$(git --git-dir="$origin" cat-file blob "$object" | base64 -w 60)
+  out=$(jq -n -c --arg path "$path" --arg sha "$sha" --argjson size "$size" \
+    --arg content "$content" \
+    '{type: "file", encoding: "base64", name: ($path | split("/") | last), path: $path,
+      sha: $sha, size: $size, content: ($content + "\n")}')
   print "$out"
 }
 

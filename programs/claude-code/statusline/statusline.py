@@ -42,6 +42,7 @@ MODEL = (("model", "display_name"), ("model", "id"))
 USED_PERCENT = (("rate_limits", "five_hour", "used_percentage"),)
 RESETS_AT = (("rate_limits", "five_hour", "resets_at"),)
 CONTEXT_SIZE = (("context_window", "context_window_size"),)
+CONTEXT_TOKENS = (("context_window", "total_input_tokens"),)
 CONTEXT_PERCENT = (("context_window", "used_percentage"),)
 
 
@@ -80,8 +81,16 @@ class RateLimit(NamedTuple):
 
 
 class ContextWindow(NamedTuple):
+    """Two denominators. The shown percent is `tokens` of the full `size`, as
+    code.claude.com/docs/en/statusline says: `total_input_tokens * 100 /
+    context_window_size`. `used` is Claude Code's used_percentage, which since
+    2.1.336 counts against the auto-compact window (400k on a 1M model by
+    default), so the tone warns as compaction nears. It may be null early on.
+    """
+
     size: int
-    percent: int
+    tokens: int
+    used: int | None
 
 
 class Status(NamedTuple):
@@ -117,7 +126,9 @@ def parse(raw: str) -> Status | Unreadable:
             model=text_at(doc, *MODEL),
             limit=parse_limit(text_at(doc, *USED_PERCENT), text_at(doc, *RESETS_AT)),
             context=parse_context(
-                text_at(doc, *CONTEXT_SIZE), text_at(doc, *CONTEXT_PERCENT)
+                text_at(doc, *CONTEXT_SIZE),
+                text_at(doc, *CONTEXT_TOKENS),
+                text_at(doc, *CONTEXT_PERCENT),
             ),
         )
     except (ValueError, RecursionError):
@@ -175,14 +186,14 @@ def parse_limit(used: str, resets_at: str) -> RateLimit | None:
     return RateLimit(whole_percent(used), whole_number(resets_at)) if used else None
 
 
-def parse_context(size: str, used: str) -> ContextWindow | None:
-    if not (size and used):
+def parse_context(size: str, tokens: str, used: str) -> ContextWindow | None:
+    if not (size and tokens):
         return None
-    match whole_number(size):
-        case None:
-            raise ValueError(f"not a window size: {size}")
-        case int() as tokens:
-            return ContextWindow(tokens, whole_percent(used))
+    match whole_number(size), whole_number(tokens):
+        case int() as window, int() as count if window > 0:
+            return ContextWindow(window, count, whole_percent(used) if used else None)
+        case _:
+            raise ValueError(f"not a window of tokens: {size}, {tokens}")
 
 
 def whole_percent(text: str) -> int:
@@ -225,15 +236,20 @@ def context_segment(context: ContextWindow | None, palette: Palette) -> str:
     match context:
         case None:
             return ""
-        case ContextWindow(size, percent):
-            lead = tone(
-                percent,
-                palette.green,
-                f"{BOLD}{palette.yellow}~ ",
-                f"{BOLD}{palette.red}⚠ ",
+        case ContextWindow(size, tokens, used):
+            lead = (
+                palette.green
+                if used is None
+                else tone(
+                    used,
+                    palette.green,
+                    f"{BOLD}{palette.yellow}~ ",
+                    f"{BOLD}{palette.red}⚠ ",
+                )
             )
-            used_k = truncated(size * percent, 100_000)
-            return f"  {lead}{used_k}k / {truncated(size, 1000)}k ({percent}%){RESET}"
+            share = truncated(tokens * 100, size)
+            used_k = truncated(tokens, 1000)
+            return f"  {lead}{used_k}k / {truncated(size, 1000)}k ({share}%){RESET}"
 
 
 def tone(percent: int, calm: str, warning: str, critical: str) -> str:

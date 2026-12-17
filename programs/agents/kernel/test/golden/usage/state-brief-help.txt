@@ -1,12 +1,10 @@
-Usage: state brief (--self | <role>
-                     [--section <step> | --slice <id> | --reviewer <id> |
-                       --verifier <group> | --task <id>])
+Usage: state brief <role>
+                   [--section <step> | --slice <id> | --reviewer <id> |
+                     --verifier <group> | --task <id>]
 
-  Print a role's brief, a part of it, or this worker's
+  Print a role's brief, or a part of it
 
 Available options:
-  --self                   the brief of the run's one open worker, else a state
-                           brief line per open job
   --section <step>         only the section of this step
   --slice <id>             the slice its worker works
   --reviewer <id>          the reviewer a reviewer works

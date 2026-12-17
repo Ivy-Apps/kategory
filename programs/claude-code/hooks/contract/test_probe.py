@@ -2,9 +2,13 @@
 and a client that breaks the contract shows in the diff. The run itself needs
 the real `claude`: `just probe-agents-hooks`."""
 
+import json
+from dataclasses import replace
 from enum import Enum, auto
 from pathlib import Path
+from typing import cast
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from model import (
@@ -16,7 +20,17 @@ from model import (
     Json,
     Payload,
 )
-from probe import Logs, diff, record, refused, rewrite
+from probe import (
+    Logs,
+    RequestIds,
+    diff,
+    event,
+    exporting_to,
+    record,
+    rewrite,
+    transcript_request,
+    with_line_0,
+)
 
 LEAD_TOOLS: list[Json] = ["Agent", "Bash", "Read", "Write"]
 REPO = Path("/probe/repo")
@@ -29,6 +43,8 @@ class Breakage(Enum):
     UNTAGGED_SUBAGENT = auto()
     IGNORED_UPDATED_INPUT = auto()
     REWORDED_EXIT_CODE = auto()
+    UNEXPORTED_REQUEST = auto()
+    EXPORTED_UNDER_ANOTHER_AGENT = auto()
 
 
 def healthy_run(
@@ -154,7 +170,27 @@ def healthy_run(
         },
         {"speaker": "lead", "tools": LEAD_TOOLS, "witnesses": [HANDBACK_TAG]},
     ]
-    return Logs(repo, hooks, requests)
+    lead_request = RequestIds(f"req-{session}-lead", session, None)
+    subagent_request = RequestIds(f"req-{session}-sub", session, agent_id)
+    transcript = [lead_request, subagent_request]
+    match breaks:
+        case Breakage.UNEXPORTED_REQUEST:
+            otel = [subagent_request]
+        case Breakage.EXPORTED_UNDER_ANOTHER_AGENT:
+            otel = [
+                lead_request,
+                replace(subagent_request, agent_id=f"{agent_id}-other"),
+            ]
+        case (
+            None
+            | Breakage.RENAMED_HANDBACK
+            | Breakage.UNTAGGED_SUBAGENT
+            | Breakage.IGNORED_UPDATED_INPUT
+            | Breakage.REWORDED_EXIT_CODE
+        ):
+            # A request no transcript names, as auto mode's classifier's.
+            otel = [*transcript, RequestIds(f"req-{session}-classifier", session, None)]
+    return Logs(repo, hooks, requests, transcript, otel)
 
 
 names = st.text(alphabet="abcdef0123456789-", min_size=1, max_size=12)
@@ -170,6 +206,31 @@ def test_two_healthy_runs_give_the_same_record(
             record(
                 healthy_run(Path("/probe") / repo / "repo", session, agent_id, duration)
             ),
+        )
+        == []
+    )
+
+
+@given(st.data())
+def test_where_a_stop_failure_lands_among_the_events_leaves_the_record_alone(
+    data: st.DataObject,
+) -> None:
+    run = healthy_run()
+    failure: Payload = {
+        "hook_event_name": "StopFailure",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "agent_type": "probe-failing",
+    }
+
+    def landed_at(index: int) -> Logs:
+        return replace(run, hooks=[*run.hooks[:index], failure, *run.hooks[index:]])
+
+    positions = st.integers(min_value=0, max_value=len(run.hooks))
+    assert (
+        diff(
+            record(landed_at(data.draw(positions))),
+            record(landed_at(data.draw(positions))),
         )
         == []
     )
@@ -200,6 +261,61 @@ def test_a_reworded_exit_code_line_fails_the_compare() -> None:
 
     assert '"error_first_line": "Exit code 1"' in removed
     assert '"error_first_line": "Command failed with exit code 1"' in added
+
+
+def test_a_request_with_no_usage_row_fails_the_compare() -> None:
+    removed, added = changed(healthy_run(breaks=Breakage.UNEXPORTED_REQUEST))
+
+    assert '"one row": 1' in removed
+    assert '"0 rows": 1' in added
+
+
+def test_a_usage_row_under_another_agent_fails_the_compare() -> None:
+    _, added = changed(healthy_run(breaks=Breakage.EXPORTED_UNDER_ANOTHER_AGENT))
+
+    assert '"one row, another agent": 1' in added
+
+
+def test_the_settings_export_to_the_probes_port_on_the_shipped_path() -> None:
+    settings: Payload = {
+        "hooks": {},
+        "env": {
+            "OTEL_LOGS_EXPORTER": "otlp",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs",
+        },
+    }
+
+    assert exporting_to(40123, settings) == {
+        "hooks": {},
+        "env": {
+            "OTEL_LOGS_EXPORTER": "otlp",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:40123/v1/logs",
+        },
+    }
+
+
+def test_a_transcript_line_names_its_request_session_and_agent() -> None:
+    line: Payload = {
+        "requestId": "req-1",
+        "sessionId": "session-1",
+        "agentId": "agent-1",
+        "message": {"model": "claude-opus-5-5"},
+    }
+
+    lead = {key: value for key, value in line.items() if key != "agentId"}
+
+    assert transcript_request(line) == RequestIds("req-1", "session-1", "agent-1")
+    assert transcript_request(lead) == RequestIds("req-1", "session-1", None)
+
+
+def test_a_line_claude_code_wrote_itself_names_no_request() -> None:
+    line: Payload = {
+        "requestId": "req-1",
+        "sessionId": "session-1",
+        "message": {"model": "<synthetic>"},
+    }
+
+    assert transcript_request(line) is None
 
 
 def test_a_subagent_cwd_is_relative_to_the_repo() -> None:
@@ -278,14 +394,103 @@ def as_list(value: Json) -> list[Json]:
     return value
 
 
-def test_the_mock_is_refused_where_managed_settings_allow_only_anthropic() -> None:
-    stderr = (
-        "Your organization's managed settings allow Claude Code to use: Anthropic API.\n"
-        'Admins: to sanction this endpoint, add "customEndpoint" to allowedProviders'
+def started(tmp_path: Path, line_0: str | None) -> Json:
+    """A SubagentStart as the probe records it, its agent's transcript
+    holding `line_0`, or none at all."""
+    main = tmp_path / "session.jsonl"
+    if line_0 is not None:
+        own = tmp_path / "session" / "subagents" / "agent-a1.jsonl"
+        own.parent.mkdir(parents=True)
+        _ = own.write_text(line_0)
+    payload: Payload = {
+        "hook_event_name": "SubagentStart",
+        "agent_id": "a1",
+        "agent_type": "probe",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "transcript_path": str(main),
+    }
+    return event(cast("Payload", json.loads(with_line_0(json.dumps(payload)))), REPO)
+
+
+def test_a_subagent_start_records_line_0_of_its_transcript(tmp_path: Path) -> None:
+    line = {"type": "user", "message": {"role": "user", "content": "Run it."}}
+
+    shown = started(tmp_path, json.dumps(line) + "\n{}\n")
+
+    assert shown == {
+        "event": "SubagentStart",
+        "keys": ["agent_id", "agent_type", "cwd", "hook_event_name", "transcript_path"],
+        "cwd": ".",
+        "hook_runs_in_cwd": True,
+        "agent_type": "probe",
+        "line_0": {"type": "user", "content": "Run it."},
+    }
+
+
+@pytest.mark.parametrize(
+    "line_0",
+    [
+        pytest.param(None, id="no transcript yet"),
+        pytest.param('{"type": "user", "mess', id="line 0 still written"),
+    ],
+)
+def test_a_subagent_start_with_no_whole_line_0_records_none(
+    tmp_path: Path, line_0: str | None
+) -> None:
+    shown = started(tmp_path, line_0)
+
+    assert isinstance(shown, dict)
+    assert shown["line_0"] is None
+
+
+def test_a_resume_under_the_same_agent_and_session_records_one_of_each() -> None:
+    shown = resumed(resumed_run("a1", "s1"))
+
+    assert (shown["agent_ids"], shown["sessions"]) == (1, ["session 1"])
+
+
+def test_a_resume_under_a_new_agent_id_shows_in_the_record() -> None:
+    assert resumed(resumed_run("a2", "s1"))["agent_ids"] == 2
+
+
+def test_a_resume_under_a_new_session_shows_in_the_record() -> None:
+    assert resumed(resumed_run("a1", "s2"))["sessions"] == ["session 1", "session 2"]
+
+
+def test_the_resumed_agent_id_its_lead_sends_to_is_out_of_the_record() -> None:
+    assert record(resumed_run("ab12", "s1", "ab12")) == record(
+        resumed_run("cd34", "s1", "cd34")
     )
 
-    assert refused(stderr)
+
+def resumed(run: Logs) -> Payload:
+    return as_dict(as_dict(as_dict(record(run))["resume"])["probe-resumed"])
 
 
-def test_any_other_client_failure_is_no_refusal() -> None:
-    assert not refused("API Error: 400 unscripted request")
+def resumed_run(again: str, session: str, first: str = "a1") -> Logs:
+    """The lead in session s1 spawns a subagent lead, which sends to its
+    subagent `first`; that subagent then starts again as `again` in
+    `session`."""
+
+    def start(agent: str, in_session: str) -> Payload:
+        return {
+            "hook_event_name": "SubagentStart",
+            "session_id": in_session,
+            "agent_id": agent,
+            "agent_type": "probe-resumed",
+            "cwd": str(REPO),
+        }
+
+    send: Payload = {
+        "hook_event_name": "PreToolUse",
+        "session_id": "s1",
+        "agent_id": "lead-1",
+        "agent_type": "probe-sublead",
+        "cwd": str(REPO),
+        "tool_name": "SendMessage",
+        "tool_input": {"to": first, "message": "Resume the probe."},
+    }
+    lead: Payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(REPO)}
+    hooks = [lead, start(first, "s1"), send, start(again, session)]
+    return Logs(REPO, hooks, [], [], [])

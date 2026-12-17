@@ -225,9 +225,9 @@ data ReviewView = ReviewView
     }
     deriving stock (Eq, Show)
 
-{- | How the run went, from its log: what each spender that spawned spent,
-and the time from its first event to its last. The lead's own tokens are
-never logged.
+{- | How the run went, from its log and the store's span totals: what each
+spender that spawned spent, and the time from its first event to its last.
+The lead's own tokens are not counted.
 -}
 data RunFacts = RunFacts
     { spent :: Map Spender Spent
@@ -241,8 +241,8 @@ data Spender = Reviewers | Skeptic | Verifiers
 
 {- | One spender's spawns, retries too, each with the name of the model it
 asked for, none when it named none (free text a model wrote, so posted
-escaped); and its tokens, over the spans that reported both counts: none
-when no span did.
+escaped); and its tokens, from the store's totals of its spans with both
+counts known: none when no span has them.
 -}
 data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
     deriving stock (Eq, Show)
@@ -686,7 +686,7 @@ summaryParts commentsOf view =
             , priority = priorityOf kept.treatment
             }
     (shown, more) = splitAt visibleBullets others
-    unread = unreadFiles view.toCover view.checked view.skipped
+    unread = unreadFiles view.toCover view.checked view.uncovered view.skipped
     noise = [fileLine file (filterName kind) | (file, Filtered kind) <- view.skipped]
     deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
     fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
@@ -1150,17 +1150,27 @@ mergeVerdictText = Text.toLower . verdictTitle
 worstFirst :: [Severity]
 worstFirst = reverse [minBound .. maxBound]
 
-{- | The files to review no reviewer read: those the counts line leaves
-unread ('toCover' less those read), less those out of the plan, which the
-summary lists apart with why. A lane given no shard of a plan is assigned no
-file, so the files read alone tell what is left.
+{- | The files to review some reviewer left unread, less those out of the
+plan, which the summary lists apart with why. A file is unread when no
+reviewer read it, as the counts line leaves it ('toCover' less those read),
+or when a lane assigned it left it unread ('uncovered'), as Low leaves a
+reviewer's unread files to no successor. The lane goes unnamed: the posted
+review names no lane outside its markers. A lane given no shard of a plan is
+assigned no file.
 -}
-unreadFiles :: Set Path -> Map ReviewerId (Set Path) -> [(Path, Skip)] -> [Text]
-unreadFiles toCover checked skipped =
+unreadFiles ::
+    Set Path ->
+    Map ReviewerId (Set Path) ->
+    Map ReviewerId (Set Path) ->
+    [(Path, Skip)] ->
+    [Text]
+unreadFiles toCover checked uncovered skipped =
     [ "- " <> codeSpan (pathText file)
-    | file <- Set.toAscList (Set.difference toCover (Set.unions (Map.elems checked)))
+    | file <- Set.toAscList (Set.union unreadByAll (Set.unions (Map.elems uncovered)))
     , file `notElem` map fst skipped
     ]
+  where
+    unreadByAll = Set.difference toCover (Set.unions (Map.elems checked))
 
 -- | This round's findings and the concerns the lead discarded, each with why.
 discarded ::

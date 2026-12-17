@@ -26,40 +26,16 @@ in
 
   # The skill listing goes out on every call, and nothing here was ever invoked
   # by a factory agent. user-invocable-only hides a skill from the model and
-  # keeps /name. Claude.ai's synced skills are keyed with their anthropic-skills:
-  # prefix, bundled ones without. checks.claude-config fails if a catalog skill
-  # lands on this list.
-  skillOverrides = lib.genAttrs (
-    map (name: "anthropic-skills:${name}") [
-      "built-in-browser"
-      "chrome-browser"
-      "computer-use"
-      "deep-research"
-      "docs"
-      "docx"
-      "google-workspace"
-      "import-memory"
-      "morning"
-      "pptx"
-      "skill-creator"
-      "xlsx"
-    ]
-    ++ [
-      "code-review"
-      "dataviz"
-      "fewer-permission-prompts"
-      "init"
-      "keybindings-help"
-      "loop"
-      "plugin-authoring"
-      "run"
-      "schedule"
-      "security-review"
-      "simplify"
-      "update-config"
-      "workflow-authoring"
-    ]
-  ) (_: "user-invocable-only");
+  # keeps /name. checks.claude-config fails if a catalog skill lands on this
+  # list. The factory's syncClaudeAiSkills and disableBundledSkills remove the
+  # rest: these two are what those switches leave.
+  #   plugin-authoring - still listed with disableBundledSkills on.
+  #   schedule         - never offered offline, so no run showed the switch
+  #                      removes it.
+  skillOverrides = lib.genAttrs [
+    "plugin-authoring"
+    "schedule"
+  ] (_: "user-invocable-only");
 
   ceilings = ./budget.json;
 

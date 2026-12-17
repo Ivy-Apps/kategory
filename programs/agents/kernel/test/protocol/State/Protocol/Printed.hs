@@ -1,6 +1,7 @@
 -- | The advice as a golden pins it: what @state next@ prints for a run.
 module State.Protocol.Printed (printed) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Protocol.Advice (
@@ -19,10 +20,10 @@ events it records, its refusals and its unsynced PR notes.
 printed :: RunState -> Advice -> Text
 printed run advice =
     Text.unlines
-        ( deliver Nothing run.start advice.action
-            : deliverMore Nothing run.start advice
+        ( deliver Map.empty run.start advice.action
+            : deliverMore Map.empty run.start advice
                 <> [ "  " <> line
-                   | line <- explained Nothing run.start advice <> advice.facts <> skippable run
+                   | line <- explained Map.empty run.start advice <> advice.facts <> skippable run
                    ]
                 <> [deliverPrompt run.start advice | not (Text.null advice.prompt)]
                 <> concat [[""] <> advice.gathered | not (null advice.gathered)]

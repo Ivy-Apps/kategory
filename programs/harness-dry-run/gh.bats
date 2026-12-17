@@ -644,6 +644,26 @@ origin() {
   [ "$output" = $'a.txt\tfile' ]
 }
 
+@test "api contents serves a file at a ref other than main" {
+  pr_adding a
+
+  run gh api 'repos/harness-dry-run/toy/contents/a.txt?ref=a' --jq '[.type, .encoding, .name, .path, .sha, .size] | @tsv'
+  content=$(gh api 'repos/harness-dry-run/toy/contents/a.txt?ref=a' --jq .content | base64 -d)
+
+  [ "$status" -eq 0 ]
+  [ "$output" = $'file\tbase64\ta.txt\ta.txt\t'"$(origin rev-parse a:a.txt)"$'\t2' ]
+  [ "$content" = a ]
+}
+
+@test "api contents of an unknown path fails as GitHub's 404" {
+  pr_adding a
+
+  run --separate-stderr gh api repos/harness-dry-run/toy/contents/missing.txt
+
+  [ "$status" -eq 1 ]
+  [[ $stderr == *'Not Found (HTTP 404)'* ]]
+}
+
 @test "api branches lists the origin's branches at their heads" {
   pr_adding a
 

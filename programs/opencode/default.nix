@@ -74,6 +74,15 @@ let
   review = mkFlavor reviewFlavor;
   # The same, its gh the fake one: a review offline, in a check.
   reviewOffline = mkFlavor (reviewFlavor // { gh = dryRunGh; });
+
+  # What headless-prelude.sh reads, for each check that runs the review flavor
+  # against the scripted model.
+  scriptedEnv = {
+    kategory = lib.getExe review.kategory;
+    inherit ((import ./codegen/tools.nix).delegate) spawner;
+    prelude = "${./headless-prelude.sh}";
+    scripted_model = "${./scripted-model.py}";
+  };
 in
 {
   inherit (local) kategory;
@@ -87,7 +96,7 @@ in
     inherit pkgs lib;
     inherit (local) kategory;
     tiers = lib.mapAttrs (_: role: role.tier) agents.roles;
-    inherit (local) leadRoles;
+    inherit (local) leadRoles v2OnlyTools;
     inherit (local.profile) skills;
     # A role that may only read, rendered as the real ones are: none of them
     # is that narrow, as every one may run a shell.
@@ -117,16 +126,12 @@ in
           pkgs.jq
           pkgs.python3
         ];
-        env = {
-          kategory = lib.getExe review.kategory;
+        env = scriptedEnv // {
           plugin = "${review.kategory.configDir}/plugin/kategory.js";
           hook_manifest = review.hookAdapter.manifest;
           review_kategory = lib.getExe reviewOffline.kategory;
           state = lib.getExe agents.state;
           review_loop = lib.getExe reviewLoop;
-          inherit ((import ./codegen/tools.nix).delegate) spawner;
-          prelude = "${./headless-prelude.sh}";
-          scripted_model = "${./scripted-model.py}";
         };
       }
       ''
@@ -135,6 +140,33 @@ in
         (cd review && bash ${./check-headless-review.sh})
         (cd resume && bash ${./check-headless-resume.sh})
         touch "$out"
+      '';
+
+  # checks.probe-opencode-hooks: the pinned OpenCode's hook contract, offline
+  # against the scripted model, as checks.probe-agents-hooks is Claude Code's:
+  # see probe-hooks.py. Its output is its summary line. The run is a script of
+  # its own (check-probe-hooks.sh): the prelude's `fail` exits it, and set -e
+  # holds there, as it would not in the `if`.
+  checkProbeHooks =
+    pkgs.runCommand "probe-opencode-hooks"
+      {
+        nativeBuildInputs = [
+          pkgs.jq
+          pkgs.python3
+        ];
+        env = scriptedEnv // {
+          events = builtins.toJSON agents.hooks.vocabulary.events;
+          probe = "${./probe-hooks.py}";
+        };
+      }
+      ''
+        summary="probe-agents-hooks: opencode ${opencode.version}"
+        if bash ${./check-probe-hooks.sh}; then
+          echo "$summary PASS" | tee "$out"
+        else
+          echo "$summary FAIL"
+          exit 1
+        fi
       '';
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser

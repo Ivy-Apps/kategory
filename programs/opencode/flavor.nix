@@ -44,7 +44,7 @@ let
   };
 
   # The lead and each role tier, as provider/model. The lead's is in
-  # leadConfig, so a project's opencode.json or `--model` wins over it.
+  # opencode.json, so a project's opencode.json or `--model` wins over it.
   models = {
     lead = "deepseek/deepseek-v4-pro";
     small = "deepseek/deepseek-flash";
@@ -66,22 +66,21 @@ let
     XDG_DATA_HOME = ".local/share";
     XDG_CACHE_HOME = ".cache";
   };
-  # OpenCode's XDG_CONFIG_HOME: an empty, read-only opencode/ in the store.
-  # OpenCode runs `npm install @opencode-ai/plugin` in every config dir it can
-  # write, its global one too: a few seconds online, about 70 offline, on every
-  # first launch, which in a CI runner is every launch. It skips a read-only
-  # one. The harness config is the store dir OPENCODE_CONFIG_DIR names.
+  # OpenCode's XDG_CONFIG_HOME: an empty, read-only opencode/ in the store, so
+  # it reads none of the user's ~/.config/opencode. The harness config is the
+  # store dir OPENCODE_CONFIG_DIR names.
   configHome = pkgs.runCommand "${name}-config-home" { } ''
     mkdir -p "$out/opencode"
-    cp ${gitignore} "$out/opencode/.gitignore"
   '';
-  # OpenCode writes a .gitignore into each config dir that lacks one. It skips
-  # only a denied write, so in a read-only store dir one ships instead.
-  gitignore = pkgs.writeText "${name}-gitignore" "*\n";
   # Where the wrapper saves them, as one JSON object.
   userXdgVar = "OPENCODE_KATEGORY_USER_XDG";
   # The lead's instructions, by their path in the config dir.
   leadFile = "lead.md";
+  # A root session running as a role that leads a flow already holds that
+  # role's render: it gets the rest of the lead's instructions, from these
+  # files, by role.
+  roleLeadFiles = lib.mapAttrs (role: _: "lead/${role}.md") roleLeadRenders;
+  roleLeadRenders = agents.renderLeadByRole profile.instructions;
 
   # The rules every agent, the lead too, ends with.
   shared = {
@@ -94,11 +93,47 @@ let
       "~/.10x/**" = "allow";
       "${builtins.storeDir}/**" = "allow";
     };
-    # A skill that keeps the model from invoking it runs only as its command.
+    # A skill that keeps the model from invoking it runs only when the user
+    # @-mentions it: OpenCode 2.5.1 checks no permission on a mention.
     skill = lib.genAttrs (lib.filter (
       skill: skillMd.manualOnly "${agents.skills.all.${skill}}/SKILL.md"
     ) profile.skills) (_: "deny");
-  };
+    # Code Mode off: while `execute` is allowed, OpenCode folds tools into one
+    # script tool, whose calls the hooks would see as that tool alone. No
+    # role allows it, and OpenCode puts these rules on every agent.
+    execute = "deny";
+    # The desktop app's browser tabs, every browser_* tool's action. An
+    # attached desktop's grant lists them anyway; this deny still refuses
+    # their calls.
+    browser = "deny";
+  }
+  # The tools OpenCode 2.5.1 adds that 1.19.6 did not offer, off so the
+  # agents keep the tool set the harness was built on: every tool its binary
+  # registers, diffed against 1.19.6's, renames (bash, task, apply_patch) and
+  # MCP servers' tools aside. Most sit behind an experimental flag or a
+  # desktop app. A request leaves out a tool whose permission action is
+  # denied: its name, unless it registers another. browser_* registers
+  # `browser`, denied above. opencode_worktree_remove registers `edit`, as
+  # write and patch do, so the plugin removes it instead.
+  // lib.genAttrs v2OnlyTools (_: "deny");
+  v2OnlyTools = [
+    "automation_*"
+    # Code Mode's: stops a background job.
+    "cancel"
+    # A session's working directory, which may move to another machine.
+    "cd"
+    "classify"
+    "console_watch_*"
+    "generate_image"
+    "generate_video"
+    # The other machines: list, copy, move, forward and unforward. A path
+    # guard never sees a path on another machine.
+    "machine_*"
+    # Its sessions, worktrees, models, artifacts and MCP events and resources:
+    # no tool 1.19.6 offered starts with opencode_.
+    "opencode_*"
+    "request_secret"
+  ];
 
   renderRoles = import ./codegen/role.nix {
     inherit
@@ -119,25 +154,23 @@ let
     lib.mapAttrs (role: _: if lib.elem role leadRoles then "lead" else "worker") agents.roles
   );
 
-  # The lead's model, as the OPENCODE_CONFIG file. OpenCode 1.19.5 merges that
-  # file before a project's opencode.json and .opencode/ dirs, and
-  # OPENCODE_CONFIG_DIR's opencode.json after them all, so only this one
-  # yields to the project.
-  leadConfig = pkgs.writeText "${name}-lead.json" (
-    builtins.toJSON {
-      "$schema" = "https://opencode.ai/config.json";
-      model = models.lead;
-    }
-  );
-
   # opencode.json without the glossary, which lives beside it: the build
-  # below puts its store path first.
+  # below puts its store path first. OpenCode 2.5.1 layers it lowest, below a
+  # project's opencode.json and .opencode/ dirs and OPENCODE_CONFIG_CONTENT. A
+  # key takes the last layer that sets it, whole; permissions and agents stack.
   config = pkgs.writeText "${name}-opencode.json" (
     builtins.toJSON {
       "$schema" = "https://opencode.ai/config.json";
+      model = models.lead;
       # The deepest chain the flows spawn: lead -> engineer -> review-lead ->
-      # reviewer. OpenCode's default, 1, keeps a subagent from spawning.
-      subagent_depth = 3;
+      # reviewer. OpenCode's default, 1, keeps a subagent from spawning. A
+      # project's own `experimental` replaces this one whole.
+      experimental.subagent_depth = 3;
+      # The flows spawn the harness's roles alone. Compaction, title and
+      # summary stay: OpenCode runs them itself.
+      agents = lib.genAttrs [ "general" "explore" "plan" ] (_: {
+        disabled = true;
+      });
       # Nix pins the version, so the update check would only nag.
       autoupdate = false;
       # A project's own CLAUDE.md, which OPENCODE_DISABLE_CLAUDE_CODE would
@@ -161,8 +194,11 @@ let
           ${leadFile} = pkgs.concatText "${name}-lead.md" (agents.renderLead profile.instructions);
           "plugin/kategory.js" = pkgs.replaceVars ./plugin/kategory.js {
             inherit userXdgVar leadFile;
+            # A file: a JSON string literal in the plugin would not survive
+            # its formatter.
+            roleLeadFiles = pkgs.writeText "${name}-role-lead-files.json" (builtins.toJSON roleLeadFiles);
             inherit (tools.delegate) spawner;
-            # The task tool's id, which the spawner's children's envelopes name.
+            # The subagent tool's id, which the spawner's children's envelopes name.
             taskTool = lib.head tools.delegate.tools;
             # The profile's hooks, which the plugin runs through the adapter.
             hookAdapter = lib.getExe' adapter.bin "agent-hook-opencode";
@@ -170,9 +206,15 @@ let
             hookManifest = hookAdapter.manifest;
             shellTools = toString tools.shell.tools;
           };
-          ".gitignore" = gitignore;
+          # A private server per launch. Else `opencode` joins a shared
+          # background one on a fixed port, which keeps the config and
+          # environment of the launch that started it.
+          "service.json" = pkgs.writeText "${name}-service.json" (builtins.toJSON { disabled = true; });
         }
       ]
+      ++ lib.mapAttrsToList (role: render: {
+        ${roleLeadFiles.${role}} = pkgs.concatText "${name}-lead-${role}.md" render;
+      }) roleLeadRenders
       ++ map (skill: { "skills/${skill}" = agents.skills.all.${skill}; }) profile.skills
       ++ lib.mapAttrsToList (role: source: { "agents/${role}.md" = source; }) roleSources
     )
@@ -196,7 +238,12 @@ assert lib.assertMsg (
 assert lib.assertMsg (lib.intersectAttrs shared permission == { })
   "${name}: permission rules set twice: ${toString (lib.attrNames (lib.intersectAttrs shared permission))}";
 {
-  inherit profile renderRoles leadRoles;
+  inherit
+    profile
+    renderRoles
+    leadRoles
+    v2OnlyTools
+    ;
   kategory = shellCheck.writeShellApplication {
     inherit name;
     runtimeInputs = profile.runtime ++ [
@@ -210,17 +257,12 @@ assert lib.assertMsg (lib.intersectAttrs shared permission == { })
     ];
     runtimeEnv = {
       OPENCODE_CONFIG_DIR = configDir;
-      OPENCODE_CONFIG = leadConfig;
-      # Neither ~/.claude nor ~/.agents: the harness brings its own skills and
-      # instructions. A project's CLAUDE.md comes back through opencode.json's
-      # `instructions`, its .agents/skills through launch.sh's `skills.paths`
-      # and its .claude/rules through the plugin's adapter. Those two check
-      # OPENCODE_DISABLE_PROJECT_CONFIG at run time, as OpenCode checks it for
-      # the project's own config, so setting it at launch skips them too.
+      # Not ~/.claude: the harness brings its own skills and instructions. A
+      # project's CLAUDE.md comes back through opencode.json's
+      # `instructions` and its .claude/rules through the plugin's adapter,
+      # which checks OPENCODE_DISABLE_PROJECT_CONFIG at run time, as OpenCode
+      # checks it for the project's own config and .agents/skills.
       OPENCODE_DISABLE_CLAUDE_CODE = "1";
-      OPENCODE_DISABLE_EXTERNAL_SKILLS = "1";
-      # The flows spawn subagents in the background.
-      OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS = "true";
     }
     // env;
     text = lib.concatLines [

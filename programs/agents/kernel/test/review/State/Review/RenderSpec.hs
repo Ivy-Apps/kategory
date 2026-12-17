@@ -363,30 +363,32 @@ spec = describe "State.Review.Render" $ do
                 Set.fromList listed === Map.keysSet rankOf
                 ranks === sort ranks
 
-        it "lists the files no reviewer read, and those out of the plan apart with why" $ do
-            let view =
-                    (viewOf [])
-                        { uncovered = Map.singleton (LaneId BlockersLane) (Set.fromList [limiter, docs])
-                        , toCover = Set.fromList [limiter, docs]
-                        , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
-                        , skipped =
-                            [ (path "package-lock.json", Filtered Generated)
-                            , (apiTest, Deferred (text "next round"))
-                            ]
-                        }
-                summary = summaryOf (rendered Map.empty view)
-            summary
-                `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>Files not read (1)</summary>\n\n- `docs/guide.md`\n\n</details>"
-            summary
-                `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>Skipped noise files (1)</summary>\n\n- `package-lock.json` (generated)\n\n</details>"
-            summary
-                `shouldSatisfy` Text.isInfixOf
-                    ( "<details><summary>Deferred files (1)</summary>\n\n- `"
-                        <> pathText apiTest
-                        <> "` (next round)\n\n</details>"
-                    )
+        it
+            "lists each file a lane left unread though another read it, and those out of the plan apart"
+            $ do
+                let view =
+                        (viewOf [])
+                            { uncovered = Map.singleton (LaneId BlockersLane) (Set.fromList [limiter, docs])
+                            , toCover = Set.fromList [limiter, docs]
+                            , checked = Map.singleton (LaneId TestsLane) (Set.singleton limiter)
+                            , skipped =
+                                [ (path "package-lock.json", Filtered Generated)
+                                , (apiTest, Deferred (text "next round"))
+                                ]
+                            }
+                    summary = summaryOf (rendered Map.empty view)
+                summary
+                    `shouldSatisfy` Text.isInfixOf
+                        "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `src/limiter.ts`\n\n</details>"
+                summary
+                    `shouldSatisfy` Text.isInfixOf
+                        "<details><summary>Skipped noise files (1)</summary>\n\n- `package-lock.json` (generated)\n\n</details>"
+                summary
+                    `shouldSatisfy` Text.isInfixOf
+                        ( "<details><summary>Deferred files (1)</summary>\n\n- `"
+                            <> pathText apiTest
+                            <> "` (next round)\n\n</details>"
+                        )
 
         it "lists each file the counts leave unread, though no reviewer was assigned it" $ do
             let view =

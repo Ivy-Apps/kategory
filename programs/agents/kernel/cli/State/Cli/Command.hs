@@ -67,6 +67,8 @@ import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
+import Data.List (nub)
+import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
@@ -134,11 +136,22 @@ import State.Category.Step (
     spawnedOutcome,
     stateNameText,
  )
+import State.Cli.Listener (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
+ )
 import State.Cli.Query (
+    Group,
+    Range (..),
     Report (..),
     SqlRefusal (..),
     Window (..),
-    parseSince,
+    groupName,
+    parseBound,
+    periodName,
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
@@ -402,6 +415,11 @@ data Command
       RelayEnded
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
       Wake WakeStep
+    | {- | The lead waits on a resumed reviewer, polling its run, then gets the
+      next step. Not under @wake@: a wake is the top lead's sleeper its hooks
+      drive between turns, while this blocks inside a subagent's own turn.
+      -}
+      AwaitResumes
     | -- | The artifact a run logged at this seq: its bytes, its URL, or why neither.
       ShowArtifact EventRef
     | {- | A file or URL the worktree's run registers, derived from its
@@ -430,12 +448,18 @@ data Command
       one is given, in this format.
       -}
       ReportGaps Window (Maybe Repo) Gaps.Format
+    | {- | The tokens of the model requests in this range, of this run's tree
+      if one is given, summed by these groups in this order, as TSV.
+      -}
+      ReportUsage Range (Maybe RunId) [Group]
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
+    | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
+      Listen Port
     | {- | The locked reviewers a review at this Fuel spawns on a diff of this
       tier and facts, with this many requirement groups: the kernel's one
       rule, for a review-lead that runs no review run.
@@ -464,10 +488,6 @@ data RunCommand
     | -- | An event the grammar lacks, refused with the events the run takes where it is.
       RecordUnknown Text
     | Brief AgentRole BriefPart
-    | {- | The brief of the one open worker of the run, as a worker's start
-      is given it; refused with a @state brief@ line per job when several are open.
-      -}
-      BriefSelf
     | ShowRun
     | Override StateName Text
     | -- | The line of this seq is void, and why.
@@ -882,27 +902,20 @@ commandInfo steps scope argv =
                 )
             , sub
                 "brief"
-                "Print a role's brief, a part of it, or this worker's"
-                ( Right (OnRun BriefSelf)
-                    <$ Optparse.flag'
-                        ()
-                        ( Optparse.long "self"
-                            <> Optparse.help
-                                "the brief of the run's one open worker, else a state brief line per open job"
+                "Print a role's brief, or a part of it"
+                ( (\role part -> OnRun <$> (Brief <$> knownRole steps anyRole role <*> part))
+                    <$> textArgument "<role>"
+                    <*> ( Right . Section . StateName
+                            <$> textOption "section" "<step>" "only the section of this step"
+                            <|> fmap OfSlice . sliceIdOf
+                                <$> textOption "slice" "<id>" "the slice its worker works"
+                            <|> fmap OfReviewer . slotOf
+                                <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
+                            <|> fmap OfVerifier . groupOf
+                                <$> textOption "verifier" "<group>" "the group a verifier checks"
+                            <|> Right . Whole . fmap TaskId
+                                <$> optional (textOption "task" "<id>" "the task of the breakdown")
                         )
-                    <|> (\role part -> OnRun <$> (Brief <$> knownRole steps anyRole role <*> part))
-                        <$> textArgument "<role>"
-                        <*> ( Right . Section . StateName
-                                <$> textOption "section" "<step>" "only the section of this step"
-                                <|> fmap OfSlice . sliceIdOf
-                                    <$> textOption "slice" "<id>" "the slice its worker works"
-                                <|> fmap OfReviewer . slotOf
-                                    <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
-                                <|> fmap OfVerifier . groupOf
-                                    <$> textOption "verifier" "<group>" "the group a verifier checks"
-                                <|> Right . Whole . fmap TaskId
-                                    <$> optional (textOption "task" "<id>" "the task of the breakdown")
-                            )
                 )
             , sub
                 "show"
@@ -1021,6 +1034,10 @@ commandInfo steps scope argv =
                 "List the questions awaiting an answer"
                 (pure (Right (OnRun Pending)))
             , sub "tasks" "Print the run's reviewers and each child run" (pure (Right Tasks))
+            , sub
+                "await"
+                "Wait on a resumed reviewer's hand-back, then print the next step"
+                (pure (Right AwaitResumes))
             , Optparse.command
                 "artifact"
                 ( Optparse.info
@@ -1228,6 +1245,10 @@ commandInfo steps scope argv =
                                         )
                                 )
                             <> sub
+                                "usage"
+                                "Per group, the tokens of every model request (v_usage), with --run only its tree's; estimated 1: some counts are estimates"
+                                usageReportOf
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( ( \pr format ->
@@ -1271,6 +1292,22 @@ commandInfo steps scope argv =
                 "sql"
                 "Run one read-only SELECT on the run store, as TSV"
                 (Right . Sql <$> textArgument "<select>")
+            , sub
+                "listener"
+                "Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage row"
+                ( maybe (Right (Listen defaultPort)) (fmap Listen . portOf)
+                    <$> optional
+                        ( textOption
+                            "port"
+                            "<port>"
+                            ( "the port, "
+                                <> Text.unpack portRangeText
+                                <> "; else "
+                                <> Text.unpack (portText defaultPort)
+                                <> ", OTLP/HTTP's"
+                            )
+                        )
+                )
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
@@ -1280,38 +1317,107 @@ commandInfo steps scope argv =
             (reportAbout kind)
             (fmap (Report kind) <$> windowOf)
     windowOf =
-        (\since run -> Window <$> traverse sinceOf since <*> traverse runId run)
+        ( \since run -> Window <$> traverse (timeOf "runs" "--since") since <*> traverse runId run
+        )
             <$> optional
                 ( textOption
                     "since"
                     "<time>"
                     "only rows at or after this RFC 3339 time, by each row's own time"
                 )
+            <*> runOption
+    runOption =
+        optional
+            ( textOption
+                "run"
+                "<run>"
+                "only the rows of this run's tree: it and every run below it"
+            )
+    usageReportOf =
+        ( \since to window run by ->
+            ReportUsage
+                <$> rangeOf since to window
+                <*> traverse runId run
+                <*> maybe (Right []) byOf by
+        )
+            <$> optional
+                ( textOption
+                    "since"
+                    "<time>"
+                    "only requests at or after this RFC 3339 time, by each request's own time"
+                )
+            <*> optional (textOption "until" "<time>" "only requests before this RFC 3339 time")
             <*> optional
                 ( textOption
-                    "run"
-                    "<run>"
-                    "only the rows of this run's tree: it and every run below it"
+                    "window"
+                    (choices periodName)
+                    "only the requests of the last 5 hours or 7 days, not with --since or --until"
                 )
+            <*> runOption
+            <*> optional
+                ( textOption
+                    "by"
+                    "<group,...>"
+                    ( "a row per value of these, in this column order: "
+                        <> Text.unpack (Text.intercalate ", " (map groupName [minBound .. maxBound]))
+                        <> "; else one row of every request"
+                    )
+                )
+    rangeOf since to = \case
+        Nothing ->
+            Between
+                <$> traverse (timeOf "usage" "--since") since
+                <*> traverse (timeOf "usage" "--until") to
+        Just window -> case (since, to) of
+            (Nothing, Nothing) ->
+                Trailing
+                    <$> parsedOr
+                        ("--window " <> window)
+                        ("a window is " <> choices periodName)
+                        (parseByName periodName window)
+            _ ->
+                Left
+                    ( usage
+                        "--window with --since or --until"
+                        "a window is the trailing 5h or week: give it or the times, not both"
+                    )
+    byOf raw =
+        traverse
+            ( parsedOr
+                ("--by " <> raw)
+                ("a group is one of " <> choices groupName <> ", comma-separated")
+                . parseByName groupName
+            )
+            (Text.splitOn "," raw)
+            >>= \groups -> case groups List.\\ nub groups of
+                [] -> Right groups
+                again : _ ->
+                    Left
+                        ( usage
+                            ("--by " <> raw)
+                            (groupName again <> " is named twice: each group is one column, named once")
+                        )
     reportAbout = \case
-        RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
+        RunsReport ->
+            "One row per run: its status, counts, tokens, open gaps and signals; then the tokens no run claims, as unattributed"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
-    sinceOf raw =
+    -- A time this report's option names, its fix that report's.
+    timeOf report option raw =
         maybe
             ( Left
                 ( Failure
                     BadInput
-                    ("--since " <> raw)
+                    (option <> " " <> raw)
                     "a time is an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                    (pure "state report runs --since 2026-11-27T09:00:00Z")
+                    (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
                 )
             )
             Right
-            (parseSince raw)
+            (parseBound raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
     moved ref move = ChangeGap ref (Gap.Moves move)
     byPr move =
@@ -1763,6 +1869,7 @@ commandInfo steps scope argv =
     baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseBase raw)
     fuelOf = named "fuel" parseFuel
     factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
+    portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     groupsOf raw =
         parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
     -- A fresh agent reads the handover's words alone: none may be blank.
@@ -2319,12 +2426,6 @@ tieredNamed :: (Text -> Bool) -> Text -> Either Failure Tiered
 tieredNamed on raw = case tieredBy on raw of
     Right tiered -> Right tiered
     Left (NoTier _) -> Left (usage ("no tier " <> raw) ("one of " <> tierChoices))
-    Left TrivialSensitive ->
-        Left
-            ( usage
-                "--trivial on a sensitive diff"
-                "a sensitive diff is never trivial: drop --trivial"
-            )
     Left SweepOffDocs ->
         Left
             ( usage
@@ -2524,7 +2625,6 @@ hatchOf = \case
         Record recording -> recordingHatch recording
         RecordUnknown {} -> Nothing
         Brief {} -> Nothing
-        BriefSelf -> Nothing
         ShowRun -> Nothing
         AskOwn {} -> Nothing
         AskFrom {} -> Nothing
@@ -2553,14 +2653,17 @@ hatchOf = \case
     RelaySuccessor {} -> Nothing
     RelayEnded -> Nothing
     Wake {} -> Nothing
+    AwaitResumes -> Nothing
     ShowArtifact {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing
     ChangeGap {} -> Nothing
     Report {} -> Nothing
     ReportGaps {} -> Nothing
+    ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
+    Listen {} -> Nothing
     Reviewers {} -> Nothing
     ConcernRaise {} -> Nothing
     MergeSlice {} -> Nothing
@@ -2604,6 +2707,7 @@ eventHatch = \case
     ReviewerMoved _ move -> case move of
         ReviewerSent -> Just HandSpawn
         ReviewerHandedBack {} -> Just PipedHandback
+        ReviewerStopped -> Nothing
     Event.Started {} -> Nothing
     Event.Extended {} -> Nothing
     Event.Gapped {} -> Nothing
@@ -2643,6 +2747,7 @@ eventHatch = \case
     Event.GapSame {} -> Nothing
     Event.SpanStarted {} -> Nothing
     Event.SpanEnded {} -> Nothing
+    Event.SpanBound {} -> Nothing
     Event.EpicMoved {} -> Nothing
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing
@@ -3706,13 +3811,6 @@ explain g strict fuel at = \case
                     <> " live requirements at the run's Fuel"
                 )
                 (regroupFix live)
-    GroupsOnTrivial ->
-        refused
-            "the requirement groups"
-            "a trivial diff at Low takes no group: house-rules reviews it alone and you judge every requirement"
-            ( atStep g at reviewPlanDone (recordPlan [])
-                `commented` "with the switches it had"
-            )
     NotAtFan ->
         refused
             "the child's or task's event"
@@ -4408,7 +4506,6 @@ refusalCode =
                 Requirement.Overlapping {} -> "groups_overlap"
                 Requirement.Ungrouped {} -> "requirement_ungrouped"
                 Requirement.TooManyGroups {} -> "too_many_groups"
-            GroupsOnTrivial -> "groups_on_trivial"
             NotAtFan -> "not_at_fan"
             NotVoidable {} -> "not_voidable"
             VoidBreaks {} -> "void_breaks"

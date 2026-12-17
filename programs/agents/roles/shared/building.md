@@ -4,12 +4,11 @@ The engineering instructions in your context are how you work. Before your first
 the repo's written rules your instructions' Repo rules list: they hold rules
 your prompt does not.
 
-Edit code with Read and Edit, never `sed -i`: a shell edit fails silently or
-hits the wrong match. Edit refuses a file you did not Read, and a shell print
-(`cat`, `sed -n`, `head`, `tail`) does not count.
+A slice is one unit of a plan: one builder's brief, built on the slices
+merged before it.
 
-Run your checks in the foreground: never start your own check in the
-background and poll it.
+Edit code with Read and Edit, never `sed -i`: a shell edit fails silently or
+hits the wrong match.
 
 Read the branch diff by your brief's `Diff:` line, else as the engineering
 instructions say.

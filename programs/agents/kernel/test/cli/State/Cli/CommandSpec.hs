@@ -47,6 +47,7 @@ import State.Cli.Command (
     parseHook,
     unknownEvent,
  )
+import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
@@ -65,7 +66,6 @@ import State.Review.Seed (
     Sweep (..),
     Tier (..),
     Tiered (..),
-    Triviality (..),
     noFacts,
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..))
@@ -236,15 +236,6 @@ spec = describe "State.Cli.Command" $ do
                     (OnRun (Brief (AgentRole "reviewer") (OfReviewer (Slot (GroupId 2) WholeDiff)))) -> pure ()
                 _ -> expectationFailure "not G2's brief"
 
-        it "takes --self alone, naming no role" $
-            case parse ["brief", "--self"] of
-                Right (OnRun BriefSelf) -> pure ()
-                _ -> expectationFailure "not --self"
-
-        it "refuses --self with a role" $
-            fromLeft "parsed" (parse ["brief", "--self", "implementer"])
-                `shouldSatisfy` Text.isInfixOf "implementer"
-
         it "refuses a reviewer id that is no lane and no G<n>" $
             fromLeft "parsed" (parse ["brief", "reviewer", "--reviewer", "nope"])
                 `shouldSatisfy` Text.isInfixOf "reviewer nope"
@@ -383,17 +374,15 @@ spec = describe "State.Cli.Command" $ do
                 , ["code", "--changes-model"]
                 , ["code", "--changes-tests"]
                 , ["docs-only", "--sweep-hit"]
-                , ["code", "--trivial"]
-                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit", "--trivial"]
+                , ["docs-only", "--changes-model", "--changes-tests", "--sweep-hit"]
                 ]
                 `shouldBe` map
                     (Right . stepTook . (`ReviewPlanDone` []))
-                    [ Tiered (DocsOnly SweepClean NotTrivial) noFacts
-                    , Tiered (Code NotTrivial) noFacts {changesModel = True}
-                    , Tiered (Code NotTrivial) noFacts {changesTests = True}
-                    , Tiered (DocsOnly SweepHit NotTrivial) noFacts
-                    , Tiered (Code Trivial) noFacts
-                    , Tiered (DocsOnly SweepHit Trivial) (DiffFacts True True)
+                    [ Tiered (DocsOnly SweepClean) noFacts
+                    , Tiered Code noFacts {changesModel = True}
+                    , Tiered Code noFacts {changesTests = True}
+                    , Tiered (DocsOnly SweepHit) noFacts
+                    , Tiered (DocsOnly SweepHit) (DiffFacts True True)
                     ]
 
         it "records a review's requirement groups after its tier, one argument each" $
@@ -401,14 +390,10 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` Right
                     ( stepTook
                         ( ReviewPlanDone
-                            (Tiered (Code NotTrivial) noFacts)
+                            (Tiered Code noFacts)
                             [requirementId 1 :| [requirementId 2], requirementId 3 :| []]
                         )
                     )
-
-        it "refuses a sensitive diff called trivial: a sensitive diff never is" $
-            recorded ["review_plan.done", "sensitive", "--trivial"]
-                `shouldBe` Left "record review_plan.done"
 
         it "refuses a sweep hit on a code or sensitive diff: only docs-only is swept" $
             map
@@ -1502,10 +1487,10 @@ spec = describe "State.Cli.Command" $ do
                     (runAt skipping).at
                     (NoEdge (runAt skipping).at (outcomeEvent (outcome (ReviewClean sha))))
               ).fixes
-            | fuel <- [Balanced, Low]
+            | fuel <- [Max, Balanced]
             ]
-                `shouldBe` [ pure "state record skip_refine.run"
-                           , "state record skip_refine.run" :| ["state record skip_refine.skip"]
+                `shouldBe` [ pure "state record skip_refactor.run"
+                           , "state record skip_refactor.run" :| ["state record skip_refactor.skip"]
                            ]
 
         it
@@ -1566,6 +1551,59 @@ spec = describe "State.Cli.Command" $ do
                            | what <- ["question q1", "question r1:99"]
                            ]
 
+    describe "report usage" $ do
+        -- The range, run and groups a usage report parses to.
+        let reportedUsage argv = case parse ("report" : "usage" : argv) of
+                Right (ReportUsage range run groups) -> Right (range, run, groups)
+                Right _ -> Left "not a usage report"
+                Left why -> Left why
+            time = parseBound
+        it "takes --since and --until, each alone or none, as a range between them" $
+            map
+                reportedUsage
+                [ []
+                , ["--since", "2026-12-01T00:00:00Z"]
+                , ["--until", "2026-12-02T00:00:00Z"]
+                , ["--since", "2026-12-01T00:00:00Z", "--until", "2026-12-02T00:00:00Z"]
+                ]
+                `shouldBe` map
+                    (\range -> Right (range, Nothing, []))
+                    [ Between Nothing Nothing
+                    , Between (time "2026-12-01T00:00:00Z") Nothing
+                    , Between Nothing (time "2026-12-02T00:00:00Z")
+                    , Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
+                    ]
+        it "takes a trailing --window of 5h or week" $
+            map (\window -> reportedUsage ["--window", window]) ["5h", "week", "day"]
+                `shouldBe` [ Right (Trailing FiveHours, Nothing, [])
+                           , Right (Trailing Week, Nothing, [])
+                           , Left "--window day"
+                           ]
+        it "refuses --window with --since or --until" $
+            map
+                (failureWhat . reportedUsage . (["--window", "week"] <>))
+                [["--since", "2026-12-01T00:00:00Z"], ["--until", "2026-12-02T00:00:00Z"]]
+                `shouldBe` replicate 2 (Just "--window with --since or --until")
+        it "refuses an --until that is no RFC 3339 date-time" $
+            failureWhat (reportedUsage ["--until", "2026-12-02"])
+                `shouldBe` Just "--until 2026-12-02"
+        it "groups by --by's comma list in its order, and refuses an unknown group" $
+            map
+                (\by -> reportedUsage ["--by", by])
+                ["effort,model,role,step", "model", "model,run"]
+                `shouldBe` [ Right (Between Nothing Nothing, Nothing, [ByEffort, ByModel, ByRole, ByStep])
+                           , Right (Between Nothing Nothing, Nothing, [ByModel])
+                           , Left "--by model,run"
+                           ]
+        it "refuses a group named twice, which would be two equal columns" $
+            fmap
+                (\failure -> (failure.what, failure.why))
+                (refusal ["report", "usage", "--by", "role,model,role"])
+                `shouldBe` Right
+                    ( "--by role,model,role"
+                    , "role is named twice: each group is one column, named once"
+                    )
+
     describe "help" $ do
         it "record's help lists every event the flow's arrows take" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
@@ -1601,6 +1639,10 @@ spec = describe "State.Cli.Command" $ do
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
         it "of state rule" $
             golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
+        it "of state report usage" $
+            golden
+                "usage/state-report-usage-help.txt"
+                (helpOf ["report", "usage", "--help"])
         it "of state brief" $
             golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
         it "of state task" $
@@ -1628,12 +1670,12 @@ spec = describe "State.Cli.Command" $ do
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
-    -- At the gather, past the root's Fuel; then with a researcher open, at the refine block's skip, at simplify_plan, at confirm and at the fix loop's pick, past the happy path's first steps.
+    -- At the gather, past the root's Fuel; then with a researcher open, at simplify_plan, at confirm, at the refactor's skip and at the fix loop's pick, past the happy path's first steps.
     fueled = [fuelSet Balanced]
     researched = fueled <> take 2 happyPath
     researching = fueled <> [Took mempty (pickOf "gather" "research")]
     interviewing = fueled <> [Took mempty (pickOf "gather" "interview")]
-    skipping = fueled <> take 8 happyPath
+    skipping = fueled <> take 21 happyPath
     simplifying = fueled <> take 9 happyPath
     planned = fueled <> take 14 happyPath
     picking = fueled <> take 23 happyPath <> [stepTook (ReviewRows sha)]

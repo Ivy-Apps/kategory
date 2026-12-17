@@ -55,6 +55,10 @@ data Upcaster
       with the shards' second wave (#838).
       -}
       AfterRetired
+    | {- | @review_plan.done@ v1 to v2: the @trivial@ key goes with Low's
+      trivial review tier, so a Low review seats as a Balanced one.
+      -}
+      TrivialRetired
     deriving stock (Eq, Show)
 
 {- | What this kernel ships: @context_warned@ read as @hard_stop_crossed@,
@@ -65,8 +69,8 @@ only one that wrote them; @tier.done@, @group.done@ and @judge.done@ retired
 with the review run's steps that wrote them, which @review_plan@ and
 @triage@ replace; @cleanup.done@ retired with the engineer's cleaner step
 (#810), which the review's unasked-scope duty replaces; the picks',
-@triaged@'s, the gathered diff's, and the shards' and planted reviewers'
-upcasters.
+@triaged@'s, the gathered diff's, the shards' and planted reviewers', and
+the review plan's upcasters.
 -}
 shipped :: Upcasts
 shipped =
@@ -88,6 +92,7 @@ shipped =
                 [ ("gathered", [FilesFiltered])
                 , ("pick.final", [PickVerdictsByText])
                 , ("pick.loop", [PickVerdictsByText])
+                , ("review_plan.done", [TrivialRetired])
                 , ("reviewer_planted", [AfterRetired])
                 , ("shard", [AfterRetired])
                 , ("triaged", [TriagedWithCategory])
@@ -146,6 +151,7 @@ upcast = \case
         Just files -> KeyMap.insert "files" (overArray filtered files) payload
         Nothing -> payload
     AfterRetired -> KeyMap.delete "after"
+    TrivialRetired -> KeyMap.delete "trivial"
   where
     overArray f = \case
         Array verdicts -> Array (fmap (overObject f) verdicts)

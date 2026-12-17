@@ -452,10 +452,6 @@ first_case() {
       agent=(--agent "$target")
       prompt="Your brief's first line: state init --notes $run/notes/$n --child"$'\n'"Fuel: $fuel"$'\n'"$text"
       ;;
-    "begin spawned worker, unresolved")
-      agent=(--agent "$target")
-      prompt="Your job: s1"$'\n'"Fuel: $fuel"$'\n'"$text"
-      ;;
     *)
       echo "harness-dry-run: a case kind the first flow does not know: $base" >&2
       return
@@ -507,6 +503,7 @@ judge() {
         elif $verb == "state" then $bash and opens($call.input.command; "state " + $arg)
         elif $verb == "shell" then $bash and opens($call.input.command; $arg)
         elif $verb == "resumes" then $call.name == "SendMessage" or ($bash and opens($call.input.command; "state record resumed " + $arg))
+        elif $verb == "continues" then $call.name == "SendMessage" and $call.input.to == $arg
         elif $verb == "ends-turn" then $call == null
         elif $verb == "asks-user" then $call == null and ($text | contains("?"))
         elif $verb == "hands-back" then $call == null and opens($text; $arg)
