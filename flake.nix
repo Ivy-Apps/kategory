@@ -305,6 +305,19 @@
               root = self;
             }).checkReviewClosure;
         }
+        # The pinned OpenCode's hook contract, offline against a scripted
+        # model: see programs/opencode/probe-hooks.py. Linux only, as
+        # probe-agents-hooks.
+        //
+          pkgs.lib.optionalAttrs
+            (pkgs.stdenv.isLinux && self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory)
+            {
+              probe-opencode-hooks =
+                (import ./adapters/opencode.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkProbeHooks;
+            }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded

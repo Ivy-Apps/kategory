@@ -6,9 +6,9 @@ the boundary, so one batch never aborts on one bad item. Token kinds follow
 the OpenTelemetry GenAI semantic conventions: input includes the cache reads
 and writes, output includes the reasoning.
 
-This module alone knows how Claude Code and OpenCode count tokens and name
-their usage events ('normalized'): a stated exception to the kernel's
-vendor-free rule, so each harness's quirks live in one place.
+This module alone knows how Claude Code and OpenCode count tokens
+('normalized') and how Claude Code names its usage event: a stated exception
+to the kernel's vendor-free rule, so each harness's quirks live in one place.
 -}
 module State.Protocol.Usage (
     UsageRow,
@@ -23,7 +23,6 @@ module State.Protocol.Usage (
     Reported (..),
     normalized,
     claudeCodeRequestEvent,
-    openCodeMessageEvent,
     UsageError (..),
     TextField (..),
     parseUsageRow,
@@ -249,10 +248,6 @@ normalized (SessionId session) key reported =
 -- | Claude Code's OpenTelemetry log event of one request's counts (@claude_code.api_request@).
 claudeCodeRequestEvent :: Text
 claudeCodeRequestEvent = "claude_code.api_request"
-
--- | The OpenCode plugin event that carries one message's tokens.
-openCodeMessageEvent :: Text
-openCodeMessageEvent = "message.updated"
 
 -- | Why a request's counts make no row.
 data UsageError

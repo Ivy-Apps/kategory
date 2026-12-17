@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2154,SC2312 # default.nix sets the inputs, and a masked failure fails the assertion around it
-# The setup checks.opencode-headless's phases share, sourced by each: a fresh
+# The setup checks.opencode-headless's phases and checks.probe-opencode-hooks
+# share, sourced by each: a fresh
 # HOME under the working dir, the scripted model ($scripted_model) on
 # loopback in place of DeepSeek's API, and `scripted_run`, which runs a
 # kategory against it with a tap on its hook adapter.
@@ -77,8 +78,11 @@ scripted_run() {
 # and to tap its hook adapter, as `scripted_run` says.
 with_scripted_model() {
   local provider
+  # A context of 1M, as DeepSeek's: a turn past 300k for the context guard
+  # does not set off OpenCode's compaction.
   provider=$(jq -cn --arg url "http://127.0.0.1:$(cat "$work/port")/v1" --arg lead "$lead_model" --arg worker "$worker_model" \
-    '{provider: {deepseek: {options: {baseURL: $url}, models: {($lead): {}, ($worker): {}}}}}')
+    '{limit: {context: 1000000, output: 32000}} as $model
+    | {provider: {deepseek: {options: {baseURL: $url}, models: {($lead): $model, ($worker): $model}}}}')
   OPENCODE_CONFIG_CONTENT=$provider DEEPSEEK_API_KEY=dummy OPENCODE_DISABLE_MODELS_FETCH=1 \
     KATEGORY_LEAD_MODEL=deepseek/$lead_model KATEGORY_WORKER_MODEL=deepseek/$worker_model \
     PYTHONPATH=$work/tap HOOK_TAP=$work/hooks.tap \
@@ -113,9 +117,9 @@ review_world() {
   git -C "$work/repo" checkout -q --detach origin/say-bye
 }
 
-# A scripted turn: a bash call of command $1.
-bash_turn() {
-  jq -cn --arg command "$1" '{tool: "bash", args: {command: $command, description: "the scripted step"}}'
+# A scripted turn: a shell call of command $1.
+shell_turn() {
+  jq -cn --arg command "$1" '{tool: "shell", args: {command: $command, description: "the scripted step"}}'
 }
 
 # A scripted turn: a spawner call ($spawner) that starts agents $1, a JSON list.

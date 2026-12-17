@@ -11,6 +11,7 @@
 #   off, makes the spawner abort the hung reviewer, and the kernel counts each
 #   attempt failed until its attempts run out;
 # - its report's verdict is incomplete;
+# - the lead's edit before its run exists is denied;
 # - the lead's own task call is denied: in this run only the spawner spawns.
 #
 # The world is the prelude's `review_world`.
@@ -20,7 +21,8 @@ source "$prelude"
 
 review_world
 
-# The lead's turns, as the pr-review workflow's prompt asks: init, then each
+# The lead's turns: an edit before its run exists, which the kernel's gate
+# denies. Then, as the pr-review workflow's prompt asks: init, then each
 # bash call walks the flow to its next spawn, which the spawner tool starts.
 # Its own task call between is denied. The skeptic's brief holds the lead's
 # topic; each reviewer's names its slot.
@@ -29,13 +31,14 @@ failed=blockers
 lead_task=HEADLESS-LEAD-TASK
 init="state init --notes $work/notes --flow review --pr $pr_url"
 turns=(
-  "$(bash_turn "$init")"
-  "$(bash_turn "state record fuel.set balanced && state next && state record risk.research && state next")"
-  "$(jq -cn --arg prompt "$lead_task" '{tool: "task", args: {description: "a lead spawn", prompt: $prompt, subagent_type: "skeptic"}}')"
+  "$(jq -cn --arg path "$work/repo/hello.txt" '{tool: "edit", args: {path: $path, oldString: "bye", newString: "edited"}}')"
+  "$(shell_turn "$init")"
+  "$(shell_turn "state record fuel.set balanced && state next && state record risk.research && state next")"
+  "$(jq -cn --arg prompt "$lead_task" '{tool: "subagent", args: {description: "a lead spawn", prompt: $prompt, agent: "skeptic"}}')"
   "$(spawn_turn '[{"role": "skeptic", "prompt": "Topic: the risk in hello.txt."}]')"
-  "$(bash_turn "state next && state record risk.enough && state next && state record risk/notes.done && state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next")"
+  "$(shell_turn "state next && state record risk.enough && state next && state record risk/notes.done && state next && state requirement add --source pr_body 'hello.txt says bye.' && state record review_plan.done docs-only R1 --sweep-hit && state next")"
   "$(spawn_turn '[]')"
-  "$(bash_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
+  "$(shell_turn "state next && state record triage.done --verdict R1=met && state next && state record handback.done --assessment 'The scripted review.' && state next")"
   '{"text": "HEADLESS-REVIEW-DONE"}'
 )
 printf '%s\n' "${turns[@]}" | jq -s --arg lead "$lead_model" --arg worker "$worker_model" \
@@ -64,6 +67,11 @@ review_report >"$work/report.json" ||
 jq -e --arg hung "$hung" --arg failed "$failed" \
   '.version == 3 and .progress.kind == "complete" and .verdict == "incomplete" and ([.shortfalls[] | select(.kind == "slot_failed") | .reviewer] | sort == ([$hung, $failed] | sort))' \
   "$work/report.json" >/dev/null || fail "the review's v3 report is not complete and incomplete on its two failed reviewers: $(cat "$work/report.json")"
+
+# The kernel's gate, through the plugin: the edit before init was denied.
+jq -se --arg lead "$lead_model" 'any(.[]; .model == $lead and (.results | any(contains("this lead has no run"))))' \
+  "$work/requests" >/dev/null || fail "the lead's edit before its run was not denied"
+[ "$(cat "$work/repo/hello.txt")" = bye ] || fail "the lead's edit before its run changed hello.txt"
 
 # Every spawn but the lead's own task call came from the spawner, the
 # skeptic and each reviewer among them, no researcher; the lead's call never

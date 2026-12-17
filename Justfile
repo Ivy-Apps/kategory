@@ -105,7 +105,8 @@ mutation-diff $base="origin/main":
 mutation:
     nix run .#mutation -- full
 
-# Builds the flake check `probe-agents-hooks` (Linux only), see its probe.py.
+# Builds the flake checks `probe-agents-hooks` and `probe-opencode-hooks` (Linux
+# only), see probe.py and programs/opencode/probe-hooks.py.
 # Run it after a Claude Code or any agent update; `--update` rewrites the snapshot
 # from the check's run, `--live` runs the live probe on haiku with your login (live.py).
 #
@@ -114,12 +115,13 @@ mutation:
 probe-agents-hooks *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    check=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).probe-agents-hooks"
+    checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
+    check="$checks.probe-agents-hooks"
     snapshot=programs/claude-code/hooks/contract/snapshot.json
     case "$*" in
       "")
-        summary=$(nix build --no-link --print-out-paths "$check")
-        cat "$summary" ;;
+        # OpenCode's probe too: see programs/opencode/probe-hooks.py.
+        nix build --no-link --print-out-paths "$check" "$checks.probe-opencode-hooks" | xargs cat ;;
       --update)
         observed=$(nix build --no-link --print-out-paths "$check.observed")
         cp "$observed" "$snapshot"
