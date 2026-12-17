@@ -6,8 +6,8 @@ The kernel plants the groups as triage is done ('planting'): each finding
 that can block on its own, the rest in batches ('verifyGroups'), up to the
 cap at the run's Fuel. The findings past it are logged as such, never
 checked. A Minor or worse finding whose group settled with no verdict for
-it is planted once more ('replanting'): a Nit never is. Where each finding stands is derived
-('standings').
+it is planted once more ('replanting'): a Nit never is. Where each finding
+stands is derived ('standings').
 -}
 module State.Run.Work.Verifier (
     VerifierWork,
@@ -185,10 +185,10 @@ planting fuel decisions work =
 the kept Minor or worse findings that still lack a verdict, whose one group
 settled from @before@ to @after@: a finding is planted again once, as it
 then sits in two groups. A Nit is never planted again: it is cheap noise,
-and a second verifier costs more than it is worth. Only the groups within the room the cap leaves
-at this Fuel; the rest stay as their group left them, never past the cap,
-since a verifier was sent to each. Checked as the events are recorded,
-like 'planting'.
+and a second verifier costs more than it is worth. Only the groups within
+the room the cap leaves at this Fuel; the rest stay as their group left
+them, never past the cap, since a verifier was sent to each. Checked as the
+events are recorded, like 'planting'.
 -}
 replanting ::
     Fuel ->
