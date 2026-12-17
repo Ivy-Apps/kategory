@@ -1459,10 +1459,7 @@ genSlipped fid verdict = do
             <> ended (foldr ($) body bodySlips)
         )
   where
-    (verdictWord, body) =
-        Text.breakOn
-            " "
-            (Text.drop 1 (snd (Text.breakOn " " (renderVerdictLine fid verdict))))
+    (verdictWord, body) = Text.breakOn " " (idlessLine verdict)
     endsWord slipped = any (`Text.isSuffixOf` slipped) ["\"", "kept"]
     -- Applied last first: a range, a dash before the quote, then no @at@.
     placeSlips = case evidenceOf verdict of

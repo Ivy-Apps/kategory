@@ -1983,25 +1983,26 @@ runAnswer steps call found want = case want of
         tool <- spawnerTool
         checked <-
             traverse (\started -> (started,) <$> spawnCheckout steps found started) spawn
-        let spawnLogged stamp run =
+        let refusedText run refusal = failureText "spawn" (explainIn run.g run.state refusal)
+            spawnLogged stamp run =
                 -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
                 let opening =
                         [ (Cli, event)
                         | Just role <- [spawned]
                         , event <- spawnedAt steps run.g run.state.at role
                         ]
-                    refusedText refusal = failureText "spawn" (explainIn run.g run.state refusal)
                     spanAlone refusal =
                         ( either
                             (const [])
                             (map (.envelope) . fst)
                             (commit stamp run (spanStarted run parent checked))
-                        , refusedText refusal
+                        , refusedText run refusal
                         )
                  in case verifierUnbriefed spawn of
                         {- Denied, so the lead spawns it again on its brief: a verifier
                         run on the lead's own prompt lacks the sources it checks against. -}
-                        Just refusal -> ([], Denies (refusedText refusal) (refusedText refusal))
+                        Just refusal ->
+                            let denied = refusedText run refusal in ([], Denies denied denied)
                         Nothing ->
                             Says <$> case ( reviewerSpent run spawn
                                           , reviewerUnplanned run spawn
@@ -2010,7 +2011,7 @@ runAnswer steps call found want = case want of
                                                 run
                                                 (opening <> spanStarted run parent checked <> sliceSent run spawn)
                                           ) of
-                                (Just refusal, _, _) -> ([], refusedText refusal)
+                                (Just refusal, _, _) -> ([], refusedText run refusal)
                                 {- A refused opening (a budget used up), slice's worker or
                                 reviewer's slot still records its span: the agent runs either way. -}
                                 (Nothing, Just refusal, _) -> spanAlone refusal
@@ -2058,7 +2059,7 @@ runAnswer steps call found want = case want of
                 Just why ->
                     Says
                         <$> either
-                            (\refusal -> ([], failureText "spawn" (explainIn run.g run.state refusal)))
+                            (\refusal -> ([], refusedText run refusal))
                             (\(written, _) -> (map (.envelope) written, recordedLines written))
                             ( commit
                                 stamp

@@ -1038,7 +1038,7 @@ normalised standIn line =
         (Text.unwords (idText : verdict : map tokenText body))
         [quote | Quoted quote <- body]
     | spans <- tokens maxQuotes rest
-    , let body = maybe id repaired (parseByName verificationCaseText verdict) spans
+    , let body = maybe id repaired (verdictCase verdictWord) spans
     ]
   where
     unmarked = unlisted (Text.dropWhileEnd unended line)
@@ -1055,8 +1055,10 @@ normalised standIn line =
                 ( isAtLines (readLocation idWord)
                     && namesVerdict (fst (word (unseparated afterId)))
                 )
-    namesVerdict = isJust . parseByName verificationCaseText . Text.toLower . bareWord
-    verdict = Text.toLower (bareWord verdictWord)
+    namesVerdict = isJust . verdictCase
+    verdictCase = parseByName verificationCaseText . lowered
+    verdict = lowered verdictWord
+    lowered = Text.toLower . bareWord
     unended c = isSpace c || endPunctuation c
     unlisted text' = case word text' of
         (marker, listed) | orderedMarker marker -> listed
