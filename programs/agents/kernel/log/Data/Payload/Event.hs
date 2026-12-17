@@ -542,6 +542,7 @@ eventData = \case
             <> endingData ending
             <> responseData response
             <> foldMap (("head_revision" .=) . Field.encode Field.sha) head'
+    SpanBound bound agent -> "span" .= bound.spanSeq <> "agent" .= agent.agentIdText
     EpicMoved epic move ->
         "epic" .= Artifact.epicNameText epic <> case move of
             Opens repo branch -> "repo" .= repoText repo <> "branch" .= Artifact.branchText branch
@@ -852,6 +853,10 @@ eventDecoders =
                 <*> ( obj .:? "head_revision"
                         >>= traverse (named "head revision" (Field.decode Field.sha))
                     )
+        )
+    ,
+        ( "span_bound"
+        , \obj -> SpanBound <$> (obj .: "span" >>= spanIdOf) <*> (AgentId <$> obj .: "agent")
         )
     ,
         ( "epic_opened"

@@ -79,6 +79,7 @@ import State.Run.Event (
         Retiered,
         RuledOn,
         SessionStarted,
+        SpanBound,
         SpanEnded,
         SpanStarted,
         StopgapSet,
@@ -135,7 +136,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (Pending (..), RunState (..), Worker (..))
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef (..), SpanId (..))
+import State.Run.Id (AgentId (..), EventRef (..), SpanId (..))
 import State.Run.RunGen (g)
 import State.Run.Stopgap (StopgapAt (..))
 import State.Run.Tier (Tier (..))
@@ -310,7 +311,9 @@ writeOf logged@(first :| _) = case runRow first of
 {- | An engineer run, by the seq of each line: two spans, one under the
 other, each making an artifact, the second from the first; a note, a
 hand-over, a gap moved on, stopgaps set, replaced and unset, a visit left,
-a stop, and the plan artifact retiered to archive after it. Session s1 writes three lines, the hand-over among them.
+a stop, the plan artifact retiered to archive after it, and the first span
+bound to one agent, then to another. Session s1 writes three lines, the
+hand-over among them.
 -}
 contextRun :: NonEmpty Envelope
 contextRun =
@@ -393,6 +396,8 @@ contextRun =
                , (Nothing, Overridden (StateName "plan") "the research is in")
                , (Nothing, Event.Stopped (Stop Blocked "out of options"))
                , (Nothing, Retiered 5 Archive)
+               , (Nothing, SpanBound (SpanId 3) (AgentId "a-rebound"))
+               , (Nothing, SpanBound (SpanId 3) (AgentId "a0123456789abcdef"))
                ]
         )
   where

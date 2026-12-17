@@ -144,6 +144,7 @@ eventType = \case
     GapSame _ _ -> linkingType
     SpanStarted _ -> "span_started"
     SpanEnded {} -> "span_ended"
+    SpanBound {} -> "span_bound"
     EpicMoved _ move -> case move of
         Opens _ _ -> "epic_opened"
         Readies _ -> "epic_ready"

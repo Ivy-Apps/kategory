@@ -934,6 +934,7 @@ runStart = \case
     GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
+    SpanBound _ _ -> Nothing
     EpicMoved _ _ -> Nothing
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
@@ -1013,6 +1014,7 @@ outcomeOf = \case
     GapSame _ _ -> Nothing
     SpanStarted _ -> Nothing
     SpanEnded {} -> Nothing
+    SpanBound _ _ -> Nothing
     EpicMoved _ _ -> Nothing
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
@@ -1241,6 +1243,7 @@ applyArm g state n = \case
     Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
+    SpanBound _ _ -> going (Right state)
     -- A gap's fix may land after its run stopped or finished: taken in any state.
     GapMoved target move ->
         (\after -> after {refused = Nothing})
@@ -2831,6 +2834,7 @@ reviewerRefused state = \case
     GapSame _ _ -> Right ()
     SpanStarted _ -> Right ()
     SpanEnded {} -> Right ()
+    SpanBound _ _ -> Right ()
     EpicMoved _ _ -> Right ()
     TaskHead _ _ -> Right ()
     TaskBaseChanged {} -> Right ()

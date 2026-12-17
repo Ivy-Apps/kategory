@@ -2743,6 +2743,7 @@ eventHatch = \case
     Event.GapSame {} -> Nothing
     Event.SpanStarted {} -> Nothing
     Event.SpanEnded {} -> Nothing
+    Event.SpanBound {} -> Nothing
     Event.EpicMoved {} -> Nothing
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing

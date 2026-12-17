@@ -84,6 +84,7 @@ effectOf = \case
     Restarted -> Logs
     SpanStarted _ -> Logs
     SpanEnded {} -> Logs
+    SpanBound {} -> Logs
     AgentEnded _ -> Logs
     Stopped stop -> Stops stop
     Reopened _ -> Reopens

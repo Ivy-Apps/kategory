@@ -1504,7 +1504,7 @@ bindAnswer steps name call bind slot bound = case bind of
         case (placed, childSlot) of
             (Just run, Just at) -> telling name (Just run) $ do
                 -- Linked, then bound, before a stashed hand-back or stop replays, so it ends the span.
-                linked <- maybe (pure "") (linkSpan run at) toolCall
+                linked <- maybe (pure "") (linkSpan run child at) toolCall
                 traverse_ (\_ -> writeBinding (bindingFile at) run) worker
                 stashed <- replayStash steps name at
                 pure
@@ -1529,12 +1529,14 @@ bindAnswer steps name call bind slot bound = case bind of
 {- | The subagent's span, the one this call started in the run, linked in its
 slot; nothing when the call started none. Its failure to read is told.
 -}
-linkSpan :: (Shell es) => RunId -> Slot -> ToolCallId -> Eff es Text
-linkSpan run at toolCall =
+linkSpan :: (Shell es) => RunId -> AgentId -> Slot -> ToolCallId -> Eff es Text
+linkSpan run agent at toolCall =
     onLog (\_ loaded -> ([], Right (spanOfCall run toolCall loaded.logged))) run >>= \case
-        Right (Just started) -> "" <$ linkTo (SpanLink run started) at
+        Right (Just started) -> told <$> linkTo agent (SpanLink run started) at
         Right Nothing -> pure ""
-        Left failure -> pure (aboutRun run (failureText "bind" failure))
+        Left failure -> pure (told (Left failure))
+  where
+    told = either (aboutRun run . failureText "bind") (const "")
 
 {- | The brief a spawned lead was spawned with, when its slot links it to its
 span ('linkSpan'): its run's goal, as no typed goal reaches a subagent. None
@@ -1961,7 +1963,13 @@ workerStarted steps call role = do
                 (\_ run -> ([], Right (begun run (Unlinked (spansIn run.state.run others)))))
                 >>= \case
                     Ran (Right found@(_, state, _, Takes job)) ->
-                        Just found <$ traverse_ (bindTo (SpanLink state.run job.spanId)) slot
+                        case (keyOf call.agent, slot) of
+                            (AgentKey agent, Just at) ->
+                                either (const Nothing) (const (Just found))
+                                    <$> bindTo agent (SpanLink state.run job.spanId) at
+                            (AgentKey _, Nothing) -> pure (Just found)
+                            -- A start with no agent id is no subagent's: nothing to link.
+                            (Main, _) -> pure (Just found)
                     Ran (Right found) -> pure (Just found)
                     Ran (Left _) -> pure Nothing
                     NoRun -> pure Nothing
@@ -1985,14 +1993,30 @@ otherLinks call = do
             [agent | agent <- agents, AgentKey agent /= keyOf call.agent]
 
 -- | The slot's agent linked to the span and bound to its run, so its hooks act there.
-bindTo :: (WrFileSystem :> es) => SpanLink -> Slot -> Eff es ()
-bindTo link at = do
-    linkTo link at
-    writeBinding (bindingFile at) link.run
+bindTo :: (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
+bindTo agent link at =
+    linkTo agent link at <* writeBinding (bindingFile at) link.run
 
--- | The slot's agent linked to the span: its hand-back and stop end it.
-linkTo :: (WrFileSystem :> es) => SpanLink -> Slot -> Eff es ()
-linkTo link at = writeWhole (spanFile at) (renderSpanLink link <> "\n")
+{- | The slot's agent linked to the span: its hand-back and stop end it. The
+only writer of a link file, so no link exists without its 'SpanBound' line,
+logged once per span and agent: the spawner's bind and the agent's own start
+may both link it.
+-}
+linkTo :: (Shell es) => AgentId -> SpanLink -> Slot -> Eff es (Either Failure ())
+linkTo agent link at = do
+    writeWhole (spanFile at) (renderSpanLink link <> "\n")
+    fmap (const ()) <$> onLog bound link.run
+  where
+    bound stamp run =
+        record
+            stamp
+            run
+            [ Hook
+                ( digestOf
+                    [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
+                )
+            ]
+            (Right (Plan [SpanBound link.spanId agent] (\_ _ -> mempty)))
 
 {- | What the worktree's run says to a hook's want, naming it, a disk or git
 error too. A log holding a row this state cannot read, as a newer one wrote
@@ -4602,6 +4626,7 @@ ownersRefusal state = \case
     Event.GapSame {} -> Nothing
     Event.SpanStarted {} -> Nothing
     Event.SpanEnded {} -> Nothing
+    Event.SpanBound {} -> Nothing
     Event.EpicMoved {} -> Nothing
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing

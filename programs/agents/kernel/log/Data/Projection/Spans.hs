@@ -52,14 +52,14 @@ import State.Run.Event (
     toldWord,
  )
 import State.Run.Fold (RunState)
-import State.Run.Id (SpanId (..))
+import State.Run.Id (AgentId (..), SpanId (..))
 import State.Step.Artifact (shaText)
 
 projection :: Projection
 projection =
     Projection
         { name = "spans"
-        , version = 6
+        , version = 7
         , tables = spans :| []
         }
 
@@ -75,6 +75,7 @@ rows trace =
             e.seq
             start {parent = mfilter ((`Set.member` started) . (.spanSeq)) start.parent}
             e.ts
+            (Map.lookup (SpanId e.seq) bounds)
             (Map.lookup (SpanId e.seq) ends)
         )
     | e <- lines'
@@ -84,6 +85,8 @@ rows trace =
     lines' = map fst (toList trace)
     -- A void drops the line a span names as its parent: the row names none.
     started = Set.fromList [e.seq | e <- lines', SpanStarted _ <- [e.event]]
+    -- The later of two keys wins in 'Map.fromList': the latest bind of a span.
+    bounds = Map.fromList [(bound, agent) | e <- lines', SpanBound bound agent <- [e.event]]
     ends =
         Map.fromList
             [ (ended, SpanEnd e.ts ending response head')
@@ -91,12 +94,15 @@ rows trace =
             , SpanEnded ended ending response head' <- [e.event]
             ]
 
--- | A span, by the seq of its @span_started@ line, and its end once seen.
+{- | A span, by the seq of its @span_started@ line, the harness agent last
+bound to it, and its end once seen.
+-}
 data SpanRow = SpanRow
     { runId :: RunId
     , id :: Natural
     , start :: SpanStart
     , startedAt :: UTCTime
+    , agent :: Maybe AgentId
     , end :: Maybe SpanEnd
     }
     deriving stock (Eq, Show)
@@ -129,9 +135,7 @@ operationName :: Operation -> Text
 operationName = \case
     InvokeAgent -> "invoke_agent"
 
-{- | The span's row. Its harness's agent id stays NULL: no line of the log
-carries it (#552 s9, D7).
--}
+-- | The span's row.
 spanInsert :: SpanRow -> Insert
 spanInsert row =
     insertInto
@@ -143,7 +147,7 @@ spanInsert row =
                , ("agent_role", SqlText (roleText row.start.role))
                , ("step", nullable (SqlText . stateNameText) row.start.step)
                , ("harness", SqlText harness)
-               , ("harness_agent_id", SqlNull)
+               , ("harness_agent_id", nullable (SqlText . (.agentIdText)) row.agent)
                ,
                    ( "provider_name"
                    , nullable (\(Provider name) -> SqlText name) ((.provider) =<< row.start.model)
@@ -215,7 +219,7 @@ spans =
         , "  -- The harness that ran the agent, such as claude-code or opencode."
         , "  harness                  TEXT    NOT NULL,"
         , "  -- The id the harness gave this agent. Not unique: a continued agent keeps it in a new span."
-        , "  -- Always NULL for now: no event carries it."
+        , "  -- The latest span_bound event's. NULL: no agent was bound to it."
         , "  harness_agent_id         TEXT,"
         , "  -- gen_ai.provider.name, such as anthropic, as the harness names it. NULL: the harness did not tell it."
         , "  -- https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md"

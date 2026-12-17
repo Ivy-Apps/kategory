@@ -344,6 +344,7 @@ genEvent =
             <*> genSpanEnding
             <*> genResponse
             <*> Gen.maybe genSha
+        , SpanBound . SpanId <$> genIJsonNatural <*> (AgentId <$> genText)
         , EpicMoved <$> genEpicName <*> genEpicMove
         , TaskHead <$> genTaskRef <*> genSha
         , TaskDropped <$> genTaskRef

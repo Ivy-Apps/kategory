@@ -854,6 +854,14 @@ spec = describe "state-hook over the doubles" $ do
                 brief <- sliceBrief world "s2"
                 contextOf resumed `shouldBe` Just brief
 
+            it "logs a worker's bind once when its start and its spawn's call both link it" $ \world -> do
+                _ <- drive world twoSlices
+                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
+                _ <- started world "i1"
+                _ <- hook world "bind" (spawnResultOf "implementer" "i1")
+
+                filter (== "span_bound") <$> loggedEvents world `shouldReturn` ["span_bound"]
+
             it
                 "prints with state brief --self what a lone implementer's start was given, logging nothing"
                 $ \world -> do

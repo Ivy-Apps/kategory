@@ -753,7 +753,7 @@ CREATE TABLE spans (
   -- The harness that ran the agent, such as claude-code or opencode.
   harness                  TEXT    NOT NULL,
   -- The id the harness gave this agent. Not unique: a continued agent keeps it in a new span.
-  -- Always NULL for now: no event carries it.
+  -- The latest span_bound event's. NULL: no agent was bound to it.
   harness_agent_id         TEXT,
   -- gen_ai.provider.name, such as anthropic, as the harness names it. NULL: the harness did not tell it.
   -- https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md
