@@ -13,6 +13,7 @@ module State.Review.BodyKind (
     kindBudget,
     fenceRoom,
     bodyCap,
+    claimCap,
 ) where
 
 import Data.Text (Text)
@@ -103,7 +104,8 @@ readsSource = \case
     {- A verifier checks a finding against the rules it may cite, what the
     PR means to do and what trusted humans said of it; the rest it reads in
     the diff. The description only when its author is trusted: its brief
-    drops any other.
+    drops any other. Our and app bots' earlier comments reach it labelled
+    unverified automated claims: only a quoted code line proves a finding.
     -}
     Verifier -> \case
         PrBody -> True
@@ -154,6 +156,13 @@ long description or comment would crowd out the rest of the source.
 -}
 bodyCap :: Int
 bodyCap = 4000
+
+{- | The most characters one automated claim keeps in a verifier's view, its
+truncation mark included: our earlier comment or an app bot's. Short, so a
+claim never crowds out what humans said.
+-}
+claimCap :: Int
+claimCap = 600
 
 {- | The characters of one kind's text this reader is shown at most, before
 'sourceBudget' frames them all.

@@ -620,8 +620,15 @@ eventData = \case
                         <> foldMap linesData diff.lines
                 Log.Body _ body -> "body" .= body
                 -- The rendered text stays the body, so an older kernel still reads the line.
+                {- The app bots' comments under a key of their own: an older
+                kernel, which knows no bot author, reads the rest.
+                -}
                 Log.Conversation c ->
-                    "body" .= Conversation.render c <> pair "conversation" (conversationEncoding c)
+                    "body" .= Conversation.render c
+                        <> pair "conversation" (conversationEncoding c)
+                        <> case c.bots of
+                            [] -> mempty
+                            bots -> pair "bots" (list (pairs . botData) bots)
                 -- An optional key: an older kernel reads the body alone.
                 Log.Description author association body ->
                     "body" .= body <> pair "author" (pairs (bylineData author association))
@@ -1046,7 +1053,12 @@ eventDecoders =
                             (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
                                 (Nothing, Nothing) -> Log.Body bodyKind <$> obj .: "body"
                                 (Just c, Nothing) -> case bodyKind of
-                                    Log.EarlierThreads -> Log.Conversation <$> conversationOf c
+                                    Log.EarlierThreads ->
+                                        Log.Conversation
+                                            <$> ( (\conversation bots -> conversation {Conversation.bots})
+                                                    <$> conversationOf c
+                                                    <*> (obj .:? "bots" >>= maybe (pure []) (traverse (withObject "bot" botOf)))
+                                                )
                                     Log.PrBody -> noConversation
                                     Log.Risk -> noConversation
                                     Log.RepoRules -> noConversation
@@ -2538,13 +2550,41 @@ commentData t =
     bylineData c.author c.association
         <> "created_at" .= Field.encode Field.time c.createdAt
         <> "body" .= c.body
-        <> case c.visibility of
-            Conversation.Shown -> mempty
-            Conversation.Hidden reason ->
-                "hidden" .= True
-                    <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
+        <> visibilityData c.visibility
   where
     c = Conversation.trustedValue t
+
+-- | An app bot's comment: its login, time, body and whether it is hidden.
+botData :: Conversation.BotComment -> Series
+botData b =
+    "login" .= b.login
+        <> "created_at" .= Field.encode Field.time b.createdAt
+        <> "body" .= b.body
+        <> visibilityData b.visibility
+
+-- | 'botData''s inverse.
+botOf :: Object -> Parser Conversation.BotComment
+botOf o =
+    Conversation.BotComment
+        <$> o .: "login"
+        <*> (o .: "created_at" >>= named "time" (Field.decode Field.time))
+        <*> o .: "body"
+        <*> visibilityOf o
+
+visibilityData :: Conversation.Visibility -> Series
+visibilityData = \case
+    Conversation.Shown -> mempty
+    Conversation.Hidden reason ->
+        "hidden" .= True
+            <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
+
+-- | 'visibilityData''s inverse.
+visibilityOf :: Object -> Parser Conversation.Visibility
+visibilityOf o =
+    o .:? "hidden" >>= \case
+        Nothing -> pure Conversation.Shown
+        Just True -> Conversation.Hidden . fmap Conversation.Reason <$> o .:? "hidden_reason"
+        Just False -> fail "\"hidden\" is true or left out"
 
 -- | Who wrote a text: ours (@viewer@) or by a @login@, and their tie to the repository.
 bylineData :: Conversation.Author -> Conversation.Association -> Series
@@ -2577,6 +2617,8 @@ conversationOf = withObject "conversation" $ \obj ->
     Conversation.Conversation
         <$> (obj .: "entries" >>= traverse entryOf)
         <*> (obj .: "threads" >>= traverse threadOf)
+        -- Stored beside the conversation: the caller reads them.
+        <*> pure []
         <*> obj .: "bullets_not_read"
         <*> (obj .: "comments_not_read" >>= ijsonNatural)
         <*> (obj .: "reviews_not_read" >>= ijsonNatural)
@@ -2608,11 +2650,7 @@ conversationOf = withObject "conversation" $ \obj ->
         (author, association) <- bylineOf o
         createdAt <- o .: "created_at" >>= named "time" (Field.decode Field.time)
         body <- o .: "body"
-        visibility <-
-            o .:? "hidden" >>= \case
-                Nothing -> pure Conversation.Shown
-                Just True -> Conversation.Hidden . fmap Conversation.Reason <$> o .:? "hidden_reason"
-                Just False -> fail "\"hidden\" is true or left out"
+        visibility <- visibilityOf o
         maybe
             (fail "a comment the gather would not trust")
             pure

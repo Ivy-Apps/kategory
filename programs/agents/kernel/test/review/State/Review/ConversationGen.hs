@@ -18,6 +18,7 @@ import State.Review.Conversation (
     Anchor (..),
     Association (..),
     Author (..),
+    BotComment (..),
     Comment (..),
     Conversation (..),
     Entry (..),
@@ -51,6 +52,7 @@ genConversation genBody =
     Conversation
         <$> Gen.list (Range.linear 0 4) (Entry <$> Gen.enumBounded <*> genTrusted genBody)
         <*> Gen.list (Range.linear 0 3) (genThread genBody)
+        <*> Gen.list (Range.linear 0 2) (genBot genBody)
         <*> Gen.list (Range.linear 0 2) genBody
         <*> count
         <*> count
@@ -97,6 +99,15 @@ genThread genBody = do
                 <*> genRound
             ]
 
+-- | An app bot's comment.
+genBot :: Gen Text -> Gen BotComment
+genBot genBody =
+    BotComment
+        <$> Gen.element ["renovate", "coderabbitai"]
+        <*> genTime
+        <*> genBody
+        <*> genVisibility
+
 -- | A comment 'trusted' lets through: ours, or by an owner, member or collaborator.
 genTrusted :: Gen Text -> Gen (Trusted Comment)
 genTrusted = genTrustedAs genAuthor
@@ -112,12 +123,19 @@ genTrustedAs genBy genBody =
         Comment
             <$> genBy
             <*> genAssociation
-            <*> (flip addUTCTime epoch . fromInteger <$> Gen.integral (Range.linear 0 100000))
+            <*> genTime
             <*> genBody
-            <*> Gen.choice
-                [ pure Shown
-                , Hidden <$> Gen.maybe (Reason <$> Gen.element ["outdated", "spam", "off-topic"])
-                ]
+            <*> genVisibility
+
+genTime :: Gen UTCTime
+genTime = flip addUTCTime epoch . fromInteger <$> Gen.integral (Range.linear 0 100000)
+
+genVisibility :: Gen Visibility
+genVisibility =
+    Gen.choice
+        [ pure Shown
+        , Hidden <$> Gen.maybe (Reason <$> Gen.element ["outdated", "spam", "off-topic"])
+        ]
 
 -- | Any association GitHub may report, one it names in no case too.
 genAssociation :: Gen Association
@@ -228,6 +246,7 @@ limiterConversation =
                 , untrusted = 0
                 }
             ]
+        , bots = []
         , bulletsNotRead = ["- 🟡 Minor · The header is undocumented."]
         , commentsNotRead = 3
         , reviewsNotRead = 0
