@@ -166,8 +166,9 @@ spec = describe "State.Run.Work.Verifier" $ do
         it "plants no finding that has a verdict" $
             replantingThree (Set.singleton (fid 1)) (spendsLast 1 atThree) `shouldBe` []
 
-        it "plants no Minor finding" $
-            replantingThree Set.empty (spendsLast 3 atThree) `shouldBe` []
+        it "plants a Minor its spent batch left with no verdict again, in a fresh batch" $
+            replantingThree Set.empty (spendsLast 3 atThree)
+                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 3 :| [])]
 
         it "plants nothing for a group that settled before the event" $
             let (_, spent) = spendsLast 1 atThree
@@ -185,7 +186,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                 `shouldBe` []
 
         it
-            "plants only blocking findings with no verdict, at most twice each, within the cap, and once folded no more"
+            "plants only Minor and worse findings with no verdict, never a Nit, at most twice each, within the cap, and once folded no more"
             . hedgehog
             $ do
                 fuel <- forAll Gen.enumBounded
@@ -216,7 +217,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                       | VerifierPlanted _ findings <- replants before after
                       , finding <- toList findings
                       , Set.member finding verified
-                            || notElem (severityOf finding) [Just Blocker, Just Major]
+                            || severityOf finding < Just Minor
                       ]
                         === []
                     replants before planted === []

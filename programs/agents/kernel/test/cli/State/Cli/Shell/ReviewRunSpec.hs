@@ -1702,9 +1702,19 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             planted `shouldBe` 8
 
-        it "plants no Minor again when its group spent" $ \world -> do
+        it "plants a Minor again when its group spent" $ \world -> do
             atVerifying [minor 1] world
             spentGroup world "1" (misquoted (minor 1))
+            advised <- succeeded =<< state world ["next"]
+            planted <- count "verifier_planted" world
+
+            (take 1 advised, planted)
+                `shouldBe` (["SPAWN verifier --verifier 2 background: no"], 2)
+
+        it "plants no Nit again when its group spent" $ \world -> do
+            let nit = apiFinding Nit 1
+            atVerifying [nit] world
+            spentGroup world "1" (misquoted nit)
             advised <- succeeded =<< state world ["next"]
             planted <- count "verifier_planted" world
 
