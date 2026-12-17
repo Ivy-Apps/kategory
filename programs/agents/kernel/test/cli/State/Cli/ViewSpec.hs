@@ -461,7 +461,17 @@ spec = describe "the texts that need no run" $ do
         runAt
             ( events
                 <> [ SpanStarted
-                        (SpanStart role role (Harness "claude-code") text Nothing Nothing Nothing NoRepo Fresh)
+                        ( SpanStart
+                            role
+                            role
+                            (Harness "claude-code")
+                            text
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Fresh
+                        )
                    | (role, text) <- opened
                    ]
             )

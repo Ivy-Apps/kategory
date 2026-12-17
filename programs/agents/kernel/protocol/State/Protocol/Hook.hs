@@ -1476,7 +1476,11 @@ spanContinuedSource :: RunId -> AgentId -> SpanId -> Source
 spanContinuedSource run agent continued =
     Hook
         ( digestOf
-            [runIdText run, agent.agentIdText, Text.pack (show continued.spanSeq), "span_continued"]
+            [ runIdText run
+            , agent.agentIdText
+            , Text.pack (show continued.spanSeq)
+            , "span_continued"
+            ]
         )
 
 {- | A hand-back the log holds already: its first record's id is logged. The

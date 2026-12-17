@@ -339,11 +339,11 @@ import State.Protocol.Hook (
     silent,
     sliceSentSource,
     sliceStoppedSource,
+    spanContinuedSource,
     spanEndedSource,
     spanOfCall,
     spanReplacedSource,
     spanStartOf,
-    spanContinuedSource,
     spanStartedSource,
     spawnedAt,
     toldOf,
@@ -446,9 +446,9 @@ import State.Run.Event (
     Source (..),
     SpanEnding (NoHandback, WithHandback),
     SpanId (..),
-    Start (..),
     SpanOrigin (..),
     SpanStart (..),
+    Start (..),
     Task (..),
     TaskId,
     Verbatim,
@@ -1956,7 +1956,11 @@ workerStarted steps call role = do
     slotSpan slot >>= \case
         Just link ->
             either (const Nothing) Just
-                <$> linkedStart call slot link (\run -> workerAt steps role run (Linked link.spanId))
+                <$> linkedStart
+                    call
+                    slot
+                    link
+                    (\run -> workerAt steps role run (Linked link.spanId))
         Nothing -> bindStarting steps call role slot
 
 -- | A spawned lead's start: linked to its span in its spawner's run, it may continue it ('linkedStart').
@@ -1971,7 +1975,8 @@ the agent, the continuation of that span it logs ('continuedLines'). Its
 link then moves to the continuation, so its hand-back and stop end that.
 -}
 linkedStart ::
-    (Shell es) => Call -> Maybe Slot -> SpanLink -> (Loaded -> a) -> Eff es (Either Failure a)
+    (Shell es) =>
+    Call -> Maybe Slot -> SpanLink -> (Loaded -> a) -> Eff es (Either Failure a)
 linkedStart call slot link told = case (keyOf call.agent, slot) of
     (AgentKey agent, Just at) ->
         onLog
@@ -1991,7 +1996,11 @@ continuation logged by its source and binds that again. None for an open
 span, a parked one or one the log lacks.
 -}
 continuedLines ::
-    AgentId -> SpanLink -> Stamp -> Loaded -> ([Envelope], Either Failure (Maybe SpanLink))
+    AgentId ->
+    SpanLink ->
+    Stamp ->
+    Loaded ->
+    ([Envelope], Either Failure (Maybe SpanLink))
 continuedLines agent link stamp run =
     case (Fold.spanNode run.state link.spanId, lookup link.spanId (spansOf run.logged)) of
         (Nothing, Just start) ->
@@ -2001,7 +2010,8 @@ continuedLines agent link stamp run =
                         (SpanId . (.seq))
                         (find ((== source) . (.source)) run.logged)
                 moved = SpanLink run.state.run continuation
-             in Bifunctor.second (Just moved <$)
+             in Bifunctor.second
+                    (Just moved <$)
                     ( record
                         stamp
                         run
@@ -2135,7 +2145,10 @@ boundLine agent link stamp run =
 -- | The id of an agent's 'SpanBound' to a span: logged once per span and agent.
 boundSource :: AgentId -> SpanLink -> Source
 boundSource agent link =
-    Hook (digestOf [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"])
+    Hook
+        ( digestOf
+            [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
+        )
 
 {- | What the worktree's run says to a hook's want, naming it, a disk or git
 error too. A log holding a row this state cannot read, as a newer one wrote

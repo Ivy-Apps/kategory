@@ -97,6 +97,11 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
   `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
+  An optional key that changes what an older kernel's fold makes of the
+  event is safe only beside a type that kernel cannot read. So
+  `span_started`'s `continues` (an OpenTelemetry span Link to the span a
+  resumed agent continues) is always followed by its `span_bound`: an older
+  kernel reads that as `Unknown` and refuses to append to or resume the log.
 - **Decode is total.** Every row decodes to one of three cases:
 
   | Case | Meaning | The run |
