@@ -47,8 +47,11 @@ module State.Review.Conversation (
 
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
-import Data.List (partition, sortOn)
-import Data.Maybe (catMaybes)
+import Data.List (find, inits, partition, sortOn)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes, fromMaybe)
+import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -195,7 +198,10 @@ data Conversation = Conversation
     , reviewsNotRead :: Natural
     , threadsNotRead :: Natural
     , untrusted :: Natural
-    -- ^ The PR's comments and review bodies 'trusted' left out.
+    {- ^ The PR's comments and review bodies 'trusted' left out, the app
+    bots' among them: they were before bots were told apart, so a reader
+    that never sees bots reads the same text. A thread's counts its own.
+    -}
     }
     deriving stock (Eq, Show)
 
@@ -280,7 +286,7 @@ renderView v =
         ( filter (not . Text.null) [renderLed voicedText v.ownThreads v.rest]
             <> case v.rest.bots of
                 [] -> []
-                bots -> "## App bots' comments, oldest first" : map botText bots
+                bots -> "## App bots' comments, oldest first, among those counted above as left out" : map botText bots
         )
 
 {- | The conversation as one text, each comment by the text given, these
@@ -393,43 +399,59 @@ quoted :: Text -> Text
 quoted = ("\n" <>) . Text.intercalate "\n" . map ("> " <>) . Text.splitOn "\n"
 
 {- | The view cut to this many characters as escaped, so the fence around it
-cuts nothing more. The lowest 'dropKey' goes first: an app bot's text, then
-ours, then a human's, each off the group's files before on them, the oldest
-first. A thread whose comments all went goes too. The last text left is cut
-short rather than dropped, its body to a cut mark. When even an empty
-conversation's counts do not fit, nothing is left.
+cuts nothing more. Automated claims go first, by their key: an app bot's,
+then ours, each off the group's files before on them, the oldest first.
+Then the longest human body is cut, again and again, down to a cut mark.
+Only then do humans' texts go, by the same key. A thread whose comments all
+went goes too. When even an empty conversation's counts do not fit, nothing
+is left.
 -}
 fitView :: Int -> VerifierView -> VerifierView
 fitView budget view
     | fits view = view
-    | otherwise = dropping [] (sortOn (.key) (pieces view))
+    | otherwise = fromMaybe emptyView (find fits (map applied candidates))
   where
-    fits v = Text.length (escapeClosing (renderView v)) <= budget
+    fits v = overflow v <= 0
     overflow v = Text.length (escapeClosing (renderView v)) - budget
-    without gone = editPieces (\p -> if p.at `elem` gone then Nothing else Just p.shown) view
-    dropping gone = \case
-        _ | fits (without gone) -> without gone
-        [lastOne] -> shortened lastOne (without gone)
-        p : rest -> dropping (p.at : gone) rest
-        [] -> emptyView
-    shortened p v
-        | fits v = v
-        | keep >= Text.length truncationMark =
-            shortened p {shown = cut} (editPieces (\q -> Just (if q.at == p.at then cut else q.shown)) v)
-        | fits (gone v) = gone v
-        | otherwise = emptyView
-      where
-        keep = Text.length p.shown - overflow v
-        cut = cappedAt keep p.shown
-        gone = editPieces (\q -> if q.at == p.at then Nothing else Just q.shown)
+    (claims, humans) = partition (\p -> voiceOfKey p.key /= HumanVoice) (sortOn (.key) (pieces view))
+    voiceOfKey (voice, _, _) = voice
+    claimsGone = [Cut (Set.fromList gone) Map.empty | gone <- inits (map (.at) claims)]
+    trimmed = trims (last claimsGone)
+    candidates =
+        claimsGone
+            <> trimmed
+            <> [ c {gone = c.gone <> Set.fromList gone}
+               | let c = last trimmed
+               , gone <- drop 1 (inits (map (.at) humans))
+               ]
+    -- The longest human body kept, cut by the overflow, until it fits or each is a cut mark.
+    trims c
+        | fits (applied c) = [c]
+        | otherwise = c : case sortOn (Down . snd) [(p.at, current c p) | p <- humans] of
+            (at, len) : _
+                | len > Text.length truncationMark ->
+                    trims c {cuts = Map.insert at (max (Text.length truncationMark) (len - overflow (applied c))) c.cuts}
+            _ -> []
+    current c p = maybe (Text.length p.shown) (min (Text.length p.shown)) (Map.lookup p.at c.cuts)
+    applied c =
+        editPieces
+            ( \p ->
+                if Set.member p.at c.gone
+                    then Nothing
+                    else Just (maybe p.shown (`cappedAt` p.shown) (Map.lookup p.at c.cuts))
+            )
+            view
     emptyView = VerifierView [] (Conversation [] [] [] [] 0 0 0 0)
 
--- | One text the fit may drop or cut: where it sits, its 'dropKey' and its body as shown.
+-- | What the fit takes from a view: the pieces gone, and the length each cut piece keeps.
+data Cut = Cut {gone :: Set At, cuts :: Map At Int}
+
+-- | One text the fit may drop or cut: where it sits, its key and its body as shown.
 data Piece = Piece {at :: At, key :: (Voice, Bool, UTCTime), shown :: Text}
 
 -- | Where a piece sits: its thread and place in it, or its place in a list.
 data At = InOwn Int Int | InEntries Int | InOther Int Int | InBots Int
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 pieces :: VerifierView -> [Piece]
 pieces = getConst . traversePieces (\p -> Const [p])

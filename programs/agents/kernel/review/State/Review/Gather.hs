@@ -551,9 +551,12 @@ prKind = \case
 prKinds :: [BodyKind]
 prKinds = map prKind [minBound .. maxBound]
 
--- | Our thread's first comment and the marker it ends in.
+-- | Our thread's first comment and the marker it ends in: none when a bot opened it.
 ourMarker :: Thread -> Maybe (Text, (FindingId, Round))
-ourMarker thread = firstMarker (accounts thread.comments.nodes)
+ourMarker thread = case thread.comments.nodes of
+    ByAccount c : _ -> firstMarker [c]
+    ByBot _ : _ -> Nothing
+    [] -> Nothing
 
 {- | Who opened a thread of these comments, oldest first: ours when the first
 is ours and ends in a finding's marker. The log's decoder rebuilds it from
@@ -615,27 +618,24 @@ conversationOf reply unread =
     Conversation
         { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
         , threads = map reviewThread reply.threads.nodes
-        , bots =
-            sortOn
-                (.createdAt)
-                ( [b | ByBot b <- reply.comments.nodes]
-                    <> [b | ByBot b <- reply.reviews.nodes, not (Text.null (Text.strip b.body))]
-                    <> [b | thread <- reply.threads.nodes, ByBot b <- thread.comments.nodes]
-                )
+        , bots = sortOn (.createdAt) (timelineBots <> [b | thread <- reply.threads.nodes, b <- botsOf thread.comments.nodes])
         , bulletsNotRead = unread
         , commentsNotRead = notRead reply.comments
         , reviewsNotRead = notRead reply.reviews
         , threadsNotRead = notRead reply.threads
-        , untrusted
+        , untrusted = untrusted + fromIntegral (length timelineBots)
         }
   where
+    timelineBots = botsOf reply.comments.nodes <> botsOf (filter hasBody reply.reviews.nodes)
     (entries, untrusted) =
         keepTrusted
             Entry
             ( map (PrComment,) (accounts reply.comments.nodes)
-                <> [ (ReviewBody, r) | r <- accounts reply.reviews.nodes, not (Text.null (Text.strip r.body))
-                   ]
+                <> [(ReviewBody, r) | r <- accounts (filter hasBody reply.reviews.nodes)]
             )
+    hasBody = \case
+        ByBot b -> not (Text.null (Text.strip b.body))
+        ByAccount c -> not (Text.null (Text.strip c.body))
 
 -- | A thread with its path parsed, its owner read and its comments judged.
 reviewThread :: Thread -> ReviewThread
@@ -651,7 +651,7 @@ reviewThread thread =
           owner = threadOwner (map trustedValue comments)
         , comments
         , notRead = notRead thread.comments
-        , untrusted
+        , untrusted = untrusted + fromIntegral (length (botsOf thread.comments.nodes))
         }
   where
     (comments, untrusted) = trustedComments (accounts thread.comments.nodes)
@@ -659,6 +659,13 @@ reviewThread thread =
 -- | The comments not by an app bot: 'trusted' judges them.
 accounts :: [Posted] -> [Comment]
 accounts posts = [c | ByAccount c <- posts]
+
+{- | The app bots' comments. A conversation counts them among those it left
+out too, as 'trusted' did before bots were told apart, so a reader that
+never sees them reads the same text.
+-}
+botsOf :: [Posted] -> [BotComment]
+botsOf posts = [b | ByBot b <- posts]
 
 {- | Each issue of the PR's own repository: its number, title, URL, body and
 comments. Another repository's issue is left out: anyone
