@@ -366,6 +366,7 @@ def touched_file(ran: AfterTool) -> str | None:
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             return None
@@ -551,6 +552,7 @@ def tool_output(tool: Tool, result: Json) -> JsonObject:
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             match result:
@@ -616,6 +618,7 @@ def tool_cwd(cwd: Path, tool: Tool, args: JsonObject) -> Path:
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             return cwd
@@ -643,6 +646,7 @@ def neutral_input(
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             return named
@@ -696,6 +700,7 @@ def without_session(tool: Tool, args: JsonObject, session: SessionId) -> JsonObj
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             return args
@@ -755,6 +760,7 @@ def spawned_model(
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ):
             return None
@@ -1008,6 +1014,7 @@ def rewritten(judged: Judged, updated: JsonObject | None) -> JsonObject:
             | Tool.WEB
             | Tool.SKILL
             | Tool.STOP_AGENT
+            | Tool.CONTINUE_AGENT
             | Tool.OTHER
         ) as tool:
             match updated:

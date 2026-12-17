@@ -531,7 +531,7 @@ def resume(logs: Logs) -> Json:
     for agent_type, speaker in RESUMING.items():
         payloads = [p for p in logs.hooks if p.get("agent_type") == agent_type]
         shown[agent_type] = {
-            "agent_ids": len({payload.get("agent_id") for payload in payloads}),
+            "agent_ids": len({str(payload.get("agent_id")) for payload in payloads}),
             "sessions": names(
                 {
                     f"session {sessions.index(str(p.get('session_id'))) + 1}"
