@@ -145,7 +145,6 @@ let
     disableClaudeAiConnectors = true;
     # A bare tool name in deny removes the tool from context; a scoped rule
     # would only block its calls. Appended: recursiveUpdate replaces lists.
-    # SendUserFile stays: leads send files to the user's phone with it.
     permissions.deny = settings.base.permissions.deny ++ [
       # Remote Control's bridge mounts the claude-code-remote MCP server in
       # every session; the factory uses none of its tools (add_repo,
@@ -156,6 +155,8 @@ let
       "ScheduleWakeup"
       "ReadNotifications"
       "ReportFindings"
+      # It errors in this setup; the user chose to remove it.
+      "SendUserFile"
       # Deferred tools the harness never calls. A deferred tool sends only its
       # name, so these save little; Agent's worktree isolation still works.
       "CronCreate"

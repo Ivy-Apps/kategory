@@ -23,8 +23,8 @@
       .env.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL == "http/json"],
     ["env OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not \"http://127.0.0.1:4318/v1/logs\"",
       .env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT == "http://127.0.0.1:4318/v1/logs"],
-    # Leads send files to the user's phone with it.
-    ["SendUserFile is denied", ($deny | any(. == "SendUserFile") | not)],
+    # It errors in this setup, so the user chose to remove it from context.
+    ["SendUserFile is not denied", ($deny | any(. == "SendUserFile"))],
     ["autoMode.allow lacks \"$defaults\"", ($allow | any(. == "$defaults"))],
     ["autoMode.allow lacks a Researcher Spawns: entry",
       ($allow | any(startswith("Researcher Spawns:")))],
