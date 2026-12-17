@@ -49,23 +49,22 @@ let
     };
 
   # The agent leading a session.
-  renderLead = instructions: render (instructions.forAll ++ instructions.forLead);
+  renderLead = instructions: render (leadFragments instructions);
 
   # The lead's render minus what a role's render already holds: for a session
   # whose own prompt is that role's render and which leads, so it reads each
   # fragment once.
   renderLeadBeside =
     instructions: fragments:
-    render (
-      lib.subtractLists (instructions.forAll ++ instructions.forRole ++ fragments) (
-        instructions.forAll ++ instructions.forLead
-      )
-    );
+    render (lib.subtractLists (roleFragments instructions fragments) (leadFragments instructions));
 
   # A subagent role: `forAll`, `forRole`, then its own fragments (its prose and
   # topics).
-  renderRole =
-    instructions: fragments: render (instructions.forAll ++ instructions.forRole ++ fragments);
+  renderRole = instructions: fragments: render (roleFragments instructions fragments);
+
+  leadFragments = instructions: instructions.forAll ++ instructions.forLead;
+
+  roleFragments = instructions: fragments: instructions.forAll ++ instructions.forRole ++ fragments;
 
   # The files of these fragments, in layer order, with a blank line between
   # each two: every fragment ends in one newline, so `partBreak` adds the blank
