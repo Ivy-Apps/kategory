@@ -18,12 +18,8 @@ import pytest
 from bash_commands import Parsed, Simple, Sink, Unparsable, parse
 from bash_corpus import INVALID, PARSED, STRICTER, cmd
 from guard_harness import Case, fake_shfmt, guard_cases
-from hypothesis import example, given, settings
+from hypothesis import example, given
 from hypothesis import strategies as st
-
-# A generated run spawns shfmt per example, which a loaded machine can slow past
-# hypothesis's default deadline.
-runs_shfmt = settings(deadline=None)
 
 # Any word, so what a shell quotes, but for what shfmt cannot read back: NUL, which
 # no shell holds either, CR, which it drops before a newline even in quotes, and its
@@ -313,14 +309,12 @@ def test_json_of_another_shape_is_unparsable(
     assert isinstance(parse("sleep 60"), Unparsable)
 
 
-@runs_shfmt
 @given(st.one_of(st.text(), shell_soup))
 @example("\0")
 def test_parse_is_total(command: str) -> None:
     assert isinstance(parse(command), Parsed | Unparsable)
 
 
-@runs_shfmt
 @given(
     st.lists(any_argvs, min_size=1),
     st.sampled_from([shlex.quote, double_quoted, backslashed]),
@@ -333,7 +327,6 @@ def test_quote_removal_restores_every_word(
     assert [list(command.words) for command in parsed(text)] == argvs
 
 
-@runs_shfmt
 @given(st.lists(any_argvs, min_size=2))
 def test_every_pipeline_stage_but_the_last_writes_to_a_pipe(
     argvs: list[list[str]],
@@ -346,7 +339,6 @@ def test_every_pipeline_stage_but_the_last_writes_to_a_pipe(
     assert [list(command.words) for command in commands] == argvs
 
 
-@runs_shfmt
 @given(
     any_argvs,
     any_words,
@@ -360,7 +352,6 @@ def test_a_stdout_redirect_is_a_file_sink_and_no_word(
     assert redirected == Simple(tuple(words), Sink.FILE)
 
 
-@runs_shfmt
 @given(any_argvs, any_words, st.sampled_from(["2>", "2>>", "2>&", "<", "3>"]))
 def test_another_descriptor_leaves_stdout_alone(
     words: list[str], target: str, operator: str
@@ -370,7 +361,6 @@ def test_another_descriptor_leaves_stdout_alone(
     assert redirected == Simple(tuple(words))
 
 
-@runs_shfmt
 @given(any_argvs, st.integers(min_value=0))
 def test_stdout_duplicated_onto_a_descriptor_is_no_file(
     words: list[str], descriptor: int
@@ -380,7 +370,6 @@ def test_stdout_duplicated_onto_a_descriptor_is_no_file(
     assert redirected == Simple(tuple(words))
 
 
-@runs_shfmt
 @given(any_argvs)
 def test_a_trailing_ampersand_sends_the_command_to_the_background(
     words: list[str],
@@ -390,7 +379,6 @@ def test_a_trailing_ampersand_sends_the_command_to_the_background(
     assert backgrounded == Simple(tuple(words), background=True)
 
 
-@runs_shfmt
 @given(
     st.lists(any_argvs, min_size=1),
     st.sampled_from(
@@ -406,7 +394,6 @@ def test_a_compound_passes_its_redirect_to_all_it_holds(
     assert {command.sink for command in commands} == {Sink.FILE}
 
 
-@runs_shfmt
 @given(
     st.lists(plain_argvs, min_size=1),
     st.sampled_from(
@@ -429,7 +416,6 @@ def test_a_substitution_marks_all_it_holds_with_its_sink_and_substituted(
     assert inner == [Simple(tuple(words), sink, substituted=True) for words in argvs]
 
 
-@runs_shfmt
 @given(plain_argvs, st.integers(min_value=0))
 def test_a_line_continuation_changes_nothing(words: list[str], at: int) -> None:
     text = shlex.join(words)
@@ -438,7 +424,6 @@ def test_a_line_continuation_changes_nothing(words: list[str], at: int) -> None:
     assert parse(f"{text[:cut]}\\\n{text[cut:]}") == parse(text)
 
 
-@runs_shfmt
 @given(plain_words, plain_words, body_lines)
 def test_a_hash_only_starts_a_comment_at_a_word(
     head: str, tail: str, comment: str
@@ -448,7 +433,6 @@ def test_a_hash_only_starts_a_comment_at_a_word(
     assert commands == (Simple(("run", f"{head}#{tail}")), Simple(("next",)))
 
 
-@runs_shfmt
 @given(
     st.lists(body_lines),
     st.sampled_from(["<<'{}'", '<<"{}"', "<<\\{}", "<<-'{}'"]),
@@ -459,7 +443,6 @@ def test_a_quoted_heredoc_body_never_runs(body: list[str], heredoc: str) -> None
     assert commands == (cmd("cat"), cmd("b"))
 
 
-@runs_shfmt
 @given(
     st.lists(inert_lines),
     st.sampled_from(["<<{}", "<<-{}", "<< {}"]),

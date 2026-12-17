@@ -2067,7 +2067,7 @@ class TestSkillUses:
 skill_names = st.text(alphabet="abcdefghijklmnopqrstuvwxyz-", min_size=1, max_size=12)
 
 
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=20)
 @given(
     st.lists(skill_names, min_size=analyze.TOP + 1, max_size=20, unique=True),
     st.lists(skill_names, max_size=10),
@@ -3063,7 +3063,7 @@ log_shapes = st.sampled_from(
 )
 
 
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=20)
 @given(
     st.lists(st.tuples(log_shapes, st.booleans(), st.integers(0, 10**7)), max_size=30)
 )
@@ -3252,7 +3252,7 @@ def test_a_lead_job_is_main_then_its_first_command(
     assert key == ("main" if not typed else f"main /{typed[0]}")
 
 
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=20)
 @given(st.lists(st.tuples(roles, st.one_of(st.none(), steps)), max_size=6))
 def test_grouping_by_job_keeps_every_agent(jobs: list[tuple[str, str | None]]) -> None:
     # Given: one agent per (role, step); several may share a job
