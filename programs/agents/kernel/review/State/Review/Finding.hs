@@ -129,6 +129,9 @@ module State.Review.Finding (
     Fingerprint,
     fingerprintText,
     fingerprint,
+    TitleKey,
+    titleKey,
+    titleKeyText,
 ) where
 
 import Control.Applicative ((<|>))
@@ -1072,8 +1075,21 @@ fingerprint finding =
                     "\NUL"
                     [ pathText (locationPath finding.location)
                     , ruleText (lane finding)
-                    , Text.unwords (Text.words (Text.toCaseFold (nonBlankText finding.title)))
+                    , titleKeyText (titleKey finding.title)
                     ]
                 )
             )
         )
+
+{- | A title as two findings compare it: case-folded, trimmed, inner
+whitespace one space. No Unicode normalisation: 'fingerprint' hashes this
+text, and its recipe v1 is frozen byte for byte.
+-}
+newtype TitleKey = TitleKey Text
+    deriving stock (Eq, Ord, Show)
+
+titleKey :: NonBlank -> TitleKey
+titleKey title = TitleKey (Text.unwords (Text.words (Text.toCaseFold (nonBlankText title))))
+
+titleKeyText :: TitleKey -> Text
+titleKeyText (TitleKey key) = key

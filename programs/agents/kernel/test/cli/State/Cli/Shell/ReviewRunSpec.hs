@@ -2384,6 +2384,53 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (markdown.code, markdown.err) `shouldBe` (0, [])
             pure (golden "report/review-summary.md" (decodeUtf8 markdown.stdout))
 
+        it "explains a finished pr-review's verdict by the rule that gave it, exit 0" $ \world -> do
+            atVerifying [major] world
+            verifierHandsBack world "v1" "1" (verdictsOf [proven major])
+            _ <- succeeded =<< state world ["record", "handback.done"]
+            markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
+            let why =
+                    takeWhile (/= "</details>")
+                        . drop 1
+                        . dropWhile (/= "<details><summary>Why this verdict</summary>")
+                        $ Text.lines (decodeUtf8 markdown.stdout)
+
+            (markdown.code, markdown.err) `shouldBe` (0, [])
+            filter (not . Text.null) why
+                `shouldBe` [ "- No proven blocker or major. Unproven findings are listed but never count."
+                           , "- Other verdicts: Don't merge needs a proven blocker. Changes needed needs a proven major. Review incomplete means data a verdict needs is missing."
+                           , "- Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption."
+                           ]
+
+        it
+            "posts a pr-review's two findings sharing a title as one comment listing both places, exit 0"
+            $ \world -> do
+                let twin = apiFinding Major 2
+                    place =
+                        "- [`src/Api.hs:2`](https://github.com/o/r/blob/"
+                            <> headSha
+                            <> "/src/Api.hs?plain=1#L2)"
+                atVerifyingBy
+                    (withChanges [(Review.path "src/Api.hs", Hunk 1 2)])
+                    []
+                    [major, twin]
+                    world
+                verifierHandsBack world "v1" "1" (verdictsOf [proven major])
+                verifierHandsBack world "v2" "2" (verdictsOf [proven twin])
+                _ <- succeeded =<< state world ["record", "handback.done"]
+                json <- state world ["report", "review", "--pr", prUrl, "--json"]
+
+                (json.code, json.err) `shouldBe` (0, [])
+                fmap (map placesAndMarker) (postedComments json)
+                    `shouldBe` Just
+                        [
+                            [ "**Found in 2 places:**"
+                            , place
+                            , place
+                            , "<!-- review:F1.blockers.1 round:1 -->"
+                            ]
+                        ]
+
         it "prints an unfinished review's report and says why it is not final, exit 3" $ \world -> do
             atTriage world
             run <- runOf world
@@ -2880,6 +2927,27 @@ reportFields ran =
                 ]
         _ -> Nothing
 
+-- | The body of every inline and file-level comment the JSON report this printed posts.
+postedComments :: Ran -> Maybe [Text]
+postedComments ran = do
+    Aeson.Object report <- Aeson.decodeStrict ran.stdout
+    Aeson.Array parts <- KeyMap.lookup "parts" report
+    fmap concat . for (toList parts) $ \part -> do
+        Aeson.Object fields <- pure part
+        comments <- for ["inline", "fileLevel"] $ \key -> do
+            Aeson.Array posted <- KeyMap.lookup key fields
+            for (toList posted) $ \comment -> do
+                Aeson.Object commentFields <- pure comment
+                Aeson.String body <- KeyMap.lookup "body" commentFields
+                pure body
+        pure (concat comments)
+
+-- | A comment body's places block and its finding marker.
+placesAndMarker :: Text -> [Text]
+placesAndMarker =
+    filter (\l -> any (`Text.isPrefixOf` l) ["**Found in", "- [", "<!-- review:"])
+        . Text.lines
+
 -- | Of each finding the JSON report this printed states, the properties that say how it was weighed.
 weighedFacts :: Ran -> Maybe [Aeson.Value]
 weighedFacts ran = do
@@ -3095,12 +3163,18 @@ postedRound1 w = w {graphql = [(query, prReplyWith [summary]) | (query, _) <- w.
 reviewer sent and handed back, and these findings raised by hand.
 -}
 atVerifiable :: Text -> [Finding FindingId] -> IORef World -> IO ()
-atVerifiable = atVerifiableBy []
+atVerifiable = atVerifiableBy id []
 
--- | 'atVerifiable' in a pr-review started with these further init arguments.
-atVerifiableBy :: [Text] -> Text -> [Finding FindingId] -> IORef World -> IO ()
-atVerifiableBy argv fuel raised world = do
-    atOwnersBy argv fuel world
+-- | 'atVerifiable' in a pr-review started in this changed world, with these further init arguments.
+atVerifiableBy ::
+    (World -> World) ->
+    [Text] ->
+    Text ->
+    [Finding FindingId] ->
+    IORef World ->
+    IO ()
+atVerifiableBy changes argv fuel raised world = do
+    atOwnersBy changes argv fuel world
     for_
         [ ["cause", "C1", "--owner", "blockers"]
         , ["record", "owners.done"]
@@ -3118,12 +3192,14 @@ atVerifiableBy argv fuel raised world = do
 which has no owner yet.
 -}
 atOwners :: Text -> IORef World -> IO ()
-atOwners = atOwnersBy []
+atOwners = atOwnersBy id []
 
--- | 'atOwners' in a pr-review started with these further init arguments.
-atOwnersBy :: [Text] -> Text -> IORef World -> IO ()
-atOwnersBy argv fuel world = do
-    modifyIORef' world onGitHub
+{- | 'atOwners' in a pr-review started on GitHub in this further changed
+world, as a diff with hunks, with these further init arguments.
+-}
+atOwnersBy :: (World -> World) -> [Text] -> Text -> IORef World -> IO ()
+atOwnersBy changes argv fuel world = do
+    modifyIORef' world (changes . onGitHub)
     _ <- startedIn world (argv <> ["--flow", "pr-review", "--pr", prUrl])
     for_ [["record", "fuel.set", fuel], ["next"]] (succeeded <=< state world)
     researched
@@ -3160,18 +3236,19 @@ majors = map (apiFinding Major) [1 .. 10]
 
 -- | At the verifiers' await at Fuel balanced: 'atVerifiable', 'putApiAtHead', and each finding kept.
 atVerifying :: [Finding FindingId] -> IORef World -> IO ()
-atVerifying = atVerifyingBy []
+atVerifying = atVerifyingBy id []
 
 {- | 'atVerifying' in a pr-review a subagent started (@--child@): not
 strict, it keeps the hatch a lead takes when a verifier's hook misses.
 -}
 atVerifyingLenient :: [Finding FindingId] -> IORef World -> IO ()
-atVerifyingLenient = atVerifyingBy ["--child"]
+atVerifyingLenient = atVerifyingBy id ["--child"]
 
--- | 'atVerifying' in a pr-review started with these further init arguments.
-atVerifyingBy :: [Text] -> [Finding FindingId] -> IORef World -> IO ()
-atVerifyingBy argv raised world = do
-    atVerifiableBy argv "balanced" raised world
+-- | 'atVerifying' in a pr-review started in this changed world, with these further init arguments.
+atVerifyingBy ::
+    (World -> World) -> [Text] -> [Finding FindingId] -> IORef World -> IO ()
+atVerifyingBy changes argv raised world = do
+    atVerifiableBy changes argv "balanced" raised world
     putApiAtHead world
     _ <- succeeded =<< state world (triagedKeeping raised)
     pure ()
