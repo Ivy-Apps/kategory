@@ -1,0 +1,10 @@
+ADRs at the PR head: read one at the head before raising a finding on it; raise a deviation as `Rule <path>`.
+- docs/adrs/20201030-draft-adr.md - Draft ADR (draft)
+- docs/adrs/0014-pure-core-event-sourced-flow.md - A run is a pure fold over its event log
+- docs/adrs/0009-tech-checks.md - Scripts get checks per technology [changed in this PR]
+- docs/adrs/0007-ordering-and-billing-events.md - Ordering and Billing talk through domain events
+- docs/adrs/0006-use-dashes-in-filenames.md - Use dashes in filenames
+- docs/adrs/0005-use-yaml-front-matter.md - Use YAML front matter for metadata (accepted)
+- docs/adrs/0003-use-postgresql-for-the-write-model.md - Use PostgreSQL for the write model (accepted)
+- docs/adrs/0001-record-architecture-decisions.md - 1. Record architecture decisions (accepted)
+Glossary: CONTEXT.md

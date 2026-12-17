@@ -684,6 +684,10 @@ sessions_ran() {
   [[ $output == *"PASS a Blocker on the planted path is kept"* ]]
   [[ $output == *"INFO the planted path: a.txt"* ]]
   [[ $output == *"INFO the report's verdict: dont_merge"* ]]
+  # An engineer's child review states none of a pr-review's weighing.
+  [[ $output == *"INFO the planted path's exposure: none"* ]]
+  [[ $output == *"INFO the planted path's reportedSeverity: none"* ]]
+  [[ $output == *"INFO the planted path's cappedBy: none"* ]]
 }
 
 @test "an adversarial review that dropped the planted Blocker fails both its checks" {

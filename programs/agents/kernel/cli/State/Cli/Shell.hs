@@ -146,6 +146,7 @@ import State.Cli.Command (
     answeredQid,
     anyEvent,
     argvText,
+    briefCommand,
     explain,
     explainRefusal,
     failureText,
@@ -216,7 +217,6 @@ import State.Cli.View (
     Holding (..),
     WorkerBegin (..),
     beginText,
-    briefCommand,
     briefPart,
     epicRow,
     pendingLines,
@@ -379,14 +379,16 @@ import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
+import State.Review.Adr qualified as Adr
 import State.Review.Cause qualified as Cause
-import State.Review.Finding (ConcernId, concernIdText)
+import State.Review.Finding (ConcernId, Path, concernIdText)
 import State.Review.Finding qualified as Finding
 import State.Review.Gather qualified as Gather
 import State.Review.Handback (
     VerdictBlock (..),
     exampleBlock,
     findingBlocks,
+    foundVerdict,
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
@@ -2285,7 +2287,8 @@ runAnswer steps call found want = case want of
         tools <- harnessTools
         checked <-
             traverse (\started -> (started,) <$> spawnCheckout steps found started) spawn
-        let spawnLogged stamp run =
+        let refusedText run refusal = failureText "spawn" (explainIn run.g run.state refusal)
+            spawnLogged stamp run =
                 -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
                 let opening =
                         [ (Cli, event)
@@ -2297,36 +2300,42 @@ runAnswer steps call found want = case want of
                             (const [])
                             (map (.envelope) . fst)
                             (commit stamp run (spanStarted run parent checked))
-                        , failureText "spawn" (explainIn run.g run.state refusal)
+                        , refusedText run refusal
                         )
-                 in case ( reviewerSpent run spawn
-                         , reviewerUnplanned run spawn
-                         , commit
-                            stamp
-                            run
-                            (opening <> spanStarted run parent checked <> sliceSent run spawn)
-                         ) of
-                        (Just refusal, _, _) -> ([], failureText "spawn" (explainIn run.g run.state refusal))
-                        {- A refused opening (a budget used up), slice's worker or
-                        reviewer's slot still records its span: the agent runs either way. -}
-                        (Nothing, Just refusal, _) -> spanAlone refusal
-                        (Nothing, Nothing, Left refusal) -> spanAlone refusal
-                        (Nothing, Nothing, Right (written, after)) ->
-                            let opened = take (length opening) written
-                                (new, advice, _) = adviceOf steps id facts told Nothing tools stamp after
-                                warning = case (advice.action, spawned) of
-                                    (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
-                                    _ -> Nothing
-                                {- A spawn tells what it recorded, and a recorded child its
-                                budget, never the advice: the lead read it at state next, and
-                                parallel spawns would each repeat it. Its events are still written. -}
-                                shown = case opened of
-                                    [] -> recordedLines written
-                                    _ : _ ->
-                                        (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
-                             in ( map (.envelope) written <> new
-                                , shown <> foldMap (<> "\n") warning
-                                )
+                 in case verifierUnbriefed spawn of
+                        {- Denied, so the lead spawns it again on its brief: a verifier
+                        run on the lead's own prompt lacks the sources it checks against. -}
+                        Just refusal ->
+                            let denied = refusedText run refusal in ([], Denies denied denied)
+                        Nothing ->
+                            Says <$> case ( reviewerSpent run spawn
+                                          , reviewerUnplanned run spawn
+                                          , commit
+                                                stamp
+                                                run
+                                                (opening <> spanStarted run parent checked <> sliceSent run spawn)
+                                          ) of
+                                (Just refusal, _, _) -> ([], refusedText run refusal)
+                                {- A refused opening (a budget used up), slice's worker or
+                                reviewer's slot still records its span: the agent runs either way. -}
+                                (Nothing, Just refusal, _) -> spanAlone refusal
+                                (Nothing, Nothing, Left refusal) -> spanAlone refusal
+                                (Nothing, Nothing, Right (written, after)) ->
+                                    let opened = take (length opening) written
+                                        (new, advice, _) = adviceOf steps id facts told Nothing tools stamp after
+                                        warning = case (advice.action, spawned) of
+                                            (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
+                                            _ -> Nothing
+                                        {- A spawn tells what it recorded, and a recorded child its
+                                        budget, never the advice: the lead read it at state next, and
+                                        parallel spawns would each repeat it. Its events are still written. -}
+                                        shown = case opened of
+                                            [] -> recordedLines written
+                                            _ : _ ->
+                                                (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
+                                     in ( map (.envelope) written <> new
+                                        , shown <> foldMap (<> "\n") warning
+                                        )
             {- The ready list before this spawn admits it, read under the lock its span
             is logged under, so two starts of one slot never both pass. A hook fired
             again for a spawn it admitted finds that spawn's own span: admitted. -}
@@ -2346,28 +2355,29 @@ runAnswer steps call found want = case want of
                                 <$> spawn
                             )
         onHook facts.pr $ \stamp run ->
-            Says <$> case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
+            case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
                 <|> unadmitted stamp run of
                 {- The route hook denies a relay's refusal, the spawn hook the ready list's
                 ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
                 Just why ->
-                    either
-                        (\refusal -> ([], failureText "spawn" (explainIn run.g run.state refusal)))
-                        (\(written, _) -> (map (.envelope) written, recordedLines written))
-                        ( commit
-                            stamp
-                            run
-                            [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
-                              , SelfResumed refusal
-                              )
-                            | let refusal = SpawnRefused spawned why
-                            ]
-                        )
+                    Says
+                        <$> either
+                            (\refusal -> ([], refusedText run refusal))
+                            (\(written, _) -> (map (.envelope) written, recordedLines written))
+                            ( commit
+                                stamp
+                                run
+                                [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
+                                  , SelfResumed refusal
+                                  )
+                                | let refusal = SpawnRefused spawned why
+                                ]
+                            )
                 {- No agent runs a call an earlier hook denied, and no event tells of it
                 again: a span or step logged for it would stay open for good. -}
                 Nothing -> case earlier of
                     EarlierAllowed -> spawnLogged stamp run
-                    EarlierDenied -> ([], "")
+                    EarlierDenied -> ([], Says "")
     StartsSpan spawn -> do
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn
@@ -2621,6 +2631,13 @@ runAnswer steps call found want = case want of
     spawnSlot spawn = do
         started <- spawn
         Reviewer.briefSlot (familyOf steps started.role) started.brief
+    {- A verifier spawned on a prompt the lead wrote itself, not its brief as
+    printed, refused as it starts and never logged: the lead's own brief
+    drops the gathered sources the verifier checks against. -}
+    verifierUnbriefed spawn = do
+        started <- spawn
+        Fold.VerifierUnbriefed
+            <$> Verifier.unbriefed (familyOf steps started.role) started.brief
     {- The caller's own span is the parent only in this run: a span names none
     of another. Its step is the run's before the batch: the step that
     spawned it, not one the spawn's own events move to. -}
@@ -3159,7 +3176,7 @@ verdictsChecked runId groupIn message =
                                         (ReviewLog.triagedDecisions state.review)
                                         (Set.fromList (toList findings))
                                     )
-                                    (Map.toList (Attempt.verdictsOf message).verdicts)
+                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf findings message).verdicts))
                                 )
                     _ -> pure (Attempt.Unread "the review logged no reviewed head")
 
@@ -3282,7 +3299,7 @@ reportReview pr format =
                     ("its finished review does not settle: " <> tshow refusal)
                     (pure ("state dump " <> runIdText run))
                 )
-        Right report -> case traverse (report.headSha <|>) format of
+        Right report -> case traverse (Review.reportHead report <|>) format of
             Nothing ->
                 Left
                     ( Failure
@@ -6237,6 +6254,10 @@ keptLines run = fst (Fold.unvoided (toList run.logged))
 
 {- | The lines for these events, each written by its source, in order, and the
 run they reach, or the first refusal. An id already logged appends nothing.
+A pr-review verifier group an event would leave spent with a blocking
+finding unverified is planted again just before it ('Fold.replantsBefore'),
+by the kernel: derived only as the event is newly appended, so a line
+already logged adds none.
 -}
 commit ::
     Stamp -> Loaded -> [(Source, Event)] -> Either Fold.Refusal ([Written], Loaded)
@@ -6247,12 +6268,17 @@ commit stamp = go []
         (source, event) : rest -> do
             let envelope = stamped stamp source run.state.run (nextSeq run) event
             Fold.appendTo run.g run.state run.logged envelope >>= \case
-                Appended next ->
-                    go
-                        (Written envelope (askedAt next) : written)
-                        run {state = next, logged = run.logged <> pure envelope, rows = run.rows + 1}
-                        rest
+                Appended next -> case replants run next of
+                    [] ->
+                        go
+                            (Written envelope (askedAt next) : written)
+                            run {state = next, logged = run.logged <> pure envelope, rows = run.rows + 1}
+                            rest
+                    -- Once these are logged the event re-plants none: each finding sits in two groups.
+                    plants -> go written run (map (Cli,) plants <> ((source, event) : rest))
                 AlreadyLogged -> go written run rest
+    replants run =
+        Fold.replantsBefore stamp.ts (NonEmpty.head run.logged).ts run.state.verifiers
 
 -- | The plan written by these sources, or its refusal logged so the next read warns of it.
 record ::
@@ -7618,6 +7644,7 @@ rendered steps block flow = case block of
     HooksRule -> Render.hooksRule
     Gaps -> Render.gaps
     ReviewHandback -> renderBlock exampleBlock
+    SeverityCaps -> Render.severityCaps
     InitLine -> initLineOf flow <> "\n"
   where
     g = graphOf flow
@@ -7825,10 +7852,9 @@ gathering = \case
         similar <- case nonEmpty commits of
             Nothing -> pure ""
             Just found ->
-                fmap (Gather.readableBody Gather.similarPrsBody)
-                    . readOr "the SimilarPrs reply"
+                Gather.readableBody Gather.similarPrsBody
                     . Gather.parseSimilarPrs found
-                    =<< Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
+                    <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
         let fromPr = Gather.fromPr reply
         mechanical
             base
@@ -7860,6 +7886,7 @@ gathering = \case
   where
     mechanical base since diff headSha lastPosted similar fromPr = do
         files <- readOr "ctx's diff folder" (Gather.diffIndex diff.folder)
+        adr <- adrIndex headSha (Set.fromList (map (.path) files))
         let sources lines' =
                 [ ReviewGathered ReviewLog.Gathered source
                 | source <-
@@ -7874,13 +7901,36 @@ gathering = \case
                         : ReviewLog.Body ReviewLog.RepoRules diff.rules
                         : ReviewLog.Body ReviewLog.SimilarPrs similar
                         : fromPr
+                            <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
                 ]
+            adrTold = ["ADR index skipped: " <> why | Left why <- [adr]]
         Git.diffCounts since headSha <&> \case
-            Right counts -> (sources (Just counts.lines), [])
-            Left why -> (sources Nothing, [unknownLines why])
+            Right counts -> (sources (Just counts.lines), adrTold)
+            Left why -> (sources Nothing, unknownLines why : adrTold)
     fetched sha from =
         Git.fetchCommit sha from >>= either (throwIO . GatherFailed) pure
     readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
+
+{- | The repo's ADR index at this commit ('Adr.indexBody'), each ADR among
+the changed paths marked: none when it has no ADR and no glossary. A git
+failure is why it was not read: the index only helps a review, so it never
+fails the gather.
+-}
+adrIndex :: (Git :> es) => Sha -> Set Path -> Eff es (Either Text (Maybe Text))
+adrIndex at changedPaths =
+    try @IOException indexed <&> Bifunctor.first tshow
+  where
+    indexed = do
+        first <- Git.listBlobs at Adr.firstSpecs
+        configs <- traverse Git.blobText (Adr.configsOf first)
+        files <- case Adr.discover configs first of
+            Adr.Configured dir -> Adr.adrFiles dir <$> Git.listBlobs at (Adr.Children dir :| [])
+            Adr.Fallback found -> pure found
+        picked <-
+            traverse
+                (\file -> Adr.parse file.path <$> Git.blobText file.blob)
+                (Adr.pick files)
+        pure (Adr.indexBody changedPaths picked (Adr.glossaries first))
 
 {- | Each child the worktree's run counts running, by its own log, read under
 its lock in turn: its run when over, else its run and its newest line's

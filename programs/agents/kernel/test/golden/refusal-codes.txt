@@ -66,6 +66,7 @@ reviewer_locked
 unknown_reviewer
 reviewer_exists
 reviewer_dropped
+verifier_unbriefed
 unknown_finding
 finding_id_taken
 shard_id_taken

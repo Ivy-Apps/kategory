@@ -14,6 +14,10 @@ on:
         description: Show the lead's output live in the public log, and upload OpenCode's database and logs, redacted, kept 1 day.
         type: boolean
         default: false
+      status-comments:
+        description: Comment on the pull request when the review starts, is not started or fails.
+        type: boolean
+        default: true
       budget-minutes:
         description: The review job's timeout.
         type: number
@@ -36,7 +40,7 @@ permissions: {}
 jobs:
   review:
     if: github.event_name == 'workflow_dispatch'
-    # What pr-review.yml's three jobs need between them.
+    # What pr-review.yml's jobs need between them.
     permissions:
       contents: read
       pull-requests: write
@@ -50,6 +54,7 @@ jobs:
       # number input rejects: fromJSON restores the type. A boolean arrives
       # typed.
       debug: ${{ inputs.debug }}
+      status-comments: ${{ inputs.status-comments }}
       budget-minutes: ${{ fromJSON(inputs.budget-minutes) }}
       # A choice arrives as a string, which the callee's string input takes.
       fuel: ${{ inputs.fuel }}

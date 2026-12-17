@@ -126,6 +126,7 @@ module State.Run.Event (
     Need (..),
     artifactsOf,
     spansOf,
+    isSpawn,
     placeOf,
 ) where
 
@@ -1128,3 +1129,12 @@ placeOf start logged =
 spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]
 spansOf logged =
     [(SpanId e.seq, start) | e <- toList logged, SpanStarted start <- [e.event]]
+
+{- | Whether a span's agent was spawned. A continuation is no spawn (ADR
+0026): the same agent works on, as an OpenTelemetry span Link ties a span
+to the one it continues, so it counts as no new agent.
+-}
+isSpawn :: SpanStart -> Bool
+isSpawn start = case start.origin of
+    Fresh -> True
+    Continues _ -> False

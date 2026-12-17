@@ -12,8 +12,9 @@ or a restore from backup.
 ## Where to look
 
 - Your prompt: the review directory `$D` and your hunks in its `diff`,
-  your depth (STANDARD or DEEP) and, at DEEP, the deep-security references
-  to follow, by path.
+  and your depth (STANDARD or DEEP).
+- Your brief, at DEEP: it names the deep-security references by path, each
+  with when to read it.
 - Blockers in your instructions: the sweep, the Security and Irreversible
   damage lists, and Refutation.
 
@@ -35,18 +36,19 @@ committed credential: Blocker, naming the key to rotate.
 
 ## Steps
 
-1. Run the Blockers Step 1 sweep on the added lines: the pattern, the
+1. At DEEP, before anything else, Read `common-attacks.md` in full, then
+   Read in full each reference your brief names whose "read when" matches
+   the diff. Follow each in the steps below: its greps, then its checklist.
+2. Run the Blockers Step 1 sweep on the added lines: the pattern, the
    high-entropy literals, then every path through
    `git check-ignore --no-index`. Judge each hit and kill the false alarms.
-2. List every destructive statement and irreversible side effect the diff
+3. List every destructive statement and irreversible side effect the diff
    introduces, by the Irreversible damage list.
-3. For each security candidate, by the Security list, name the attacker, the
+4. For each security candidate, by the Security list, name the attacker, the
    entry point and what they gain.
-4. For each destructive one, prove its filter against the real schema and
+5. For each destructive one, prove its filter against the real schema and
    name the rows or objects it destroys. A filter you cannot prove is a
    finding.
-5. At DEEP, read the references your prompt names, `common-attacks.md`
-   first, and follow each: its greps, then its checklist.
 6. Refute a candidate only by showing it wrong, as Refutation lists. Being
    unsure is no refutation.
 7. Run the bar's always-check list.

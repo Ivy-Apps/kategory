@@ -48,6 +48,8 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Category.Flow (AgentRole (..))
+import State.Review.Finding (FindingId, findingIdText)
+import State.Review.Handback (Repair, repairCase, repairCaseText)
 import State.Run.HandbackRefusal (Refusal, refusalCase, refusalCaseText)
 import State.Run.Id (AgentId (..), Key (..), SpanId (..))
 import State.Run.SelfResume (Tokens (..))
@@ -94,6 +96,10 @@ data Observation
       ('State.Protocol.Handback.refusalText'), never stored.
       -}
       HandbackRefused Key AgentRole (Maybe SpanId) Refusal Text
+    | {- | A worker of this role handed back this finding, which the run took
+      only after this repair: its id names the raise, and so its span.
+      -}
+      HandbackRepaired AgentRole FindingId Repair
     deriving stock (Eq, Show)
 
 -- | An observation's event type, as the log and @state sql@'s @events.type@ spell it.
@@ -108,6 +114,7 @@ observationType = \case
     ResumeContext _ -> "resume_context"
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
+    HandbackRepaired {} -> "handback_repaired"
 
 -- | An observation as @state show@ lists it: one line.
 observationLine :: Observation -> Text
@@ -155,6 +162,13 @@ observationLine = \case
             <> foldMap ((", span " <>) . tshow . (.spanSeq)) refusedSpan
             <> "): "
             <> refusalCaseText (refusalCase refusal)
+    HandbackRepaired (AgentRole role) finding repair ->
+        "hand-back repaired ("
+            <> role
+            <> ", "
+            <> findingIdText finding
+            <> "): "
+            <> repairCaseText (repairCase repair)
   where
     agentKeyText = \case
         Main -> "main agent"

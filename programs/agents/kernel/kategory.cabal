@@ -32,6 +32,7 @@ library category
   import:          shared-properties
   hs-source-dirs:  category
   exposed-modules:
+    State.Category.Compact
     State.Category.Effect
     State.Category.Flow
     State.Category.Fuel
@@ -97,7 +98,11 @@ library review
   import:          shared-properties
   hs-source-dirs:  review
   exposed-modules:
+    State.Review.Adr
     State.Review.Cause
+    State.Review.Clamp
+    State.Review.Conversation
+    State.Review.Fence
     State.Review.Finding
     State.Review.Gather
     State.Review.Handback
@@ -108,6 +113,7 @@ library review
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
+    State.Review.TestCode
     State.Review.Verification
 
   build-depends:
@@ -417,6 +423,7 @@ library category-testlib
 
   other-modules:
     State.ArchitectureSpec
+    State.Category.CompactSpec
     State.Category.FuelSpec
 
   build-depends:
@@ -468,15 +475,21 @@ library review-testlib
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
     ReviewSpecs
+    State.Review.ConversationGen
     State.Review.FindingGen
     State.Review.Fixtures
 
   other-modules:
+    State.Review.AdrSpec
+    State.Review.ClampSpec
+    State.Review.ConversationSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec
     State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.RescoreSpec
+    State.Review.TestCodeSpec
     State.Review.VerificationSpec
 
   build-depends:
@@ -491,6 +504,7 @@ library review-testlib
     , kategory:flows-testlib
     , kategory:review
     , kategory:testlib
+    , network-uri
     , text
     , time
 

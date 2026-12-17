@@ -147,6 +147,8 @@ reviewer_exists
   fix: state next
 reviewer_dropped
   fix: state next
+verifier_unbriefed
+  fix: state brief verifier --verifier 1
 unknown_finding
   fix: state next
 finding_id_taken

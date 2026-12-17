@@ -257,7 +257,12 @@ let
     inherit pkgs lib;
     skillNames = skills.names;
   };
-  flows = import ./flows { inherit pkgs lib; };
+  # The deep-security references a brief names, rendered once for the step table.
+  deepSecurity = import ./skills/custom/deep-security/references.nix { inherit lib; };
+  flows = import ./flows {
+    inherit pkgs lib;
+    securityReferences = deepSecurity.lines;
+  };
   # A grep -E pattern for a path into the user's ~/.claude: the home directory
   # in any spelling, then `.claude` not followed by a name character, `-` or
   # `.`, so `.claude-kategory`, `.claude.json` and a project's own `.claude/`
@@ -599,6 +604,10 @@ in
     {
       name = "flows";
       path = flows.check;
+    }
+    {
+      name = "deep-security-references";
+      path = deepSecurity.check;
     }
     {
       name = "vale";

@@ -1,9 +1,9 @@
 # Common attacks - the DEEP blockers checklist
 
-Read at DEEP depth, after the Blockers step 1 sweep in your instructions
-and before any topic reference the routing table names. It condenses the OWASP Top 10:2025 and the 2025 CWE Top
-25 to what a diff can show. Run the greps at the bottom on `$D/diff` first,
-then walk the checklist against every place the diff takes input from outside
+Read at DEEP depth, first of the references your brief names and before
+the Blockers step 1 sweep in your instructions. It condenses the OWASP Top
+10:2025 and the 2025 CWE Top 25 to what a diff can show. After the sweep,
+run the greps at the bottom on `$D/diff`, then walk the checklist against every place the diff takes input from outside
 the process. A hit you cannot refute is a blocker: name the attacker, the entry
 point and the gain, as Blockers says.
 

@@ -21,6 +21,8 @@ module Effects.Git (
     fetchCommit,
     fetchBranch,
     fetchRef,
+    listBlobs,
+    blobText,
     fileAt,
     mergeBase,
     runGitIO,
@@ -33,6 +35,9 @@ import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
 import Data.Field qualified as Field
 import Data.Functor (void, (<&>))
+import Data.List (find)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -49,7 +54,14 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effects.FileSystem (RoFileSystem, procHere)
 import Numeric.Natural (Natural)
 import State.LineCounts (LineCounts, lineCountsOf)
-import State.Review.Finding (FileAt (..), Path, pathText)
+import State.Review.Adr (
+    BlobId (..),
+    Listed (..),
+    Spec (..),
+    parseListing,
+    pathspec,
+ )
+import State.Review.Finding (FileAt (..), Path)
 import State.Run.Event (Branch (..), Sha (..))
 import State.Show (firstLine, tshow)
 import State.Step.Artifact (shaText)
@@ -76,7 +88,8 @@ data Git :: Effect where
     WorktreePrune :: Git m (Either Text ())
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FetchBranch :: Branch -> Git m (Either Text ())
-    FileAtCommit :: Sha -> Path -> Git m FileAt
+    ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
+    BlobText :: BlobId -> Git m Text
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
 
 type instance DispatchOf Git = Dynamic
@@ -178,12 +191,34 @@ moved to it; or why not, as for no origin or no network.
 fetchBranch :: (Git :> es) => Branch -> Eff es (Either Text ())
 fetchBranch = send . FetchBranch
 
+{- | The blobs the specs name at the commit, paths from the repo's top, in
+git's tree order, each once: no tree, no submodule, nothing deeper than a
+directory's own entries. A directory the commit lacks lists nothing. A
+commit the repo lacks, or any other failure of git, throws.
+
+Trap: an exact name of a directory lists nothing alone, but beside a spec
+below it git lists every entry on the way down to that spec. Ask for no
+such pair; the double does not model it.
+-}
+listBlobs :: (Git :> es) => Sha -> NonEmpty Spec -> Eff es [Listed]
+listBlobs sha = send . ListBlobs sha
+
+{- | A blob's text, read whole and decoded leniently: a file's bytes need not
+be UTF-8. A blob the repo lacks throws.
+-}
+blobText :: (Git :> es) => BlobId -> Eff es Text
+blobText = send . BlobText
+
 {- | The path at the commit, from the repo's top: a file and its lines, or
 'Absent' where no file is, a directory included. A commit the repo lacks,
 or any other failure of git, throws.
 -}
 fileAt :: (Git :> es) => Sha -> Path -> Eff es FileAt
-fileAt sha = send . FileAtCommit sha
+fileAt sha path =
+    listBlobs sha (Exact path :| []) >>= \listed ->
+        case find (\entry -> entry.path == path) listed of
+            Just entry -> Present . Text.lines <$> blobText entry.blob
+            Nothing -> pure Absent
 
 {- | The best common ancestor of the commit and the base, as @git
 merge-base@ picks it and ctx diffs from: 'Nothing' when the two share no
@@ -236,27 +271,14 @@ runGitIO = interpret $ \_ -> \case
       where
         ref = fetchRef sha from
     FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
-    -- The entry named exactly so: a pathspec with a trailing slash lists a directory's entries instead.
-    FileAtCommit sha path ->
-        git listing >>= \case
-            Left why -> liftIO (throwIO (userError (Text.unpack why)))
-            Right out -> case Text.splitOn "\t" (Text.dropWhileEnd (== '\NUL') out) of
-                [entry, name]
-                    | name == pathText path
-                    , [_, "blob", object] <- Text.words entry ->
-                        Present . Text.lines . decodeUtf8Lenient <$> blob (BlobId object)
-                _ -> pure Absent
-      where
-        listing =
-            [ "--literal-pathspecs"
-            , "ls-tree"
-            , "-z"
-            , "--full-tree"
-            , shaText sha
-            , "--"
-            , pathText path
-            ]
-
+    -- Literal pathspecs: a name holding @*@ or @:@ means itself. Without @-r@ a spec lists one level.
+    ListBlobs sha specs ->
+        git
+            ( ["--literal-pathspecs", "ls-tree", "-z", "-l", "--full-tree", shaText sha, "--"]
+                <> map pathspec (NonEmpty.toList specs)
+            )
+            >>= either (liftIO . throwIO . userError . Text.unpack) (pure . parseListing)
+    BlobText id' -> decodeUtf8Lenient <$> blob id'
     -- git exits 1, and says nothing, for a base that names no commit and for two commits of no common ancestor.
     MergeBase sha (Branch base) ->
         exitOne ["rev-parse", "--verify", "--quiet", base <> "^{commit}"] >>= \case
@@ -310,9 +332,6 @@ exitOne args =
         Right out -> pure (Just out)
         Left (1, _) -> pure Nothing
         Left (_, why) -> liftIO (throwIO (userError (Text.unpack why)))
-
--- | A blob's object name, as @git ls-tree@ prints it.
-newtype BlobId = BlobId Text
 
 -- | A blob's bytes, as they are: git's own output is text, a file's need not be.
 blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString

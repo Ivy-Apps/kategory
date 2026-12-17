@@ -6,6 +6,7 @@ lead suppressed it. The JSON is 'schemaName''s.
 -}
 module State.Review.Report (
     ReviewReport (..),
+    reportHead,
     Outcome (..),
     Unfinished (..),
     Latest (..),
@@ -21,7 +22,10 @@ module State.Review.Report (
     level,
     Shown (..),
     Reported (..),
+    KeptWeighed (..),
+    DroppedWeighed (..),
     reported,
+    verificationName,
     schemaName,
 ) where
 
@@ -30,7 +34,7 @@ import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -41,7 +45,9 @@ import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
 import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel)
+import State.FlowName (ReviewedFlow (..))
 import State.Requirement.Id (RequirementId, requirementIdText)
+import State.Review.Clamp (Capped (..), capSourceName)
 import State.Review.Finding (
     Category (..),
     Decision (..),
@@ -53,6 +59,7 @@ import State.Review.Finding (
     Line,
     Location (..),
     MergeVerdict (..),
+    NonBlocking (..),
     Origin (..),
     Path,
     Progress (..),
@@ -60,7 +67,9 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage,
+    Stated,
     Verdict (..),
+    blocking,
     categoryCase,
     categoryCaseText,
     confidenceText,
@@ -79,6 +88,7 @@ import State.Review.Finding (
     pathText,
     roundText,
     severityName,
+    statedName,
  )
 import State.Review.Log qualified as Log
 import State.Review.Post (
@@ -102,11 +112,13 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     keptFinding,
     markdownText,
     placement,
     reviewParts,
+    shortfallsOf,
     verdictOf,
     viewStage,
  )
@@ -114,16 +126,20 @@ import State.Review.Reviewer (ReviewerId, aspectText, reviewerIdText, ruleText)
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
     Dropped (..),
-    GroupStanding,
-    Verification,
+    Treatment (..),
+    Unverdicted (..),
+    VerificationCase (..),
     shownSeverity,
+    verificationCaseText,
  )
 import State.Run.Event (
     Envelope (..),
     Model (..),
     SpanId,
     SpanStart (..),
+    Start (..),
     Usage (..),
+    isSpawn,
     spansOf,
  )
 import State.Run.Fold (RunState (..), Standing (..), fuelOf, standingOf)
@@ -136,6 +152,7 @@ import State.Step.Artifact (
     Judgement,
     NonBlank,
     Picks (..),
+    RunFlow (..),
     Sha,
     Url,
     VerdictKey (..),
@@ -150,12 +167,14 @@ import State.Step.Fan (skeptic)
 data ReviewReport = ReviewReport
     { run :: RunId
     , pr :: Url
-    , headSha :: Maybe Sha
-    -- ^ None before gather read the diff, and in a log an older kernel wrote.
     , round :: Round
     , outcome :: Outcome
     }
     deriving stock (Eq, Show)
+
+-- | The commit the review read, its view's own ('ReviewView' headSha): none before gather, and in a log an older kernel wrote.
+reportHead :: ReviewReport -> Maybe Sha
+reportHead report = (snd (postedView report.outcome)).headSha
 
 {- | A review is final once its run finished: then the review it posts, from
 the diff's hunks and the view. Until then, the review as far as it got.
@@ -188,7 +207,6 @@ reviewReport pr totals events state =
     ReviewReport
         state.run
         pr
-        ((.headSha) =<< Log.diffOf state.review)
         (Log.currentRound state.review)
         <$> case standingOf state of
             RunActive -> Right (Unfinished Going latest)
@@ -197,8 +215,13 @@ reviewReport pr totals events state =
                 Finished hunks <$> viewWith Log.reviewView
   where
     hunks = Log.hunks state.review
+    -- A led run holds no review of its own: its child review is a run of the 'Review' flow.
+    flow = case state.start.flow of
+        Reviews reviewed _ -> reviewed
+        Leads _ -> Review
     viewWith ::
-        ( Url ->
+        ( ReviewedFlow ->
+          Url ->
           Fuel ->
           RunFacts ->
           Maybe NonBlank ->
@@ -210,6 +233,7 @@ reviewReport pr totals events state =
         view
     viewWith build =
         build
+            flow
             pr
             (fuelOf state)
             (runFacts totals events)
@@ -244,46 +268,49 @@ reviewReport pr totals events state =
             ]
 
 {- | How the run went, from each span's tokens, as the store's @v_spans@
-derives them, and its whole log. A reviewer span is one whose brief names a slot
-('Reviewer.briefSlot'); 'spenderOf' says whose tokens each span spent. A
-spender's tokens sum the spans with both counts known: a span with none, as
-a failed one, adds nothing.
+derives them, and its whole log. 'spenderOf' says whose span each is. Each
+spawn counts, a retry too, in log order; a continuation counts as none
+('isSpawn'), its tokens join its spender's. A spender's tokens sum the spans
+with both counts known: a span with none, as a failed one, adds nothing.
 -}
 runFacts :: Map SpanId Usage -> NonEmpty Envelope -> RunFacts
 runFacts totals events =
     RunFacts
-        { reviewers =
-            Map.fromListWith
-                Set.union
-                [ (slot, foldMap Set.singleton (modelName =<< start.model))
-                | (_, start) <- spans
-                , Just slot <- [Reviewer.briefSlot start.family start.brief]
-                ]
+        { spent = foldl' continue spawned continued
         , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
-        , tokens =
-            Map.fromListWith
-                (<>)
-                [ (spender, used)
-                | (span', start) <- spans
-                , Just spender <- [spenderOf start.family start.brief]
-                , Just used <- [tokensOf =<< Map.lookup span' totals]
-                ]
         }
   where
-    spans = spansOf events
+    spawned =
+        Map.fromListWith
+            (flip (<>))
+            [ (spender, Spent {models = (modelName =<< start.model) :| [], tokens})
+            | (spender, start, tokens) <- spends
+            , isSpawn start
+            ]
+    continued = [(spender, tokens) | (spender, start, tokens) <- spends, not (isSpawn start)]
+    continue spent (spender, tokens) =
+        Map.adjust (\was -> was {tokens = was.tokens <> tokens}) spender spent
+    spends =
+        [ (spender, start, tokensOf =<< Map.lookup span' totals)
+        | (span', start) <- spansOf events
+        , Just spender <- [spenderOf start.role start.family start.brief]
+        ]
     stamps = fmap (.ts) events
     -- Free text a spawn named: its line breaks as spaces, and a blank one names none.
     modelName model =
         parseNonBlank (Text.map (\c -> if breaksLine c then ' ' else c) model.name)
 
--- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none for any other span.
-spenderOf :: AgentRole -> Text -> Maybe Spender
-spenderOf family brief =
+{- | Whose tokens a span spent: a reviewer's, a verifier's or a skeptic's; none
+for any other span. A skeptic is known by its role: it joins the researchers'
+fan, so its family is theirs.
+-}
+spenderOf :: AgentRole -> AgentRole -> Text -> Maybe Spender
+spenderOf role family brief =
     Reviewers <$ Reviewer.briefSlot family brief
         <|> Verifiers <$ Verifier.briefGroup family brief
-        <|> Skeptic <$ guard (family == skeptic)
+        <|> Skeptic <$ guard (role == skeptic)
 
--- | A span's usage as tokens, when it reported both counts.
+-- | A span's total usage as tokens, when both counts are known.
 tokensOf :: Usage -> Maybe Tokens
 tokensOf usage =
     Tokens
@@ -383,7 +410,7 @@ plainText report =
             <> ": "
             <> statusName (statusOf report.outcome)
         , "pr: " <> urlText report.pr
-        , "head: " <> maybe "unknown" shaText report.headSha
+        , "head: " <> maybe "unknown" shaText (reportHead report)
         , "round: " <> roundText report.round
         ]
             <> case report.outcome of
@@ -417,12 +444,12 @@ json head' report =
                         ]
                , "pr" .= urlText report.pr
                , "verdict" .= verdictName (verdictOf view)
-               , "shortfalls" .= map shortfallJson view.shortfalls
+               , "shortfalls" .= map shortfallJson (shortfallsOf view)
                , "uncovered" .= uncoveredJson view.uncovered
                , "findings"
                     .= [ findingJson
                             finding
-                            (reported hunks view.round view.verifications view.standings (finding, decision))
+                            (reported hunks view (finding, decision))
                        | (finding, decision) <- view.findings
                        ]
                ]
@@ -461,6 +488,7 @@ findingJson finding stated =
                   ]
                     <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
                     <> shownProperties stated.shown
+                    <> weighedProperties stated.shown
                 )
         ]
             <> taxa stated.shown
@@ -471,7 +499,7 @@ values the log's wire names.
 -}
 shownProperties :: Shown -> [(Aeson.Key, Value)]
 shownProperties = \case
-    Posted category _ ->
+    Posted category _ _ ->
         ("category" .= categoryCaseText (categoryCase category)) : case category of
             Bug confidence -> [confidenceJson confidence]
             Security confidence _ -> [confidenceJson confidence]
@@ -482,7 +510,7 @@ shownProperties = \case
             Rule path -> ["rulePath" .= pathText path]
             Tests -> []
             Other -> []
-    Suppressed reason ->
+    Suppressed reason _ ->
         ("discardReason" .= dropReasonCaseText (dropReasonCase reason)) : case reason of
             Discarded discard -> case discard.reason of
                 Duplicate fid -> ["duplicateOf" .= findingIdText fid]
@@ -495,12 +523,38 @@ shownProperties = \case
   where
     confidenceJson confidence = "confidence" .= confidenceText confidence
 
+{- | How a pr-review weighed the finding, as properties: the exposure its
+reviewer stated, and of a kept one the verifier's word on it and, of a
+proven one, the severity it proved and the cap that lowered it, if any.
+The result's @severity@ and @level@ are the one shown, after the caps.
+-}
+weighedProperties :: Shown -> [(Aeson.Key, Value)]
+weighedProperties = \case
+    Posted _ _ KeptUnweighed -> []
+    Suppressed _ DroppedUnweighed -> []
+    Suppressed _ (WeighedDropped stated) -> [exposureJson stated]
+    Posted _ _ (WeighedKept stated treatment) ->
+        exposureJson stated
+            : ("verification" .= verificationName treatment)
+            : clamped treatment
+  where
+    exposureJson stated = "exposure" .= statedName stated
+    clamped = \case
+        Counts proved cap _ ->
+            ("reportedSeverity" .= severityName proved) : case cap of
+                Uncapped -> []
+                CappedBy source _ -> ["cappedBy" .= capSourceName source]
+        CountsPending _ -> []
+        CountsUnchecked _ _ -> []
+        Flagged _ -> []
+        Collapsed _ -> []
+
 {- | A Security finding's CWE as a taxon reference (SARIF §3.27.8), into
 the CWE taxonomy by its name, the id the CWE's number.
 -}
 taxa :: Shown -> [(Aeson.Key, Value)]
 taxa = \case
-    Posted category _ -> case category of
+    Posted category _ _ -> case category of
         Security _ (Just cwe) ->
             [ "taxa"
                 .= [ object
@@ -518,7 +572,7 @@ taxa = \case
         Rule _ -> []
         Tests -> []
         Other -> []
-    Suppressed _ -> []
+    Suppressed _ _ -> []
 
 locationJson :: Location -> Value
 locationJson location =
@@ -542,8 +596,8 @@ lineRegion start end =
 -- | A suppressed finding's one suppression: the lead's drop, with its reason.
 suppressions :: Shown -> [Value]
 suppressions = \case
-    Posted _ _ -> []
-    Suppressed reason ->
+    Posted {} -> []
+    Suppressed reason _ ->
         [ object
             [ "kind" .= ("external" :: Text)
             , "status" .= ("accepted" :: Text)
@@ -569,18 +623,37 @@ justification reason = case reason of
     label = dropReasonCaseLabel (dropReasonCase reason)
 
 {- | Where the posted review comments on a kept finding, beside its summary
-bullet; @disproved@ for one its verifier disproved, or @unproven@ for a Minor
-or Nit it could not prove, each listed in the summary with no marker; none
-for a dropped one.
+bullet; @disproved@ for one its verifier disproved, @unproven@ for one it
+could not prove (in an engineer's child review only a Minor or Nit), or
+@unsettled@ for one of a pr-review no verifier settled, each listed in the
+summary with no marker; none for a dropped one.
 -}
 placementName :: Shown -> Maybe Text
 placementName = \case
-    Posted _ (Posts (Inline _ _)) -> Just "inline"
-    Posted _ (Posts (FileLevel _)) -> Just "file_level"
-    Posted _ (Posts Summary) -> Just "summary"
-    Posted _ (CollapsedAs (DroppedDisproven _)) -> Just "disproved"
-    Posted _ (CollapsedAs (DroppedUnproven _)) -> Just "unproven"
-    Suppressed _ -> Nothing
+    Posted _ (Posts (Inline _ _)) _ -> Just "inline"
+    Posted _ (Posts (FileLevel _)) _ -> Just "file_level"
+    Posted _ (Posts Summary) _ -> Just "summary"
+    Posted _ (CollapsedAs (DroppedDisproven _)) _ -> Just "disproved"
+    Posted _ (CollapsedAs (DroppedUnproven _)) _ -> Just "unproven"
+    Posted _ (CollapsedAs (DroppedUnsettled _ _)) _ -> Just "unsettled"
+    Suppressed _ _ -> Nothing
+
+{- | Where a kept finding's verification stands, as its treatment holds it:
+the verifier's verdict, else @pending@ or @not_checked@.
+-}
+verificationName :: Treatment -> Text
+verificationName = \case
+    Counts {} -> verificationCaseText ProvenCase
+    Flagged _ -> verificationCaseText UnprovenCase
+    Collapsed (DroppedUnproven _) -> verificationCaseText UnprovenCase
+    Collapsed (DroppedDisproven _) -> verificationCaseText DisprovenCase
+    CountsPending _ -> pending
+    Collapsed (DroppedUnsettled _ AwaitingVerdict) -> pending
+    CountsUnchecked _ _ -> notChecked
+    Collapsed (DroppedUnsettled _ (NoVerdict _)) -> notChecked
+  where
+    pending = "pending"
+    notChecked = "not_checked"
 
 verdictName :: Verdict -> Text
 verdictName = \case
@@ -593,7 +666,7 @@ verdictName = \case
 and its shard's, null for the whole diff, so a reviewer on two shards
 shows twice and each record names its own.
 @not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
-so the two cannot disagree.
+so the two cannot disagree. @unsettled@ names its findings by id.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
@@ -603,6 +676,11 @@ shortfallJson = \case
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
     NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
+    UnsettledFindings findings ->
+        object
+            [ "kind" .= ("unsettled" :: Text)
+            , "findings" .= map findingIdText (toList findings)
+            ]
   where
     slotJson kind slot =
         object
@@ -638,17 +716,19 @@ data Level = Error | Warning | Note
     deriving stock (Eq, Show, Enum, Bounded)
 
 level :: Severity -> Level
-level = \case
-    Blocker -> Error
-    Major -> Error
-    Minor -> Warning
-    Nit -> Note
+level severity = case blocking severity of
+    Right _ -> Error
+    Left NonBlockingMinor -> Warning
+    Left NonBlockingNit -> Note
 
-{- | Where the report shows a finding: kept in its category and posted where
-'placement' put it, or suppressed by the lead's drop, with its reason, and
-posted nowhere.
+{- | Where the report shows a finding, with how its review weighed it: kept
+in its category and posted where 'placement' put it, or suppressed by the
+lead's drop, with its reason, and posted nowhere. Each carries its own
+weighing, so a kept finding never holds a dropped one's and back.
 -}
-data Shown = Posted Category Posting | Suppressed DropReason
+data Shown
+    = Posted Category Posting KeptWeighed
+    | Suppressed DropReason DroppedWeighed
     deriving stock (Eq, Show)
 
 {- | A finding as the report states it. The severity is the one its level
@@ -665,14 +745,28 @@ data Reported = Reported
     }
     deriving stock (Eq, Show)
 
-reported ::
-    Hunks ->
-    Round ->
-    Map FindingId Verification ->
-    Map FindingId GroupStanding ->
-    (Finding FindingId, Decision) ->
-    Reported
-reported hunks current verdicts standings (finding, decision) = case (origin current finding.id, decision) of
+{- | How the review weighed a kept finding beyond its shown severity. An
+engineer's child review states none of it, so its report reads as it did
+before pr-review clamped severities.
+-}
+data KeptWeighed
+    = -- | An engineer's child review's finding.
+      KeptUnweighed
+    | {- | A pr-review finding: the exposure its reviewer stated, and how the
+      review treats it, which holds where its verification stands.
+      -}
+      WeighedKept Stated Treatment
+    deriving stock (Eq, Show)
+
+-- | How the review weighed a dropped finding: of a pr-review, by the exposure its reviewer stated.
+data DroppedWeighed
+    = -- | An engineer's child review's finding.
+      DroppedUnweighed
+    | WeighedDropped Stated
+    deriving stock (Eq, Show)
+
+reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
+reported hunks view (finding, decision) = case (origin current finding.id, decision) of
     (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
     (ThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
@@ -684,12 +778,30 @@ reported hunks current verdicts standings (finding, decision) = case (origin cur
     (Earlier _, Dropped Refuted) -> suppressedAs Unchanged Refuted
     (Earlier _, Dropped reason@(Discarded _)) -> suppressedAs Unchanged reason
   where
-    keptAs = keptFinding verdicts standings finding
+    current = view.round
+    keptAs = keptFinding view finding
     shownAs baseline held =
         Reported
             baseline
             (shownSeverity held.treatment)
             held.finding.location
-            (Posted held.category (placement hunks current held))
+            ( Posted
+                held.category
+                (placement hunks current held)
+                ( case view.flow of
+                    Review -> KeptUnweighed
+                    PrReview -> WeighedKept finding.exposure held.treatment
+                )
+            )
     suppressedAs baseline reason =
-        Reported baseline finding.severity finding.location (Suppressed reason)
+        Reported
+            baseline
+            finding.severity
+            finding.location
+            ( Suppressed
+                reason
+                ( case view.flow of
+                    Review -> DroppedUnweighed
+                    PrReview -> WeighedDropped finding.exposure
+                )
+            )

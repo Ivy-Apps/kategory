@@ -23,13 +23,15 @@ fact: the bar's data-model violation, rated as the bar's Persistence says.
 <example>
 A migration adds `status text`, `shipped_at timestamptz NULL` and `tracking
 text NULL` to `orders`, with no check constraint. A row can be `pending` with
-a `shipped_at`. Major, evidence the engineering rule "Prefer SUM (union)
-types over nullable (optional) fields" next to the migration lines.
+a `shipped_at`. Major, `Exposure: Stored`, evidence the engineering rule
+"Prefer SUM (union) types over nullable (optional) fields" next to the
+migration lines.
 </example>
 <example>
 `Profile.tsx:14` runs `useState(props.user)` and edits the copy. The parent
-owns `user`, so the two drift on the next refresh. Major: a copy of state
-another owner holds.
+owns `user`, so the two drift on the next refresh. Minor, `Exposure:
+Internal`: a copy of state another owner holds. Report it: the kernel's cap
+lowers it, never drops it.
 </example>
 </examples>
 

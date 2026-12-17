@@ -54,6 +54,7 @@ module State.Run.Work.Reviewer (
     reviewerLine,
 ) where
 
+import Control.Monad ((<=<))
 import Data.Bifunctor (first)
 import Data.Either (fromRight, rights)
 import Data.Foldable (find, toList)
@@ -347,9 +348,12 @@ duties tier origin live slot = case tier of
 briefPrefix :: Text
 briefPrefix = "Reviewer:"
 
--- | The slot a worker of this family works, by its first @Reviewer: <slot>@ line.
+{- | The slot a worker of this family works, by its first @Reviewer: <slot>@
+line. Only the line's first word counts: a lead copies the status line
+@Reviewer: G1 (group of R1)@ ('reviewerLine'), and a slot holds no space.
+-}
 briefSlot :: AgentRole -> Text -> Maybe Slot
-briefSlot = Work.briefNode kind briefPrefix parseSlot
+briefSlot = Work.briefNode kind briefPrefix (parseSlot <=< listToMaybe . Text.words)
 
 {- | A worker's span started on the slot its brief names: its next attempt,
 a respawn while another runs too, refused once the slot took its cap of

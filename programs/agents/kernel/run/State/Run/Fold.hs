@@ -73,6 +73,7 @@ module State.Run.Fold (
     append,
     appendTo,
     fuelOf,
+    verifiedOf,
     goalOf,
     shape,
     onRound,
@@ -112,6 +113,7 @@ module State.Run.Fold (
     inScope,
     plantedBy,
     verifiersBy,
+    replantsBefore,
     Plants (..),
     gatheredBy,
     gatherWrite,
@@ -144,6 +146,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (Uri)
 import State.Category.Effect (Eff (..), Handler (..))
@@ -648,6 +651,10 @@ data Refusal
       NoSlice
     | RequirementRefused Requirement.Refusal
     | ReviewerRefused Reviewer.Refusal
+    | {- | A verifier of this group spawned on a prompt that is not the brief
+      @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
+      -}
+      VerifierUnbriefed VerifierGroup
     | ReviewRefused Log.Refusal
     | -- | A pick or triage, the event named, no verdict of which judges these live requirements at their version now.
       Unjudged EventName (NonEmpty RequirementId)
@@ -2440,6 +2447,31 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
     (Reviews FlowName.PrReview _, Nothing) -> Nothing
     (Leads _, _) -> Nothing
 
+{- | The verifier groups a pr-review run plants again in the write of an
+event, before it: @before@ is the run's verifiers without the event and
+@after@ the run with it, and the kernel logs the groups first so the
+verifiers' await stays open ('Verifier.replanting'). The findings with a
+verdict are those after the event, so a verdict logged earlier in the same
+write counts. None once the run is no longer active or the child deadline
+of a run started at @started@ has passed at @now@, as a spawn then dies at
+once. None in a @review@ run, which plants no verifier.
+-}
+replantsBefore :: UTCTime -> UTCTime -> VerifierWork -> RunState -> [Event]
+replantsBefore now started before after = case (after.start.flow, standingOf after) of
+    (Reviews FlowName.PrReview _, RunActive)
+        | all ((now <) . Event.childDeadline started) after.start.deadline ->
+            Verifier.replanting
+                (fuelOf after)
+                (Log.triagedDecisions after.review)
+                (verifiedOf after)
+                before
+                after.verifiers
+        | otherwise -> []
+    (Reviews FlowName.PrReview _, RunStopped _) -> []
+    (Reviews FlowName.PrReview _, RunFinished) -> []
+    (Reviews FlowName.Review _, _) -> []
+    (Leads _, _) -> []
+
 {- | The risk a review's risk loop gathers, logged in the write of the
 loop's @notes.done@, before it: its researchers' hand-backs and its
 skeptics' causes ('riskGathered'). None for any other event: the merged notes of another
@@ -3214,7 +3246,7 @@ unworked state scope = \case
     Verifiers ->
         idle
             [group | OnVerifier group <- spanNodes]
-            (Verifier.unsettled (fuelOf state) state.verifiers)
+            (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)
@@ -3838,6 +3870,10 @@ shipped = \case
 
 fuelOf :: RunState -> Fuel
 fuelOf state = fromMaybe unrecorded state.fuel
+
+-- | The review's findings with a verdict: none is checked again.
+verifiedOf :: RunState -> Set Finding.FindingId
+verifiedOf state = Map.keysSet state.review.verifications
 
 {- | The run's goal: the newest instructed goal in force, word for word, by
 its seq, if any.

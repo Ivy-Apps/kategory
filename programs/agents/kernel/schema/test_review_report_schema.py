@@ -153,6 +153,7 @@ def test_an_incomplete_report_with_its_shortfalls_validates() -> None:
                 {"kind": "slot_unsettled", "reviewer": "G1", "shard": None},
                 {"kind": "no_diff"},
                 {"kind": "low_coverage"},
+                {"kind": "unsettled", "findings": ["1.blockers.1", "1.bugs.2"]},
             ]
         )
     )
@@ -228,6 +229,9 @@ def test_an_unfinished_runs_complete_report_is_invalid(status: str) -> None:
         {"kind": "slot_failed"},
         {"kind": "slot_unsettled", "reviewer": ""},
         {"kind": "slot_failed", "reviewer": "blockers", "shard": ""},
+        {"kind": "unsettled"},
+        {"kind": "unsettled", "findings": []},
+        {"kind": "unsettled", "findings": ["blockers.1"]},
     ],
 )
 def test_a_shortfall_short_of_its_data_is_invalid(shortfall: Json) -> None:
@@ -349,6 +353,78 @@ def test_an_unproven_finding_validates() -> None:
     kept(run_report)["placement"] = "unproven"
 
     assert valid(run_report)
+
+
+def test_an_unsettled_finding_validates() -> None:
+    run_report = report()
+    kept(run_report)["placement"] = "unsettled"
+
+    assert valid(run_report)
+
+
+PR_REVIEW_KEPT: dict[str, Json] = {
+    "exposure": "unstated",
+    "verification": "proven",
+    "reportedSeverity": "blocker",
+    "cappedBy": "exposure",
+}
+
+
+def test_a_pr_reviews_capped_finding_validates() -> None:
+    run_report = report()
+    kept(run_report).update(PR_REVIEW_KEPT)
+    dropped(run_report)["exposure"] = "stored"
+
+    assert valid(run_report)
+
+
+@pytest.mark.parametrize(
+    ("dropped_key", "implied_by"),
+    [
+        ("reportedSeverity", "cappedBy"),
+        ("verification", "reportedSeverity"),
+        ("exposure", "verification"),
+    ],
+)
+def test_a_pr_review_finding_short_of_what_a_property_implies_is_invalid(
+    dropped_key: str, implied_by: str
+) -> None:
+    run_report = report()
+    properties = kept(run_report)
+    properties.update(PR_REVIEW_KEPT)
+    del properties[dropped_key]
+
+    assert not valid(run_report), f"{implied_by} without {dropped_key}"
+
+
+@pytest.mark.parametrize(
+    "verification", ["unproven", "disproven", "pending", "not_checked"]
+)
+def test_an_unproven_finding_with_a_reported_severity_is_invalid(
+    verification: str,
+) -> None:
+    run_report = report()
+    kept(run_report).update(PR_REVIEW_KEPT | {"verification": verification})
+
+    assert not valid(run_report)
+
+
+def test_a_proven_finding_without_its_reported_severity_is_invalid() -> None:
+    run_report = report()
+    properties = kept(run_report)
+    properties.update(PR_REVIEW_KEPT)
+    del properties["reportedSeverity"]
+    del properties["cappedBy"]
+
+    assert not valid(run_report)
+
+
+@pytest.mark.parametrize("key", ["verification", "reportedSeverity", "cappedBy"])
+def test_a_dropped_finding_with_a_verification_fact_is_invalid(key: str) -> None:
+    run_report = report()
+    dropped(run_report).update({"exposure": "stored", key: PR_REVIEW_KEPT[key]})
+
+    assert not valid(run_report)
 
 
 CATEGORY_DATA: dict[str, dict[str, Json]] = {

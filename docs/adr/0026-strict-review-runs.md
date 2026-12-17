@@ -36,9 +36,15 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
   spawns `state next --json` lists, and the spawn hook denies the lead's
   own spawn call and any spawn the ready list does not hold. Otherwise the
   lead spawns (`LeadSpawns`).
+- **Strict refuses protocol, never free text.** Commands, outcome names,
+  line 1 and the hatches are refused in a strict run. The free text of a
+  hand-back, such as findings, verdicts and Exposure words, still parses
+  totally: a format slip never refuses or loses a finding.
 - **Bounded respawn.** A reviewer slot runs 4 attempts (1 + 3 respawns),
   then it is Failed. This holds in every review run. A respawn resumes from
-  the earlier attempt's kernel data.
+  the earlier attempt's kernel data. In `pr-review` the kernel re-plants
+  findings a verifier left unsettled, under a bound; one still unsettled
+  after it, if a triage Blocker or Major, makes the verdict `Incomplete`.
 - **A continuation is no spawn.** A sent worker that is resumed in place
   (ADR 0025) runs a continued attempt. The cap counts sent workers only,
   and each sent worker is continued at most once.

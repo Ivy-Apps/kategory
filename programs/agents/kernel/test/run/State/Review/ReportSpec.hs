@@ -17,7 +17,9 @@ import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Review.Clamp (Capped (..), capSourceName)
 import State.Review.Finding (
     Category (..),
     Confidence (..),
@@ -26,6 +28,7 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Exposure (..),
     Finding (..),
     Location (..),
     Marker (..),
@@ -33,6 +36,7 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage (..),
+    Stated (..),
     atLine,
     categoryCaseText,
     confidenceText,
@@ -41,6 +45,7 @@ import State.Review.Finding (
     oneLine,
     parseMarker,
     spanning,
+    statedName,
  )
 import State.Review.FindingGen (genFinishedShortfall, genSeverity, genStage)
 import State.Review.Fixtures (
@@ -70,11 +75,14 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
  )
 import State.Review.Report (
     BaselineState (..),
+    DroppedWeighed (..),
     Format (..),
+    KeptWeighed (..),
     Latest (..),
     Level (..),
     Outcome (..),
@@ -86,16 +94,22 @@ import State.Review.Report (
     progressOf,
     reported,
     runFacts,
+    verificationName,
  )
 import State.Review.Report qualified as Report
 import State.Review.Report.Fixtures (reviewFacts)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
+    Dropped (..),
     Evidence (..),
     FixVerdict (..),
+    GroupStanding (..),
     Quote (..),
     Reason (..),
+    Treatment (..),
+    Unchecked (..),
+    Unverdicted (..),
     Verification (..),
  )
 import State.Run.Event (
@@ -127,7 +141,7 @@ spec = describe "State.Review.Report" $ do
         it
             "states a new kept finding new, at its kept severity, where the review posts it"
             $ map
-                (reported hunks (round' 2) Map.empty Map.empty)
+                (reportedAt hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "2.blockers.1" inHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.2" outsideHunk Minor, Kept Major Other)
                 , (findingAt "2.blockers.3" (InFile (path "src/a.ts")) Minor, Kept Major Other)
@@ -137,18 +151,22 @@ spec = describe "State.Review.Report" $ do
                                 New
                                 Major
                                 inHunk
-                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed)
                            , Reported
                                 New
                                 Major
                                 outsideHunk
-                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))))
+                                (Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed)
                            , Reported
                                 New
                                 Major
                                 (InFile (path "src/a.ts"))
-                                (Posted Other (Posts (FileLevel (path "src/a.ts"))))
-                           , Reported New Major (InFile (path "src/b.ts")) (Posted Other (Posts Summary))
+                                (Posted Other (Posts (FileLevel (path "src/a.ts"))) KeptUnweighed)
+                           , Reported
+                                New
+                                Major
+                                (InFile (path "src/b.ts"))
+                                (Posted Other (Posts Summary) KeptUnweighed)
                            ]
 
         it
@@ -179,6 +197,11 @@ spec = describe "State.Review.Report" $ do
                         Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
                     }
                 `shouldBe` Just [Just (Aeson.String "unproven")]
+
+        it "names a pr-review Major no verifier settled placement unsettled" $
+            placementsOf
+                (finished [findingAt "2.blockers.1" inHunk Major]) {flow = PrReview}
+                `shouldBe` Just [Just (Aeson.String "unsettled")]
 
         it "locates a Proven finding at its evidence's line, its fingerprint unchanged" $ do
             let raised = findingAt "2.blockers.1" outsideHunk Major
@@ -217,7 +240,7 @@ spec = describe "State.Review.Report" $ do
 
         it
             "states a finding with an oversized why inline: the text cap keeps its comment within the limit"
-            $ ( reported
+            $ ( reportedAt
                     hunks
                     (round' 2)
                     Map.empty
@@ -228,13 +251,13 @@ spec = describe "State.Review.Report" $ do
                     , Kept Major Other
                     )
               ).shown
-                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4))))
+                `shouldBe` Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 4)))) KeptUnweighed
 
         it
             "states a range posted over its lines, or on the hunk line nearest its end across hunks"
             $ map
                 ( \l ->
-                    ( reported
+                    ( reportedAt
                         wideHunks
                         (round' 2)
                         Map.empty
@@ -243,8 +266,11 @@ spec = describe "State.Review.Report" $ do
                     ).shown
                 )
                 [lines' 3 4, lines' 4 8]
-                `shouldBe` [ Posted Other (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
-                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8))))
+                `shouldBe` [ Posted
+                                Other
+                                (Posts (Inline (path "src/a.ts") (spanning (line 3) (line 4))))
+                                KeptUnweighed
+                           , Posted Other (Posts (Inline (path "src/a.ts") (oneLine (line 8)))) KeptUnweighed
                            ]
 
         it
@@ -262,41 +288,53 @@ spec = describe "State.Review.Report" $ do
                             )
                 map
                     ( \severity ->
-                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).severity
+                        ( reportedAt
+                            hunks
+                            (round' 2)
+                            (proven severity)
+                            Map.empty
+                            (raised, Kept Major Other)
+                        ).severity
                     )
                     [Minor, Major]
                     `shouldBe` [Minor, Major]
                 map
                     ( \severity ->
-                        (reported hunks (round' 2) (proven severity) Map.empty (raised, Kept Major Other)).baseline
+                        ( reportedAt
+                            hunks
+                            (round' 2)
+                            (proven severity)
+                            Map.empty
+                            (raised, Kept Major Other)
+                        ).baseline
                     )
                     [Minor, Major]
                     `shouldBe` [Updated, Unchanged]
 
         it "states a new rejected finding new, at its raised severity, suppressed" $
-            reported
+            reportedAt
                 hunks
                 (round' 2)
                 Map.empty
                 Map.empty
                 (findingAt "2.blockers.1" inHunk Minor, Dropped outsideDiff)
-                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff)
+                `shouldBe` Reported New Minor inHunk (Suppressed outsideDiff DroppedUnweighed)
 
         it
             "states an earlier kept finding unchanged at its posted severity, else updated"
             $ map
-                (reported hunks (round' 2) Map.empty Map.empty)
+                (reportedAt hunks (round' 2) Map.empty Map.empty)
                 [ (findingAt "1.tests.1" inHunk Major, Kept Major Other)
                 , (findingAt "1.tests.2" inHunk Major, Kept Blocker Other)
                 ]
-                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary))
-                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary))
+                `shouldBe` [ Reported Unchanged Major inHunk (Posted Other (Posts Summary) KeptUnweighed)
+                           , Reported Updated Blocker inHunk (Posted Other (Posts Summary) KeptUnweighed)
                            ]
 
         it "states an earlier fixed finding absent and any other dropped one unchanged" $
             map
                 ( \decision ->
-                    reported
+                    reportedAt
                         hunks
                         (round' 2)
                         Map.empty
@@ -304,9 +342,9 @@ spec = describe "State.Review.Report" $ do
                         (findingAt "1.tests.1" inHunk Major, decision)
                 )
                 [Dropped Fixed, Dropped Refuted, Dropped outsideDiff]
-                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed)
-                           , Reported Unchanged Major inHunk (Suppressed Refuted)
-                           , Reported Unchanged Major inHunk (Suppressed outsideDiff)
+                `shouldBe` [ Reported Absent Major inHunk (Suppressed Fixed DroppedUnweighed)
+                           , Reported Unchanged Major inHunk (Suppressed Refuted DroppedUnweighed)
+                           , Reported Unchanged Major inHunk (Suppressed outsideDiff DroppedUnweighed)
                            ]
 
     describe "a finding's SARIF result" $ do
@@ -385,19 +423,77 @@ spec = describe "State.Review.Report" $ do
                            , Just (Aeson.object ["discardReason" .= ("refuted" :: Text)])
                            ]
 
-    describe "the schema's closed lists" $
-        it "are the kernel's wire names of each category, confidence and drop reason" $
-            golden
-                "report/sarif-enums.json"
-                ( jsonText
-                    ( Aeson.object
-                        [ "category" .= map categoryCaseText [minBound .. maxBound]
-                        , "confidence" .= map confidenceText [minBound .. maxBound]
-                        , "discardReason" .= map dropReasonCaseText [minBound .. maxBound]
+        it
+            "states how a pr-review weighed each finding: its level by the clamped severity, the reported one and the cap beside it"
+            $ weighedFacts (weighable PrReview)
+                `shouldBe` Just
+                    [ Aeson.object
+                        [ "level" .= ("warning" :: Text)
+                        , "severity" .= ("minor" :: Text)
+                        , "reportedSeverity" .= ("blocker" :: Text)
+                        , "cappedBy" .= ("exposure" :: Text)
+                        , "exposure" .= ("unstated" :: Text)
+                        , "verification" .= ("proven" :: Text)
                         ]
-                    )
-                    <> "\n"
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("blocker" :: Text)
+                        , "reportedSeverity" .= ("blocker" :: Text)
+                        , "exposure" .= ("stored" :: Text)
+                        , "verification" .= ("proven" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("exposed" :: Text)
+                        , "verification" .= ("not_checked" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("exposed" :: Text)
+                        , "verification" .= ("pending" :: Text)
+                        ]
+                    , Aeson.object
+                        [ "level" .= ("error" :: Text)
+                        , "severity" .= ("major" :: Text)
+                        , "exposure" .= ("published" :: Text)
+                        ]
+                    ]
+
+        it "states none of it of an engineer's child review's finding" $
+            weighedFacts (weighable Review)
+                `shouldBe` Just
+                    [ Aeson.object ["level" .= ("error" :: Text), "severity" .= (severity :: Text)]
+                    | severity <- ["blocker", "blocker", "major", "major", "major"]
+                    ]
+
+    describe "the schema's closed lists"
+        $ it
+            "are the kernel's wire names of each category, confidence, drop reason, exposure, cap and verification"
+        $ golden
+            "report/sarif-enums.json"
+            ( jsonText
+                ( Aeson.object
+                    [ "category" .= map categoryCaseText [minBound .. maxBound]
+                    , "confidence" .= map confidenceText [minBound .. maxBound]
+                    , "discardReason" .= map dropReasonCaseText [minBound .. maxBound]
+                    , "exposure"
+                        .= map statedName (map Stated [minBound .. maxBound] <> [Unstated])
+                    , "cappedBy" .= map capSourceName [minBound .. maxBound]
+                    , "verification"
+                        .= map
+                            verificationName
+                            [ Counts Major Uncapped (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            , Collapsed (DroppedUnproven Major)
+                            , Collapsed (DroppedDisproven Major)
+                            , Collapsed (DroppedUnsettled Major AwaitingVerdict)
+                            , Collapsed (DroppedUnsettled Major (NoVerdict VerifierGaveNone))
+                            ]
+                    ]
                 )
+                <> "\n"
+            )
 
     describe "level"
         $ it
@@ -406,7 +502,7 @@ spec = describe "State.Review.Report" $ do
 
     describe "runFacts" $ do
         it
-            "states each reviewer slot once with its spans' models, the wall time and the reviewers' tokens"
+            "states each reviewer spawn with the model it named, the wall time and the reviewers' tokens"
             $ runFacts
                 ( totals
                     [ (0, (counts 1200 80) {cacheReadTokens = Just 1000})
@@ -428,34 +524,97 @@ spec = describe "State.Review.Report" $ do
                     )
                 )
                 `shouldBe` RunFacts
-                    { reviewers =
-                        Map.fromList
-                            [ (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
-                            ,
-                                ( Slot (LaneId TestsLane) (Planned (shardId "api"))
-                                , Set.singleton (text "claude-sonnet-4-5")
-                                )
-                            , (Slot (LaneId TestsLane) (Planned (shardId "ui")), Set.empty)
-                            ]
+                    { spent =
+                        Map.singleton
+                            Reviewers
+                            Spent
+                                { models =
+                                    Just (text "claude-opus-4-5")
+                                        :| [Just (text "claude-sonnet-4-5"), Nothing]
+                                , tokens = Just Tokens {input = 2000, cached = Just 1200, output = 100}
+                                }
                     , wallTime = 7
-                    , tokens =
-                        Map.singleton Reviewers Tokens {input = 2000, cached = Just 1200, output = 100}
                     }
 
-        it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
-            ( runFacts
-                ( totals
-                    [(0, counts 1200 80), (1, counts 300 20), (2, counts 500 10), (3, counts 100 5)]
+        it "counts each spawn by spender, a retried reviewer slot twice" $
+            modelsIn
+                ( runFacts
+                    Map.empty
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                               , skepticSpawned
+                               , spawned (AgentRole "verifier") "Verifier: 1" (Just "claude-haiku-4-5")
+                               , spawned (AgentRole "implementer") "Build the cache" Nothing
+                               ]
+                        )
+                    )
                 )
+                `shouldBe` Map.fromList
+                    [ (Reviewers, [Nothing, Just (text "claude-opus-4-5")])
+                    , (Skeptic, [Nothing])
+                    , (Verifiers, [Just (text "claude-haiku-4-5")])
+                    ]
+
+        it "counts a resumed reviewer as one spawn, its tokens over both spans" $
+            runFacts
+                (totals [(0, counts 1200 80), (2, counts 300 20)])
                 ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
-                           , spawned (AgentRole "verifier") "Verifier: 1" Nothing
-                           , spawned (AgentRole "verifier") "Verifier: 2" Nothing
+                    ( spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
+                        :| [ ended 0
+                           , continued 0 "Reviewer: G1" (Just "claude-opus-4-5")
+                           , ended 2
                            ]
                     )
                 )
-            ).tokens
+                `shouldBe` RunFacts
+                    { spent =
+                        Map.singleton
+                            Reviewers
+                            Spent
+                                { models = Just (text "claude-opus-4-5") :| []
+                                , tokens = Just (Tokens 1500 Nothing 100)
+                                }
+                    , wallTime = 3
+                    }
+
+        it "law: a continuation adds its tokens and no spawn nor model" . hedgehog $ do
+            usages <- forAll (Gen.list (Range.linear 1 8) genUsage)
+            usage <- forAll genUsage
+            let (events, spanTotals) = reviewersFrom 0 usages
+                at = fromIntegral (length events)
+                factsOf extra =
+                    runFacts
+                        (spanTotals <> totals [(at, usage)])
+                        (logOf (NonEmpty.fromList (events <> extra)))
+                before = factsOf []
+                after = factsOf [continued 0 "Reviewer: G1" Nothing]
+                -- The usage's tokens, as a lone spawn spends them.
+                alone =
+                    tokensIn
+                        ( runFacts
+                            (totals [(0, usage)])
+                            (logOf (spawned reviewer "Reviewer: G1" Nothing :| []))
+                        )
+            modelsIn after === modelsIn before
+            Map.lookup Reviewers (tokensIn after)
+                === Map.lookup Reviewers (tokensIn before) <> Map.lookup Reviewers alone
+
+        it "states the skeptic's and the verifiers' tokens beside the reviewers'" $
+            tokensIn
+                ( runFacts
+                    ( totals
+                        [(0, counts 1200 80), (1, counts 300 20), (2, counts 500 10), (3, counts 100 5)]
+                    )
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ skepticSpawned
+                               , spawned (AgentRole "verifier") "Verifier: 1" Nothing
+                               , spawned (AgentRole "verifier") "Verifier: 2" Nothing
+                               ]
+                        )
+                    )
+                )
                 `shouldBe` Map.fromList
                     [ (Reviewers, Tokens 1200 Nothing 80)
                     , (Skeptic, Tokens 300 Nothing 20)
@@ -464,50 +623,54 @@ spec = describe "State.Review.Report" $ do
 
         it
             "states no cached part of the reviewers' input when one reviewer span reported none"
-            $ ( runFacts
+            $ tokensIn
+                ( runFacts
                     (totals [(0, (counts 1200 80) {cacheReadTokens = Just 1000}), (1, counts 300 20)])
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [spawned reviewer "Reviewer: G2" Nothing]
                         )
                     )
-              ).tokens
+                )
                 `shouldBe` Map.singleton Reviewers Tokens {input = 1500, cached = Nothing, output = 100}
 
         it "sums the reviewers' tokens over the spans with both counts known alone" $
-            ( runFacts
-                (totals [(0, counts 1200 80), (1, noTokens {inputTokens = Just 300})])
-                ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ spawned reviewer "Reviewer: G2" Nothing
-                           , spawned reviewer "Reviewer: G3" Nothing
-                           ]
+            tokensIn
+                ( runFacts
+                    (totals [(0, counts 1200 80), (1, noTokens {inputTokens = Just 300})])
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ spawned reviewer "Reviewer: G2" Nothing
+                               , spawned reviewer "Reviewer: G3" Nothing
+                               ]
+                        )
                     )
                 )
-            ).tokens
                 `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
 
         it "takes a span's tokens from its totals, never from what its end reported" $
-            ( runFacts
-                (totals [(0, counts 1200 80)])
-                ( logOf
-                    ( spawned reviewer "Reviewer: G1" Nothing
-                        :| [ SpanEnded
-                                (SpanId 0)
-                                (WithHandback (Told ReadyWord) "READY")
-                                (Response (counts 5 5) Nothing)
-                                Nothing
-                           ]
+            tokensIn
+                ( runFacts
+                    (totals [(0, counts 1200 80)])
+                    ( logOf
+                        ( spawned reviewer "Reviewer: G1" Nothing
+                            :| [ SpanEnded
+                                    (SpanId 0)
+                                    (WithHandback (Told ReadyWord) "READY")
+                                    (Response (counts 5 5) Nothing)
+                                    Nothing
+                               ]
+                        )
                     )
                 )
-            ).tokens
                 `shouldBe` Map.singleton Reviewers (Tokens 1200 Nothing 80)
 
         it "states no tokens when no reviewer, skeptic nor verifier ran" $
-            ( runFacts
-                (totals [(0, counts 1 1)])
-                (logOf (spawned (AgentRole "implementer") "build" Nothing :| [ended 0]))
-            ).tokens
+            tokensIn
+                ( runFacts
+                    (totals [(0, counts 1 1)])
+                    (logOf (spawned (AgentRole "implementer") "build" Nothing :| [ended 0]))
+                )
                 `shouldBe` Map.empty
 
         it "law: the tokens of two runs of spans are the tokens of each, added"
@@ -542,7 +705,6 @@ spec = describe "State.Review.Report" $ do
                         ReviewReport
                             { run = known (parseRunId "00010203")
                             , pr = prUrl
-                            , headSha = Nothing
                             , round = round' 2
                             , outcome =
                                 Finished
@@ -624,7 +786,7 @@ spec = describe "State.Review.Report" $ do
                     idsOf part =
                         [ fid
                         | c <- partInline part
-                        , Just (FindingMarker fid _) <- [parseMarker (bodyText c.body)]
+                        , Just (FindingMarker fid _ _) <- [parseMarker (bodyText c.body)]
                         ]
                     part1 :| more = plan.parts
                 plan.progress `shouldBe` InProgress Verified
@@ -719,6 +881,28 @@ spec = describe "State.Review.Report" $ do
                         ]
                     )
 
+        it "states a pr-review's unverified Blocker or Major as unsettled, naming each" $
+            viewFacts
+                ( ( finished
+                        [ (findingAt "2.blockers.1" inHunk Major) {exposure = Stated Exposed}
+                        , (findingAt "2.blockers.2" inHunk Minor) {exposure = Stated Exposed}
+                        ]
+                  )
+                    { flow = PrReview
+                    }
+                )
+                `shouldBe` Just
+                    ( Aeson.object
+                        [ "verdict" .= ("incomplete" :: Text)
+                        , "shortfalls"
+                            .= [ Aeson.object
+                                    [ "kind" .= ("unsettled" :: Text)
+                                    , "findings" .= ["2.blockers.1" :: Text]
+                                    ]
+                               ]
+                        ]
+                    )
+
         it "law: the verdict is incomplete exactly when a shortfall is stated"
             . hedgehog
             $ do
@@ -772,20 +956,79 @@ spec = describe "State.Review.Report" $ do
                     <> KeyMap.filterWithKey (\key _ -> key == "taxa") result
                 )
             )
-    reviewer = AgentRole "reviewer"
-    spawned role brief model =
-        SpanStarted
-            ( SpanStart
-                role
-                role
-                (Harness "claude-code")
-                brief
-                Nothing
-                ((`Model` Nothing) <$> model)
-                Nothing
-                NoRepo
-                Fresh
+    -- Of each finding's result, its level and the properties that state its weighing.
+    weighedFacts view = do
+        Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
+        Aeson.Array results <- KeyMap.lookup "findings" json
+        traverse
+            ( \result -> do
+                Aeson.Object fields <- pure result
+                level' <- KeyMap.lookup "level" fields
+                Aeson.Object properties <- KeyMap.lookup "properties" fields
+                pure
+                    ( Aeson.Object
+                        ( KeyMap.insert
+                            "level"
+                            level'
+                            ( KeyMap.filterWithKey
+                                ( \key _ ->
+                                    key
+                                        `elem` [ "severity"
+                                               , "reportedSeverity"
+                                               , "cappedBy"
+                                               , "exposure"
+                                               , "verification"
+                                               ]
+                                )
+                                properties
+                            )
+                        )
+                    )
             )
+            (toList results)
+    -- Of this round, in a view of this flow: two Blockers proven, one with no
+    -- exposure stated; a Major no verifier ran on, one still pending; and a
+    -- Major the lead dropped.
+    weighable flow' =
+        let raised n exposure severity =
+                (findingAt ("2.blockers." <> n) inHunk severity) {exposure}
+            unstated = raised "1" Unstated Blocker
+            stored = raised "2" (Stated Stored) Blocker
+            unchecked = raised "3" (Stated Exposed) Major
+            pending = raised "4" (Stated Exposed) Major
+            dropped = raised "5" (Stated Published) Major
+         in (finished [])
+                { flow = flow'
+                , findings =
+                    [ (unstated, Kept Blocker Other)
+                    , (stored, Kept Blocker Other)
+                    , (unchecked, Kept Major Other)
+                    , (pending, Kept Major Other)
+                    , (dropped, Dropped outsideDiff)
+                    ]
+                , verifications =
+                    Map.fromList [(unstated.id, provenAt Blocker), (stored.id, provenAt Blocker)]
+                , standings = Map.singleton unchecked.id PastCap
+                }
+    reviewer = AgentRole "reviewer"
+    spawned role brief model = SpanStarted (spanStart role brief model Fresh)
+    -- The pre-mortem's skeptic joins the researchers' fan, as the flow's table lists it.
+    skepticSpawned =
+        let start = spanStart (AgentRole "skeptic") "Risk: the cache" Nothing Fresh
+         in SpanStarted start {family = AgentRole "researcher"}
+    -- A reviewer resumed in place, continuing the span at this seq.
+    continued span' brief model =
+        SpanStarted (spanStart reviewer brief model (Continues (SpanId span')))
+    spanStart role brief model =
+        SpanStart
+            role
+            role
+            (Harness "claude-code")
+            brief
+            Nothing
+            ((`Model` Nothing) <$> model)
+            Nothing
+            NoRepo
     ended span' =
         SpanEnded
             (SpanId span')
@@ -803,7 +1046,9 @@ spec = describe "State.Review.Report" $ do
             <> [ended (first + n) | (n, _) <- zip [0 ..] usages]
         , totals (zip [first ..] usages)
         )
-    tokensOver (events, spanTotals) = (runFacts spanTotals (logOf (NonEmpty.fromList events))).tokens
+    tokensOver (events, spanTotals) = tokensIn (runFacts spanTotals (logOf (NonEmpty.fromList events)))
+    tokensIn = Map.mapMaybe (.tokens) . (.spent)
+    modelsIn = fmap (toList . (.models)) . (.spent)
     -- Each finding's placement as the report states it.
     placementsOf view = do
         Aeson.Object json <- Aeson.decodeStrictText (printed (Json sha) (reportOf view))
@@ -820,7 +1065,6 @@ spec = describe "State.Review.Report" $ do
         ReviewReport
             { run = known (parseRunId "00010203")
             , pr = prUrl
-            , headSha = Nothing
             , round = round' 2
             , outcome = Finished hunks view
             }
@@ -841,10 +1085,17 @@ spec = describe "State.Review.Report" $ do
     inHunk = atLine (path "src/a.ts") (line 4)
     outsideHunk = atLine (path "src/a.ts") (line 9)
     lines' from to = AtLines (path "src/a.ts") (spanning (line from) (line to))
+    -- 'reported' in a view of no other finding at this round, verdicts and standings.
+    reportedAt hunks' current verdicts standings =
+        reported
+            hunks'
+            (finished []) {round = current, verifications = verdicts, standings}
     finished findings =
         ReviewView
-            { round = round' 2
+            { flow = Review
+            , round = round' 2
             , pr = prUrl
+            , headSha = Nothing
             , fuel = Balanced
             , ran = bareRun
             , assessment = Nothing
@@ -859,4 +1110,5 @@ spec = describe "State.Review.Report" $ do
             , shortfalls = []
             , verifications = Map.empty
             , standings = Map.empty
+            , testMarks = Map.empty
             }

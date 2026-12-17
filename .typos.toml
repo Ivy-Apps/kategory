@@ -15,6 +15,10 @@ extend-exclude = ["pnpm-lock.yaml", "/programs/agents/kernel/test/golden/v4-logs
 # The nvim-noice plugin. Lowercase covers `Noice` and `NoiceDismiss` too, since
 # matching is case-insensitive and happens after identifiers are split.
 noice = "noice"
+# adr-tools writes these misspellings into ADRs, so the kernel's ADR parser
+# and its fixtures spell them too.
+superceded = "superceded"
+supercedes = "supercedes"
 
 [default.extend-identifiers]
 # GHC's `GHC.TypeLits` module, which the kernel imports. Allowed as the whole

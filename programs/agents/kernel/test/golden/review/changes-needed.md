@@ -2,6 +2,8 @@
 
 1 major finding should be fixed before merge, and 1 requirement is not met.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **2 findings** · 1 nit · read 9 of 10 files
 
 ### Blocking (1)
@@ -34,9 +36,13 @@
 
 This PR adds rate limiting to the API. One problem: the limit resets when the server restarts.
 
-- R1 Met: Each client gets its own limit.
+</details>
 
-- R2 Not met: The limit resets on restart.
+<details><summary>Requirements (2)</summary>
+
+- ✅ Met · R1: Each client gets its own limit.
+
+- ❌ Not met · R2: The limit resets on restart.
 
 </details>
 
@@ -99,13 +105,18 @@ This PR adds rate limiting to the API. One problem: the limit resets when the se
 
 Round 2 · Fuel Max · 12m 34s
 
-5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model
+8 subagents: 5 reviewers · 1 skeptic · 2 verifiers
 
-Reviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)
+Models: 3 on claude-opus-4-5 · 4 on claude-sonnet-4-5 · 1 on the default model
 
-Skeptic tokens: 30000 in · 1200 out (incl. reasoning)
+Read 9 of 10 files
 
-Verifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)
+This round: 4 raised → 2 kept → 2 unchecked
+
+Subagent tokens:
+- 5 reviewers: 182K in (82% cached) · 9.3K out
+- 1 skeptic: 30K in · 1.2K out
+- 2 verifiers: 52K in (77% cached) · 2.1K out
 
 </details>
 

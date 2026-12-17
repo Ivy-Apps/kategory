@@ -140,6 +140,20 @@ spec = describe "State.Run.Work.Reviewer" $ do
             map parseSlot ["G0@api", "blockers@", "@api", "blockers api"]
                 `shouldBe` replicate 4 Nothing
 
+        it "reads a brief's slot as the first word of the status line a lead copies" $
+            map
+                (Reviewer.briefSlot (AgentRole "reviewer"))
+                [ "Reviewer: G1 (group of R1)\nReview it.\n"
+                , "Reviewer: G1\n"
+                , "Reviewer:\n"
+                , "Reviewer: (G1)\n"
+                ]
+                `shouldBe` [ Just (Slot (GroupId 1) WholeDiff)
+                           , Just (Slot (GroupId 1) WholeDiff)
+                           , Nothing
+                           , Nothing
+                           ]
+
         it
             "runs a lane's reviewer as the lane's role and a group's as the requirement reviewer"
             $ map

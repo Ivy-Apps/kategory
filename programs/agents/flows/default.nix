@@ -4,12 +4,19 @@
 # is for the derivation.
 #
 # A step's runner is a sum: an `inline` step has no `lead`, a role's step
-# must have one. Like lib/role.nix, anything unknown or missing throws.
-{ pkgs, lib }:
+# must have one. The reviewers step may add `references`, lines its briefs
+# print; any other step is refused it. Like lib/role.nix, anything unknown
+# or missing throws.
+{
+  pkgs,
+  lib,
+  # The deep-security references' rendered lines (skills/custom/deep-security/references.nix).
+  securityReferences,
+}:
 let
   # The leads of the flows ride on the table, so a smaller table in
   # lib/derive.nix's checks keeps them.
-  table = load (import ./steps.nix) // {
+  table = load (import ./steps.nix { inherit securityReferences; }) // {
     inherit leads;
   };
 
@@ -38,8 +45,13 @@ let
   };
   flowNames = lib.attrNames leads;
 
-  # The fields a step must have: a role's step adds `lead`.
-  stepShape = step: stepFields ++ lib.optional (step.runner or null != "inline") "lead";
+  # The fields a step must have: a role's step adds `lead`, and the
+  # reviewers step alone may add `references`.
+  stepShape =
+    name: step:
+    stepFields
+    ++ lib.optional (step.runner or null != "inline") "lead"
+    ++ lib.optional (name == "review_group" && step ? references) "references";
 
   fieldProblems =
     fields: row:
@@ -47,8 +59,8 @@ let
     ++ map (field: "missing field ${field}") (lib.subtractLists (lib.attrNames row) fields);
 
   stepProblems =
-    step:
-    fieldProblems (stepShape step) step
+    name: step:
+    fieldProblems (stepShape name step) step
     ++ map (flow: "unknown flow ${flow}") (lib.subtractLists flowNames (step.flows or [ ]));
 
   load =
@@ -57,12 +69,14 @@ let
       named =
         kind: problems: rows:
         lib.concatLists (
-          lib.mapAttrsToList (name: row: map (problem: "${kind} ${name}: ${problem}") (problems row)) rows
+          lib.mapAttrsToList (
+            name: row: map (problem: "${kind} ${name}: ${problem}") (problems name row)
+          ) rows
         );
       found =
         fieldProblems [ "steps" "offFlow" ] written
         ++ named "step" stepProblems (written.steps or { })
-        ++ named "offFlow" (fieldProblems offFlowFields) (written.offFlow or { });
+        ++ named "offFlow" (_: fieldProblems offFlowFields) (written.offFlow or { });
     in
     if found != [ ] then throw "flows/steps.nix: ${lib.concatStringsSep "; " found}" else written;
 
@@ -93,17 +107,24 @@ let
         steps = { inherit inline agent; };
         offFlow.check = offFlow;
       };
-      withStep =
-        step:
+      withStepNamed =
+        name: step:
         valid
         // {
           steps = valid.steps // {
-            bad = step;
+            ${name} = step;
           };
         };
+      withStep = withStepNamed "bad";
       rejected = written: !(builtins.tryEval (builtins.deepSeq (load written) null)).success;
     in
     assert lib.assertMsg (!rejected valid) "load refused a valid table";
+    assert lib.assertMsg (
+      !rejected (withStepNamed "review_group" (agent // { references = [ "- a.md - always" ]; }))
+    ) "load refused the reviewers step with references";
+    assert lib.assertMsg (rejected (
+      withStep (agent // { references = [ "- a.md - always" ]; })
+    )) "load accepted references on a step but the reviewers step";
     assert lib.assertMsg (rejected (
       withStep (inline // { lead = "Spawn one."; })
     )) "load accepted an inline step with a lead";

@@ -16,6 +16,7 @@ module State.Cli.Command (
     Location (..),
     locationOf,
     BriefPart (..),
+    briefCommand,
     Worked (..),
     Review (..),
     InitArgs (..),
@@ -377,6 +378,7 @@ import State.Step.Artifact (
 import State.Step.Artifact qualified as Artifact
 import State.Step.Catalog (shownEdges)
 import State.Step.Catalog qualified as Catalog
+import State.Step.Fan qualified as Fan
 import State.Table (Steps, agentRoles, families, familyOf)
 import System.FilePath (dropTrailingPathSeparator, normalise)
 import Text.Read (readMaybe)
@@ -588,6 +590,7 @@ data Block
     | InitLine
     | Gaps
     | ReviewHandback
+    | SeverityCaps
     deriving stock (Eq, Show, Enum, Bounded)
 
 {- | Why a command did nothing, as @state <sub>: what - why@ and a @fix:@
@@ -2530,6 +2533,7 @@ blockName = \case
     InitLine -> "init"
     Gaps -> "gaps"
     ReviewHandback -> "review-handback"
+    SeverityCaps -> "severity-caps"
 
 -- | A fix line adding a requirement the plan states.
 requirementAddFix :: Text
@@ -3605,6 +3609,11 @@ explain g strict fuel at = \case
                 "a requirement of the run has this id already, live or dropped: an id is taken once"
                 (requirementAddFix `commented` "it takes the next free id")
     ReviewerRefused refusal -> reviewerRefused refusal
+    VerifierUnbriefed group ->
+        refused
+            ("verifier " <> Verifier.groupText group)
+            "its prompt is not its brief: spawn it again with the whole output of this line as its prompt, as printed"
+            (briefCommand Fan.verifier (OfVerifier group))
     -- No command writes a review event yet: its steps' writers fix what they log.
     ReviewRefused refusal -> case refusal of
         Log.UnknownFinding fid ->
@@ -4334,6 +4343,18 @@ explain g strict fuel at = \case
                     <> sliceIdText one `commented` "if the plan no longer needs it"
                ]
 
+{- | The @state brief@ line that prints this part of a role's brief, as a
+refusal's @fix:@ names it.
+-}
+briefCommand :: AgentRole -> BriefPart -> Text
+briefCommand agent part =
+    "state brief " <> roleText agent <> case part of
+        Whole task -> foldMap ((" --task " <>) . Codec.taskIdText) task
+        OfSlice slice -> " --slice " <> sliceIdText slice
+        OfReviewer one -> " --reviewer " <> slotText one
+        OfVerifier group -> " --verifier " <> Verifier.groupText group
+        Section name -> " --section " <> stateNameText name
+
 {- | The line that records this outcome of a review run's step, at that
 step, scoped as the run stands. A run one legal edge away, as a triage is
 from its plan (@triage.regroup@), takes that edge first. It never moves
@@ -4474,6 +4495,7 @@ refusalCode =
             ReviewerRefused inner -> case inner of
                 Reviewer.KeptLocked {} -> "reviewer_locked"
                 Reviewer.SpanRefused spanned -> spanCode Reviewer.kind.noun spanned
+            VerifierUnbriefed {} -> "verifier_unbriefed"
             ReviewRefused inner -> case inner of
                 Log.UnknownFinding {} -> "unknown_finding"
                 Log.FindingTaken {} -> "finding_id_taken"
