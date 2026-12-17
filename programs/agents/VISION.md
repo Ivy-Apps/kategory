@@ -195,7 +195,10 @@ First we make the harness really good and robust: context, replay, handover and 
   Reliable first, then fast and cheap, then trusted.
   It never loses a finding: each one that reached triage ends on the PR, inline where it can, whatever GitHub's limits and whether or not the run finished.
   It always halts with a posted verdict, and a run that never reached its terminal state says `Incomplete`.
-  Only proven findings block: a fresh verifier checks each against the code, and one it disproves never blocks.
+  Precision over recall: only proven, serious findings post inline or count toward the verdict.
+  A fresh verifier checks each against the code.
+  Missing a real Blocker is accepted; a false one costs the developers' trust.
+  Anything the kernel cannot decide or parse falls to the non-blocking side.
   It never approves a PR.
   The pipeline runs on Fuel Balanced with DeepSeek flash models, and a normal PR takes under 20 minutes, the Nix build aside.
   It costs about $0.30-0.50 at DeepSeek off-peak prices, a bigger PR up to $1 and a very large one at most $2.
