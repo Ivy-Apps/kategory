@@ -7,6 +7,8 @@ This review gives no verdict: it lacks the data one needs.
 - 1 reviewer never handed back.
 - Read 2 of 5 files to review: a verdict needs 70%.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **1 finding** · read 2 of 5 files
 
 ### Blocking (1)

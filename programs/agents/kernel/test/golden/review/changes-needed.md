@@ -2,6 +2,8 @@
 
 1 major finding should be fixed before merge, and 1 requirement is not met.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **2 findings** · 1 nit · read 9 of 10 files
 
 ### Blocking (1)
@@ -34,9 +36,13 @@
 
 This PR adds rate limiting to the API. One problem: the limit resets when the server restarts.
 
-- R1 Met: Each client gets its own limit.
+</details>
 
-- R2 Not met: The limit resets on restart.
+<details><summary>Requirements (2)</summary>
+
+- ✅ Met · R1: Each client gets its own limit.
+
+- ❌ Not met · R2: The limit resets on restart.
 
 </details>
 

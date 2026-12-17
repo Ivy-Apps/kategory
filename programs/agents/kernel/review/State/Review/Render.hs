@@ -142,11 +142,16 @@ import State.Show (counted, tshow)
 import State.Step.Artifact (
     Judgement (..),
     NonBlank,
+    PrAddress (..),
+    Sha,
     Url,
     judgementLabel,
     knownNonBlank,
     nonBlankText,
     parseNonBlank,
+    prAddress,
+    repoText,
+    shaText,
     urlText,
  )
 
@@ -168,6 +173,8 @@ data ReviewView = ReviewView
     { round :: Round
     , pr :: Url
     -- ^ The PR under review, whose diff the summary's bullets link into.
+    , headSha :: Maybe Sha
+    -- ^ The commit the review read, as gather logged it: none before gather, or in a log an older kernel wrote.
     , fuel :: Fuel
     , ran :: RunFacts
     , assessment :: Maybe NonBlank
@@ -428,12 +435,12 @@ visibleBullets = 5
 
 {- | The summary, most needed first, as 'fitParts' spills from the end:
 
-1. Verdict, impact and counts.
+1. Verdict, impact, the reviewed commit and counts.
 2. The findings that block, then the Blockers and Majors no verifier proved.
 3. Coverage: the files no reviewer read.
 4. What the review left out: noise files, the verifier's drops, deferred files.
-5. The other findings, then what the PR does, why this verdict, the
-   discards, nits, since last review and how it ran.
+5. The other findings, then what the PR does, its requirements' verdicts,
+   why this verdict, the discards, nits, since last review and how it ran.
 
 Each bullet carries its finding's comments.
 -}
@@ -448,6 +455,7 @@ summaryParts commentsOf view =
         )
     ]
         <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
+        <> [Stays line | Just line <- [commitLine view.pr view.headSha]]
         <> [ Stays
                 ( countsLine
                     (length blocking + length flagged + length others)
@@ -464,7 +472,8 @@ summaryParts commentsOf view =
            , Section (Collapsed (counted (length more) "more finding" "more findings")) more
            , section
                 (Collapsed "What this PR does")
-                (whatItDoes view.assessment view.requirements)
+                (map reviewerText (toList view.assessment))
+           , section (Collapsed (titled "Requirements" requirements)) requirements
            , section (Collapsed "Why this verdict") legend
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
@@ -504,6 +513,7 @@ summaryParts commentsOf view =
     deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
     fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
     discards = discarded view.round view.findings view.discardedConcerns
+    requirements = requirementLines view.requirements
     titled title items = title <> " (" <> tshow (length items) <> ")"
 
 -- | Which list of the summary a kept finding goes in, if it posts.
@@ -582,6 +592,12 @@ verdictEmoji = \case
     DontMerge -> "🔴"
     ChangesNeeded -> "🟠"
     Mergeable -> "✅"
+
+judgementEmoji :: Judgement -> Text
+judgementEmoji = \case
+    Met -> "✅"
+    NotMet -> "❌"
+    Unverified -> "❔"
 
 verdictTitle :: MergeVerdict -> Text
 verdictTitle = \case
@@ -728,17 +744,35 @@ diffAnchor pr location =
                     <> lineText (linesStart lines')
                     <> foldMap (("-R" <>) . lineText) (rangeEnd lines')
 
-whatItDoes ::
-    Maybe NonBlank -> Map RequirementId (Judgement, Maybe NonBlank) -> [Text]
-whatItDoes assessment requirements =
-    map reviewerText (toList assessment)
-        <> [ "- "
-                <> requirementIdText rid
-                <> " "
-                <> judgementLabel judgement
-                <> foldMap ((": " <>) . reviewerText) why
-           | (rid, (judgement, why)) <- Map.toList requirements
-           ]
+{- | The reviewed commit as a link, its short sha the text: none unless both
+the commit and the PR's GitHub repo are known.
+-}
+commitLine :: Url -> Maybe Sha -> Maybe Text
+commitLine pr headSha = do
+    address <- prAddress pr
+    sha <- headSha
+    pure
+        ( "Reviewed commit ["
+            <> Text.take 7 (shaText sha)
+            <> "](https://github.com/"
+            <> repoText address.repo
+            <> "/commit/"
+            <> shaText sha
+            <> ")"
+        )
+
+-- | Each requirement's verdict, as an emoji and its word, with the reviewers' reason when they gave one.
+requirementLines :: Map RequirementId (Judgement, Maybe NonBlank) -> [Text]
+requirementLines requirements =
+    [ "- "
+        <> judgementEmoji judgement
+        <> " "
+        <> judgementLabel judgement
+        <> " · "
+        <> requirementIdText rid
+        <> foldMap ((": " <>) . reviewerText) why
+    | (rid, (judgement, why)) <- Map.toList requirements
+    ]
 
 -- | What each severity and a requirement not met say about merging, worst first.
 legend :: [Text]

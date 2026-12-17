@@ -6,6 +6,7 @@ lead suppressed it. The JSON is 'schemaName''s.
 -}
 module State.Review.Report (
     ReviewReport (..),
+    reportHead,
     Outcome (..),
     Unfinished (..),
     Latest (..),
@@ -151,12 +152,14 @@ import State.Step.Fan (skeptic)
 data ReviewReport = ReviewReport
     { run :: RunId
     , pr :: Url
-    , headSha :: Maybe Sha
-    -- ^ None before gather read the diff, and in a log an older kernel wrote.
     , round :: Round
     , outcome :: Outcome
     }
     deriving stock (Eq, Show)
+
+-- | The commit the review read, its view's own ('ReviewView' headSha): none before gather, and in a log an older kernel wrote.
+reportHead :: ReviewReport -> Maybe Sha
+reportHead report = (snd (postedView report.outcome)).headSha
 
 {- | A review is final once its run finished: then the review it posts, from
 the diff's hunks and the view. Until then, the review as far as it got.
@@ -185,7 +188,6 @@ reviewReport pr events state =
     ReviewReport
         state.run
         pr
-        ((.headSha) =<< Log.diffOf state.review)
         (Log.currentRound state.review)
         <$> case standingOf state of
             RunActive -> Right (Unfinished Going latest)
@@ -384,7 +386,7 @@ plainText report =
             <> ": "
             <> statusName (statusOf report.outcome)
         , "pr: " <> urlText report.pr
-        , "head: " <> maybe "unknown" shaText report.headSha
+        , "head: " <> maybe "unknown" shaText (reportHead report)
         , "round: " <> roundText report.round
         ]
             <> case report.outcome of

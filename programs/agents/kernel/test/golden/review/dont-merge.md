@@ -2,6 +2,8 @@
 
 1 blocker must be fixed before merge.
 
+Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
+
 **6 findings** · 2 nits · read 2 of 2 files
 
 ### Blocking (2)
