@@ -24,6 +24,8 @@ setup() {
   touch -d '-30 seconds' "$session"
 }
 
+teardown() { stop_background; }
+
 @test "a green verdict is one line without its time" {
   echo 'All good (3 modules, at 12:00:01)' >"$outf"
   run report
@@ -52,18 +54,31 @@ setup() {
   [ "$(stale_inputs)" = state.cabal ]
 }
 
+# ghcid's forced reload, for the fake daemons: each change to the trigger $2
+# runs one load, the command after it, and re-touches the verdict $1 until it
+# is newer than the trigger as it was when that load started, whatever the
+# clock's granularity. Never newer than a later request: ghcid writes a load's
+# verdict once, so it cannot end after a request it did not see.
+reload_on_trigger() {
+  local outf=$1 trigger=$2 request=$BATS_TEST_TMPDIR/request seen=""
+  shift 2
+  while :; do
+    until [ "$(stat -c %y "$trigger" 2>/dev/null)" != "$seen" ]; do sleep 0.05; done
+    touch -r "$trigger" "$request"
+    seen=$(stat -c %y "$request")
+    "$@"
+    until [ "$outf" -nt "$request" ]; do
+      sleep 0.01
+      touch "$outf"
+    done
+  done
+}
+export -f reload_on_trigger
+
 # A live daemon whose verdict settled, a stand-in for one GHCi stopped at a
-# failing module: a later source edit is outside what it loaded. A trigger
-# change rewrites the verdict until it is newer, as ghcid's forced reload does.
+# failing module: a later source edit is outside what it loaded.
 settled_daemon() {
-  bash -c '
-outf=$1 trigger=$2 seen=""
-while :; do
-  until [ "$(stat -c %y "$trigger" 2>/dev/null)" != "$seen" ]; do sleep 0.05; done
-  seen=$(stat -c %y "$trigger")
-  until [ "$outf" -nt "$trigger" ]; do touch "$outf"; sleep 0.01; done
-done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
-  daemon=$!
+  in_background bash -c 'reload_on_trigger "$@"' "ghcid --outputfile $outf" "$outf" "$test_trigger"
   # Until the fork execs bash, its command line is this test's.
   wait_until pgrep -f "$daemon_match"
   version=1
@@ -79,7 +94,6 @@ done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
   touch src/B.hs
   settled_daemon
   run typecheck
-  kill "$daemon"
   [ "$status" -eq 1 ]
   [ "${lines[0]}" = 'src/A.hs:1:1: error' ]
   [ "${lines[-1]}" = src/B.hs ]
@@ -91,32 +105,27 @@ done' "ghcid --outputfile $outf" "$outf" "$test_trigger" >/dev/null 2>&1 3>&- &
   touch src/B.hs
   settled_daemon
   run typecheck
-  kill "$daemon"
   [ "$status" -eq 2 ]
   [[ "$output" == *"module needs registering in state.cabal"* ]]
   [ "${lines[-1]}" = src/B.hs ]
 }
 
-# A stand-in for ghcid with one load running: it snapshots src/A.hs as the
-# load starts and writes that snapshot once the test has edited it.
-# Then every trigger change after a load starts makes one more load, which
-# snapshots and writes the same way. Each write is re-touched until it is
-# newer than the trigger, whatever the clock's granularity.
+# A stand-in for ghcid with loads that overlap an edit of src/A.hs. Each load
+# writes the snapshot of src/A.hs taken as it started. The first, started
+# before the edit, writes once the test marks the edit done, so its verdict
+# holds. The next, also started before the edit, is running at the first
+# request and ends after it. Every load after that snapshots the edit.
 slow_daemon() {
   in_background bash -c '
-outf=$1 trigger=$2 seen=""
 snap=$(<src/A.hs)
-touch "$3"
-edited() { [ "$(<src/A.hs)" != "$snap" ]; }
-wait_until edited
-while :; do
-  printf "%s\n" "$snap" >"$outf"
-  until [ "$outf" -nt "$trigger" ]; do sleep 0.01; touch "$outf"; done
-  until [ "$(stat -c %y "$trigger")" != "$seen" ]; do sleep 0.05; done
-  seen=$(stat -c %y "$trigger")
+touch "$BATS_TEST_TMPDIR/loading"
+wait_for "$BATS_TEST_TMPDIR/edited"
+printf "%s\n" "$snap" >"$1"
+load() {
+  printf "%s\n" "$snap" >"$1"
   snap=$(<src/A.hs)
-  sleep 0.3
-done' "ghcid --outputfile $outf" "$outf" "$test_trigger" "$BATS_TEST_TMPDIR/loading"
+}
+reload_on_trigger "$1" "$2" load "$1"' "ghcid --outputfile $outf" "$outf" "$test_trigger"
   wait_for "$BATS_TEST_TMPDIR/loading"
   version=1
   echo "$version" >"$stamp"
@@ -128,8 +137,8 @@ done' "ghcid --outputfile $outf" "$outf" "$test_trigger" "$BATS_TEST_TMPDIR/load
   echo 'All good' >src/A.hs
   slow_daemon
   echo 'src/A.hs:1:1: error' >src/A.hs
+  touch "$BATS_TEST_TMPDIR/edited"
   run typecheck
-  stop_background
   [ "$status" -eq 1 ]
   [ "$output" = 'src/A.hs:1:1: error' ]
 }
