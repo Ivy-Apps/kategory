@@ -228,7 +228,7 @@ partMarkers plan = snd (mapAccumL marked [] (partIndices plan.parts))
     findings part =
         [ fid
         | comment <- map (.body) part.inline <> map (.body) part.fileLevel
-        , Just (FindingMarker fid posted) <- [parseMarker (bodyText comment)]
+        , Just (FindingMarker fid posted _) <- [parseMarker (bodyText comment)]
         , posted == plan.round
         ]
 

@@ -915,25 +915,27 @@ data PartComments = Uncounted | Counted Natural
 {- | The tag that closes what a round posted, so a later round reads it back:
 a finding, by its id, the round's summary, or one part of a review posted
 in several, by the head it reviewed, how far the review got and its
-comments. Each names the round that posted it.
+comments. Each names the round that posted it. A finding's also carries its
+'Exposure', so a later round clamps it as the reviewer stated it.
 -}
 data Marker
-    = FindingMarker FindingId Round
+    = FindingMarker FindingId Round Stated
     | SummaryMarker Round
     | PartMarker Sha Round Progress PartIndex PartComments
     deriving stock (Eq, Show)
 
 markerRound :: Marker -> Round
 markerRound = \case
-    FindingMarker _ posted -> posted
+    FindingMarker _ posted _ -> posted
     SummaryMarker posted -> posted
     PartMarker _ posted _ _ _ -> posted
 
 {- | The marker as an HTML comment: @<!-- review:F2.blockers.1 round:3 -->@,
+@<!-- review:F2.blockers.1 round:3 exposure:stored -->@,
 @<!-- review:summary round:3 -->@ or
 @<!-- review:part sha:<sha> progress:triaged part:1/2 comments:4 round:3 -->@,
-with no @comments:@ when 'Uncounted'. No part holds @--@ or @>@, so the
-comment is well formed.
+with no @exposure:@ when 'Unstated' and no @comments:@ when 'Uncounted'.
+No part holds @--@ or @>@, so the comment is well formed.
 -}
 renderMarker :: Marker -> Text
 renderMarker marker =
@@ -941,10 +943,16 @@ renderMarker marker =
         <> subject
         <> " round:"
         <> roundText (markerRound marker)
+        <> exposure
         <> " -->"
   where
+    exposure = case marker of
+        FindingMarker _ _ (Stated stated) -> exposureToken <> exposureName stated
+        FindingMarker _ _ Unstated -> ""
+        SummaryMarker _ -> ""
+        PartMarker {} -> ""
     subject = case marker of
-        FindingMarker fid _ -> "F" <> findingIdText fid
+        FindingMarker fid _ _ -> "F" <> findingIdText fid
         SummaryMarker _ -> "summary"
         PartMarker sha _ progress index comments ->
             Text.unwords
@@ -966,16 +974,23 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
     final : _ -> do
         inner <- Text.stripPrefix "<!-- review:" final >>= Text.stripSuffix " -->"
         case Text.splitOn " round:" inner of
-            [subject, posted] -> do
-                round' <- parseRound posted
-                case Text.stripPrefix "F" subject of
-                    Just fid -> (`FindingMarker` round') <$> parseFindingId fid
-                    Nothing
-                        | subject == "summary" -> Just (SummaryMarker round')
-                        | otherwise -> parsePart round' subject
+            [subject, after] -> case Text.stripPrefix "F" subject of
+                Just fid -> do
+                    -- The exposure follows the round: split it off before reading the round.
+                    let (posted, exposure) = Text.breakOn exposureToken after
+                    FindingMarker
+                        <$> parseFindingId fid
+                        <*> parseRound posted
+                        <*> pure (statedIn exposure)
+                Nothing
+                    | subject == "summary" -> SummaryMarker <$> parseRound after
+                    | otherwise -> parseRound after >>= (`parsePart` subject)
             _ -> Nothing
     [] -> Nothing
   where
+    -- Lenient: a marker posted before it carried one, or an unknown word, reads as 'Unstated'.
+    statedIn exposure =
+        maybe Unstated Stated (Text.stripPrefix exposureToken exposure >>= exposureOf)
     -- Split on single spaces, not 'Text.words': exactly the text 'renderMarker' writes.
     parsePart round' subject = case Text.splitOn " " subject of
         ["part", sha, progress, index] -> partOf sha progress index (Just Uncounted)
@@ -998,6 +1013,10 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
         parseCount = \case
             "0" -> Just 0
             raw -> parsePositive raw
+
+-- | What precedes a finding marker's 'Exposure', after its round.
+exposureToken :: Text
+exposureToken = " exposure:"
 
 {- | A finding's identity across rounds, for a tool that tracks it from one
 report to the next: the same file, rule and title give the same print,

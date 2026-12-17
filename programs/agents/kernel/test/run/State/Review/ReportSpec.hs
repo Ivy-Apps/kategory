@@ -622,7 +622,7 @@ spec = describe "State.Review.Report" $ do
                     idsOf part =
                         [ fid
                         | c <- partInline part
-                        , Just (FindingMarker fid _) <- [parseMarker (bodyText c.body)]
+                        , Just (FindingMarker fid _ _) <- [parseMarker (bodyText c.body)]
                         ]
                     part1 :| more = plan.parts
                 plan.progress `shouldBe` InProgress Verified

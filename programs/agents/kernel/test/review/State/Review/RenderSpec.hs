@@ -146,7 +146,7 @@ spec = describe "State.Review.Render" $ do
                 let review = rendered limiterHunks (viewOf [(resets, Kept Major Other)])
                 map (\c -> (c.path, c.lines)) review.inline
                     `shouldBe` [(limiter, oneLine (line 42))]
-                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+                [fid | FindingMarker fid _ _ <- markersIn review.summary] `shouldBe` [resets.id]
 
         it
             "posts a finding on a line outside every hunk on the hunk line nearest it, its own line in its marker"
@@ -314,7 +314,7 @@ spec = describe "State.Review.Render" $ do
         it "lists a bug before a design finding of the same severity" $ do
             let design = (resets, Kept Major Design)
                 bug = (resets {id = findingId "2.regressions.2"}, Kept Major (Bug Potential))
-                listed review = [fid | FindingMarker fid _ <- markersIn review.summary]
+                listed review = [fid | FindingMarker fid _ _ <- markersIn review.summary]
             listed (rendered Map.empty (viewOf [design, bug]))
                 `shouldBe` [findingId "2.regressions.2", findingId "2.regressions.1"]
 
@@ -333,7 +333,8 @@ spec = describe "State.Review.Render" $ do
                     rankOf = Map.fromList [(f.id, (Down s, categoryCase c)) | (f, Kept s c) <- findings]
                     listed =
                         [ fid
-                        | FindingMarker fid _ <- markersIn (rendered Map.empty (viewOf findings)).summary
+                        | FindingMarker fid _ _ <-
+                            markersIn (rendered Map.empty (viewOf findings)).summary
                         ]
                     ranks = mapMaybe (`Map.lookup` rankOf) listed
                 length listed === length findings
@@ -718,7 +719,7 @@ spec = describe "State.Review.Render" $ do
             for_ review.inline $ \c -> do
                 let body = markdownText c.body
                 case (parseMarker body, parseHeader (Text.takeWhile (/= '\n') body)) of
-                    (Just (FindingMarker fid _), Just read') ->
+                    (Just (FindingMarker fid _ _), Just read') ->
                         Just read'
                             === fmap
                                 (\(s, cat) -> (s, categoryCase cat, categoryConfidence cat))
@@ -851,7 +852,7 @@ spec = describe "State.Review.Render" $ do
             let parts = reviewParts Map.empty (viewOf manyMinors)
                 bodies = map (markdownText . (.body)) (toList parts)
             length parts `shouldSatisfy` (> 1)
-            [fid | body <- bodies, FindingMarker fid _ <- markersIn body]
+            [fid | body <- bodies, FindingMarker fid _ _ <- markersIn body]
                 `shouldBe` [f.id | (f, _) <- manyMinors]
             for_ bodies $ \body -> do
                 bodyBytes body `shouldSatisfy` (<= bodyLimit)
@@ -874,7 +875,7 @@ spec = describe "State.Review.Render" $ do
                     findings = map onLine [1 .. fromIntegral commentsPerReview + 1] <> [onFile]
                     review = rendered limiterHunks (viewOf findings)
                 length review.inline `shouldSatisfy` (> commentsPerReview)
-                sort [fid | FindingMarker fid _ <- markersIn review.summary]
+                sort [fid | FindingMarker fid _ _ <- markersIn review.summary]
                     `shouldBe` sort [f.id | (f, _) <- findings]
 
         it
@@ -906,7 +907,7 @@ spec = describe "State.Review.Render" $ do
                 for_ bodies $ \body -> do
                     bodyBytes body `shouldSatisfy` (<= bodyLimit)
                     body `shouldSatisfy` Text.isInfixOf "... (truncated, "
-                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+                [fid | FindingMarker fid _ _ <- markersIn review.summary] `shouldBe` [resets.id]
 
         it "law: every body and part fits and leaves no block, comment nor fence open" $ hedgehog $ do
             view <- forAll genBigView
@@ -927,13 +928,14 @@ spec = describe "State.Review.Render" $ do
             view <- forAll genBigView
             let parts = toList (reviewParts limiterHunks view)
                 marked =
-                    [fid | part <- parts, FindingMarker fid _ <- markersIn (markdownText part.body)]
+                    [ fid | part <- parts, FindingMarker fid _ _ <- markersIn (markdownText part.body)
+                    ]
                 posted = [f.id | (f, Kept _ _) <- view.findings]
                 commented =
                     [ fid
                     | part <- parts
                     , c <- part.inline
-                    , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                    , Just (FindingMarker fid _ _) <- [parseMarker (markdownText c.body)]
                     ]
                 onLines =
                     [ f.id
@@ -1023,7 +1025,7 @@ spec = describe "State.Review.Render" $ do
                     for_ (partsOf InSummaryOrder) $ \other -> assert (proven <= other)
 
         it "cuts an item too big for any part after its marker line, which stays whole" $ do
-            let marker = renderMarker (FindingMarker resets.id (round' 2))
+            let marker = renderMarker (FindingMarker resets.id (round' 2) Unstated)
                 long = Text.replicate 400 "detail "
                 item =
                     Item
@@ -1130,10 +1132,10 @@ spec = describe "State.Review.Render" $ do
                 let review = rendered hunks (viewWith current findings)
                     inlineIds =
                         [ fid
-                        | Just (FindingMarker fid _) <-
+                        | Just (FindingMarker fid _ _) <-
                             map (parseMarker . markdownText . (.body)) review.inline
                         ]
-                    summaryIds = [fid | FindingMarker fid _ <- markersIn review.summary]
+                    summaryIds = [fid | FindingMarker fid _ _ <- markersIn review.summary]
                     kept = [f | (f, Kept _ _) <- findings]
                     onHunkLines f = case f.location of
                         AtLines file _ ->
@@ -1158,7 +1160,7 @@ spec = describe "State.Review.Render" $ do
                     placed =
                         [ (c, file, lines')
                         | c <- review.inline
-                        , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                        , Just (FindingMarker fid _ _) <- [parseMarker (markdownText c.body)]
                         , Just (AtLines file lines') <- [Map.lookup fid locations]
                         ]
                 cover 5 "a comment on its finding's own lines" $
@@ -1191,7 +1193,7 @@ spec = describe "State.Review.Render" $ do
                     -- Marker has no Ord (Sha has none): its text, one to one with it, orders the set.
                     texts = Set.fromList . map (fmap renderMarker)
                 texts markers
-                    === texts [Just (FindingMarker f.id current) | (f, Kept _ _) <- findings]
+                    === texts [Just (FindingMarker f.id current f.exposure) | (f, Kept _ _) <- findings]
 
         modifyMaxSuccess (const 300)
             $ it
@@ -1219,9 +1221,7 @@ spec = describe "State.Review.Render" $ do
                     case parseInline (markdownText c.body) of
                         Just (finding, posted) -> do
                             posted === current
-                            -- A comment does not show the Exposure: it reads back as none.
-                            Just finding
-                                === ((\f -> f {exposure = Unstated}) <$> Map.lookup finding.id (keptAt findings))
+                            Just finding === Map.lookup finding.id (keptAt findings)
                         Nothing -> failure
 
         it
@@ -1232,7 +1232,7 @@ spec = describe "State.Review.Render" $ do
                 let summary = (rendered hunks (viewWith current findings)).summary
                     bullets = parseBullets summary
                 annotate (Text.unpack summary)
-                length bullets === length [() | FindingMarker _ _ <- markersIn summary]
+                length bullets === length [() | FindingMarker {} <- markersIn summary]
                 length bullets === length (keptAt findings)
                 for_ bullets $ \case
                     Right posted ->
@@ -1326,7 +1326,7 @@ keptAt findings = Map.fromList [(f.id, f {severity}) | (f, Kept severity _) <- f
 
 -- | All a summary bullet of the round given shows of a finding.
 shown :: Round -> Finding FindingId -> PostedBullet
-shown posted f = PostedBullet f.id posted f.severity f.title f.location
+shown posted f = PostedBullet f.id posted f.severity f.title f.location f.exposure
 
 inlineWhy :: Text -> [Text]
 inlineWhy why = Text.lines (inlineBodyOf resets {why = text why})
