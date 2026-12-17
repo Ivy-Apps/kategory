@@ -1243,7 +1243,7 @@ commandInfo steps scope argv =
                                 )
                             <> sub
                                 "usage"
-                                "Per group, the tokens of the model requests runs claim (v_usage); estimated 1: some counts are estimates"
+                                "Per group, the tokens of every model request (v_usage), with --run only its tree's; estimated 1: some counts are estimates"
                                 usageReportOf
                             <> sub
                                 "review"
@@ -1395,7 +1395,8 @@ commandInfo steps scope argv =
                             (groupName again <> " is named twice: each group is one column, named once")
                         )
     reportAbout = \case
-        RunsReport -> "One row per run: its status, counts, tokens, open gaps and signals"
+        RunsReport ->
+            "One row per run: its status, counts, tokens, open gaps and signals; then the tokens no run claims, as unattributed"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"

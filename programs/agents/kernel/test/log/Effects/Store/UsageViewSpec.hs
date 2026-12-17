@@ -8,6 +8,7 @@ import Data.Foldable (toList, traverse_)
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
@@ -361,7 +362,72 @@ spec = describe "v_usage" $ do
                 map (`column` runTokens) ["run_id", "input_tokens", "output_tokens"]
                     `shouldBe` [[runIdText run, runIdText child], ["300", "100"], ["7", "20"]]
 
+        it "shows the requests no run claims as one unattributed row, not with --run" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                stored
+                    dir
+                    [ lead "before-init" "s1" (-10) (Hook Nothing Nothing)
+                    , lead "other-session" "s2" 50 (Hook Nothing Nothing)
+                    , lead "in-first" "s1" 50 (Hook Nothing Nothing)
+                    ]
+                let tokensOf window =
+                        (\report -> map (`column` report) ["run_id", "input_tokens", "output_tokens"])
+                            <$> atStore dir (Log.report RunsReport window)
+                tokensOf (Window Nothing Nothing)
+                    `shouldReturn` [[runIdText first, "unattributed"], ["100", "200"], ["20", "40"]]
+                tokensOf (Window Nothing (Just first))
+                    `shouldReturn` [[runIdText first], ["100"], ["20"]]
+
+        modifyMaxSuccess (const 30)
+            $ it "sums its runs' and its unattributed row's tokens to each request's once"
+                . hedgehog
+            $ do
+                requests <-
+                    forAll $
+                        Gen.list
+                            (Range.linear 0 8)
+                            ( (,)
+                                <$> Gen.element ["s1", "s2"]
+                                <*> Gen.int (Range.linear (-50) 200)
+                            )
+                agentBound <- forAll Gen.bool
+                let rows =
+                        [ lead
+                            ("lead-" <> Text.pack (show i))
+                            session
+                            (fromIntegral at)
+                            (Hook Nothing Nothing)
+                        | (i, (session, at)) <- zip [1 :: Int ..] requests
+                        ]
+                            <> [boundAgentRow | agentBound]
+                inputs <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
+                    atStore dir $ do
+                        locked run (const (toList contextRun, ()))
+                        locked child (const (childLedBy "a0123456789abcdef", ()))
+                        locked first (const ([begin first 0 (ByUser OwnPr)], ()))
+                        locked second (const ([begin second 100 (ByUser OwnPr)], ()))
+                    -- Each request is stored twice, so a sum counting a source each would show it.
+                    stored dir (rows <> [row {source = Otel Nothing} | row <- rows])
+                    column "input_tokens"
+                        <$> atStore dir (Log.report RunsReport (Window Nothing Nothing))
+                sum (mapMaybe count inputs) === 100 * fromIntegral (length rows)
+
     describe "state report usage" $ do
+        it "counts a request no run claims, not with --run" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                stored
+                    dir
+                    [ lead "before-init" "s1" (-10) (Hook Nothing Nothing)
+                    , lead "in-first" "s1" 50 (Hook Nothing Nothing)
+                    ]
+                let inputOf ofRun =
+                        column "input"
+                            <$> atStore dir (Log.usageReport (Bounds Nothing Nothing) ofRun [])
+                inputOf Nothing `shouldReturn` ["200"]
+                inputOf (Just first) `shouldReturn` ["100"]
+
         it "counts a child run's lead's rows in the child run's report" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
@@ -411,7 +477,7 @@ spec = describe "v_usage" $ do
                             ]
 
         it
-            "sums each group's tokens over the requests a run claims, at or after --since and before --until"
+            "sums each group's tokens over the requests at or after --since and before --until"
             $ withSystemTempDirectory "state-usage"
             $ \dir -> do
                 atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
@@ -428,7 +494,7 @@ spec = describe "v_usage" $ do
                     `shouldReturn` Text.unlines
                         [ "effort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
                         , "high\t200\t20\t0\t\\N\t\\N\t40\t5\t1"
-                        , "low\t100\t10\t0\t\\N\t\\N\t20\t\\N\t0"
+                        , "low\t200\t20\t0\t\\N\t\\N\t40\t\\N\t1"
                         ]
 
         modifyMaxSuccess (const 30)
