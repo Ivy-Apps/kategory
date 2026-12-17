@@ -256,8 +256,10 @@ spec = describe "State.Review.Handback" $ do
             let block = bodyVerdicts (Text.unlines lines')
             Map.size block.verdicts + length block.errors === length lines'
 
-        it "gives a verdict or an error for line 1's text and each line below, for any group" $
-            hedgehog $ do
+        it
+            "gives a verdict or an error for line 1's text and each line below, for any group"
+            $ hedgehog
+            $ do
                 sole <- forAll (Gen.maybe genFindingId)
                 payload <- forAll genVerdictJunk
                 lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
@@ -265,8 +267,10 @@ spec = describe "State.Review.Handback" $ do
                 Map.size block.verdicts + length block.errors
                     === length lines' + fromEnum (not (Text.null (Text.strip payload)))
 
-        it "reads a group of one's verdict with no id on line 1, or its place for the id below, reread" $
-            hedgehog $ do
+        it
+            "reads a group of one's verdict with no id on line 1, or its place for the id below, reread"
+            $ hedgehog
+            $ do
                 fid <- forAll genFindingId
                 verdict <- forAll genVerification
                 (payload, body) <- forAll (Gen.element (idStandIns verdict))
@@ -279,8 +283,10 @@ spec = describe "State.Review.Handback" $ do
                 (payload, body) <- forAll (Gen.element (idStandIns verdict))
                 (parseVerdicts Nothing payload body).verdicts === Map.empty
 
-        it "reads no verdict from an id-less line below line 1, or a place for the id in a fence" $
-            hedgehog $ do
+        it
+            "reads no verdict from an id-less line below line 1, or a place for the id in a fence"
+            $ hedgehog
+            $ do
                 fid <- forAll genFindingId
                 verdict <- forAll genVerification
                 body <-
@@ -297,7 +303,9 @@ spec = describe "State.Review.Handback" $ do
             verdict <- forAll genVerification
             payload <- forAll (Gen.choice [genVerdictJunk, pure (idlessLine verdict)])
             sole <- forAll (Gen.element [Nothing, Just fid])
-            Map.lookup fid (parseVerdicts sole payload (renderVerdictLine fid verdict)).verdicts
+            Map.lookup
+                fid
+                (parseVerdicts sole payload (renderVerdictLine fid verdict)).verdicts
                 === Just (asWritten verdict)
 
     describe "parseBlock" $ do
@@ -1465,8 +1473,10 @@ genSlipped fid verdict = do
                     (before, after) | not (Text.null after) -> before <> slip after
                     _ -> body'
              in [onPlace ((" " <>) . Text.drop (Text.length " at ")) | provenVerdict]
-                    <> [ onPlace (\after -> case Text.breakOn " \"" after of
-                            (placed, quote) -> placed <> " -" <> quote)
+                    <> [ onPlace
+                            ( \after -> case Text.breakOn " \"" after of
+                                (placed, quote) -> placed <> " -" <> quote
+                            )
                        , Text.replace
                             (atPlace <> " \"")
                             (atPlace <> "-" <> Text.takeWhileEnd isDigit place <> "0 \"")
@@ -1496,7 +1506,11 @@ idStandIns verdict =
 
 -- | A verdict's line with no id.
 idlessLine :: Verification -> Text
-idlessLine = Text.drop 1 . snd . Text.breakOn " " . renderVerdictLine (findingId "1.blockers.1")
+idlessLine =
+    Text.drop 1
+        . snd
+        . Text.breakOn " "
+        . renderVerdictLine (findingId "1.blockers.1")
 
 -- | A verdict's line with a place where its id goes.
 placedLine :: Verification -> Text

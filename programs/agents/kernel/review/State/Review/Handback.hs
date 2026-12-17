@@ -880,7 +880,8 @@ once 'normalised'. A reread verdict counts only where the quotes it reads
 are the ones its repair quoted, each a span of the line as written: so a
 repair never reaches into a quote.
 -}
-verdictLine :: Maybe FindingId -> VerdictAt -> Text -> Maybe (FindingId, Maybe ReadVerdict)
+verdictLine ::
+    Maybe FindingId -> VerdictAt -> Text -> Maybe (FindingId, Maybe ReadVerdict)
 verdictLine sole at line = case (asRead line, reread) of
     (Just (fid, Just verdict), _) -> Just (fid, Just (ReadVerdict verdict AsWritten))
     (_, Just (fid, Just verdict)) -> Just (fid, Just (ReadVerdict verdict (Reread line)))
@@ -1048,7 +1049,12 @@ normalised standIn line =
     stoodFor = \case
         IdPlaced fid -> forPlace fid
         IdLeftOrPlaced fid -> forPlace fid <|> ((fid, unmarked) <$ guard (namesVerdict idWord))
-    forPlace fid = (fid, afterId) <$ guard (isAtLines (readLocation idWord) && namesVerdict (fst (word (unseparated afterId))))
+    forPlace fid =
+        (fid, afterId)
+            <$ guard
+                ( isAtLines (readLocation idWord)
+                    && namesVerdict (fst (word (unseparated afterId)))
+                )
     namesVerdict = isJust . parseByName verificationCaseText . Text.toLower . bareWord
     verdict = Text.toLower (bareWord verdictWord)
     unended c = isSpace c || endPunctuation c
