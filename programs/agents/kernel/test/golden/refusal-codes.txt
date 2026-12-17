@@ -8,7 +8,6 @@ no_edge
 not_skippable
 out_of_budget
 still_open
-resume_runs
 nothing_to_extend
 no_single_state
 asked_twice
