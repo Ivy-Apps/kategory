@@ -270,7 +270,7 @@ genStated = Gen.choice [Stated <$> Gen.enumBounded, pure Unstated]
 genMarker :: Gen Marker
 genMarker =
     Gen.choice
-        [ FindingMarker <$> genFindingId <*> genRound
+        [ FindingMarker <$> genFindingId <*> genRound <*> genStated
         , SummaryMarker <$> genRound
         , PartMarker
             <$> genSha

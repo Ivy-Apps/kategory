@@ -50,7 +50,19 @@ engineering instructions and the `ui-coding` skill.
 - **Internal** - none of the above.
 
 The kernel caps severity by Exposure, category and test code: rate by
-impact, never argue severity up.
+impact, never argue severity up. The least cap that holds wins:
+
+| Cap | When | Highest severity |
+|---|---|---|
+| `test_code` | every location is test code | Minor |
+| `exposure` | Unshipped | Minor |
+| `exposure` | Exposed | Blocker |
+| `exposure` | Stored | Blocker |
+| `exposure` | Published | Major |
+| `exposure` | Internal | Bug: Major; other: Minor |
+| `exposure` | none, or another word | Minor |
+| `category` | Requirement | Minor |
+| `category` | Rule | Minor |
 
 **Persistence gets the most scrutiny**: a DB schema, a migration, a stored or
 wire format, the data model behind them, any hard-to-reverse decision. A

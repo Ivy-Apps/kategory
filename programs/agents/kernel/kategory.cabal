@@ -100,6 +100,7 @@ library review
   exposed-modules:
     State.Review.Adr
     State.Review.Cause
+    State.Review.Clamp
     State.Review.Conversation
     State.Review.Finding
     State.Review.Gather
@@ -462,12 +463,14 @@ library review-testlib
 
   other-modules:
     State.Review.AdrSpec
+    State.Review.ClampSpec
     State.Review.ConversationSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec
     State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.RescoreSpec
     State.Review.TestCodeSpec
     State.Review.VerificationSpec
 

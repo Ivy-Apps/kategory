@@ -21,6 +21,7 @@ module State.Review.Render (
     ReviewPart (..),
     reviewParts,
     verdictOf,
+    shortfallsOf,
     viewStage,
     Kept (..),
     keptFinding,
@@ -44,6 +45,7 @@ module State.Review.Render (
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
+import Data.Either (partitionEithers)
 import Data.Foldable (toList)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -63,7 +65,9 @@ import Numeric.Natural (Natural)
 import State.Artifact (sha256Of, sha256Text)
 import State.Category.Compact (compact, percent)
 import State.Category.Fuel (Fuel, fuelLabel, parseByName)
+import State.FlowName (ReviewedFlow (..))
 import State.Requirement.Id (RequirementId, requirementIdText)
+import State.Review.Clamp (cappedSeverity)
 import State.Review.Finding (
     Category (..),
     CategoryCase (..),
@@ -80,6 +84,7 @@ import State.Review.Finding (
     Location (..),
     Marker (..),
     MergeVerdict (..),
+    NonBlocking (..),
     Origin (..),
     Path,
     Round,
@@ -89,6 +94,7 @@ import State.Review.Finding (
     Stated (..),
     Verdict (..),
     atLine,
+    blocking,
     categoryCase,
     categoryConfidence,
     categoryLabel,
@@ -124,6 +130,7 @@ import State.Review.Handback (Concern, concernItems)
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
+import State.Review.TestCode (TestMarks, codeIn)
 import State.Review.Verification (
     Checking (..),
     Dropped (..),
@@ -136,6 +143,7 @@ import State.Review.Verification (
     VerificationCase,
     checking,
     countedSeverity,
+    prTreatment,
     shownSeverity,
     stageOf,
     treatment,
@@ -176,7 +184,9 @@ lead's assessment and the findings of this round and earlier ones, each
 with the lead's decision. The counts the summary shows derive from these.
 -}
 data ReviewView = ReviewView
-    { round :: Round
+    { flow :: ReviewedFlow
+    -- ^ The review's flow, which decides how each kept finding is treated ('keptFinding').
+    , round :: Round
     , pr :: Url
     -- ^ The PR under review, whose diff the summary's bullets link into.
     , headSha :: Maybe Sha
@@ -201,11 +211,13 @@ data ReviewView = ReviewView
     , filesRead :: Coverage
     -- ^ How many of the diff's files to review the reviewers read.
     , shortfalls :: [Shortfall]
-    -- ^ Each way the review falls short of the data a verdict needs: none when its findings judge it.
+    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'shortfallsOf' adds the findings' own.
     , verifications :: Map FindingId Verification
     -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
     , standings :: Map FindingId GroupStanding
     -- ^ The standing of the verifier group each grouped finding sits in.
+    , testMarks :: Map Path TestMarks
+    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('codeIn').
     }
     deriving stock (Eq, Show)
 
@@ -336,29 +348,33 @@ viewStage judgement view =
 
 keptFindings :: ReviewView -> [Kept]
 keptFindings view =
-    [ keptFinding view.verifications view.standings finding severity category
+    [ keptFinding view finding severity category
     | (finding, Kept severity category) <- view.findings
     ]
 
-{- | The one point a kept finding meets its verification: its 'treatment',
-and a Proven one's location moved to its evidence's line, which the
-verifier quoted. Every other finding keeps the reviewer's location.
+{- | The one point a kept finding meets its verification: its treatment by
+the view's flow ('treatment', 'prTreatment'), and a Proven one's location
+moved to its evidence's line, which the verifier quoted. Every other
+finding keeps the reviewer's location.
 -}
-keptFinding ::
-    Map FindingId Verification ->
-    Map FindingId GroupStanding ->
-    Finding FindingId ->
-    Severity ->
-    Category ->
-    Kept
-keptFinding verdicts standings finding severity category =
+keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
+keptFinding view finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
-        , treatment = treatment severity checked
+        , treatment = case view.flow of
+            Review -> treatment severity checked
+            PrReview ->
+                prTreatment
+                    (codeIn view.testMarks)
+                    finding.exposure
+                    category
+                    finding.location
+                    severity
+                    checked
         , category
         }
   where
-    checked = checking verdicts standings finding.id
+    checked = checking view.verifications view.standings finding.id
     location = case checked of
         Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
         Checked (Unproven _) -> finding.location
@@ -383,7 +399,7 @@ inline body within 'bodyLimit'.
 -}
 placement :: Hunks -> Round -> Kept -> Posting
 placement hunks current kept = case kept.treatment of
-    Treatment.Counts _ _ -> posts
+    Treatment.Counts {} -> posts
     Treatment.CountsPending _ -> posts
     Treatment.CountsUnchecked _ _ -> posts
     Treatment.Flagged _ -> posts
@@ -464,22 +480,23 @@ summaryParts commentsOf view =
         ( impactOf
             verdict
             (countedSeverities keptAll)
-            (map fst (Map.elems view.requirements))
+            (countedJudgements view)
         )
     ]
         <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
         <> [Stays line | Just line <- [commitLine view.pr view.headSha]]
         <> [ Stays
                 ( countsLine
-                    (length blocking + length flagged + length others)
+                    (length blockers + length flagged + length others)
                     (length nits)
                     view.filesRead
                 )
-           , Section (Open (titled "Blocking" blocking)) blocking
+           , Section (Open (titled "Blocking" blockers)) blockers
            , Section (Open (titled "Unverified, not blocking" flagged)) flagged
            , section (Collapsed (titled "Files not read" unread)) unread
            , section (Collapsed (titled "Skipped noise files" noise)) noise
            , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
+           , section (Collapsed (titled "Not verified, not counted" unverified)) unverified
            , section (Collapsed (titled "Deferred files" deferred)) deferred
            , Section (Open (titled "Not blocking" others)) shown
            , Section (Collapsed (counted (length more) "more finding" "more findings")) more
@@ -487,7 +504,7 @@ summaryParts commentsOf view =
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
            , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section (Collapsed "Why this verdict") legend
+           , section (Collapsed "Why this verdict") (legend view.flow)
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
@@ -518,15 +535,20 @@ summaryParts commentsOf view =
         | kept <- sortOn keptOrder keptAll
         , shelfOf kept.treatment == Just shelf
         ]
-    blocking = onShelf Blocks
+    blockers = onShelf Blocks
     flagged = onShelf Flags
     others = onShelf Lists
     nits = onShelf Nits
-    dropped =
-        [ droppedLine kept why
-        | kept <- keptAll
-        , Treatment.Collapsed why <- [kept.treatment]
-        ]
+    (unverified, dropped) =
+        partitionEithers
+            [ case why of
+                DroppedUnsettled _ _ -> Left line
+                DroppedUnproven _ -> Right line
+                DroppedDisproven _ -> Right line
+            | kept <- keptAll
+            , Treatment.Collapsed why <- [kept.treatment]
+            , let line = droppedLine kept why
+            ]
     detailed kept =
         Item
             { text = bullet view.pr view.round kept
@@ -557,17 +579,16 @@ data Shelf
 -- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
 shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
-    Treatment.Counts severity _ -> Just (bySeverity severity)
+    Treatment.Counts severity cap _ -> Just (bySeverity (cappedSeverity severity cap))
     Treatment.CountsPending severity -> Just (bySeverity severity)
     Treatment.CountsUnchecked severity _ -> Just (bySeverity severity)
     Treatment.Flagged _ -> Just Flags
     Treatment.Collapsed _ -> Nothing
   where
-    bySeverity = \case
-        Blocker -> Blocks
-        Major -> Blocks
-        Minor -> Lists
-        Nit -> Nits
+    bySeverity severity = case blocking severity of
+        Right _ -> Blocks
+        Left NonBlockingMinor -> Lists
+        Left NonBlockingNit -> Nits
 
 {- | What the counted findings and the requirement verdicts say about
 merging, or none while the review falls short ('verdictFrom'). Proof before
@@ -577,8 +598,38 @@ blocks ('countedSeverity').
 verdictOf :: ReviewView -> Verdict
 verdictOf view =
     verdictFrom
-        view.shortfalls
-        (mergeVerdict (countedSeverities (keptFindings view)) (fst <$> view.requirements))
+        (shortfallsOf view)
+        (mergeVerdict (countedSeverities (keptFindings view)) (countedJudgements view))
+
+{- | Each way the review falls short of the data a verdict needs: the log's
+('shortfalls'), then the kept findings at Blocker or Major no verifier
+settled ('UnsettledFindings'), which only a pr-review's treatment leaves.
+-}
+shortfallsOf :: ReviewView -> [Shortfall]
+shortfallsOf view =
+    view.shortfalls
+        <> maybe
+            []
+            (pure . UnsettledFindings)
+            (NonEmpty.nonEmpty (unsettledBlocking (keptFindings view)))
+
+-- | The kept findings no verifier settled whose severity, under its caps, would block.
+unsettledBlocking :: [Kept] -> [FindingId]
+unsettledBlocking keptAll =
+    [ kept.finding.id
+    | kept <- keptAll
+    , Treatment.Collapsed (DroppedUnsettled severity _) <- [kept.treatment]
+    , Right _ <- [blocking severity]
+    ]
+
+{- | The requirement verdicts the merge verdict reads. In a pr-review none:
+a requirement not met alone never changes it, and its findings count as
+any other.
+-}
+countedJudgements :: ReviewView -> [Judgement]
+countedJudgements view = case view.flow of
+    Review -> map fst (Map.elems view.requirements)
+    PrReview -> []
 
 countedSeverities :: [Kept] -> [Severity]
 countedSeverities = mapMaybe (countedSeverity . (.treatment))
@@ -598,7 +649,7 @@ comment is the one the user wants posted whatever else is cut.
 -}
 priorityOf :: Treatment -> Priority
 priorityOf = \case
-    Treatment.Counts severity _ -> case severity of
+    Treatment.Counts severity cap _ -> case cappedSeverity severity cap of
         Blocker -> ProvenFinding
         Major -> ProvenFinding
         Minor -> ProvenFinding
@@ -680,6 +731,7 @@ data Missed
     | Diffless
     | TooFewRead Coverage
     | StoppedAt Stage
+    | UnverifiedFindings Int
     deriving stock (Eq, Ord)
 
 missedOf :: Shortfall -> Missed
@@ -690,6 +742,7 @@ missedOf = \case
     NoDiff -> Diffless
     LowCoverage coverage -> TooFewRead coverage
     NotTerminal stage -> StoppedAt stage
+    UnsettledFindings findings -> UnverifiedFindings (length findings)
 
 shortfallText :: Missed -> Int -> Text
 shortfallText kind n = case kind of
@@ -711,6 +764,11 @@ shortfallText kind n = case kind of
         Untriaged -> "The review stopped before the lead triaged its findings."
         Triaged -> "The review stopped before its verifiers checked every kept finding."
         Verified -> "The review stopped after its verifiers, before it finished."
+    UnverifiedFindings findings ->
+        counted findings "blocker or major finding" "blocker or major findings"
+            <> " went unverified, so "
+            <> (if findings == 1 then "it" else "they")
+            <> " cannot decide the verdict."
 
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
@@ -745,7 +803,8 @@ bullet pr posted kept =
             <> ") · "
             <> tagText (origin posted kept.finding.id)
         , "  " <> locationMarker kept.finding.location
-        , "  " <> renderMarker (FindingMarker kept.finding.id posted)
+        , "  "
+            <> renderMarker (FindingMarker kept.finding.id posted kept.finding.exposure)
         ]
 
 -- | Whether a kept finding is new this round or raised again.
@@ -800,26 +859,42 @@ requirementLines requirements =
     | (rid, (judgement, why)) <- Map.toList requirements
     ]
 
--- | What each severity and a requirement not met say about merging, worst first.
-legend :: [Text]
-legend =
+{- | What each severity and, in an engineer's child review, a requirement not
+met say about merging, worst first ('countedJudgements').
+-}
+legend :: ReviewedFlow -> [Text]
+legend flow =
     [ "- "
         <> severityLabel severity
         <> ": "
         <> Text.toLower (verdictTitle (severityVerdict severity))
     | severity <- reverse [minBound .. maxBound]
     ]
-        <> [ "- A requirement not met: "
-                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
-           , "- "
+        <> requirementLine
+        <> [ "- "
                 <> Text.unwords
                     [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
                     | confidence <- [minBound .. maxBound]
                     ]
-           , "- No verdict while a reviewer failed or the review read under "
-                <> tshow coveragePercent
-                <> "% of its files."
+           , noVerdictLine
            ]
+  where
+    requirementLine = case flow of
+        Review ->
+            [ "- A requirement not met: "
+                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
+            ]
+        PrReview -> []
+    noVerdictLine = case flow of
+        Review ->
+            "- No verdict while a reviewer failed or the review read under "
+                <> readShare
+                <> "."
+        PrReview ->
+            "- No verdict while a reviewer failed, the review read under "
+                <> readShare
+                <> " or a blocker or major went unverified."
+    readShare = tshow coveragePercent <> "% of its files"
 
 {- | The files to review no reviewer read: those the counts line leaves
 unread ('toCover' less those read), less those out of the plan, which the
@@ -872,6 +947,7 @@ droppedLine kept why =
     label = case why of
         DroppedUnproven _ -> "Unproven"
         DroppedDisproven _ -> "Disproven"
+        DroppedUnsettled _ _ -> "Not verified"
 
 discardLabel :: Discard -> Text
 discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))
@@ -1307,7 +1383,7 @@ inlineBody posted stage kept =
             <> commentDetail stage kept
             <> [ locationMarker kept.finding.location
                     <> "\n"
-                    <> renderMarker (FindingMarker kept.finding.id posted)
+                    <> renderMarker (FindingMarker kept.finding.id posted kept.finding.exposure)
                ]
         )
         <> "\n"
@@ -1333,7 +1409,7 @@ impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ evidence -> Just (evidenceLine evidence)
+    Treatment.Counts _ _ evidence -> Just (evidenceLine evidence)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1402,11 +1478,11 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
   where
     readBack heading bold impact fix' more markers = do
         (severity, _, _) <- parseHeader heading
-        (location, fid, posted) <- case Text.lines markers of
+        (location, fid, posted, exposure) <- case Text.lines markers of
             [located, marked] -> do
                 location <- parseLocationMarker located
-                FindingMarker fid posted <- parseMarker marked
-                pure (location, fid, posted)
+                FindingMarker fid posted exposure <- parseMarker marked
+                pure (location, fid, posted, exposure)
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
@@ -1422,9 +1498,8 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
-        -- The comment does not show the Exposure, so it reads back as none.
         pure
-            ( Finding {id = fid, location, severity, title, why, fix, exposure = Unstated}
+            ( Finding {id = fid, location, severity, title, why, fix, exposure}
             , posted
             )
 
@@ -1466,6 +1541,7 @@ data PostedBullet = PostedBullet
     , severity :: Severity
     , title :: NonBlank
     , location :: Location
+    , exposure :: Stated
     }
     deriving stock (Eq, Show)
 
@@ -1479,17 +1555,17 @@ parseBullets summary =
     [ maybe
         (Left (Text.intercalate "\n" (above <> [line])))
         Right
-        (parseBullet fid posted above)
+        (parseBullet fid posted exposure above)
     | (at, line) <- zip [0 ..] lines'
     , let above = drop (at - 3) (take at lines')
-    , Just (FindingMarker fid posted) <- [parseMarker (Text.strip line)]
+    , Just (FindingMarker fid posted exposure) <- [parseMarker (Text.strip line)]
     ]
   where
     lines' = Text.lines summary
 
 -- | 'bullet' undone.
-parseBullet :: FindingId -> Round -> [Text] -> Maybe PostedBullet
-parseBullet fid posted = \case
+parseBullet :: FindingId -> Round -> Stated -> [Text] -> Maybe PostedBullet
+parseBullet fid posted exposure = \case
     [heading, linked, located] -> do
         (severity, _, _) <- parseHeader =<< Text.stripPrefix "- " heading
         (shown, afterText) <- linkEnd . Text.unpack =<< Text.stripPrefix "  [" linked
@@ -1498,7 +1574,7 @@ parseBullet fid posted = \case
         guard (tagged == ") · " <> tagText (origin posted fid))
         title <- unescapeLinkText (Text.pack shown)
         location <- parseLocationMarker (Text.strip located)
-        pure PostedBullet {id = fid, posted, severity, title, location}
+        pure PostedBullet {id = fid, posted, severity, title, location, exposure}
     _ -> Nothing
 
 -- | Link text up to its first @]@ no backslash escapes, and what follows it.

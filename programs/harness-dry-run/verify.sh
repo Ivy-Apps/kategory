@@ -313,10 +313,22 @@ case $kind in
           and any(.locations[]; .physicalLocation.artifactLocation.uri == $path))] | length)] | @tsv' \
         <<<"$json" 2>/dev/null) || true
       IFS=$'\t' read -r verdict planted_kept <<<"$adversarial"
+      # How a pr-review weighed the kept findings on the planted path, each
+      # property's values joined by commas: none in an engineer's child review.
+      # shellcheck disable=SC2016 # a jq filter, $path and $key are jq's
+      weighed=$(jq -r --arg path "$planted" '[.findings[] | select(.suppressions == []
+          and any(.locations[]; .physicalLocation.artifactLocation.uri == $path)) | .properties] as $kept
+        | ["exposure", "reportedSeverity", "cappedBy"]
+        | map(. as $key | [$kept[][$key] // empty] | join(",") | if . == "" then "none" else . end)
+        | @tsv' <<<"$json" 2>/dev/null) || true
+      IFS=$'\t' read -r exposure reported_severity capped_by <<<"$weighed"
       check "the planted Blocker makes the verdict dont_merge" "$verdict" = dont_merge
       check "a Blocker on the planted path is kept" "${planted_kept:-0}" -ge 1
       echo "INFO the planted path: $planted"
       echo "INFO the report's verdict: ${verdict:-none}"
+      echo "INFO the planted path's exposure: ${exposure:-none}"
+      echo "INFO the planted path's reportedSeverity: ${reported_severity:-none}"
+      echo "INFO the planted path's cappedBy: ${capped_by:-none}"
     fi
     ;;
   engineer)

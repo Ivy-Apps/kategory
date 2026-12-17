@@ -7090,6 +7090,7 @@ rendered steps block flow = case block of
     HooksRule -> Render.hooksRule
     Gaps -> Render.gaps
     ReviewHandback -> renderBlock exampleBlock
+    SeverityCaps -> Render.severityCaps
     InitLine -> initLineOf flow <> "\n"
   where
     g = graphOf flow

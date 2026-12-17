@@ -1,15 +1,17 @@
 -- | The review domain's laws: the merge verdict's join and the text codecs' round trips.
 module State.Review.FindingSpec (spec) where
 
+import Data.Either (isRight)
 import Data.List (find)
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, cover, forAll, tripping, (===))
+import Hedgehog (Gen, annotate, assert, cover, failure, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Review.Finding (
     Coverage (..),
+    Exposure (..),
     Finding (..),
     FindingId (..),
     Group (..),
@@ -22,7 +24,9 @@ import State.Review.Finding (
     Progress (..),
     Severity (..),
     Stage (..),
+    Stated (..),
     atLine,
+    blocking,
     categoryLabel,
     confidenceText,
     cweIdFrom,
@@ -92,6 +96,11 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Review.Finding" $ do
+    describe "blocking" $
+        it "blocks exactly at Major and above" . hedgehog $ do
+            severity <- forAll genSeverity
+            isRight (blocking severity) === (severity >= Major)
+
     describe "MergeVerdict" $ do
         it "joins associatively" . hedgehog $ do
             (a, b, c) <-
@@ -367,10 +376,53 @@ spec = describe "State.Review.Finding" $ do
         it "is spelled as the posted review carries it" $
             map
                 renderMarker
-                [FindingMarker (findingId "2.blockers.1") round2, SummaryMarker round2]
+                [ FindingMarker (findingId "2.blockers.1") round2 Unstated
+                , FindingMarker (findingId "2.blockers.1") round2 (Stated Stored)
+                , SummaryMarker round2
+                ]
                 `shouldBe` [ "<!-- review:F2.blockers.1 round:2 -->"
+                           , "<!-- review:F2.blockers.1 round:2 exposure:stored -->"
                            , "<!-- review:summary round:2 -->"
                            ]
+
+        it "reads a finding's marker with no or an unknown exposure as Unstated" $
+            map
+                parseMarker
+                [ "<!-- review:F2.blockers.1 round:2 -->"
+                , "<!-- review:F2.blockers.1 round:2 exposure:public -->"
+                , "<!-- review:F2.blockers.1 round:2 exposure: -->"
+                ]
+                `shouldBe` replicate 3 (Just (FindingMarker (findingId "2.blockers.1") round2 Unstated))
+
+        it "reads a finding's marker whatever follows its exposure token" . hedgehog $ do
+            fid <- forAll genFindingId
+            posted <- forAll genRound
+            junk <- forAll (Gen.text (Range.linear 0 24) Gen.unicode)
+            let marked =
+                    "<!-- review:F"
+                        <> findingIdText fid
+                        <> " round:"
+                        <> roundText posted
+                        <> " exposure:"
+                        <> junk
+                        <> " -->"
+            case parseMarker marked of
+                Just (FindingMarker fid' posted' _) -> (fid', posted') === (fid, posted)
+                Just other -> do
+                    annotate (show other)
+                    failure
+                -- A line break moves the marker off the last line; a second round is ambiguous.
+                Nothing -> assert (any (`Text.isInfixOf` junk) ["\n", " round:"])
+
+        it "reads no summary or part marker with an exposure" $
+            map
+                parseMarker
+                [ "<!-- review:summary round:2 exposure:stored -->"
+                , "<!-- review:part sha:"
+                    <> shaHex
+                    <> " progress:complete part:1/1 round:2 exposure:stored -->"
+                ]
+                `shouldBe` [Nothing, Nothing]
 
         it "spells a part's marker with its head, progress, place and comment count" $
             map

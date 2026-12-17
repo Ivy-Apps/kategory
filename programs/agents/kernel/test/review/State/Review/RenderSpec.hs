@@ -20,7 +20,9 @@ import Hedgehog.Range qualified as Range
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Requirement.Id (RequirementId)
 import State.Review.Finding (
     Category (..),
     Confidence (..),
@@ -29,6 +31,7 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Exposure (..),
     Finding (..),
     FindingId (..),
     Location (..),
@@ -70,6 +73,7 @@ import State.Review.FindingGen (
     genSeverity,
     genShortfall,
     genStage,
+    genVerification,
  )
 import State.Review.Fixtures (
     findingId,
@@ -84,6 +88,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Handback (Concern (..))
+import State.Review.Noise (AttrState (..))
 import State.Review.Post (bodyBytes, bodyLimit, commentsPerReview)
 import State.Review.Render (
     Comment (..),
@@ -118,6 +123,7 @@ import State.Review.Render qualified as Posted (PostedBullet (..))
 import State.Review.Reviewer (Lane (..), ReviewerId (..), reviewerIdText)
 import State.Review.Skip (Filter (..), Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.TestCode (TestMarks (..))
 import State.Review.Verification (
     Evidence,
     FixVerdict (..),
@@ -126,7 +132,13 @@ import State.Review.Verification (
     Verification (..),
  )
 import State.Run.Id (seamsShard)
-import State.Step.Artifact (Judgement (..), Sha (..), Url (..), nonBlankText)
+import State.Step.Artifact (
+    Judgement (..),
+    NonBlank,
+    Sha (..),
+    Url (..),
+    nonBlankText,
+ )
 import Test.Hspec (
     Spec,
     describe,
@@ -146,7 +158,7 @@ spec = describe "State.Review.Render" $ do
                 let review = rendered limiterHunks (viewOf [(resets, Kept Major Other)])
                 map (\c -> (c.path, c.lines)) review.inline
                     `shouldBe` [(limiter, oneLine (line 42))]
-                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+                [fid | FindingMarker fid _ _ <- markersIn review.summary] `shouldBe` [resets.id]
 
         it
             "posts a finding on a line outside every hunk on the hunk line nearest it, its own line in its marker"
@@ -314,7 +326,7 @@ spec = describe "State.Review.Render" $ do
         it "lists a bug before a design finding of the same severity" $ do
             let design = (resets, Kept Major Design)
                 bug = (resets {id = findingId "2.regressions.2"}, Kept Major (Bug Potential))
-                listed review = [fid | FindingMarker fid _ <- markersIn review.summary]
+                listed review = [fid | FindingMarker fid _ _ <- markersIn review.summary]
             listed (rendered Map.empty (viewOf [design, bug]))
                 `shouldBe` [findingId "2.regressions.2", findingId "2.regressions.1"]
 
@@ -333,7 +345,8 @@ spec = describe "State.Review.Render" $ do
                     rankOf = Map.fromList [(f.id, (Down s, categoryCase c)) | (f, Kept s c) <- findings]
                     listed =
                         [ fid
-                        | FindingMarker fid _ <- markersIn (rendered Map.empty (viewOf findings)).summary
+                        | FindingMarker fid _ _ <-
+                            markersIn (rendered Map.empty (viewOf findings)).summary
                         ]
                     ranks = mapMaybe (`Map.lookup` rankOf) listed
                 length listed === length findings
@@ -718,7 +731,7 @@ spec = describe "State.Review.Render" $ do
             for_ review.inline $ \c -> do
                 let body = markdownText c.body
                 case (parseMarker body, parseHeader (Text.takeWhile (/= '\n') body)) of
-                    (Just (FindingMarker fid _), Just read') ->
+                    (Just (FindingMarker fid _ _), Just read') ->
                         Just read'
                             === fmap
                                 (\(s, cat) -> (s, categoryCase cat, categoryConfidence cat))
@@ -851,7 +864,7 @@ spec = describe "State.Review.Render" $ do
             let parts = reviewParts Map.empty (viewOf manyMinors)
                 bodies = map (markdownText . (.body)) (toList parts)
             length parts `shouldSatisfy` (> 1)
-            [fid | body <- bodies, FindingMarker fid _ <- markersIn body]
+            [fid | body <- bodies, FindingMarker fid _ _ <- markersIn body]
                 `shouldBe` [f.id | (f, _) <- manyMinors]
             for_ bodies $ \body -> do
                 bodyBytes body `shouldSatisfy` (<= bodyLimit)
@@ -874,7 +887,7 @@ spec = describe "State.Review.Render" $ do
                     findings = map onLine [1 .. fromIntegral commentsPerReview + 1] <> [onFile]
                     review = rendered limiterHunks (viewOf findings)
                 length review.inline `shouldSatisfy` (> commentsPerReview)
-                sort [fid | FindingMarker fid _ <- markersIn review.summary]
+                sort [fid | FindingMarker fid _ _ <- markersIn review.summary]
                     `shouldBe` sort [f.id | (f, _) <- findings]
 
         it
@@ -906,7 +919,7 @@ spec = describe "State.Review.Render" $ do
                 for_ bodies $ \body -> do
                     bodyBytes body `shouldSatisfy` (<= bodyLimit)
                     body `shouldSatisfy` Text.isInfixOf "... (truncated, "
-                [fid | FindingMarker fid _ <- markersIn review.summary] `shouldBe` [resets.id]
+                [fid | FindingMarker fid _ _ <- markersIn review.summary] `shouldBe` [resets.id]
 
         it "law: every body and part fits and leaves no block, comment nor fence open" $ hedgehog $ do
             view <- forAll genBigView
@@ -927,13 +940,14 @@ spec = describe "State.Review.Render" $ do
             view <- forAll genBigView
             let parts = toList (reviewParts limiterHunks view)
                 marked =
-                    [fid | part <- parts, FindingMarker fid _ <- markersIn (markdownText part.body)]
+                    [ fid | part <- parts, FindingMarker fid _ _ <- markersIn (markdownText part.body)
+                    ]
                 posted = [f.id | (f, Kept _ _) <- view.findings]
                 commented =
                     [ fid
                     | part <- parts
                     , c <- part.inline
-                    , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                    , Just (FindingMarker fid _ _) <- [parseMarker (markdownText c.body)]
                     ]
                 onLines =
                     [ f.id
@@ -1023,7 +1037,7 @@ spec = describe "State.Review.Render" $ do
                     for_ (partsOf InSummaryOrder) $ \other -> assert (proven <= other)
 
         it "cuts an item too big for any part after its marker line, which stays whole" $ do
-            let marker = renderMarker (FindingMarker resets.id (round' 2))
+            let marker = renderMarker (FindingMarker resets.id (round' 2) Unstated)
                 long = Text.replicate 400 "detail "
                 item =
                     Item
@@ -1130,10 +1144,10 @@ spec = describe "State.Review.Render" $ do
                 let review = rendered hunks (viewWith current findings)
                     inlineIds =
                         [ fid
-                        | Just (FindingMarker fid _) <-
+                        | Just (FindingMarker fid _ _) <-
                             map (parseMarker . markdownText . (.body)) review.inline
                         ]
-                    summaryIds = [fid | FindingMarker fid _ <- markersIn review.summary]
+                    summaryIds = [fid | FindingMarker fid _ _ <- markersIn review.summary]
                     kept = [f | (f, Kept _ _) <- findings]
                     onHunkLines f = case f.location of
                         AtLines file _ ->
@@ -1158,7 +1172,7 @@ spec = describe "State.Review.Render" $ do
                     placed =
                         [ (c, file, lines')
                         | c <- review.inline
-                        , Just (FindingMarker fid _) <- [parseMarker (markdownText c.body)]
+                        , Just (FindingMarker fid _ _) <- [parseMarker (markdownText c.body)]
                         , Just (AtLines file lines') <- [Map.lookup fid locations]
                         ]
                 cover 5 "a comment on its finding's own lines" $
@@ -1191,7 +1205,7 @@ spec = describe "State.Review.Render" $ do
                     -- Marker has no Ord (Sha has none): its text, one to one with it, orders the set.
                     texts = Set.fromList . map (fmap renderMarker)
                 texts markers
-                    === texts [Just (FindingMarker f.id current) | (f, Kept _ _) <- findings]
+                    === texts [Just (FindingMarker f.id current f.exposure) | (f, Kept _ _) <- findings]
 
         modifyMaxSuccess (const 300)
             $ it
@@ -1219,9 +1233,7 @@ spec = describe "State.Review.Render" $ do
                     case parseInline (markdownText c.body) of
                         Just (finding, posted) -> do
                             posted === current
-                            -- A comment does not show the Exposure: it reads back as none.
-                            Just finding
-                                === ((\f -> f {exposure = Unstated}) <$> Map.lookup finding.id (keptAt findings))
+                            Just finding === Map.lookup finding.id (keptAt findings)
                         Nothing -> failure
 
         it
@@ -1232,7 +1244,7 @@ spec = describe "State.Review.Render" $ do
                 let summary = (rendered hunks (viewWith current findings)).summary
                     bullets = parseBullets summary
                 annotate (Text.unpack summary)
-                length bullets === length [() | FindingMarker _ _ <- markersIn summary]
+                length bullets === length [() | FindingMarker {} <- markersIn summary]
                 length bullets === length (keptAt findings)
                 for_ bullets $ \case
                     Right posted ->
@@ -1249,6 +1261,111 @@ spec = describe "State.Review.Render" $ do
                                 "- **Minor** - No test covers the 429 reply. `src/api.test.ts`\n  <!-- review:F1.tests.1 round:1 -->"
                            ]
 
+    describe "a pr-review" $ do
+        it "posts only its Proven findings inline" $
+            map (.path) (rendered limiterHunks prReviewView).inline
+                `shouldBe` [limiter, apiTest]
+        it
+            "lists its Unproven, Disproven and unchecked findings collapsed, never as bullets"
+            $ let summary = (rendered limiterHunks prReviewView).summary
+                  -- Shown once, and that once is its collapsed line.
+                  shownOnceAs (label, title) =
+                    ( Text.count title summary
+                    , Text.isInfixOf ("**" <> label <> "**: " <> title) summary
+                    )
+               in map
+                    shownOnceAs
+                    [ ("Unproven", "The window never slides.")
+                    , ("Disproven", "The limit is read twice.")
+                    , ("Not verified", "Bursts pass the limit.")
+                    ]
+                    `shouldBe` replicate 3 (1, True)
+        it "caps a Proven Security Blocker whose every location is test code at Minor" $
+            map (verdictOf . testSecretView) [Review, PrReview]
+                `shouldBe` [Judged DontMerge, Judged Mergeable]
+        it "counts a Proven Blocker at the verifier's severity, not triage's Major" $
+            verdictOf
+                ( provenBlockerView
+                    { findings =
+                        [ (finding, Kept Major category)
+                        | (finding, Kept _ category) <- provenBlockerView.findings
+                        ]
+                    }
+                )
+                `shouldBe` Judged DontMerge
+        it
+            "caps a Proven Blocker at Minor once the diff's marks make its file test code"
+            $ map
+                (\marks -> verdictOf provenBlockerView {testMarks = marks})
+                [Map.empty, Map.singleton limiter TestMarks {testAttr = Set, testSpans = []}]
+                `shouldBe` [Judged DontMerge, Judged Mergeable]
+        it "caps no Proven Blocker in a test file whose evidence is production code" $
+            verdictOf
+                (testSecretView PrReview)
+                    { verifications =
+                        Map.singleton
+                            testSecret.id
+                            ( Proven
+                                Blocker
+                                (quoted "src/limiter.ts" 36 "free")
+                                (Just (Reach (atLine apiTest (line 10) :| [])))
+                                FixKept
+                            )
+                    }
+                `shouldBe` Judged DontMerge
+        it "gives no verdict while a Blocker or Major went unverified, naming it" $
+            verdictOf prReviewView
+                `shouldBe` Incomplete (UnsettledFindings (findingId "1.regressions.3" :| []) :| [])
+        it
+            "lists an unverified finding under its own heading, apart from the verifier's drops"
+            $ let summary = (rendered limiterHunks prReviewView).summary
+               in map
+                    (`Text.isInfixOf` summary)
+                    [ "<summary>Dropped by the verifier (2)</summary>"
+                    , "<summary>Not verified, not counted (1)</summary>"
+                    ]
+                    `shouldBe` [True, True]
+        it "judges with an unverified finding its caps leave a Minor" $
+            verdictOf unsettledMajorView
+                `shouldBe` Judged Mergeable
+        it
+            "never lets a requirement not met alone change the verdict, as a child review does"
+            $ map
+                (\flow -> verdictOf ((viewOf []) {flow, requirements = notMet}))
+                [Review, PrReview]
+                `shouldBe` [Judged ChangesNeeded, Judged Mergeable]
+        it "law: adding or raising a finding never moves the verdict toward mergeable"
+            . hedgehog
+            $ do
+                (current, _, findings) <- forAll genReview
+                flow <- forAll (Gen.element [Review, PrReview])
+                let ids = [finding.id | (finding, _) <- findings]
+                verified <- forAll (Gen.subsequence ids)
+                verifications <- forAll (traverse (\fid -> (fid,) <$> genVerification) verified)
+                settled <- forAll (Gen.subsequence ids)
+                let view kept =
+                        (viewWith current kept)
+                            { flow
+                            , verifications = Map.fromList verifications
+                            , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                            }
+                    keptAt' = [k | (k, (_, Kept _ _)) <- zip [0 :: Int ..] findings]
+                raised <-
+                    forAll
+                        (if null keptAt' then pure Nothing else Just <$> Gen.element keptAt')
+                higher <- forAll genSeverity
+                let added = (view (List.init findings), view findings)
+                    raise k (finding, Kept severity category)
+                        | Just k == raised = (finding, Kept (max severity higher) category)
+                    raise _ other = other
+                    lifted = (view findings, view (zipWith raise [0 ..] findings))
+                cover
+                    5
+                    "incomplete by an unsettled finding"
+                    (unsettledIn (verdictOf (view findings)))
+                for_ ([added | not (null findings)] <> [lifted]) $ \(before, after) ->
+                    assert (verdictOf after `noLaxerThan` verdictOf before)
+
     describe "golden" $ do
         it "renders a clean review" $
             goldenReview "review/clean.md" Map.empty cleanView
@@ -1258,6 +1375,8 @@ spec = describe "State.Review.Render" $ do
             goldenReview "review/dont-merge.md" limiterHunks dontMergeView
         it "renders a review that falls short of a verdict" $
             goldenReview "review/incomplete.md" limiterHunks incompleteView
+        it "renders a pr-review: the Proven findings inline, the rest only collapsed" $
+            goldenReview "review/pr-review.md" limiterHunks prReviewView
         it
             "pins only views the log builds: LowCoverage exactly when too few files were read"
             $ for_ [cleanView, changesNeededView, dontMergeView, incompleteView]
@@ -1326,7 +1445,7 @@ keptAt findings = Map.fromList [(f.id, f {severity}) | (f, Kept severity _) <- f
 
 -- | All a summary bullet of the round given shows of a finding.
 shown :: Round -> Finding FindingId -> PostedBullet
-shown posted f = PostedBullet f.id posted f.severity f.title f.location
+shown posted f = PostedBullet f.id posted f.severity f.title f.location f.exposure
 
 inlineWhy :: Text -> [Text]
 inlineWhy why = Text.lines (inlineBodyOf resets {why = text why})
@@ -1707,7 +1826,8 @@ tokensOnly known facts =
 viewWith :: Round -> [(Finding FindingId, Decision)] -> ReviewView
 viewWith current findings =
     ReviewView
-        { round = current
+        { flow = Review
+        , round = current
         , pr = prUrl
         , headSha = Just (Sha "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")
         , fuel = Max
@@ -1752,6 +1872,7 @@ viewWith current findings =
         , shortfalls = []
         , verifications = Map.empty
         , standings = Map.empty
+        , testMarks = Map.empty
         }
   where
     opus = Just (text "claude-opus-4-5")
@@ -2009,6 +2130,133 @@ incompleteView =
             , SlotUnsettled (Slot (GroupId 1) WholeDiff)
             , LowCoverage (Coverage {read = 2, total = 5})
             ]
+        }
+
+{- | Round 1 of a pr-review: a Proven Blocker inline, a Proven Security
+Blocker in a test file capped at Minor, and an Unproven, a Disproven and an
+unchecked Major, each only in the collapsed list.
+-}
+prReviewView :: ReviewView
+prReviewView =
+    (viewWith (round' 1) findings)
+        { flow = PrReview
+        , verifications =
+            Map.fromList
+                [
+                    ( findingId "1.blockers.1"
+                    , Proven Blocker (quoted "src/limiter.ts" 36 "free") reach FixKept
+                    )
+                ,
+                    ( findingId "1.blockers.2"
+                    , Proven Blocker (quoted "src/api.test.ts" 10 "sk_live") reach FixKept
+                    )
+                , (findingId "1.regressions.1", Unproven (reason "No caller passes a window."))
+                , (findingId "1.regressions.2", disproven)
+                ]
+        , standings = Map.singleton (findingId "1.regressions.3") Settled
+        }
+  where
+    reach = Just (Reach (limiterAt 35 37 :| []))
+    findings =
+        [
+            ( exposedAt
+                "1.blockers.1"
+                (limiterAt 35 37)
+                "The check compares the count with the wrong limit."
+            , Kept Blocker (Bug Confirmed)
+            )
+        , (testSecret, Kept Blocker (Security Confirmed Nothing))
+        ,
+            ( exposedAt
+                "1.regressions.1"
+                (atLine limiter (line 40))
+                "The window never slides."
+            , Kept Major (Bug Potential)
+            )
+        ,
+            ( exposedAt
+                "1.regressions.2"
+                (atLine limiter (line 42))
+                "The limit is read twice."
+            , Kept Major (Bug Potential)
+            )
+        ,
+            ( exposedAt "1.regressions.3" (atLine limiter (line 44)) "Bursts pass the limit."
+            , Kept Major (Bug Potential)
+            )
+        ]
+
+-- | 'prReviewView' with its Proven Blocker in production code alone: no cap binds.
+provenBlockerView :: ReviewView
+provenBlockerView = prReviewView {findings = take 1 prReviewView.findings}
+
+{- | A pr-review of one Major Design finding in production code, its
+exposure unstated, that no verifier settled.
+-}
+unsettledMajorView :: ReviewView
+unsettledMajorView =
+    ( viewWith
+        (round' 1)
+        [(resets {id = unsettled, exposure = Unstated}, Kept Major Design)]
+    )
+        { flow = PrReview
+        , standings = Map.singleton unsettled Settled
+        }
+  where
+    unsettled = findingId "1.regressions.1"
+
+-- | One requirement, not met.
+notMet :: Map RequirementId (Judgement, Maybe NonBlank)
+notMet = Map.singleton (rid "R1") (NotMet, Nothing)
+
+-- | Whether a verdict is missing for an unsettled finding.
+unsettledIn :: Verdict -> Bool
+unsettledIn = \case
+    Incomplete missed -> not (null [() | UnsettledFindings _ <- toList missed])
+    Judged _ -> False
+
+{- | Whether a verdict is at least as far from mergeable as another: none at
+all is farthest, as no data lets the author merge.
+-}
+noLaxerThan :: Verdict -> Verdict -> Bool
+noLaxerThan after before = case (after, before) of
+    (Incomplete _, _) -> True
+    (Judged _, Incomplete _) -> False
+    (Judged now, Judged was) -> now >= was
+
+-- | A view of 'testSecret' alone, Proven a Blocker, in this flow.
+testSecretView :: ReviewedFlow -> ReviewView
+testSecretView flow =
+    (viewWith (round' 1) [(testSecret, Kept Blocker (Security Confirmed Nothing))])
+        { flow
+        , verifications =
+            Map.singleton
+                testSecret.id
+                ( Proven
+                    Blocker
+                    (quoted "src/api.test.ts" 10 "sk_live")
+                    (Just (Reach (atLine apiTest (line 10) :| [])))
+                    FixKept
+                )
+        }
+
+-- | A live key in a test file, stated exposed: every location is test code.
+testSecret :: Finding FindingId
+testSecret =
+    exposedAt
+        "1.blockers.2"
+        (atLine apiTest (line 10))
+        "A live API key is committed."
+
+-- | 'resets' raised at this id, location and title, stated 'Exposed'.
+exposedAt :: Text -> Location -> Text -> Finding FindingId
+exposedAt fid location title =
+    resets
+        { id = findingId fid
+        , location
+        , severity = Blocker
+        , title = text title
+        , exposure = Stated Exposed
         }
 
 -- | Round 1: a Blocker inline, and seven findings off the hunks, two collapsed.

@@ -31,6 +31,7 @@ import State.Review.Conversation (Anchor (..), capped, render)
 import State.Review.Conversation qualified as Conversation
 import State.Review.ConversationGen (conversationBodies)
 import State.Review.Finding (
+    Exposure (..),
     Finding (..),
     FindingId,
     Location (..),
@@ -516,6 +517,13 @@ spec = describe "State.Review.Gather" $ do
                         , exposure = Unstated
                         }
                     ]
+
+        it "reads the Exposure an inline or a bullet marker carries into its finding" $ do
+            let stored = Text.replace " round:1 -->" " round:1 exposure:stored -->"
+            earlierOf [] [thread [ours (stored inlineResets)]]
+                `shouldBe` Right [resets {Finding.exposure = Stated Stored}]
+            fmap (map (.exposure)) (earlierOf [ours (stored summaryWithTestGap)] [])
+                `shouldBe` Right [Stated Stored]
 
         it "keeps the inline finding over its bullet raised again" $
             earlierOf [ours raisedAgain] [thread [ours inlineResets]]

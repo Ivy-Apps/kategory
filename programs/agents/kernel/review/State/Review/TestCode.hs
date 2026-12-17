@@ -14,6 +14,7 @@ module State.Review.TestCode (
     TestMarks (..),
     noMarks,
     readMarks,
+    codeIn,
     markedCode,
     HunkText (..),
     rustTestSpans,
@@ -22,6 +23,8 @@ module State.Review.TestCode (
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isSpace)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -63,6 +66,13 @@ readMarks attr path hunks =
                 then concatMap rustTestSpans hunks
                 else []
         }
+
+{- | Whether a location is test code, by the marks of its file among these
+diff files'. A path outside the diff has none: its path alone decides.
+-}
+codeIn :: Map Path TestMarks -> Location -> Code
+codeIn marks location =
+    markedCode (Map.findWithDefault noMarks (locationPath location) marks) location
 
 markedCode :: TestMarks -> Location -> Code
 markedCode marks location =

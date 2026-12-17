@@ -93,7 +93,6 @@ import State.Review.Finding (
     FindingId,
     Marker (..),
     Round,
-    Stated (..),
     markerRound,
     parseMarker,
     parsePath,
@@ -542,7 +541,7 @@ threadOwner comments = case firstMarker comments of
 firstMarker :: [Comment] -> Maybe (Text, (FindingId, Round))
 firstMarker = \case
     Comment {author = Viewer, body} : _ -> case parseMarker body of
-        Just (FindingMarker fid posted) -> Just (body, (fid, posted))
+        Just (FindingMarker fid posted _) -> Just (body, (fid, posted))
         Just (SummaryMarker _) -> Nothing
         Just (PartMarker {}) -> Nothing
         Nothing -> Nothing
@@ -559,7 +558,7 @@ summaryFinding b =
         , title = b.title
         , why = sentence ("Raised in round " <> roundText b.posted <> " summary.")
         , fix = sentence ("See round " <> roundText b.posted <> " summary.")
-        , exposure = Unstated
+        , exposure = b.exposure
         }
   where
     sentence = knownNonBlank

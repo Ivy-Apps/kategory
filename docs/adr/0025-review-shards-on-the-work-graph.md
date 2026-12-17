@@ -112,8 +112,9 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   lane's slot on a planned shard that left files unread gets a successor
   told which ones. Its `Gap:` lines are logged however it settles.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
-  Not met requirement makes it at least Changes needed. Unverified sets
-  nothing. A review short of the data a verdict needs gives none:
+  Not met requirement makes it at least Changes needed in an engineer's
+  child review; in `pr-review` it alone never changes the verdict.
+  Unverified sets nothing. A review short of the data a verdict needs gives none:
   `Incomplete`, with each shortfall
   ([`Finding.hs`](../../programs/agents/kernel/review/State/Review/Finding.hs)).
 - **`pr-review` is precise over recall.** A finding posted inline or
@@ -161,7 +162,7 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Only quieter | in `pr-review` the clamp never raises a finding's severity | `test/review/State/Review/FindingSpec.hs` |
 | Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `FindingSpec.hs` |
 | Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/VerificationSpec.hs` |
-| Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`, never Mergeable | `VerificationSpec.hs` |
+| Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `test/review/State/Review/RenderSpec.hs` |
 | Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
 ## Consequences

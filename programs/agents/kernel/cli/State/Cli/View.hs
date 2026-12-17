@@ -587,7 +587,7 @@ verifierBrief steps g state agent group = do
                 <> [ ""
                    , "The findings to check:"
                    , -- A verdict line has no Exposure slot: an extra word there fails its parse.
-                     "Check the Exposure too: rate the severity the real exposure supports, and never write Exposure in the verdict line."
+                     "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                    ]
                 <> concatMap
                     findingLines

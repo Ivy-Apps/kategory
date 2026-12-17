@@ -21,6 +21,7 @@ import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Traversable (for)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Golden (golden)
@@ -1588,6 +1589,25 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
+            "reports a proven Major with no exposure stated capped to Minor, beside the severity it proved"
+            $ \world -> do
+                atVerifying [major] world
+                verifierHandsBack world "v1" "1" (verdictsOf [proven major])
+                _ <- succeeded =<< state world ["record", "handback.done"]
+                report <- state world ["report", "review", "--pr", prUrl, "--json"]
+
+                weighedFacts report
+                    `shouldBe` Just
+                        [ Aeson.object
+                            [ "severity" Aeson..= ("minor" :: Text)
+                            , "reportedSeverity" Aeson..= ("major" :: Text)
+                            , "cappedBy" Aeson..= ("exposure" :: Text)
+                            , "exposure" Aeson..= ("unstated" :: Text)
+                            , "verification" Aeson..= ("proven" :: Text)
+                            ]
+                        ]
+
+        it
             "retries a bad quote's group with its reason, then plants its Major once more, the brief giving that reason"
             $ \world -> do
                 atVerifying [major] world
@@ -1692,7 +1712,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldContain` ( rejectedFenced "1.blockers.2: the quote `tail xs` is not on src/Api.hs:2"
                                     <> [ ""
                                        , "The findings to check:"
-                                       , "Check the Exposure too: rate the severity the real exposure supports, and never write Exposure in the verdict line."
+                                       , "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                                        , ""
                                        , "1.blockers.2 src/Api.hs Minor"
                                        ]
@@ -2859,6 +2879,25 @@ reportFields ran =
                 , "shortfalls"
                 ]
         _ -> Nothing
+
+-- | Of each finding the JSON report this printed states, the properties that say how it was weighed.
+weighedFacts :: Ran -> Maybe [Aeson.Value]
+weighedFacts ran = do
+    Aeson.Object report <- Aeson.decodeStrict ran.stdout
+    Aeson.Array findings <- KeyMap.lookup "findings" report
+    for (toList findings) $ \finding -> do
+        Aeson.Object fields <- pure finding
+        Aeson.Object properties <- KeyMap.lookup "properties" fields
+        pure
+            ( Aeson.Object
+                ( KeyMap.filterWithKey
+                    ( \key _ ->
+                        key
+                            `elem` ["severity", "reportedSeverity", "cappedBy", "exposure", "verification"]
+                    )
+                    properties
+                )
+            )
 
 {- | An earlier round's finding, this round's (round 2) and one raised after
 the triage, logged by hand: no command raises one until k6 parses the

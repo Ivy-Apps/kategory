@@ -245,7 +245,7 @@ postedRounds sha observed =
         genericLength
             ( nub
                 [ fid
-                | FindingMarker fid posted' <- ours sha (observed.reviews <> observed.comments)
+                | FindingMarker fid posted' _ <- ours sha (observed.reviews <> observed.comments)
                 , posted' == round'
                 ]
             )
