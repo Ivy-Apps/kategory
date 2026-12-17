@@ -36,9 +36,15 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
   spawns `state next --json` lists, and the spawn hook denies the lead's
   own spawn call and any spawn the ready list does not hold. Otherwise the
   lead spawns (`LeadSpawns`).
+- **Strict refuses protocol, never free text.** Commands, outcome names,
+  line 1 and the hatches are refused in a strict run. The free text of a
+  hand-back, such as findings, verdicts and Exposure words, still parses
+  totally: a format slip never refuses or loses a finding.
 - **Bounded respawn.** A reviewer slot runs 4 attempts (1 + 3 respawns),
   then it is Failed. This holds in every review run. A respawn resumes from
-  the earlier attempt's kernel data.
+  the earlier attempt's kernel data. In `pr-review` the kernel re-plants
+  findings a verifier left unsettled, under a bound; one still unsettled
+  after it, if a triage Blocker or Major, makes the verdict `Incomplete`.
 - **A typed regroup.** `triage.regroup` replaces every `override` fix line
   at triage. At its Fuel cap the run stops as a flow failure.
 - **Strict gather.** Planning needs one skeptic hand-back from the `risk`
@@ -71,6 +77,8 @@ Test paths are under `programs/agents/kernel/`.
   limit, then the job turns red.
 - Child reviews at Max lose 2 attempts per slot: the cap holds in every
   review run.
+- A finding the verifiers never settle posts collapsed, not inline: a real
+  Blocker among them is missed rather than a false one posted.
 - Known gaps:
   - Where the lead spawns, a lead that spawns a 5th agent by hand is not
     stopped. The kernel neither advises nor counts it.
