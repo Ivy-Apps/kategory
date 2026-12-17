@@ -17,6 +17,8 @@
 //
 // The lead's instructions: a root session's system prompt gets them, a
 // subagent's never. opencode.json's instructions would reach every session.
+// A root running as a role that leads a flow gets only the part its role's
+// prompt lacks, so it reads each part once.
 //
 // The skills: OpenCode loads the user's own from ~/.agents, with no switch to
 // stop it. The plugin removes them; the project's .agents/skills still load.
@@ -54,7 +56,7 @@
 // skills and rules gaps are there too):
 // - No agent can stop another: OpenCode has no such tool.
 // - No agent continues another: a reviewer's resume gets a fresh successor.
-//   A `subagent` call with a `task_id` continues one, but its hooks are
+//   A `subagent` call with a `sessionID` continues one, but its hooks are
 //   unprobed.
 // - A child starts at its first model request and stops when its end reaches
 //   its parent: close to Claude Code's SubagentStart and Stop, not the same.
@@ -62,7 +64,7 @@
 //   message's tokens once it completes.
 // - A tool call that fails gets no after-hooks, as no afterTool follows one.
 // - `opencode debug agent --tool` runs no tool hook.
-// - A subagent from an earlier OpenCode run, resumed by its task id, counts
+// - A subagent from an earlier OpenCode run, resumed by its session id, counts
 //   as a lead.
 // - No transcript: OpenCode writes no transcript file.
 // - No launch_dir: a run has no origin. OpenCode never relays.
@@ -94,9 +96,16 @@ import { join } from "node:path";
 const userXdg = JSON.parse(process.env["@userXdgVar@"]);
 
 // Read once, at load, from the config dir the wrapper always names.
-const leadProse = readFileSync(
-  join(process.env.OPENCODE_CONFIG_DIR, "@leadFile@"),
-  "utf8",
+const configFile = (file) =>
+  readFileSync(join(process.env.OPENCODE_CONFIG_DIR, file), "utf8");
+const leadProse = configFile("@leadFile@");
+// A root running as a role that leads a flow: the lead's prose its own
+// prompt does not already hold, by role.
+const roleLeadProse = new Map(
+  Object.entries(JSON.parse('@roleLeadFiles@')).map(([role, file]) => [
+    role,
+    configFile(file),
+  ]),
 );
 
 // Where OpenCode finds the user's own skills, which the plugin removes.
@@ -673,7 +682,9 @@ export default {
       // its session.synthetic came.
       await endFinishedUnder(sessionID, []);
       if ((await rootOf(sessionID)) === sessionID) {
-        request.system.push(textPart(leadProse));
+        request.system.push(
+          textPart(roleLeadProse.get(request.agent) ?? leadProse),
+        );
       }
       request.system.push(...(queued.get(sessionID) ?? []).map(textPart));
       queued.delete(sessionID);

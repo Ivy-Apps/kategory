@@ -364,9 +364,19 @@ let
       folders // lib.mapAttrs (_: profileLib.fold) (slots // givenProfiles)
     );
 
+  # Each role that leads a flow, by name, to the lead's render beside its own:
+  # what a root session running as that role reads on top of its role's
+  # render. Not every lead is a role: `10x` and `architect` have no record.
+  renderLeadByRole =
+    instructions:
+    lib.mapAttrs (_: role: instructionsLib.renderLeadBeside instructions role.instructions) (
+      lib.getAttrs (lib.intersectLists (lib.attrValues flows.leads) (lib.attrNames roles)) roles
+    );
+
   # Law, per row: a role's render holds `file` exactly once if the role is in
   # `holders`, else not at all, and the lead's render (the main session) holds
-  # it once iff `lead`. The base profile is in every setup, and no other
+  # it once iff `lead`. A lead role's render and its lead file together hold it
+  # once if either does. The base profile is in every setup, and no other
   # profile lists these files.
   holdsCheck =
     let
@@ -410,7 +420,16 @@ let
             != expected (lib.elem name holders)
           ) roles
         )
-        ++ lib.optional (held file (instructionsLib.renderLead instructions) != expected lead) "the lead";
+        ++ lib.optional (held file (instructionsLib.renderLead instructions) != expected lead) "the lead"
+        # A root session running as a lead role reads both its role's render
+        # and its lead file: one copy of each file either holds.
+        ++ lib.mapAttrsToList (name: _: "${name} as the lead") (
+          lib.filterAttrs (
+            name: leadFile:
+            held file (instructionsLib.renderRole instructions roles.${name}.instructions ++ leadFile)
+            != expected (lead || lib.elem name holders)
+          ) (renderLeadByRole instructions)
+        );
       wrong = lib.concatMap (row: map (who: "${baseNameOf row.file} in ${who}") (wrongIn row)) table;
     in
     assert lib.assertMsg (
@@ -445,6 +464,7 @@ in
   # docs/adr/0011-agent-compiler.md.
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
+  inherit renderLeadByRole;
 
   # What a host builds its own profile with, for the `profiles` argument:
   # `mkProfile (import ./profile.nix { inherit mkFragment mkInstructions; })`.

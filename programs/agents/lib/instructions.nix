@@ -51,6 +51,17 @@ let
   # The agent leading a session.
   renderLead = instructions: render (instructions.forAll ++ instructions.forLead);
 
+  # The lead's render minus what a role's render already holds: for a session
+  # whose own prompt is that role's render and which leads, so it reads each
+  # fragment once.
+  renderLeadBeside =
+    instructions: fragments:
+    render (
+      lib.subtractLists (instructions.forAll ++ instructions.forRole ++ fragments) (
+        instructions.forAll ++ instructions.forLead
+      )
+    );
+
   # A subagent role: `forAll`, `forRole`, then its own fragments (its prose and
   # topics).
   renderRole =
@@ -144,6 +155,11 @@ let
         "/t.md"
       ]
     ) "instructions: the role render is not a stable sort by layer";
+    assert lib.assertMsg (
+      renderLeadBeside (append (append a b) c) [ (at "role" "r") ] == [
+        "/c.md"
+      ]
+    ) "instructions: the lead render beside a role holds a fragment the role's render holds, or lost one";
     assert lib.assertMsg (throws (
       at "chapter" "x"
     )) "instructions: mkFragment accepted an unknown layer";
@@ -156,6 +172,7 @@ in
     empty
     append
     renderLead
+    renderLeadBeside
     renderRole
     check
     ;
