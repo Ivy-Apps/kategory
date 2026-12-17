@@ -284,6 +284,19 @@ spec = describe "v_usage" $ do
                 map (`column` runTokens) ["input_tokens", "output_tokens"]
                     `shouldBe` [["400"], ["27"]]
 
+        it "counts the requests of a subagent no span binds, as no span's end reports totals" $
+            withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (locked run (const (toList contextRun, ())))
+                stored
+                    dir
+                    [ (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
+                    , lead "lead" "s1" 0 (Hook Nothing Nothing)
+                    ]
+                runTokens <-
+                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
+                map (`column` runTokens) ["input_tokens", "output_tokens"]
+                    `shouldBe` [["200"], ["40"]]
+
         it "counts a run's tokens as its spans' totals plus its lead's requests" $
             withSystemTempDirectory "state-usage" $ \dir -> do
                 atStore
