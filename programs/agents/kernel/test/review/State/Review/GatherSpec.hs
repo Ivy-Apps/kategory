@@ -37,7 +37,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding
 import State.Review.FindingGen (genPath)
-import State.Review.Fixtures (attribute, findingId, line, path, text)
+import State.Review.Fixtures (attribute, diffFile, findingId, line, path, text)
 import State.Review.Gather (
     Anchor (..),
     DiffFolder (..),
@@ -66,8 +66,10 @@ import State.Review.Gather (
     similarPrsQuery,
  )
 import State.Review.Log (BodyKind (..), Change (..), DiffFile (..), Source (..))
+import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
 import State.Review.Skip (Filter (..))
+import State.Review.TestCode (TestMarks (..), noMarks)
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -692,10 +694,49 @@ spec = describe "State.Review.Gather" $ do
             "reads each file's change, filter and hunks: the first filter in order of those marking it"
             $ diffIndex folder
                 `shouldBe` Right
-                    [ DiffFile (path "src/limiter.ts") Modified Nothing [Hunk 1 2, Hunk 40 0]
-                    , DiffFile (path "src/new.ts") (Renamed (path "src/ölder.ts")) (Just Noise) []
-                    , DiffFile (path "gen/api.ts") Added (Just Generated) [Hunk 1 1]
+                    [ diffFile (path "src/limiter.ts") Modified Nothing [Hunk 1 2, Hunk 40 0]
+                    , diffFile (path "src/new.ts") (Renamed (path "src/ölder.ts")) (Just Noise) []
+                    , diffFile (path "gen/api.ts") Added (Just Generated) [Hunk 1 1]
                     ]
+
+        it
+            "reads each file's review-test attribute, and the Rust test modules its hunks show"
+            $ map (\file -> (file.path, file.marks))
+                <$> diffIndex
+                    ( changedFolder
+                        ( attribute "src/helpers.ts" "review-test" "set"
+                            <> attribute "tests/real.ts" "review-test" "unset"
+                        )
+                        [ ("A", path "src/lib.rs", "pub fn a() {}" : rustTests)
+                        , ("A", path "src/helpers.ts", ["export const a = 1;"])
+                        , ("A", path "tests/real.ts", ["export const b = 2;"])
+                        , ("A", path "src/lib.py", rustTests)
+                        ]
+                    )
+                `shouldBe` Right
+                    [ (path "src/lib.rs", noMarks {testSpans = [spanning (line 2) (line 5)]})
+                    , (path "src/helpers.ts", noMarks {testAttr = Set})
+                    , (path "tests/real.ts", noMarks {testAttr = Unset})
+                    , (path "src/lib.py", noMarks)
+                    ]
+
+        it "reads a Rust hunk inside a test module by its header's funcname" $
+            let (index, diff) =
+                    sectionsOf
+                        [
+                            ( path "src/lib.rs"
+                            ,
+                                [ "@@ -40,4 +40,5 @@ mod tests {"
+                                , "     fn t() {"
+                                , "+        assert!(true);"
+                                , "     }"
+                                , " }"
+                                , " fn after() {}"
+                                ]
+                            )
+                        ]
+             in map (.marks) <$> diffIndex (DiffFolder index "M\tsrc/lib.rs\n" diff "")
+                    `shouldBe` Right [noMarks {testSpans = [spanning (line 40) (line 43)]}]
 
         it "leaves out a path a finding cannot name" $
             diffIndex
@@ -721,7 +762,7 @@ spec = describe "State.Review.Gather" $ do
             let (index, diff) = diffOf files
                 status = Text.concat ["M\t" <> pathText p <> "\n" | (p, _) <- files]
             diffIndex (DiffFolder index status diff "")
-                === Right [DiffFile p Modified Nothing hunks | (p, hunks) <- files]
+                === Right [diffFile p Modified Nothing hunks | (p, hunks) <- files]
 
         it "refuses attributes that end mid-entry" $
             diffIndex folder {attributes = "gen/api.ts\0linguist-generated\0"}
@@ -1291,6 +1332,10 @@ changedFolder attributes files =
 -- | What 'diffIndex' marks each file of the folder with, by path.
 filters :: DiffFolder -> Either String [(Path, Maybe Filter)]
 filters = fmap (map (\file -> (file.path, file.filtered))) . diffIndex
+
+-- | A Rust test module, its attribute on the first line.
+rustTests :: [Text]
+rustTests = ["#[cfg(test)]", "mod tests {", "    fn t() {}", "}"]
 
 -- | An SQLx offline query file: Linguist marks it generated.
 sqlx :: Text

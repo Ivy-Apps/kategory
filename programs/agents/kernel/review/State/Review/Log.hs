@@ -84,6 +84,7 @@ module State.Review.Log (
     bodyKindText,
     Diff (..),
     DiffFile (..),
+    locationCode,
     Change (..),
     ChangeCase (..),
     changeCase,
@@ -91,7 +92,7 @@ module State.Review.Log (
 ) where
 
 import Data.Either (partitionEithers, rights)
-import Data.Foldable (maximumBy, toList)
+import Data.Foldable (find, maximumBy, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -121,6 +122,7 @@ import State.Review.Finding (
     FindingNo,
     Line,
     LineCount (..),
+    Location,
     Path,
     Round,
     Shortfall (..),
@@ -130,6 +132,7 @@ import State.Review.Finding (
     findingNosPast,
     firstRound,
     lineAt,
+    locationPath,
     newDecision,
     nextRound,
     parseNewDecision,
@@ -142,6 +145,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
+import State.Review.TestCode (Code, TestMarks, markedCode, noMarks)
 import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
@@ -1203,11 +1207,25 @@ sourceKindText = \case
     BodyOf kind -> bodyKindText kind
 
 {- | A file of the diff: how it changed, the filter that marked it, if one
-did, and its hunks.
+did, what marks its test code, and its hunks.
 -}
 data DiffFile = DiffFile
-    {path :: Path, change :: Change, filtered :: Maybe Filter, hunks :: [Hunk]}
+    { path :: Path
+    , change :: Change
+    , filtered :: Maybe Filter
+    , marks :: TestMarks
+    , hunks :: [Hunk]
+    }
     deriving stock (Eq, Show)
+
+{- | Whether a location is test code, by the marks gather read of its file in
+the diff. A path outside the diff has none: its path alone decides.
+-}
+locationCode :: [DiffFile] -> Location -> Code
+locationCode files location =
+    markedCode
+        (maybe noMarks (.marks) (find ((== locationPath location) . (.path)) files))
+        location
 
 -- | A file's change as @git diff --name-status@ tells it: a rename or copy from its source path.
 data Change = Added | Modified | Deleted | Renamed Path | Copied Path | TypeChanged
