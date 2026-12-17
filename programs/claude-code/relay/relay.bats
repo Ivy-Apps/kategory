@@ -23,7 +23,11 @@ case "$1 $2 ${3-}" in
   "relay successor "*) echo "successor dir: ${SUCCESSOR_DIR:-$(pwd -P)}" ;;
   "relay await bound")
     echo "state $*"
-    [ -z "${END_ON_BOUND-}" ] || kill -KILL "$END_ON_BOUND"
+    if [ -n "${END_ON_BOUND-}" ]; then
+      kill -KILL "$END_ON_BOUND"
+      # Until the suite reaps it, kill -0 still finds it: return only once it is gone, as a real exit during the wait is.
+      for _ in $(seq 100); do kill -0 "$END_ON_BOUND" 2>/dev/null || break; sleep 0.1; done
+    fi
     exit "${BOUND_EXIT:-0}" ;;
   "relay await idle") echo "state $*"; exit "${IDLE_EXIT:-0}" ;;
 esac'
