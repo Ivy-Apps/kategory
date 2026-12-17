@@ -543,7 +543,7 @@ spec = describe "State.Review.Report" $ do
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
                             :| [ spawned reviewer "Reviewer: G1" (Just "claude-opus-4-5")
-                               , spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                               , skepticSpawned
                                , spawned (AgentRole "verifier") "Verifier: 1" (Just "claude-haiku-4-5")
                                , spawned (AgentRole "implementer") "Build the cache" Nothing
                                ]
@@ -608,7 +608,7 @@ spec = describe "State.Review.Report" $ do
                     )
                     ( logOf
                         ( spawned reviewer "Reviewer: G1" Nothing
-                            :| [ spawned (AgentRole "skeptic") "Risk: the cache" Nothing
+                            :| [ skepticSpawned
                                , spawned (AgentRole "verifier") "Verifier: 1" Nothing
                                , spawned (AgentRole "verifier") "Verifier: 2" Nothing
                                ]
@@ -1012,6 +1012,10 @@ spec = describe "State.Review.Report" $ do
                 }
     reviewer = AgentRole "reviewer"
     spawned role brief model = SpanStarted (spanStart role brief model Fresh)
+    -- The pre-mortem's skeptic joins the researchers' fan, as the flow's table lists it.
+    skepticSpawned =
+        let start = spanStart (AgentRole "skeptic") "Risk: the cache" Nothing Fresh
+         in SpanStarted start {family = AgentRole "researcher"}
     -- A reviewer resumed in place, continuing the span at this seq.
     continued span' brief model =
         SpanStarted (spanStart reviewer brief model (Continues (SpanId span')))
