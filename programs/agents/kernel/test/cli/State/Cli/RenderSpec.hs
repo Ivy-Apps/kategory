@@ -1,6 +1,7 @@
 module State.Cli.RenderSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -240,6 +241,16 @@ spec = describe "State.Cli.Render" $ do
                            , Nothing
                            , Nothing
                            )
+
+        it "gives every flow's lead its rows, printed for its run or pasted in its file" $
+            [ flow
+            | flow <- [minBound .. maxBound]
+            , let lead = Lead (leadOf flow)
+                  printed = isJust (fuelBlock flow Balanced)
+                  pasted = fuelRendered lead == fuel lead
+            , printed == pasted
+            ]
+                `shouldBe` []
 
         it
             "gives every cap a level sets differently, of every flow's meters and the work graph, to some role's rows"

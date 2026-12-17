@@ -2063,6 +2063,12 @@ runAnswer steps call found want = case want of
                      in ( map (.envelope) restart <> new
                         , recordedLines restart
                             <> showRun steps after.g after.state (keptLines after)
+                            -- A compaction dropped the rows @state next@ printed once: print them again.
+                            <> foldMap
+                                ("\n" <>)
+                                ( Render.fuelBlock (runFlowName after.state.start.flow)
+                                    =<< after.state.fuel
+                                )
                             <> out.text
                         )
     SpawnRole spawned spawn origin earlier -> do

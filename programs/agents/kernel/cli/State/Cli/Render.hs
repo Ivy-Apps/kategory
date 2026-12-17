@@ -192,11 +192,18 @@ data FuelSource = Pasted | Printed
 
 fuelSource :: FuelRole -> FuelSource
 fuelSource = \case
-    Lead lead -> if lead `elem` printedLeads then Printed else Pasted
+    Lead lead -> leadSource lead
     Researcher -> Pasted
     Refactorer -> Pasted
-  where
-    printedLeads = [leadOf flow | flow <- [minBound .. maxBound], Printed <- [flowSource flow]]
+
+{- | Where a lead reads its rows, keyed on the lead since one file holds them
+for every flow it leads: printed only when each of its flows prints them, so
+a lead of mixed flows pastes them all rather than lose one flow's.
+-}
+leadSource :: LeadRole -> FuelSource
+leadSource lead
+    | all ((== Printed) . flowSource) (leadFlows lead) = Printed
+    | otherwise = Pasted
 
 {- | Where the lead of a flow reads its rows: exhaustive, so a new flow
 decides. The review-lead is spawned as a worker, often with no
@@ -227,12 +234,13 @@ fuelRendered fuelRole = case fuelSource fuelRole of
 at its level: its lead's rows at that level alone, when its file pastes none.
 -}
 fuelBlock :: FlowName -> Fuel -> Maybe Text
-fuelBlock flow level = case fuelSource lead of
+fuelBlock flow level = case leadSource lead of
     Printed ->
-        Just ("Your Fuel rows at " <> fuelLabel level <> ":\n\n" <> fuelAt level lead)
+        Just
+            ("Your Fuel rows at " <> fuelLabel level <> ":\n\n" <> fuelAt level (Lead lead))
     Pasted -> Nothing
   where
-    lead = Lead (leadOf flow)
+    lead = leadOf flow
 
 -- | The role's Fuel tables with a column per level, as its file pastes them.
 fuel :: FuelRole -> Text
