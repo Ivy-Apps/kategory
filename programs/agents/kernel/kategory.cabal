@@ -32,6 +32,7 @@ library category
   import:          shared-properties
   hs-source-dirs:  category
   exposed-modules:
+    State.Category.Compact
     State.Category.Effect
     State.Category.Flow
     State.Category.Fuel
@@ -402,6 +403,7 @@ library category-testlib
   exposed-modules:    CategorySpecs
   other-modules:
     State.ArchitectureSpec
+    State.Category.CompactSpec
     State.Category.FuelSpec
 
   build-depends:

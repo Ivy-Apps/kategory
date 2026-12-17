@@ -7,6 +7,7 @@ import Data.Foldable (for_, toList)
 import Data.List (sort)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
@@ -37,6 +38,7 @@ import State.Review.Finding (
     Round,
     Severity (..),
     Shortfall (..),
+    Stage (..),
     Stated (..),
     Verdict (..),
     atLine,
@@ -99,6 +101,7 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     anchored,
     codeSpan,
@@ -123,7 +126,7 @@ import State.Review.Verification (
     Verification (..),
  )
 import State.Run.Id (seamsShard)
-import State.Step.Artifact (Judgement (..), nonBlankText)
+import State.Step.Artifact (Judgement (..), Sha (..), Url (..), nonBlankText)
 import Test.Hspec (
     Spec,
     describe,
@@ -278,6 +281,7 @@ spec = describe "State.Review.Render" $ do
                             [ (path "big.lock", Filtered Generated)
                             , (apiTest, Deferred (text "next round"))
                             ]
+                        , requirements = Map.singleton (rid "R1") (Met, Nothing)
                         }
                 summary = summaryOf (rendered Map.empty view)
                 headings =
@@ -289,6 +293,7 @@ spec = describe "State.Review.Render" $ do
                     , "<summary>Deferred files (1)</summary>"
                     , "### Not blocking (1)"
                     , "<summary>What this PR does</summary>"
+                    , "<summary>Requirements (1)</summary>"
                     , "<summary>Why this verdict</summary>"
                     , "<summary>Nits (1)</summary>"
                     , "<summary>How this review ran</summary>"
@@ -372,10 +377,39 @@ spec = describe "State.Review.Render" $ do
                     "<details><summary>Files not read (2)</summary>\n\n- `docs/guide.md`\n\n- `src/store.ts`\n\n</details>"
 
     describe "summary" $ do
-        it "opens with the verdict, one impact sentence and the counts" $
-            Text.unlines
-                (take 5 (Text.lines (summaryOf (rendered limiterHunks changesNeededView))))
-                `shouldBe` "## 🟠 Changes needed\n\n1 major finding should be fixed before merge, and 1 requirement is not met.\n\n**2 findings** · 1 nit · read 9 of 10 files\n"
+        it
+            "opens with the verdict, one impact sentence, the reviewed commit and the counts"
+            $ Text.unlines
+                (take 7 (Text.lines (summaryOf (rendered limiterHunks changesNeededView))))
+                `shouldBe` "## 🟠 Changes needed\n\n1 major finding should be fixed before merge, and 1 requirement is not met.\n\nReviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)\n\n**2 findings** · 1 nit · read 9 of 10 files\n"
+
+        it "names no commit before gather logged one" $
+            summaryOf (rendered Map.empty (viewOf []) {headSha = Nothing})
+                `shouldNotSatisfy` Text.isInfixOf "Reviewed commit"
+
+        it "names no commit of a PR outside GitHub, whose repo it cannot link" $
+            summaryOf
+                ( rendered
+                    Map.empty
+                    (viewOf []) {pr = Url "https://gitlab.com/o/r/-/merge_requests/1"}
+                )
+                `shouldNotSatisfy` Text.isInfixOf "Reviewed commit"
+
+        it
+            "lists each requirement's verdict as an emoji and its word, collapsed, with the reviewers' reason"
+            $ do
+                let view =
+                        (viewOf [])
+                            { requirements =
+                                Map.fromList
+                                    [ (rid "R1", (Met, Just (text "Each client gets its own limit.")))
+                                    , (rid "R2", (NotMet, Nothing))
+                                    , (rid "R3", (Unverified, Just (text "No test reaches it.")))
+                                    ]
+                            }
+                summaryOf (rendered Map.empty view)
+                    `shouldSatisfy` Text.isInfixOf
+                        "<details><summary>Requirements (3)</summary>\n\n- ✅ Met · R1: Each client gets its own limit.\n\n- ❌ Not met · R2\n\n- ❔ Unverified · R3: No test reaches it.\n\n</details>"
 
         it "needs changes for a requirement Not met, with only a Minor kept" $ do
             let view =
@@ -534,18 +568,47 @@ spec = describe "State.Review.Render" $ do
                 (`Text.isInfixOf` summary)
                 [ "more finding"
                 , "What this PR does"
+                , "Requirements"
                 , "Files not read"
                 , "Discarded"
                 , "Nits"
                 , "Since last review"
                 ]
-                `shouldBe` replicate 6 False
+                `shouldBe` replicate 7 False
 
         it
-            "tells how the review ran: round, fuel, wall time, reviewer slots by model and each spender's tokens"
-            $ summaryOf (rendered Map.empty (viewOf []))
+            "tells how the review ran: round, fuel, wall time, subagents by spender and model, files read, this round's funnel and each spender's tokens"
+            $ summaryOf
+                ( rendered
+                    Map.empty
+                    (viewOf funnelFindings)
+                        { verifications = funnelVerdicts
+                        , discardedConcerns = [(Concern ("A note" :| []), Discard OutsideDiff Nothing)]
+                        }
+                )
                 `shouldSatisfy` Text.isInfixOf
-                    "<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Max · 12m 34s\n\n5 reviewers: 2 on claude-opus-4-5 · 2 on claude-sonnet-4-5 · 1 on the default model\n\nReviewer tokens: 182400 in (150000 cached) · 9310 out (incl. reasoning)\n\nSkeptic tokens: 30000 in · 1200 out (incl. reasoning)\n\nVerifier tokens: 52000 in (40000 cached) · 2100 out (incl. reasoning)\n\n</details>"
+                    "<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Max · 12m 34s\n\n8 subagents: 5 reviewers · 1 skeptic · 2 verifiers\n\nModels: 3 on claude-opus-4-5 · 4 on claude-sonnet-4-5 · 1 on the default model\n\nRead 2 of 2 files\n\nThis round: 5 raised → 3 kept → 1 proven · 1 disproven · 1 unchecked\n\nSubagent tokens:\n- 5 reviewers: 182K in (82% cached) · 9.3K out\n- 1 skeptic: 30K in · 1.2K out\n- 2 verifiers: 52K in (77% cached) · 2.1K out\n\n</details>"
+
+        it "shows no funnel before the lead triaged" $
+            summaryOf
+                ( rendered
+                    Map.empty
+                    (viewOf funnelFindings) {shortfalls = [NotTerminal Untriaged]}
+                )
+                `shouldNotSatisfy` Text.isInfixOf "This round:"
+
+        it "ends the funnel at kept when this round kept no finding" $
+            summaryOf (rendered Map.empty (viewOf []))
+                `shouldSatisfy` Text.isInfixOf "\n\nThis round: 0 raised → 0 kept\n\n"
+
+        it "shows no cached share past the input, nor of no input" $
+            for_ [Tokens 100 (Just 101) 5, Tokens 0 (Just 0) 5] $ \tokens ->
+                summaryOf
+                    ( rendered
+                        Map.empty
+                        (ranWith (tokensOnly (Map.singleton Reviewers tokens)))
+                    )
+                    `shouldNotSatisfy` Text.isInfixOf "cached"
 
         it "states the wall time in whole seconds, from the first unit not zero" $
             for_ [(0, "0s"), (59.9, "59s"), (3600, "1h 0m 0s"), (3725, "1h 2m 5s")] $ \(time, spelled) ->
@@ -554,7 +617,7 @@ spec = describe "State.Review.Render" $ do
 
         it "omits the tokens when no spender's are known" $
             summaryOf
-                (rendered Map.empty (ranWith (\facts -> facts {tokens = Map.empty})))
+                (rendered Map.empty (ranWith (tokensOnly Map.empty)))
                 `shouldNotSatisfy` Text.isInfixOf "tokens"
 
         it "omits one spender's tokens alone when its are not known" $ do
@@ -562,20 +625,43 @@ spec = describe "State.Review.Render" $ do
                     summaryOf
                         ( rendered
                             Map.empty
-                            (ranWith (\facts -> facts {tokens = Map.delete Skeptic facts.tokens}))
+                            ( ranWith
+                                ( \facts ->
+                                    facts
+                                        { spent = Map.adjust (\spent -> spent {tokens = Nothing}) Skeptic facts.spent
+                                        }
+                                )
+                            )
                         )
-            summary `shouldNotSatisfy` Text.isInfixOf "Skeptic tokens"
-            summary `shouldSatisfy` Text.isInfixOf "Verifier tokens"
+            summary `shouldNotSatisfy` Text.isInfixOf "- 1 skeptic:"
+            summary `shouldSatisfy` Text.isInfixOf "- 2 verifiers:"
 
-        it "omits the cached part of the reviewers' input when it is not known" $
+        it "omits the cached share of the reviewers' input when it is not known" $
             summaryOf
                 ( rendered
                     Map.empty
                     ( ranWith
-                        (\facts -> facts {tokens = Map.singleton Reviewers (Tokens 182400 Nothing 9310)})
+                        (tokensOnly (Map.singleton Reviewers (Tokens 182400 Nothing 9310)))
                     )
                 )
-                `shouldSatisfy` Text.isInfixOf "Reviewer tokens: 182400 in · 9310 out (incl. reasoning)\n"
+                `shouldSatisfy` Text.isInfixOf "- 5 reviewers: 182K in · 9.3K out\n"
+
+        it "names a spawn's model as given, the default for none, and counts each spawn" $
+            summaryOf
+                ( rendered
+                    Map.empty
+                    ( ranWith
+                        ( \facts ->
+                            facts {spent = Map.singleton Verifiers (Spent (Nothing :| [Nothing]) Nothing)}
+                        )
+                    )
+                )
+                `shouldSatisfy` Text.isInfixOf
+                    "\n\n2 subagents: 2 verifiers\n\nModels: 2 on the default model\n\n"
+
+        it "states no subagent and no model when the run spawned none" $
+            summaryOf (rendered Map.empty (ranWith (\facts -> facts {spent = Map.empty})))
+                `shouldSatisfy` Text.isInfixOf "\n\n0 subagents\n\nRead 2 of 2 files\n\n"
 
         it
             "tells new, still open, fixed and refuted findings apart since the last review"
@@ -673,10 +759,8 @@ spec = describe "State.Review.Render" $ do
                             Map.empty
                             ( ranWith $ \ran ->
                                 ran
-                                    { reviewers =
-                                        Map.singleton
-                                            (Slot (LaneId BlockersLane) WholeDiff)
-                                            (Set.singleton (text "@alice <!-- x"))
+                                    { spent =
+                                        Map.singleton Reviewers (Spent (Just (text "@alice <!-- x") :| []) Nothing)
                                     }
                             )
                         )
@@ -955,6 +1039,89 @@ spec = describe "State.Review.Render" $ do
             bodyBytes cut `shouldSatisfy` (<= 1000)
 
     describe "properties" $ do
+        it
+            "counts this round's findings in the funnel, its buckets summing to the kept ones"
+            $ hedgehog
+            $ do
+                (current, hunks, findings) <- forAll genReview
+                checked <- forAll (Gen.subsequence [f.id | (f, _) <- findings])
+                verdicts <-
+                    forAll (traverse (\fid -> (fid,) <$> Gen.element anyVerdict) checked)
+                let review =
+                        rendered
+                            hunks
+                            (viewWith current findings) {verifications = Map.fromList verdicts}
+                    thisRound = [decision | (f, decision) <- findings, f.id.round == current]
+                    keptNow = length [() | Kept _ _ <- thisRound]
+                annotate (Text.unpack review.summary)
+                case funnelCounts review.summary of
+                    Just (raised, kept, buckets) -> do
+                        (raised, kept) === (length thisRound, keptNow)
+                        sum buckets === keptNow
+                    Nothing -> failure
+
+        it "states as many subagents as the run spawned, by spender and by model" $
+            hedgehog $ do
+                spans <-
+                    forAll
+                        ( Gen.list
+                            (Range.linear 0 12)
+                            ( (,)
+                                <$> Gen.element [Reviewers, Skeptic, Verifiers]
+                                <*> Gen.element [Nothing, Just (text "claude-opus-4-5"), Just (text "a b")]
+                            )
+                        )
+                let summary =
+                        summaryOf
+                            ( rendered
+                                Map.empty
+                                ( ranWith
+                                    ( \facts ->
+                                        facts
+                                            { spent =
+                                                Map.fromListWith (flip (<>)) [(s, Spent (m :| []) Nothing) | (s, m) <- spans]
+                                            }
+                                    )
+                                )
+                            )
+                    lines' = Text.lines summary
+                    subagents = [l | l <- lines', " subagent" `Text.isInfixOf` l]
+                    models = [rest | l <- lines', Just rest <- [Text.stripPrefix "Models: " l]]
+                annotate (Text.unpack summary)
+                case subagents of
+                    [l] -> do
+                        let (printed, bySpender) = Text.breakOn ": " l
+                        countOf printed === Just (length spans)
+                        fmap sum (traverse countOf (dotted (Text.drop 2 bySpender)))
+                            === Just (length spans)
+                    _ -> failure
+                fmap sum (traverse countOf (concatMap dotted models)) === Just (length spans)
+
+        it
+            "shows a cached share exactly when the cached input is known and within the input"
+            $ hedgehog
+            $ do
+                input <- forAll (Gen.integral (Range.exponential 0 10_000_000))
+                cached <-
+                    forAll
+                        ( Gen.maybe
+                            ( Gen.frequency
+                                [ (3, Gen.integral (Range.linear 0 input))
+                                , (1, Gen.integral (Range.linear (input + 1) (input * 2 + 1)))
+                                ]
+                            )
+                        )
+                let summary =
+                        summaryOf
+                            ( rendered
+                                Map.empty
+                                ( ranWith
+                                    (tokensOnly (Map.singleton Reviewers (Tokens input cached 7)))
+                                )
+                            )
+                Text.isInfixOf "% cached" summary
+                    === maybe False (\c -> input > 0 && c <= input) cached
+
         it
             "bullets each kept finding once, and posts it inline exactly when it is on lines of this round's file that has a hunk line"
             $ hedgehog
@@ -1356,7 +1523,7 @@ genHostileView = do
     why <- Gen.maybe genReviewText
     concerns <- Gen.list (Range.linear 0 3) ((,) <$> genConcern <*> genDiscard)
     deferral <- genReviewText
-    models <- Gen.set (Range.linear 0 3) genReviewText
+    models <- Gen.nonEmpty (Range.linear 1 3) (Gen.maybe genReviewText)
     let base = viewWith current findings
     pure
         ( hunks
@@ -1367,7 +1534,7 @@ genHostileView = do
             , skipped = [(docs, Deferred deferral)]
             , ran =
                 base.ran
-                    { reviewers = Map.singleton (Slot (LaneId BlockersLane) WholeDiff) models
+                    { spent = Map.singleton Reviewers (Spent models Nothing)
                     }
             }
         )
@@ -1527,32 +1694,47 @@ viewOf = viewWith (round' 2)
 ranWith :: (RunFacts -> RunFacts) -> ReviewView
 ranWith change = (viewOf []) {ran = change (viewOf []).ran}
 
+-- | The run's facts with these tokens alone known, each spender's spawns kept.
+tokensOnly :: Map Spender Tokens -> RunFacts -> RunFacts
+tokensOnly known facts =
+    facts
+        { spent =
+            Map.mapWithKey
+                (\spender spent -> spent {tokens = Map.lookup spender known})
+                facts.spent
+        }
+
 viewWith :: Round -> [(Finding FindingId, Decision)] -> ReviewView
 viewWith current findings =
     ReviewView
         { round = current
         , pr = prUrl
+        , headSha = Just (Sha "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432")
         , fuel = Max
         , ran =
             RunFacts
-                { reviewers =
+                { spent =
                     Map.fromList
-                        [ (Slot (LaneId BlockersLane) WholeDiff, Set.singleton (text "claude-opus-4-5"))
-                        , (Slot (LaneId TestsLane) WholeDiff, Set.singleton (text "claude-sonnet-4-5"))
-                        ,
-                            ( Slot (LaneId TestsLane) (Planned seamsShard)
-                            , Set.singleton (text "claude-sonnet-4-5")
+                        [
+                            ( Reviewers
+                            , Spent
+                                (opus :| [sonnet, sonnet, opus, Nothing])
+                                (Just Tokens {input = 182400, cached = Just 150000, output = 9310})
                             )
-                        , (Slot (GroupId 1) WholeDiff, Set.singleton (text "claude-opus-4-5"))
-                        , (Slot (GroupId 2) WholeDiff, Set.empty)
+                        ,
+                            ( Skeptic
+                            , Spent
+                                (opus :| [])
+                                (Just Tokens {input = 30000, cached = Nothing, output = 1200})
+                            )
+                        ,
+                            ( Verifiers
+                            , Spent
+                                (sonnet :| [sonnet])
+                                (Just Tokens {input = 52000, cached = Just 40000, output = 2100})
+                            )
                         ]
                 , wallTime = 754
-                , tokens =
-                    Map.fromList
-                        [ (Reviewers, Tokens {input = 182400, cached = Just 150000, output = 9310})
-                        , (Skeptic, Tokens {input = 30000, cached = Nothing, output = 1200})
-                        , (Verifiers, Tokens {input = 52000, cached = Just 40000, output = 2100})
-                        ]
                 }
         , assessment = Just (text "This PR adds rate limiting to the API.")
         , findings
@@ -1571,6 +1753,9 @@ viewWith current findings =
         , verifications = Map.empty
         , standings = Map.empty
         }
+  where
+    opus = Just (text "claude-opus-4-5")
+    sonnet = Just (text "claude-sonnet-4-5")
 
 limiter, apiTest, docs :: Path
 limiter = path "src/limiter.ts"
@@ -1608,6 +1793,38 @@ provenAt triaged proven =
 
 disproven :: Verification
 disproven = Disproven (reason "The limit holds across restarts.") resetQuote
+
+-- | One verdict of each case.
+anyVerdict :: [Verification]
+anyVerdict =
+    [ Proven Minor resetQuote Nothing FixKept
+    , Unproven (reason "No test shows it.")
+    , disproven
+    ]
+
+-- | The funnel's counts as the summary prints them: raised, kept and each bucket's; none unless one funnel shows.
+funnelCounts :: Text -> Maybe (Int, Int, [Int])
+funnelCounts summary =
+    case [ rest | l <- Text.lines summary, Just rest <- [Text.stripPrefix "This round: " l]
+         ] of
+        [funnel] -> case Text.splitOn " → " funnel of
+            raised : kept : buckets ->
+                (,,)
+                    <$> countOf raised
+                    <*> countOf kept
+                    <*> traverse countOf (concatMap dotted buckets)
+            _ -> Nothing
+        _ -> Nothing
+
+-- | The items of a @ · @ list, none in an empty one.
+dotted :: Text -> [Text]
+dotted = filter (not . Text.null) . Text.splitOn " · "
+
+-- | The count a text opens with, as in @3 proven@.
+countOf :: Text -> Maybe Int
+countOf counted = case Text.words counted of
+    word : _ | [(n, "")] <- readDec (Text.unpack word) -> Just n
+    _ -> Nothing
 
 resetQuote :: Evidence
 resetQuote = quoted "src/limiter.ts" 42 "reset()"
@@ -1650,6 +1867,27 @@ minorAt k =
         }
     , Kept Minor Tests
     )
+
+{- | Round 2: three Minors kept, one discarded, and one kept from round 1,
+which no funnel of round 2 counts.
+-}
+funnelFindings :: [(Finding FindingId, Decision)]
+funnelFindings =
+    [ minorAt 1
+    , minorAt 2
+    , minorAt 3
+    , (fst (minorAt 4), Dropped (Discarded (Discard OutsideDiff Nothing)))
+    , (resets {id = findingId "1.regressions.1"}, Kept Major Other)
+    ]
+
+-- | The first Minor of 'funnelFindings' proven, the second and round 1's Major disproven, the third unchecked.
+funnelVerdicts :: Map.Map FindingId Verification
+funnelVerdicts =
+    Map.fromList
+        [ ((fst (minorAt 1)).id, Proven Minor resetQuote Nothing FixKept)
+        , ((fst (minorAt 2)).id, disproven)
+        , (findingId "1.regressions.1", disproven)
+        ]
 
 -- | Round 3: the earlier findings are fixed, the one new finding is dropped, and one verdict has no reason.
 cleanView :: ReviewView

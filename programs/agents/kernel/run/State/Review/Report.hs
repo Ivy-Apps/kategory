@@ -6,6 +6,7 @@ lead suppressed it. The JSON is 'schemaName''s.
 -}
 module State.Review.Report (
     ReviewReport (..),
+    reportHead,
     Outcome (..),
     Unfinished (..),
     Latest (..),
@@ -30,7 +31,7 @@ import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -102,6 +103,7 @@ import State.Review.Render (
     ReviewView (..),
     RunFacts (..),
     Spender (..),
+    Spent (..),
     Tokens (..),
     keptFinding,
     markdownText,
@@ -151,12 +153,14 @@ import State.Step.Fan (skeptic)
 data ReviewReport = ReviewReport
     { run :: RunId
     , pr :: Url
-    , headSha :: Maybe Sha
-    -- ^ None before gather read the diff, and in a log an older kernel wrote.
     , round :: Round
     , outcome :: Outcome
     }
     deriving stock (Eq, Show)
+
+-- | The commit the review read, its view's own ('ReviewView' headSha): none before gather, and in a log an older kernel wrote.
+reportHead :: ReviewReport -> Maybe Sha
+reportHead report = (snd (postedView report.outcome)).headSha
 
 {- | A review is final once its run finished: then the review it posts, from
 the diff's hunks and the view. Until then, the review as far as it got.
@@ -185,7 +189,6 @@ reviewReport pr events state =
     ReviewReport
         state.run
         pr
-        ((.headSha) =<< Log.diffOf state.review)
         (Log.currentRound state.review)
         <$> case standingOf state of
             RunActive -> Right (Unfinished Going latest)
@@ -240,30 +243,27 @@ reviewReport pr events state =
             , (Keyed rid _, judgement) <- Map.toList picks.verdicts
             ]
 
-{- | How the run went, from its whole log. A reviewer span is one whose
-brief names a slot ('Reviewer.briefSlot'); 'spenderOf' says whose tokens
-each span spent. A spender's tokens sum the spans whose end reported both
-counts: a span that reported none, as a failed one, adds nothing.
+{- | How the run went, from its whole log. 'spenderOf' says whose spawn
+each span is: each counts, a retry too, in log order. A spender's tokens
+sum the spans whose end reported both counts: a span that reported none,
+as a failed one, adds nothing.
 -}
 runFacts :: NonEmpty Envelope -> RunFacts
 runFacts events =
     RunFacts
-        { reviewers =
+        { spent =
             Map.fromListWith
-                Set.union
-                [ (slot, foldMap Set.singleton (modelName =<< start.model))
-                | (_, start) <- spans
-                , Just slot <- [Reviewer.briefSlot start.family start.brief]
-                ]
-        , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
-        , tokens =
-            Map.fromListWith
-                (<>)
-                [ (spender, used)
+                (flip (<>))
+                [ ( spender
+                  , Spent
+                        { models = (modelName =<< start.model) :| []
+                        , tokens = tokensOf =<< Map.lookup span' usages
+                        }
+                  )
                 | (span', start) <- spans
                 , Just spender <- [spenderOf start.family start.brief]
-                , Just used <- [tokensOf =<< Map.lookup span' usages]
                 ]
+        , wallTime = diffUTCTime (maximum stamps) (minimum stamps)
         }
   where
     spans = spansOf events
@@ -384,7 +384,7 @@ plainText report =
             <> ": "
             <> statusName (statusOf report.outcome)
         , "pr: " <> urlText report.pr
-        , "head: " <> maybe "unknown" shaText report.headSha
+        , "head: " <> maybe "unknown" shaText (reportHead report)
         , "round: " <> roundText report.round
         ]
             <> case report.outcome of

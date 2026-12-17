@@ -24,6 +24,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
+import State.Golden (golden)
 import State.Protocol.Hook (spanEndedSource)
 import State.Review.Finding (
     Exposure (Stored),
@@ -2250,43 +2251,37 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                            )
 
     describe "state report review" $ do
-        it
-            "prints a finished review's report, as text, JSON and the posted summary, exit 0"
-            $ \world -> do
-                atReportedTriage world
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ( ["record", "triage.done"]
-                                <> concatMap (\d -> ["--decide", d]) reportedDecisions
-                                <> verdicts
-                            )
-                _ <-
-                    succeeded
-                        =<< state world ["record", "handback.done", "--assessment", "Fix the parser first."]
-                run <- runOf world
-                plain <- state world ["report", "review", "--pr", prUrl]
-                json <- state world ["report", "review", "--pr", prUrl, "--json"]
-                markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
-                expectedJson <- BS.readFile "test/golden/report/review-report.v3.run.json"
-                expectedMarkdown <- BS.readFile "test/golden/report/review-summary.md"
+        it "prints a finished review's report as text, exit 0" $ \world -> do
+            finishedReview world
+            run <- runOf world
+            plain <- state world ["report", "review", "--pr", prUrl]
 
-                (plain.code, plain.out, plain.err)
-                    `shouldBe` ( 0
-                               ,
-                                   [ "review run " <> run <> ": finished"
-                                   , "pr: " <> prUrl
-                                   , "head: " <> headSha
-                                   , "round: 2"
-                                   , "verdict: dont_merge"
-                                   , "findings: 4 kept, 3 dropped"
-                                   ]
-                               , []
-                               )
-                (json.code, json.stdout, json.err) `shouldBe` (0, expectedJson, [])
-                (markdown.code, markdown.stdout, markdown.err)
-                    `shouldBe` (0, expectedMarkdown, [])
+            (plain.code, plain.out, plain.err)
+                `shouldBe` ( 0
+                           ,
+                               [ "review run " <> run <> ": finished"
+                               , "pr: " <> prUrl
+                               , "head: " <> headSha
+                               , "round: 2"
+                               , "verdict: dont_merge"
+                               , "findings: 4 kept, 3 dropped"
+                               ]
+                           , []
+                           )
+
+        it "prints a finished review's report as JSON, exit 0" $ \world -> do
+            finishedReview world
+            json <- state world ["report", "review", "--pr", prUrl, "--json"]
+
+            (json.code, json.err) `shouldBe` (0, [])
+            pure (golden "report/review-report.v3.run.json" (decodeUtf8 json.stdout))
+
+        it "prints a finished review's posted summary as markdown, exit 0" $ \world -> do
+            finishedReview world
+            markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
+
+            (markdown.code, markdown.err) `shouldBe` (0, [])
+            pure (golden "report/review-summary.md" (decodeUtf8 markdown.stdout))
 
         it "prints an unfinished review's report and says why it is not final, exit 3" $ \world -> do
             atTriage world
@@ -2668,6 +2663,23 @@ atConcernIn plant world = do
                     "a1"
                     (cleanReview "blockers" <> "the limiter resets on restart\n")
                 )
+    pure ()
+
+-- | 'atReportedTriage', then triage and the hand-back recorded: the review is finished.
+finishedReview :: IORef World -> IO ()
+finishedReview world = do
+    atReportedTriage world
+    _ <-
+        succeeded
+            =<< state
+                world
+                ( ["record", "triage.done"]
+                    <> concatMap (\d -> ["--decide", d]) reportedDecisions
+                    <> verdicts
+                )
+    _ <-
+        succeeded
+            =<< state world ["record", "handback.done", "--assessment", "Fix the parser first."]
     pure ()
 
 {- | At @triage@ of round 2: 'grouped', every reviewer sent and handed
