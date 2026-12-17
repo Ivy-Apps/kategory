@@ -309,8 +309,10 @@ spec = describe "v_usage" $ do
                 map (`column` runTokens) ["input_tokens", "output_tokens"]
                     `shouldBe` [["400"], ["27"]]
 
-        it "counts the requests of a subagent no span binds, as no span's end reports totals" $
-            withSystemTempDirectory "state-usage" $ \dir -> do
+        it
+            "counts the requests of a subagent no span binds, as no span's end reports totals"
+            $ withSystemTempDirectory "state-usage"
+            $ \dir -> do
                 atStore dir (locked run (const (toList contextRun, ())))
                 stored
                     dir

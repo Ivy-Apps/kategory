@@ -268,7 +268,8 @@ openIn upcasts store =
 -- | The requests with this row, unless one of its request and source is stored already: that one is kept.
 storedOnce :: [Stored.UsageRow] -> Stored.UsageRow -> [Stored.UsageRow]
 storedOnce requests new
-    | any (\r -> (r.requestId, r.source) == (new.requestId, new.source)) requests = requests
+    | any (\r -> (r.requestId, r.source) == (new.requestId, new.source)) requests =
+        requests
     | otherwise = requests <> [new]
 
 -- | A @spans@ row as the store holds it, folded from its run's rows: its key, agent, start and the totals its end stored.
@@ -289,7 +290,11 @@ any run, as @v_usage@ finds it.
 totalsIn :: Upcasts -> RunId -> Runs -> Map SpanId Usage
 totalsIn upcasts run store@(Runs _ _ _ requests) =
     Map.fromList
-        [ (spanned.spanId, totalOf (Map.findWithDefault [] (spanned.run, spanned.spanId) claimed) spanned.ended)
+        [ ( spanned.spanId
+          , totalOf
+                (Map.findWithDefault [] (spanned.run, spanned.spanId) claimed)
+                spanned.ended
+          )
         | spanned <- spans
         , spanned.run == run
         ]
@@ -378,7 +383,8 @@ as its constraints do. A blob whose key is stored already is left as it is.
 written :: RunId -> Batch -> Runs -> Either String Runs
 written run Batch {write, blobs = new} (Runs _ kept blobs requests) = case (lookup run kept, write) of
     (Nothing, Start index rows) ->
-        (\logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored requests)
+        ( \logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored requests
+        )
             <$> appended [] rows
     (Just k, Append rows) ->
         (\logged -> editRows run (const logged) (Runs Writable kept stored requests))
