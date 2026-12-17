@@ -9,7 +9,8 @@ Only the waits report's rest time and a run's tree, by "Data.Report", and
 each gap's cluster status, by "State.Run.GapReport", are computed outside SQL,
 from rows read back here.
 
-The open gaps @state record gap@ compares a new gap with are read back here too.
+The open gaps @state record gap@ compares a new gap with, and the spans'
+tokens @state report review@ sums, are read back here too.
 -}
 module Effects.Store.Report (
     Filter (..),
@@ -19,6 +20,9 @@ module Effects.Store.Report (
     gaps,
     feedback,
     waits,
+    usage,
+    StoredTotals (..),
+    spanTotals,
     StoredOpen (..),
     openGaps,
 ) where
@@ -54,6 +58,19 @@ data Filter = Filter {since :: Maybe Text, run :: Maybe Text}
 the log and them. A gap is open when its status is one of these spellings:
 the caller passes the one open-gap rule (ruling 1a136e0a:2.9). @--since@ is
 by the run's last event.
+
+A run's tokens are its requests', each in the one run @v_usage@ gives it,
+so a sum over runs counts each request once: a child run's lead's count in
+the child, not in the parent whose span spawned it. A span's end that
+reported totals, as a log from before @v_usage@ has, counts them in its run
+when no request of that span is in @v_usage@. In such a run an agent's
+requests that bound no span are not counted: as a log from before
+@span_bound@, that span bound no agent, and its end's totals count its
+agent's requests already. A @span_ended@ now reports none.
+
+The requests no run claims, as a lead's before its run's @state init@, are
+one last row, @unattributed@: by their own time for @--since@, and none for
+@--run@. It has no run's columns, only its last request's time and tokens.
 -}
 runs :: [Text] -> ReadOnly -> Filter -> IO Result
 runs open ro window = do
@@ -61,7 +78,22 @@ runs open ro window = do
     fixed
         ro
         [ "WITH last (run_id, last_event_at, event_count) AS ("
-        , "  SELECT run_id, max(time), count(*) FROM events GROUP BY run_id)"
+        , "  SELECT run_id, max(time), count(*) FROM events GROUP BY run_id),"
+        , "requests AS MATERIALIZED ("
+        , "  SELECT time, run_id, span_run_id, span_id, lead, input_tokens, output_tokens FROM v_usage),"
+        , "tokens (run_id, input_tokens, output_tokens) AS ("
+        , "  SELECT run_id, sum(input_tokens), sum(output_tokens) FROM ("
+        , "    SELECT run_id, input_tokens, output_tokens FROM requests"
+        , "    WHERE lead OR span_id IS NOT NULL OR NOT EXISTS ("
+        , "      SELECT 1 FROM spans"
+        , "      WHERE spans.run_id = requests.run_id AND spans.input_tokens IS NOT NULL)"
+        , "    UNION ALL"
+        , "    SELECT run_id, input_tokens, output_tokens FROM spans"
+        , "    WHERE input_tokens IS NOT NULL AND NOT EXISTS ("
+        , "      SELECT 1 FROM requests"
+        , "      WHERE requests.span_run_id = spans.run_id AND requests.span_id = spans.id))"
+        , "  GROUP BY run_id)"
+        , "SELECT * FROM ("
         , "SELECT"
         , "  runs.id AS run_id,"
         , "  runs.parent_run_id,"
@@ -72,16 +104,23 @@ runs open ro window = do
         , "  (SELECT count(*) FROM v_sessions WHERE v_sessions.run_id = runs.id) AS session_count,"
         , "  last.event_count,"
         , "  (SELECT count(*) FROM spans WHERE spans.run_id = runs.id) AS span_count,"
-        , "  (SELECT sum(input_tokens) FROM spans WHERE spans.run_id = runs.id) AS input_tokens,"
-        , "  (SELECT sum(output_tokens) FROM spans WHERE spans.run_id = runs.id) AS output_tokens,"
+        , "  tokens.input_tokens,"
+        , "  tokens.output_tokens,"
         , "  (SELECT count(*) FROM gaps WHERE gaps.run_id = runs.id"
         , "     AND gaps.status IN (SELECT value FROM json_each(?3))) AS open_gap_count,"
         , "  (SELECT count(*) FROM v_signals WHERE v_signals.run_id = runs.id) AS signal_count"
         , "FROM runs"
         , "JOIN last ON last.run_id = runs.id"
         , "LEFT JOIN run_states ON run_states.run_id = runs.id"
+        , "LEFT JOIN tokens ON tokens.run_id = runs.id"
         , "WHERE (?1 IS NULL OR last.last_event_at >= ?1) AND " <> inRun "runs.id"
-        , "ORDER BY runs.id"
+        , "UNION ALL"
+        , "SELECT 'unattributed', NULL, NULL, NULL, NULL, max(time), NULL, NULL, NULL,"
+        , "  sum(input_tokens), sum(output_tokens), NULL, NULL"
+        , "FROM requests"
+        , "WHERE run_id IS NULL AND ?2 IS NULL AND (?1 IS NULL OR time >= ?1)"
+        , "HAVING count(*) > 0)"
+        , "ORDER BY run_id = 'unattributed', run_id"
         ]
         (params <> [SQLText (jsonText open)])
 
@@ -219,6 +258,78 @@ waits ro window = do
         , "ORDER BY run_id, min(step_visit_id)"
         ]
         (params <> [SQLText (restsJson (rests visits spans))])
+
+{- | The tokens of @v_usage@'s requests summed per group, by these columns
+in this order: one row of every request when none is named, and no row when
+no request is kept. A request is kept by its time, at or after the filter's
+and before this exclusive until, as the store spells times. A request no
+run claims is kept unless a run is given. A cache split or a reasoning count sums the requests
+that report it, NULL when none does. @estimated@ is 1 when any request of
+the group is an estimate. A lead no span spawned has the role @lead@. The sums take short names, @input@ for
+@input_tokens@ and so on: a report column is read by a person.
+-}
+usage :: [Text] -> ReadOnly -> Filter -> Maybe Text -> IO Result
+usage groups ro window before = do
+    params <- bound ro window
+    fixed
+        ro
+        ( [ "SELECT"
+          , foldMap (\column -> "  " <> column <> ",\n") groups
+                <> "  sum(input_tokens) AS input,"
+          , "  sum(cache_read_input_tokens) AS cache_read,"
+          , "  sum(cache_write_input_tokens) AS cache_write,"
+          , "  sum(cache_write_5m_input_tokens) AS cache_write_5m,"
+          , "  sum(cache_write_1h_input_tokens) AS cache_write_1h,"
+          , "  sum(output_tokens) AS output,"
+          , "  sum(reasoning_output_tokens) AS reasoning,"
+          , "  max(estimated) AS estimated"
+          , "FROM ("
+          , "  SELECT"
+          , "    time, run_id, step, model, effort, input_tokens, cache_read_input_tokens,"
+          , "    cache_write_input_tokens, cache_write_5m_input_tokens, cache_write_1h_input_tokens,"
+          , "    output_tokens, reasoning_output_tokens, estimated,"
+          , -- A lead with no span is named lead; an agent no span binds stays NULL, apart from it.
+            "    coalesce(role, CASE WHEN lead THEN 'lead' END) AS role"
+          , "  FROM v_usage)"
+          , "WHERE (?1 IS NULL OR time >= ?1) AND (?3 IS NULL OR time < ?3) AND "
+                <> inRun "run_id"
+          ]
+            <> case groups of
+                [] -> ["HAVING count(*) > 0"]
+                _ ->
+                    let keys = Text.intercalate ", " groups
+                     in ["GROUP BY " <> keys, "ORDER BY " <> keys]
+        )
+        (params <> [maybe SQLNull SQLText before])
+
+-- | A span's tokens as @v_spans@ derives them: NULL is none known.
+data StoredTotals = StoredTotals
+    { spanId :: Natural
+    , input :: Maybe Natural
+    , output :: Maybe Natural
+    , cacheRead :: Maybe Natural
+    , cacheWrite :: Maybe Natural
+    , contextPeak :: Maybe Natural
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+-- | Each span of this run, with its tokens.
+spanTotals :: Text -> ReadOnly -> IO [StoredTotals]
+spanTotals run ro =
+    readBack
+        ro
+        [ "SELECT json_group_array(json_object("
+        , "  'spanId', id,"
+        , "  'input', total_input_tokens,"
+        , "  'output', total_output_tokens,"
+        , "  'cacheRead', total_cache_read_input_tokens,"
+        , "  'cacheWrite', total_cache_write_input_tokens,"
+        , "  'contextPeak', context_peak_tokens))"
+        , "FROM v_spans"
+        , "WHERE run_id = ?1"
+        ]
+        [SQLText run]
 
 {- | An open gap as the store holds it, its cells as @gaps@ spells them,
 and its run's repository as @run_states@ spells it, when the run named one.

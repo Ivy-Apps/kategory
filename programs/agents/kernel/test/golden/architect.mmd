@@ -15,7 +15,7 @@ stateDiagram-v2
   architect --> discuss: discuss
   architect --> architect__researchers: enough
   architect --> explain: explain
-  architect --> derisk: finalize
+  architect --> skip_derisk: finalize
   architect --> prompt_kind: prompt
   architect --> architect__research: research
   architect --> review__review_code: review
@@ -26,6 +26,8 @@ stateDiagram-v2
   discuss --> architect: asked
   explain --> architect: done
   review__review_code --> architect: spawned
+  skip_derisk --> derisk: run
+  skip_derisk --> plan: skip
   derisk --> derisk__researchers: enough
   derisk --> derisk_interview: interview
   derisk --> derisk__derisk_research: research
@@ -45,7 +47,7 @@ stateDiagram-v2
   confirm --> adjust: adjusted
   confirm --> adopt: confirmed
   confirm --> present: questions
-  adjust --> derisk: done
+  adjust --> skip_derisk: done
   adopt --> deliver: done
   deliver --> doc: doc
   deliver --> ticket: issue

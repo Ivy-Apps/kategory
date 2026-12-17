@@ -1,14 +1,11 @@
 module State.Flow.BlockSpec (spec) where
 
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import State.Category.Flow (Branches (End))
 import State.Category.Fuel (
-    Fuel (..),
     PerFuel (..),
     SkipWhen (..),
     always,
-    atFuel,
  )
 import State.Category.Graph (Cap (..), OpenGraph (..), graph)
 import State.Category.Meter (AtCap (..), Limit (..), someMeterName)
@@ -76,13 +73,12 @@ spec = Hspec.describe "State.Flow.Block" $ do
                 )
 
     -- Research is no skip: the gather's agent chooses it, or enough.
-    it "leaves the plan's refine passes and the refactor skippable at Low only" $
-        [(level, skippableAt level) | level <- [minBound .. maxBound]]
-            `shouldBe` [ (Low, Set.fromList ["refactor", "refine"])
-                       , (Balanced, Set.empty)
-                       , (Max, Set.empty)
-                       ]
-  where
-    skippableAt level =
-        Set.fromList
-            [name | (name, when) <- termSkips engineer, atFuel level when == Skippable]
+    it
+        "skips derisk, the plan's refine passes, the refactor and the PR's polish at Low, and the refactor at or below 100 changed lines at Balanced"
+        $ Map.fromList (termSkips engineer)
+            `shouldBe` Map.fromList
+                [ ("derisk", PerFuel Always Never Never)
+                , ("refine", PerFuel Always Never Never)
+                , ("refactor", PerFuel Always (AtOrBelow 100) Never)
+                , ("polish", PerFuel Always Never Never)
+                ]

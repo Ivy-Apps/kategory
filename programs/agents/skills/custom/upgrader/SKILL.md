@@ -32,9 +32,9 @@ detect     standard items, stacks, UI
 mode       bootstrap | stop
 gather     interview: VISION.md,
            toolchain, commands, shape
-derisk     skeptic + researchers
+derisk     skeptic + researchers (Derisk row)
 plan       missing items by priority
-refine     four passes
+refine     four passes (Refine row)
 present    the plan
 confirm    "Yes, file it"
 adopt      record done
@@ -160,7 +160,7 @@ section says why.
 
 ## Plan
 
-**Derisk** is the `derisk` step, as architect's Finalize says in its Derisk
+**Derisk**, where your Derisk row runs it, is the `derisk` step, as architect's Finalize says in its Derisk
 step, in `~/.claude/skills/architect/SKILL.md`. A skeptic and researchers
 work on the plan's unknowns: tool versions, the stack traps, the CI runner.
 Then ask the questions the interview skipped.
@@ -378,18 +378,10 @@ missing.
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers and questions the run may spawn or
-ask, by your run's Fuel.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | 1 for all | up to 10 | one per group |
-| Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | the skeptic alone | up to 5 | half the open groups |
-| Derisk questions | up to 5 | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Skippable when trivial | `refine` | none | none |
+Your Fuel rows say how many researchers and questions the run may spawn or
+ask. They also say whether derisk and refine run. `state next` prints them
+once, when the run records its Fuel. `state resume` and a compaction print
+them again. No file holds them, so note them.
 
 ## States
 
@@ -402,9 +394,10 @@ Each step is a state; `state next` names the one you are in.
 | mode | you | bootstrap: gather; stop: end |
 | gather | you | enough: gather/researchers; interview: interview; research: gather/research |
 | gather/researchers | await | done: gather/notes; handed_back: gather/researchers |
-| gather/notes | you | done: derisk |
+| gather/notes | you | done: skip_derisk |
 | gather/research | researcher | spawned: gather |
 | interview | you | asked: gather |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |
@@ -418,7 +411,7 @@ Each step is a state; `state next` names the one you are in.
 | align_plan | align-plan | done: present |
 | present | you | done: confirm |
 | confirm | you | adjusted: adjust; confirmed: adopt; questions: present |
-| adjust | you | done: derisk |
+| adjust | you | done: skip_derisk |
 | adopt | you | done: ticket |
 | ticket | you | written: 10x/brief |
 | 10x/brief | you | written: end |

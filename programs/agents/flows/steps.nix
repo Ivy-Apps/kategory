@@ -35,20 +35,22 @@ let
     "upgrader"
   ];
 
-  # The engineering instructions, the Fuel rules, the run rules the lead
-  # reads at every step it decides to run or skip, and the lead's run-log rules.
+  # The engineering instructions and glossary, the checks, the Fuel rules, the
+  # run rules the lead reads at every step it decides to run or skip, and the
+  # lead's run-log rules.
   leadProse = engProse ++ [
+    "topics/glossary.md"
+    "topics/checks.md"
+    "topics/fuel.md"
     "topics/fuel-lead.md"
     "topics/state-lead.md"
   ];
 
-  # The engineering instructions, the Fuel rules without the run rules and the
-  # glossary: a role that varies by Fuel but runs no flow.
-  engProse = [
-    "topics/engineering.md"
-    "topics/fuel.md"
-    "topics/glossary.md"
-  ];
+  # The engineering instructions. The glossary goes only to a lead (leadProse,
+  # reviewLeadProse): a worker's own prose defines the terms it uses. The Fuel
+  # rules go only to a role with Fuel rows (`fuelSkills` in
+  # programs/agents/default.nix).
+  engProse = [ "topics/engineering.md" ];
 
   # A role that reads and reports, changing nothing: the large-fixes
   # re-review's `reviewer`, a review-lead's lanes and requirement groups, the
@@ -91,15 +93,26 @@ let
       .${role} or [ ]
     );
 
-  # The review-lead's own sweeps and judging read Blockers and Data model.
-  reviewLeadProse = reviewProse [
-    "shared/blockers.md"
-    "shared/data-model.md"
-  ];
+  # The review-lead's own sweeps and judging read Blockers and Data model. A
+  # lead, it reads the glossary, runs checks and has Fuel rows.
+  reviewLeadProse =
+    reviewProse [
+      "shared/blockers.md"
+      "shared/data-model.md"
+    ]
+    ++ [
+      "topics/glossary.md"
+      "topics/checks.md"
+      "topics/fuel.md"
+    ];
 
   # A research role's prose: researching.md, the rules every role that finds
   # facts follows, on top of the engineering instructions.
   researchProse = [ "shared/researching.md" ] ++ engProse;
+
+  # The researcher's own rows add its Fuel rules: of the research roles, only
+  # it has Fuel rows.
+  researcherProse = researchProse ++ [ "topics/fuel.md" ];
 
   # What a research step's prompt holds, `notes` the earlier notes it names.
   researchPrompt =
@@ -121,11 +134,11 @@ let
   spawnMode = "in the background or not as its SPAWN line says";
 
   # A code-writing role's prose: building.md points at the engineering
-  # instructions, so the two travel together, and the glossary of its brief.
+  # instructions, so the two travel together, and its checks.
   buildingProse = [
     "shared/building.md"
     "topics/engineering.md"
-    "topics/glossary.md"
+    "topics/checks.md"
   ];
 
   # What every refine pass holds to, and where it writes its findings: the
@@ -264,7 +277,7 @@ let
         task = "Review: `state next` reads the PR, the diff and the repo's rules, logs each as a source and records `gather.done` itself. Once it has passed gather, before the first researcher, write the diff, the intent and the mutation data as your role's gather says.";
       };
       review_plan = reviewStep {
-        task = "Review: plan the review as your role's review_plan says. Add each requirement with `state requirement add --source <plan|pr_body|linked_issue> \"<text>\"`, by where it comes from, `plan` for one in your prompt (under `--parent`, none: the parent's are the run's). Then run `state requirements > <requirements>`: the requirement reviewers read that file. For a large diff, split it into shards by context with `state shard add`, as `state next` shows it (`state shard drop <id>` to redo one): every file in some shard, every assigned path covering a file (Partition), at most your Files per shard each, and two or more shards hold shard `seams`. Name with `--port` each path whose code a shard moves or rewrites. Leave out files no reviewer needs with `state shard defer <path> --why \"<why>\"`: they still count as unread. Bug lanes review each shard but a `--tests` one, house-rules and tests two adjacent ones, requirement groups `seams` alone, within your Reviewers per plan cap. Run `state record review_plan.done <docs-only|code|sensitive> <R<number>,...>` with the facts that hold (`--changes-model`, `--changes-tests`, `--sweep-hit`, `--trivial`), one `R<number>,...` argument per group and none for no group. The kernel seeds the locked reviewers from the tier and facts, house-rules always: never drop one.";
+        task = "Review: plan the review as your role's review_plan says. Add each requirement with `state requirement add --source <plan|pr_body|linked_issue> \"<text>\"`, by where it comes from, `plan` for one in your prompt (under `--parent`, none: the parent's are the run's). Then run `state requirements > <requirements>`: the requirement reviewers read that file. For a large diff, split it into shards by context with `state shard add`, as `state next` shows it (`state shard drop <id>` to redo one): every file in some shard, every assigned path covering a file (Partition), at most your Files per shard each, and two or more shards hold shard `seams`. Name with `--port` each path whose code a shard moves or rewrites. Leave out files no reviewer needs with `state shard defer <path> --why \"<why>\"`: they still count as unread. Bug lanes review each shard but a `--tests` one, house-rules and tests two adjacent ones, requirement groups `seams` alone, within your Reviewers per plan cap. Run `state record review_plan.done <docs-only|code|sensitive> <R<number>,...>` with the facts that hold (`--changes-model`, `--changes-tests`, `--sweep-hit`), one `R<number>,...` argument per group and none for no group. The kernel seeds the locked reviewers from the tier and facts, house-rules always: never drop one.";
       };
       # Only the pr-review's skeptic names causes for the lead to own.
       owners = reviewStep {
@@ -316,7 +329,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researcherProse;
       ops = [ ];
       flows = planningFlows ++ [ "review" ];
     };
@@ -349,7 +362,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researcherProse;
       ops = [ ];
       flows = planningFlows ++ [
         "review"
@@ -604,10 +617,12 @@ in
       runner = "review-lead";
       lead = "Review: one review-lead for the fix.";
       task = "Re-review with `--fixes <sha>`, the last review's head, on the fix against the requirements file.";
-      # Its Low sweep reads the trivial rule in `topics/fuel.md`; it spawns the `reviewer`s.
+      # It spawns the `reviewer`s, and continues one that skipped its files
+      # where the harness has a continueAgent tool.
       tools = [
         "read"
         "shell"
+        "continueAgent"
       ];
       skills = [ ];
       prose = reviewLeadProse;
@@ -645,9 +660,10 @@ in
     simplify_pr = {
       runner = "pr-simplifier";
       lead = "Describe: one pr-simplifier on row S0.";
-      # The trailer's shape, which pr-simplifier's role.md points at; the kernel's
-      # refusal of a hand-back without it shows the same shape (State.Cli.Shell),
-      # and a kernel test fails when the two differ.
+      # The hand-back's shape, which pr-simplifier's role.md Output repeats, as lead
+      # briefs drop this line; the kernel's refusal of a hand-back without the
+      # trailer shows the same shape (State.Cli.Shell), and a kernel test fails
+      # when the two differ.
       task = "Simplify the body of the PR your prompt names, row S0. Hand back `READY` on line 1, then a blank line, then `Simplified: <head sha>` as the last line.";
       tools = [
         "read"
@@ -754,7 +770,7 @@ in
           "shell"
         ];
         skills = [ ];
-        prose = [ ];
+        prose = [ "topics/checks.md" ];
         ops = [ ];
       };
       inherit inspect;
@@ -768,7 +784,10 @@ in
           "web"
         ];
         skills = [ ];
-        prose = [ "topics/engineering.md" ];
+        prose = [
+          "topics/engineering.md"
+          "topics/checks.md"
+        ];
         ops = [ ];
       };
       # The /qa skill's planner.
@@ -807,7 +826,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse;
+        prose = researchProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
     };

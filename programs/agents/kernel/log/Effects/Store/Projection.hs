@@ -8,6 +8,7 @@ after it, and SQLite checks the keys at commit, so no table order is kept.
 -}
 module Effects.Store.Projection (
     refresh,
+    current,
     replace,
     insert,
 ) where
@@ -89,7 +90,7 @@ insert conn row =
 conflictClause :: OnConflict -> Text
 conflictClause = \case
     Abort -> ""
-    DoNothing column -> " ON CONFLICT (" <> column <> ") DO NOTHING"
+    DoNothing columns -> " ON CONFLICT (" <> Text.intercalate ", " (toList columns) <> ") DO NOTHING"
 
 sqlData :: Value -> SQLData
 sqlData = \case

@@ -59,7 +59,7 @@ who owns each decision.
   | `AWAIT worker <role> <which>` | end the turn: its hand-back wakes you |
   | `HANDBACK <line>` | the Ask rule's `HANDBACK` |
   | `STOP <reason>` | the run is over, as `blockers.md`'s Stops says |
-  | `recorded <n> <event> -> <state>` | logged for you: read on |
+  | `recorded <n> <event> -> <state>` | logged for you: read on. `<n>` is the event's number. `recorded 15-17 reviewer_planted -> review_plan` is events 15 to 17, both included, each alike |
 
   Off the advised arrow: `state override <state> <why>`.
 - **Where you work.** A brief naming a worktree, a repo and a base branch puts
@@ -67,8 +67,8 @@ who owns each decision.
   diff against `origin/<base>`: the refactorer gets that base ref,
   the review-lead the PR URL, the pr-* roles the base ref. Every prompt
   you write carries the worktree path and the base.
-- **Fuel** is in your instructions. Your Fuel rows, below, say what each
-  step runs. A run you start stops at `fuel` first: a `Fuel:` line in
+- **Fuel** is in your instructions. Your Fuel rows say what each step
+  runs: see Fuel rows below. A run you start stops at `fuel` first: a `Fuel:` line in
   your prompt is `state record fuel.set <level>`. Else ask Fuel in one
   `Confirm` question, Max recommended; a re-plan keeps it. A child run
   whose `state init` line names `--task` starts at `gather`, its Fuel already
@@ -109,25 +109,10 @@ who owns each decision.
 
 ## Fuel rows
 
-Your Fuel rows: how many agents, questions and rounds each step gets, and
-which steps run, by the Fuel your run records.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | 1 for all | up to 10 | one per group |
-| Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | the skeptic alone | up to 5 | half the open groups |
-| Derisk questions | up to 5 | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |
-| Skippable when trivial | `refine`, `refactor` | none | none |
-| Refactor | unless trivial | above about 100 changed lines | always |
-| Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |
-| Slices per plan | up to 36 | up to 48 | up to 150 |
-| Retries per slice | up to 1 | up to 2 | up to 5 |
-| Successors per slice | up to 3 | up to 6 | up to 20 |
-| Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |
+Your Fuel rows say how many agents, questions and rounds each step gets,
+and which steps run. `state next` prints them once, when the run records
+its Fuel. `state resume` and a compaction print them again. No file holds
+them, so note them.
 
 ## States
 
@@ -141,9 +126,10 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | fuel | you | set: gather |
 | gather | you | enough: gather/researchers; interview: interview; research: gather/research |
 | gather/researchers | await | done: gather/notes; handed_back: gather/researchers |
-| gather/notes | you | done: derisk |
+| gather/notes | you | done: skip_derisk |
 | gather/research | researcher | spawned: gather |
 | interview | you | asked: gather |
+| skip_derisk | you | run: derisk; skip: plan |
 | derisk | you | enough: derisk/researchers; interview: derisk_interview; research: derisk/derisk_research |
 | derisk/researchers | await | done: derisk/notes; handed_back: derisk/researchers |
 | derisk/notes | you | done: plan |
@@ -173,7 +159,8 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | fixers | await | done: fix; handed_back: fixers |
 | fix | you | done: re_review |
 | re_review | review-lead | clean: describe; rows: pick |
-| describe | pr-describer | done: visual |
+| describe | pr-describer | done: skip_polish |
+| skip_polish | you | run: visual; skip: await_ci |
 | visual | pr-visualizer | done: simplify_pr |
 | simplify_pr | pr-simplifier | done: await_ci |
 | await_ci | you | green: ready; red: fix_pr |
@@ -181,8 +168,8 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | ready | you | done: gaps; skipped: gaps |
 | gaps | you | done: end |
 
-Every Fuel keeps Confirm, derisk, the security review, fact-gap
-research and describe's fix of the final rows.
+Every Fuel keeps Confirm, the security review, fact-gap research and
+describe's fix of the final rows. The kernel records each skip itself.
 
 ## State hooks
 
@@ -194,6 +181,10 @@ still counts it running, pipe it into `state handback <role>`, or `echo
 FAILED "<why>" | state handback <role>` if it died with none; a child run's
 init records its own spawn, and a child run whose agent died with none takes
 `state record gone <child run> "<why>"`, never FAILED.
+
+You never spawn a `*-reviewer`. A `*-reviewer`'s hand-back that reaches you
+is a review-lead's, sent late, such as a resume past its window: pipe and
+record nothing, and end the turn without a tool call.
 
 Under a parent, your `state` records your own hand-back in the parent's
 run. `state next`, `state show` and every hook read the PR from GitHub
@@ -226,7 +217,8 @@ is the only one.
 Never re-ask a brief's or design issue's `## Decisions`: interview only its
 open questions and the gaps research opens.
 
-**Derisk.** After the notes, a second research loop on its own meters. Spawn
+**Derisk**, where your Derisk row runs it. After the notes, a second
+research loop on its own meters. Spawn
 the skeptic first: it runs a pre-mortem on the notes. Then spawn researchers
 for the fact groups it opens. Its interview asks what gather's skipped. Note
 each fact no one can settle now as a known unknown for the plan.
@@ -246,8 +238,8 @@ its tests: about 300 changed lines and 10 files at most, golden fixtures
 aside. A larger concern splits along its seams. A slice waits only on slices
 whose merged work it needs or whose files it edits. The rest run in parallel.
 
-The refine passes (simplify, generalize, standards, align) run unless Low
-skips them: each hands back findings, never a plan. A plan with no clean
+The refine passes (simplify, generalize, standards, align) run where your
+Refine row says: each hands back findings, never a plan. A plan with no clean
 generalization stays as it is. You alone edit `plan.md`: apply the rows you accept, never against a
 settled decision, and log every row, taken or not, in the plan's
 `## Considered options` table, `| Pass | Finding | Taken? | Why |`. It stays
@@ -291,6 +283,7 @@ whose fixers run as Implement says.
 
 ### Describe: describe, visual, simplify_pr
 
+`visual` and `simplify_pr` run where your Polish row says. When they run,
 `ready` waits for the pr-simplifier's `Simplified: <sha>` line. Then, in a
 run with no parent, notify: the draft is complete and CI runs.
 
@@ -305,7 +298,7 @@ run with no parent, notify: the draft is complete and CI runs.
   `gh secret list` (`--env <env>` for a job with an `environment:`,
   `--org <owner>` for an org repository).
   A missing secret is a `Security` question.
-- On green and simplified, `gh pr ready <n>`, then, in a run with no parent,
+- On green, and simplified where Polish runs, `gh pr ready <n>`, then, in a run with no parent,
   notify, pasting the body's `## What & Why` and, for a UI or runtime
   change, the optional next step `/qa <PR>` in a fresh session. Only the
   user runs it.

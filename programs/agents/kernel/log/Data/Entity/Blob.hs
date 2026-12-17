@@ -54,7 +54,7 @@ blobInsert :: BlobRow -> Insert
 blobInsert row =
     Insert
         "blobs"
-        (DoNothing "sha256")
+        (DoNothing ("sha256" :| []))
         ( ("sha256", SqlText row.sha256)
             :| [ ("size_bytes", SqlInteger row.sizeBytes)
                , ("content", SqlBlob row.content)

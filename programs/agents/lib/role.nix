@@ -45,6 +45,7 @@ let
     "shell"
     "web"
     "delegate"
+    "continueAgent"
     "skill"
   ];
   operations = [

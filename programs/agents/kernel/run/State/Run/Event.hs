@@ -36,6 +36,7 @@ module State.Run.Event (
     Provider (..),
     SpanId (..),
     SpanStart (..),
+    SpanOrigin (..),
     Checkout (..),
     SpanEnding (..),
     Told (..),
@@ -394,6 +395,11 @@ data Event
       line from before heads were recorded.
       -}
       SpanEnded SpanId SpanEnding Response (Maybe Sha)
+    | {- | The harness agent of this id runs the span: logged where its bind
+      file is written, the record that file only caches. The newest one of a
+      span is in force.
+      -}
+      SpanBound SpanId AgentId
     | -- | An epic of the run opened, made ready or merged ("State.Run.Epic").
       EpicMoved EpicName EpicMove
     | -- | The commit a task's branch is at, as the 10x saw it: its status stays.
@@ -642,7 +648,17 @@ data SpanStart = SpanStart
     -}
     , checkout :: Checkout
     -- ^ The git checkout the subagent works in, as it spawned.
+    , origin :: SpanOrigin
     }
+    deriving stock (Eq, Show)
+
+{- | How a span began: its agent was spawned, or an agent whose span ended
+started again (a message resumed it) and continues that span's work. A
+continuation keeps the role, family, brief, parent and checkout of the span
+it continues, and is the same worker: it spends no budget and works no plan
+node ('State.Run.Fold').
+-}
+data SpanOrigin = Fresh | Continues SpanId
     deriving stock (Eq, Show)
 
 {- | Where a subagent works: in no git repository, or in a checkout (a
@@ -853,6 +869,10 @@ data ReviewerMove
       only on events logged before the kernel kept it.
       -}
       ReviewerHandedBack Told (Maybe Text)
+    | {- | The kernel stopped waiting on the reviewer's resumed worker: its
+      later hand-back moves nothing.
+      -}
+      ReviewerStopped
     deriving stock (Eq, Show)
 
 -- | How a slice's worker handed back its brief's version.
@@ -954,6 +974,7 @@ labelsOf = \case
     GapSame {} -> mempty
     SpanStarted {} -> mempty
     SpanEnded {} -> mempty
+    SpanBound {} -> mempty
     EpicMoved {} -> mempty
     TaskHead {} -> mempty
     TaskBaseChanged {} -> mempty
@@ -1034,6 +1055,7 @@ isObservation = \case
     GapSame {} -> False
     SpanStarted {} -> False
     SpanEnded {} -> False
+    SpanBound {} -> False
     EpicMoved {} -> False
     TaskHead {} -> False
     TaskBaseChanged {} -> False

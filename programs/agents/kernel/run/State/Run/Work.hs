@@ -78,15 +78,21 @@ module State.Run.Work (
 
     -- * Span workers
     Attempt (..),
+    Origin (..),
+    isSent,
     Life (..),
     Ending (..),
     Closed (..),
     grow,
     sent,
     started,
+    admits,
     closed,
     retried,
     ended,
+    continued,
+    resumable,
+    continuationEnded,
     toldEnding,
     spanEnding,
     amended,
@@ -175,6 +181,7 @@ import State.Run.Event (
     RunId,
     Said (..),
     SpanEnding (..),
+    SpanId,
     Stop,
     TokenWord (..),
     Told,
@@ -391,8 +398,25 @@ newtype Revision = Revision Natural
 {- | A span worker sent to a node, briefed at one of its versions. Its
 key is (node, version, its place among that version's attempts).
 -}
-data Attempt = Attempt {briefed :: Revision, life :: Life}
+data Attempt = Attempt {briefed :: Revision, life :: Life, origin :: Origin}
     deriving stock (Eq, Show)
+
+{- | How an attempt's worker came to its node: sent fresh as its own span;
+sent as a record that names no span, the lead's when its hook missed the
+span or a slice's worker's; or the worker of the attempt that handed over
+last, resumed with its context kept as this continuation span
+('continued'). Only a sent worker counts toward the kind's cap of workers
+('closed'): a continuation is no spawn.
+-}
+data Origin = Sent SpanId | Recorded | Continued SpanId
+    deriving stock (Eq, Show)
+
+-- | The attempt's worker was sent, so it counts toward the kind's cap of workers.
+isSent :: Origin -> Bool
+isSent = \case
+    Sent _ -> True
+    Recorded -> True
+    Continued _ -> False
 
 -- | Where a child run stands, by 'standing'.
 data Standing
@@ -754,10 +778,10 @@ grow kind fuel n node work = do
     cap = atFuel fuel kind.runsAs.perPlan
 
 {- | A span worker sent to the node, briefed at this version, as the lead
-records it. While an attempt at the version runs, this is that attempt: a
-second record of one spawn holds. Otherwise it is the node's next attempt
-('started'). An older version's attempt may still run: the lead restarts
-the node at its new version.
+records it ('Recorded'). While a sent attempt at the version runs, this is
+that attempt: a second record of one spawn holds. Otherwise it is the
+node's next attempt ('started'). An older version's attempt may still run:
+the lead restarts the node at its new version.
 -}
 sent ::
     (Ord i) =>
@@ -769,13 +793,15 @@ sent ::
     Either (SpanRefusal i) (Work i a s n)
 sent kind fuel node version work = do
     _ <- first SpanGraph (known kind node work)
-    case Attempt version Runs `elem` attemptsOf work node of
+    case any sentRuns (attemptsOf work node) of
         True -> Right work
-        False -> started kind fuel node version work
+        False -> started kind fuel node version Recorded work
+  where
+    sentRuns attempt = attempt.briefed == version && attempt.life == Runs && isSent attempt.origin
 
-{- | A span worker started on the node, briefed at this version: the node's
-next attempt, one running or not, as each started worker is a worker of its
-own. Refused for a version not live, or one closed at this Fuel ('closed').
+{- | A span worker sent to the node, briefed at this version, as this
+origin tells: the node's next attempt, one running or not, as each started
+worker is a worker of its own. Refused as 'admits' refuses it.
 -}
 started ::
     (Ord i) =>
@@ -783,9 +809,32 @@ started ::
     Fuel ->
     i ->
     Revision ->
+    Origin ->
     Work i a s n ->
     Either (SpanRefusal i) (Work i a s n)
-started kind fuel node version work = do
+started kind fuel node version origin work =
+    admits kind fuel node version work
+        >> Right
+            work
+                { spans =
+                    Map.insert
+                        node
+                        (attemptsOf work node <> [Attempt version Runs origin])
+                        work.spans
+                }
+
+{- | The node takes a further worker briefed at this version, or why not: a
+version not live, or one closed at this Fuel ('closed').
+-}
+admits ::
+    (Ord i) =>
+    Kind AsSpan i a s ->
+    Fuel ->
+    i ->
+    Revision ->
+    Work i a s n ->
+    Either (SpanRefusal i) ()
+admits kind fuel node version work = do
     _ <- first SpanGraph (known kind node work)
     case (compare version (versionOf work node), closed kind fuel work node version) of
         (LT, _) -> Left (NotLive node version)
@@ -794,12 +843,7 @@ started kind fuel node version work = do
         (EQ, Just RetriesSpent) -> Left (OutOfRetries node version)
         (EQ, Just SuccessorsSpent) -> Left (OutOfSuccessors node version)
         (EQ, Just (AttemptsSpent most)) -> Left (OutOfAttempts node most)
-        (EQ, Nothing) ->
-            Right
-                work
-                    { spans =
-                        Map.insert node (attemptsOf work node <> [Attempt version Runs]) work.spans
-                    }
+        (EQ, Nothing) -> Right ()
 
 -- | Why a version of a span node takes no further worker at this Fuel.
 data Closed
@@ -830,7 +874,9 @@ closed kind fuel work node version =
                 (False, True) -> Just SuccessorsSpent
                 (False, False) -> Nothing
         (False, MaxAttempts most) ->
-            case compare (genericLength (attemptsOf work node)) most of
+            case compare
+                (genericLength (filter (isSent . (.origin)) (attemptsOf work node)))
+                most of
                 LT -> Nothing
                 EQ -> Just (AttemptsSpent most)
                 GT -> Just (AttemptsSpent most)
@@ -867,6 +913,68 @@ ended kind node version ending work = do
   where
     tried = attemptsOf work node
 
+{- | The worker of the node's last attempt, which handed over as span
+@old@, resumed with its context as span @new@: a 'Continued' attempt at
+the same version, running. None unless the last attempt is the one sent as
+@old@ and it handed over, so a worker is resumed at most once per sent
+worker, and none while the node is closed ('closed'), so a failed node stays
+failed. The continuation's own span ends it ('continuationEnded').
+-}
+continued ::
+    (Ord i) =>
+    Kind AsSpan i a s ->
+    Fuel ->
+    i ->
+    SpanId ->
+    SpanId ->
+    Work i a s n ->
+    Maybe (Work i a s n)
+continued kind fuel node old new work =
+    case ( resumable (attemptsOf work node)
+         , closed kind fuel work node (versionOf work node)
+         ) of
+        (Just (handedOver, briefed), Nothing)
+            | handedOver == old ->
+                Just
+                    work
+                        { spans =
+                            Map.insert
+                                node
+                                (attemptsOf work node <> [Attempt briefed Runs (Continued new)])
+                                work.spans
+                        }
+        _ -> Nothing
+
+{- | The span the last of these attempts was sent as, and the version it was
+briefed at, when it handed over: the one worker a continuation may resume
+('continued').
+-}
+resumable :: [Attempt] -> Maybe (SpanId, Revision)
+resumable attempts = case reverse attempts of
+    Attempt {briefed, life, origin = Sent span'} : _ -> case life of
+        Over _ HandedOver -> Just (span', briefed)
+        Over _ Completed -> Nothing
+        Over _ Failed -> Nothing
+        Over _ Halted -> Nothing
+        Runs -> Nothing
+    Attempt {origin = Recorded} : _ -> Nothing
+    Attempt {origin = Continued _} : _ -> Nothing
+    [] -> Nothing
+
+{- | The continuation span ended so:its own 'Continued' attempt ends,
+counted toward the version it was briefed at, and never another worker's.
+One halted or ended already holds, so a late hand-back moves nothing.
+-}
+continuationEnded ::
+    (Ord i) => i -> SpanId -> Ending -> Work i a s n -> Work i a s n
+continuationEnded node span' ending work =
+    work {spans = Map.adjust (map end) node work.spans}
+  where
+    end attempt = case (attempt.origin == Continued span', attempt.life) of
+        (True, Runs) -> attempt {life = Over attempt.briefed ending}
+        (True, Over _ _) -> attempt
+        (False, _) -> attempt
+
 {- | A real hand-back replaced the hand-back-less end of the node's last
 attempt, which failed it: that attempt ends so instead, counted toward the
 same version. Any other last attempt holds: a retry sent since runs, or
@@ -876,12 +984,12 @@ amended :: (Ord i) => i -> Ending -> Work i a s n -> Work i a s n
 amended node ending work = work {spans = Map.adjust amend node work.spans}
   where
     amend attempts = case reverse attempts of
-        Attempt briefed (Over counted Failed) : older ->
-            reverse older <> [Attempt briefed (Over counted ending)]
-        Attempt _ (Over _ Completed) : _ -> attempts
-        Attempt _ (Over _ HandedOver) : _ -> attempts
-        Attempt _ (Over _ Halted) : _ -> attempts
-        Attempt _ Runs : _ -> attempts
+        Attempt briefed (Over counted Failed) origin : older ->
+            reverse older <> [Attempt briefed (Over counted ending) origin]
+        Attempt _ (Over _ Completed) _ : _ -> attempts
+        Attempt _ (Over _ HandedOver) _ : _ -> attempts
+        Attempt _ (Over _ Halted) _ : _ -> attempts
+        Attempt _ Runs _ : _ -> attempts
         [] -> attempts
 
 {- | The lead stopped the node's span workers: each attempt running ends
@@ -928,7 +1036,7 @@ attemptsOf work node = Map.findWithDefault [] node work.spans
 endingsAt :: (Ord i) => Work i a s n -> i -> Revision -> [Ending]
 endingsAt work node version =
     [ ending
-    | Attempt _ (Over counted ending) <- attemptsOf work node
+    | Attempt _ (Over counted ending) _ <- attemptsOf work node
     , counted == version
     ]
 

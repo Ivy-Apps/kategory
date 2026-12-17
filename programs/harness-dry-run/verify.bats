@@ -414,8 +414,7 @@ doc_written() {
   printf '%s' "$2" >"$1"
   printf 'the design' >"$dir/architect-notes/design.md"
   "$STATE" record architect.finalize >/dev/null
-  "$STATE" record derisk.enough >/dev/null
-  "$STATE" record derisk/notes.done >/dev/null
+  "$STATE" record skip_derisk.skip >/dev/null
   "$STATE" record plan.done "$dir/architect-notes/design.md" >/dev/null
   "$STATE" record skip_refine.skip >/dev/null
   "$STATE" record present.done >/dev/null

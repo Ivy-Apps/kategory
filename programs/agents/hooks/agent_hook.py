@@ -3,17 +3,21 @@
 A hook is a program. It reads one event as JSON on stdin and prints one result
 as JSON on stdout, or nothing, which allows:
 
-    stdin:  {event, session, cwd, agent: {id, role} | null, lead_role, harness,
+    stdin:  {event, session, cwd, agent: {id, role, prompt} | null, lead_role,
+             harness,
              transcript_path, launch_dir, tool, call, input, output, source,
              request_model, provider_name, origin, history, context,
-             skill, running, usage, response_model, final_message, error_type,
-             detail, reason, context_peak_tokens, waits}
+             skill, running, response_model, final_message, error_type,
+             detail, reason, context_peak_tokens, waits, requests}
     stdout: beforeTool: {decision: allow | deny, reason, context, updatedInput}
             sessionStart, afterTool, agentStart, promptExpansion: {context}
             agentStop, agentError, sessionEnded: dropped
 
 `agent` is null for the lead; a subagent's `id` is null when its agent gives
-none, and its `role` null when its agent names none. `lead_role` is the role
+none, and its `role` null when its agent names none. Its `prompt` is the text
+it was spawned with, the spawner's prompt byte for byte, null when the backend
+cannot tell (OpenCode's never can); a wire that leaves it out reads as null.
+The kernel binds a spawned agent to its job by it. `lead_role` is the role
 the lead's session was started as (Claude Code's `--agent`, OpenCode's
 `run --agent`), OpenTelemetry's `gen_ai.agent.name`: null when it was started
 as none, and on every event `agent` names, an agentStart and a sessionEnded.
@@ -49,19 +53,33 @@ spawner tool starting a spawn for the lead; a wire that leaves it out or
 A beforeTool or afterTool names its tool call (`call`, the harness's own id of
 it, OpenTelemetry's `gen_ai.tool.call.id`), `null` when the harness gives none:
 a spawn's afterTool shares its beforeTool's. A hand-back's beforeTool and an
-agentStop carry the tokens the agent's own requests used, its subagents' aside
-(`usage`), `null` when unknown and on every other beforeTool:
+agentStop name the model that answered the agent's own requests
+(`response_model`), the provider's own id of it (`gen_ai.response.model`),
+the last one when they name several; `null` when unknown and on every other
+beforeTool. A wire that leaves it out reads as `null`. No event carries a
+summed token count: the kernel sums an agent's `requests`, and ignores the
+`usage` key an older backend still sends.
 
-    usage: {input_tokens?, output_tokens?, cache_read_input_tokens?,
-            cache_write_input_tokens?, context_peak_tokens?} | null
+An agentStop also lists the model requests the agent made (`requests`), one
+item per request, the lead's too, [] when the backend cannot tell; a wire
+that leaves it out or `null` reads as [], and an item that is no request is
+left out, so one bad item never fails the stop. The session and the agent are the
+stop's own, so no item names them:
 
-`input_tokens` counts the cached ones too. `context_peak_tokens` is the most
-context one of those requests sent, its cached tokens too: how full the
-agent's context got. A count the harness does not report is left out, never 0.
-Beside it, `response_model` names the model that answered those requests,
-the provider's own id of it (`gen_ai.response.model`), the last one when
-they name several; `null` when unknown. A wire that leaves it out reads as
-`null`.
+    requests: [{request_id, time, model, source, effort?,
+                input_tokens, cache_read_input_tokens,
+                cache_write_input_tokens, cache_write_5m_input_tokens?,
+                cache_write_1h_input_tokens?, output_tokens,
+                reasoning_output_tokens?}]
+
+`request_id` is the provider's own id of the request, `time` when the harness
+logged it, UTC as `YYYY-MM-DDTHH:MM:SS.mmmZ`, and `model` the one that
+answered. `source` says whose counts they are: `hook`, Claude Code's, or
+`plugin`, OpenCode's, which names no `effort`. The counts are the harness's
+own: `input_tokens` leaves out what the cache read and wrote,
+and Claude Code's `output_tokens` holds the reasoning while OpenCode's leaves
+it out. `cache_write_input_tokens` is all the cache wrote, the 5m and 1h ones
+its split by lifetime. A key marked `?` is `null` when unknown.
 
 `agentStart` is a subagent starting, its `agent` never null; `promptExpansion`
 is a typed `/skill` expanding into the prompt, `skill` its name. `agentStop`
@@ -130,6 +148,8 @@ Harness = NewType("Harness", str)
 SkillName = NewType("SkillName", str)
 ModelId = NewType("ModelId", str)
 ProviderName = NewType("ProviderName", str)
+RequestId = NewType("RequestId", str)
+Effort = NewType("Effort", str)
 
 
 class EventName(StrEnum):
@@ -153,6 +173,7 @@ class Tool(StrEnum):
     WEB = "web"
     SKILL = "skill"
     STOP_AGENT = "stopAgent"
+    CONTINUE_AGENT = "continueAgent"
     OTHER = "other"
 
 
@@ -203,10 +224,12 @@ class EndReason(StrEnum):
 class Agent:
     """The subagent making the call; the lead is no agent. `id` is None when its
     agent gives none, so such subagents cannot be told apart. `role` is its
-    type, None when its agent names none."""
+    type, None when its agent names none. `prompt` is the text it was spawned
+    with, None when its backend cannot tell."""
 
     id: AgentId | None
     role: Role | None
+    prompt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,16 +263,40 @@ class ContextSize:
 
 
 @dataclass(frozen=True, slots=True)
-class Usage:
-    """The tokens an agent's own requests used; a count not reported is None,
-    never 0. `input` includes the cached tokens; `context_peak` is the most
-    context one request sent, its cached tokens too."""
+class ByHook:
+    """Counts Claude Code logged, read by its hook: `effort` the level the
+    request ran at, None when it names none."""
 
-    input: int | None = None
-    output: int | None = None
-    cache_read: int | None = None
-    cache_write: int | None = None
-    context_peak: int | None = None
+    effort: Effort | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ByPlugin:
+    """Counts OpenCode reported to its plugin, which names no effort."""
+
+
+type RequestSource = ByHook | ByPlugin
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """One model request's tokens in its harness's own kinds: `input` leaves
+    out what the cache read and wrote, `cache_write` is all it wrote and the
+    5m and 1h counts its split, each None when unknown. Claude Code's `output`
+    holds its `reasoning`, OpenCode's does not. `time` is when the harness
+    logged it and `model` the one that answered."""
+
+    id: RequestId
+    time: datetime
+    model: ModelId
+    source: RequestSource
+    input: int
+    cache_read: int
+    cache_write: int
+    output: int
+    cache_write_5m: int | None = None
+    cache_write_1h: int | None = None
+    reasoning: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,9 +349,8 @@ class SessionStart:
 @dataclass(frozen=True, slots=True)
 class BeforeTool:
     """A tool is about to run. `call` is the harness's id of the call, None
-    when it gives none; `usage` is a hand-back's, None for every other tool,
-    and `response_model` the model that answered its requests, None when
-    unknown and for every other tool. `provider` is a spawn's: that of the
+    when it gives none; `response_model` is a hand-back's: the model that
+    answered its requests, None when unknown and for every other tool. `provider` is a spawn's: that of the
     model its `input.model` names, None when the harness does not tell it,
     and for every other tool. A provider
     with no string `input.model` is no wire's: parsing refuses it. `denied`
@@ -322,7 +368,6 @@ class BeforeTool:
     transcript: Path | None = field(default=None, kw_only=True)
     launch_dir: Path | None = field(default=None, kw_only=True)
     call: CallId | None = field(default=None, kw_only=True)
-    usage: Usage | None = field(default=None, kw_only=True)
     response_model: ModelId | None = field(default=None, kw_only=True)
     provider: ProviderName | None = field(default=None, kw_only=True)
     origin: Origin = field(default=Origin.AGENT, kw_only=True)
@@ -379,11 +424,12 @@ class PromptExpansion:
 class AgentStop:
     """An agent stops, the lead when `caller` is Root. `running` is the
     session's background agents still running, maybe the stopping one;
-    `usage` the tokens its own requests used and `response_model` the model
-    that answered them, each None when unknown; `final_message` its closing
+    `response_model` the model that answered its own requests, None when
+    unknown; `final_message` its closing
     text, None when it left none or the harness gives none; `waits` the
-    watchdog's waits in its last turn, oldest first. It is no hand-back: a
-    hand-back is a call of its own."""
+    watchdog's waits in its last turn, oldest first; `requests` the model
+    requests it made, each once. It is no hand-back: a hand-back is a call of
+    its own."""
 
     session: SessionId
     cwd: Path
@@ -392,10 +438,10 @@ class AgentStop:
     harness: Harness = field(kw_only=True)
     transcript: Path | None = field(default=None, kw_only=True)
     launch_dir: Path | None = field(default=None, kw_only=True)
-    usage: Usage | None = field(default=None, kw_only=True)
     response_model: ModelId | None = field(default=None, kw_only=True)
     final_message: str | None = field(default=None, kw_only=True)
     waits: tuple[WatchdogWait, ...] = field(default=(), kw_only=True)
+    requests: tuple[Request, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -726,7 +772,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
             "call": None | str() as call,
             "input": dict() as tool_input,
             "history": list() as history,
-            "usage": usage,
         } as wire:
             return BeforeTool(
                 SessionId(session),
@@ -739,7 +784,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 transcript=parse_transcript(transcript),
                 launch_dir=parse_launch_dir(launch_dir),
                 call=None if call is None else CallId(call),
-                usage=parse_usage(usage),
                 response_model=parse_response_model(wire.get("response_model")),
                 provider=parse_spawn_provider(
                     tool_input.get("model"), wire.get("provider_name")
@@ -825,7 +869,6 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
             "launch_dir": launch_dir,
             "lead_role": lead_role,
             "running": list() as running,
-            "usage": usage,
             "final_message": None | str() as final_message,
             "waits": list() as waits,
         } as wire:
@@ -837,10 +880,10 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 harness=Harness(harness),
                 transcript=parse_transcript(transcript),
                 launch_dir=parse_launch_dir(launch_dir),
-                usage=parse_usage(usage),
                 response_model=parse_response_model(wire.get("response_model")),
                 final_message=final_message,
                 waits=tuple(parse_wait(wait) for wait in waits),
+                requests=parse_requests(wire.get("requests")),
             )
         case {
             "event": "agentError",
@@ -908,10 +951,15 @@ def parse_caller(agent: Json, lead_role: Json) -> Caller:
 def parse_subagent(agent: Json) -> Agent:
     match agent:
         case {"id": None | str() as agent_id, "role": None | str() as role}:
-            return Agent(
-                None if agent_id is None else AgentId(agent_id),
-                None if role is None else Role(role),
-            )
+            match agent.get("prompt"):
+                case None | str() as prompt:
+                    return Agent(
+                        None if agent_id is None else AgentId(agent_id),
+                        None if role is None else Role(role),
+                        prompt,
+                    )
+                case prompt:
+                    raise ValueError(f"agent prompt {prompt!r} is not a string")
         case _:
             raise ValueError(f"not an agent: {agent!r}")
 
@@ -947,15 +995,6 @@ def absolute_normalised(path: str) -> bool:
             return all(part not in ("", ".") for part in inner) and last != "."
         case _:
             return False
-
-
-USAGE_KEYS = (
-    "input_tokens",
-    "output_tokens",
-    "cache_read_input_tokens",
-    "cache_write_input_tokens",
-    "context_peak_tokens",
-)
 
 
 def parse_model(model: Json, provider: Json) -> Model | None:
@@ -1014,17 +1053,6 @@ def parse_provider(provider: Json) -> ProviderName | None:
             raise ValueError(f"provider_name {provider!r} is not a string")
 
 
-def parse_usage(usage: Json) -> Usage | None:
-    """The tokens an agent used: each count a non-negative integer, or left out."""
-    match usage:
-        case None:
-            return None
-        case dict() if set(usage) <= set(USAGE_KEYS):
-            return Usage(*(parse_count(usage.get(key)) for key in USAGE_KEYS))
-        case _:
-            raise ValueError(f"not a usage: {usage!r}")
-
-
 def parse_response_model(model: Json) -> ModelId | None:
     """The model that answered: a non-empty string, or null when unknown."""
     match model:
@@ -1058,6 +1086,67 @@ def parse_wait(wait: Json) -> WatchdogWait:
             raise ValueError(f"not a watchdog wait: {wait!r}")
 
 
+def parse_requests(requests: Json) -> tuple[Request, ...]:
+    """An agentStop's requests: none for a wire that leaves them out. An item
+    that is no request is left out, as the kernel does, so one bad item never
+    fails the stop. The kernel reads the same wire and counts the bad ones."""
+    match requests:
+        case None:
+            return ()
+        case list():
+            return tuple(
+                request
+                for item in requests
+                if (request := readable_request(item)) is not None
+            )
+        case _:
+            raise ValueError(f"not a list of requests: {requests!r}")
+
+
+def readable_request(request: Json) -> Request | None:
+    try:
+        return parse_request(request)
+    except ValueError:
+        return None
+
+
+def parse_request(request: Json) -> Request:
+    match request:
+        case {
+            "request_id": str(request_id),
+            "time": str(time),
+            "model": str(model),
+            "source": source,
+        } if request_id and model:
+            return Request(
+                RequestId(request_id),
+                parse_time(time),
+                ModelId(model),
+                parse_request_source(source, request.get("effort")),
+                input=known_count(request.get("input_tokens")),
+                cache_read=known_count(request.get("cache_read_input_tokens")),
+                cache_write=known_count(request.get("cache_write_input_tokens")),
+                output=known_count(request.get("output_tokens")),
+                cache_write_5m=parse_count(request.get("cache_write_5m_input_tokens")),
+                cache_write_1h=parse_count(request.get("cache_write_1h_input_tokens")),
+                reasoning=parse_count(request.get("reasoning_output_tokens")),
+            )
+        case _:
+            raise ValueError(f"not a request: {request!r}")
+
+
+def parse_request_source(source: Json, effort: Json) -> RequestSource:
+    match source, effort:
+        case "hook", None:
+            return ByHook()
+        case "hook", str() if effort:
+            return ByHook(Effort(effort))
+        case "plugin", None:
+            return ByPlugin()
+        case _:
+            raise ValueError(f"not a request source {source!r} with effort {effort!r}")
+
+
 # The one form the kernel reads a time in: UTC to the millisecond.
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
@@ -1083,6 +1172,14 @@ def parse_count(count: Json) -> int | None:
             return count
         case _:
             raise ValueError(f"not a token count: {count!r}")
+
+
+def known_count(count: Json) -> int:
+    match parse_count(count):
+        case None:
+            raise ValueError("a token count the request must report is missing")
+        case int() as known:
+            return known
 
 
 def parse_context_size(context: Json) -> ContextSize | None:
@@ -1118,19 +1215,19 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             return json.dumps(common | {"skill": skill, "args": args})
         case AgentStop(
             running=running,
-            usage=usage,
             response_model=response_model,
             final_message=final_message,
             waits=waits,
+            requests=requests,
         ):
             return json.dumps(
                 common
                 | {
                     "running": list(running),
-                    "usage": emit_usage(usage),
                     "response_model": response_model,
                     "final_message": final_message,
                     "waits": [emit_wait(wait) for wait in waits],
+                    "requests": [emit_request(request) for request in requests],
                 }
             )
         case SessionStart(source=source, model=model):
@@ -1140,7 +1237,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             call=call,
             input=tool_input,
             history=history,
-            usage=usage,
             response_model=response_model,
             provider=provider,
             origin=origin,
@@ -1153,7 +1249,6 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "call": call,
                     "input": tool_input,
                     "history": list(history),
-                    "usage": emit_usage(usage),
                     "response_model": response_model,
                     "provider_name": provider,
                     "origin": origin.value,
@@ -1208,26 +1303,10 @@ def emit_caller(caller: Caller | None) -> JsonObject:
             return {"agent": None, "lead_role": None}
         case Root(role=role):
             return {"agent": None, "lead_role": role}
-        case Spawned(agent=Agent(id=agent_id, role=role)):
-            return {"agent": {"id": agent_id, "role": role}, "lead_role": None}
-
-
-def emit_usage(usage: Usage | None) -> Json:
-    match usage:
-        case None:
-            return None
-        case Usage():
-            counts = (
-                usage.input,
-                usage.output,
-                usage.cache_read,
-                usage.cache_write,
-                usage.context_peak,
-            )
+        case Spawned(agent=Agent(id=agent_id, role=role, prompt=prompt)):
             return {
-                key: count
-                for key, count in zip(USAGE_KEYS, counts, strict=True)
-                if count is not None
+                "agent": {"id": agent_id, "role": role, "prompt": prompt},
+                "lead_role": None,
             }
 
 
@@ -1238,6 +1317,26 @@ def emit_wait(wait: WatchdogWait) -> Json:
         "attempts": wait.attempts,
         "http_response_status_code": wait.status,
     }
+
+
+def emit_request(request: Request) -> Json:
+    counts: JsonObject = {
+        "request_id": request.id,
+        "time": emit_time(request.time),
+        "model": request.model,
+        "input_tokens": request.input,
+        "cache_read_input_tokens": request.cache_read,
+        "cache_write_input_tokens": request.cache_write,
+        "cache_write_5m_input_tokens": request.cache_write_5m,
+        "cache_write_1h_input_tokens": request.cache_write_1h,
+        "output_tokens": request.output,
+        "reasoning_output_tokens": request.reasoning,
+    }
+    match request.source:
+        case ByHook(effort=effort):
+            return counts | {"source": "hook", "effort": effort}
+        case ByPlugin():
+            return counts | {"source": "plugin", "effort": None}
 
 
 def emit_context_size(context: ContextSize | None) -> Json:

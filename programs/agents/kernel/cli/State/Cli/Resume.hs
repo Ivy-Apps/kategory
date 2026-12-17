@@ -78,6 +78,7 @@ import State.Cli.Packet (
     tokensText,
  )
 import State.Cli.Packet qualified as Packet
+import State.Cli.Render (fuelBlock)
 import State.Cli.Route qualified as Route
 import State.Cli.View (
     answerLine,
@@ -683,20 +684,29 @@ costText = \case
 quoted :: Text -> Text
 quoted = jsonText . String
 
--- | The run, its role (the flow it leads), where it stands and its Fuel.
+{- | The run, its role (the flow it leads), where it stands and its Fuel,
+then its lead's Fuel rows at that level once the run recorded one.
+-}
 header :: Input -> [Text]
 header input =
-    [ "resume run "
+    ( "resume run "
         <> runIdText input.state.run
         <> " ("
-        <> flowText (runFlowName input.state.start.flow)
+        <> flowText flow
         <> "), "
         <> standingText (standingOf input.state)
         <> " at "
         <> stateNameText (askedAt input.state)
         <> ", fuel "
         <> fuelName (fuelOf input.state)
-    ]
+    )
+        -- The recorded level, never 'fuelOf''s default: rows at a level nobody chose would mislead.
+        -- Blank lines around it: a line right after a table would read as its row.
+        : foldMap
+            (\shown -> "" : Text.lines shown <> [""])
+            (fuelBlock flow =<< input.state.fuel)
+  where
+    flow = runFlowName input.state.start.flow
 
 -- | Where a run stands, as the header names it.
 standingText :: Standing -> Text

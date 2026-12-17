@@ -98,6 +98,76 @@ CREATE TRIGGER blobs_no_update BEFORE UPDATE ON blobs
 BEGIN SELECT RAISE(ABORT, 'blobs is append-only: new content is a new row'); END;
 CREATE TRIGGER blobs_no_delete BEFORE DELETE ON blobs
 BEGIN SELECT RAISE(ABORT, 'blobs is append-only: content is never deleted'); END;
+CREATE TABLE usage (
+  -- One model request's token counts, as one source reported them. Append-only.
+  -- Token kinds follow the OpenTelemetry GenAI semantic conventions: input includes
+  -- the cache's reads and writes, output includes the reasoning.
+
+  -- Who reported the counts: the OTel listener, a Claude Code hook or an OpenCode plugin.
+  source                      TEXT    NOT NULL
+                              CONSTRAINT usage_source_known CHECK (source IN ('otel', 'hook', 'plugin')),
+  -- The provider's id of the request: OTel request_id, a transcript's requestId.
+  request_id                  TEXT    NOT NULL
+                              CONSTRAINT usage_request_id_not_empty CHECK (request_id <> ''),
+  -- The harness session that sent the request.
+  session_id                  TEXT    NOT NULL
+                              CONSTRAINT usage_session_id_not_empty CHECK (session_id <> ''),
+  -- The harness agent that sent it. Optional: the session's lead has none.
+  agent_id                    TEXT
+                              CONSTRAINT usage_agent_id_not_empty CHECK (agent_id IS NOT ''),
+  -- The agent that spawned that agent. Optional: none known, and the lead has none.
+  parent_agent_id             TEXT
+                              CONSTRAINT usage_parent_agent_id_not_empty CHECK (parent_agent_id IS NOT ''),
+  -- When the request ran, as its source tells.
+  -- RFC 3339 profile: UTC, uppercase T and Z, exactly 3 fraction digits. Text order is time order.
+  time                        TEXT    NOT NULL
+                              CONSTRAINT usage_time_format CHECK (
+                                length(time) = 24
+                                AND time IS strftime('%Y-%m-%dT%H:%M:%fZ', time, '+0 seconds')),
+  -- The model that answered.
+  model                       TEXT    NOT NULL
+                              CONSTRAINT usage_model_not_empty CHECK (model <> ''),
+  -- The effort level the request named. Optional: none sent. An OpenCode plugin sends none.
+  -- Open text on purpose: a new level never drops a row.
+  effort                      TEXT
+                              CONSTRAINT usage_effort_not_empty CHECK (effort IS NOT '')
+                              CONSTRAINT usage_effort_not_plugin CHECK (source <> 'plugin' OR effort IS NULL),
+  -- Every input token, the cache's reads and writes included.
+  input_tokens                INTEGER NOT NULL
+                              CONSTRAINT usage_input_tokens_not_negative CHECK (input_tokens >= 0),
+  cache_read_input_tokens     INTEGER NOT NULL
+                              CONSTRAINT usage_cache_read_input_tokens_not_negative CHECK (cache_read_input_tokens >= 0),
+  cache_write_input_tokens    INTEGER NOT NULL
+                              CONSTRAINT usage_cache_write_input_tokens_not_negative CHECK (cache_write_input_tokens >= 0),
+  -- The cache writes by lifetime: our deviation from semconv, which has one count.
+  -- Optional, both or neither: the source's split is kept only when it adds up to the total.
+  cache_write_5m_input_tokens INTEGER
+                              CONSTRAINT usage_cache_write_5m_input_tokens_not_negative CHECK (cache_write_5m_input_tokens >= 0),
+  cache_write_1h_input_tokens INTEGER
+                              CONSTRAINT usage_cache_write_1h_input_tokens_not_negative CHECK (cache_write_1h_input_tokens >= 0),
+  -- Every output token, the reasoning included.
+  output_tokens               INTEGER NOT NULL
+                              CONSTRAINT usage_output_tokens_not_negative CHECK (output_tokens >= 0),
+  -- Optional: the source did not report it. OTel never does.
+  reasoning_output_tokens     INTEGER
+                              CONSTRAINT usage_reasoning_output_tokens_not_negative CHECK (reasoning_output_tokens >= 0)
+                              CONSTRAINT usage_reasoning_not_otel CHECK (source <> 'otel' OR reasoning_output_tokens IS NULL),
+  CONSTRAINT usage_lead_has_no_parent CHECK (agent_id IS NOT NULL OR parent_agent_id IS NULL),
+  CONSTRAINT usage_parent_not_self CHECK (agent_id <> parent_agent_id),
+  CONSTRAINT usage_cache_within_input
+    CHECK (cache_read_input_tokens + cache_write_input_tokens <= input_tokens),
+  -- A NULL operand passes a CHECK, so the split's sum and its being whole are two.
+  CONSTRAINT usage_cache_write_split_sums
+    CHECK (cache_write_5m_input_tokens + cache_write_1h_input_tokens = cache_write_input_tokens),
+  CONSTRAINT usage_cache_write_split_whole
+    CHECK ((cache_write_5m_input_tokens IS NULL) = (cache_write_1h_input_tokens IS NULL)),
+  CONSTRAINT usage_reasoning_within_output CHECK (reasoning_output_tokens <= output_tokens)
+) STRICT;
+CREATE UNIQUE INDEX usage_request_id_source_key ON usage (request_id, source);
+CREATE TRIGGER usage_no_update BEFORE UPDATE ON usage
+BEGIN SELECT RAISE(ABORT, 'usage is append-only: the counts of a request never change'); END;
+CREATE TRIGGER usage_no_delete BEFORE DELETE ON usage
+BEGIN SELECT RAISE(ABORT, 'usage is append-only: the counts of a request are never deleted'); END;
 CREATE TABLE projection_versions (
   -- One row per projection module. Every projection is dropped, recreated and refolded
   -- when any one's DDL text differs from sqlite_schema.sql, or its version here from the kernel's.
@@ -683,7 +753,7 @@ CREATE TABLE spans (
   -- The harness that ran the agent, such as claude-code or opencode.
   harness                  TEXT    NOT NULL,
   -- The id the harness gave this agent. Not unique: a continued agent keeps it in a new span.
-  -- Always NULL for now: no event carries it.
+  -- The latest span_bound event's. NULL: no agent was bound to it.
   harness_agent_id         TEXT,
   -- gen_ai.provider.name, such as anthropic, as the harness names it. NULL: the harness did not tell it.
   -- https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md
@@ -890,17 +960,6 @@ SELECT
   ), 0) END AS agent_seconds            -- span time inside the visit, summed over parallel agents:
                                         -- it can pass duration_seconds. NULL while open
 FROM step_visits;
-CREATE VIEW v_spans AS
--- Each subagent span with the conversation it belongs to. The columns of spans, then:
-SELECT
-  spans.*,
-  spans.head_revision = spans.base_revision AS no_op,
-                                        -- 1: the agent ended at the commit it started at, so committed nothing.
-                                        -- NULL: no head_revision
-  events.session_id AS conversation_id  -- gen_ai.conversation.id: the run's root harness session.
-                                        -- NULL: the line that started it named no session
-FROM spans
-JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id;
 CREATE VIEW v_coverage AS
 -- What a run's review covered: one row per file a reviewer read in a shard.
 SELECT
@@ -968,3 +1027,121 @@ SELECT
                                         -- lines removed, counted alike
 FROM events
 WHERE type = 'slice_merged';
+CREATE VIEW v_usage AS
+-- One row per model request: its best usage row, and the run it belongs to.
+WITH
+  roots AS MATERIALIZED (
+    SELECT sessions.session_id, sessions.run_id, sessions.started_at, sessions.last_event_at
+    FROM v_sessions AS sessions
+    JOIN runs ON runs.id = sessions.run_id
+    WHERE runs.parent_run_id IS NULL
+  ),
+  agents AS MATERIALIZED (
+    SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL
+  ),
+  leads AS MATERIALIZED (
+    SELECT data ->> '$.agent' AS harness_agent_id, run_id, time FROM events
+    WHERE type = 'session_started' AND data ->> '$.agent' IS NOT NULL
+  ),
+  ranked AS (
+    SELECT
+      usage.*,
+      row_number() OVER (
+        PARTITION BY request_id
+        ORDER BY CASE source WHEN 'otel' THEN 0 ELSE 1 END, source
+      ) AS rank,                        -- 1: the request's best row. A hook and a plugin never share a request
+      max(reasoning_output_tokens) OVER (PARTITION BY request_id) AS reported_reasoning
+    FROM usage
+  )
+SELECT
+  ranked.source,                        -- otel, hook or plugin: whose counts these are
+  ranked.request_id,                    -- the provider's id of the request
+  ranked.session_id,                    -- the harness session that sent it
+  ranked.agent_id,                      -- the harness agent that sent it. NULL: the session's lead
+  ranked.parent_agent_id,               -- the agent that spawned it. NULL: none known
+  ranked.time,                          -- when the request ran
+  ranked.model,                         -- the model that answered
+  ranked.effort,                        -- the effort level it named. NULL: none sent
+  ranked.input_tokens,                  -- every input token, the cache's reads and writes included
+  ranked.cache_read_input_tokens,       -- input tokens read from the cache
+  ranked.cache_write_input_tokens,      -- input tokens written to the cache
+  ranked.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown
+  ranked.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown
+  ranked.output_tokens,                 -- every output token, the reasoning included
+  coalesce(ranked.reasoning_output_tokens, ranked.reported_reasoning) AS reasoning_output_tokens,
+                                        -- the row's own, else another source's for the request. NULL: none reported
+  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's
+  ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,
+                                        -- 1: run_id's lead sent it: the session's own, or the agent whose
+                                        -- state init bound that run
+  coalesce((
+    SELECT leads.run_id FROM leads
+    WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time
+    ORDER BY leads.time DESC
+    LIMIT 1
+  ), (
+    SELECT leads.run_id FROM leads
+    WHERE leads.harness_agent_id = ranked.agent_id
+    ORDER BY leads.time
+    LIMIT 1
+  ), span.run_id, (
+    SELECT roots.run_id FROM roots
+    WHERE roots.session_id = ranked.session_id
+      AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at
+    ORDER BY roots.started_at DESC
+    LIMIT 1
+  ), (
+    SELECT roots.run_id FROM roots
+    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time
+    ORDER BY roots.started_at DESC
+    LIMIT 1
+  )) AS run_id,                         -- the child run the agent leads, else the run of the agent's span, else
+                                        -- the latest root run whose session's events span the row's time, else
+                                        -- the latest the session was in by then. NULL: in no run
+  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent
+  span.step,                            -- the step the agent was spawned at. NULL: no span, or none recorded
+  span.id AS span_id,                   -- the agent's span, in the run that started it: a child run's lead's
+                                        -- is in the parent run. NULL: no span
+  span.run_id AS span_run_id            -- the run that started that span: with span_id, the span's key.
+                                        -- NULL: no span
+FROM ranked
+LEFT JOIN spans AS span ON (span.run_id, span.id) = (
+  SELECT run_id, id FROM agents
+  WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time
+  ORDER BY started_at DESC
+  LIMIT 1
+)                                       -- a continued agent has several spans: the latest started by the row's time
+WHERE ranked.rank = 1;
+CREATE VIEW v_spans AS
+-- Each subagent span with the conversation it belongs to and its tokens. The columns of spans, then:
+WITH
+  requests AS MATERIALIZED (
+    SELECT
+      span_run_id, span_id,
+      sum(input_tokens) AS input_tokens,
+      sum(output_tokens) AS output_tokens,
+      sum(cache_read_input_tokens) AS cache_read_input_tokens,
+      sum(cache_write_input_tokens) AS cache_write_input_tokens
+    FROM v_usage
+    WHERE span_id IS NOT NULL
+    GROUP BY span_run_id, span_id
+  )
+SELECT
+  spans.*,
+  spans.head_revision = spans.base_revision AS no_op,
+                                        -- 1: the agent ended at the commit it started at, so committed nothing.
+                                        -- NULL: no head_revision
+  events.session_id AS conversation_id, -- gen_ai.conversation.id: the run's root harness session.
+                                        -- NULL: the line that started it named no session
+  coalesce(requests.input_tokens, spans.input_tokens) AS total_input_tokens,
+                                        -- the input of the span's requests in v_usage, else what its end
+                                        -- reported, as a log from before v_usage has. NULL: neither
+  coalesce(requests.output_tokens, spans.output_tokens) AS total_output_tokens,
+                                        -- the output, summed alike
+  coalesce(requests.cache_read_input_tokens, spans.cache_read_input_tokens) AS total_cache_read_input_tokens,
+                                        -- the input read from the cache, summed alike
+  coalesce(requests.cache_write_input_tokens, spans.cache_write_input_tokens) AS total_cache_write_input_tokens
+                                        -- the input written to the cache, summed alike
+FROM spans
+JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id
+LEFT JOIN requests ON requests.span_run_id = spans.run_id AND requests.span_id = spans.id;

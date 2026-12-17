@@ -14,4 +14,6 @@
   handback = [ "SubagentHandback" ];
   skill = [ "Skill" ];
   stopAgent = [ "TaskStop" ];
+  # The first is the tool STATE_CONTINUER names (settings.nix).
+  continueAgent = [ "SendMessage" ];
 }

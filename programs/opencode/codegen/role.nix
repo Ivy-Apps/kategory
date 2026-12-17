@@ -31,15 +31,16 @@ let
   # allowlist. So a role opens with a deny of everything, and its capabilities
   # lift it key by key; a dropped capability can only narrow the role. OpenCode
   # takes the last rule that matches, in the order written, and toJSON writes
-  # keys sorted, so `*` (and `*` within `read` and `skill`) comes first.
+  # keys sorted, so `*` (and `*` within `read` and `skill`) comes first. A
+  # capability OpenCode has no tool for (null) lifts nothing.
   permission =
     capabilities:
     {
       "*" = "deny";
     }
-    // lib.genAttrs (lib.concatMap (capability: tools.${capability}.permission) capabilities) (
-      _: "allow"
-    )
+    // lib.genAttrs (lib.concatMap (
+      capability: lib.optionals (tools.${capability} != null) tools.${capability}.permission
+    ) capabilities) (_: "allow")
     // {
       inherit (shared) external_directory;
     }

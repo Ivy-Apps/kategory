@@ -6,14 +6,27 @@ module State.Cli.Query (
     Report (..),
     reportName,
     Window (..),
-    parseSince,
+    parseBound,
+    Range (..),
+    Period (..),
+    periodName,
+    Bounds (..),
+    boundsAt,
+    Group (..),
+    groupName,
     SqlRefusal (..),
 ) where
 
 import Control.Applicative ((<|>))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime, zonedTimeToUTC)
+import Data.Time (
+    NominalDiffTime,
+    UTCTime,
+    addUTCTime,
+    nominalDay,
+    zonedTimeToUTC,
+ )
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import State.Run.Event (RunId)
@@ -44,13 +57,13 @@ and of this run, each when given.
 data Window = Window {since :: Maybe UTCTime, run :: Maybe RunId}
     deriving stock (Eq, Show)
 
-{- | A @--since@ time: an RFC 3339 s5.6 date-time, any offset and any
-fraction, as UTC. A fraction past the millisecond rounds up, as the store
-keeps whole milliseconds: a row stored at a millisecond before the time is
-before it still.
+{- | A @--since@ or @--until@ time: an RFC 3339 s5.6 date-time, any offset
+and any fraction, as UTC. A fraction past the millisecond rounds up, as the
+store keeps whole milliseconds: a row stored at a millisecond before the
+time is before it still.
 -}
-parseSince :: Text -> Maybe UTCTime
-parseSince raw =
+parseBound :: Text -> Maybe UTCTime
+parseBound raw =
     roundedUp
         -- time's ISO 8601 format for a zoned time takes an offset only: Z is UTC's.
         <$> (iso8601ParseM text <|> zonedTimeToUTC <$> iso8601ParseM text)
@@ -60,6 +73,53 @@ parseSince raw =
         posixSecondsToUTCTime
             . (\s -> fromInteger (ceiling (s * 1000)) / 1000)
             . utcTimeToPOSIXSeconds
+
+{- | The model requests the usage report sums, by each request's own time,
+as the command line names them: between two times, each bound open when not
+given, or a trailing period before now.
+-}
+data Range = Between (Maybe UTCTime) (Maybe UTCTime) | Trailing Period
+    deriving stock (Eq, Show)
+
+-- | A trailing @--window@: the last 5 hours, or the last 7 days.
+data Period = FiveHours | Week
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | The period's name on the command line.
+periodName :: Period -> Text
+periodName = \case
+    FiveHours -> "5h"
+    Week -> "week"
+
+{- | A range as absolute times: at or after @since@ and before @until@, each
+when given. The until is exclusive, so two ranges meeting at a time split
+the requests between them, none counted twice.
+-}
+data Bounds = Bounds {since :: Maybe UTCTime, until :: Maybe UTCTime}
+    deriving stock (Eq, Show)
+
+-- | The range's bounds at this time, now: a trailing period ends at none.
+boundsAt :: UTCTime -> Range -> Bounds
+boundsAt now = \case
+    Between from to -> Bounds from to
+    Trailing period -> Bounds (Just (addUTCTime (negate (lengthOf period)) now)) Nothing
+  where
+    lengthOf :: Period -> NominalDiffTime
+    lengthOf = \case
+        FiveHours -> 5 * 3600
+        Week -> 7 * nominalDay
+
+-- | A key the usage report sums its requests by: @--by@ lists them in its columns' order.
+data Group = ByRole | ByStep | ByModel | ByEffort
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | The group's name on the command line, and its column of @v_usage@.
+groupName :: Group -> Text
+groupName = \case
+    ByRole -> "role"
+    ByStep -> "step"
+    ByModel -> "model"
+    ByEffort -> "effort"
 
 -- | Why @state sql@ runs no statement.
 data SqlRefusal

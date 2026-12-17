@@ -46,13 +46,29 @@ The backend contract: `.claude/rules/agents-backend.md`. Installing:
 model-invocable skill listing and each rendered subagent's frontmatter.
 `just skill-budget` prints it with the agnostic table.
 
-The factory's `skillOverrides` hides bundled and claude.ai-synced skills by
-explicit name, `user-invocable-only` so `/name` still works, and
-`disableClaudeAiConnectors` drops the Claude Docs connector. Both are measured
-choices: none was used. `claude-code-remote` is not a connector: Remote
-Control's bridge mounts it. Its tools, unused, are denied with
-`mcp__claude-code-remote__*`, appended to the base deny list. `checks.claude-config`
-fails if a catalog skill lands on the hidden list or that deny is missing.
+The factory's settings, which claude-kategory starts from, turn off the
+built-ins the harness never uses. These are measured choices: none was used.
+
+- `disableBundledSkills` and `syncClaudeAiSkills: false` remove the bundled
+  and claude.ai-synced skills. `skillOverrides` hides only what they leave,
+  by name, `user-invocable-only` so `/name` still works.
+- `enableArtifact: false`, and `CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS` drops
+  the built-in Explore and Plan agents.
+- `disableClaudeAiConnectors` drops the Claude Docs connector.
+- Bare tool names appended to the base deny list remove the tools from
+  context: Remote Control's bridge tools and its `claude-code-remote` MCP
+  server (`mcp__claude-code-remote__*`), and unused deferred tools.
+  `SendUserFile` is denied too: it errors, and the user chose to remove it.
+- Auto mode is maximally lenient, as the user chose. `autoMode.soft_deny` is
+  Secret Values alone: it replaces every built-in soft deny. `hard_deny` stays
+  unset, so the built-in Data Exfiltration hard deny stays. `autoMode.allow`
+  keeps `"$defaults"` and adds Researcher Spawns, its tool list taken from the
+  role, and Harness Work.
+
+`programs/claude-code/context-cuts.jq` lists each of these values by hand.
+`checks.claude-config` runs it on claude-factory's settings and
+`checks.kategory` on claude-kategory's. `checks.claude-config` also fails if a
+catalog skill lands on the hidden list.
 
 ### Subagents
 

@@ -1,5 +1,6 @@
 [
 {"harness":"claude-code","transcript_path":"/home/u/t.jsonl","launch_dir":"/home/u/repo","source":"startup","request_model":"opus","provider_name":"anthropic"},
 {"harness":"opencode","source":"resume"},
-{"harness":"opencode","source":"resume","request_model":"glm-5"}
+{"harness":"opencode","source":"resume","request_model":"glm-5"},
+{"harness":"claude-code","source":"init","agent":"a1b2c3"}
 ]

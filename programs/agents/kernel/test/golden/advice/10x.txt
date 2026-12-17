@@ -37,7 +37,7 @@ RUN state record gather/notes.done
   at gather/notes: a step you run
   next: do the task below, run the option that fits its result, then state next
   options:
-    state record gather/notes.done - on to derisk
+    state record gather/notes.done - on to skip_derisk
   fuel: balanced
   Researchers: 0 of 10 used, 10 left
   Interview questions: 0 of 60 used, 60 left
@@ -65,6 +65,15 @@ RUN state record interview.asked
   Researchers: 0 of 10 used, 10 left
   Interview questions: 0 of 60 used, 60 left
 Gather: interview as the `grilling` skill says - read its SKILL.md first; one question at a time, each through `state ask`; once this round's are answered, `state record interview.asked` takes you back to the gather. There `state record gather.research` spawns a researcher for any fact an answer opens, and `state record gather.enough`, when nothing is open, waits for every researcher a hook recorded: pipe the hand-back of one you recorded by hand into `state handback researcher` first. At either Fuel budget's end, asked whether to go on: yes is `state record extend <why>`, no is `state record gather.enough`.
+
+== skip_derisk
+RUN state record skip_derisk.run
+  at skip_derisk: an optional block
+  next: take one option below, then state next
+  options:
+    state record skip_derisk.run - on to derisk
+  fuel: balanced
+  Plan rounds: 0 of 10 used, 10 left
 
 == derisk
 RUN one option below

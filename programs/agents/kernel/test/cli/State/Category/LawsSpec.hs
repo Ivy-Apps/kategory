@@ -560,7 +560,8 @@ stateNames = Set.map placeName . places
 
 {- | The steps law Keep never lets Fuel skip: the review that holds the
 security pass, the re-review that holds the blockers, fact research and the
-describe rows, @describe@, @visual@ and @simplify_pr@.
+describe rows, @describe@. @visual@ and @simplify_pr@ are @polish@, off the
+Low line.
 -}
 kept :: [Name]
 kept =
@@ -568,8 +569,6 @@ kept =
     , nameOf ReReview
     , nameOf Research
     , nameOf Describe
-    , nameOf Visual
-    , nameOf SimplifyPR
     ]
 
 {- | Each meter's and skip's name, and whether its 'PerFuel' is monotone:

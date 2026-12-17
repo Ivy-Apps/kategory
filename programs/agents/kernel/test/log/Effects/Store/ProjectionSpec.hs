@@ -91,7 +91,14 @@ import Database.SQLite.Simple (
     query_,
  )
 import Database.SQLite.Simple qualified as SQLite
-import Effects.Store.Connection (Store (..))
+import Effects.Store.Connection (
+    Durability (Unsynced),
+    OnStale (RefuseStale),
+    OpenRefusal (StaleProjections),
+    Store (..),
+    patience,
+    withStore,
+ )
 import Effects.Store.Fixtures (
     appended,
     appendedAll,
@@ -193,6 +200,7 @@ import State.Run.Event (
     SliceMove (SliceMerged),
     Source (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -243,12 +251,19 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Gap (Evidence (..), Gap (..), Tracked (..))
 import State.Run.Gap qualified as Gap
-import State.Run.Id (Digest (..), EventId (..), EventRef (..), SpanId (..))
+import State.Run.Id (
+    AgentId (..),
+    Digest (..),
+    EventId (..),
+    EventRef (..),
+    SpanId (..),
+ )
 import State.Run.RunGen (g, genAccepted, happyPath, plainTask, sha, toSlice)
 import State.Run.Stopgap (Stopgap (..), StopgapAt (..))
 import State.Run.Tier (Tier (..))
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
+import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (
     Spec,
@@ -325,6 +340,39 @@ spec = describe "Effects.Store.Projection" $ do
                 raw dir (`query_` "SELECT DISTINCT version FROM projection_versions")
                     `shouldReturn` [Only (fromIntegral version :: Int)]
                 rowsIn dir `shouldReturn` before
+
+    describe "at an open that refuses stale projections" $ do
+        it "runs the action when the projections are current" $
+            withRun $ \dir before ->
+                refusingStale dir shippedProjections (projectionRows . (.connection))
+                    `shouldReturn` Right before
+
+        it "refuses differing versions, up or down, and rebuilds nothing" $
+            withRun $ \dir before ->
+                for_ [99, 0] $ \version -> do
+                    let versions =
+                            raw dir (`query_` "SELECT DISTINCT version FROM projection_versions") ::
+                                IO [Only Int]
+                    stored <- versions
+                    unchanged <- schemaVersion dir
+                    refusingStale dir (at version) (const (pure ()))
+                        `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
+                    versions `shouldReturn` stored
+                    schemaVersion dir `shouldReturn` unchanged
+                    rowsIn dir `shouldReturn` before
+
+        it "refuses a projection whose DDL text differs, and rebuilds nothing" $
+            withRun $ \dir _ -> do
+                raw dir $ \c ->
+                    mapM_
+                        (execute_ c)
+                        [ "DROP TABLE round_problems"
+                        , "CREATE TABLE round_problems (run_id TEXT) STRICT"
+                        ]
+                unchanged <- schemaVersion dir
+                refusingStale dir shippedProjections (const (pure ()))
+                    `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
+                schemaVersion dir `shouldReturn` unchanged
 
     it
         "rebuilds once when two processes open a stale store at once, foreign keys on"
@@ -647,6 +695,7 @@ spec = describe "Effects.Store.Projection" $ do
                         (Just (Model "a-model" Nothing))
                         (Just (StateName "implementers"))
                         (InRepo (absolutePath "/work/s1") base)
+                        Fresh
                     )
             endedAt seq' model =
                 SpanEnded
@@ -786,7 +835,7 @@ spec = describe "Effects.Store.Projection" $ do
                            )
 
         it
-            "times a span from its start and end lines, its model and provider as told, its harness's agent unknown (D7)"
+            "times a span from its start and end lines, its model and provider as told, its harness's agent the latest bound"
             $ columnsOf
                 "spans"
                 [ "id"
@@ -804,7 +853,7 @@ spec = describe "Effects.Store.Projection" $ do
                                , at' 3
                                , at' 7
                                , Just (SqlText "ok")
-                               , Just SqlNull
+                               , Just (SqlText "a0123456789abcdef")
                                , Just (SqlText "deepseek-v4")
                                , Just (SqlText "deepseek")
                                ]
@@ -1060,6 +1109,11 @@ withRun act = withSystemTempDirectory "state-store" $ \dir -> do
     rows <- rowsIn dir
     rows `shouldSatisfy` (not . null)
     act dir rows
+
+-- | The store under this directory, open for one action without refreshing these projections.
+refusingStale ::
+    FilePath -> Projections -> (Store -> IO a) -> IO (Either OpenRefusal a)
+refusingStale dir = withStore patience RefuseStale Unsynced (dir </> "kernel-v2.db")
 
 rowsIn :: FilePath -> IO (Set Row)
 rowsIn dir = opened dir shippedProjections (projectionRows . (.connection))
@@ -1637,15 +1691,19 @@ gapRows =
             }
 
 {- | A span the lead spawned, still running; one under it of each ending,
-with every count and none; all at seq 1 to 3 of the engineer run.
+with every count and none, one bound to an agent; all at seq 1 to 3 of the
+engineer run.
 -}
 spanRows :: [SpanRow]
 spanRows =
     spanRow 1 Nothing Nothing
-        : spanRow
-            2
-            (Just (SpanId 1))
-            (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing))
+        : ( spanRow
+                2
+                (Just (SpanId 1))
+                (Just (SpanEnd epoch (NoHandback Nothing) unreported Nothing))
+          )
+            { agent = Just (AgentId "a0123456789abcdef")
+            }
         : spanRow
             3
             (Just (SpanId 1))
@@ -1664,7 +1722,7 @@ spanRows =
                 ]
           ]
 
--- | The span of this seq, under this parent, and its end.
+-- | The span of this seq, under this parent, bound to no agent, and its end.
 spanRow :: Natural -> Maybe SpanId -> Maybe SpanEnd -> SpanRow
 spanRow n parent =
     SpanRow
@@ -1679,8 +1737,10 @@ spanRow n parent =
             (Just (Model "a-model" Nothing))
             (Just (StateName "research"))
             NoRepo
+            Fresh
         )
         epoch
+        Nothing
 
 {- | A file of each kind at each tier and a URL of each kind, at seq 2:
 the file made from seq 1's artifact by span 1, the URL by neither. Span 1 is

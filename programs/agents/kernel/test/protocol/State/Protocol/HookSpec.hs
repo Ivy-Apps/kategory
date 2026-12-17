@@ -40,6 +40,8 @@ import State.Protocol.Binding (
  )
 import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
+import State.Protocol.Usage (Reported (..))
+import State.Protocol.Usage qualified as Usage
 import State.Run.Event (
     AgentRole (..),
     Branch (..),
@@ -64,6 +66,7 @@ import State.Run.Event (
     Session (..),
     SessionId (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -131,7 +134,7 @@ spec = describe "the hooks" $ do
                 (beforeTool "handback" fixer (object ["message" .= ("READY" :: Text)]))
                 `shouldBe` Right
                     ( BeforeTool
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         HandbackTool
                         Nothing
                         (message "READY")
@@ -333,12 +336,38 @@ spec = describe "the hooks" $ do
                     , model = Just claudeModel
                     }
 
+        it
+            "names the subagent whose state init binds a run's session, as a child run's lead"
+            $ ( (.trigger)
+                    <$> initSession
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
+                        Nothing
+                        []
+              )
+                `shouldBe` Just (ByInit (Just (AgentId "a1")))
+
         it "reads a subagent's start, by its agent" $
             parseHookEvent (agentStart "engineer")
                 `shouldBe` Right
                     ( AgentStart
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")))))
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
                     )
+
+        it "reads a subagent's prompt, none when left out or null" $
+            map
+                (fmap (fmap (.prompt) . (.agent) . callOf) . parseHookEvent . agentStartWith)
+                [ []
+                , [("prompt", Null)]
+                , [("prompt", String "Fuel: Low\nFix the parser.")]
+                ]
+                `shouldBe` [ Right (Just Nothing)
+                           , Right (Just Nothing)
+                           , Right (Just (Just "Fuel: Low\nFix the parser."))
+                           ]
 
         it
             "reads a typed prompt's expansion, by the skill it names, with the words typed after it"
@@ -356,25 +385,36 @@ spec = describe "the hooks" $ do
             map parseHookEvent [agentStop fixer ["a1", "b2"], agentStop Null []]
                 `shouldBe` [ Right
                                 ( AgentStop
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     [AgentId "a1", AgentId "b2"]
                                     unreported
                                     Nothing
                                     []
+                                    noRequests
                                 )
-                           , Right (AgentStop (called Nothing) [] unreported Nothing [])
+                           , Right (AgentStop (called Nothing) [] unreported Nothing [] noRequests)
                            ]
 
         it "reads an agent's stop with the closing message it left" $
             parseHookEvent (agentStopSaying fixer "Done: the build passes")
                 `shouldBe` Right
                     ( AgentStop
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                         []
                         unreported
                         (Just "Done: the build passes")
                         []
+                        noRequests
                     )
+
+        it
+            "ignores the summed usage an older adapter still sends: v_usage sums the requests"
+            $ parseHookEvent
+                ( edited
+                    (KeyMap.insert "usage" (object ["input_tokens" .= (1200 :: Int)]))
+                    (agentStop Null [])
+                )
+                `shouldBe` parseHookEvent (agentStop Null [])
 
         it
             "reads the model that answered an agent's stop or hand-back, none when left out or null, an empty one refused"
@@ -402,7 +442,14 @@ spec = describe "the hooks" $ do
             $ parseHookEvent
                 (agentStopWaiting [Object rateLimitedWire, Object overloadedWire])
                 `shouldBe` Right
-                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited, overloaded])
+                    ( AgentStop
+                        (called Nothing)
+                        []
+                        unreported
+                        Nothing
+                        [rateLimited, overloaded]
+                        noRequests
+                    )
 
         it
             "refuses an agent's stop with no waits, or a wait no attempt made or ending before it starts"
@@ -417,6 +464,33 @@ spec = describe "the hooks" $ do
                 ]
                 `shouldSatisfy` all isLeft
 
+        it
+            "reads the requests an agent's stop reports, a hook's and a plugin's, in their own counts"
+            $ requestsIn (agentStopRequesting (toJSON [hookRequestWire, pluginRequestWire]))
+                `shouldBe` Just (Requests [hookRequest, pluginRequest] 0)
+
+        it "reads no requests from a stop that names them null" $
+            requestsIn (agentStopRequesting Null) `shouldBe` Just noRequests
+
+        it "drops and counts each request it cannot read, keeping the rest" $
+            requestsIn
+                ( agentStopRequesting
+                    ( toJSON
+                        [ KeyMap.delete "request_id" hookRequestWire
+                        , KeyMap.insert "source" "otel" hookRequestWire
+                        , KeyMap.insert "effort" "high" pluginRequestWire
+                        , KeyMap.insert "output_tokens" (Number (-1)) hookRequestWire
+                        , KeyMap.delete "cache_write_input_tokens" hookRequestWire
+                        , hookRequestWire
+                        ]
+                    )
+                )
+                `shouldBe` Just (Requests [hookRequest] 5)
+
+        it "refuses an agent's stop whose requests are no list" $
+            parseHookEvent (agentStopRequesting (String "req_011CVabc"))
+                `shouldSatisfy` isLeft
+
         it "reads an agent's failed request, of its kind, with the harness's text" $
             map
                 parseHookEvent
@@ -425,7 +499,7 @@ spec = describe "the hooks" $ do
                 ]
                 `shouldBe` [ Right
                                 ( AgentError
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))))
+                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
                                     InvalidRequest
                                     "no such model"
                                 )
@@ -535,7 +609,7 @@ spec = describe "the hooks" $ do
                         ResumeHook
                         (SessionStart (called agent) (claudeOpened Startup))
                 )
-                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")))]
+                [Nothing, Just (Agent Nothing (Just (AgentRole "engineer")) Nothing)]
                 `shouldBe` [ Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            , Right (Just (Asks (ResumeRun (claudeOpened Startup))))
                            ]
@@ -690,8 +764,8 @@ spec = describe "the hooks" $ do
                 )
             | agent <-
                 [ reviewLead
-                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker"))
-                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer"))
+                , Agent (Just (AgentId "a2")) (Just (AgentRole "checker")) Nothing
+                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer")) Nothing
                 ]
             ]
                 `shouldBe` [ Right
@@ -705,17 +779,26 @@ spec = describe "the hooks" $ do
             $ [ wants
                     steps
                     StopHook
-                    (AgentStop (called (Just reviewLead)) [AgentId "a2"] tokens (Just "done") [])
+                    ( AgentStop
+                        (called (Just reviewLead))
+                        [AgentId "a2"]
+                        tokens
+                        (Just "done")
+                        []
+                        madeOne
+                    )
               , wants
                     steps
                     StopHook
-                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited])
+                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited] noRequests)
               ]
                 `shouldBe` [ Right
                                 ( Just
-                                    (Ends (Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") []))
+                                    ( Ends
+                                        (Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") [] madeOne)
+                                    )
                                 )
-                           , Right (Just (Ends (Stops Main [] unreported Nothing [rateLimited])))
+                           , Right (Just (Ends (Stops Main [] unreported Nothing [rateLimited] noRequests)))
                            ]
 
         it "ends the agent a stop call names, and nothing at another tool" $
@@ -817,7 +900,9 @@ spec = describe "the hooks" $ do
                 wants
                     steps
                     BeginHook
-                    (AgentStart (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role)))))
+                    ( AgentStart
+                        (called (Just (Agent (Just (AgentId "a1")) (AgentRole <$> role) Nothing)))
+                    )
             skillCall tool skill =
                 wants
                     steps
@@ -1000,6 +1085,25 @@ spec = describe "the hooks" $ do
             ]
                 `shouldBe` [ToRun, ToRun, ToRun]
 
+    describe "which run a want answers to" $ do
+        let child = runId "1a2b3c4d"
+            link = SpanLink (runId "0a1b2c3d") (SpanId 3)
+            handedBack = HandedBack "READY" reviewLead (AgentRole "review-lead") unreported
+            spawn = SpawnRole Nothing Nothing ByAgentCall EarlierAllowed
+        it "sends a lead's hand-back to its span's run, not the run it leads" $
+            wantRun handedBack (Just child) (Just child) (Just link)
+                `shouldBe` Just link.run
+
+        it "holds a lead's hand-back with no span linked yet in no run" $
+            wantRun handedBack (Just child) (Just child) Nothing `shouldBe` Nothing
+
+        it "sends a worker's hand-back, and a lead's other wants, to the bound run" $
+            [ wantRun handedBack Nothing (Just child) (Just link)
+            , wantRun handedBack (Just (runId "2a3b4c5d")) (Just child) (Just link)
+            , wantRun spawn (Just child) (Just child) (Just link)
+            ]
+                `shouldBe` [Just child, Just child, Just child]
+
     describe "silence" $ do
         let drafted =
                 stepTook
@@ -1108,7 +1212,7 @@ spec = describe "the hooks" $ do
                 take 2
                     . hookSources
                         run
-                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                         (AgentRole "fixer")
         it "differ between hand-backs" $
             ids "READY" `shouldNotBe` ids "READY abc"
@@ -1120,7 +1224,7 @@ spec = describe "the hooks" $ do
         let sources =
                 hookSources
                     run
-                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")))
+                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
                     (AgentRole "fixer")
                     "READY"
             -- The fixer's done, as the hook records it under its record's id.
@@ -1180,6 +1284,7 @@ spec = describe "the hooks" $ do
                                     Nothing
                                     Nothing
                                     NoRepo
+                                    Fresh
                                 )
                             ]
                         )
@@ -1271,11 +1376,11 @@ fixer = object ["id" .= ("a1" :: Text), "role" .= ("fixer" :: Text)]
 reviewLeadJson = object ["id" .= ("a2" :: Text), "role" .= ("review-lead" :: Text)]
 
 reviewLead :: Agent
-reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead"))
+reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead")) Nothing
 
 -- | A subagent of this role.
 agentOf :: Text -> Agent
-agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name))
+agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name)) Nothing
 
 {- | How a fan takes a role: what its spawn records at each place of the
 flows that fork it, the warning off each advice, whether the run follows its
@@ -1385,7 +1490,6 @@ beforeTool tool agent input =
                 , ("call", Null)
                 , ("input", input)
                 , ("history", Array mempty)
-                , ("usage", Null)
                 ]
         )
 
@@ -1452,11 +1556,92 @@ agentStopWith agent running said =
             <> KeyMap.fromList
                 [ ("event", "agentStop")
                 , ("running", toJSON running)
-                , ("usage", Null)
                 , ("final_message", said)
                 , ("waits", toJSON ([] :: [Value]))
                 ]
         )
+
+-- | The lead's stop, none running, reporting these requests.
+agentStopRequesting :: Value -> LBS.ByteString
+agentStopRequesting requests = edited (KeyMap.insert "requests" requests) (agentStop Null [])
+
+-- | The requests a stop event reports, if it reads as a stop.
+requestsIn :: LBS.ByteString -> Maybe Requests
+requestsIn input = case parseHookEvent input of
+    Right (AgentStop _ _ _ _ _ requests) -> Just requests
+    _ -> Nothing
+
+noRequests :: Requests
+noRequests = Requests [] 0
+
+madeOne :: Requests
+madeOne = Requests [hookRequest] 0
+
+{- | A Claude Code request as a hook reports it: 10 input tokens past the
+cache, 50 read from it, 40 written (30 for 5 minutes, 10 for an hour); 20
+output, 5 of them thinking.
+-}
+hookRequestWire :: Object
+hookRequestWire =
+    KeyMap.fromList
+        [ ("request_id", "req_011CVabc")
+        , ("time", "2026-12-16T01:00:00.000Z")
+        , ("model", "claude-opus-4-5")
+        , ("source", "hook")
+        , ("effort", "high")
+        , ("input_tokens", Number 10)
+        , ("cache_read_input_tokens", Number 50)
+        , ("cache_write_input_tokens", Number 40)
+        , ("cache_write_5m_input_tokens", Number 30)
+        , ("cache_write_1h_input_tokens", Number 10)
+        , ("output_tokens", Number 20)
+        , ("reasoning_output_tokens", Number 5)
+        ]
+
+hookRequest :: Reported
+hookRequest =
+    Reported
+        { requestId = "req_011CVabc"
+        , time = UTCTime (fromGregorian 2026 12 16) 3600
+        , model = "claude-opus-4-5"
+        , source = Usage.Hook (Just "high") (Just 5)
+        , input = 10
+        , cacheRead = 50
+        , cacheWrite = 40
+        , cacheWrite5m = Just 30
+        , cacheWrite1h = Just 10
+        , output = 20
+        }
+
+-- | An OpenCode request as a plugin reports it: no effort, no cache-write split, 7 reasoning tokens.
+pluginRequestWire :: Object
+pluginRequestWire =
+    KeyMap.fromList
+        [ ("request_id", "msg_01")
+        , ("time", "2026-12-16T01:00:00.000Z")
+        , ("model", "gpt-5")
+        , ("source", "plugin")
+        , ("input_tokens", Number 10)
+        , ("cache_read_input_tokens", Number 0)
+        , ("cache_write_input_tokens", Number 0)
+        , ("output_tokens", Number 20)
+        , ("reasoning_output_tokens", Number 7)
+        ]
+
+pluginRequest :: Reported
+pluginRequest =
+    Reported
+        { requestId = "msg_01"
+        , time = UTCTime (fromGregorian 2026 12 16) 3600
+        , model = "gpt-5"
+        , source = Usage.Plugin (Just 7)
+        , input = 10
+        , cacheRead = 0
+        , cacheWrite = 0
+        , cacheWrite5m = Nothing
+        , cacheWrite1h = Nothing
+        , output = 20
+        }
 
 -- | The lead's stop, none running, after these watchdog waits.
 agentStopWaiting :: [Value] -> LBS.ByteString
@@ -1502,6 +1687,15 @@ agentStart role =
             <> KeyMap.fromList [("event", "agentStart")]
         )
 
+-- | An engineer starting, its agent object carrying these extra keys.
+agentStartWith :: [(Key.Key, Value)] -> LBS.ByteString
+agentStartWith extra =
+    encodeObject
+        ( common
+            (Object (KeyMap.fromList ([("id", "a1"), ("role", "engineer")] <> extra)))
+            <> KeyMap.fromList [("event", "agentStart")]
+        )
+
 -- | The lead's typed @/<skill>@ expanding, with these words typed after it.
 promptExpansion :: Text -> Value -> LBS.ByteString
 promptExpansion skill args =
@@ -1534,7 +1728,7 @@ withModel model = edited (KeyMap.insert "response_model" model)
 answeredBy :: HookEvent -> Maybe (Maybe ModelId)
 answeredBy = \case
     BeforeTool _ _ _ _ _ response _ _ -> Just response.responseModel
-    AgentStop _ _ response _ _ -> Just response.responseModel
+    AgentStop _ _ response _ _ _ -> Just response.responseModel
     SessionStart {} -> Nothing
     AfterTool {} -> Nothing
     AgentStart {} -> Nothing

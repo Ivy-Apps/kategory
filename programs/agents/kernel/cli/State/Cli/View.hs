@@ -17,7 +17,6 @@ module State.Cli.View (
     taskBrief,
     Holding (..),
     WorkerBegin (..),
-    jobsAt,
     workerBegin,
     rejoinBrief,
     beginText,
@@ -185,6 +184,7 @@ import State.Run.Work.Verifier qualified as Verifier
 import State.Show (timeText, tshow)
 import State.Step.Artifact (
     Base (..),
+    DraftPr (..),
     EpicName,
     baseText,
     epicNameText,
@@ -443,8 +443,8 @@ data BriefRefusal
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
 
-{- | The part of a role's brief named: the one renderer @state brief@,
-@state brief --self@ and a worker's start share.
+{- | The part of a role's brief named: the one renderer @state brief@ and
+a worker's start share.
 -}
 briefPart ::
     Steps ->
@@ -709,9 +709,13 @@ reviewBrief state worktree flow =
             <> " && "
             <> Text.stripEnd (initLine state flow "<dir>" Nothing)
             <> " "
-            <> maybe "--base <branch>" (("--pr " <>) . urlText) (Fold.recordedPr state)
+            <> reviewed
         , fuelStep flow
         ]
+  where
+    reviewed = case Fold.recordedPrUrl state of
+        Just pr -> "--pr " <> urlText pr
+        Nothing -> "--base " <> maybe "<branch>" (branchText . (.base)) state.drafted
 
 -- | A brief for a child engineer or 10x that takes no task.
 requestBrief :: RunState -> FlowName -> Text
@@ -940,45 +944,42 @@ ruleOf family
 to its span already (a resume, a teammate's message, or a spawn hook that
 ran first), or unlinked, while other agents hold these spans.
 -}
-data Holding = Linked SpanId | Unlinked (Set SpanId)
+data Holding = Linked SpanId | Unlinked (Set SpanId) Job.Prompted
     deriving stock (Eq, Show)
 
 {- | A spawned worker's start at its run: told a lead's start at a fork of
 child runs of the flow its role leads; its job, kept from its link or taken
-as the one that fits ('Job.starting'); none, its span closed; or neither one
+as the one that fits ('Job.starting'); continuing the span its link names,
+which ended, as a message resumed it; or neither one
 job nor a lead's start, as none or several fit.
 -}
-data WorkerBegin = LeadsFork | Keeps Job | Takes Job | SpanClosed | Unresolved
+data WorkerBegin = LeadsFork | Keeps Job | Takes Job | Continuing SpanId | Unresolved
     deriving stock (Eq, Show)
-
-{- | The open workers of the run as jobs ('Job.jobsOf'): a worker whose
-brief names no node works the step its role runs where the run is.
--}
-jobsAt :: Steps -> OpenGraph -> RunState -> [Job]
-jobsAt steps g state = Job.jobsOf (roleStep steps g state) state.workers
 
 {- | A spawned worker's start at the run its worktree holds: a worker
 linked already keeps its span's job, never taking another; an unlinked one
-takes the one open span of its role no other agent holds.
+takes the open span of its role no other agent holds that 'Job.starting'
+picks. A worker whose brief names no node works the step its role runs
+where the run is.
 -}
 workerBegin ::
     Steps -> OpenGraph -> RunState -> AgentRole -> Holding -> WorkerBegin
 workerBegin steps g state role holding
     | isJust (forkedFlowOf g state.at role) = LeadsFork
     | otherwise = case holding of
-        Linked spanId -> maybe SpanClosed Keeps (find ((== spanId) . (.spanId)) jobs)
-        Unlinked held -> case Job.starting role held jobs of
+        Linked spanId -> maybe (Continuing spanId) Keeps (find ((== spanId) . (.spanId)) jobs)
+        Unlinked held prompted -> case Job.starting role held prompted jobs of
             OneJob job -> Takes job
             NoJob -> Unresolved
             Jobs {} -> Unresolved
   where
-    jobs = jobsAt steps g state
+    jobs = Job.jobsOf (roleStep steps g state) state.workers
 
 {- | What a hook tells as work begins (#403): a spawned lead and a lead
 skill how its run starts. A step runner with no run in its worktree is told
 nothing: its spawner's prompt is its brief. At a run, its one job's brief
-('workerBegin'), or the line naming @state brief --self@ when no one job is
-found or its brief passes 'contextCap'. A worker of a role whose run is at a
+('workerBegin'), or the line naming its @state brief@ when that passes
+'contextCap'; nothing when no one job is found. A worker of a role whose run is at a
 fork of child runs of that role's flow ('ChildRuns') is told the lead's
 start: a review-lead at a review fork. Stated as facts, as imperative text
 in a hook's context can read as an injected order.
@@ -993,8 +994,10 @@ beginText steps run = \case
             LeadsFork -> leadBegins
             Keeps job -> jobText g state worktree job
             Takes job -> jobText g state worktree job
-            SpanClosed -> ""
-            Unresolved -> selfLine
+            -- A continued agent holds its context: its prompt is a message.
+            Continuing _ -> ""
+            -- Its prompt is its brief.
+            Unresolved -> ""
     TypedSkill _ _ -> skillBegins
     CalledSkill _ -> skillBegins
   where
@@ -1004,19 +1007,20 @@ beginText steps run = \case
     skillBegins =
         "state: this skill begins with `state`: `state init ...`, then `state next`.\n"
     -- A job whose brief does not render, or names no part, leaves the spawner's prompt the brief.
-    jobText g state worktree job = case briefPart steps g state worktree job.role <$> job.part of
-        Just (Right text)
-            | utf16Units text <= contextCap -> text
-            | otherwise -> selfLine
-        Just (Left _) -> ""
+    jobText g state worktree job = case job.part of
+        Just part -> case briefPart steps g state worktree job.role part of
+            Right text
+                | utf16Units text <= contextCap -> text
+                | otherwise -> printedBy (briefCommand job.role part)
+            Left _ -> ""
         Nothing -> ""
+    printedBy command = "state: this worker's brief is printed by `" <> command <> "`.\n"
 
 {- | The first call 'beginText' states, where it states one, as a dry run
 holds a model's first call to it: a lead's and a lead skill's @state init@,
-an unresolved worker's @state brief@. A worker's own job states none: its
-brief is the prompt's, whose first step is its role's prose. A job's brief
-past 'contextCap' gives 'selfLine' too, but its size is not known here: no
-expectation for it.
+A worker states none: its brief is the prompt's, whose first step is its
+role's prose. A job's brief past 'contextCap' names its @state brief@ line,
+but its size is not known here: no expectation for it.
 -}
 beginExpected :: Maybe WorkerBegin -> Begin -> Maybe Expected
 beginExpected begun = \case
@@ -1026,20 +1030,12 @@ beginExpected begun = \case
         Just LeadsFork -> Just initRun
         Just (Keeps _) -> Nothing
         Just (Takes _) -> Nothing
-        Just SpanClosed -> Nothing
-        Just Unresolved -> Just (RunsState "brief")
+        Just (Continuing _) -> Nothing
+        Just Unresolved -> Nothing
     TypedSkill _ _ -> Just initRun
     CalledSkill _ -> Just initRun
   where
     initRun = RunsState "init"
-
-{- | The line a worker's start gives in place of a brief: where its brief
-is printed.
--}
-selfLine :: Text
-selfLine =
-    "state: this worker's brief is printed by `state brief --self`: "
-        <> "with several open jobs, it lists a `state brief` line for each, and the id in the prompt names the one.\n"
 
 {- | The most a hook's context may hold, in UTF-16 code units: past it,
 Claude Code shows the model only a 2,000-character preview

@@ -113,6 +113,7 @@ stateCalls steps cwd command =
         RelaySuccessor _ -> True
         RelayEnded -> True
         Wake _ -> True
+        AwaitResumes -> True
         Register {} -> True
         -- It writes nothing, whatever run it reads.
         Resume _ _ -> False
@@ -124,8 +125,11 @@ stateCalls steps cwd command =
         -- They read every run and write nothing, whatever directory they run in.
         Report _ _ -> False
         ReportGaps {} -> False
+        ReportUsage {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
+        -- It reads no run: its rows belong to none.
+        Listen _ -> False
 
 {- | Why a subagent's command is denied: a @state init@ in it starts a user's
 run, which may spawn in the background and ask the user, neither of which a

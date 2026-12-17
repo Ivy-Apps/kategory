@@ -866,6 +866,21 @@ first: 2 cases, 1 PASS, 1 FAIL, 0 ERROR" ]
   [ "$(tail -n 1 <<<"$output")" = "first: 2 cases, 2 PASS, 0 FAIL, 0 ERROR" ]
 }
 
+@test "first passes a continues case only on a message to the agent it names" {
+  local line='RESUME a5 --reviewer house-rules with your continue tool - send it: Files still to read: src/Api.hs.'
+  first_world '== resume reviewer, user lead, engineer' 'flow: engineer' "$line" 'expect: continues a5' \
+    '== resume reviewer, child lead, engineer' 'flow: engineer' "$line" 'expect: continues a5'
+  turn_plays 1 "$(call SendMessage '{"to": "a5", "message": "Files still to read: src/Api.hs."}')"
+  turn_plays 2 "$(call SendMessage '{"to": "a9", "message": "Files still to read: src/Api.hs."}')"
+
+  run --separate-stderr harness_dry_run first Low
+
+  [ "$status" -eq 1 ] || fail "exit $status: $output $stderr"
+  [[ $output == "PASS resume reviewer, user lead, engineer expected continues a5 got "* ]]
+  [[ $output == *$'\n'"FAIL resume reviewer, child lead, engineer expected continues a5 got "* ]]
+  [ "$(tail -n 1 <<<"$output")" = "first: 2 cases, 1 PASS, 1 FAIL, 0 ERROR" ]
+}
+
 @test "an arm's turn runs its skill in a fresh worktree on a run seeded past fuel at its at: state, told the advice line and the init that binds it; a child lead's run is a child's" {
   echo 'RUN one option below' >"$BATS_TEST_TMPDIR/next.1"
   first_world '== resume, user lead, 10x-engineer' 'flow: 10x' 'RESUME c1 with the answer to c1:1: postgres' 'expect: resumes c1' \
@@ -967,7 +982,7 @@ first: 1 cases, 1 PASS, 0 FAIL, 0 ERROR" ]
   first_world '== begin typed skill, architect' 'flow: architect' 'state: this skill begins' 'expect: state init' \
     '== spawn, user lead, engineer' 'flow: engineer' 'SPAWN implementer' 'expect: spawns implementer' \
     '== begin spawned lead, lead' 'state: this lead' 'expect: state init' \
-    '== begin spawned worker, unresolved, worker' 'state: this worker' 'expect: state brief'
+    '== begin spawned worker, leads a fork, worker' 'state: this lead' 'expect: state init'
 
   run --separate-stderr harness_dry_run first Low
 
@@ -975,12 +990,12 @@ first: 1 cases, 1 PASS, 0 FAIL, 0 ERROR" ]
 spawn, user lead, engineer
 begin spawned lead, architect
 begin spawned lead, engineer
-begin spawned worker, unresolved, implementer
-begin spawned worker, unresolved, reviewer
+begin spawned worker, leads a fork, implementer
+begin spawned worker, leads a fork, reviewer
 6 cases, 0 PASS, 0 FAIL, 6 ERROR" ]
   [ "$(sed -n '3,4p' "$BATS_TEST_TMPDIR/argv.5")" = "--agent
 implementer" ]
-  grep -qx 'Your job: s1' "$BATS_TEST_TMPDIR/argv.5"
+  grep -q '^Your brief.s first line: state init --notes [^ ]* --child$' "$BATS_TEST_TMPDIR/argv.5"
   grep -q '^Your brief.s first line: state init .* --flow engineer --child$' "$BATS_TEST_TMPDIR/argv.4"
 }
 

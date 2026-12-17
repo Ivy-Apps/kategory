@@ -27,11 +27,9 @@ import State.Review.Seed (
     DiffFacts (..),
     Sweep (..),
     Tiered (..),
-    Triviality (..),
     sweepOf,
     tierNamed,
     tierText,
-    triviality,
  )
 import State.Step.Artifact (
     Judgement,
@@ -182,7 +180,6 @@ instance StepSet ReviewRunStep where
                 <> "changes_model" .= facts.changesModel
                 <> "changes_tests" .= facts.changesTests
                 <> "sweep_hit" .= (sweepOf tier == SweepHit)
-                <> "trivial" .= (triviality tier == Trivial)
                 <> "groups" .= map requirementGroupData groups
         OwnersDone -> mempty
         ReviewGroupDone -> mempty
@@ -212,15 +209,14 @@ reviewPlanOf o =
         <$> tierOf o
         <*> (o .: "groups" >>= traverse requirementGroupOf)
 
-{- | A tier drops the @sweep_hit@ or @trivial@ it cannot carry
-('tierNamed'), as the retired @tier.done@ did.
+{- | A tier drops the @sweep_hit@ it cannot carry ('tierNamed'), as the
+retired @tier.done@ did.
 -}
 tierOf :: Object -> Parser Tiered
 tierOf o =
     Tiered
         <$> ( tierNamed . bool SweepClean SweepHit
                 <$> o .: "sweep_hit"
-                <*> (bool NotTrivial Trivial <$> o .: "trivial")
                 <*> o .: "tier"
                 >>= maybe (fail "no such tier") pure
             )

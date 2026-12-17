@@ -11,7 +11,12 @@ module State.Cli.Render (
     fuelRoleName,
     FuelRow (..),
     FuelTable (..),
+    FuelSource (..),
+    fuelSource,
+    fuelRendered,
+    fuelBlock,
     fuel,
+    fuelAt,
     fuelTables,
     workCaps,
     table,
@@ -27,40 +32,43 @@ module State.Cli.Render (
 import Data.Char (toUpper)
 import Data.Foldable (toList)
 import Data.List (nub, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Category.Flow (Name, namedState)
+import State.Category.Flow (Name, nameText)
 import State.Category.Fuel (
     Fuel (..),
     PerFuel (..),
     SkipWhen (..),
+    UnreadFiles (..),
     atFuel,
     byLevel,
     fuelLabel,
     fullReview,
     largeFixWidens,
     skepticCalls,
+    unreadFiles,
  )
 import State.Category.Graph (
     Cap (..),
     Edge (..),
     GroupAt (..),
+    Metered (..),
     Node (..),
     OpenGraph (..),
     Place (..),
     eventLabel,
     placeName,
     places,
+    reachable,
     shownOrder,
  )
 import State.Category.Meter (Limit (..), SomeMeter (..), someMeterName)
 import State.Category.Step (
     SomeStep (..),
-    StateName,
-    StepSet (stepName),
     stateNameText,
  )
 import State.FlowName (flowText)
@@ -83,6 +91,7 @@ import State.Role (
     graphOf,
     leadFlows,
     leadName,
+    leadOf,
     leadRoles,
     role,
     roleText,
@@ -105,7 +114,6 @@ import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
 import State.Show (tshow)
-import State.Step.Build (Sing (Refactor))
 import State.Step.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import State.Step.Gather (Sing (DeriskResearch, Research))
 import State.Step.Review (Sing (PickRows), skillDryRun)
@@ -174,19 +182,87 @@ holds its depth, alike in every flow.
 data FuelTable = FuelTable {flow :: Maybe FlowName, rows :: [FuelRow]}
     deriving stock (Eq, Show)
 
-{- | The role's Fuel tables under the table's header, as its skill pastes
-them. A lead of several flows reads one per flow, each captioned by its
-flow's name.
+{- | Where a role reads its Fuel rows: pasted in its file, a column per
+level, or printed by @state next@ and @state resume@ at its run's level
+alone. A lead its own run starts reads them printed. A role spawned as a
+worker may run with no run of its own, so its file is its only source.
 -}
+data FuelSource = Pasted | Printed
+    deriving stock (Eq, Show)
+
+fuelSource :: FuelRole -> FuelSource
+fuelSource = \case
+    Lead lead -> leadSource lead
+    Researcher -> Pasted
+    Refactorer -> Pasted
+
+{- | Where a lead reads its rows, keyed on the lead since one file holds them
+for every flow it leads: printed only when each of its flows prints them, so
+a lead of mixed flows pastes them all rather than lose one flow's.
+-}
+leadSource :: LeadRole -> FuelSource
+leadSource lead
+    | all ((== Printed) . flowSource) (leadFlows lead) = Printed
+    | otherwise = Pasted
+
+{- | Where the lead of a flow reads its rows: exhaustive, so a new flow
+decides. The review-lead is spawned as a worker, often with no
+@state next@ of its own to print them.
+-}
+flowSource :: FlowName -> FuelSource
+flowSource = \case
+    EngineerFlow -> Printed
+    TenXFlow -> Printed
+    ArchitectFlow -> Printed
+    UpgraderFlow -> Printed
+    ReviewFlow -> Pasted
+    PrReviewFlow -> Pasted
+
+{- | What @state render fuel --role@ prints: the tables the role's file
+pastes, or for a role whose rows @state next@ prints, a line saying its
+file pastes none.
+-}
+fuelRendered :: FuelRole -> Text
+fuelRendered fuelRole = case fuelSource fuelRole of
+    Pasted -> fuel fuelRole
+    Printed ->
+        "state next prints the "
+            <> fuelRoleName fuelRole
+            <> " Fuel rows at the run's Fuel: its file pastes none\n"
+
+{- | The block @state next@ and @state resume@ print for a run of this flow
+at its level: its lead's rows at that level alone, when its file pastes none.
+-}
+fuelBlock :: FlowName -> Fuel -> Maybe Text
+fuelBlock flow level = case leadSource lead of
+    Printed ->
+        Just
+            ("Your Fuel rows at " <> fuelLabel level <> ":\n\n" <> fuelAt level (Lead lead))
+    Pasted -> Nothing
+  where
+    lead = leadOf flow
+
+-- | The role's Fuel tables with a column per level, as its file pastes them.
 fuel :: FuelRole -> Text
-fuel fuelRole = case fuelTables fuelRole of
+fuel = fuelColumns (minBound :| [succ minBound .. maxBound])
+
+-- | The role's Fuel tables with one level's column alone.
+fuelAt :: Fuel -> FuelRole -> Text
+fuelAt level = fuelColumns (level :| [])
+
+{- | The role's Fuel tables under the table's header, a column per level
+given, in that order. A lead of several flows reads one per flow, each
+captioned by its flow's name.
+-}
+fuelColumns :: NonEmpty Fuel -> FuelRole -> Text
+fuelColumns levels fuelRole = case fuelTables fuelRole of
     [one] -> fuelTable one.rows
     several -> Text.intercalate "\n" (map captioned several)
   where
     fuelTable shown =
         table
-            ("Step" : map fuelLabel [minBound .. maxBound])
-            [r.name : toList r.cells | r <- shown]
+            ("Step" : map fuelLabel (toList levels))
+            [r.name : [atFuel level r.cells | level <- toList levels] | r <- shown]
     captioned one =
         foldMap (\flow -> "In the `" <> flowText flow <> "` flow:\n\n") one.flow
             <> fuelTable one.rows
@@ -209,42 +285,40 @@ fuelTables = \case
 {- | The meters a level caps differently, read off the flow's graph, which
 carries its term's budgets: a meter is a row by its name, in the flow's
 order, a choice's actions in the order the term declares them. One capped
-alike at every level is no row.
+alike at every level is no row. At a level whose skips leave its state
+unreached, such as Low's derisk, its cell says so.
 -}
 meterRows :: OpenGraph -> [FuelRow]
 meterRows g =
     [ FuelRow
         (someMeterName cap.meter)
-        (byLevel (\level -> meterCell cap.meter level (atFuel level cap.limit)))
-    | (_, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
+        ( byLevel
+            ( \level ->
+                if Set.member metered.place (reachedAt level)
+                    then meterCell cap.meter level (atFuel level cap.limit)
+                    else "skipped"
+            )
+        )
+    | (metered, cap) <- sortOn (uncurry shownOrder) (Map.toList g.caps)
     , varies cap.limit
     ]
+  where
+    reachedAt level = reachable g.inPort (Role.fuelGraph level g).edges
 
-{- | The steps a level lets the lead skip, by its block's name: a step the
-flow draws as optional ('State.Flow.Combinator.skippable'). A flow with no
-optional step has no row, and only a flow with a refactor says when it runs.
+{- | When each optional block runs, by level, one row per block the flow
+draws as optional ('State.Flow.Combinator.skippable'), titled by its name:
+a block a flow draws twice is one row.
 -}
 skipRows :: [(Name, PerFuel SkipWhen)] -> [FuelRow]
-skipRows skips = case optSteps of
-    [] -> []
-    _ ->
-        FuelRow "Skippable when trivial" (byLevel skippable)
-            : [ FuelRow "Refactor" (fmap refactor when)
-              | Just when <- [lookup (stepName Refactor) optSteps]
-              ]
+skipRows skips =
+    [ FuelRow (Text.toTitle (nameText name)) (fmap runs when)
+    | (name, when) <- nub skips
+    ]
   where
-    optSteps :: [(StateName, PerFuel SkipWhen)]
-    optSteps = nub [(namedState name, when) | (name, when) <- skips]
-    skippable level = case [ "`" <> stateNameText name <> "`"
-                           | (name, when) <- optSteps
-                           , atFuel level when == Skippable
-                           ] of
-        [] -> "none"
-        names -> Text.intercalate ", " names
-    refactor = \case
+    runs = \case
         Never -> "always"
         AtOrBelow most -> "above about " <> tshow most <> " changed lines"
-        Skippable -> "unless trivial"
+        Always -> "never"
 
 -- | The rows of the work a lead spawns and reviews itself, past its flow's meters.
 spawnRows :: FlowName -> [FuelRow]
@@ -275,7 +349,11 @@ spawnRows = \case
                     (byLevel (const ("up to " <> tshow ReviewLog.maxShardFiles)))
                , FuelRow "Requirement groups" groupsCells
                , FuelRow "Review agents" reviewAgents
+               , FuelRow "Unread files" (fmap unreadCell unreadFiles)
                ]
+    unreadCell = \case
+        LeaveUnread -> "left unread, listed in the review"
+        HandToSuccessor -> "the reviewer is resumed, else a successor reads them"
     fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
     areasText areas =
         Text.intercalate

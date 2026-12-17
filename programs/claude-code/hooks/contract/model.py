@@ -3,12 +3,15 @@ real `claude` client offline and the same way every run.
 
 It answers `POST /v1/messages` with one streamed turn
 (https://docs.anthropic.com/en/api/messages-streaming), picked by who asks
-(the lead, the probe's subagent or the compactor) and how many turns that
+(the lead, a probe subagent or the compactor) and how many turns that
 conversation already holds. A request it has no turn for gets a 400 naming it,
 which `claude` reports and exits on, where a 500 would be retried until timeout.
+The failing subagent gets a 400 on every request, so it ends in a StopFailure.
+A subagent lead resumes the subagent it spawned, which runs beside it.
 """
 
 import json
+import re
 import threading
 from dataclasses import dataclass
 from enum import Enum
@@ -25,6 +28,30 @@ type Payload = dict[str, Json]
 # subagent's system prompt: the one way to tell its requests from the lead's.
 SUBAGENT_MARKER = "HOOK-PROBE-SUBAGENT"
 SUBAGENT_TYPE = "probe"
+# A 400 to a subagent fires a StopFailure once Claude Code's retries end; one
+# to the lead fires none (2.1.348), so a second subagent takes it.
+FAILING_SUBAGENT_MARKER = "HOOK-PROBE-FAILING"
+FAILING_SUBAGENT_TYPE = "probe-failing"
+# A subagent lead resumes the subagent it spawned with SendMessage, as a
+# review-lead resumes its reviewer. Neither marker holds SUBAGENT_MARKER.
+SUBLEAD_MARKER = "HOOK-PROBE-SUBLEAD"
+SUBLEAD_TYPE = "probe-sublead"
+RESUMED_MARKER = "HOOK-PROBE-RESUMED"
+RESUMED_TYPE = "probe-resumed"
+# The SendMessage `to` the script holds until the reply names the agent id
+# the spawn's result gave.
+RESUMED_AGENT = "<the resumed agent's id>"
+AGENT_ID = re.compile(r"agentId:\s*([A-Za-z0-9_-]+)")
+# The subagent lead waits for the resumed agent's second hand-back, as
+# `state await` does: a bounded poll of the hook log, whose lines are
+# `json.dumps` of the payload (client.hook). The resumed agent calls no
+# other tool, so its PostToolUse lines are its hand-backs.
+AWAIT_COMMAND = (
+    "for i in $(seq 1 100); do"
+    """ [ "$(grep '"hook_event_name": "PostToolUse"' "$PROBE_HOOK_LOG" """
+    f"""| grep -c '"agent_type": "{RESUMED_TYPE}"')" -ge 2 ] && break;"""
+    " sleep 0.5; done; echo AWAITED"
+)
 
 # The probe's hook rewrites three inputs, each leaving its tag where the
 # next request shows the client honoured the rewrite.
@@ -37,11 +64,16 @@ HANDBACK_MESSAGE = "PROBE-HANDBACK"
 # A call the probe's settings allow that fails: the client sends a
 # PostToolUseFailure for it, its error's first line the exit code.
 FAILING_COMMAND = "cd missing"
+# Every request id the mock sends starts with it.
+REQUEST_ID_PREFIX = "req_011CProbe"
 
 
 class Speaker(Enum):
     LEAD = "lead"
     SUBAGENT = "subagent"
+    FAILING_SUBAGENT = "failing subagent"
+    SUBLEAD = "subagent lead"
+    RESUMED = "resumed subagent"
     COMPACT = "compact"
     # Auto mode's safety classifier, asked before a call no rule allows.
     CLASSIFIER = "classifier"
@@ -69,6 +101,13 @@ class Unscripted:
     step: int
 
 
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    """A request the mock fails on purpose."""
+
+    reason: str
+
+
 def bash(command: str) -> ToolUse:
     return ToolUse("Bash", {"command": command, "description": command})
 
@@ -91,6 +130,24 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
                 "run_in_background": False,
             },
         ),
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": FAILING_SUBAGENT_TYPE,
+                "description": "Probe a subagent's failure",
+                "prompt": "Fail on purpose.",
+                "run_in_background": False,
+            },
+        ),
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": SUBLEAD_TYPE,
+                "description": "Probe a subagent's resume",
+                "prompt": "Resume your subagent.",
+                "run_in_background": False,
+            },
+        ),
         Text("LEAD-DONE"),
     ),
     Speaker.SUBAGENT: (
@@ -98,6 +155,28 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash("cd .."),
         bash("pwd"),
         ToolUse("SubagentHandback", {"message": HANDBACK_MESSAGE}),
+    ),
+    # It waits for the resume inside its turn: one that ends its turn
+    # orphans the resumed agent, whose report then reaches the lead.
+    Speaker.SUBLEAD: (
+        ToolUse(
+            "Agent",
+            {
+                "subagent_type": RESUMED_TYPE,
+                "description": "Probe the resumed subagent",
+                "prompt": "Hand back, then resume.",
+                "run_in_background": False,
+            },
+        ),
+        ToolUse("SendMessage", {"to": RESUMED_AGENT, "message": "Resume the probe."}),
+        bash(AWAIT_COMMAND),
+        ToolUse("SubagentHandback", {"message": "PROBE-SUBLEAD-HANDBACK"}),
+    ),
+    # Resumed, it first ends in text: Claude nudges it to hand back.
+    Speaker.RESUMED: (
+        ToolUse("SubagentHandback", {"message": "PROBE-FIRST-HANDBACK"}),
+        Text("PROBE-NO-HANDBACK"),
+        ToolUse("SubagentHandback", {"message": "PROBE-SECOND-HANDBACK"}),
     ),
 }
 
@@ -127,18 +206,36 @@ class Seen:
         }
 
 
-def reply(request: dict[str, Json]) -> Turn | Unscripted:
+def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
     match speaker(request):
         case Speaker.CLASSIFIER:
             return ALLOW if unscripted_call(request) is None else BLOCK
         case Speaker.COMPACT:
             return SUMMARY
-        case (Speaker.LEAD | Speaker.SUBAGENT) as who:
+        case Speaker.FAILING_SUBAGENT:
+            return Rejected("the probe's failing subagent fails every request")
+        case (
+            Speaker.LEAD | Speaker.SUBAGENT | Speaker.SUBLEAD | Speaker.RESUMED
+        ) as who:
             step = sum(
                 1 for message in messages(request) if message.get("role") == "assistant"
             )
             script = SCRIPTS[who]
-            return script[step] if step < len(script) else Unscripted(who, step)
+            return (
+                addressed(script[step], request)
+                if step < len(script)
+                else Unscripted(who, step)
+            )
+
+
+def addressed(turn: Turn, request: dict[str, Json]) -> Turn:
+    """The turn with RESUMED_AGENT replaced by the id the spawn's result
+    names (`agentId: <id>`, 2.1.348), the one input no script can know."""
+    match turn, AGENT_ID.search(text_of(request.get("messages"))):
+        case ToolUse(name, {"to": to, **rest}), found if to == RESUMED_AGENT:
+            return ToolUse(name, {"to": found[1] if found else to, **rest})
+        case _:
+            return turn
 
 
 def seen(request: dict[str, Json]) -> Seen:
@@ -206,18 +303,31 @@ def untagged(summary: str) -> str:
 
 
 def speaker(request: dict[str, Json]) -> Speaker:
-    """Who asks, by what each request kind carries: the classifier stops on
-    its verdict tag, the compactor asks for a `<summary>` block, and only the
-    subagent's system prompt holds the marker."""
+    """Who asks, by what each request kind carries: the classifier asks for
+    its verdict tag, the compactor for a `<summary>` block, and only a
+    subagent's system prompt holds its marker."""
     match request:
-        case {"stop_sequences": list(stops)} if "</severity>" in stops:
+        # Claude Code 2.1.348's local classifier sets no stop sequence: its
+        # last user text asks for the verdict in this tag.
+        case _ if "<severity>N</severity>" in last_user_text(request):
             return Speaker.CLASSIFIER
         case _ if "<summary>" in last_user_text(request):
             return Speaker.COMPACT
-        case _ if SUBAGENT_MARKER in text_of(request.get("system")):
-            return Speaker.SUBAGENT
         case _:
-            return Speaker.LEAD
+            system = text_of(request.get("system"))
+            return next(
+                (who for marker, who in MARKED_SUBAGENTS if marker in system),
+                Speaker.LEAD,
+            )
+
+
+# Each subagent by the marker its system prompt holds, the first match wins.
+MARKED_SUBAGENTS = (
+    (SUBAGENT_MARKER, Speaker.SUBAGENT),
+    (FAILING_SUBAGENT_MARKER, Speaker.FAILING_SUBAGENT),
+    (SUBLEAD_MARKER, Speaker.SUBLEAD),
+    (RESUMED_MARKER, Speaker.RESUMED),
+)
 
 
 def last_user_text(request: dict[str, Json]) -> str:
@@ -282,6 +392,11 @@ def response(turn: Turn, request: dict[str, Json], turn_id: str) -> tuple[str, b
             return "text/event-stream", stream(message, block)
         case _:
             return "application/json", json.dumps(message).encode()
+
+
+def request_id(turn_id: str) -> str:
+    """Shaped as the API's: `req_011C` and 22 more characters."""
+    return f"{REQUEST_ID_PREFIX}{turn_id:0>17}"
 
 
 def stream(message: dict[str, Json], block: dict[str, Json]) -> bytes:
@@ -350,23 +465,31 @@ def serve(log: Path) -> ThreadingHTTPServer:
                 turn_id = str(next(counter))
             match reply(request) if self.path.startswith("/v1/messages") else None:
                 case Text() | ToolUse() as turn:
-                    self.send(200, *response(turn, request, turn_id))
+                    self.send(turn_id, 200, *response(turn, request, turn_id))
                 case Unscripted(who, step):
                     self.fail(
-                        f"the probe's mock has no turn {step} for the {who.value}"
+                        turn_id,
+                        f"the probe's mock has no turn {step} for the {who.value}",
                     )
+                case Rejected(reason):
+                    self.fail(turn_id, reason)
                 case None:
-                    self.fail(f"the probe's mock does not serve {self.path}")
+                    self.fail(turn_id, f"the probe's mock does not serve {self.path}")
 
-        def fail(self, message: str) -> None:
+        def fail(self, turn_id: str, message: str) -> None:
             error = {
                 "type": "error",
                 "error": {"type": "invalid_request_error", "message": message},
             }
-            self.send(400, "application/json", json.dumps(error).encode())
+            self.send(turn_id, 400, "application/json", json.dumps(error).encode())
 
-        def send(self, status: int, content_type: str, body: bytes) -> None:
+        def send(
+            self, turn_id: str, status: int, content_type: str, body: bytes
+        ) -> None:
             self.send_response(status)
+            # The API names every response, errors too: the client logs it as
+            # the transcript's `requestId` and the OTel event's `request_id`.
+            self.send_header("request-id", request_id(turn_id))
             self.send_header("content-type", content_type)
             self.send_header("content-length", str(len(body)))
             self.end_headers()

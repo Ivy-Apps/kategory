@@ -9,11 +9,13 @@ for another writer, and a store still busy after that is retried within a
 bound ('withStore'). It runs in WAL mode, so readers never block the writer,
 enforces foreign keys and runs the delete triggers on @INSERT OR REPLACE@
 (@recursive_triggers@), as the DDL's header asks. Last, the projections
-are rebuilt if stale ("Effects.Store.Projection").
+are rebuilt if stale ("Effects.Store.Projection"), or the open refused
+('OnStale').
 -}
 module Effects.Store.Connection (
     Store (..),
     Durability (..),
+    OnStale (..),
     OpenRefusal (..),
     Foreign (..),
     Bound (..),
@@ -40,7 +42,7 @@ import Effects.Backoff (Backoff (..), Fraction, delay, fractionOf)
 import Effects.Clock (sleepIO)
 import Effects.Random (randomBytesIO)
 import Effects.Store.Migration (Foreign (..), OpenRefusal (..), check, migrate)
-import Effects.Store.Projection (refresh)
+import Effects.Store.Projection (current, refresh)
 import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
 import System.Directory (createDirectoryIfMissing)
@@ -59,6 +61,15 @@ committed, but an OS crash can drop writes or corrupt the store. It saves
 so only the test suite's throwaway stores take it.
 -}
 data Durability = Full | Unsynced
+    deriving stock (Eq, Show)
+
+{- | What an open does when the stored projections are not these, by DDL or
+version. 'Refresh' rebuilds them, as every @state@ call does. 'RefuseStale'
+rebuilds nothing and refuses with 'StaleProjections': a long-lived process,
+whose binary a newer kernel may have replaced, must not rebuild a store back
+to its own projections. Both still migrate an older schema and refuse a newer.
+-}
+data OnStale = Refresh | RefuseStale
     deriving stock (Eq, Show)
 
 {- | How long one statement waits for another connection's write lock
@@ -87,7 +98,8 @@ patience :: Bound
 patience = Bound 30
 
 {- | The store at this path, created with its directory if absent, open for
-one action, keeping these projections; or why the file there is not opened.
+one action, keeping these projections as 'OnStale' says; or why the file
+there is not opened.
 A busy store (SQLite's BUSY: another writer kept the lock past 'busyWait')
 reruns the whole open and action after a jittered backoff, until the bound
 is spent; each retry tells stderr. Any other SQLite error, or BUSY past the
@@ -101,16 +113,17 @@ still due.
 -}
 withStore ::
     Bound ->
+    OnStale ->
     Durability ->
     FilePath ->
     Projections ->
     (Store -> IO a) ->
     IO (Either OpenRefusal a)
-withStore bound durability path projections act = do
+withStore bound onStale durability path projections act = do
     createDirectoryIfMissing True (takeDirectory path)
     start <- getMonotonicTime
     let attempt n =
-            try (opened durability path projections act) >>= \case
+            try (opened onStale durability path projections act) >>= \case
                 Right result -> pure result
                 Left e -> case sqlError e of
                     ErrorBusy -> do
@@ -156,12 +169,13 @@ backoff = Backoff {base = 0.05, cap = busyWait}
 
 -- | One attempt: open, set up and run the action on one connection.
 opened ::
+    OnStale ->
     Durability ->
     FilePath ->
     Projections ->
     (Store -> IO a) ->
     IO (Either OpenRefusal a)
-opened durability path projections act =
+opened onStale durability path projections act =
     withConnection path $ \conn -> do
         -- The wait first, and it writes nothing: switching to WAL takes a lock another writer may hold.
         execute_ conn (Query busyWaitPragma)
@@ -175,8 +189,14 @@ opened durability path projections act =
                     , "PRAGMA foreign_keys = ON"
                     , "PRAGMA recursive_triggers = ON"
                     ]
-                migrate path conn
-                    >>= traverse (\() -> refresh projections conn >> act (Store conn projections))
+                migrate path conn >>= \case
+                    Left refusal -> pure (Left refusal)
+                    Right () -> case onStale of
+                        Refresh -> Right <$> (refresh projections conn >> act (Store conn projections))
+                        RefuseStale ->
+                            current projections conn >>= \case
+                                True -> Right <$> act (Store conn projections)
+                                False -> pure (Left (StaleProjections path))
   where
     synchronous = case durability of
         Full -> "PRAGMA synchronous = FULL"

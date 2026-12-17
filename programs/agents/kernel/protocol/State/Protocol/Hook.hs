@@ -17,7 +17,8 @@ begin     agentStart            context: how a spawned lead begins, or a worker'
           promptExpansion       context: how a typed lead skill begins; marks the agent a lead
           beforeTool skill      context: how a called lead skill begins; marks the agent a lead
 stop      agentStop             records span_ended with no hand-back, and a child run's agent ended so, its children absent from those running too;
-                                its watchdog waits as watchdog_wait in the runs the session is bound to
+                                its watchdog waits as watchdog_wait in the runs the session is bound to;
+                                stores the requests it reports beside every run
           afterTool stopAgent   records the stopped agent's span and child run ended so, and its slice's worker stopped
           agentError            records agent_error in the runs the session is bound to, and a subagent's span and child run ended as at its stop
           sessionEnded          records session_ended in the runs the session is bound to
@@ -67,6 +68,7 @@ module State.Protocol.Hook (
     Bind (..),
     Begin (..),
     End (..),
+    Requests (..),
     LeadSkill (..),
     Typed (..),
     typedOf,
@@ -76,20 +78,24 @@ module State.Protocol.Hook (
     Gate (..),
     wants,
     keyOf,
+    spawnedBegin,
     Delivery (..),
     delivery,
+    wantRun,
     aboutRun,
     aboutKnown,
     silent,
     offAdvice,
     followedAt,
     spawnedBeside,
+    runsNoStep,
     tracked,
     atWork,
     spawnedAt,
     opensChild,
     hookSources,
     spanStartedSource,
+    spanContinuedSource,
     spanEndedSource,
     spanReplacedSource,
     sliceSentSource,
@@ -127,8 +133,9 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString.Lazy qualified as LBS
+import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
-import Data.List (find)
+import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
@@ -145,6 +152,7 @@ import State.Category.Graph (
     OpenGraph (..),
     Place (..),
     outOf,
+    places,
  )
 import State.Category.Step (
     Sing,
@@ -159,17 +167,18 @@ import State.Protocol.Binding (
     AgentId (..),
     Key (..),
     Slot,
-    SpanLink,
+    SpanLink (..),
     bindingIn,
  )
 import State.Protocol.Handback (refusalText)
 import State.Protocol.Relay (AtWork (..), Drain (..), childLeadTasks)
+import State.Protocol.Usage (Reported (..))
+import State.Protocol.Usage qualified as Usage
 import State.Role (drawnOutcomes, leads)
 import State.Run.Codec (
     ijsonNatural,
     modelOf,
     responseModelOf,
-    usageOf,
     watchdogWaitOf,
  )
 import State.Run.Event (
@@ -188,6 +197,7 @@ import State.Run.Event (
     SessionId,
     Source (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Verbatim,
     namedModel,
@@ -306,9 +316,10 @@ data HookEvent
       own id is among them when it is a subagent, so it is never read for it.
       What its own requests got back, and its closing message, when
       it left one: no hand-back, but what the lead may pipe in. Last, the
-      harness's watchdog waits in its last turn, oldest first.
+      harness's watchdog waits in its last turn, oldest first. Then the
+      model requests the harness reports it made, each by its counts.
       -}
-      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait]
+      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait] Requests
     | {- | The caller's request failed for good, of this kind, with the
       harness's error text: it stops with no hand-back, and no 'AgentStop'
       follows.
@@ -354,7 +365,7 @@ callOf = \case
     AfterTool call _ _ _ _ _ -> call
     AgentStart call -> call
     PromptExpansion call _ _ -> call
-    AgentStop call _ _ _ _ -> call
+    AgentStop call _ _ _ _ _ -> call
     AgentError call _ _ -> call
     SessionEnded call _ _ -> call
 
@@ -392,8 +403,11 @@ earlierFrom = \case
     Just False -> EarlierAllowed
     Nothing -> EarlierAllowed
 
--- | The subagent making the call; the lead is none. Either field is absent when its agent gives none.
-data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole}
+{- | The subagent making the call; the lead is none. Each field is absent
+when its harness gives none. Its prompt is the brief it was spawned with,
+word for word: what binds it to its span when it starts (OpenCode gives none).
+-}
+data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole, prompt :: Maybe Text}
     deriving stock (Eq, Show)
 
 -- | @vocabulary.json@'s tools, in its order.
@@ -407,6 +421,7 @@ data Tool
     | Web
     | Skill
     | StopAgent
+    | ContinueAgent
     | Other
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -429,7 +444,12 @@ sessionOf call opened =
 its own facts and the model its session started with, unless the caller
 names no session or the run's latest bind is the caller's already
 ('latestClaim'). A bind after another session's takes the run over from it,
-so it is logged again.
+so it is logged again. A subagent's bind names it: it leads a child run.
+
+Known gap: the dedup is on the session only, so a fresh subagent that runs
+@state init --resume@ on a child run its session already bound logs nothing,
+and its tokens stay with its span's run. Keying it on the agent too would log
+@restarted@ for each such bind and move the take-over seq.
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
@@ -441,7 +461,7 @@ initSession call model logged = case call.session of
                     { harness = call.harness
                     , transcript = call.transcript
                     , launchDir = call.launchDir
-                    , trigger = ByInit
+                    , trigger = ByInit (call.agent >>= (.agentId))
                     , model
                     }
     _ -> Nothing
@@ -467,7 +487,7 @@ latestClaim logged =
         )
   where
     isBind = \case
-        ByInit -> True
+        ByInit _ -> True
         ByHarness _ -> False
 
 {- | Whether the caller must take the run over before it drives it: the
@@ -536,6 +556,7 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                     <*> response o
                     <*> o .: "final_message"
                     <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
+                    <*> requestsOf o
             "agentError" ->
                 AgentError call
                     <$> (o .: "error_type" >>= named "error_type" errorKindText)
@@ -554,12 +575,12 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
     tool o = o .: "tool" >>= named "tool" toolName
     contextSize c = Tokens <$> c .: "tokens"
     toolCall o = fmap ToolCallId <$> o .: "call"
-    -- A usage left out, or a count left out of it, is not reported, never 0.
-    response o =
-        Response
-            <$> (o .: "usage" >>= maybe (pure noTokens) (withObject "usage" usageOf))
-            <*> responseModelOf o
-    -- Both keys are required, as @agent_hook.py@ sends them; null is none.
+    -- No hook event carries a summed usage: v_usage sums the agent's
+    -- requests, so a span records none, and the key an older adapter
+    -- still sends is ignored.
+    response o = Response noTokens <$> responseModelOf o
+    -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
+    -- prompt is optional: left out, as a harness that reads none sends it, is none.
     callerOf = \case
         (Null, role) -> pure (Root (AgentRole <$> role))
         (value, Nothing) ->
@@ -567,7 +588,11 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                 "agent"
                 ( \a ->
                     SpawnedAgent
-                        <$> (Agent . fmap AgentId <$> a .: "id" <*> (fmap AgentRole <$> a .: "role"))
+                        <$> ( Agent . fmap AgentId
+                                <$> a .: "id"
+                                <*> (fmap AgentRole <$> a .: "role")
+                                <*> a .:? "prompt"
+                            )
                 )
                 value
         (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"
@@ -584,6 +609,45 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
             (fail ("no " <> what <> " " <> Text.unpack raw))
             pure
             (lookup raw [(name x, x) | x <- [minBound .. maxBound]])
+
+{- | An agentStop's @requests@, a key left out or @null@ none. An item that
+is no request is counted and left out, so one bad item never fails the stop.
+-}
+requestsOf :: Object -> Parser Requests
+requestsOf o = do
+    items <- fromMaybe [] <$> o .:? "requests"
+    let (bad, good) = partitionEithers (map (parseEither (withObject "request" reportedOf)) items)
+    pure (Requests good (genericLength bad))
+
+{- | One request's counts in its harness's own kinds ('Reported'): a hook's
+are Claude Code's, a plugin's OpenCode's, which names no effort. A count left
+out or @null@ is none, where the request may have none.
+-}
+reportedOf :: Object -> Parser Reported
+reportedOf r = do
+    effort <- r .:? "effort"
+    reasoning <- r .:? "reasoning_output_tokens" >>= traverse ijsonNatural
+    source <-
+        (r .: "source" :: Parser Text) >>= \case
+            "hook" -> pure (Usage.Hook effort reasoning)
+            "plugin" -> case effort of
+                Nothing -> pure (Usage.Plugin reasoning)
+                Just _ -> fail "a plugin's request names no effort"
+            other -> fail ("no request source " <> Text.unpack other <> ": hook or plugin")
+    Reported
+        <$> r .: "request_id"
+        <*> r .: "time"
+        <*> r .: "model"
+        <*> pure source
+        <*> count "input_tokens"
+        <*> count "cache_read_input_tokens"
+        <*> count "cache_write_input_tokens"
+        <*> optionalCount "cache_write_5m_input_tokens"
+        <*> optionalCount "cache_write_1h_input_tokens"
+        <*> count "output_tokens"
+  where
+    count key = r .: key >>= ijsonNatural
+    optionalCount key = r .:? key >>= traverse ijsonNatural
 
 {- | A beforeTool's spawn model: its @input.model@, and its @provider_name@,
 a key left out or @null@ none. A provider with no model is refused
@@ -608,6 +672,7 @@ toolName = \case
     Web -> "web"
     Skill -> "skill"
     StopAgent -> "stopAgent"
+    ContinueAgent -> "continueAgent"
     Other -> "other"
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
@@ -697,9 +762,10 @@ data End
     = {- | The caller stopped, by its key (the lead's is 'Main'), and the agents
       still running: its children absent from them ended too. What its own
       requests got back, and its closing message, if any: a subagent's span
-      ends on it; the lead has no span. The watchdog's waits in its last turn.
+      ends on it; the lead has no span. The watchdog's waits in its last turn,
+      and the requests it reported.
       -}
-      Stops Key [AgentId] Response (Maybe Text) [WatchdogWait]
+      Stops Key [AgentId] Response (Maybe Text) [WatchdogWait] Requests
     | -- | The caller stopped this agent.
       StopsAgent AgentId
     | {- | The caller, by its key, failed for good, of this kind, with this
@@ -708,6 +774,12 @@ data End
       Fails Key ErrorKind Text
     | -- | The caller's session ended, and why, with its main agent's context peak.
       EndsSession SessionEndReason (Maybe Natural)
+    deriving stock (Eq, Show)
+
+{- | The model requests an agent's stop reported, and how many of its items
+were no request: counted, so an adapter's bug never reads as no usage.
+-}
+data Requests = Requests {reported :: [Reported], unread :: Natural}
     deriving stock (Eq, Show)
 
 {- | What the hook asks of the run, 'Nothing' when it has nothing to do: a
@@ -786,6 +858,7 @@ wants steps hook event = case hook of
                     Web -> Nothing
                     Skill -> Nothing
                     StopAgent -> Nothing
+                    ContinueAgent -> Nothing
                     Other -> Nothing
         SessionStart {} -> undeclared
         AfterTool {} -> undeclared
@@ -812,8 +885,9 @@ wants steps hook event = case hook of
         AgentError {} -> undeclared
         SessionEnded {} -> undeclared
     StopHook -> case event of
-        AgentStop call running response message waits ->
-            Right (Just (Ends (Stops (keyOf call.agent) running response message waits)))
+        AgentStop call running response message waits requests ->
+            Right
+                (Just (Ends (Stops (keyOf call.agent) running response message waits requests)))
         AgentError call kind detail -> Right (Just (Ends (Fails (keyOf call.agent) kind detail)))
         SessionEnded _ reason peak -> Right (Just (Ends (EndsSession reason peak)))
         -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.
@@ -933,6 +1007,7 @@ bindOf steps tool toolCall input output = case tool of
     Web -> Nothing
     Skill -> Nothing
     StopAgent -> Nothing
+    ContinueAgent -> Nothing
     Other -> Nothing
   where
     outputObject = case output of
@@ -972,6 +1047,23 @@ delivery want key slot bound linked = case want of
         (AgentKey _, Just _) -> ToRun
         (Main, _) -> ToRun
 
+{- | The run a want from a slot answers to: a lead's hand-back to the run
+its span is in, none before its spawner's hook linked it ('delivery' stashes
+it), and every other want to the bound run. A lead's own init bound its slot
+to the run it leads (@led@), which its hand-back is not part of: that run's
+own hand-back may have removed its worktree already.
+-}
+wantRun :: Want -> Maybe RunId -> Maybe RunId -> Maybe SpanLink -> Maybe RunId
+wantRun want led bound linked = case want of
+    HandedBack {}
+        | isJust led && led == bound -> (.run) <$> linked
+        | otherwise -> bound
+    SpanHandback {} -> bound
+    ResumeRun _ -> bound
+    SpawnRole {} -> bound
+    StartsSpan _ -> bound
+    ContextGrew {} -> bound
+
 -- | A hook's text, naming the run it acted on; nothing said is nothing.
 aboutRun :: RunId -> Text -> Text
 aboutRun run said
@@ -1002,6 +1094,7 @@ calledOf call tool input = case tool of
     Web -> CalledTool tool
     Skill -> CalledTool tool
     StopAgent -> CalledTool tool
+    ContinueAgent -> CalledTool tool
     Other -> CalledTool tool
 
 textAt :: Text -> Object -> Maybe Text
@@ -1045,15 +1138,20 @@ atWork :: Steps -> RunState -> [Worker]
 atWork steps state = filter (tracked steps . (.role)) state.workers
 
 {- | Whether the run records this step runner's hand-back: one also spawned
-beside the advice, or leading the run's child runs, while the run is at a step
-the role runs, or while the flow forks its step and the run's 'ledger' has a
-child of its role open, wherever the run is. A child run records its own in
-its parent's run, so its lead's own hand-back past that child's await is no
-step's: it ends the lead's span alone (a review-lead's, once the run is at pick).
+beside the advice, or leading the run's child runs, only while the run is at
+a step the role runs, or while the flow forks its step and the run's 'ledger'
+has a child of its role open, wherever the run is; one of no step of this flow
+('runsNoStep') never. A child run records its own in its parent's run, so its
+lead's own hand-back past that child's await is no step's: it ends the lead's
+span alone (a review-lead's, once the run is at pick).
 -}
 followedAt :: Steps -> OpenGraph -> RunState -> AgentRole -> Bool
 followedAt steps g state role =
-    not (spawnedBeside steps role || leadsChildRuns g (familyOf steps role))
+    not
+        ( spawnedBeside steps role
+            || leadsChildRuns g (familyOf steps role)
+            || runsNoStep steps g role
+        )
         || or
             [ stepName s == place.name
             | At place <- [state.at]
@@ -1138,6 +1236,21 @@ beside = [Fan.reviewer, Fan.researcher, checker]
 -- | Whether this role's family is spawned beside the advised role ('beside').
 spawnedBeside :: Steps -> AgentRole -> Bool
 spawnedBeside steps role = familyOf steps role `elem` beside
+
+{- | Whether this role's family runs no step of the flow, nor leads its child
+runs (whose fan is their lead's step): the 10x lead's own ci-fixer or fixer
+of a task's PR. Its hand-back ends its span alone, as a worker's beside the
+advice does.
+-}
+runsNoStep :: Steps -> OpenGraph -> AgentRole -> Bool
+runsNoStep steps g role =
+    not (leadsChildRuns g (familyOf steps role))
+        && null
+            [ ()
+            | AnyStep _ (SomeStep s) <- stepsRunBy steps role
+            , place <- Set.toList (places g)
+            , stepName s == place.name
+            ]
 
 {- | The hooks stay silent on a run that is over, bound by its draft PR to
 another branch than HEAD's (@Nothing@: a detached HEAD), or whose drafted PR
@@ -1353,7 +1466,23 @@ spanStartOf steps harness parent step checkout spawn =
         , model = spawn.model
         , step = Just step
         , checkout
+        , origin = Fresh
         }
+
+{- | The id of a continuation's start: a hash of the run, the agent and the
+span it continues, so a start hook fired twice logs one, and each later
+continuation of the agent, of the span before it, logs its own.
+-}
+spanContinuedSource :: RunId -> AgentId -> SpanId -> Source
+spanContinuedSource run agent continued =
+    Hook
+        ( digestOf
+            [ runIdText run
+            , agent.agentIdText
+            , Text.pack (show continued.spanSeq)
+            , "span_continued"
+            ]
+        )
 
 {- | A hand-back the log holds already: its first record's id is logged. The
 hook then records nothing, not even a refusal of the step it moved past.

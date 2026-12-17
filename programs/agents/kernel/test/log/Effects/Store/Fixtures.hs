@@ -13,6 +13,8 @@ module Effects.Store.Fixtures (
     fileRef,
     asking,
     stopgapPool,
+    cellsOf,
+    column,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -21,6 +23,8 @@ import Data.Map.Strict qualified as Map
 import Data.Payload.Event (eventRow, runRow)
 import Data.Payload.Upcast (Upcasts, shipped)
 import Data.Projection (Projections)
+import Data.Text (Text)
+import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQLite
 import Doubles.Environment (runEnvironmentGiven)
@@ -29,6 +33,7 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Effects.Log (Log, projected, runLogIO)
 import Effects.Store.Connection (
     Durability (Full, Unsynced),
+    OnStale (Refresh),
     OpenRefusal,
     Store,
     patience,
@@ -74,6 +79,7 @@ import State.Run.Event (
         Retiered,
         RuledOn,
         SessionStarted,
+        SpanBound,
         SpanEnded,
         SpanStarted,
         StopgapSet,
@@ -87,6 +93,7 @@ import State.Run.Event (
     Session (..),
     SessionId (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -130,7 +137,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (Pending (..), RunState (..), Worker (..))
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef (..), SpanId (..))
+import State.Run.Id (AgentId (..), EventRef (..), SpanId (..))
 import State.Run.RunGen (g)
 import State.Run.Stopgap (StopgapAt (..))
 import State.Run.Tier (Tier (..))
@@ -223,6 +230,7 @@ asking events = do
                             <*> Gen.maybe genModel
                             <*> Gen.maybe (StateName <$> genText)
                             <*> genCheckout
+                            <*> pure Fresh
                         )
               , Gapped <$> genGap
               , StopgapSet
@@ -274,7 +282,7 @@ shippedProjections = projected shipped
 -- | A store under this directory, open with these projections for one action.
 opened :: FilePath -> Projections -> (Store -> IO a) -> IO a
 opened dir ps act =
-    withStore patience Unsynced (dir </> "kernel-v2.db") ps act
+    withStore patience Refresh Unsynced (dir </> "kernel-v2.db") ps act
         >>= either (fail . show) pure
 
 -- | A connection to the store's file past the kernel, as an admin opens one.
@@ -305,7 +313,9 @@ writeOf logged@(first :| _) = case runRow first of
 {- | An engineer run, by the seq of each line: two spans, one under the
 other, each making an artifact, the second from the first; a note, a
 hand-over, a gap moved on, stopgaps set, replaced and unset, a visit left,
-a stop, and the plan artifact retiered to archive after it. Session s1 writes three lines, the hand-over among them.
+a stop, the plan artifact retiered to archive after it, and the first span
+bound to one agent, then to another. Session s1 writes three lines, the
+hand-over among them.
 -}
 contextRun :: NonEmpty Envelope
 contextRun =
@@ -388,6 +398,8 @@ contextRun =
                , (Nothing, Overridden (StateName "plan") "the research is in")
                , (Nothing, Event.Stopped (Stop Blocked "out of options"))
                , (Nothing, Retiered 5 Archive)
+               , (Nothing, SpanBound (SpanId 3) (AgentId "a-rebound"))
+               , (Nothing, SpanBound (SpanId 3) (AgentId "a0123456789abcdef"))
                ]
         )
   where
@@ -402,6 +414,7 @@ contextRun =
             (Just (Model "deepseek-v4" provider))
             (Just (StateName "research"))
             NoRepo
+            Fresh
 
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef
@@ -417,7 +430,17 @@ atStoreWith upcasts dir program =
     runEff
         ( runErrorNoCallStack @OpenRefusal
             . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogIO upcasts Full
+            . runLogIO upcasts Refresh Full
             $ program
         )
         >>= either (fail . show) pure
+
+-- | A report's lines, each split into its cells: no cell holds a raw tab.
+cellsOf :: Text -> [[Text]]
+cellsOf = map (Text.splitOn "\t") . Text.lines
+
+-- | A column's cells, under its header.
+column :: Text -> Text -> [Text]
+column name table = case cellsOf table of
+    header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
+    [] -> []

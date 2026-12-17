@@ -102,6 +102,11 @@ spec = describe "an in-flight log, as stored" $ do
     then its cleanup.done, a step since retired (#810).
     -}
     implemented <- runIO (stored "engineer-implemented")
+    {- A Low run from before Low skipped derisk, refine and the PR's polish,
+    written by hand in the dump's shape: it derisked, ran the refine passes,
+    then visual and simplify_pr, on to gaps.done.
+    -}
+    lowBeforeSkips <- runIO (stored "engineer-low-before-skips")
     {- An engineer run's fix round, through the commands over the doubles:
     after a child review kept three rows, two fix slices of one row each and
     a pick.loop on two rows refused for them, the second widened to the
@@ -173,7 +178,7 @@ spec = describe "an in-flight log, as stored" $ do
             <$> Bifunctor.first
                 show
                 ( uncurry
-                    (Report.reviewReport prUrl)
+                    (Report.reviewReport prUrl Map.empty)
                     (replayed reviewGraph runC)
                 )
         )
@@ -236,6 +241,14 @@ spec = describe "an in-flight log, as stored" $ do
                 ( map shardId ["api", "seams", "ui"]
                 , map (Log.Planned . shardId) ["api", "ui", "seams"]
                 )
+    {- A review run at Low under the retired trivial tier, written by hand:
+    its plan, a version 1 row, called the code diff trivial and drew no
+    group for its live requirement, as that tier asked.
+    -}
+    lowTrivial <- runIO (stored "review-low-trivial")
+    it "replays an old Low review plan that took no group on a trivial diff" $
+        nodeName (snd (replayed reviewGraph lowTrivial)).at
+            `shouldBe` StateName "review_agents"
     {- Run C with five findings and their triage written by hand at
     version 1, the shape before #805's categories and closed discard
     reasons: one kept, one dropped for each reason a new finding had.
@@ -372,6 +385,16 @@ spec = describe "an in-flight log, as stored" $ do
             (views steps g textVerdicts)
         )
     it
+        "replays an old Low run to out, its stored derisk and polish read as the runs Low now skips"
+        ( golden
+            "replay/engineer-low-before-skips.txt"
+            (views steps g lowBeforeSkips)
+        )
+    it
+        "replays the old Low run's derisk.enough at skip_derisk as derisk's run, then its own edge"
+        $ [nodeName (snd (replayed g (rowsUpTo n lowBeforeSkips))).at | n <- [4, 5]]
+            `shouldBe` [StateName "skip_derisk", StateName "derisk/notes"]
+    it
         "takes a new pick with no verdict at that run's third review: it holds no requirement"
         $ let atPick = Text.unlines (init (Text.lines textVerdicts))
               (logged, _) = replayed g atPick
@@ -393,9 +416,9 @@ no worktree, so it never revives: a finished one stays over.
 -}
 oldFlowSpec :: Text -> Text -> Spec
 oldFlowSpec old current = describe "a log of the flow before derisk" $ do
-    it "replays cut at gather/notes.done to derisk, the step after it now" $
+    it "replays cut at gather/notes.done to skip_derisk, the step after it now" $
         nodeName (snd (replayed g (rowsUpTo 7 old))).at
-            `shouldBe` StateName "derisk"
+            `shouldBe` StateName "skip_derisk"
     it "is refused at plan.done past gather/notes, finished at ready.done or not" $
         [refusedAt (rowsUpTo n old) | n <- [9, length (Text.lines old)]]
             `shouldBe` [Just "plan.done", Just "plan.done"]
@@ -668,6 +691,7 @@ read, as 'plannedJson' states it.
 planOf :: NonEmpty Envelope -> Post.PostPlan
 planOf logged = case Report.reviewReport
     prUrl
+    Map.empty
     logged
     (either (error . show) id (replay reviewGraph logged)) of
     Left refusal -> error ("the review does not report: " <> show refusal)

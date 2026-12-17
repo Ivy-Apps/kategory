@@ -1,19 +1,19 @@
 {- | A worker's job: what of its role's brief an open worker of the run
-works, read off its span ('Fold.workers'), and which job an agent that asks
-holds. A spawned agent's start and a worker's @state brief --self@ name no
-spawn (the harness gives neither the spawn's prompt nor its call), so the
-job is resolved from the run: the one open worker that fits, else none or
-several, which the asker picks from by the id its prompt names.
+works, read off its span ('Fold.workers'), and which job a starting agent
+holds. A start names no spawn call, so the job is resolved from the run:
+by the agent's prompt where its harness gives one, else the one open worker
+that fits, else none or several.
 -}
 module State.Run.Job (
     BriefPart (..),
     Job (..),
     Found (..),
+    Prompted (..),
     jobsOf,
     starting,
-    briefed,
 ) where
 
+import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import State.Category.Flow (AgentRole)
@@ -59,19 +59,29 @@ jobsOf stepOf = map job
         OnVerifier group -> Just (OfVerifier group)
         OnNoNode -> Section <$> stepOf worker.role
 
+{- | What an agent tells of its spawn as it starts: the spans whose brief is
+its prompt, or nothing, as a harness that gives no prompt (OpenCode).
+-}
+data Prompted = Briefed (Set SpanId) | Unprompted
+    deriving stock (Eq, Show)
+
 {- | The jobs an agent of this role may take at its start, other agents
 holding these spans: the open spans of its role none holds, so it never
-takes a held one.
+takes a held one. A prompted agent takes the newest of them its prompt
+briefed, or none: spawns of one prompt are interchangeable, and a failed
+spawn leaves an older one open. An unprompted one takes the only one.
 -}
-starting :: AgentRole -> Set SpanId -> [Job] -> Found Job
-starting role held jobs =
-    foundOf [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
-
-{- | The briefs a worker's own @state brief --self@ may print, knowing
-neither its role nor its span: each job's with a part to print.
--}
-briefed :: [Job] -> Found (AgentRole, BriefPart)
-briefed jobs = foundOf [(job.role, part) | job <- jobs, Just part <- [job.part]]
+starting :: AgentRole -> Set SpanId -> Prompted -> [Job] -> Found Job
+starting role held prompted jobs = case prompted of
+    Briefed briefs ->
+        -- Jobs are oldest first ('jobsOf'): the newest is the last.
+        maybe
+            NoJob
+            OneJob
+            (listToMaybe (reverse [job | job <- open, Set.member job.spanId briefs]))
+    Unprompted -> foundOf open
+  where
+    open = [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
 
 foundOf :: [a] -> Found a
 foundOf = \case

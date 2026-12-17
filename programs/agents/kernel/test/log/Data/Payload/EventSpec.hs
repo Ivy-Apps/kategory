@@ -91,7 +91,7 @@ import State.Review.Reviewer (
     Reviewer (..),
     ReviewerId (..),
  )
-import State.Review.Seed (Tier (..), Tiered (..), Triviality (..), noFacts)
+import State.Review.Seed (Tier (..), Tiered (..), noFacts)
 import State.Review.Skip (Filter (..))
 import State.Review.Slot (Placed (..), Slot (..))
 import State.Review.Verification qualified as Verification
@@ -171,6 +171,7 @@ import State.Run.Event (
     Source (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     StateName (..),
@@ -200,6 +201,7 @@ import State.Run.EventGen (
     epicNamed,
     gapText,
     genEnvelope,
+    genFacts,
     genItem,
     genJson,
     genObject,
@@ -209,6 +211,7 @@ import State.Run.EventGen (
     genStart,
     genTaskState,
     genText,
+    genTier,
     ijson,
     line,
     listedOf,
@@ -603,6 +606,18 @@ spec = describe "Data.Payload.Event" $ do
                         ] -> True
                     _ -> False
 
+        it
+            "reads the token counts a line from before the kernel derived them wrote"
+            $ endedAs
+                "{\"span\":1,\"status_code\":\"error\",\"error_type\":\"no_handback\",\"input_tokens\":1200,\"context_peak_tokens\":900}"
+                `shouldBe` Right
+                    ( SpanEnded
+                        (SpanId 1)
+                        (NoHandback Nothing)
+                        (Response (Usage (Just 1200) Nothing Nothing Nothing (Just 900)) Nothing)
+                        Nothing
+                    )
+
         it "a_count_or_model_not_reported_is_left_out_never_0" . hedgehog $ do
             response <- forAll genResponse
             let usage = response.usage
@@ -638,6 +653,7 @@ spec = describe "Data.Payload.Event" $ do
                         Nothing
                         step
                         checkout
+                        Fresh
                     )
             spawnedAt step = spawnedIn step NoRepo
             startedAs payload =
@@ -1024,6 +1040,32 @@ spec = describe "Data.Payload.Event" $ do
                         (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
                         === Right event
 
+    describe "a review plan's payload, version 2 since its trivial key is retired" $ do
+        it "writes a review plan at version 2" $
+            (eventRow (line 2 (stepTook (ReviewPlanDone (Tiered Code noFacts) [])))).schemaVersion
+                `shouldBe` 2
+
+        it
+            "law: reads every version 1 review plan, at every tier, trivial or not, as the same event (TrivialRetired)"
+            . hedgehog
+            $ do
+                event <-
+                    forAll
+                        ( stepTook
+                            <$> (ReviewPlanDone <$> (Tiered <$> genTier <*> genFacts) <*> pure [])
+                        )
+                trivial <- forAll Gen.bool
+                let row = eventRow (line 2 event)
+                    v1Payload =
+                        "{\"trivial\":"
+                            <> Lazy.toStrict (Lazy.decodeUtf8 (encode trivial))
+                            <> ","
+                            <> Text.drop 1 row.payload
+                fmap
+                    (.event)
+                    (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
+                    === Right event
+
     describe "a slice's worktree and size" $ do
         let merged counted = SliceMoved (sliceId "s1") (SliceMerged mergeHead counted)
             mergeHead = Sha "0123456789abcdef0123456789abcdef01234567"
@@ -1105,14 +1147,15 @@ spec = describe "Data.Payload.Event" $ do
         "reads a review plan's sweep hit off docs-only, as a tier before its refusal held it, as dropped"
         $ let plannedTier =
                 reviewRows
-                    { event = stepTook (ReviewPlanDone (Tiered (Code NotTrivial) noFacts) [])
+                    { event = stepTook (ReviewPlanDone (Tiered Code noFacts) [])
                     }
            in (.event)
                 <$> known
                     ( decodeRow
                         shipped
                         (eventRow plannedTier)
-                            { Row.payload =
+                            { Row.schemaVersion = 1
+                            , Row.payload =
                                 "{\"tier\":\"code\",\"changes_model\":false,\"changes_tests\":false,\"sweep_hit\":true,\"trivial\":false,\"groups\":[]}"
                             }
                     )
@@ -1318,7 +1361,13 @@ spec = describe "Data.Payload.Event" $ do
                 reviewRows
                     { event =
                         SessionStarted
-                            (Session (Harness "opencode") Nothing Nothing (ByHarness Trigger.Resumed) Nothing)
+                            ( Session
+                                (Harness "opencode")
+                                Nothing
+                                Nothing
+                                (ByHarness Trigger.Resumed)
+                                Nothing
+                            )
                     }
                 `replacing` ("\"harness\":\"opencode\"", "\"harness\":\"\"")
             )
@@ -1339,6 +1388,24 @@ spec = describe "Data.Payload.Event" $ do
                             )
                     }
                 `replacing` ("\"request_model\":\"glm-5\",", "")
+            )
+            `shouldSatisfy` malformed
+
+    it "refuses a harness's session start naming an agent, as only a bind names one" $
+        decodeLine
+            ( encodeLine
+                reviewRows
+                    { event =
+                        SessionStarted
+                            ( Session
+                                (Harness "claude-code")
+                                Nothing
+                                Nothing
+                                (ByInit (Just (AgentId "a1")))
+                                Nothing
+                            )
+                    }
+                `replacing` ("\"source\":\"init\"", "\"source\":\"resume\"")
             )
             `shouldSatisfy` malformed
 
@@ -1869,7 +1936,13 @@ eventGoldens =
             (Just (Model "opus" (Just (Provider "anthropic"))))
         )
         :| [ SessionStarted
-                (Session (Harness "opencode") Nothing Nothing (ByHarness Trigger.Resumed) Nothing)
+                ( Session
+                    (Harness "opencode")
+                    Nothing
+                    Nothing
+                    (ByHarness Trigger.Resumed)
+                    Nothing
+                )
            , SessionStarted
                 ( Session
                     (Harness "opencode")
@@ -1877,6 +1950,14 @@ eventGoldens =
                     Nothing
                     (ByHarness Trigger.Resumed)
                     (Just (Model "glm-5" Nothing))
+                )
+           , SessionStarted
+                ( Session
+                    (Harness "claude-code")
+                    Nothing
+                    Nothing
+                    (ByInit (Just (AgentId "a1b2c3")))
+                    Nothing
                 )
            ]
     , SpanStarted
@@ -1892,6 +1973,7 @@ eventGoldens =
                 (absolutePath "/work/p3-parser")
                 (Sha "89abcdef0123456789abcdef0123456789abcdef")
             )
+            Fresh
         )
         :| [ SpanStarted
                 ( SpanStart
@@ -1903,6 +1985,7 @@ eventGoldens =
                     Nothing
                     Nothing
                     NoRepo
+                    Fresh
                 )
            , SpanStarted
                 ( SpanStart
@@ -1914,6 +1997,7 @@ eventGoldens =
                     (Just (Model "deepseek-v4" Nothing))
                     Nothing
                     NoRepo
+                    Fresh
                 )
            ]
     , SpanEnded
@@ -1960,6 +2044,7 @@ eventGoldens =
                 (Response (Usage (Just 50) Nothing Nothing Nothing Nothing) Nothing)
                 Nothing
            ]
+    , SpanBound (SpanId 5) agent :| []
     , EpicMoved payments (Opens (Repo "o" "r") (Branch "epic/payments")) :| []
     , EpicMoved payments (Readies pr) :| []
     , EpicMoved payments Merges :| []

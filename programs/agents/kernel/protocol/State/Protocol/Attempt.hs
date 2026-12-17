@@ -11,6 +11,10 @@ module State.Protocol.Attempt (
     verdictsOf,
     Checked (..),
     settleVerdicts,
+    Cover (..),
+    Continuing (..),
+    continuing,
+    cover,
 ) where
 
 import Data.Foldable (toList)
@@ -23,6 +27,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.Category.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
+import State.Category.Fuel qualified as Fuel
 import State.Protocol.Handback (
     lineOneWord,
     messageGaps,
@@ -50,11 +56,13 @@ import State.Review.Verification (Verification, VerifyRefusal, renderRefusal)
 import State.Run.Event (
     AgentRole,
     Event (FileReviewed, FindingRaised, FindingVerified, RequirementJudged),
+    Op (Continuer),
     SpanId,
     TokenWord (..),
     Told (..),
  )
 import State.Run.Gap (GapArea)
+import State.Run.Id (AgentId)
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
@@ -77,12 +85,14 @@ data AttemptCtx = AttemptCtx
     deriving stock (Eq, Show)
 
 {- | The context of the slot's next settled attempt, by the span given, in
-this review: none for a slot the plan lacks, whose end the work graph
-refuses or ignores.
+this review at its Fuel: none for a slot the plan lacks, whose end the work
+graph refuses or ignores. A level that leaves unread files unread
+('unreadFiles') never hands over: a @READY@ stays @READY@, and the files
+stay in the review's unread list ('Log.uncovered').
 -}
 attemptCtx ::
-    ReviewLog -> ReviewerWork -> Slot -> Maybe SpanId -> Maybe AttemptCtx
-attemptCtx log' work slot by =
+    Fuel -> ReviewLog -> ReviewerWork -> Slot -> Maybe SpanId -> Maybe AttemptCtx
+attemptCtx fuel log' work slot by =
     either (const Nothing) (Just . ctxOf) (Work.known Reviewer.kind slot work)
   where
     ctxOf placed =
@@ -93,9 +103,51 @@ attemptCtx log' work slot by =
                 Locked _ -> Set.empty
                 Grouped _ requirements -> Set.fromList (toList requirements)
             , freshIds = Log.freshFindingIds slot.reviewer log'
-            , handover = Log.remaining slot log'
+            , handover = case atFuel fuel unreadFiles of
+                Fuel.LeaveUnread -> Log.NeverHandsOver
+                Fuel.HandToSuccessor -> Log.remaining slot log'
             , by
             }
+
+{- | Who reads the files a reviewer's worker handed over unread: none, at
+a level that leaves them unread ('unreadFiles'); a fresh successor; or
+that worker's agent, resumed with its context kept.
+-}
+data Cover = LeaveUnread | Successor (Set Path) | Resume AgentId (Set Path)
+    deriving stock (Eq, Show)
+
+-- | Whether the harness gives the lead a tool that continues an agent which handed back.
+data Continuing = CanContinue | CannotContinue
+    deriving stock (Eq, Show)
+
+-- | Whether the run's interface continues an agent ('Continuer').
+continuing :: Set Op -> Continuing
+continuing interface
+    | Set.member Continuer interface = CanContinue
+    | otherwise = CannotContinue
+
+{- | Who reads these files the slot's last worker left unread, by the
+'unreadFiles' row at the run's Fuel, whether the harness continues an
+agent, the agent bound to each span, and the slot's attempts, oldest first.
+Its agent is resumed when that worker was sent as a span bound to a known
+agent and handed over; a resumed worker that hands over again takes a
+successor, so each agent is resumed once. The resume window's expiry is the
+caller's to apply.
+-}
+cover ::
+    UnreadFiles ->
+    Continuing ->
+    Map SpanId AgentId ->
+    [Work.Attempt] ->
+    Set Path ->
+    Cover
+cover row continues agents attempts files = case (row, continues, resumed) of
+    (Fuel.LeaveUnread, _, _) -> LeaveUnread
+    (Fuel.HandToSuccessor, CannotContinue, _) -> Successor files
+    (Fuel.HandToSuccessor, CanContinue, Nothing) -> Successor files
+    (Fuel.HandToSuccessor, CanContinue, Just agent) -> Resume agent files
+  where
+    resumed = (\(span', _) -> Map.lookup span' agents) =<< Work.resumable attempts
 
 {- | How an attempt settles: its hand-back taken, with the events its block
 adds, in order, the token its end records and what of it the kernel did not

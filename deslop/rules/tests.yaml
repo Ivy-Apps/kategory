@@ -16,6 +16,8 @@ rules:
     exclude:
       # Exercised by a suite with another name: a rule below requires that suite.
       - "programs/opencode/scripted-model.py"
+      # A flake check's own script: it is the test.
+      - "programs/opencode/probe-hooks.py"
       # pytest's own setup for the tests below it, not a script.
       - "**/conftest.py"
     exists:
@@ -69,11 +71,13 @@ rules:
 
       # A flake check's own script: it is the test.
       - "programs/opencode/check.sh"
+      - "programs/claude-code/hooks/contract/check.sh"
       - "programs/claude-code/relay/e2e.sh"
       - "programs/opencode/check-headless.sh"
       - "programs/opencode/check-headless-review.sh"
       - "programs/opencode/check-headless-resume.sh"
-      # The setup the three above source: their check runs it.
+      - "programs/opencode/check-probe-hooks.sh"
+      # The setup the four above source: their checks run it.
       - "programs/opencode/headless-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"

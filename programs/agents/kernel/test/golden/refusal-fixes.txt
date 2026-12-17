@@ -26,7 +26,7 @@ still_open
 nothing_to_extend
   fix: state next
 no_single_state
-  fix: state override "<state>" "<why>"  # one of: fuel gather gather/researchers gather/notes gather/research interview derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe visual simplify_pr await_ci fix_pr ready gaps
+  fix: state override "<state>" "<why>"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps
 asked_twice
   fix: state next  # its answer is awaited
 not_pending
@@ -203,8 +203,6 @@ requirement_ungrouped
   fix: state record review_plan.done "<tier>" R1,R2  # one group of every live requirement; with the switches it had
 too_many_groups
   fix: state record review_plan.done "<tier>" R1,R2  # one group of every live requirement; with the switches it had
-groups_on_trivial
-  fix: state record review_plan.done "<tier>"  # with the switches it had
 not_at_fan
   fix: state next
 not_voidable

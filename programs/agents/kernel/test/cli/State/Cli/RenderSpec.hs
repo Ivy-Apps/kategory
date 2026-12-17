@@ -1,6 +1,7 @@
 module State.Cli.RenderSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -64,8 +65,10 @@ spec = describe "State.Cli.Render" $ do
                                    , "Questions"
                                    , "Plan rounds"
                                    , "Re-reviews"
-                                   , "Skippable when trivial"
+                                   , "Derisk"
+                                   , "Refine"
                                    , "Refactor"
+                                   , "Polish"
                                    , "Skill dry run"
                                    , "Slices per plan"
                                    , "Retries per slice"
@@ -83,7 +86,8 @@ spec = describe "State.Cli.Render" $ do
                                    , "Questions"
                                    , "Plan rounds"
                                    , "Rounds"
-                                   , "Skippable when trivial"
+                                   , "Derisk"
+                                   , "Refine"
                                    ]
                                )
                            ,
@@ -96,7 +100,8 @@ spec = describe "State.Cli.Render" $ do
                                    , "Derisk questions"
                                    , "Questions"
                                    , "Plan rounds"
-                                   , "Skippable when trivial"
+                                   , "Derisk"
+                                   , "Refine"
                                    ]
                                )
                            ,
@@ -108,7 +113,8 @@ spec = describe "State.Cli.Render" $ do
                                    , "Derisk questions"
                                    , "Questions"
                                    , "Plan rounds"
-                                   , "Skippable when trivial"
+                                   , "Derisk"
+                                   , "Refine"
                                    ]
                                )
                            ,
@@ -122,6 +128,7 @@ spec = describe "State.Cli.Render" $ do
                                    , "Files per shard"
                                    , "Requirement groups"
                                    , "Review agents"
+                                   , "Unread files"
                                    , "Full review of a fix to"
                                    , "Large fix widens on"
                                    ]
@@ -136,6 +143,7 @@ spec = describe "State.Cli.Render" $ do
                                    , "Files per shard"
                                    , "Requirement groups"
                                    , "Review agents"
+                                   , "Unread files"
                                    , "Skeptic calls"
                                    , "Verifiers per plan"
                                    , "Attempts per verifier"
@@ -154,13 +162,15 @@ spec = describe "State.Cli.Render" $ do
                     , "|---|---|---|---|"
                     , "| Researchers | 1 for all | up to 10 | one per group |"
                     , "| Interview questions | up to 15 | up to 60 | up to 200 |"
-                    , "| Derisk researchers | the skeptic alone | up to 5 | half the open groups |"
-                    , "| Derisk questions | up to 5 | up to 10 | up to 25 |"
+                    , "| Derisk researchers | skipped | up to 5 | half the open groups |"
+                    , "| Derisk questions | skipped | up to 10 | up to 25 |"
                     , "| Questions | up to 10 | up to 20 | up to 50 |"
                     , "| Plan rounds | up to 5 | up to 10 | up to 30 |"
                     , "| Re-reviews | up to 1, blockers and Not met fixed only | up to 6 | up to 8 |"
-                    , "| Skippable when trivial | `refine`, `refactor` | none | none |"
-                    , "| Refactor | unless trivial | above about 100 changed lines | always |"
+                    , "| Derisk | never | always | always |"
+                    , "| Refine | never | always | always |"
+                    , "| Refactor | never | above about 100 changed lines | always |"
+                    , "| Polish | never | always | always |"
                     , "| Skill dry run | new or rewritten skill | new or rewritten skill | any skill change |"
                     , "| Slices per plan | up to 36 | up to 48 | up to 150 |"
                     , "| Retries per slice | up to 1 | up to 2 | up to 5 |"
@@ -181,6 +191,66 @@ spec = describe "State.Cli.Render" $ do
                                ]
                            , ["| Refactor depth | quick: items 1-3, no `tests.md` | full | full |"]
                            ]
+
+        it "renders one level's column alone, with each row's name" $
+            take 4 (Text.lines (fuelAt Balanced (Lead (leadOf EngineerFlow))))
+                `shouldBe` [ "| Step | Balanced |"
+                           , "|---|---|"
+                           , "| Researchers | up to 10 |"
+                           , "| Interview questions | up to 60 |"
+                           ]
+
+        it
+            "equals at one level that level's column of the whole table, for every role and level"
+            . hedgehog
+            $ do
+                fuelRole <- forAll (Gen.element fuelRoles)
+                level <- forAll Gen.enumBounded
+                fuelAt level fuelRole === columnOf level (fuel fuelRole)
+
+        it
+            "prints the rows of the leads their own runs start, and pastes the rest in their files"
+            $ [(fuelRoleName r, fuelSource r) | r <- fuelRoles]
+                `shouldBe` [ ("engineer", Printed)
+                           , ("10x", Printed)
+                           , ("architect", Printed)
+                           , ("upgrader", Printed)
+                           , ("review-lead", Pasted)
+                           , ("researcher", Pasted)
+                           , ("refactorer", Pasted)
+                           ]
+
+        it "renders for a printed lead no table, only where its rows print" $
+            fuelRendered (Lead (leadOf EngineerFlow))
+                `shouldBe` "state next prints the engineer Fuel rows at the run's Fuel: its file pastes none\n"
+
+        it "renders for a pasted role its whole table" $
+            map fuelRendered [Lead (leadOf ReviewFlow), Researcher, Refactorer]
+                `shouldBe` map fuel [Lead (leadOf ReviewFlow), Researcher, Refactorer]
+
+        it
+            "gives a run's block its lead's rows at the run's level, under a caption, for a printed lead only"
+            $ ( fuelBlock ArchitectFlow Low
+              , fuelBlock ReviewFlow Low
+              , fuelBlock PrReviewFlow Max
+              )
+                `shouldBe` ( Just
+                                ( "Your Fuel rows at Low:\n\n"
+                                    <> fuelAt Low (Lead (leadOf ArchitectFlow))
+                                )
+                           , Nothing
+                           , Nothing
+                           )
+
+        it "gives every flow's lead its rows, printed for its run or pasted in its file" $
+            [ flow
+            | flow <- [minBound .. maxBound]
+            , let lead = Lead (leadOf flow)
+                  printed = isJust (fuelBlock flow Balanced)
+                  pasted = fuelRendered lead == fuel lead
+            , printed == pasted
+            ]
+                `shouldBe` []
 
         it
             "gives every cap a level sets differently, of every flow's meters and the work graph, to some role's rows"
@@ -241,6 +311,30 @@ spec = describe "State.Cli.Render" $ do
                 , "- `slowdown`: it cost time or tokens."
                 , "- `papercut`: an annoyance."
                 ]
+
+{- | Rendered Fuel tables cut to the Step column and this level's: each
+table line keeps those cells, a caption or blank line stays as it is.
+-}
+columnOf :: Fuel -> Text -> Text
+columnOf level = Text.unlines . map kept . Text.lines
+  where
+    kept line
+        | "|" `Text.isPrefixOf` line =
+            "|"
+                <> foldMap
+                    (<> "|")
+                    [ cell | (i, cell) <- zip [0 ..] (cellsOf line), i `elem` [0, fromEnum level + 1]
+                    ]
+        | otherwise = line
+
+-- | A table line's cells as written, between the pipes no backslash escapes.
+cellsOf :: Text -> [Text]
+cellsOf = drop 1 . reverse . drop 1 . reverse . joined . Text.splitOn "|"
+  where
+    joined = \case
+        a : b : rest | "\\" `Text.isSuffixOf` a -> joined ((a <> "|" <> b) : rest)
+        a : rest -> a : joined rest
+        [] -> []
 
 -- | The pipes that bound a line's cells: each but one a backslash escapes.
 unescapedPipes :: Text -> Int

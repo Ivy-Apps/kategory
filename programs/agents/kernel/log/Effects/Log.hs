@@ -19,6 +19,9 @@ module Effects.Log (
     Appending (..),
     eventsOnly,
     blob,
+    appendUsage,
+    usageRow,
+    open,
     Logged (..),
     Unread (..),
     children,
@@ -27,11 +30,13 @@ module Effects.Log (
     lastAt,
     placeOf,
     latestReviewOf,
+    spanTotals,
     openGaps,
     openRootRead,
     report,
     reportedGaps,
     gapsReport,
+    usageReport,
     sql,
     runLogIO,
     Upcasts,
@@ -49,10 +54,13 @@ import Data.Bifunctor (bimap, first)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow)
 import Data.Entity.Event (EventRow (..))
+import Data.Entity.Usage qualified as Usage
 import Data.Field qualified as Field
 import Data.Int (Int64)
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Payload.Blob (blobOf, blobRow)
 import Data.Payload.Event (
@@ -89,6 +97,7 @@ import Effectful.Error.Static (Error, throwError)
 import Effects.Environment (Environment, lookupEnv)
 import Effects.Store.Connection (
     Durability,
+    OnStale,
     OpenRefusal,
     Store (..),
     patience,
@@ -101,22 +110,42 @@ import Effects.Store.Sql qualified as Sql
 import Numeric.Natural (Natural)
 import State.Artifact (Blob, Sha256, digestText)
 import State.Category.Fuel (parseByName)
-import State.Cli.Query (Report (..), SqlRefusal (..), Window (..))
+import State.Cli.Query (
+    Bounds (..),
+    Group,
+    Report (..),
+    SqlRefusal (..),
+    Window (..),
+    groupName,
+ )
 import State.Protocol.Binding (runStore)
+import State.Protocol.Usage (
+    CacheWrite (..),
+    Sender (..),
+    Source (..),
+    UsageRow,
+    cacheWriteTokens,
+    effortText,
+    inputTokens,
+    reasoningTokens,
+    requestIdText,
+ )
 import State.Run.Codec (linkingType)
 import State.Run.Event (
     Envelope (..),
     Event (GapSame),
     EventId (..),
+    ModelId (..),
     RunId,
     Url (..),
+    Usage (Usage),
     parseRunId,
     runIdText,
  )
 import State.Run.Gap (gapSourceText, parseGapText)
 import State.Run.GapReport (Format, ReportedGap, ofRepo)
 import State.Run.GapSimilar (OpenRoot (..))
-import State.Run.Id (EventRef (..))
+import State.Run.Id (AgentId (..), EventRef (..), SpanId (..))
 import State.Step.Artifact (Repo, parseRepo)
 
 data Log :: Effect where
@@ -135,12 +164,22 @@ data Log :: Effect where
         Log m a
     -- | The blob stored under this key, if any: across runs, as content is stored once.
     ReadBlob :: Sha256 -> Log m (Maybe Blob)
+    {- | These requests' counts, beside every run: a request already stored
+    from the same source is kept as it is.
+    -}
+    AppendUsage :: NonEmpty UsageRow -> Log m ()
+    -- | The store opened as its interpreter opens it, migrated: nothing read or written.
+    Open :: Log m ()
     Children :: RunId -> Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    {- | Each span of the run and its tokens: its requests' sums, else what
+    its end reported, as a log from before the usage rows has it.
+    -}
+    SpanTotals :: RunId -> Log m (Map SpanId Usage)
     -- | Every open gap of every run, without the write lock.
     OpenGaps :: Log m [OpenRoot]
     {- | A fixed report over every run, as TSV. Only the real store answers
@@ -149,6 +188,11 @@ data Log :: Effect where
     Report :: Report -> Window -> Log m Text
     -- | The gaps report's rows in this window. Only the real store answers it, as 'Report'.
     ReportedGaps :: Window -> Log m [ReportedGap]
+    {- | The usage report as TSV: the tokens of the requests in these bounds,
+    of this run's tree when one is named, summed by these groups. Only the
+    real store answers it, as 'Report'.
+    -}
+    ReportUsage :: Bounds -> Maybe RunId -> [Group] -> Log m Text
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -266,6 +310,16 @@ does not hash to its key throws: the store was edited, an outage.
 blob :: (Log :> es) => Sha256 -> Eff es (Maybe Blob)
 blob = send . ReadBlob
 
+-- | Stores these requests' counts; one already stored from the same source stays as it was.
+appendUsage :: (Log :> es) => NonEmpty UsageRow -> Eff es ()
+appendUsage = send . AppendUsage
+
+{- | Opens the store and nothing more: the migrations due run, and its
+projections are kept as the interpreter says.
+-}
+open :: (Log :> es) => Eff es ()
+open = send Open
+
 -- | The runs started as children of this one, oldest first.
 children :: (Log :> es) => RunId -> Eff es [RunId]
 children = send . Children
@@ -303,6 +357,10 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
 
+-- | Each span of the run and its tokens, as @v_spans@ derives them.
+spanTotals :: (Log :> es) => RunId -> Eff es (Map SpanId Usage)
+spanTotals = send . SpanTotals
+
 {- | Every open gap of every run, as the projections hold it, in no order.
 Each is a root, as a linked gap is not open ('Gaps.openStatuses'). A gap
 logged after this read is not among them, so read it before the lock of a
@@ -339,20 +397,25 @@ gapsReport :: (Log :> es) => Window -> Maybe Repo -> Format -> Eff es Text
 gapsReport window repo format =
     GapsReport.printed format . maybe id ofRepo repo <$> reportedGaps window
 
+-- | The usage report of the requests in these bounds, of this run's tree when named, summed by these groups.
+usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
+usageReport bounds run = send . ReportUsage bounds run
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
 
 {- | The log in the run store the environment names ('runStore'), opened for
-each operation at this durability, its rows read through these upcasts. A
+each operation at this durability and keeping its projections as 'OnStale'
+says, its rows read through these upcasts. A
 file that is not this kernel's store is an 'OpenRefusal'. A busy store is
 retried for up to 'patience'. A store error, such as a lock still held past
 that, or no store at all, throws an 'IOException': an outage the shell tells.
 -}
 runLogIO ::
     (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
-    Upcasts -> Durability -> Eff (Log : es) a -> Eff es a
-runLogIO upcasts durability = interpret $ \_ op -> do
+    Upcasts -> OnStale -> Durability -> Eff (Log : es) a -> Eff es a
+runLogIO upcasts onStale durability = interpret $ \_ op -> do
     path <- runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME"
     case path of
         Nothing ->
@@ -362,7 +425,14 @@ runLogIO upcasts durability = interpret $ \_ op -> do
                 )
         Just db ->
             liftIO
-                (withStore patience durability db (projected upcasts) (onStore upcasts db op))
+                ( withStore
+                    patience
+                    onStale
+                    durability
+                    db
+                    (projected upcasts)
+                    (onStore upcasts db op)
+                )
                 >>= either throwError pure
 
 onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a
@@ -381,22 +451,35 @@ onStore upcasts path op store = case op of
     ReadBlob key ->
         Store.blob store (Field.encode Field.sha256 key)
             >>= either (throwIO . userError) pure . blobRead key
+    AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
+    Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    SpanTotals run ->
+        Map.fromList . map totalsOf
+            <$> Sql.readOnly path (Report.spanTotals (runIdText run))
     OpenGaps ->
         Sql.readOnly path (Report.openGaps Gaps.openStatuses)
             >>= either (throwIO . userError) pure . traverse openRootRead
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
-        Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window)
+        Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window.since window.run)
     ReportedGaps window ->
-        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window))
+        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window.since window.run))
             >>= either (throwIO . userError . ("a report's gaps: " <>) . Text.unpack) pure
                 . GapsReport.reported
+    ReportUsage bounds run groups ->
+        Sql.readOnly path $ \ro ->
+            tsv
+                <$> Report.usage
+                    (map groupName groups)
+                    ro
+                    (filterOf bounds.since run)
+                    (Field.encode Field.time <$> bounds.until)
     Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
   where
     active = statusName ActiveCase
@@ -413,10 +496,10 @@ onStore upcasts path op store = case op of
         SignalsReport -> Report.signals
         FeedbackReport -> Report.feedback
         WaitsReport -> Report.waits
-    filterOf window =
+    filterOf since run =
         Report.Filter
-            { since = Field.encode Field.time <$> window.since
-            , run = runIdText <$> window.run
+            { since = Field.encode Field.time <$> since
+            , run = runIdText <$> run
             }
     refusal = \case
         Sql.NotReadOnly -> SqlNotReadOnly
@@ -482,6 +565,45 @@ blobRead key = traverse $ \row -> case blobOf row of
                 <> " does not hash to its key: the store was edited"
             )
 
+{- | A request's counts as a @usage@ row, its totals derived from their parts.
+It lives here, not under "Data.Payload": the domain type is the protocol's,
+a layer above "Data".
+-}
+usageRow :: UsageRow -> Usage.UsageRow
+usageRow row =
+    Usage.UsageRow
+        { source = sourceName
+        , requestId = requestIdText row.requestId
+        , sessionId = Field.encode Field.session row.session
+        , agentId = (.agentIdText) <$> agent
+        , parentAgentId = (.agentIdText) <$> parent
+        , time = Field.encode Field.time row.time
+        , model = modelText
+        , effort = effortText <$> effort
+        , inputTokens = int64 (inputTokens row)
+        , cacheReadInputTokens = int64 row.cacheRead
+        , cacheWriteInputTokens = int64 (cacheWriteTokens row.cacheWrite)
+        , cacheWrite5mInputTokens = int64 <$> fiveMinutes
+        , cacheWrite1hInputTokens = int64 <$> oneHour
+        , outputTokens = int64 row.output
+        , reasoningOutputTokens = int64 <$> reasoningTokens row
+        }
+  where
+    ModelId modelText = row.model
+    (agent, parent) = case row.agent of
+        Lead -> (Nothing, Nothing)
+        Subagent own spawner -> (Just own, spawner)
+    (sourceName, effort) = case row.source of
+        Otel e -> ("otel", e)
+        Hook e _ -> ("hook", e)
+        Plugin _ -> ("plugin", Nothing)
+    (fiveMinutes, oneHour) = case row.cacheWrite of
+        Unsplit _ -> (Nothing, Nothing)
+        Split {fiveMinutes = m5, oneHour = h1} -> (Just m5, Just h1)
+    -- Never wraps: 'parseUsageRow' refuses a count past a SQLite INTEGER.
+    int64 :: Natural -> Int64
+    int64 = fromIntegral
+
 -- | The log of a run's rows up to this seq if one is given: cut before any row is read.
 loggedUntil :: Upcasts -> Maybe Natural -> [EventRow] -> Either Unread Logged
 loggedUntil upcasts k =
@@ -511,6 +633,12 @@ writeOf new@(head1 :| _) = case runRow head1 of
 
 runIds :: [Text] -> IO [RunId]
 runIds = traverse runIdIn
+
+totalsOf :: Report.StoredTotals -> (SpanId, Usage)
+totalsOf row =
+    ( SpanId row.spanId
+    , Usage row.input row.output row.cacheRead row.cacheWrite row.contextPeak
+    )
 
 runIdIn :: Text -> IO RunId
 runIdIn raw =
