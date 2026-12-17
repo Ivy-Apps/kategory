@@ -281,7 +281,7 @@ spec = describe "an in-flight log, as stored" $ do
             [ fid
             | part <- toList (planOf (logOf afterTriage)).parts
             , comment <- Post.partInline part
-            , Just (Finding.FindingMarker fid _) <-
+            , Just (Finding.FindingMarker fid _ _) <-
                 [Finding.parseMarker (Post.bodyText comment.body)]
             ]
                 `shouldBe` [findingId "1.blockers.1"]

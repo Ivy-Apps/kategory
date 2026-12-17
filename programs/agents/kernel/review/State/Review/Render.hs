@@ -745,7 +745,8 @@ bullet pr posted kept =
             <> ") · "
             <> tagText (origin posted kept.finding.id)
         , "  " <> locationMarker kept.finding.location
-        , "  " <> renderMarker (FindingMarker kept.finding.id posted)
+        , "  "
+            <> renderMarker (FindingMarker kept.finding.id posted kept.finding.exposure)
         ]
 
 -- | Whether a kept finding is new this round or raised again.
@@ -1307,7 +1308,7 @@ inlineBody posted stage kept =
             <> commentDetail stage kept
             <> [ locationMarker kept.finding.location
                     <> "\n"
-                    <> renderMarker (FindingMarker kept.finding.id posted)
+                    <> renderMarker (FindingMarker kept.finding.id posted kept.finding.exposure)
                ]
         )
         <> "\n"
@@ -1402,11 +1403,11 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
   where
     readBack heading bold impact fix' more markers = do
         (severity, _, _) <- parseHeader heading
-        (location, fid, posted) <- case Text.lines markers of
+        (location, fid, posted, exposure) <- case Text.lines markers of
             [located, marked] -> do
                 location <- parseLocationMarker located
-                FindingMarker fid posted <- parseMarker marked
-                pure (location, fid, posted)
+                FindingMarker fid posted exposure <- parseMarker marked
+                pure (location, fid, posted, exposure)
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
@@ -1422,9 +1423,8 @@ parseInline body = case Text.splitOn "\n\n" (Text.strip body) of
         why <-
             parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
-        -- The comment does not show the Exposure, so it reads back as none.
         pure
-            ( Finding {id = fid, location, severity, title, why, fix, exposure = Unstated}
+            ( Finding {id = fid, location, severity, title, why, fix, exposure}
             , posted
             )
 
@@ -1466,6 +1466,7 @@ data PostedBullet = PostedBullet
     , severity :: Severity
     , title :: NonBlank
     , location :: Location
+    , exposure :: Stated
     }
     deriving stock (Eq, Show)
 
@@ -1479,17 +1480,17 @@ parseBullets summary =
     [ maybe
         (Left (Text.intercalate "\n" (above <> [line])))
         Right
-        (parseBullet fid posted above)
+        (parseBullet fid posted exposure above)
     | (at, line) <- zip [0 ..] lines'
     , let above = drop (at - 3) (take at lines')
-    , Just (FindingMarker fid posted) <- [parseMarker (Text.strip line)]
+    , Just (FindingMarker fid posted exposure) <- [parseMarker (Text.strip line)]
     ]
   where
     lines' = Text.lines summary
 
 -- | 'bullet' undone.
-parseBullet :: FindingId -> Round -> [Text] -> Maybe PostedBullet
-parseBullet fid posted = \case
+parseBullet :: FindingId -> Round -> Stated -> [Text] -> Maybe PostedBullet
+parseBullet fid posted exposure = \case
     [heading, linked, located] -> do
         (severity, _, _) <- parseHeader =<< Text.stripPrefix "- " heading
         (shown, afterText) <- linkEnd . Text.unpack =<< Text.stripPrefix "  [" linked
@@ -1498,7 +1499,7 @@ parseBullet fid posted = \case
         guard (tagged == ") · " <> tagText (origin posted fid))
         title <- unescapeLinkText (Text.pack shown)
         location <- parseLocationMarker (Text.strip located)
-        pure PostedBullet {id = fid, posted, severity, title, location}
+        pure PostedBullet {id = fid, posted, severity, title, location, exposure}
     _ -> Nothing
 
 -- | Link text up to its first @]@ no backslash escapes, and what follows it.

@@ -45,6 +45,7 @@ import State.Review.Finding (
     Progress (..),
     Round,
     Stage (..),
+    Stated (..),
     oneLine,
     parseMarker,
     renderMarker,
@@ -56,6 +57,7 @@ import State.Review.FindingGen (
     genProgress,
     genReviewText,
     genRound,
+    genStated,
  )
 import State.Review.Fixtures (findingId, known, line, path, round')
 import State.Review.Post (
@@ -267,7 +269,7 @@ uncountedReviews plan =
   where
     uncount = \case
         PartMarker sha posted' progress index _ -> PartMarker sha posted' progress index Uncounted
-        finding@(FindingMarker _ _) -> finding
+        finding@(FindingMarker {}) -> finding
         summary@(SummaryMarker _) -> summary
 
 -- | Everything the plan posts, as the bot on its head, all parts last.
@@ -348,14 +350,17 @@ genComment :: NonEmpty FindingId -> Round -> Gen Body
 genComment findings posted' = do
     prose <- genProse
     fid <- Gen.element (toList findings)
-    pure (body (prose <> "\n\n" <> renderMarker (FindingMarker fid posted')))
+    exposure <- genStated
+    pure
+        (body (prose <> "\n\n" <> renderMarker (FindingMarker fid posted' exposure)))
 
 genMarked :: Gen Text
 genMarked = do
     prose <- genProse
     fid <- genFindingId
     posted' <- genRound
-    pure (prose <> "\n\n" <> renderMarker (FindingMarker fid posted'))
+    exposure <- genStated
+    pure (prose <> "\n\n" <> renderMarker (FindingMarker fid posted' exposure))
 
 genProse :: Gen Text
 genProse = nonBlankText <$> genReviewText
@@ -437,12 +442,12 @@ aFile = PartFile {path = path "flake.nix", body = body fileBody}
 inlineBody :: Text
 inlineBody =
     "The parser drops the last token.\n\n"
-        <> renderMarker (FindingMarker (findingId "2.blockers.1") (round' 2))
+        <> renderMarker (FindingMarker (findingId "2.blockers.1") (round' 2) Unstated)
 
 fileBody :: Text
 fileBody =
     "Pin the input.\n\n"
-        <> renderMarker (FindingMarker (findingId "2.blockers.2") (round' 2))
+        <> renderMarker (FindingMarker (findingId "2.blockers.2") (round' 2) Unstated)
 
 otherSha :: Sha
 otherSha = known (parseSha (Text.replicate 40 "b"))
