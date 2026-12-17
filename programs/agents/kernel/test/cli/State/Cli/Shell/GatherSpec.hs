@@ -136,13 +136,15 @@ spec = describe "State.Cli.Shell gather" $ do
         gatherWith (\w -> w {originShas = []}) >>= (`shouldSatisfy` isLeft)
     it "fails, logging nothing, when ctx fails" $
         gatherWith (\w -> w {ctxDiffs = []}) >>= (`shouldSatisfy` isLeft)
+    -- These ADRs sit in docs/adrs, as the adr-refs check reads a numbered
+    -- path in docs/adr as a reference to one of this repo's own ADRs.
     it "logs the ADR index at the PR head, marking each ADR the PR changes" $ do
         gathered <-
             gatherWith
-                ( withChanges [(Fixtures.path "docs/adr/0002-y.md", Hunk 1 1)]
+                ( withChanges [(Fixtures.path "docs/adrs/0002-y.md", Hunk 1 1)]
                     . atHead
-                        [ ("docs/adr/0001-use-x.md", "# Use X\n")
-                        , ("docs/adr/0002-y.md", "# Y\n")
+                        [ ("docs/adrs/0001-use-x.md", "# Use X\n")
+                        , ("docs/adrs/0002-y.md", "# Y\n")
                         , ("CONTEXT.md", "Terms.\n")
                         ]
                 )
@@ -152,8 +154,8 @@ spec = describe "State.Cli.Shell gather" $ do
                     ( Text.intercalate
                         "\n"
                         [ adrHeading
-                        , "- docs/adr/0002-y.md - Y [changed in this PR]"
-                        , "- docs/adr/0001-use-x.md - Use X"
+                        , "- docs/adrs/0002-y.md - Y [changed in this PR]"
+                        , "- docs/adrs/0001-use-x.md - Use X"
                         , "Glossary: CONTEXT.md"
                         ]
                     )
@@ -170,9 +172,9 @@ spec = describe "State.Cli.Shell gather" $ do
     it "reads the fallback directory when .adr-dir names one outside the repo" $ do
         gathered <-
             gatherWith
-                (atHead [(".adr-dir", "../x\n"), ("docs/adr/0001-a.md", "# A\n")])
+                (atHead [(".adr-dir", "../x\n"), ("docs/adrs/0001-a.md", "# A\n")])
         fmap (lookup "adr_index" . sourcesOf . fst) gathered
-            `shouldBe` Right (Just (adrHeading <> "\n- docs/adr/0001-a.md - A"))
+            `shouldBe` Right (Just (adrHeading <> "\n- docs/adrs/0001-a.md - A"))
     it "logs no ADR index for a repo with no ADR, and says nothing" $ do
         gathered <- gatherWith id
         fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
@@ -181,7 +183,7 @@ spec = describe "State.Cli.Shell gather" $ do
         "still gathers when git cannot list the head, logging no ADR index and saying why"
         $ do
             world <- newWorld
-            modifyIORef' world (atHead [("docs/adr/0001-a.md", "# A\n")] . onGitHub)
+            modifyIORef' world (atHead [("docs/adrs/0001-a.md", "# A\n")] . onGitHub)
             gathered <-
                 inWorld world (failingListing (Shell.gatherSources (atGather (ReviewsPr pr))))
             fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
