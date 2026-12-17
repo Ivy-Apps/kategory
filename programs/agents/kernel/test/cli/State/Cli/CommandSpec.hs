@@ -236,15 +236,6 @@ spec = describe "State.Cli.Command" $ do
                     (OnRun (Brief (AgentRole "reviewer") (OfReviewer (Slot (GroupId 2) WholeDiff)))) -> pure ()
                 _ -> expectationFailure "not G2's brief"
 
-        it "takes --self alone, naming no role" $
-            case parse ["brief", "--self"] of
-                Right (OnRun BriefSelf) -> pure ()
-                _ -> expectationFailure "not --self"
-
-        it "refuses --self with a role" $
-            fromLeft "parsed" (parse ["brief", "--self", "implementer"])
-                `shouldSatisfy` Text.isInfixOf "implementer"
-
         it "refuses a reviewer id that is no lane and no G<n>" $
             fromLeft "parsed" (parse ["brief", "reviewer", "--reviewer", "nope"])
                 `shouldSatisfy` Text.isInfixOf "reviewer nope"

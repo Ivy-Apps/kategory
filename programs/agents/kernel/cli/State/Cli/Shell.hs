@@ -213,7 +213,6 @@ import State.Cli.View (
     briefCommand,
     briefPart,
     epicRow,
-    jobsAt,
     pendingLines,
     rejoinBrief,
     showRun,
@@ -488,7 +487,6 @@ import State.Run.Id (
     numberedText,
     shardIdText,
  )
-import State.Run.Job (Found (..))
 import State.Run.Job qualified as Job
 import State.Run.Lifecycle (statusName)
 import State.Run.Observation qualified as Observation
@@ -2843,7 +2841,6 @@ execute steps = \case
             Picking {} -> Nothing
         RecordUnknown _ -> Nothing
         Brief _ _ -> Nothing
-        BriefSelf -> Nothing
         ShowRun -> Nothing
         Override _ _ -> Nothing
         Void _ _ -> Nothing
@@ -5019,22 +5016,9 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state kept)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
     ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))
-    Brief role part -> briefPrinted role part
-    BriefSelf -> case Job.briefed (jobsAt steps g state) of
-        OneJob (role, part) -> briefPrinted role part
-        NoJob -> Left (Told noJob)
-        Jobs first second rest ->
-            Left
-                ( Told
-                    ( Failure
-                        BadInput
-                        "brief --self"
-                        ( tshow (2 + length rest)
-                            <> " workers of this run are open: the id your prompt names picks yours"
-                        )
-                        (fmap (uncurry briefCommand) (first :| second : rest))
-                    )
-                )
+    Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
+        Right text -> Right (Plan [] (\_ _ -> printed text))
+        Left refusal -> Left (Told (briefRefused role refusal))
   where
     reviewed = reviewRequirements reviewing state
     parentsRequirements =
@@ -5047,9 +5031,6 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
         [] -> "the role runs no step"
         names ->
             "the role's sections are " <> Text.intercalate ", " (map stateNameText names)
-    briefPrinted role part = case briefPart steps g state (worktreeOf state.start kept) role part of
-        Right text -> Right (Plan [] (\_ _ -> printed text))
-        Left refusal -> Left (Told (briefRefused role refusal))
     briefRefused role = \case
         NoTask unknown ->
             Failure
@@ -5082,12 +5063,6 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                 ("brief " <> roleText role)
                 "the run is at no step the role runs: name the step its prompt works"
                 (fmap (briefCommand role . Section) (name :| names))
-    noJob =
-        Failure
-            BadInput
-            "brief --self"
-            "no open worker in this run has a brief to print: your prompt holds your brief"
-            (pure "follow your prompt")
     open = unlogged . openQid state
     raised raise qid = case raise of
         AsAsked -> []
@@ -5799,7 +5774,6 @@ dueBefore command stamp run = case command of
     Record _ -> none
     RecordUnknown _ -> none
     Brief _ _ -> none
-    BriefSelf -> none
     ShowRun -> none
     Override _ _ -> none
     Void _ _ -> none
@@ -6009,7 +5983,6 @@ heldFor command stamp run = case command of
     Record _ -> untaken stamp run
     RecordUnknown _ -> Nothing
     Brief _ _ -> Nothing
-    BriefSelf -> Nothing
     ShowRun -> Nothing
     Override _ _ -> Nothing
     Void _ _ -> Nothing

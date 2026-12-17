@@ -17,7 +17,6 @@ module State.Cli.View (
     taskBrief,
     Holding (..),
     WorkerBegin (..),
-    jobsAt,
     workerBegin,
     rejoinBrief,
     beginText,
@@ -443,8 +442,8 @@ data BriefRefusal
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
 
-{- | The part of a role's brief named: the one renderer @state brief@,
-@state brief --self@ and a worker's start share.
+{- | The part of a role's brief named: the one renderer @state brief@ and
+a worker's start share.
 -}
 briefPart ::
     Steps ->
@@ -951,15 +950,11 @@ job nor a lead's start, as none or several fit.
 data WorkerBegin = LeadsFork | Keeps Job | Takes Job | SpanClosed | Unresolved
     deriving stock (Eq, Show)
 
-{- | The open workers of the run as jobs ('Job.jobsOf'): a worker whose
-brief names no node works the step its role runs where the run is.
--}
-jobsAt :: Steps -> OpenGraph -> RunState -> [Job]
-jobsAt steps g state = Job.jobsOf (roleStep steps g state) state.workers
-
 {- | A spawned worker's start at the run its worktree holds: a worker
 linked already keeps its span's job, never taking another; an unlinked one
-takes the one open span of its role no other agent holds.
+takes the open span of its role no other agent holds that 'Job.starting'
+picks. A worker whose brief names no node works the step its role runs
+where the run is.
 -}
 workerBegin ::
     Steps -> OpenGraph -> RunState -> AgentRole -> Holding -> WorkerBegin
@@ -972,7 +967,7 @@ workerBegin steps g state role holding
             NoJob -> Unresolved
             Jobs {} -> Unresolved
   where
-    jobs = jobsAt steps g state
+    jobs = Job.jobsOf (roleStep steps g state) state.workers
 
 {- | What a hook tells as work begins (#403): a spawned lead and a lead
 skill how its run starts. A step runner with no run in its worktree is told

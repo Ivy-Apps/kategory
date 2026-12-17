@@ -211,7 +211,7 @@ def test_a_spawned_worker_with_no_run_in_its_cwd_is_told_nothing(
 
 
 @flavors
-def test_a_spawned_worker_at_a_run_with_no_open_job_is_told_state_brief_self(
+def test_a_spawned_worker_at_a_run_with_no_open_job_is_told_nothing(
     flavor: str, tmp_path: Path
 ) -> None:
     own = worktree(tmp_path / "own")
@@ -221,9 +221,7 @@ def test_a_spawned_worker_at_a_run_with_no_open_job_is_told_state_brief_self(
         "agent_type": "implementer",
     }
 
-    told = additional_context(answer(flavor, "SubagentStart", started))
-
-    assert "`state brief --self`" in told
+    assert answer(flavor, "SubagentStart", started) == {}
 
 
 @flavors

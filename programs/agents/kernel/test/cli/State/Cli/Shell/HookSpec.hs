@@ -957,48 +957,6 @@ spec = describe "state-hook over the doubles" $ do
 
                 filter (== "span_bound") <$> loggedEvents world `shouldReturn` ["span_bound"]
 
-            it
-                "prints with state brief --self what a lone implementer's start was given, logging nothing"
-                $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    said <- started world "i1"
-                    before' <- logged world
-
-                    self <- succeeded =<< state world ["brief", "--self"]
-
-                    after <- logged world
-                    (contextOf said, length after)
-                        `shouldBe` (Just (Text.unlines self), length before')
-
-            it "refuses state brief --self with two slices open, with a fix line per slice" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
-
-                refused <- state world ["brief", "--self"]
-
-                (refused.code, filter ("fix: " `Text.isPrefixOf`) refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "fix: state brief implementer --slice s1"
-                                   , "fix: state brief implementer --slice s2"
-                                   ]
-                               )
-
-            it "refuses state brief --self with no worker open, pointing at the prompt" $ \world -> do
-                _ <- drive world twoSlices
-
-                refused <- state world ["brief", "--self"]
-
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state brief: brief --self - no open worker in this run has a brief to print: your prompt holds your brief"
-                                   , "fix: follow your prompt"
-                                   ]
-                               )
-
         describe "spawn" $ do
             it "records no spawn of a lead its run binds none of, as the route denies it" $ \world -> do
                 _ <- drive world atResearch

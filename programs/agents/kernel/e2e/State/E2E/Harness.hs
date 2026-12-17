@@ -26,6 +26,7 @@ module State.E2E.Harness (
     eventsOf,
     field,
     worker,
+    workerPrompted,
     spawned,
     spawnedWith,
     spawnedAs,
@@ -275,6 +276,10 @@ field key = \case
 -- | A subagent, by its id and role, as the hook payload names it.
 worker :: Text -> Text -> Value
 worker agentId role = object ["id" .= agentId, "role" .= role]
+
+-- | 'worker', its hook naming the prompt it was spawned with, as the Claude Code adapter sends it.
+workerPrompted :: Text -> Text -> Text -> Value
+workerPrompted agentId role prompt = object ["id" .= agentId, "role" .= role, "prompt" .= prompt]
 
 -- | The lead spawns a subagent @a1@ of this role.
 spawned :: Repo -> Text -> String

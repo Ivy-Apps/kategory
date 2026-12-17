@@ -481,10 +481,6 @@ data RunCommand
     | -- | An event the grammar lacks, refused with the events the run takes where it is.
       RecordUnknown Text
     | Brief AgentRole BriefPart
-    | {- | The brief of the one open worker of the run, as a worker's start
-      is given it; refused with a @state brief@ line per job when several are open.
-      -}
-      BriefSelf
     | ShowRun
     | Override StateName Text
     | -- | The line of this seq is void, and why.
@@ -898,27 +894,20 @@ commandInfo steps scope argv =
                 )
             , sub
                 "brief"
-                "Print a role's brief, a part of it, or this worker's"
-                ( Right (OnRun BriefSelf)
-                    <$ Optparse.flag'
-                        ()
-                        ( Optparse.long "self"
-                            <> Optparse.help
-                                "the brief of the run's one open worker, else a state brief line per open job"
+                "Print a role's brief, or a part of it"
+                ( (\role part -> OnRun <$> (Brief <$> knownRole steps anyRole role <*> part))
+                    <$> textArgument "<role>"
+                    <*> ( Right . Section . StateName
+                            <$> textOption "section" "<step>" "only the section of this step"
+                            <|> fmap OfSlice . sliceIdOf
+                                <$> textOption "slice" "<id>" "the slice its worker works"
+                            <|> fmap OfReviewer . slotOf
+                                <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
+                            <|> fmap OfVerifier . groupOf
+                                <$> textOption "verifier" "<group>" "the group a verifier checks"
+                            <|> Right . Whole . fmap TaskId
+                                <$> optional (textOption "task" "<id>" "the task of the breakdown")
                         )
-                    <|> (\role part -> OnRun <$> (Brief <$> knownRole steps anyRole role <*> part))
-                        <$> textArgument "<role>"
-                        <*> ( Right . Section . StateName
-                                <$> textOption "section" "<step>" "only the section of this step"
-                                <|> fmap OfSlice . sliceIdOf
-                                    <$> textOption "slice" "<id>" "the slice its worker works"
-                                <|> fmap OfReviewer . slotOf
-                                    <$> textOption "reviewer" "<id>" "the reviewer a reviewer works"
-                                <|> fmap OfVerifier . groupOf
-                                    <$> textOption "verifier" "<group>" "the group a verifier checks"
-                                <|> Right . Whole . fmap TaskId
-                                    <$> optional (textOption "task" "<id>" "the task of the breakdown")
-                            )
                 )
             , sub
                 "show"
@@ -2622,7 +2611,6 @@ hatchOf = \case
         Record recording -> recordingHatch recording
         RecordUnknown {} -> Nothing
         Brief {} -> Nothing
-        BriefSelf -> Nothing
         ShowRun -> Nothing
         AskOwn {} -> Nothing
         AskFrom {} -> Nothing

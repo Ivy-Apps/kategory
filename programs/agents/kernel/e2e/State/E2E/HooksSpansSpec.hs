@@ -1082,6 +1082,15 @@ spec = stateSpec $ \bin hookBin -> do
                         <$> ( succeeded
                                 =<< hook hookBin repo "begin" (agentStarted repo (worker agent "implementer"))
                             )
+                beginPrompted repo agent brief =
+                    replyField "context"
+                        <$> ( succeeded
+                                =<< hook
+                                    hookBin
+                                    repo
+                                    "begin"
+                                    (agentStarted repo (workerPrompted agent "implementer" (Text.unlines brief)))
+                            )
             it "tell a spawned engineer its run starts at its prompt's init line" $ \repo -> do
                 said <-
                     succeeded
@@ -1105,21 +1114,42 @@ spec = stateSpec $ \bin hookBin -> do
                     [first, resumed, second] `shouldBe` map (Just . Text.unlines) [one, one, two]
 
             it
-                "give an implementer started while two slices are open the state brief --self line, which lists both"
+                "give each of two implementers started while both slices are open its own slice, by its prompt"
                 $ \repo -> do
                     _ <- drive bin repo twoSlices
                     [one, two] <- traverse (sliceBrief repo) ["s1", "s2"]
                     _ <- spawnSlice repo "i1" one
                     _ <- spawnSlice repo "i2" two
 
-                    said <- begin repo "i1"
-                    refused <- state bin repo ["brief", "--self"]
+                    second <- beginPrompted repo "i2" two
+                    first <- beginPrompted repo "i1" one
 
-                    said `shouldSatisfy` maybe False ("`state brief --self`" `Text.isInfixOf`)
-                    filter ("fix: " `Text.isPrefixOf`) refused.err
-                        `shouldBe` [ "fix: state brief implementer --slice s1"
-                                   , "fix: state brief implementer --slice s2"
-                                   ]
+                    [first, second] `shouldBe` map (Just . Text.unlines) [one, two]
+
+            it
+                "deny a foreground implementer's hand-back with no token to the implementer, its start bound by its prompt"
+                $ \repo -> do
+                    _ <- drive bin repo twoSlices
+                    [one, two] <- traverse (sliceBrief repo) ["s1", "s2"]
+                    _ <- spawnSlice repo "i1" one
+                    _ <- spawnSlice repo "i2" two
+                    _ <- beginPrompted repo "i1" one
+
+                    said <-
+                        succeeded
+                            =<< hook
+                                hookBin
+                                repo
+                                "handback"
+                                ( reportedBy
+                                    repo
+                                    (workerPrompted "i1" "implementer" (Text.unlines one))
+                                    "Done, all green.\n"
+                                )
+
+                    replyField "decision" said `shouldBe` Just "deny"
+                    replyField "reason" said
+                        `shouldSatisfy` maybe False ("Hand back again" `Text.isInfixOf`)
 
             it "tell a typed /engineer it begins with state" $ \repo -> do
                 said <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")

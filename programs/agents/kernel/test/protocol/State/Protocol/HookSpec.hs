@@ -340,7 +340,9 @@ spec = describe "the hooks" $ do
             "names the subagent whose state init binds a run's session, as a child run's lead"
             $ ( (.agent)
                     <$> initSession
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")))))
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
                         Nothing
                         []
               )
@@ -354,6 +356,18 @@ spec = describe "the hooks" $ do
                             (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
                         )
                     )
+
+        it "reads a subagent's prompt, none when left out or null" $
+            map
+                (fmap (fmap (.prompt) . (.agent) . callOf) . parseHookEvent . agentStartWith)
+                [ []
+                , [("prompt", Null)]
+                , [("prompt", String "Fuel: Low\nFix the parser.")]
+                ]
+                `shouldBe` [ Right (Just Nothing)
+                           , Right (Just Nothing)
+                           , Right (Just (Just "Fuel: Low\nFix the parser."))
+                           ]
 
         it
             "reads a typed prompt's expansion, by the skill it names, with the words typed after it"
@@ -1662,6 +1676,15 @@ agentStart :: Text -> LBS.ByteString
 agentStart role =
     encodeObject
         ( common (object ["id" .= ("a1" :: Text), "role" .= role])
+            <> KeyMap.fromList [("event", "agentStart")]
+        )
+
+-- | An engineer starting, its agent object carrying these extra keys.
+agentStartWith :: [(Key.Key, Value)] -> LBS.ByteString
+agentStartWith extra =
+    encodeObject
+        ( common
+            (Object (KeyMap.fromList ([("id", "a1"), ("role", "engineer")] <> extra)))
             <> KeyMap.fromList [("event", "agentStart")]
         )
 

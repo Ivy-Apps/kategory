@@ -1,9 +1,8 @@
 {- | A worker's job: what of its role's brief an open worker of the run
-works, read off its span ('Fold.workers'), and which job an agent that asks
-holds. A spawned agent's start and a worker's @state brief --self@ name no
-spawn (the harness gives neither the spawn's prompt nor its call), so the
-job is resolved from the run: the one open worker that fits, else none or
-several, which the asker picks from by the id its prompt names.
+works, read off its span ('Fold.workers'), and which job a starting agent
+holds. A start names no spawn call, so the job is resolved from the run:
+by the agent's prompt where its harness gives one, else the one open worker
+that fits, else none or several.
 -}
 module State.Run.Job (
     BriefPart (..),
@@ -12,7 +11,6 @@ module State.Run.Job (
     Prompted (..),
     jobsOf,
     starting,
-    briefed,
 ) where
 
 import Data.Set (Set)
@@ -80,12 +78,6 @@ starting role held prompted jobs = case prompted of
   where
     open = [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
     lastOf = foldl' (\_ job -> Just job) Nothing
-
-{- | The briefs a worker's own @state brief --self@ may print, knowing
-neither its role nor its span: each job's with a part to print.
--}
-briefed :: [Job] -> Found (AgentRole, BriefPart)
-briefed jobs = foundOf [(job.role, part) | job <- jobs, Just part <- [job.part]]
 
 foundOf :: [a] -> Found a
 foundOf = \case

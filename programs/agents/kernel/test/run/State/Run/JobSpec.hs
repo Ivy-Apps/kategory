@@ -1,10 +1,9 @@
--- | Which open worker's job an agent at its start, or a worker's own @--self@, holds.
+-- | Which open worker's job an agent at its start holds.
 module State.Run.JobSpec (spec) where
 
 import Data.List (nub)
-import Data.Maybe (isJust)
 import Data.Set qualified as Set
-import Hedgehog (Gen, assert, forAll, (===))
+import Hedgehog (Gen, assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (AgentRole (..))
@@ -88,15 +87,6 @@ spec = describe "State.Run.Job" $ do
                         Jobs {} -> (held, taken)
                 assert (unique (map ((.spanId) . fst) took))
                 assert (all (\(job, briefs) -> Set.member job.spanId briefs) took)
-
-    describe "the job --self holds" $ do
-        it "is each one with a part to print, of any role" . hedgehog $ do
-            jobs <- forAll genJobs
-            let listed = case briefed jobs of
-                    NoJob -> []
-                    OneJob one -> [one]
-                    Jobs first second rest -> first : second : rest
-            length listed === length (filter (isJust . (.part)) jobs)
   where
     implementer = AgentRole "implementer"
     researcher = AgentRole "researcher"
