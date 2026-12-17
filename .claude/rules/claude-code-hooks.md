@@ -219,6 +219,9 @@ resumes its own subagent:
   next tool result: no wake turn. A caller that ends its turn orphans it,
   and its report goes to the top session. No timeout ends it, and only the
   top session may `TaskStop` it: `state await` bounds the wait instead.
+- One `state await` call blocks 100 s at most (`awaitFor`): under the Bash
+  tool's 120 s default timeout, which moves a command to the background
+  rather than ending it. The lead calls it again in the foreground.
 - `SubagentStop` fires again on each nudge of an agent that ended without
   a hand-back, so a second one does not mean done. Its `PostToolUse` on
   `SubagentHandback` does.

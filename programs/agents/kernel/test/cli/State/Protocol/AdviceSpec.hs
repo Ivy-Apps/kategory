@@ -1312,8 +1312,24 @@ spec = describe "State.Protocol.Advice" $ do
             continues = Set.singleton Continuer
         it
             "resumes a reviewer's agent that handed over files unread, where the interface continues one"
-            $ workerOf continues Balanced handedOver
-                `shouldBe` ["RESUME", "a6", "--reviewer", "house-rules@api"]
+            $ let state = reviewersAt continues Balanced handedOver
+               in deliver
+                    (Map.singleton ContinuerTool (ToolName "SendMessage"))
+                    state.start
+                    (advise steps reviewGraph noFacts state).action
+                    `shouldBe` "RESUME a6 --reviewer house-rules@api with SendMessage - send it: Files still to read, the others read already: none. Read them on your bar's tool budget, counted afresh from this message. Report only findings not already in your first hand-back."
+        it "spawns a successor, not a RESUME, once the resume's window passed" $
+            let state = reviewersAt continues Balanced handedOver
+                workerAt seconds =
+                    take 4 . Text.words . deliver Map.empty state.start $
+                        ( resumesLapsed
+                            (addUTCTime (seconds + resumeWindow) handedBackAt)
+                            (reviewersLog continues Balanced handedOver)
+                            state
+                            (advise steps reviewGraph noFacts state)
+                        ).action
+             in map workerAt [-1, 0]
+                    `shouldBe` [["RESUME", "a6", "--reviewer", "house-rules@api"], reviewerSpawned]
         it "spawns a successor where the interface continues no agent" $
             workerOf Set.empty Balanced handedOver
                 `shouldBe` reviewerSpawned

@@ -31,6 +31,7 @@ module State.Protocol.Advice (
     waitedOn,
     Await (..),
     awaitStep,
+    resumesLapsed,
     resumeWindow,
     awaitResumes,
     resumesSent,
@@ -1605,11 +1606,45 @@ awaitStep now logged state = case (NonEmpty.nonEmpty (filter expired awaited), a
     awaited =
         [slot | ResumeReviewer _ slot _ <- reviewersAtOnce state]
             <> Reviewer.resuming state.reviewers
-    {- The window runs from the latest of the slot's hand-backs: its last
-    sent worker's span's end, or the lead's record of a hand-back. A slot
-    whose hand-back the log lacks has no window left to wait out. -}
-    expired slot = all ((<= now) . addUTCTime resumeWindow) (handBacks slot)
-    handBacks slot =
+    expired = windowPassed now logged state
+
+{- | The advice with each RESUME whose window passed at this time
+('windowPassed') a successor instead ('Attempt.Successor'): @state await@
+would stop that resume at once.
+-}
+resumesLapsed :: UTCTime -> NonEmpty Envelope -> RunState -> Advice -> Advice
+resumesLapsed now logged state advice =
+    advice {action = lapsed advice.action, more = map lapsed advice.more}
+  where
+    lapsed action = case action of
+        ResumeReviewer _ slot files
+            | windowPassed now logged state slot -> reviewerWorker slot (Attempt.Successor files)
+        ResumeReviewer {} -> action
+        Spawn {} -> action
+        Ask {} -> action
+        Triage {} -> action
+        AwaitAnswer {} -> action
+        OnHold {} -> action
+        AwaitOn {} -> action
+        Resume {} -> action
+        TriageStop {} -> action
+        TriageHandback {} -> action
+        AwaitWorker {} -> action
+        AwaitChildren {} -> action
+        AwaitMerge {} -> action
+        Run {} -> action
+        Stopped {} -> action
+        Done {} -> action
+
+{- | The reviewer's resume window passed at this time. It runs from the
+latest of the slot's hand-backs: its last sent worker's span's end, or the
+lead's record of a hand-back. A slot whose hand-back the log lacks has no
+window left to wait out.
+-}
+windowPassed :: UTCTime -> NonEmpty Envelope -> RunState -> Slot.Slot -> Bool
+windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) handBacks
+  where
+    handBacks =
         [ line.ts
         | line <- toList logged
         , Event.SpanEnded span' _ _ _ <- [line.event]
