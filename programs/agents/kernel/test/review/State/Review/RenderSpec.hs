@@ -1385,12 +1385,30 @@ spec = describe "State.Review.Render" $ do
         it "law: adding or raising a finding never moves the verdict toward mergeable"
             . hedgehog
             $ do
-                (current, _, findings) <- forAll genReview
+                (current, _, drawn) <- forAll genReview
                 flow <- forAll (Gen.element [Review, PrReview])
-                let ids = [finding.id | (finding, _) <- findings]
+                let ids = [finding.id | (finding, _) <- drawn]
                 verified <- forAll (Gen.subsequence ids)
                 verifications <- forAll (traverse (\fid -> (fid,) <$> genVerification) verified)
                 settled <- forAll (Gen.subsequence ids)
+                -- Half the runs plant an unverified exposed Major: the drawn
+                -- findings rarely reach the cover label below, as an
+                -- unstated exposure caps a finding to a Minor. A random
+                -- index keeps 'added', which drops the last finding, from
+                -- always dropping the plant.
+                findings <-
+                    forAll $
+                        Gen.bool >>= \case
+                            False -> pure drawn
+                            True -> do
+                                plant <-
+                                    identify
+                                        current
+                                        ( fromIntegral (length drawn) + 1
+                                        , (resets {exposure = Stated Exposed}, Kept Major Design)
+                                        )
+                                at <- Gen.int (Range.linear 0 (length drawn))
+                                pure (let (front, back) = splitAt at drawn in front <> [plant] <> back)
                 let view kept =
                         (viewWith current kept)
                             { flow
@@ -1989,10 +2007,18 @@ genReview = do
                    ]
             )
     genLine' = line <$> Gen.integral (Range.linear 1 40)
-    identify current (k, (finding, decision)) = do
-        raised <- round' <$> Gen.integral (Range.linear 1 (roundNumber current))
-        reviewer <- genReviewerId
-        pure (finding {id = FindingId raised reviewer (no k)}, decision)
+
+{- | Gives a finding number @k@, raised by a drawn reviewer in a round up to
+@current@. Distinct numbers give distinct ids.
+-}
+identify ::
+    Round ->
+    (Natural, (Finding FindingId, Decision)) ->
+    Gen (Finding FindingId, Decision)
+identify current (k, (finding, decision)) = do
+    raised <- round' <$> Gen.integral (Range.linear 1 (roundNumber current))
+    reviewer <- genReviewerId
+    pure (finding {id = FindingId raised reviewer (no k)}, decision)
 
 {- | 'genReview' as a view, with hostile model-written text in every other
 place a body shows it: the assessment, a requirement's why, a discard's note
