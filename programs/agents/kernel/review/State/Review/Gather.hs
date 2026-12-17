@@ -108,6 +108,7 @@ import State.Step.Artifact (
     parseRepo,
     parseSha,
     shaText,
+    shortSha,
  )
 
 -- * Queries
@@ -887,7 +888,7 @@ similarCommitsBody = \case
             "Earlier commits on the changed paths, newest first:\n" : map commitLine commits
 
 commitLine :: SimilarCommit -> Text
-commitLine c = "- `" <> Text.take 7 (shaText c.sha) <> "` " <> c.subject
+commitLine c = "- `" <> shortSha c.sha <> "` " <> c.subject
 
 -- * The diff index
 

@@ -2981,7 +2981,7 @@ reportReview pr format =
                     ("its finished review does not settle: " <> tshow refusal)
                     (pure ("state dump " <> runIdText run))
                 )
-        Right report -> case traverse (report.headSha <|>) format of
+        Right report -> case traverse (Review.reportHead report <|>) format of
             Nothing ->
                 Left
                     ( Failure

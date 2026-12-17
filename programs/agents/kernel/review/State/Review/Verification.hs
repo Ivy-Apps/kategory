@@ -71,7 +71,7 @@ data Verification
 
 -- | A 'Verification''s case alone, without its data.
 data VerificationCase = ProvenCase | UnprovenCase | DisprovenCase
-    deriving stock (Eq, Show, Enum, Bounded)
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 verificationCase :: Verification -> VerificationCase
 verificationCase = \case
