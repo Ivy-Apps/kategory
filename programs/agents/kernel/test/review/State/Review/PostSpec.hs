@@ -210,7 +210,7 @@ document plan = jsonText (postPlanJson plan) <> "\n"
 partCount :: (Marker, PostPart) -> Maybe PartComments
 partCount = \case
     (PartMarker _ _ _ _ comments, _) -> Just comments
-    (FindingMarker _ _, _) -> Nothing
+    (FindingMarker {}, _) -> Nothing
     (SummaryMarker _, _) -> Nothing
 
 {- | Round 2's plan of two parts: two comments with a finding's marker,

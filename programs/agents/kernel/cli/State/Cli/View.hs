@@ -11,7 +11,6 @@ module State.Cli.View (
     gapHeadline,
     BriefRefusal (..),
     briefPart,
-    briefCommand,
     brief,
     briefSection,
     taskBrief,
@@ -62,7 +61,7 @@ import State.Category.Step (
     stateNameText,
     stepName,
  )
-import State.Cli.Command (noteLines, pathWord, resumeInit)
+import State.Cli.Command (briefCommand, noteLines, pathWord, resumeInit)
 import State.Cli.Render qualified as Render
 import State.FlowName (FlowName (..), fixedFuel, namedFlowText)
 import State.Protocol.Advice (
@@ -81,16 +80,24 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
+import State.Review.BodyKind (Reader (Verifier))
 import State.Review.Finding (
     Decision (..),
     Finding (..),
     findingIdText,
+    locationPath,
     locationText,
  )
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
-import State.Review.Packet (fenced, packet)
-import State.Review.Reviewer (ReviewerId (..), originText)
+import State.Review.Packet (fenced, packet, readerSources, verifierText)
+import State.Review.Reviewer (
+    Depth (..),
+    LockedReviewer (..),
+    Reviewer (..),
+    ReviewerId (..),
+    originText,
+ )
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
 import State.Review.Verification (VerifierGroup)
@@ -167,7 +174,7 @@ import State.Run.Gap (
     severityText,
  )
 import State.Run.Gap qualified as Gap
-import State.Run.Id (SliceId, SpanId, eventRefText, numberedText, sliceIdText)
+import State.Run.Id (SliceId, SpanId, eventRefText, numberedText)
 import State.Run.Job (BriefPart (..), Found (..), Job (..))
 import State.Run.Job qualified as Job
 import State.Run.Observation (observationLine)
@@ -206,6 +213,7 @@ import State.Table (
     prVisualizer,
     refactorer,
     row,
+    securityReferences,
     stepsRunBy,
  )
 
@@ -462,18 +470,6 @@ briefPart steps g state worktree agent = \case
     OfVerifier group -> verifierBrief steps g state agent group
     Section name -> Bifunctor.first (NoSuchSection name) (briefSection steps agent name)
 
-{- | The @state brief@ line that prints this part of a role's brief, as a
-refusal's @fix:@ names it.
--}
-briefCommand :: AgentRole -> BriefPart -> Text
-briefCommand agent part =
-    "state brief " <> roleText agent <> case part of
-        Whole task -> foldMap ((" --task " <>) . taskIdText) task
-        OfSlice slice -> " --slice " <> sliceIdText slice
-        OfReviewer slot -> " --reviewer " <> slotText slot
-        OfVerifier group -> " --verifier " <> Verifier.groupText group
-        Section name -> " --section " <> stateNameText name
-
 {- | A role's brief skeleton: its 'stepBrief'; then the rule its hand-back
 follows. A role that leads a flow, or runs the children of the run's fork
 and leads their flow ('forkedFlowOf': a review-lead at a review fork or the
@@ -545,13 +541,20 @@ sliceBrief steps g state agent slice =
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
 {- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
-and hand-back hooks read, where it reads the diff, then each finding of the
-group with no verdict yet: on a retry, the findings left and why the last
-hand-back was rejected. A finding's id, place and kept severity stay outside
-the fence; its title, why and fix are a reviewer's words, so they sit in an
+and hand-back hooks read, where it reads the diff, the security references
+(above the findings, so a cut paste keeps them), on a retry why the last
+hand-back was rejected, then each finding of the group with no verdict yet. A
+finding's id, place and kept severity stay outside the fence; its title, why and fix are a reviewer's words, so they sit in an
 @untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
 quotes the verifier's own lines and quotes, which can carry PR text. Then the
-step's brief where the run is. Refused for a group the run never planted.
+gathered sources a verifier reads, fenced as a reviewer's
+('State.Review.Packet.readerSources'): the description when its author is
+trusted, and the conversation with its threads on the group's files before
+its timeline, our and app bots' comments labelled unverified automated
+claims and fitted to its share ('State.Review.Conversation.forVerifier',
+'State.Review.Conversation.fitView'). Then the step's brief where the run
+is.
+Refused for a group the run never planted.
 -}
 verifierBrief ::
     Steps ->
@@ -565,22 +568,35 @@ verifierBrief steps g state agent group = do
         Bifunctor.first
             (const (NoGroup group))
             (Work.known Verifier.kind group state.verifiers)
+    let groupFindings = mapMaybe (`Map.lookup` state.review.found) (toList found.findings)
+        -- GitHub's thread path and a finding's are both repo-relative: they match exactly.
+        groupPaths = Set.fromList (map (locationPath . (.finding.location)) groupFindings)
     pure
         ( Text.unlines
             ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
                 <> reviewDirLine (Log.diffOf state.review)
+                <> ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
+                        : securityReferences steps
+                   )
                 <> concat
                     [ "The last hand-back was rejected:"
                         : Text.lines (fenced "rejection" (nonBlankText why))
                     | Just why <- [Verifier.lastRejection group state.verifiers]
                     ]
-                <> ["", "The findings to check:"]
+                <> [ ""
+                   , Verifier.briefMarker
+                   , -- A verdict line has no Exposure slot: an extra word there fails its parse.
+                     "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
+                   ]
                 <> concatMap
                     findingLines
-                    ( mapMaybe
-                        (`Map.lookup` state.review.found)
-                        (filter (`Map.notMember` state.review.verifications) (toList found.findings))
+                    ( filter
+                        ((`Map.notMember` state.review.verifications) . (.finding.id))
+                        groupFindings
                     )
+                <> case readerSources Verifier state.run (verifierText groupPaths state.review) of
+                    [] -> []
+                    gathered -> "" : gathered
             )
             <> fold (stepBrief steps g state agent)
         )
@@ -592,6 +608,7 @@ verifierBrief steps g state agent group = do
             , locationText logged.finding.location
             , Finding.severityText (keptSeverity logged)
             ]
+        , exposureLine logged.finding.exposure
         ]
             <> Text.lines
                 ( fenced
@@ -608,6 +625,10 @@ verifierBrief steps g state agent group = do
         Log.Triaged (Kept severity _) -> severity
         Log.Triaged (Dropped _) -> logged.finding.severity
         Log.Untriaged -> logged.finding.severity
+    -- From the parsed enum, never the reviewer's raw word: it sits outside the fence.
+    exposureLine = \case
+        Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
+        Finding.Unstated -> "Exposure: unstated"
 
 -- | Where a reviewer or verifier reads the diff, once the review recorded it.
 reviewDirLine :: Maybe Log.Diff -> [Text]
@@ -622,10 +643,11 @@ reviewDirLine = \case
     _ -> []
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff,
-a group's requirements file, the duties it carries for lanes the plan left
-out ('Reviewer.duties'), its slot's packet, then the step's where the run is.
-Whole without the lead's prompt. Refused for a reviewer the plan lacks.
+spawn and hand-back hooks read, what it reviews, a deep blockers reviewer's
+security references, where it reads the diff, a group's requirements file,
+the duties it carries for lanes the plan left out ('Reviewer.duties'), its
+slot's packet, then the step's where the run is. Whole without the lead's
+prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
@@ -640,12 +662,15 @@ reviewerBrief steps g state agent slot = do
             (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
             (Work.known Reviewer.kind slot state.reviewers)
     packed <-
-        Bifunctor.first (NoNode . Fold.ReviewRefused) (packet state.review slot)
+        Bifunctor.first
+            (NoNode . Fold.ReviewRefused)
+            (packet state.run state.review slot)
     pure
         ( Text.unlines
             ( [ Reviewer.briefPrefix <> " " <> slotText slot
               , "Reviews: " <> originText found.reviewer
               ]
+                <> securityLines found.reviewer
                 <> reviewDirLine (Log.diffOf state.review)
                 <> requirementsLine slot.reviewer
                 <> map
@@ -662,6 +687,18 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
+    -- Every reference, as the kernel knows the tier, not which of them the diff touches.
+    securityLines = \case
+        Locked (Blockers Deep) ->
+            "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
+                : securityReferences steps
+        Locked (Blockers Standard) -> []
+        Locked Regressions -> []
+        Locked HouseRules -> []
+        Locked DataModel -> []
+        Locked Scream -> []
+        Locked Tests -> []
+        Grouped _ _ -> []
     requirementsLine = \case
         GroupId _ ->
             [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)

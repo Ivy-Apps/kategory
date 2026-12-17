@@ -21,6 +21,7 @@ module State.Cli.Render (
     workCaps,
     table,
     kinds,
+    severityCaps,
     stopRule,
     touchesRule,
     planWrong,
@@ -34,6 +35,7 @@ import Data.Foldable (toList)
 import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -80,8 +82,23 @@ import State.Protocol.Handback (
     tokenWords,
  )
 import State.Requirement qualified as Requirement
+import State.Review.Clamp (
+    CapSource (..),
+    capSourceName,
+    categoryCap,
+    codeCap,
+    exposureCap,
+ )
+import State.Review.Finding (
+    CategoryCase (OtherCase),
+    Stated (..),
+    categoryLabel,
+    exposureText,
+ )
+import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as ReviewLog
 import State.Review.Seed (reviewAgents)
+import State.Review.TestCode (Code (Test))
 import State.Role (
     FlowName (..),
     LeadRole,
@@ -477,6 +494,51 @@ kinds =
         FitsBreakdown -> "the task plan fits the confirmed breakdown"
         ObviousOrAnswered -> "the user already answered it, or it is obvious"
         OneRetry -> "no retry was spent on it yet"
+
+{- | The kernel's severity caps ('State.Review.Clamp'), a row per case: the
+highest severity a pr-review finding posts at while the case holds. The
+least of every cap that holds wins.
+-}
+severityCaps :: Text
+severityCaps =
+    table
+        ["Cap", "When", "Highest severity"]
+        ( [
+              [ source ByTestCode
+              , "every location is test code"
+              , highest (codeCap (pure Test))
+              ]
+          ]
+            <> [ [source ByExposure, statedText stated, exposureCell stated]
+               | stated <- map Stated [minBound .. maxBound] <> [Unstated]
+               ]
+            <> [ [source ByCategory, categoryLabel kind, Finding.severityText cap]
+               | kind <- [minBound .. maxBound]
+               , Just cap <- [categoryCap kind]
+               ]
+        )
+  where
+    source s = "`" <> capSourceName s <> "`"
+    highest = Finding.severityText . fromMaybe maxBound
+    statedText = \case
+        Stated exposure -> exposureText exposure
+        Unstated -> "none, or another word"
+    -- One cell, unless a category caps apart from the rest: then each such, and the rest as "other".
+    exposureCell stated =
+        case [ (kind, cap)
+             | kind <- [minBound .. maxBound]
+             , let cap = exposureCap stated kind
+             , cap /= other
+             ] of
+            [] -> highest other
+            apart ->
+                Text.intercalate
+                    "; "
+                    ( [categoryLabel kind <> ": " <> highest cap | (kind, cap) <- apart]
+                        <> ["other: " <> highest other]
+                    )
+      where
+        other = exposureCap stated OtherCase
 
 -- | The paragraph every implementer, refactorer and fixer brief carries.
 stopRule :: Text

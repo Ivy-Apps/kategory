@@ -1,16 +1,17 @@
 # CI security - the DEEP blockers checklist
 
-Read at DEEP depth when the routing table names this file, after the
-Blockers step 1 sweep in your instructions. Run the greps at the bottom on
-`$D/diff` first, then walk the checklist against every workflow, action, CI-run
-script and credential path the diff touches. A hit you cannot refute is a
+Read at DEEP depth when your brief names this file and its "read when"
+matches the diff, before the Blockers step 1 sweep in your instructions.
+After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
+against every workflow, action, CI-run script and credential path the diff touches. A hit you cannot refute is a
 blocker: name the attacker, the entry point and the gain, as Blockers says.
 
 Contents: Trigger; Checklist (Triggers, Injection, Permissions and tokens, Secrets, Supply chain, Cache and artifacts, Runners and Nix); Grep, on the diff; Sources.
 
 ## Trigger
 
-The `ci-security.md` row of the routing table in the review-lead's role.
+The "read when" your brief gives `ci-security.md`. It comes from
+`references.nix` beside the skill.
 
 ## Checklist
 

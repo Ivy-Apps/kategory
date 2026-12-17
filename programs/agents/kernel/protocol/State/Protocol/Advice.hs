@@ -195,13 +195,18 @@ import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
 import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
-import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
+import State.Review.BodyKind (Reader (PlanLead))
 import State.Review.Cause qualified as Cause
-import State.Review.Finding (Path, concernIdText, findingIdText)
+import State.Review.Finding (FindingId, Path, concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
 import State.Review.Log (ReviewLog)
 import State.Review.Log qualified as Log
-import State.Review.Packet (fencedCauses, framedSources, resumeMessage)
+import State.Review.Packet (
+    fencedCauses,
+    gatheredText,
+    readerSources,
+    resumeMessage,
+ )
 import State.Review.Slot (placedSlot, slotText)
 import State.Review.Slot qualified as Slot
 import State.Review.Verification (VerifierGroup)
@@ -308,6 +313,7 @@ import State.Run.Fold (
     triaging,
     upward,
     usedUp,
+    verifiedOf,
  )
 import State.Run.Id (AgentId (..), seamsShard, shardIdText, sliceIdText)
 import State.Run.Strictness (
@@ -332,7 +338,7 @@ import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier (VerifierWork)
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (firstLine, sqlLoad, sqlText, tshow)
+import State.Show (firstLine, tshow)
 import State.Step.Artifact (
     Label (..),
     Picks (..),
@@ -342,7 +348,7 @@ import State.Step.Artifact (
     named,
     nonBlankText,
     parseSha,
-    shaText,
+    shortSha,
  )
 import State.Step.Build (Outcome (..), Sing (Draft, SliceS))
 import State.Step.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
@@ -782,7 +788,9 @@ advise steps g facts state =
             | place.name == reviewersAwait ->
                 filter (/= action) (reviewersAtOnce state)
             | place.name == verifiersAwait ->
-                filter (/= action) (verifiersAtOnce (fuelOf state) state.verifiers)
+                filter
+                    (/= action)
+                    (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
         (Nothing, Nothing, _) -> []
         (Just _, _, _) -> []
     -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
@@ -887,7 +895,9 @@ advise steps g facts state =
                 )
         (At place, _)
             | place.name == verifiersAwait ->
-                (atVerifiers (fuelOf state) state.verifiers, promptOf (row steps Verify))
+                ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
+                , promptOf (row steps Verify)
+                )
         (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
         (At place, _)
             | place.name == stepName Fuel ->
@@ -1665,8 +1675,8 @@ verifiersAwait = namedState Fan.verifiers
 takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
 spent group settles ('Verifier.unsettled'), so the await never waits on it.
 -}
-atVerifiers :: Category.Fuel -> VerifierWork -> Action
-atVerifiers fuel work = case verifiersAtOnce fuel work of
+atVerifiers :: Category.Fuel -> Set FindingId -> VerifierWork -> Action
+atVerifiers fuel verified work = case verifiersAtOnce fuel verified work of
     first : _ -> first
     [] ->
         Run
@@ -1675,11 +1685,13 @@ atVerifiers fuel work = case verifiersAtOnce fuel work of
                 "you spawned them in the foreground: each hand-back is recorded as it returns, then state next"
             )
 
--- | A spawn of each verifier group that takes a worker now, in the plan's order: parallel spans.
-verifiersAtOnce :: Category.Fuel -> VerifierWork -> [Action]
-verifiersAtOnce fuel work =
+{- | A spawn of each verifier group that takes a worker now, given the
+findings with a verdict, in the plan's order: parallel spans.
+-}
+verifiersAtOnce :: Category.Fuel -> Set FindingId -> VerifierWork -> [Action]
+verifiersAtOnce fuel verified work =
     [ Spawn Fan.verifier (Just (ForVerifier node.group))
-    | node <- Verifier.sendable fuel work
+    | node <- Verifier.sendable fuel verified work
     ]
 
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
@@ -1780,7 +1792,7 @@ sliceLine fuel drawing unreported work slice =
         (True, _) -> case NonEmpty.nonEmpty slice.deps of
             Nothing -> "starts at once"
             Just deps -> "waits on " <> andList deps <> " to merge"
-        (False, MergedAt sha) -> "merged at " <> Text.take 7 (shaText sha)
+        (False, MergedAt sha) -> "merged at " <> shortSha sha
         (False, Built) -> "done" <> briefed <> "; merge its branch into the PR branch"
         (False, _)
             | Just closing <- handbackMissing unreported slice.id standing ->
@@ -2806,18 +2818,25 @@ atLine steps g state action more = case state.at of
             ( atPlace
                 place
                 ( tshow
-                    (length groups - length (Verifier.unsettled (fuelOf state) state.verifiers))
+                    ( length groups
+                        - length (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
+                    )
                     <> " of "
                     <> tshow (length groups)
                     <> " verifier groups done"
                 )
                 :| ( "next: the await ends by itself once every verifier group is done"
                         : batchLines Verifier.kind.noun
-                            <> [ "each verifier's brief holds the line "
+                            <> [ "each verifier's prompt is the whole output of state brief "
+                                    <> spawnedRole
+                                    <> " --verifier "
+                                    <> slotName IdSlot
+                                    <> ", pasted as printed: the spawn hook refuses any other prompt"
+                               , "its line "
                                     <> Verifier.briefPrefix
                                     <> " "
                                     <> slotName IdSlot
-                                    <> ", the group SPAWN names: its spawn and hand-back move that group"
+                                    <> " names the group SPAWN names: its spawn and hand-back move that group"
                                ]
                    )
             , -- The spawn hook alone records a verifier's span: no command records it by hand.
@@ -3057,46 +3076,10 @@ fences them ("State.Review.Packet"). Nothing anywhere else.
 -}
 planSources :: RunState -> [Text]
 planSources state = case (state.stopped, state.at) of
-    (Nothing, At place) | place.name == stepName ReviewPlanS -> case shown of
-        ([], []) -> []
-        (lines', cut) ->
-            "## Gathered sources"
-                : lines'
-                    <> case cut of
-                        [] -> []
-                        kinds ->
-                            [ ""
-                            , Text.intercalate ", " (map bodyKindText kinds)
-                                <> " cut to fit, whole in: "
-                                <> gatheredLoad state.run kinds
-                            ]
+    (Nothing, At place)
+        | place.name == stepName ReviewPlanS ->
+            readerSources PlanLead state.run (gatheredText state.review)
     _ -> []
-  where
-    shown =
-        framedSources
-            planSourcesCap
-            (readBy PlanLead)
-            state.review
-
--- | The @state sql@ that prints the run's gathered sources of these kinds whole.
-gatheredLoad :: RunId -> [BodyKind] -> Text
-gatheredLoad run kinds =
-    sqlLoad
-        ( "select data ->> '$.source' as source, data ->> '$.body' as body"
-            <> " from events where run_id = "
-            <> sqlText (runIdText run)
-            <> " and type = 'gathered' and data ->> '$.source' in ("
-            <> Text.intercalate ", " (map (sqlText . bodyKindText) kinds)
-            <> ") order by seq"
-        )
-
-{- | The most characters of source lines 'planSources' prints: a harness
-that cuts a long output keeps its tail (OpenCode past 50 KiB), so the
-action line above must survive, and a long conversation must not crowd out
-the rest.
--}
-planSourcesCap :: Int
-planSourcesCap = 16000
 
 {- | The one line that says how to record by hand what a hook missed: the
 worker's spawn when the step names the command that records it, then its

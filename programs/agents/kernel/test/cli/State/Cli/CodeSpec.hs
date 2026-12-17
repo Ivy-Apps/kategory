@@ -54,6 +54,7 @@ import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (Lane (BlockersLane), ReviewerId (LaneId))
 import State.Review.Slot (ShardRef (Planned, WholeDiff), Slot (..))
+import State.Review.Verification (VerifierGroup (..))
 import State.Role (Rung (..))
 import State.Run.Ask (Above (..), Kind (..), QId (..), Reply (..), qidText)
 import State.Run.Ask qualified as Ask
@@ -301,6 +302,7 @@ foldReachableWhenStrict = \case
     NoSlice -> True
     RequirementRefused {} -> True
     ReviewerRefused {} -> True
+    VerifierUnbriefed {} -> True
     ReviewRefused {} -> True
     Unjudged {} -> True
     Ungroupable {} -> True
@@ -729,6 +731,7 @@ constructorSamples given =
             (Reviewer.SpanRefused (Work.SpanGraph (Work.Exists given.reviewer)))
         , ReviewerRefused
             (Reviewer.SpanRefused (Work.SpanGraph (Work.Dropped given.reviewer)))
+        , VerifierUnbriefed (VerifierGroup 1)
         , ReviewRefused (Log.UnknownFinding (Review.findingId "1.blockers.1"))
         , ReviewRefused (Log.FindingTaken (Review.findingId "1.blockers.1"))
         , ReviewRefused (Log.ShardTaken (shardId "api"))

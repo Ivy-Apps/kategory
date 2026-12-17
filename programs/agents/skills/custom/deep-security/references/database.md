@@ -1,16 +1,17 @@
 # Databases - the DEEP blockers checklist
 
-Read at DEEP depth when the routing table names this file, after the
-Blockers step 1 sweep in your instructions. Run the greps at the bottom on
-`$D/diff` first, then walk the checklist against every query, model, schema,
-policy and migration the diff touches. A hit you cannot refute is a blocker:
+Read at DEEP depth when your brief names this file and its "read when"
+matches the diff, before the Blockers step 1 sweep in your instructions.
+After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
+against every query, model, schema, policy and migration the diff touches. A hit you cannot refute is a blocker:
 name the attacker, the entry point and the gain, as Blockers says.
 
 Contents: Trigger; Checklist (Injection, Mass assignment, Tenant and row isolation, Migrations that lock, Data exposure); Grep, on the diff; Sources.
 
 ## Trigger
 
-The `database.md` row of the routing table in the review-lead's role.
+The "read when" your brief gives `database.md`. It comes from
+`references.nix` beside the skill.
 Destructive statements, unbounded writes and missing down paths are the
 Irreversible damage list of Blockers: apply it to every migration, and
 do not repeat it here.

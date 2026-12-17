@@ -2,15 +2,22 @@
 module State.Review.GatherSpec (spec) where
 
 import Control.Monad (when)
-import Data.Aeson (Value (Null, Number, Object, String), object, toJSON, (.=))
+import Data.Aeson (
+    Value (Bool, Null, Number, Object, String),
+    object,
+    toJSON,
+    (.=),
+ )
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
-import Data.Containers.ListUtils (nubOrdOn)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
+import Data.Foldable (for_)
 import Data.List (isPrefixOf, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
@@ -18,12 +25,25 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import State.Review.BodyKind (bodyCap)
+import State.Review.Conversation (
+    Anchor (..),
+    Association (Member),
+    Author (..),
+    capped,
+    render,
+ )
+import State.Review.Conversation qualified as Conversation
+import State.Review.ConversationGen (conversationBodies)
 import State.Review.Finding (
+    Exposure (..),
     Finding (..),
     FindingId,
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
     pathText,
     roundNumber,
@@ -31,21 +51,21 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Finding
 import State.Review.FindingGen (genPath)
-import State.Review.Fixtures (attribute, findingId, line, path, text)
+import State.Review.Fixtures (attribute, diffFile, findingId, line, path, text)
 import State.Review.Gather (
-    Anchor (..),
     DiffFolder (..),
     Earlier (..),
+    ErrorType (..),
     FromPr (..),
     GatherReply (..),
     GraphQl (..),
     Page (..),
+    PrStatus (..),
     Readable (..),
     SimilarCommit (..),
+    SimilarPr (SimilarPr, number),
     Thread (..),
     Variable (..),
-    bodyCap,
-    capped,
     diffIndex,
     fromPr,
     gatherQuery,
@@ -56,9 +76,17 @@ import State.Review.Gather (
     similarPrsBody,
     similarPrsQuery,
  )
-import State.Review.Log (BodyKind (..), Change (..), DiffFile (..), Source (..))
+import State.Review.Log (
+    BodyKind (..),
+    Change (..),
+    DiffFile (..),
+    Source (Body),
+ )
+import State.Review.Log qualified as Log (Source (Conversation, Description))
+import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
 import State.Review.Skip (Filter (..))
+import State.Review.TestCode (TestMarks (..), noMarks)
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -94,7 +122,7 @@ spec = describe "State.Review.Gather" $ do
 
     describe "the pull request" $ do
         it "reads the body with its CRLF line ends made LF" $
-            (.body) <$> parseGather (reply [] [])
+            (.opening.body) <$> parseGather (reply [] [])
                 `shouldBe` Right "Adds a limiter.\nIt counts requests."
 
         it "reads a thread on a whole file, an old line or a moved line as on the file" $ do
@@ -114,15 +142,27 @@ spec = describe "State.Review.Gather" $ do
                 )
                 `shouldSatisfy` isLeft
 
-        it "gives the PR title and body, then linked issues, as sources" $
+        it "gives the PR title and body with its author, then linked issues, as sources" $
             fmap (take 2 . (.sources)) (fromPr <$> parseGather (reply [] []))
                 `shouldBe` Right
-                    [ Body
-                        PrBody
+                    [ Log.Description
+                        (Login "dev")
+                        Member
                         "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
                     , Body
                         LinkedIssue
                         "## #7 Rate limit the API\nhttps://github.com/acme/api/issues/7\n\nClients flood us."
+                    ]
+
+        it "names the PR's author ours when the query's account opened it" $
+            fmap
+                (take 1 . (.sources))
+                (fromPr <$> parseGather (reply' ["viewerDidAuthor" .= True] [] []))
+                `shouldBe` Right
+                    [ Log.Description
+                        Viewer
+                        Member
+                        "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
                     ]
 
         it "gives linked issues GitHub would not show an empty body with a note" $ do
@@ -188,8 +228,8 @@ spec = describe "State.Review.Gather" $ do
                 isLeft (parseGather (withErrors [errorAt outside] (reply [] []))) === True
 
         it
-            "gives the description, then every comment, review and thread comment but ours as one timeline, oldest first"
-            $ prBodyOf
+            "gives the comments and reviews as one timeline, oldest first, then each thread with its marks"
+            $ conversationText
                 [ "comments"
                     .= connection
                         2
@@ -201,20 +241,62 @@ spec = describe "State.Review.Gather" $ do
                 ]
                 `shouldBe` Text.intercalate
                     "\n\n"
-                    [ "# Limit requests per client"
-                    , "Adds a limiter.\nIt counts requests."
-                    , "## Conversation, oldest first"
+                    [ "## Conversation, oldest first"
                     , "**@alice** (2026-01-02T03:04:05Z, comment): Why not Redis?"
-                    , "**@alice** (2026-01-02T03:04:25Z, thread on `src/limiter.ts:42`, resolved): Rename it."
                     , "**@bob** (2026-01-02T03:04:35Z, review): Looks fine."
                     , "**us** (2026-01-02T03:05:06Z, comment): Memory is enough."
+                    , "## Thread on `src/limiter.ts:42`, resolved"
+                    , "**@alice** (2026-01-02T03:04:25Z): Rename it."
+                    , "## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1"
+                    , "**us** (2026-01-02T03:04:05Z): " <> inlineResets
+                    , "3 more review threads not read."
                     ]
+
+        it
+            "files a thread under the repo-relative path a finding on its file names, so a verifier gets it first"
+            $ map (.file)
+                . (\v -> v.ownThreads <> v.rest.threads)
+                . Conversation.forVerifier
+                    (Set.singleton (Finding.locationPath (atLine (path "src/limiter.ts") (line 42))))
+                <$> gathered
+                    []
+                    []
+                    [ thread' ["path" .= ("src/api/rate.ts" :: Text)] [theirs "Elsewhere."]
+                    , thread [theirs "Here."]
+                    ]
+                `shouldBe` Just
+                    [ Conversation.AtPath (path "src/limiter.ts")
+                    , Conversation.AtPath (path "src/api/rate.ts")
+                    ]
+
+        it "gives the PR body as the title and description alone" $
+            prBodyOf
+                ["comments" .= connection 1 [theirs "Why not Redis?"]]
+                [theirs "Looks fine."]
+                []
+                `shouldBe` "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
+
+        it "marks a hidden comment with GitHub's reason" $
+            conversationText
+                [ "comments"
+                    .= connection
+                        2
+                        [hidden (theirs "Old idea.") (Just "outdated"), hidden (theirs "Spam?") Nothing]
+                ]
+                []
+                []
+                `shouldSatisfy` \body ->
+                    all
+                        (`Text.isInfixOf` body)
+                        [ "(2026-01-02T03:04:05Z, comment, hidden: outdated): Old idea."
+                        , "(2026-01-02T03:04:05Z, comment, hidden): Spam?"
+                        ]
 
         it "gives the PR's conversation oldest first, losing and repeating no comment" $
             hedgehog $ do
                 given <- forAll genConversation
                 let body =
-                        prBodyOf
+                        conversationText
                             [ "comments"
                                 .= connection
                                     (length given.comments)
@@ -222,7 +304,8 @@ spec = describe "State.Review.Gather" $ do
                             ]
                             (stampedComments given.reviews)
                             (map (thread . stampedComments) given.threads)
-                body `isTimelineOf` (given.comments <> given.reviews <> concat given.threads)
+                body `isTimelineOf` (given.comments <> given.reviews)
+                [b | (_, b) <- concat given.threads, Text.count b body /= 1] === []
 
         it "gives a linked issue's comments oldest first, losing and repeating none" $
             hedgehog $ do
@@ -231,7 +314,7 @@ spec = describe "State.Review.Gather" $ do
                     `isTimelineOf` given.comments
 
         it "names the thread comments a page left out" $
-            prBodyOf
+            conversationText
                 []
                 []
                 [ thread'
@@ -239,16 +322,19 @@ spec = describe "State.Review.Gather" $ do
                     []
                 ]
                 `shouldSatisfy` Text.isInfixOf
-                    "2 more comments in thread `src/limiter.ts:42` not read."
+                    "## Thread on `src/limiter.ts:42`\n\n**@alice** (2026-01-02T03:04:05Z): Rename it.\n\n2 more comments not read."
 
         it "names the comments a page left out" $
-            prBodyOf ["comments" .= connection 101 [theirs "First."]] [] []
+            conversationText ["comments" .= connection 101 [theirs "First."]] [] []
                 `shouldSatisfy` Text.isInfixOf "100 more comments not read."
 
         it "cuts a long comment to the cap and marks it" $ do
             let long =
-                    prBodyOf ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]] [] []
-            long `shouldSatisfy` Text.isSuffixOf "[truncated]"
+                    conversationText
+                        ["comments" .= connection 1 [theirs (Text.replicate 5000 "x")]]
+                        []
+                        []
+            long `shouldSatisfy` Text.isInfixOf "[truncated]"
             long `shouldSatisfy` (not . Text.isInfixOf (Text.replicate bodyCap "x"))
 
         it "gives each linked issue with its comments" $
@@ -267,7 +353,7 @@ spec = describe "State.Review.Gather" $ do
                         ]
                     (comments, reviews) = splitAt (length written `div` 2) written
                     body =
-                        prBodyOf
+                        conversationText
                             [ "comments"
                                 .= connection (length comments) [c | (c, _, _) <- comments]
                             ]
@@ -285,6 +371,26 @@ spec = describe "State.Review.Gather" $ do
                     body
                     === (left > 0)
 
+        describe
+            "keeps a source's text by a trusted author in the conversation, and drops an untrusted one's"
+            $ for_
+                [ ("a comment", \c -> (["comments" .= connection 1 [c]], [], []))
+                , ("a review body", \c -> ([], [c], []))
+                , ("a thread's opening comment", \c -> ([], [], [thread [c]]))
+                , ("a thread's reply", \c -> ([], [], [thread [theirs "Rename it.", c]]))
+                ]
+            $ \(source, placed) ->
+                for_ [("CONTRIBUTOR", False), ("NONE", False), ("COLLABORATOR", True)] $
+                    \(association, isTrusted) ->
+                        it (source <> " by a " <> Text.unpack association) $ do
+                            let (changed, reviews, threads) =
+                                    placed (commentAs association False "mallory" 1 "[planted]")
+                                kept = case gathered changed reviews threads of
+                                    Just c ->
+                                        ("[planted]" `elem` conversationBodies c, "[planted]" `Text.isInfixOf` render c)
+                                    Nothing -> error "no conversation gathered"
+                            kept `shouldBe` (isTrusted, isTrusted)
+
         it "leaves out untrusted replies to our threads, and counts them" $ do
             let body =
                     threadsText
@@ -300,6 +406,50 @@ spec = describe "State.Review.Gather" $ do
             body
                 `shouldSatisfy` Text.isInfixOf
                     "1 comment not by us or an owner, member or collaborator left out."
+
+        describe
+            "gives an app bot's text to the verifier alone, and the rest the text an untrusted account's gave"
+            $ for_
+                [ ("a comment", \c -> (["comments" .= connection 1 [c]], [], []))
+                , ("a review body", \c -> ([], [c], []))
+                , ("a thread's opening comment", \c -> ([], [], [thread [c]]))
+                , ("a thread's reply", \c -> ([], [], [thread [theirs "Rename it.", c]]))
+                ]
+            $ \(source, placed) ->
+                it source $ do
+                    let bot = commentAs "NONE" False "renovate" 1 "Bumps express."
+                        conversation c =
+                            let (changed, reviews, threads) = placed c in gathered changed reviews threads
+                        asBot = conversation (typed "Bot" bot)
+                    ( (.bots) <$> asBot
+                        , render <$> asBot
+                        )
+                        `shouldBe` ( Just
+                                        [ Conversation.BotComment
+                                            "renovate"
+                                            (addUTCTime 1 epoch)
+                                            "Bumps express."
+                                            Conversation.Shown
+                                        ]
+                                   , render <$> conversation (typed "User" bot)
+                                   )
+
+        it "keeps a Bot comment we wrote as ours, never an app bot's" $
+            let changed = ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
+             in ((.bots) <$> gathered changed [] [], conversationText changed [] [])
+                    `shouldBe` ( Just []
+                               , "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read."
+                               )
+
+        it "drops a User comment by an untrusted account, and counts it" $
+            let changed =
+                    [ "comments"
+                        .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]
+                    ]
+             in ((.bots) <$> gathered changed [] [], conversationText changed [] [])
+                    `shouldBe` ( Just []
+                               , "## Conversation, oldest first\n\n1 comment not by us or an owner, member or collaborator left out.\n\n3 more review threads not read."
+                               )
 
         it "leaves out a linked issue of another repository, and says so" $
             issuesOf
@@ -426,8 +576,16 @@ spec = describe "State.Review.Gather" $ do
                         , title = text "No test covers the 429 reply."
                         , why = text "Raised in round 1 summary."
                         , fix = text "See round 1 summary."
+                        , exposure = Unstated
                         }
                     ]
+
+        it "reads the Exposure an inline or a bullet marker carries into its finding" $ do
+            let stored = Text.replace " round:1 -->" " round:1 exposure:stored -->"
+            earlierOf [] [thread [ours (stored inlineResets)]]
+                `shouldBe` Right [resets {Finding.exposure = Stated Stored}]
+            fmap (map (.exposure)) (earlierOf [ours (stored summaryWithTestGap)] [])
+                `shouldBe` Right [Stated Stored]
 
         it "keeps the inline finding over its bullet raised again" $
             earlierOf [ours raisedAgain] [thread [ours inlineResets]]
@@ -527,15 +685,38 @@ spec = describe "State.Review.Gather" $ do
             let commits =
                     SimilarCommit shaA "Add a limiter"
                         :| [SimilarCommit shaB "Fix it", SimilarCommit shaA "Again"]
-            fmap (map (isJust . snd))
-                <$> parseSimilarPrs
-                    commits
-                    (similarAnswer [withPrs [similarPr], Null, withPrs []])
-                `shouldBe` Right (Readable [True, False, False])
+            fmap
+                (map (isJust . snd))
+                (parseSimilarPrs commits (similarAnswer [withPrs [similarPr], Null, withPrs []]))
+                `shouldBe` Readable [True, False, False]
+
+        it
+            "reads each PR as a link with its state, and its merge day only when GitHub gives a readable one"
+            $ fmap
+                (map snd)
+                ( parseSimilarPrs
+                    ( SimilarCommit shaA "a"
+                        :| [SimilarCommit shaB "b", SimilarCommit shaA "c", SimilarCommit shaB "d"]
+                    )
+                    ( similarAnswer
+                        [ withPrs [similarPr]
+                        , withPrs [prState "MERGED" Null]
+                        , withPrs [prState "MERGED" (String "yesterday")]
+                        , withPrs [prState "DRAFT" Null]
+                        ]
+                    )
+                )
+                `shouldBe` Readable
+                    [ Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    , Just (pr 12 (Merged Nothing))
+                    , Just (pr 12 (Merged Nothing))
+                    , Just (pr 12 StatusUnknown)
+                    ]
 
         it "gives the similar PRs GitHub would not show an empty body with a note" $
-            readableBody similarPrsBody
-                <$> parseSimilarPrs
+            readableBody
+                similarPrsBody
+                ( parseSimilarPrs
                     (SimilarCommit shaA "Add a limiter" :| [SimilarCommit shaB "Fix it"])
                     ( withErrors
                         [ gitHubError
@@ -549,10 +730,11 @@ spec = describe "State.Review.Gather" $ do
                         ]
                         (similarAnswer [withPrs [similarPr], withPrs [Null]])
                     )
-                `shouldBe` Right "not readable: FORBIDDEN"
+                )
+                `shouldBe` "not readable: FORBIDDEN"
 
         it
-            "refuses a similar PRs error outside the commits, or with the repository nulled"
+            "reads a similar PRs error outside the commits, or a reply with no repository, as not readable"
             $ do
                 let commits = SimilarCommit shaA "Add a limiter" :| []
                 parseSimilarPrs
@@ -561,99 +743,147 @@ spec = describe "State.Review.Gather" $ do
                         [gitHubError "NOT_FOUND" [String "repository"]]
                         (similarAnswer [Null])
                     )
-                    `shouldSatisfy` isLeft
+                    `shouldBe` Unreadable Nothing
+                parseSimilarPrs commits (object ["data" .= object ["repository" .= Null]])
+                    `shouldBe` Unreadable Nothing
                 parseSimilarPrs
                     commits
                     ( withErrors
                         [gitHubError "FORBIDDEN" [String "repository", String "c0"]]
                         (object ["data" .= object ["repository" .= Null]])
                     )
-                    `shouldSatisfy` isLeft
+                    `shouldBe` Unreadable (Just (ErrorType "FORBIDDEN"))
 
-        it "writes each commit with its PR, and nothing when there is none" $ do
-            similarPrsBody [] `shouldBe` ""
-            similarPrsBody [(SimilarCommit shaA "Fix it", Nothing)]
-                `shouldSatisfy` Text.isInfixOf "- `aaaaaaa` Fix it: no PR"
-
-        it "writes each PR once, with its description, comments and review threads" $
-            readableBody similarPrsBody
-                <$> parseSimilarPrs
-                    (SimilarCommit shaA "Add a limiter" :| [SimilarCommit shaB "Fix the limiter"])
-                    (similarAnswer [withPrs [similarPr], withPrs [similarPr]])
-                `shouldBe` Right
-                    ( Text.intercalate
-                        "\n\n"
-                        [ "Earlier commits on the changed paths, newest first, each with the first PR that carries it:\n\n- `aaaaaaa` Add a limiter: #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12\n- `bbbbbbb` Fix the limiter: #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12"
-                        , "## #12 Add a limiter (MERGED) https://github.com/acme/api/pull/12"
-                        , "Counts in memory."
-                        , "**@alice** (2026-01-02T03:04:05Z, comment): Ship it."
-                        , "**@alice** (2026-01-02T03:04:05Z, thread on `src/limiter.ts:42`, resolved): Why a map?"
-                        , "**us** (2026-01-02T03:04:05Z, thread on `src/limiter.ts:42`, resolved): It is small."
-                        ]
+        it "never throws on any reply" $ hedgehog $ do
+            answer <- forAll genSimilarReply
+            _ <-
+                Hedgehog.eval
+                    ( length
+                        ( show
+                            (parseSimilarPrs (SimilarCommit shaA "a" :| [SimilarCommit shaB "b"]) answer)
+                        )
                     )
+            Hedgehog.success
 
-        it "names the comments and threads a similar PR's pages left out" $ do
-            let body =
-                    readableBody similarPrsBody
-                        <$> parseSimilarPrs
-                            (SimilarCommit shaA "Add a limiter" :| [])
-                            ( similarAnswer
-                                [ withPrs
-                                    [ object
-                                        [ "number" .= (12 :: Int)
-                                        , "title" .= ("Add a limiter" :: Text)
-                                        , "url" .= ("https://github.com/acme/api/pull/12" :: Text)
-                                        , "state" .= ("MERGED" :: Text)
-                                        , "body" .= ("" :: Text)
-                                        , "comments" .= connection 12 [theirs "Ship it."]
-                                        , "reviewThreads"
-                                            .= connection
-                                                14
-                                                [thread' ["comments" .= connection 7 [theirs "Why?"]] []]
-                                        ]
-                                    ]
-                                ]
-                            )
-            fmap
-                ( \b ->
-                    map
-                        (`Text.isInfixOf` b)
-                        [ "11 more comments not read."
-                        , "6 more comments in thread `src/limiter.ts:42` not read."
-                        , "13 more review threads not read."
-                        ]
-                )
-                body
-                `shouldBe` Right [True, True, True]
+        it "gives a commit whose PR node is malformed no PR" $ hedgehog $ do
+            node <- forAll genMalformedPr
+            parseSimilarPrs (SimilarCommit shaA "a" :| []) (similarAnswer [withPrs [node]])
+                === Readable [(SimilarCommit shaA "a", Nothing)]
 
-        it
-            "gives a similar PR's conversation oldest first, losing and repeating no comment"
-            $ hedgehog
-            $ do
-                given <- forAll genConversation
-                let body =
-                        either Text.pack (readableBody similarPrsBody) $
-                            parseSimilarPrs
-                                (SimilarCommit shaA "Add a limiter" :| [])
-                                ( similarAnswer
-                                    [ withPrs
-                                        [ similarPrWith
-                                            (stampedComments given.comments)
-                                            (map (thread . stampedComments) given.threads)
-                                        ]
-                                    ]
-                                )
-                body `isTimelineOf` (given.comments <> concat given.threads)
+        it "asks GitHub for no description, comment or review thread" $ do
+            let document = (similarPrsQuery (Repo "acme" "api") (shaA :| [])).document
+            map
+                (`Text.isInfixOf` document)
+                ["body", "comments", "reviewThreads", "mergedAt"]
+                `shouldBe` [False, False, False, True]
+
+        it "writes each PR once as a link line, then the commits with no PR" $ do
+            similarPrsBody [] `shouldBe` ""
+            similarPrsBody
+                [
+                    ( SimilarCommit shaA "Add a limiter"
+                    , Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    )
+                ,
+                    ( SimilarCommit shaB "Fix the limiter"
+                    , Just (pr 12 (Merged (Just (fromGregorian 2026 1 2))))
+                    )
+                , (SimilarCommit shaA "Tidy", Nothing)
+                , (SimilarCommit shaB "Rework", Just (pr 9 Open))
+                ]
+                `shouldBe` Text.intercalate
+                    "\n"
+                    [ "Earlier PRs on the changed paths, newest first:"
+                    , ""
+                    , "- #12 Add a limiter (merged 2026-01-02) https://github.com/acme/api/pull/12"
+                    , "- #9 Add a limiter (open) https://github.com/acme/api/pull/9"
+                    , ""
+                    , "Earlier commits on the changed paths, newest first:"
+                    , ""
+                    , "- `aaaaaaa` Tidy"
+                    ]
+
+        it "names each state, and none it does not know" $
+            map
+                (\s -> similarPrsBody [(SimilarCommit shaA "a", Just (pr 1 s))])
+                [Merged Nothing, Closed, StatusUnknown]
+                `shouldBe` map
+                    ("Earlier PRs on the changed paths, newest first:\n\n- #1 Add a limiter" <>)
+                    [ " (merged) https://github.com/acme/api/pull/1"
+                    , " (closed) https://github.com/acme/api/pull/1"
+                    , " https://github.com/acme/api/pull/1"
+                    ]
+
+        it "keeps a title with line breaks on one line" $
+            similarPrsBody
+                [
+                    ( SimilarCommit shaA "a"
+                    , Just (titled "Add\na\r\nlimiter\x2028 now\x85!" 1 Open)
+                    )
+                ]
+                `shouldSatisfy` Text.isSuffixOf
+                    "- #1 Add a limiter now ! (open) https://github.com/acme/api/pull/1"
+
+        it "writes exactly one line per distinct PR, and no line a title broke" $ hedgehog $ do
+            commits <- forAll (Gen.list (Range.linear 0 10) genCommitWithPr)
+            let written = Text.lines (similarPrsBody commits)
+                prLines = filter ("- #" `Text.isPrefixOf`) written
+                numbers = nubOrd [p.number | (_, Just p) <- commits]
+            sort (map (Text.takeWhile (/= ' ') . Text.drop 3) prLines)
+                === sort (map tshow numbers)
+            filter
+                (\l -> not (Text.null l || any (`Text.isPrefixOf` l) ["- #", "- `", "Earlier "]))
+                written
+                === []
 
     describe "the diff index" $ do
         it
             "reads each file's change, filter and hunks: the first filter in order of those marking it"
             $ diffIndex folder
                 `shouldBe` Right
-                    [ DiffFile (path "src/limiter.ts") Modified Nothing [Hunk 1 2, Hunk 40 0]
-                    , DiffFile (path "src/new.ts") (Renamed (path "src/ölder.ts")) (Just Noise) []
-                    , DiffFile (path "gen/api.ts") Added (Just Generated) [Hunk 1 1]
+                    [ diffFile (path "src/limiter.ts") Modified Nothing [Hunk 1 2, Hunk 40 0]
+                    , diffFile (path "src/new.ts") (Renamed (path "src/ölder.ts")) (Just Noise) []
+                    , diffFile (path "gen/api.ts") Added (Just Generated) [Hunk 1 1]
                     ]
+
+        it
+            "reads each file's review-test attribute, and the Rust test modules its hunks show"
+            $ map (\file -> (file.path, file.marks))
+                <$> diffIndex
+                    ( changedFolder
+                        ( attribute "src/helpers.ts" "review-test" "set"
+                            <> attribute "tests/real.ts" "review-test" "unset"
+                        )
+                        [ ("A", path "src/lib.rs", "pub fn a() {}" : rustTests)
+                        , ("A", path "src/helpers.ts", ["export const a = 1;"])
+                        , ("A", path "tests/real.ts", ["export const b = 2;"])
+                        , ("A", path "src/lib.py", rustTests)
+                        ]
+                    )
+                `shouldBe` Right
+                    [ (path "src/lib.rs", noMarks {testSpans = [spanning (line 2) (line 5)]})
+                    , (path "src/helpers.ts", noMarks {testAttr = Set})
+                    , (path "tests/real.ts", noMarks {testAttr = Unset})
+                    , (path "src/lib.py", noMarks)
+                    ]
+
+        it "reads a Rust hunk inside a test module by its header's funcname" $
+            let (index, diff) =
+                    sectionsOf
+                        [
+                            ( path "src/lib.rs"
+                            ,
+                                [ "@@ -40,4 +40,5 @@ mod tests {"
+                                , "     fn t() {"
+                                , "+        assert!(true);"
+                                , "     }"
+                                , " }"
+                                , " fn after() {}"
+                                ]
+                            )
+                        ]
+             in map (.marks) <$> diffIndex (DiffFolder index "M\tsrc/lib.rs\n" diff "")
+                    `shouldBe` Right [noMarks {testSpans = [spanning (line 40) (line 43)]}]
 
         it "leaves out a path a finding cannot name" $
             diffIndex
@@ -679,7 +909,7 @@ spec = describe "State.Review.Gather" $ do
             let (index, diff) = diffOf files
                 status = Text.concat ["M\t" <> pathText p <> "\n" | (p, _) <- files]
             diffIndex (DiffFolder index status diff "")
-                === Right [DiffFile p Modified Nothing hunks | (p, hunks) <- files]
+                === Right [diffFile p Modified Nothing hunks | (p, hunks) <- files]
 
         it "refuses attributes that end mid-entry" $
             diffIndex folder {attributes = "gen/api.ts\0linguist-generated\0"}
@@ -768,11 +998,15 @@ spec = describe "State.Review.Gather" $ do
     lastPostedOf reviews threads =
         fmap roundNumber . (.lastPosted) . fromPr
             <$> parseGather (reply reviews threads)
-    threadsText reviews threads = case (.sources) . fromPr <$> parseGather (reply reviews threads) of
-        Right [_, _, Body EarlierThreads body] -> body
+    threadsText = conversationText []
+    conversationText changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
+        Right [_, _, Log.Conversation c] -> render c
         other -> Text.pack (show other)
+    gathered changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
+        Right [_, _, Log.Conversation c] -> Just c
+        _ -> Nothing
     prBodyOf changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
-        Right (Body PrBody body : _) -> body
+        Right (Log.Description _ _ body : _) -> body
         other -> Text.pack (show other)
     issuesOf value = case (.sources) . fromPr <$> parseGather value of
         Right (_ : Body LinkedIssue body : _) -> body
@@ -801,6 +1035,10 @@ reply' changed reviews threads =
                         , "pullRequest"
                             .= object
                                 ( [ "title" .= ("Limit requests per client" :: Text)
+                                  , "viewerDidAuthor" .= False
+                                  , "author" .= object ["login" .= ("dev" :: Text)]
+                                  , "authorAssociation" .= ("MEMBER" :: Text)
+                                  , "createdAt" .= epoch
                                   , "body" .= ("Adds a limiter.\r\nIt counts requests." :: Text)
                                   , "baseRefOid" .= hexA
                                   , "headRefOid" .= hexB
@@ -903,9 +1141,33 @@ ours, theirs :: Text -> Value
 ours = comment True "github-actions" 0
 theirs = comment False "alice" 0
 
+-- | The comment given as GitHub hides it, with the reason given.
+hidden :: Value -> Maybe Text -> Value
+hidden c reason = case c of
+    Object o ->
+        Object
+            ( KeyMap.union
+                (KeyMap.fromList ["isMinimized" .= True, "minimizedReason" .= reason])
+                o
+            )
+    other -> error ("not a comment: " <> show other)
+
 -- | A comment by the login given, a member, written that many seconds after 'epoch'.
 comment :: Bool -> Text -> Integer -> Text -> Value
 comment = commentAs "MEMBER"
+
+-- | The comment given, its author of GitHub's type given (@User@, @Bot@).
+typed :: Text -> Value -> Value
+typed typename = \case
+    Object o
+        | Just (Object a) <- KeyMap.lookup "author" o ->
+            Object
+                ( KeyMap.insert
+                    "author"
+                    (Object (KeyMap.insert "__typename" (toJSON typename) a))
+                    o
+                )
+    other -> error ("not a comment with an author: " <> show other)
 
 -- | A comment by the login given, of the author association given.
 commentAs :: Text -> Bool -> Text -> Integer -> Text -> Value
@@ -1009,6 +1271,7 @@ resets =
         , title = text "The limit resets."
         , why = text "The counter lives in memory."
         , fix = text "Keep the counter in Redis."
+        , exposure = Unstated
         }
 
 summaryWithTestGap :: Text
@@ -1075,32 +1338,123 @@ similarAnswer commits =
     object
         [ "data"
             .= object
-                ["repository" .= object (zipWith (.=) ["c0", "c1", "c2"] commits)]
+                ["repository" .= object (zipWith (.=) ["c0", "c1", "c2", "c3"] commits)]
         ]
 
 -- | A commit's object, linked to the PRs given.
 withPrs :: [Value] -> Value
 withPrs prs = object ["associatedPullRequests" .= object ["nodes" .= prs]]
 
--- | PR #12, merged, with a comment and a resolved thread.
+-- | PR #12, merged on 2026-01-02, as GitHub answers it.
 similarPr :: Value
 similarPr =
-    similarPrWith
-        [theirs "Ship it."]
-        [thread' ["isResolved" .= True] [theirs "Why a map?", ours "It is small."]]
-
--- | PR #12, merged, with the comments and threads given.
-similarPrWith :: [Value] -> [Value] -> Value
-similarPrWith comments threads =
     object
         [ "number" .= (12 :: Int)
         , "title" .= ("Add a limiter" :: Text)
         , "url" .= ("https://github.com/acme/api/pull/12" :: Text)
         , "state" .= ("MERGED" :: Text)
-        , "body" .= ("Counts in memory." :: Text)
-        , "comments" .= connection (length comments) comments
-        , "reviewThreads" .= connection (length threads) threads
+        , "mergedAt" .= ("2026-01-02T03:04:05Z" :: Text)
         ]
+
+-- | 'similarPr' in the state given, merged at the value given.
+prState :: Text -> Value -> Value
+prState state mergedAt = case similarPr of
+    Object o ->
+        Object
+            (KeyMap.insert "state" (String state) (KeyMap.insert "mergedAt" mergedAt o))
+    other -> error ("not a PR: " <> show other)
+
+-- | PR @n@, titled "Add a limiter", in the status given.
+pr :: Natural -> PrStatus -> SimilarPr
+pr = titled "Add a limiter"
+
+-- | PR @n@ with the title and status given.
+titled :: Text -> Natural -> PrStatus -> SimilarPr
+titled title n = SimilarPr n title ("https://github.com/acme/api/pull/" <> tshow n)
+
+{- | 'similarPr' with one required field dropped or of the wrong type: no
+reading of it is a PR.
+-}
+genMalformedPr :: Gen Value
+genMalformedPr = case similarPr of
+    Object o -> do
+        (key, wrong) <-
+            Gen.element
+                [ ("number", String "12")
+                , ("number", Number (-1))
+                , ("title", Number 1)
+                , ("url", Null)
+                , ("state", Bool True)
+                ]
+        Object <$> Gen.element [KeyMap.delete key o, KeyMap.insert key wrong o]
+    other -> error ("not a PR: " <> show other)
+
+{- | A SimilarPrs reply of any shape: each level GitHub's own or any JSON,
+with or without execution errors under the commits or elsewhere.
+-}
+genSimilarReply :: Gen Value
+genSimilarReply = do
+    answer <- orJunk (one "data" <$> orJunk (one "repository" <$> orJunk commits))
+    errors <-
+        Gen.list
+            (Range.linear 0 2)
+            (gitHubError "FORBIDDEN" <$> Gen.list (Range.linear 0 3) genSegment')
+    pure $ case (errors, answer) of
+        (_ : _, Object _) -> withErrors errors answer
+        _ -> answer
+  where
+    one key value = object [key .= value]
+    orJunk g = Gen.frequency [(1, genJunk), (4, g)]
+    commits =
+        object . zipWith (.=) ["c0", "c1"]
+            <$> Gen.list
+                (Range.linear 0 2)
+                (orJunk (withPrs <$> Gen.list (Range.linear 0 2) (orJunk node)))
+    node =
+        fmap (object . map (uncurry (.=)))
+            . traverse (traverse (\v -> Gen.frequency [(4, pure v), (1, genJunk)]))
+            =<< Gen.subsequence
+                [ ("number", Number 12)
+                , ("title", String "Add a limiter")
+                , ("url", String "https://github.com/acme/api/pull/12")
+                , ("state", String "MERGED")
+                , ("mergedAt", String "2026-01-02T03:04:05Z")
+                ]
+    genSegment' = String <$> Gen.element ["repository", "c0", "c1", "pullRequest"]
+
+-- | Any small JSON value.
+genJunk :: Gen Value
+genJunk =
+    Gen.recursive
+        Gen.choice
+        [ pure Null
+        , Bool <$> Gen.bool
+        , Number . fromIntegral <$> Gen.int (Range.linearFrom 0 (-3) 3)
+        , String <$> Gen.text (Range.linear 0 5) Gen.unicode
+        ]
+        [ toJSON <$> Gen.list (Range.linear 0 3) genJunk
+        , object
+            <$> Gen.list
+                (Range.linear 0 3)
+                ( (.=)
+                    <$> Gen.element ["data", "repository", "c0", "nodes", "number", "state"]
+                    <*> genJunk
+                )
+        ]
+
+-- | A commit with no PR, or with one of a few numbers and any title, line breaks likely.
+genCommitWithPr :: Gen (SimilarCommit, Maybe SimilarPr)
+genCommitWithPr = do
+    found <-
+        Gen.maybe
+            ( titled
+                <$> Gen.text
+                    (Range.linear 0 12)
+                    (Gen.choice [Gen.unicode, Gen.element @[] "\n\r\x2028 "])
+                <*> Gen.integral (Range.linear 1 5)
+                <*> pure Open
+            )
+    pure (SimilarCommit shaA "a", found)
 
 -- * The diff
 
@@ -1158,6 +1512,10 @@ changedFolder attributes files =
 -- | What 'diffIndex' marks each file of the folder with, by path.
 filters :: DiffFolder -> Either String [(Path, Maybe Filter)]
 filters = fmap (map (\file -> (file.path, file.filtered))) . diffIndex
+
+-- | A Rust test module, its attribute on the first line.
+rustTests :: [Text]
+rustTests = ["#[cfg(test)]", "mod tests {", "    fn t() {}", "}"]
 
 -- | An SQLx offline query file: Linguist marks it generated.
 sqlx :: Text

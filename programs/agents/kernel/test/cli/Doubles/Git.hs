@@ -12,16 +12,18 @@ module Doubles.Git (
     runGitMissing,
 ) where
 
-import Data.List (isPrefixOf)
+import Data.ByteString qualified as ByteString
+import Data.List (isPrefixOf, nub, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Doubles.FileSystem (Disk (..), absolute, ancestors)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpret)
+import Effectful.Dispatch.Dynamic (interpret, reinterpret)
 import Effectful.Exception (throwIO)
-import Effectful.State.Static.Local (State, get, gets, modify)
+import Effectful.State.Static.Local (State, evalState, get, gets, modify)
 import Effects.Git (
     Fetch (..),
     Git (..),
@@ -29,8 +31,10 @@ import Effects.Git (
     fetchRef,
     numstatRange,
  )
+import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
-import State.Review.Finding (FileAt (..), pathText)
+import State.Review.Adr (BlobId (..), Listed (..), Mode (Regular), Spec (..))
+import State.Review.Finding (parsePath, pathText)
 import State.Run.Event (Branch (..), Sha (..))
 import System.FilePath (splitDirectories, takeDirectory, (</>))
 import System.IO.Error (doesNotExistErrorType, mkIOError)
@@ -47,11 +51,11 @@ data Worktree = Worktree
     , history :: [Sha]
     -- ^ The repo's commits besides HEAD.
     , onOrigin :: [Sha]
-    -- ^ The commits origin serves by sha.
+    -- ^ The commits origin serves by sha: the repo has one once it fetched it.
     , pullHeads :: [(Natural, Sha)]
     -- ^ Origin's @pull/<n>/head@ refs, each at its PR's head.
     , committed :: [((Sha, Text), Text)]
-    -- ^ Each file's text at a commit, by its path from the top: the repo has each such commit.
+    -- ^ Each regular file's text at a commit, by its path from the top: the repo has each such commit.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
     }
@@ -64,7 +68,7 @@ runGitScripted ::
     Worktree ->
     Eff (Git : es) a ->
     Eff es a
-runGitScripted worktree = interpret $ \_ -> \case
+runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
     -- A main worktree's git dir is its top's @.git@.
     Toplevel -> fmap takeDirectory <$> gitDirHere worktree
     HeadSha -> pure worktree.head
@@ -148,57 +152,98 @@ runGitScripted worktree = interpret $ \_ -> \case
         dirs <- gets @Disk (.dirs)
         Right ()
             <$ modify (\(OtherTops tops) -> OtherTops (filter (`Set.member` dirs) tops))
-    -- A fetched commit is not kept: a second fetch of it fetches again, to the same end.
-    FetchCommit sha@(Sha text) from
-        | hasCommit worktree sha -> pure (Right ())
-        | otherwise -> pure $ case (worktree.origin, from) of
-            (Nothing, _) ->
-                Left
-                    ( "git fetch --quiet origin "
-                        <> ref
-                        <> ": fatal: 'origin' does not appear to be a git repository"
-                    )
-            (Just _, ShaOnOrigin)
-                | sha `elem` worktree.onOrigin -> Right ()
-                | otherwise ->
-                    Left
-                        ( "git fetch --quiet origin "
-                            <> ref
-                            <> ": fatal: remote error: upload-pack: not our ref "
-                            <> text
-                        )
-            (Just _, PullHead n) -> case lookup n worktree.pullHeads of
-                Just tip | tip == sha -> Right ()
-                Just _ -> Left (text <> " is not on origin's " <> ref)
-                Nothing ->
-                    Left
-                        ( "git fetch --quiet origin "
-                            <> ref
-                            <> ": fatal: couldn't find remote ref "
-                            <> ref
-                        )
+    FetchCommit sha from ->
+        has worktree sha >>= \case
+            True -> pure (Right ())
+            False -> case fromOrigin worktree sha from of
+                Left why -> pure (Left why)
+                Right () -> Right () <$ modify (\(Fetched shas) -> Fetched (sha : shas))
+    ListBlobs sha@(Sha text) specs ->
+        has worktree sha >>= \case
+            True ->
+                pure
+                    [ Listed
+                        { path = at
+                        , mode = Regular
+                        , blob = blobId worktree fileText
+                        , size = bytes fileText
+                        }
+                    | ((commit, name), fileText) <- sortOn (snd . fst) worktree.committed
+                    , commit == sha
+                    , Just at <- [parsePath name]
+                    , any (names at) specs
+                    ]
+            False ->
+                throwIO
+                    (userError ("git ls-tree: fatal: not a tree object " <> Text.unpack text))
       where
-        ref = fetchRef sha from
-    FileAtCommit sha@(Sha text) path
-        | hasCommit worktree sha ->
-            pure
-                ( maybe
-                    Absent
-                    (Present . Text.lines)
-                    (lookup (sha, pathText path) worktree.committed)
-                )
-        | otherwise ->
-            throwIO
-                (userError ("git ls-tree: fatal: not a tree object " <> Text.unpack text))
-    MergeBase sha@(Sha text) base
-        | hasCommit worktree sha -> pure (lookup (sha, base) worktree.mergeBases)
-        | otherwise ->
-            throwIO
-                ( userError
-                    ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
-                )
+        names at = \case
+            Exact path -> at == path
+            Children dir -> case Text.breakOnEnd "/" (pathText at) of
+                (parent, _) -> parent == pathText dir <> "/"
+        bytes = ByteString.length . encodeUtf8
+    BlobText (BlobId object) -> case [drop n (texts worktree) | (n, "") <- readHex (Text.unpack object)] of
+        [found : _] -> pure found
+        _ ->
+            throwIO (userError ("git cat-file blob " <> Text.unpack object <> ": exit 128"))
+    MergeBase sha@(Sha text) base ->
+        has worktree sha >>= \case
+            True -> pure (lookup (sha, base) worktree.mergeBases)
+            False ->
+                throwIO
+                    ( userError
+                        ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
+                    )
 
--- | Whether the repo holds the commit: its HEAD, one in its history, or one a file was committed at.
+-- | The commits origin sent this run of the double: the repo has each one since.
+newtype Fetched = Fetched [Sha]
+
+-- | Whether the repo holds the commit: one it was given or one it fetched.
+has :: (State Fetched :> es) => Worktree -> Sha -> Eff es Bool
+has worktree sha = (hasCommit worktree sha ||) <$> gets (\(Fetched shas) -> sha `elem` shas)
+
+-- | Origin's answer to a fetch of a commit the repo lacks.
+fromOrigin :: Worktree -> Sha -> Fetch -> Either Text ()
+fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
+    (Nothing, _) ->
+        Left
+            ( "git fetch --quiet origin "
+                <> ref
+                <> ": fatal: 'origin' does not appear to be a git repository"
+            )
+    (Just _, ShaOnOrigin)
+        | sha `elem` worktree.onOrigin -> Right ()
+        | otherwise ->
+            Left
+                ( "git fetch --quiet origin "
+                    <> ref
+                    <> ": fatal: remote error: upload-pack: not our ref "
+                    <> text
+                )
+    (Just _, PullHead n) -> case lookup n worktree.pullHeads of
+        Just tip | tip == sha -> Right ()
+        Just _ -> Left (text <> " is not on origin's " <> ref)
+        Nothing ->
+            Left
+                ( "git fetch --quiet origin "
+                    <> ref
+                    <> ": fatal: couldn't find remote ref "
+                    <> ref
+                )
+  where
+    ref = fetchRef sha from
+
+{- | Each text committed, once. Its blob is its place here, in hex: one
+text has one blob, as git names a blob by its content.
+-}
+texts :: Worktree -> [Text]
+texts worktree = nub (map snd worktree.committed)
+
+blobId :: Worktree -> Text -> BlobId
+blobId worktree text =
+    BlobId (Text.pack (showHex (length (takeWhile (/= text) (texts worktree))) ""))
+
+-- | Whether the repo was given the commit: its HEAD, one in its history, or one a file was committed at.
 hasCommit :: Worktree -> Sha -> Bool
 hasCommit worktree sha =
     Just sha == worktree.head

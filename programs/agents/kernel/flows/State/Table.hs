@@ -14,6 +14,7 @@ module State.Table (
     namingProblems,
     stepEvents,
     row,
+    securityReferences,
     agentRoles,
     stepsRunBy,
     familyOf,
@@ -64,6 +65,7 @@ import State.Step.Catalog (
     outcomeDecoders,
  )
 import State.Step.Fan qualified as Fan
+import State.Step.ReviewRun (Sing (ReviewGroup))
 
 {- | A row for every step of the layers and no other, and the roles'
 families. Only 'parseSteps' builds one.
@@ -144,8 +146,10 @@ parseRoles raw = do
 {- | What the kernel reads of a row. The task is what the runner executes:
 @state next@ prints an agent step's lead part and then the task, @state
 brief@ the task alone, so a worker's brief holds none of the lead's commands.
+The references are lines the step's briefs print as they are, none for most
+steps.
 -}
-data Row = Row {runner :: Runner, task :: Text, notifies :: Bool}
+data Row = Row {runner :: Runner, task :: Text, notifies :: Bool, references :: [Text]}
     deriving stock (Eq, Show)
 
 {- | Who runs a step: the lead itself, or a subagent of this role, with the
@@ -161,6 +165,7 @@ data Written = Written
     , task :: Text
     , flows :: [Text]
     , ops :: [Text]
+    , references :: Maybe [Text]
     }
 
 instance FromJSON Written where
@@ -171,6 +176,7 @@ instance FromJSON Written where
             <*> obj .: "task"
             <*> obj .: "flows"
             <*> (fromMaybe [] <$> obj .:? "ops")
+            <*> obj .:? "references"
 
 {- | The table, or every way it differs from the layers' steps. The layers
 are checked too, as the table is read: step and outcome wire names are each
@@ -237,11 +243,31 @@ check ::
     Roles -> Map StateName Written -> AnyStep -> Either [Text] (StateName, Row)
 check roles rows (AnyStep _ (SomeStep s)) = case Map.lookup name rows of
     Nothing -> Left [label <> ": no row"]
-    Just written -> case (runnerOf written.runner written.lead, roleProblems roles written) of
-        (Right runner, []) -> Right (name, Row runner written.task ("notify" `elem` written.ops))
+    Just written -> case ( runnerOf written.runner written.lead
+                         , roleProblems roles written <> referencesProblems name written.references
+                         ) of
+        (Right runner, []) ->
+            Right
+                ( name
+                , Row
+                    runner
+                    written.task
+                    ("notify" `elem` written.ops)
+                    (fromMaybe [] written.references)
+                )
         (runner, found) -> Left (map ((label <> ": ") <>) (lefts [runner] <> found))
   where
     name@(StateName label) = stepName s
+
+{- | The reviewers step alone may list references: 'securityReferences'
+reads them there, so a list on any other step would be lost.
+-}
+referencesProblems :: StateName -> Maybe [Text] -> [Text]
+referencesProblems name references =
+    [ "only the reviewers step lists references"
+    | name /= stepName ReviewGroup
+    , Just _ <- [references]
+    ]
 
 {- | Every way a row's roles miss the registry ("State.Role") and the
 families: each flow it names is a flow, its runner is spawned leading no
@@ -284,6 +310,14 @@ row (Steps rows _) s =
     fromMaybe
         (error "parseSteps keeps a row for every step")
         (Map.lookup (stepName s) rows)
+
+{- | The deep-security references, each a reference's path and when to read
+it (skills/custom/deep-security/references.nix): the reviewers step's row
+holds them, and a deep blockers reviewer's and every verifier's brief name
+them.
+-}
+securityReferences :: Steps -> [Text]
+securityReferences steps = (row steps ReviewGroup).references
 
 -- | The roles a subagent runs a step as, each once, in the order of the steps.
 agentRoles :: Steps -> [AgentRole]

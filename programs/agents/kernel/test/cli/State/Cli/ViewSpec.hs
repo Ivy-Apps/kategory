@@ -31,6 +31,8 @@ import State.Cli.View (
 import State.FlowName (FlowName (ReviewFlow))
 import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook (Begin (..), LeadSkill (..))
+import State.Review.Fixtures (findingId)
+import State.Review.Handback (Repair (..))
 import State.Role (leads)
 import State.Run.Event (
     AgentId (..),
@@ -214,6 +216,26 @@ spec = describe "the texts that need no run" $ do
             showRun steps g (runAt events) (toList (logOf (started :| events)))
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 context at handover: 312480 tokens\n  3 context at resume: 41210 tokens\n  4 loaded the item at seq 2, ~2304 tokens\n"
+
+        it "lists a repaired hand-back by its role, its finding and the repair's case" $ do
+            let events =
+                    [ fuelSet Balanced
+                    , Observed
+                        ( HandbackRepaired
+                            (AgentRole "blockers-reviewer")
+                            (findingId "1.blockers.4")
+                            (ExposureUnread "publik")
+                        )
+                    , Observed
+                        ( HandbackRepaired
+                            (AgentRole "verifier")
+                            (findingId "1.blockers.4")
+                            (VerdictReread "1.blockers.4 unproven no caller reaches it")
+                        )
+                    ]
+            showRun steps g (runAt events) (toList (logOf (started :| events)))
+                `shouldSatisfy` Text.isInfixOf
+                    "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
 
         it "lists no labels when no line carries one" $
             showRun

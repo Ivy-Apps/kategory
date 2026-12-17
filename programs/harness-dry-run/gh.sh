@@ -388,7 +388,7 @@ print() {
 # Takes the next number under a lock, since children may create PRs at once,
 # and refuses a second open PR from a head into the same base, as gh does.
 create() {
-  local all existing url
+  local all existing url now
   head=${head:-$(git branch --show-current)}
   base=${base:-main}
   mkdir -p "$prs"
@@ -404,11 +404,14 @@ create() {
     n=$(jq length <<<"$all")
     n=$((n + 1))
     url=$(pr_url "$n")
+    now=$(utc_now)
     # Written aside and moved in, so a reader never sees half a PR.
     jq -n -c --argjson n "$n" --arg url "$url" --arg base "$base" --arg head "$head" \
       --argjson draft "$draft" --arg title "$title" --arg body "$body" \
+      --arg owner "$owner" --arg now "$now" \
       '{number: $n, url: $url, baseRefName: $base, headRefName: $head, isDraft: $draft,
-        state: "OPEN", title: $title, body: $body, comments: [], reviews: [], commits: []}' \
+        state: "OPEN", title: $title, body: $body, author: {login: $owner}, createdAt: $now,
+        comments: [], reviews: [], commits: []}' \
       >"$prs/.$n.new"
     mv "$prs/.$n.new" "$prs/$n.json"
     pull_ref "$n" "$head"
@@ -705,8 +708,10 @@ graphql_shapes='
 # issues/<number>.json, {number, title, author: {login}, createdAt, body, url,
 # comments}: GitHub's issue is a comment too, so it needs a comment's author
 # and createdAt. A PR's stored closingIssuesReferences names them, [{number}].
+# The PR carries a comment's fields too: a fixture stored with no author or
+# createdAt is the owner's, opened now.
 gather() {
-  local number base oid issues out
+  local number base oid issues out now
   number=$(jq -r '.number | numbers' <<<"$vars")
   if [[ -z $number ]]; then
     # shellcheck disable=SC2016 # GitHub's words, $number the variable's name
@@ -726,10 +731,11 @@ gather() {
   base=$(head_oid "$base")
   oid=$(pr_head "$pr")
   issues=$(all_issues)
-  out=$(jq -c --arg owner "$owner" --arg repo "$repo" --arg base "$base" --arg oid "$oid" --argjson issues "$issues" "$graphql_shapes"'
-    {data: {repository: {nameWithOwner: $repo, pullRequest: {
+  now=$(utc_now)
+  out=$(jq -c --arg owner "$owner" --arg repo "$repo" --arg base "$base" --arg oid "$oid" --argjson issues "$issues" \
+    --arg now "$now" "$graphql_shapes"'
+    {data: {repository: {nameWithOwner: $repo, pullRequest: ({
       title,
-      body,
       comments: comments,
       closingIssuesReferences: (.closingIssuesReferences // [] | map($issues[.number | tostring])
         | connection({number, title, url, repository: {nameWithOwner: $repo}, comments: comments} + comment)),
@@ -737,7 +743,7 @@ gather() {
       headRefOid: $oid,
       reviews: (.reviews | connection(comment)),
       reviewThreads: threads
-    }}}}' "$pr")
+    } + (.author //= {login: $owner} | .createdAt //= $now | comment))}}}' "$pr")
   print "$out"
 }
 

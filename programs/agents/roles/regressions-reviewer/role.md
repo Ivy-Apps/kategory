@@ -36,3 +36,8 @@ check for `null` in the diff. Refuted: `## Findings` says `none`.
 ## Output
 
 The bar's Return: line 1 `READY`, then its block.
+
+## Read when needed
+
+- Read `~/.claude/skills/deep-security/references/api-standards.md` when the
+  diff touches HTTP or API code.

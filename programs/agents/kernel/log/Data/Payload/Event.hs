@@ -43,7 +43,7 @@ import Data.Bifunctor (first)
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Run (RunRow (..))
 import Data.Field qualified as Field
-import Data.Foldable (toList)
+import Data.Foldable (find, toList)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
@@ -90,8 +90,17 @@ import State.FlowName (flowKind)
 import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation qualified as Conversation
 import State.Review.Finding qualified as Review
-import State.Review.Handback (Concern (..), concernItems)
+import State.Review.Gather (threadOwner)
+import State.Review.Handback (
+    Concern (..),
+    Repair (..),
+    RepairCase (..),
+    concernItems,
+    repairCase,
+    repairCaseText,
+ )
 import State.Review.Log (
     Change (..),
     ChangeCase (..),
@@ -109,6 +118,7 @@ import State.Review.Log (
     sourceOriginText,
  )
 import State.Review.Log qualified as Log
+import State.Review.Noise qualified as Noise
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (
     Depth,
@@ -123,6 +133,7 @@ import State.Review.Reviewer (
  )
 import State.Review.Skip (filterName)
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.TestCode (TestMarks (..))
 import State.Review.Verification qualified as Verification
 import State.Role (FlowName, drawnDecoders, flowText)
 import State.Run.Ask (
@@ -615,6 +626,19 @@ eventData = \case
                         <> pair "files" (list diffFileEncoding diff.files)
                         <> foldMap linesData diff.lines
                 Log.Body _ body -> "body" .= body
+                -- The rendered text stays the body, so an older kernel still reads the line.
+                {- The app bots' comments under a key of their own: an older
+                kernel, which knows no bot author, reads the rest.
+                -}
+                Log.Conversation c ->
+                    "body" .= Conversation.render c
+                        <> pair "conversation" (conversationEncoding c)
+                        <> case c.bots of
+                            [] -> mempty
+                            bots -> pair "bots" (list (pairs . botData) bots)
+                -- An optional key: an older kernel reads the body alone.
+                Log.Description author association body ->
+                    "body" .= body <> pair "author" (pairs (bylineData author association))
     CausesListed listed ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
@@ -646,6 +670,7 @@ eventData = \case
             <> "title" .= Artifact.nonBlankText finding.title
             <> "why" .= Artifact.nonBlankText finding.why
             <> "fix" .= Artifact.nonBlankText finding.fix
+            <> exposureData finding.exposure
     FindingTriaged fid decision ->
         findingIdData fid
             <> "decision" .= Review.decisionCaseText (Review.decisionCase decision)
@@ -1042,7 +1067,38 @@ eventDecoders =
                                         <*> (obj .: "files" >>= traverse diffFileOf)
                                         <*> linesOf obj
                                     )
-                        BodyOf bodyKind -> Log.Body bodyKind <$> obj .: "body"
+                        BodyOf bodyKind ->
+                            (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
+                                (Nothing, Nothing) -> Log.Body bodyKind <$> obj .: "body"
+                                (Just c, Nothing) -> case bodyKind of
+                                    Log.EarlierThreads ->
+                                        Log.Conversation
+                                            <$> ( (\conversation bots -> conversation {Conversation.bots})
+                                                    <$> conversationOf c
+                                                    <*> (obj .:? "bots" >>= maybe (pure []) (traverse (withObject "bot" botOf)))
+                                                )
+                                    Log.PrBody -> noConversation
+                                    Log.Risk -> noConversation
+                                    Log.RepoRules -> noConversation
+                                    Log.CodeContext -> noConversation
+                                    Log.LinkedIssue -> noConversation
+                                    Log.SimilarPrs -> noConversation
+                                    Log.AdrIndex -> noConversation
+                                (Nothing, Just author) -> case bodyKind of
+                                    Log.PrBody ->
+                                        withObject "author" bylineOf author
+                                            >>= \(by, association) -> Log.Description by association <$> obj .: "body"
+                                    Log.EarlierThreads -> noAuthor
+                                    Log.Risk -> noAuthor
+                                    Log.RepoRules -> noAuthor
+                                    Log.CodeContext -> noAuthor
+                                    Log.LinkedIssue -> noAuthor
+                                    Log.SimilarPrs -> noAuthor
+                                    Log.AdrIndex -> noAuthor
+                                (Just _, Just _) -> noAuthor
+                          where
+                            noConversation = fail "only earlier_threads holds a conversation"
+                            noAuthor = fail "only pr_body names its author"
                     )
         )
     ,
@@ -1108,6 +1164,7 @@ eventDecoders =
                     <*> nonBlankAt "title" obj
                     <*> nonBlankAt "why" obj
                     <*> nonBlankAt "fix" obj
+                    <*> exposureAt obj
             FindingRaised <$> raiseAt finding.id obj <*> pure finding
         )
     ,
@@ -1209,6 +1266,15 @@ eventDecoders =
                     <*> (obj .:? "span" >>= traverse spanIdOf)
                     <*> handbackRefusalOf obj
                     <*> obj .: "handback"
+        )
+    ,
+        ( "handback_repaired"
+        , \obj ->
+            fmap Observed $
+                HandbackRepaired . AgentRole
+                    <$> obj .: "role"
+                    <*> findingIdAt obj
+                    <*> repairOf obj
         )
     , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
     , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
@@ -1419,6 +1485,8 @@ observationData = \case
             <> foldMap (("span" .=) . (.spanSeq)) refusedSpan
             <> handbackRefusalData refusal
             <> "handback" .= handback
+    HandbackRepaired (AgentRole role) finding repair ->
+        "role" .= role <> findingIdData finding <> repairData repair
   where
     agentData = \case
         Main -> mempty
@@ -1451,6 +1519,19 @@ handbackRefusalOf obj =
                 <$> obj .: "awaited"
                 <*> (obj .:? "run" >>= traverse runIdOf)
         WhyCase -> HandbackRefusal.Why <$> obj .: "detail"
+
+-- | What the kernel repaired to read a finding: its case under @repair@, and the case's own fields.
+repairData :: Repair -> Series
+repairData repair =
+    "repair" .= repairCaseText (repairCase repair) <> case repair of
+        ExposureUnread word -> "word" .= word
+        VerdictReread line -> "line" .= line
+
+repairOf :: Object -> Parser Repair
+repairOf obj =
+    obj .: "repair" >>= named "repair" (parseByName repairCaseText) >>= \case
+        ExposureUnreadCase -> ExposureUnread <$> obj .: "word"
+        VerdictRereadCase -> VerdictReread <$> obj .: "line"
 
 -- | A self-resume step's payload ('State.Run.SelfResume').
 selfResumeData :: SelfResume -> Series
@@ -1633,6 +1714,21 @@ concernIdNamed = named "concern id, <round>.<reviewer>.c<n>" Review.parseConcern
 
 findingSeverityAt :: Object -> Parser Review.Severity
 findingSeverityAt obj = obj .: "severity" >>= named "severity" (parseByName Review.severityName)
+
+{- | A raised finding's Exposure under an optional @exposure@: 'Review.Unstated'
+writes none, so a line from before the key reads as 'Review.Unstated'.
+-}
+exposureData :: Review.Stated -> Series
+exposureData = \case
+    Review.Stated exposure -> "exposure" .= Review.exposureName exposure
+    Review.Unstated -> mempty
+
+exposureAt :: Object -> Parser Review.Stated
+exposureAt obj =
+    maybe Review.Unstated Review.Stated
+        <$> ( obj .:? "exposure"
+                >>= traverse (named "exposure" (parseByName Review.exposureName))
+            )
 
 {- | A kept finding's category, flat: its case under @category@, beside it
 the case's data: @confidence@, @cwe@ (optional), @requirement@ or @rule_path@.
@@ -1868,6 +1964,8 @@ pathNamed = named "path, no space or colon" Review.parsePath
 
 {- | A file of the diff. Its @status@ is the union's discriminator, as
 @git diff --name-status@ names it: a rename or copy adds its @from@ path.
+Its test marks are optional keys, each left out at its default, as an older
+log has none.
 -}
 diffFileEncoding :: DiffFile -> Encoding
 diffFileEncoding file =
@@ -1882,6 +1980,7 @@ diffFileEncoding file =
                 Deleted -> mempty
                 TypeChanged -> mempty
             <> foldMap (("filtered" .=) . filterName) file.filtered
+            <> testMarksData file.marks
             <> pair "hunks" (list hunkEncoding file.hunks)
 
 diffFileOf :: Value -> Parser DiffFile
@@ -1897,7 +1996,54 @@ diffFileOf = withObject "diff file" $ \obj ->
                 TypeChangedCase -> pure TypeChanged
             )
         <*> (obj .:? "filtered" >>= traverse (named "filter" (parseByName filterName)))
+        <*> testMarksOf obj
         <*> (obj .: "hunks" >>= traverse hunkOf)
+
+{- | A file's @review-test@ attribute as @test_attr@, @set@ or @unset@, and
+its Rust test spans as @test_spans@, new-side @start@ to @end@ lines.
+-}
+testMarksData :: TestMarks -> Series
+testMarksData marks =
+    foldMap ("test_attr" .=) (testAttrName marks.testAttr)
+        <> case marks.testSpans of
+            [] -> mempty
+            spans -> pair "test_spans" (list testSpanEncoding spans)
+
+testMarksOf :: Object -> Parser TestMarks
+testMarksOf obj =
+    TestMarks
+        <$> ( obj .:? "test_attr"
+                >>= maybe (pure Noise.Unspecified) (named "test attribute" testAttrNamed)
+            )
+        <*> (obj .:? "test_spans" >>= maybe (pure []) (traverse testSpanOf))
+  where
+    testAttrNamed raw =
+        find ((== Just raw) . testAttrName) [minBound .. maxBound]
+
+-- | Unspecified, the default, is never written.
+testAttrName :: Noise.AttrState -> Maybe Text
+testAttrName = \case
+    Noise.Set -> Just "set"
+    Noise.Unset -> Just "unset"
+    Noise.Unspecified -> Nothing
+
+testSpanEncoding :: Review.Lines -> Encoding
+testSpanEncoding span' =
+    pairs
+        ( "start" .= Review.lineNumber (Review.linesStart span')
+            <> "end" .= Review.lineNumber (Review.linesEnd span')
+        )
+
+testSpanOf :: Value -> Parser Review.Lines
+testSpanOf = withObject "test span" $ \obj -> do
+    start <- obj .: "start" >>= lineOf
+    end <- obj .: "end" >>= lineOf
+    if end < start
+        then fail "a test span ends at its start or past it"
+        else pure (Review.spanning start end)
+  where
+    lineOf n =
+        ijsonNatural n >>= maybe (fail "a line counts from 1") pure . Review.lineFrom
 
 hunkEncoding :: Hunk -> Encoding
 hunkEncoding hunk = pairs ("start" .= hunk.start <> "count" .= hunk.count)
@@ -2397,3 +2543,150 @@ opText = \case
     Background -> "background"
     Spawner -> "spawner"
     Continuer -> "continuer"
+
+{- | The PR's conversation, optional beside the gathered @body@ of
+@earlier_threads@. Each comment's author and association are stored, so the
+decoder runs 'Conversation.trusted' again: no text it would leave out reads
+back.
+-}
+conversationEncoding :: Conversation.Conversation -> Encoding
+conversationEncoding c =
+    pairs $
+        pair "entries" (list entryEncoding c.entries)
+            <> pair "threads" (list threadEncoding c.threads)
+            <> "bullets_not_read" .= c.bulletsNotRead
+            <> "comments_not_read" .= c.commentsNotRead
+            <> "reviews_not_read" .= c.reviewsNotRead
+            <> "threads_not_read" .= c.threadsNotRead
+            <> "untrusted" .= c.untrusted
+  where
+    entryEncoding e = pairs ("kind" .= entryKindText e.kind <> commentData e.comment)
+    threadEncoding t =
+        pairs $
+            ( case t.file of
+                Conversation.AtPath path -> "path" .= Review.pathText path
+                Conversation.AtOddPath raw -> "odd_path" .= raw
+            )
+                <> ( case t.anchor of
+                        Conversation.OnLine n -> "line" .= n
+                        Conversation.OnFile -> mempty
+                   )
+                <> "resolved" .= t.resolved
+                <> "outdated" .= t.outdated
+                <> pair "comments" (list (pairs . commentData) t.comments)
+                <> "not_read" .= t.notRead
+                <> "untrusted" .= t.untrusted
+
+commentData :: Conversation.Trusted Conversation.Comment -> Series
+commentData t =
+    bylineData c.author c.association
+        <> "created_at" .= Field.encode Field.time c.createdAt
+        <> "body" .= c.body
+        <> visibilityData c.visibility
+  where
+    c = Conversation.trustedValue t
+
+-- | An app bot's comment: its login, time, body and whether it is hidden.
+botData :: Conversation.BotComment -> Series
+botData b =
+    "login" .= b.login
+        <> "created_at" .= Field.encode Field.time b.createdAt
+        <> "body" .= b.body
+        <> visibilityData b.visibility
+
+-- | 'botData''s inverse.
+botOf :: Object -> Parser Conversation.BotComment
+botOf o =
+    Conversation.BotComment
+        <$> o .: "login"
+        <*> (o .: "created_at" >>= named "time" (Field.decode Field.time))
+        <*> o .: "body"
+        <*> visibilityOf o
+
+visibilityData :: Conversation.Visibility -> Series
+visibilityData = \case
+    Conversation.Shown -> mempty
+    Conversation.Hidden reason ->
+        "hidden" .= True
+            <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
+
+-- | 'visibilityData''s inverse.
+visibilityOf :: Object -> Parser Conversation.Visibility
+visibilityOf o =
+    o .:? "hidden" >>= \case
+        Nothing -> pure Conversation.Shown
+        Just True -> Conversation.Hidden . fmap Conversation.Reason <$> o .:? "hidden_reason"
+        Just False -> fail "\"hidden\" is true or left out"
+
+-- | Who wrote a text: ours (@viewer@) or by a @login@, and their tie to the repository.
+bylineData :: Conversation.Author -> Conversation.Association -> Series
+bylineData author association =
+    ( case author of
+        Conversation.Viewer -> "viewer" .= True
+        Conversation.Login login -> "login" .= login
+    )
+        <> "association" .= Conversation.associationText association
+
+-- | 'bylineData''s inverse.
+bylineOf :: Object -> Parser (Conversation.Author, Conversation.Association)
+bylineOf o = do
+    viewer <- o .:? "viewer"
+    login <- o .:? "login"
+    author <- case (viewer, login) of
+        (Just True, Nothing) -> pure Conversation.Viewer
+        (Nothing, Just name) -> pure (Conversation.Login name)
+        _ -> fail "a text is ours (\"viewer\") or by a \"login\""
+    association <- Conversation.associationOf <$> o .: "association"
+    pure (author, association)
+
+entryKindText :: Conversation.EntryKind -> Text
+entryKindText = \case
+    Conversation.PrComment -> "comment"
+    Conversation.ReviewBody -> "review"
+
+conversationOf :: Value -> Parser Conversation.Conversation
+conversationOf = withObject "conversation" $ \obj ->
+    Conversation.Conversation
+        <$> (obj .: "entries" >>= traverse entryOf)
+        <*> (obj .: "threads" >>= traverse threadOf)
+        -- Stored beside the conversation: the caller reads them.
+        <*> pure []
+        <*> obj .: "bullets_not_read"
+        <*> (obj .: "comments_not_read" >>= ijsonNatural)
+        <*> (obj .: "reviews_not_read" >>= ijsonNatural)
+        <*> (obj .: "threads_not_read" >>= ijsonNatural)
+        <*> (obj .: "untrusted" >>= ijsonNatural)
+  where
+    entryOf = withObject "entry" $ \o ->
+        Conversation.Entry
+            <$> (o .: "kind" >>= named "entry kind" (parseByName entryKindText))
+            <*> trustedOf o
+    -- The owner is rebuilt from the comments, never stored: they cannot disagree.
+    threadOf = withObject "thread" $ \o -> do
+        comments <- o .: "comments" >>= traverse (withObject "comment" trustedOf)
+        Conversation.ReviewThread
+            <$> ( o .:? "path" >>= \case
+                    Just path -> Conversation.AtPath <$> pathNamed path
+                    Nothing -> Conversation.AtOddPath <$> o .: "odd_path"
+                )
+            <*> ( maybe Conversation.OnFile Conversation.OnLine
+                    <$> (o .:? "line" >>= traverse ijsonNatural)
+                )
+            <*> o .: "resolved"
+            <*> o .: "outdated"
+            <*> pure (threadOwner (map Conversation.trustedValue comments))
+            <*> pure comments
+            <*> (o .: "not_read" >>= ijsonNatural)
+            <*> (o .: "untrusted" >>= ijsonNatural)
+    trustedOf o = do
+        (author, association) <- bylineOf o
+        createdAt <- o .: "created_at" >>= named "time" (Field.decode Field.time)
+        body <- o .: "body"
+        visibility <- visibilityOf o
+        maybe
+            (fail "a comment the gather would not trust")
+            pure
+            ( Conversation.trusted
+                id
+                Conversation.Comment {author, association, createdAt, body, visibility}
+            )

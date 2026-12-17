@@ -945,6 +945,25 @@ seed() {
   [ "$output" = "harness-dry-run/toy"$'\t'"add a"$'\t'"b"$'\t'"$(origin rev-parse main)"$'\t'"$(origin rev-parse a)"$'\t0' ]
 }
 
+@test "api graphql Gather gives the PR's author as the viewer, the owner, and when it was opened" {
+  pr_adding a
+
+  run gather 1 --jq '.data.repository.pullRequest | [.viewerDidAuthor, .author.login, .authorAssociation, (.createdAt | fromdateiso8601 | type)] | @tsv'
+
+  [ "$status" -eq 0 ]
+  [ "$output" = $'true\tharness-dry-run\tOWNER\tnumber' ]
+}
+
+@test "api graphql Gather takes a PR stored with no author or createdAt as the owner's, opened now" {
+  pr_adding a
+  seed 'del(.author, .createdAt)'
+
+  run gather 1 --jq '.data.repository.pullRequest | [.viewerDidAuthor, .author.login, (.createdAt | fromdateiso8601 | type)] | @tsv'
+
+  [ "$status" -eq 0 ]
+  [ "$output" = $'true\tharness-dry-run\tnumber' ]
+}
+
 @test "api graphql Gather gives the reviews, the owner's as the viewer's" {
   pr_adding a
   HARNESS_DRY_RUN_AS_OWNER=1 gh pr review 1 --approve 2>/dev/null

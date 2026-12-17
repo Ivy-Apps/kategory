@@ -19,7 +19,7 @@ module State.Protocol.Attempt (
 
 import Data.Foldable (toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -35,18 +35,23 @@ import State.Protocol.Handback (
     parseHandback,
     proseLines,
     refusalText,
+    tokenPayload,
  )
 import State.Requirement.Id (RequirementId)
 import State.Review.Finding (Finding (..), FindingId, Path, findingIdText)
 import State.Review.Handback (
     Concern (..),
+    Repair,
     ReviewBlock (..),
     VerdictBlock (..),
     VerdictError (..),
+    foundFinding,
+    foundRepairs,
     omission,
     parseBlock,
     parseVerdicts,
     renderBlockError,
+    verdictRepairs,
  )
 import State.Review.Log (DiffFile (..), Raise (..), RaisedIn (..), ReviewLog)
 import State.Review.Log qualified as Log
@@ -55,7 +60,13 @@ import State.Review.Slot (Placed (..), Slot (..))
 import State.Review.Verification (Verification, VerifyRefusal, renderRefusal)
 import State.Run.Event (
     AgentRole,
-    Event (FileReviewed, FindingRaised, FindingVerified, RequirementJudged),
+    Event (
+        FileReviewed,
+        FindingRaised,
+        FindingVerified,
+        Observed,
+        RequirementJudged
+    ),
     Op (Continuer),
     SpanId,
     TokenWord (..),
@@ -63,10 +74,12 @@ import State.Run.Event (
  )
 import State.Run.Gap (GapArea)
 import State.Run.Id (AgentId)
+import State.Run.Observation (Observation (HandbackRepaired))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.Fan qualified as Fan
 
 -- | What settling an attempt of a slot reads besides its hand-back.
 data AttemptCtx = AttemptCtx
@@ -188,28 +201,40 @@ settleAttempt ctx here agent refusal message =
     said = fromMaybe ReadyWord (lineOneWord message)
     (block, errors) =
         parseBlock ctx.diffFiles ctx.listed (Text.unlines (proseLines message))
-    events = blockEvents ctx block
+    events = blockEvents ctx agent block
     (told, unread) = case said of
         ReadyWord -> (readWord ctx.handover block.coverage, errors)
         other -> (other, filter (not . omission) errors)
     trailers = either (pure . refusalText) (const []) (parseHandback message)
 
 {- | The block as events: each file read, each finding under its fresh id in
-its @F<k>@ order, raised by the attempt's span, then each requirement's verdict.
+its @F<k>@ order, raised by the attempt's span, each followed by the repairs
+reading it took, then each requirement's verdict.
 -}
-blockEvents :: AttemptCtx -> ReviewBlock -> [Event]
-blockEvents ctx block =
+blockEvents :: AttemptCtx -> AgentRole -> ReviewBlock -> [Event]
+blockEvents ctx agent block =
     [ FileReviewed ctx.slot.reviewer ctx.slot.shard path
     | path <- Set.toList (Set.fromList block.coverage)
     ]
-        <> zipWith
-            ( \fid finding -> FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
+        <> concat
+            ( zipWith
+                ( \fid found ->
+                    withRepairs agent fid (foundRepairs found) $
+                        FindingRaised
+                            (At (ThisRound ctx.slot.shard ctx.by))
+                            (foundFinding found) {id = fid}
+                )
+                ctx.freshIds
+                (sortOn ((.id) . foundFinding) block.findings)
             )
-            ctx.freshIds
-            (sortOn (.id) block.findings)
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
+
+-- | An event read from an agent's hand-back about a finding, then each repair reading it took.
+withRepairs :: AgentRole -> FindingId -> [Repair] -> Event -> [Event]
+withRepairs agent fid repairs event =
+    event : map (Observed . HandbackRepaired agent fid) repairs
 
 -- | @AWAIT@ while files the slot must read stay unread after this attempt, else @READY@.
 readWord :: Log.Remaining -> [Path] -> TokenWord
@@ -229,7 +254,8 @@ data Checked
     deriving stock (Eq, Show)
 
 {- | How a verifier group's attempt settles: a 'FindingVerified' for each
-verdict that passed, kept however it settles; @READY@ once every finding of
+verdict that passed, kept however it settles, each followed by the repair
+reading its line took; @READY@ once every finding of
 the group has a verdict, logged before or passed here; else rejected, its
 reason naming each finding still without one and why, which its retry
 reads. A head that did not fetch rejects it with that reason.
@@ -250,7 +276,14 @@ settleVerdicts findings logged message = \case
             (knownNonBlank ("the head did not fetch to check the verdicts: " <> why))
         )
     Checked checked ->
-        ( [FindingVerified fid verdict | (fid, Right verdict) <- checked]
+        ( concat
+            [ withRepairs
+                Fan.verifier
+                fid
+                (foldMap verdictRepairs (Map.lookup fid written))
+                (FindingVerified fid verdict)
+            | (fid, Right verdict) <- checked
+            ]
         , maybe
             (Told ReadyWord)
             ( Rejected
@@ -270,8 +303,19 @@ settleVerdicts findings logged message = \case
             (Just (Left refusal), _) -> renderRefusal refusal
             (_, Just line) -> "its line does not fit the grammar: " <> line
             _ -> "no verdict"
-    malformed = [(fid, line) | MalformedVerdict fid line <- (verdictsOf message).errors]
+    VerdictBlock written errors = verdictsOf findings message
+    malformed = [(fid, line) | MalformedVerdict fid line <- errors]
 
--- | A verifier's verdicts below its hand-back's line 1 ('parseVerdicts').
-verdictsOf :: Text -> VerdictBlock
-verdictsOf = parseVerdicts . Text.unlines . proseLines
+{- | A verifier group's verdicts in its hand-back ('parseVerdicts'): below
+line 1, then line 1's text after its token word as a fallback.
+-}
+verdictsOf :: NonEmpty FindingId -> Text -> VerdictBlock
+verdictsOf findings message =
+    parseVerdicts
+        (sole findings)
+        (fromMaybe "" (tokenPayload message))
+        (Text.unlines (proseLines message))
+  where
+    sole = \case
+        fid :| [] -> Just fid
+        _ :| (_ : _) -> Nothing

@@ -56,6 +56,7 @@ import State.Review.Finding (
     Lines,
     Marker (..),
     Progress (..),
+    Stated (..),
     lineNumber,
     linesEnd,
     oneLine,
@@ -198,7 +199,8 @@ findingBody k =
     "Finding "
         <> tshow k
         <> ".\n\n"
-        <> renderMarker (FindingMarker (findingId ("2.blockers." <> tshow k)) (round' 2))
+        <> renderMarker
+            (FindingMarker (findingId ("2.blockers." <> tshow k)) (round' 2) Unstated)
 
 -- | A plan within the poster's caps.
 genPlan :: Gen PostPlan

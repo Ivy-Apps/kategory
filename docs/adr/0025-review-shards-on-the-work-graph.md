@@ -46,10 +46,20 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   is respawned as a skeptic.
 - **Readers see sources in `BodyKind` order**: the PR body, the risk, the
   repo's rules, the code context, the linked issue, the similar PRs, the
-  earlier threads. The plan lead reads all but the earlier threads; a
-  reviewer's packet holds all but the similar PRs
-  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs)).
-  A source cut at the advice cap names the `state sql` that reads it.
+  earlier threads, the ADR index. The plan lead reads them all. A
+  reviewer's packet holds all but the similar PRs. A verifier reads the
+  PR body only when its author is trusted (capped at 1500 chars), then the
+  repo's rules, the earlier threads and the ADR index (3433 each), 12600 in
+  all. Its earlier threads are its own view: the threads on its group's
+  files first, then the rest in time order, then app bots' comments. Ours
+  and the bots' are labelled unverified automated claims, quoted line by
+  line and capped at 600 chars. The view is fitted to its share before it
+  is fenced: claims drop first, then the longest human body is cut, then
+  humans drop
+  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs),
+  [`Conversation.hs`](../../programs/agents/kernel/review/State/Review/Conversation.hs)).
+  Only a quoted code line proves a finding. A source cut at its reader's
+  cap names the `state sql` that reads it.
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
   ([`Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
@@ -104,11 +114,13 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   its Coverage, Findings and Requirements blocks. The kernel parses them
   into the files it read, its findings and its requirement verdicts
   ([`Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
-  The parse is total: a finding's place reads leniently, a finding with
-  no severity stays Minor until triage, and what does not read becomes the
-  slot's concern, which the lead raises as findings or drops at triage. A
-  hand-back the log refuses counts as FAILED and is retried. A slot's
-  `Gap:` lines are logged however it settles.
+  The parse is total, as is the verifier's
+  ([Total parsing of model output](../../.claude/rules/agents-kernel.md#total-parsing-of-model-output)).
+  A finding's place reads leniently, a finding with no severity stays
+  Minor until triage, and what does not read becomes the slot's concern,
+  which the lead raises as findings or drops at triage. A hand-back the
+  log refuses counts as FAILED and is retried. A slot's `Gap:` lines are
+  logged however it settles.
 - **Unread files: Fuel decides whether, the backend decides how.** A
   locked lane's slot on a planned shard that left files unread is covered
   at Balanced and Max. At Low the files stay unread: the slot settles, and
@@ -129,14 +141,27 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
     of the hand-back that left the files. Past that window `state await`
     records `reviewer_stopped`, and a late hand-back changes nothing.
 - **The merge verdict is a join.** The worst kept severity sets it, and a
-  Not met requirement makes it at least Changes needed. Unverified sets
-  nothing. In `pr-review` only a verifier's proof blocks: a proven finding
-  counts at the verifier's severity, an unproven Blocker or Major is shown
-  but never blocks, and a disproven one is dropped
-  ([`Verification.hs`](../../programs/agents/kernel/review/State/Review/Verification.hs)).
-  A review short of the data a verdict needs gives none: `Incomplete`,
-  with each shortfall
+  Not met requirement makes it at least Changes needed in an engineer's
+  child review; in `pr-review` it alone never changes the verdict.
+  Unverified sets nothing. A review short of the data a verdict needs gives none:
+  `Incomplete`, with each shortfall
   ([`Finding.hs`](../../programs/agents/kernel/review/State/Review/Finding.hs)).
+- **`pr-review` is precise over recall.** A finding posted inline or
+  counted is proven and serious; when unsure, the review stays quiet.
+  - Only Proven counts. A verifier-proven finding posts inline and counts
+    at the verifier's severity. An unproven or never-checked one goes to a
+    collapsed list and never counts. A disproven one is dropped
+    ([`Verification.hs`](../../programs/agents/kernel/review/State/Review/Verification.hs)).
+  - A triage Blocker or Major the verifiers leave unsettled is a
+    shortfall: the verdict is `Incomplete`, never Mergeable.
+  - Every finding carries one Exposure word: Unshipped, Exposed, Stored,
+    Published or Internal. At treatment the kernel clamps a finding's
+    severity to the lowest of the verifier's severity, its Exposure cap,
+    its category cap and its code cap. A finding whose every place is
+    test code is Unshipped. A missing or unparsed Exposure takes the
+    lowest cap. `bar.md` names the words; the kernel holds the caps.
+  - Requirement, rule, docs and ADR findings never block.
+  - The engineer flow's child review keeps its verdict and has no clamp.
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
   ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
@@ -163,8 +188,12 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `ReviewRunSpec.hs` |
 | Readers | the plan lead reads the similar PRs, a reviewer never | `test/flows/State/Review/BodyKindSpec.hs`, `test/run/State/Review/PacketSpec.hs` |
 | Pure packet | the same log gives a slot the same packet | `PacketSpec.hs` |
-| Verdict | the worst kept severity sets the verdict; Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
+| Verdict | the worst kept severity sets the verdict; in a `review`, Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
 | Total parse | any text reads as a block and its errors; every finding bullet is kept as a finding or as an error | `test/run/State/Review/HandbackSpec.hs` |
+| Only quieter | in `pr-review` the clamp never raises a finding's severity | `test/review/State/Review/ClampSpec.hs` |
+| Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `ClampSpec.hs`, `FindingSpec.hs` |
+| Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/RenderSpec.hs` |
+| Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `test/review/State/Review/RenderSpec.hs` |
 | Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
 ## Consequences
@@ -173,7 +202,12 @@ Test paths are under `programs/agents/kernel/` unless named in full.
   among them. The work graph needs no new scheduler.
 - A child review spends no lead turn before `review_plan`, and a
   standalone review spawns only the skeptic before it.
+- `pr-review` trades recall for precision. A real Blocker the verifier
+  cannot settle is not posted inline, and a real secret in a test fixture
+  posts as Minor.
 - Known gaps:
+  - Rust doctests and other in-file tests outside a `#[cfg(test)]` hunk
+    are not detected as test code.
   - Low Fuel's slot cap leaves little room for shards: every locked lane
     reviews every shard, so a big pull request at Low gets few shards.
   - The gather reads the repo's rules from the pull request's head, so a

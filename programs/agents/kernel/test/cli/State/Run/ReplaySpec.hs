@@ -294,7 +294,7 @@ spec = describe "an in-flight log, as stored" $ do
             [ fid
             | part <- toList (planOf (logOf afterTriage)).parts
             , comment <- Post.partInline part
-            , Just (Finding.FindingMarker fid _) <-
+            , Just (Finding.FindingMarker fid _ _) <-
                 [Finding.parseMarker (Post.bodyText comment.body)]
             ]
                 `shouldBe` [findingId "1.blockers.1"]
@@ -695,7 +695,7 @@ planOf logged = case Report.reviewReport
     logged
     (either (error . show) id (replay reviewGraph logged)) of
     Left refusal -> error ("the review does not report: " <> show refusal)
-    Right report -> case report.headSha of
+    Right report -> case Report.reportHead report of
         Nothing -> error "the fixture's gather read no head"
         Just sha -> Report.postPlan sha report
 

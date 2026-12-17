@@ -164,10 +164,11 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
+import State.Review.ConversationGen (genAssociation, genAuthor, genConversation)
 import State.Review.FindingGen (requirementId)
 import State.Review.FindingGen qualified as Review
 import State.Review.Fixtures qualified as ReviewFixture
-import State.Review.Handback (Concern (..))
+import State.Review.Handback (Concern (..), Repair (..))
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (LockedReviewer (..), Reviewer (..), reviewerId)
@@ -456,7 +457,15 @@ genObservation =
             <*> Gen.maybe (SpanId <$> genIJsonNatural)
             <*> genHandbackRefusal
             <*> genText
+        , HandbackRepaired
+            <$> genAgentRole
+            <*> Review.genFindingId
+            <*> genRepair
         ]
+
+-- | Any repair, of every case.
+genRepair :: Gen Repair
+genRepair = Gen.choice [ExposureUnread <$> genText, VerdictReread <$> genText]
 
 -- | The main agent or a subagent.
 genKey :: Gen Key
@@ -879,7 +888,10 @@ genShard =
 genSource :: Gen Log.Source
 genSource = Gen.enumBounded >>= genSourceOf
 
--- | A source of the kind: the diff's index of a few files, or a text, empty too.
+{- | A source of the kind: the diff's index of a few files, or a text, empty
+too. Earlier threads are a text, as an older kernel logged them, or the
+conversation; the PR body a text so, or the description with its author.
+-}
 genSourceOf :: Log.SourceKind -> Gen Log.Source
 genSourceOf = \case
     Log.DiffIndexKind ->
@@ -891,6 +903,16 @@ genSourceOf = \case
                     <*> Gen.list (Range.linear 0 3) genDiffFile
                     <*> Gen.maybe genLines
                 )
+    Log.BodyOf Log.EarlierThreads ->
+        Gen.choice
+            [ Log.Body Log.EarlierThreads <$> genText
+            , Log.Conversation <$> genConversation genText
+            ]
+    Log.BodyOf Log.PrBody ->
+        Gen.choice
+            [ Log.Body Log.PrBody <$> genText
+            , Log.Description <$> genAuthor <*> genAssociation <*> genText
+            ]
     Log.BodyOf kind -> Log.Body kind <$> genText
 
 genLineCounts :: Gen LineCounts
@@ -917,6 +939,7 @@ genDiffFile =
             , pure Log.TypeChanged
             ]
         <*> Gen.maybe Gen.enumBounded
+        <*> Review.genTestMarks
         <*> Gen.list (Range.linear 0 3) (Hunk <$> genIJsonNatural <*> genIJsonNatural)
 
 -- | The slice of this id waiting on these, briefed to build it.

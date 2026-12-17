@@ -36,3 +36,20 @@ long-term design.**
 - **The Haskell `state` code is the source of truth for the flow.** Nix
   holds only data that Haskell lacks: `flows/steps.nix` names no step's
   types or outcomes, which the kernel's layers already state.
+
+## Total parsing of model output
+
+**Free text a model hands back parses to a value, always.** Weak models
+mis-escape quotes and drop fields, and one bad escape must not lose a real
+finding.
+
+- Scope: the free text of a hand-back, such as review findings, verifier
+  verdicts and Exposure words. Protocol input keeps its refusals: commands,
+  outcome names, line 1 and a strict run's hatches (ADR 0026).
+- Repair escapes, default a missing field and never reject on format alone
+  ([RFC 9413 §4.1](https://www.rfc-editor.org/rfc/rfc9413#section-4.1)
+  says why).
+- Log each real repair as an observation, so the cause gets fixed
+  ([RFC 9413 §5](https://www.rfc-editor.org/rfc/rfc9413#section-5)).
+- A missing or unparsed value falls to the quiet side: it never blocks.
+- Property-test each parser on junk input: any text yields a value.

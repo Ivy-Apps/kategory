@@ -84,6 +84,7 @@ module State.Review.Log (
     bodyKindText,
     Diff (..),
     DiffFile (..),
+    locationCode,
     Change (..),
     ChangeCase (..),
     changeCase,
@@ -102,11 +103,13 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Fuel (Fuel)
+import State.FlowName (ReviewedFlow)
 import State.LineCounts (Lines)
 import State.Requirement.Id (RequirementId)
-import State.Review.BodyKind (BodyKind (..), bodyKindText)
+import State.Review.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
 import State.Review.Cause (CauseId, Listing, Owner, noListing)
 import State.Review.Cause qualified as Cause
+import State.Review.Conversation (Association, Author, Conversation)
 import State.Review.Finding (
     Category (Requirement),
     ConcernId (..),
@@ -121,6 +124,7 @@ import State.Review.Finding (
     FindingNo,
     Line,
     LineCount (..),
+    Location,
     Path,
     Round,
     Shortfall (..),
@@ -142,6 +146,7 @@ import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
 import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
+import State.Review.TestCode (Code, TestMarks, codeIn)
 import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
 import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
@@ -297,12 +302,20 @@ gathered origin source log' =
   where
     kind = sourceKind source
 
--- | Refused, naming them, while any kind of source is missing: a gather is total.
+{- | Refused, naming them, while any required kind of source is missing
+('requiredAtGather'): a gather is total over those. An optional kind may
+never be logged.
+-}
 gatherComplete :: ReviewLog -> Either Refusal ()
 gatherComplete log' =
-    case nonEmpty (filter (`Map.notMember` log'.sources) [minBound .. maxBound]) of
+    case nonEmpty (filter missing [minBound .. maxBound]) of
         Nothing -> Right ()
-        Just missing -> Left (GatherIncomplete missing)
+        Just kinds -> Left (GatherIncomplete kinds)
+  where
+    missing kind = required kind && Map.notMember kind log'.sources
+    required = \case
+        DiffIndexKind -> True
+        BodyOf kind -> requiredAtGather kind
 
 {- | A shard joins the plan, unless a file was read or a finding raised in
 the whole diff. The same shard again is a no-op.
@@ -544,6 +557,8 @@ diffOf :: ReviewLog -> Maybe Diff
 diffOf log' = case Map.lookup DiffIndexKind log'.sources of
     Just (_, DiffIndex diff) -> Just diff
     Just (_, Body _ _) -> Nothing
+    Just (_, Conversation _) -> Nothing
+    Just (_, Description {}) -> Nothing
     Nothing -> Nothing
 
 {- | The reviewer read the file in the shard: the whole diff while none is
@@ -965,15 +980,16 @@ data SlotStanding
       LiveUnsettled
     deriving stock (Eq, Show)
 
-{- | The view the posted review shows: the PR, the fuel, the run's facts,
-the lead's assessment, the requirements' verdicts and the review's staffing,
-given, and the rest, the round too, from the log. A verdict shows the reason
-of the latest reviewer that judged its requirement ('judged'), alone when
-none did. Refused, as
+{- | The view the posted review shows: the flow, the PR, the fuel, the run's
+facts, the lead's assessment, the requirements' verdicts and the review's
+staffing, given, and the rest, the round too, from the log. A verdict shows
+the reason of the latest reviewer that judged its requirement ('judged'),
+alone when none did. Refused, as
 'settled' is, while any finding or concern has no decision: the review shows
 a decision on each, so no 'Shortfall' names an undecided one.
 -}
 reviewView ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -982,14 +998,16 @@ reviewView ::
     Staffing ->
     ReviewLog ->
     Either Refusal ReviewView
-reviewView pr fuel ran assessment verdicts staffing log' =
-    viewOf pr fuel ran assessment verdicts staffing log' . decided <$> settled log'
+reviewView flow pr fuel ran assessment verdicts staffing log' =
+    viewOf flow pr fuel ran assessment verdicts staffing log' . decided
+        <$> settled log'
 
 {- | The view as far as the review got: 'reviewView''s, with the findings
 the lead decided so far alone. Never refused, so an unfinished run shows its
 latest stage; a finding raised after triage is undecided, so never shown.
 -}
 latestView ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -998,8 +1016,9 @@ latestView ::
     Staffing ->
     ReviewLog ->
     ReviewView
-latestView pr fuel ran assessment verdicts staffing log' =
+latestView flow pr fuel ran assessment verdicts staffing log' =
     viewOf
+        flow
         pr
         fuel
         ran
@@ -1010,6 +1029,7 @@ latestView pr fuel ran assessment verdicts staffing log' =
         (rights (map decisionOf (Map.elems log'.found)))
 
 viewOf ::
+    ReviewedFlow ->
     Url ->
     Fuel ->
     RunFacts ->
@@ -1019,10 +1039,12 @@ viewOf ::
     ReviewLog ->
     [(Finding FindingId, Decision)] ->
     ReviewView
-viewOf pr fuel ran assessment verdicts staffing log' findings =
+viewOf flow pr fuel ran assessment verdicts staffing log' findings =
     ReviewView
-        { round = currentRound log'
+        { flow
+        , round = currentRound log'
         , pr
+        , headSha = reviewedHead log'
         , fuel
         , ran
         , assessment
@@ -1046,6 +1068,7 @@ viewOf pr fuel ran assessment verdicts staffing log' findings =
         , shortfalls = shortfalls staffing (filesRead <$ diffOf log')
         , verifications = log'.verifications
         , standings = staffing.standings
+        , testMarks = fileMarks (diffFiles log')
         }
   where
     -- The diff's files alone: a file read for context is no changed file checked.
@@ -1145,8 +1168,18 @@ sourceOriginText = \case
     Gathered -> "gathered"
     Inherited -> "inherited"
 
--- | What the reviewers read besides the code: the diff's index, or a text of one kind.
-data Source = DiffIndex Diff | Body BodyKind Text
+{- | What the reviewers read besides the code: the diff's index, a text of
+one kind, the PR's conversation as data, which stands for the
+'EarlierThreads' kind, or the PR's description with its author and their
+tie to the repository, which stands for the 'PrBody' kind. A log an older
+kernel wrote holds either kind as a text. A gather logs each required kind
+once and an optional one only when found ('gatherComplete').
+-}
+data Source
+    = DiffIndex Diff
+    | Body BodyKind Text
+    | Conversation Conversation
+    | Description Author Association Text
     deriving stock (Eq, Show)
 
 {- | The diff under review as gather read it: the ref it was read from,
@@ -1194,6 +1227,8 @@ sourceKind :: Source -> SourceKind
 sourceKind = \case
     DiffIndex _ -> DiffIndexKind
     Body kind _ -> BodyOf kind
+    Conversation _ -> BodyOf EarlierThreads
+    Description {} -> BodyOf PrBody
 
 -- | As the log's @source@ key spells it.
 sourceKindText :: SourceKind -> Text
@@ -1202,11 +1237,26 @@ sourceKindText = \case
     BodyOf kind -> bodyKindText kind
 
 {- | A file of the diff: how it changed, the filter that marked it, if one
-did, and its hunks.
+did, what marks its test code, and its hunks.
 -}
 data DiffFile = DiffFile
-    {path :: Path, change :: Change, filtered :: Maybe Filter, hunks :: [Hunk]}
+    { path :: Path
+    , change :: Change
+    , filtered :: Maybe Filter
+    , marks :: TestMarks
+    , hunks :: [Hunk]
+    }
     deriving stock (Eq, Show)
+
+{- | Whether a location is test code, by the marks gather read of its file in
+the diff. A path outside the diff has none: its path alone decides.
+-}
+locationCode :: [DiffFile] -> Location -> Code
+locationCode = codeIn . fileMarks
+
+-- | What marks each diff file's test code, by its path.
+fileMarks :: [DiffFile] -> Map Path TestMarks
+fileMarks files = Map.fromList [(file.path, file.marks) | file <- files]
 
 -- | A file's change as @git diff --name-status@ tells it: a rename or copy from its source path.
 data Change = Added | Modified | Deleted | Renamed Path | Copied Path | TypeChanged

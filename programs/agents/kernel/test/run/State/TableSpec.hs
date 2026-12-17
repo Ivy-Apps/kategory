@@ -173,6 +173,26 @@ spec = describe "State.Table" $ do
             (KeyMap.insert "fix_slice" (setField "runner" "10x" (rowNamed "fix_slice")) rows)
             `shouldBe` ["fix_slice: 10x leads a flow, so it runs no step as a subagent"]
 
+    it "refuses references on every row but the reviewers step's" $
+        [ reparse
+            (KeyMap.insert key (setValue "references" someReferences (rowNamed key)) rows)
+        | key <- KeyMap.keys rows
+        , key /= "review_group"
+        ]
+            `shouldBe` [ [Key.toText key <> ": only the reviewers step lists references"]
+                       | key <- KeyMap.keys rows
+                       , key /= "review_group"
+                       ]
+
+    it "reads references on the reviewers step" $
+        reparse
+            ( KeyMap.insert
+                "review_group"
+                (setValue "references" someReferences (rowNamed "review_group"))
+                rows
+            )
+            `shouldBe` []
+
     it "refuses a row for no step" $
         reparse (KeyMap.insert "deploy" (rowNamed "fix") rows)
             `shouldBe` ["deploy: no such step"]
@@ -198,6 +218,7 @@ spec = describe "State.Table" $ do
                 `shouldBe` ["review.rows: no layer reads this outcome"]
   where
     deferral = "in the background or not as its SPAWN line says"
+    someReferences = Array (pure (String "- a.md - always"))
     asObject = \case
         Object obj -> Just obj
         _ -> Nothing

@@ -9,6 +9,16 @@ module State.Review.Finding (
     severityText,
     parseSeverity,
     severityName,
+    Blocking (..),
+    NonBlocking (..),
+    blocking,
+    Exposure (..),
+    exposureText,
+    exposureName,
+    exposureOf,
+    Stated (..),
+    statedName,
+    bareWord,
     Round,
     roundFrom,
     firstRound,
@@ -119,10 +129,13 @@ module State.Review.Finding (
     Fingerprint,
     fingerprintText,
     fingerprint,
+    TitleKey,
+    titleKey,
+    titleKeyText,
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Char (isSpace)
+import Data.Char (isAlphaNum, isSpace)
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -172,6 +185,73 @@ parseSeverity = parseByNameAnyCase severityText
 -- | As the log and the store spell it, lowercase: @major@.
 severityName :: Severity -> Text
 severityName = Text.toLower . severityText
+
+-- | The severities that would block a merge, had they been proven.
+data Blocking = BlockingBlocker | BlockingMajor
+    deriving stock (Eq, Show)
+
+-- | The severities that never block a merge.
+data NonBlocking = NonBlockingMinor | NonBlockingNit
+    deriving stock (Eq, Show)
+
+-- | Whether a severity would block a merge, had it been proven: the one place that says which do.
+blocking :: Severity -> Either NonBlocking Blocking
+blocking = \case
+    Blocker -> Right BlockingBlocker
+    Major -> Right BlockingMajor
+    Minor -> Left NonBlockingMinor
+    Nit -> Left NonBlockingNit
+
+{- | Who the flaw reaches if it ships, as the reviewer judged it. Clamp caps
+the severity by it; the first case that holds wins, in this order.
+-}
+data Exposure
+    = -- | Only test code: no build ships it.
+      Unshipped
+    | -- | An outsider with no repo access or secrets can trigger it or read the leak.
+      Exposed
+    | -- | Data outlives the process: a database, file, device storage, queue or log.
+      Stored
+    | -- | Outside code or an older deployed build calls or parses it: an HTTP API, events, a public library, a CLI.
+      Published
+    | -- | None of the above.
+      Internal
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | As a hand-back and a brief spell it: @Stored@.
+exposureText :: Exposure -> Text
+exposureText = \case
+    Unshipped -> "Unshipped"
+    Exposed -> "Exposed"
+    Stored -> "Stored"
+    Published -> "Published"
+    Internal -> "Internal"
+
+-- | As the log spells it, lowercase: @stored@.
+exposureName :: Exposure -> Text
+exposureName = Text.toLower . exposureText
+
+{- | The name in any case, markdown and punctuation around it dropped:
+@**stored**.@ reads as 'Stored'. Any other word, a synonym too, reads as nothing.
+-}
+exposureOf :: Text -> Maybe Exposure
+exposureOf = parseByNameAnyCase exposureText . bareWord
+
+{- | The 'Exposure' a reviewer wrote for a finding, or none. Stored as said:
+'Unshipped' too, though clamp derives it from the code itself.
+-}
+data Stated = Stated Exposure | Unstated
+    deriving stock (Eq, Show)
+
+-- | As a report spells it: the exposure's 'exposureName', @unstated@ for none.
+statedName :: Stated -> Text
+statedName = \case
+    Stated exposure -> exposureName exposure
+    Unstated -> "unstated"
+
+-- | A word a model wrote, without the markdown and punctuation around it: @**Major**,@ is @Major@.
+bareWord :: Text -> Text
+bareWord = Text.dropAround (not . isAlphaNum)
 
 -- | A review round of one PR, from 1. Built by 'roundFrom' and 'parseRound' alone.
 newtype Round = Round Natural
@@ -441,6 +521,7 @@ data Finding i = Finding
     , title :: NonBlank
     , why :: NonBlank
     , fix :: NonBlank
+    , exposure :: Stated
     }
     deriving stock (Eq, Show, Functor)
 
@@ -722,12 +803,13 @@ data MergeVerdict = Mergeable | ChangesNeeded | DontMerge
     deriving stock (Eq, Ord, Show, Enum, Bounded)
     deriving (Semigroup, Monoid) via (Semigroup.Max MergeVerdict)
 
+-- | What a kept severity says about merging, by whether it blocks ('blocking').
 severityVerdict :: Severity -> MergeVerdict
-severityVerdict = \case
-    Blocker -> DontMerge
-    Major -> ChangesNeeded
-    Minor -> Mergeable
-    Nit -> Mergeable
+severityVerdict severity = case blocking severity of
+    Right BlockingBlocker -> DontMerge
+    Right BlockingMajor -> ChangesNeeded
+    Left NonBlockingMinor -> Mergeable
+    Left NonBlockingNit -> Mergeable
 
 {- | Only 'NotMet' blocks. 'Unverified' shows no defect: the reviewer could
 not settle it and says what would, for the reader to weigh.
@@ -768,6 +850,10 @@ data Shortfall
       LowCoverage Coverage
     | -- | The run is not terminal: it stopped at this stage, so no verdict is final.
       NotTerminal Stage
+    | {- | In a pr-review, the kept findings at Blocker or Major no verifier
+      settled: a proof could have blocked the merge, so no verdict holds.
+      -}
+      UnsettledFindings (NonEmpty FindingId)
     deriving stock (Eq, Ord, Show)
 
 {- | How many of the diff's files to review the reviewers read: none a
@@ -863,25 +949,27 @@ data PartComments = Uncounted | Counted Natural
 {- | The tag that closes what a round posted, so a later round reads it back:
 a finding, by its id, the round's summary, or one part of a review posted
 in several, by the head it reviewed, how far the review got and its
-comments. Each names the round that posted it.
+comments. Each names the round that posted it. A finding's also carries its
+'Exposure', so a later round clamps it as the reviewer stated it.
 -}
 data Marker
-    = FindingMarker FindingId Round
+    = FindingMarker FindingId Round Stated
     | SummaryMarker Round
     | PartMarker Sha Round Progress PartIndex PartComments
     deriving stock (Eq, Show)
 
 markerRound :: Marker -> Round
 markerRound = \case
-    FindingMarker _ posted -> posted
+    FindingMarker _ posted _ -> posted
     SummaryMarker posted -> posted
     PartMarker _ posted _ _ _ -> posted
 
 {- | The marker as an HTML comment: @<!-- review:F2.blockers.1 round:3 -->@,
+@<!-- review:F2.blockers.1 round:3 exposure:stored -->@,
 @<!-- review:summary round:3 -->@ or
 @<!-- review:part sha:<sha> progress:triaged part:1/2 comments:4 round:3 -->@,
-with no @comments:@ when 'Uncounted'. No part holds @--@ or @>@, so the
-comment is well formed.
+with no @exposure:@ when 'Unstated' and no @comments:@ when 'Uncounted'.
+No part holds @--@ or @>@, so the comment is well formed.
 -}
 renderMarker :: Marker -> Text
 renderMarker marker =
@@ -889,10 +977,16 @@ renderMarker marker =
         <> subject
         <> " round:"
         <> roundText (markerRound marker)
+        <> exposure
         <> " -->"
   where
+    exposure = case marker of
+        FindingMarker _ _ (Stated stated) -> exposureToken <> exposureName stated
+        FindingMarker _ _ Unstated -> ""
+        SummaryMarker _ -> ""
+        PartMarker {} -> ""
     subject = case marker of
-        FindingMarker fid _ -> "F" <> findingIdText fid
+        FindingMarker fid _ _ -> "F" <> findingIdText fid
         SummaryMarker _ -> "summary"
         PartMarker sha _ progress index comments ->
             Text.unwords
@@ -914,16 +1008,23 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
     final : _ -> do
         inner <- Text.stripPrefix "<!-- review:" final >>= Text.stripSuffix " -->"
         case Text.splitOn " round:" inner of
-            [subject, posted] -> do
-                round' <- parseRound posted
-                case Text.stripPrefix "F" subject of
-                    Just fid -> (`FindingMarker` round') <$> parseFindingId fid
-                    Nothing
-                        | subject == "summary" -> Just (SummaryMarker round')
-                        | otherwise -> parsePart round' subject
+            [subject, after] -> case Text.stripPrefix "F" subject of
+                Just fid -> do
+                    -- The exposure follows the round: split it off before reading the round.
+                    let (posted, exposure) = Text.breakOn exposureToken after
+                    FindingMarker
+                        <$> parseFindingId fid
+                        <*> parseRound posted
+                        <*> pure (statedIn exposure)
+                Nothing
+                    | subject == "summary" -> SummaryMarker <$> parseRound after
+                    | otherwise -> parseRound after >>= (`parsePart` subject)
             _ -> Nothing
     [] -> Nothing
   where
+    -- Lenient: a marker posted before it carried one, or an unknown word, reads as 'Unstated'.
+    statedIn exposure =
+        maybe Unstated Stated (Text.stripPrefix exposureToken exposure >>= exposureOf)
     -- Split on single spaces, not 'Text.words': exactly the text 'renderMarker' writes.
     parsePart round' subject = case Text.splitOn " " subject of
         ["part", sha, progress, index] -> partOf sha progress index (Just Uncounted)
@@ -946,6 +1047,10 @@ parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines bod
         parseCount = \case
             "0" -> Just 0
             raw -> parsePositive raw
+
+-- | What precedes a finding marker's 'Exposure', after its round.
+exposureToken :: Text
+exposureToken = " exposure:"
 
 {- | A finding's identity across rounds, for a tool that tracks it from one
 report to the next: the same file, rule and title give the same print,
@@ -970,8 +1075,21 @@ fingerprint finding =
                     "\NUL"
                     [ pathText (locationPath finding.location)
                     , ruleText (lane finding)
-                    , Text.unwords (Text.words (Text.toCaseFold (nonBlankText finding.title)))
+                    , titleKeyText (titleKey finding.title)
                     ]
                 )
             )
         )
+
+{- | A title as two findings compare it: case-folded, trimmed, inner
+whitespace one space. No Unicode normalisation: 'fingerprint' hashes this
+text, and its recipe v1 is frozen byte for byte.
+-}
+newtype TitleKey = TitleKey Text
+    deriving stock (Eq, Ord, Show)
+
+titleKey :: NonBlank -> TitleKey
+titleKey title = TitleKey (Text.unwords (Text.words (Text.toCaseFold (nonBlankText title))))
+
+titleKeyText :: TitleKey -> Text
+titleKeyText (TitleKey key) = key

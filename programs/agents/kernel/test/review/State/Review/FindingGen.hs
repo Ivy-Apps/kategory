@@ -1,12 +1,14 @@
 -- | Generators of the review domain: ids, places, findings and decisions.
 module State.Review.FindingGen (
     genSeverity,
+    genStated,
     genRound,
     genFindingNo,
     genLine,
     genLines,
     genPath,
     genLocation,
+    genTestMarks,
     genReviewerId,
     genSlot,
     genFindingId,
@@ -68,6 +70,7 @@ import State.Review.Finding (
     Severity,
     Shortfall (..),
     Stage,
+    Stated (..),
     cweIdFrom,
     findingNoFrom,
     lineFrom,
@@ -79,6 +82,7 @@ import State.Review.Finding (
  )
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
+import State.Review.TestCode (TestMarks (..))
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
@@ -151,6 +155,10 @@ genLines = Gen.choice [oneLine <$> genLine, spanning <$> genLine <*> genLine]
 
 genLocation :: Gen Location
 genLocation = Gen.choice [InFile <$> genPath, AtLines <$> genPath <*> genLines]
+
+-- | Any @review-test@ state, and up to three test spans.
+genTestMarks :: Gen TestMarks
+genTestMarks = TestMarks <$> Gen.enumBounded <*> Gen.list (Range.linear 0 3) genLines
 
 -- | Every lane, hyphenated names included, or a requirement group.
 genReviewerId :: Gen ReviewerId
@@ -254,11 +262,15 @@ genFindingUpTo most genId genAt =
         <*> genReviewTextUpTo most
         <*> genReviewTextUpTo most
         <*> genReviewTextUpTo most
+        <*> genStated
+
+genStated :: Gen Stated
+genStated = Gen.choice [Stated <$> Gen.enumBounded, pure Unstated]
 
 genMarker :: Gen Marker
 genMarker =
     Gen.choice
-        [ FindingMarker <$> genFindingId <*> genRound
+        [ FindingMarker <$> genFindingId <*> genRound <*> genStated
         , SummaryMarker <$> genRound
         , PartMarker
             <$> genSha

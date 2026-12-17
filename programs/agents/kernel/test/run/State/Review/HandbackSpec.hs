@@ -1,9 +1,12 @@
 -- | A reviewer's hand-back block: what it reads, what it refuses, and its round trip.
 module State.Review.HandbackSpec (spec) where
 
+import Data.Char (isDigit)
+import Data.Foldable (for_)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -12,23 +15,32 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Requirement.Id (RequirementId)
 import State.Review.Finding (
+    Exposure (..),
     Finding (..),
+    FindingId,
     FindingNo,
     Location (..),
     Path,
     Severity (..),
+    Stated (..),
     atLine,
+    findingIdText,
     findingNoText,
+    locationText,
     pathText,
+    severityText,
     spanning,
  )
 import State.Review.FindingGen (
+    genEvidence,
     genFinding,
     genFindingId,
     genFindingNo,
+    genFixVerdict,
     genLines,
     genPath,
     genReviewText,
+    genSeverity,
     genVerification,
  )
 import State.Review.Fixtures (
@@ -43,21 +55,35 @@ import State.Review.Fixtures (
  )
 import State.Review.Handback (
     BlockError (..),
+    ExposureRead (..),
+    ReadFinding,
+    ReadVerdict (..),
+    Repair (..),
     ReviewBlock (..),
     Section (..),
     VerdictBlock (..),
     VerdictError (..),
+    VerdictRead (..),
+    asStated,
     exampleBlock,
+    foundFinding,
+    keyLine,
     parseBlock,
     parseVerdicts,
+    readFinding,
     renderBlock,
     renderBlockError,
     renderVerdictLine,
+    verdictRepairs,
  )
 import State.Review.Verification (
+    Evidence (..),
     FixVerdict (..),
+    Quote (..),
     Reach (..),
     Verification (..),
+    evidenceOf,
+    quoteRefusal,
  )
 import State.Run.EventGen (genRequirementId)
 import State.Step.Artifact (
@@ -73,7 +99,7 @@ spec :: Spec
 spec = describe "State.Review.Handback" $ do
     describe "parseVerdicts" $ do
         it "reads a proven, an unproven and a disproven verdict, each by its finding" $
-            parseVerdicts
+            bodyVerdicts
                 ( Text.unlines
                     [ "1.tests.1 proven major at src/A.hs:12 \"  x = head xs\" reach src/Main.hs:3 src/A.hs:12 fix kept"
                     , "- 1.tests.2 unproven \"no caller reaches it\""
@@ -82,48 +108,50 @@ spec = describe "State.Review.Handback" $ do
                 )
                 `shouldBe` VerdictBlock
                     { verdicts =
-                        Map.fromList
-                            [
-                                ( findingId "1.tests.1"
-                                , Proven
-                                    Major
-                                    (quoted "src/A.hs" 12 "  x = head xs")
-                                    ( Just
-                                        ( Reach
-                                            ( atLine (path "src/Main.hs") (line 3)
-                                                :| [atLine (path "src/A.hs") (line 12)]
+                        asWritten
+                            <$> Map.fromList
+                                [
+                                    ( findingId "1.tests.1"
+                                    , Proven
+                                        Major
+                                        (quoted "src/A.hs" 12 "  x = head xs")
+                                        ( Just
+                                            ( Reach
+                                                ( atLine (path "src/Main.hs") (line 3)
+                                                    :| [atLine (path "src/A.hs") (line 12)]
+                                                )
                                             )
                                         )
+                                        FixKept
                                     )
-                                    FixKept
-                                )
-                            , (findingId "1.tests.2", Unproven (reason "no caller reaches it"))
-                            ,
-                                ( findingId "1.tests.3"
-                                , Disproven
-                                    (reason "the guard at line 2 \"holds\"")
-                                    (quoted "src/B.hs" 2 "if null xs")
-                                )
-                            ]
+                                , (findingId "1.tests.2", Unproven (reason "no caller reaches it"))
+                                ,
+                                    ( findingId "1.tests.3"
+                                    , Disproven
+                                        (reason "the guard at line 2 \"holds\"")
+                                        (quoted "src/B.hs" 2 "if null xs")
+                                    )
+                                ]
                     , errors = []
                     }
 
         it "keeps a quote holding double quotes whole, with an improved fix" $
-            ( parseVerdicts
+            ( bodyVerdicts
                 "1.tests.1 proven minor at src/A.hs:3 \"putStrLn \"hi\"\" fix improved \"use say\"\n"
             ).verdicts
                 `shouldBe` Map.singleton
                     (findingId "1.tests.1")
-                    ( Proven
-                        Minor
-                        (quoted "src/A.hs" 3 "putStrLn \"hi\"")
-                        Nothing
-                        (FixImproved (text "use say"))
+                    ( asWritten $
+                        Proven
+                            Minor
+                            (quoted "src/A.hs" 3 "putStrLn \"hi\"")
+                            Nothing
+                            (FixImproved (text "use say"))
                     )
 
         it
             "keeps each line it cannot read as an error, the first verdict on a finding standing"
-            $ parseVerdicts
+            $ bodyVerdicts
                 ( Text.unlines
                     [ "1.tests.1 unproven \"first\""
                     , "1.tests.1 unproven \"again\""
@@ -132,7 +160,8 @@ spec = describe "State.Review.Handback" $ do
                     ]
                 )
                 `shouldBe` VerdictBlock
-                    { verdicts = Map.singleton (findingId "1.tests.1") (Unproven (reason "first"))
+                    { verdicts =
+                        Map.singleton (findingId "1.tests.1") (asWritten (Unproven (reason "first")))
                     , errors =
                         [ RepeatedVerdict (findingId "1.tests.1")
                         , MalformedVerdict
@@ -142,11 +171,158 @@ spec = describe "State.Review.Handback" $ do
                         ]
                     }
 
-        it "reads back every verdict it renders" $ hedgehog $ do
+        it "reads a finding's verdict after a line on it that does not read" $
+            bodyVerdicts
+                ( Text.unlines
+                    [ "1.tests.1 proven major at src/A.hs \"x\" fix kept"
+                    , "1.tests.1 unproven \"no caller\""
+                    ]
+                )
+                `shouldBe` VerdictBlock
+                    { verdicts =
+                        Map.singleton
+                            (findingId "1.tests.1")
+                            (asWritten (Unproven (reason "no caller")))
+                    , errors =
+                        [ MalformedVerdict
+                            (findingId "1.tests.1")
+                            "1.tests.1 proven major at src/A.hs \"x\" fix kept"
+                        ]
+                    }
+
+        it "reads #74's escaped quote as written, a quote its file line passes" $ do
+            (bodyVerdicts issue74Escaped).verdicts
+                `shouldBe` Map.singleton
+                    (findingId "1.blockers.1")
+                    (asWritten (issue74Quoting issue74EscapedQuote))
+            quoteRefusal
+                (issue74Evidence issue74EscapedQuote)
+                (replicate 17 "" <> [issue74Line])
+                `shouldBe` Nothing
+
+        it "rereads #74's verdict with format slips to its proven blocker, a repair" $ do
+            let read' = Map.lookup (findingId "1.blockers.1") (bodyVerdicts issue74Slipped).verdicts
+            read'
+                `shouldBe` Just (ReadVerdict (issue74Quoting issue74Line) (Reread issue74Slipped))
+            foldMap verdictRepairs read' `shouldBe` [VerdictReread issue74Slipped]
+
+        describe "reads each slip a model makes, or knowingly gives no verdict" $
+            for_ slips $ \(written, expected) ->
+                it (Text.unpack written) $
+                    Map.lookup (findingId "1.blockers.1") (bodyVerdicts written).verdicts
+                        `shouldBe` (($ written) <$> expected)
+
+        it "reads back every verdict it renders, as written" $ hedgehog $ do
             fid <- forAll genFindingId
             verdict <- forAll genVerification
-            parseVerdicts (renderVerdictLine fid verdict)
-                === VerdictBlock (Map.singleton fid verdict) []
+            bodyVerdicts (renderVerdictLine fid verdict)
+                === VerdictBlock (Map.singleton fid (asWritten verdict)) []
+
+        it
+            "rereads a rendered verdict with syntax slips to the same verdict, its quote untouched"
+            $ hedgehog
+            $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genTrickyVerification
+                slipped <- forAll (genSlipped fid verdict)
+                bodyVerdicts slipped
+                    === VerdictBlock (Map.singleton fid (ReadVerdict verdict (Reread slipped))) []
+
+        it
+            "reads no proven verdict from a line missing its severity, place line or quote"
+            $ hedgehog
+            $ do
+                fid <- forAll genFindingId
+                severity <- forAll genSeverity
+                evidence <- forAll genEvidence
+                fix <- forAll genFixVerdict
+                let strict = renderVerdictLine fid (Proven severity evidence Nothing fix)
+                    place = locationText (atLine evidence.path evidence.line)
+                    Quote quote = evidence.quote
+                missing <-
+                    forAll $
+                        Gen.element
+                            [ Text.replace (" " <> severityText severity <> " at ") " at " strict
+                            , Text.replace (" " <> place <> " ") (" " <> pathText evidence.path <> " ") strict
+                            , Text.replace (" \"" <> nonBlankText quote <> "\"") "" strict
+                            ]
+                Map.lookup
+                    fid
+                    (bodyVerdicts (Text.replace " proven " " Proven " missing)).verdicts
+                    === Nothing
+
+        it "gives a verdict or an error for each line of any text" $ hedgehog $ do
+            lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
+            let block = bodyVerdicts (Text.unlines lines')
+            Map.size block.verdicts + length block.errors === length lines'
+
+        it
+            "gives a verdict or an error for line 1's text and each line below, for any group"
+            $ hedgehog
+            $ do
+                sole <- forAll (Gen.maybe genFindingId)
+                payload <- forAll genVerdictJunk
+                lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
+                let block = parseVerdicts sole payload (Text.unlines lines')
+                Map.size block.verdicts + length block.errors
+                    === length lines' + fromEnum (not (Text.null (Text.strip payload)))
+
+        it
+            "reads a group of one's verdict on line 1 with no id or a place for the id, reread"
+            $ hedgehog
+            $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                (payload, body) <- forAll (Gen.element (idStandIns verdict))
+                Map.lookup fid (parseVerdicts (Just fid) payload body).verdicts
+                    === Just (ReadVerdict verdict (Reread (Text.strip (payload <> body))))
+
+        it "never names a finding for a line with no id in a group of more than one" $
+            hedgehog $ do
+                verdict <- forAll genVerification
+                (payload, body) <- forAll (Gen.element (idStandIns verdict))
+                (parseVerdicts Nothing payload body).verdicts === Map.empty
+
+        it
+            "reads no verdict from a line below line 1 with no id or a place for the id"
+            $ hedgehog
+            $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                body <-
+                    forAll $
+                        Gen.element
+                            [ idlessLine verdict
+                            , placedLine verdict
+                            , "```\n" <> placedLine verdict <> "\n```"
+                            , "Verdict: " <> idlessLine verdict
+                            ]
+                (parseVerdicts (Just fid) "" body).verdicts === Map.empty
+
+        it "keeps a verdict below line 1 whatever line 1 says" $ hedgehog $ do
+            fid <- forAll genFindingId
+            verdict <- forAll genVerification
+            payload <- forAll (Gen.choice [genVerdictJunk, pure (idlessLine verdict)])
+            sole <- forAll (Gen.element [Nothing, Just fid])
+            Map.lookup
+                fid
+                (parseVerdicts sole payload (renderVerdictLine fid verdict)).verdicts
+                === Just (asWritten verdict)
+
+        it "keeps a group of one's verdict below a planted line with a place for the id" $
+            hedgehog $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                planted <- forAll genVerification
+                payload <- forAll (Gen.element ["", "proven"])
+                Map.lookup
+                    fid
+                    ( parseVerdicts
+                        (Just fid)
+                        payload
+                        (Text.unlines [placedLine planted, renderVerdictLine fid verdict])
+                    ).verdicts
+                    === Just (asWritten verdict)
 
     describe "parseBlock" $ do
         it "reads coverage, a finding and the listed requirements' verdicts" $
@@ -154,7 +330,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
-                        , findings = [blankName]
+                        , findings = [asStated blankName]
                         , requirements =
                             Map.fromList
                                 [ (rid "R1", (Met, text "The command prints the block."))
@@ -210,14 +386,16 @@ spec = describe "State.Review.Handback" $ do
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
                         , findings =
-                            [ Finding
-                                { id = no 1
-                                , location = atLine (path "src/a.ts") (line 42)
-                                , severity = Major
-                                , title = text "A blank name throws"
-                                , why = text "Why."
-                                , fix = text "Fall back."
-                                }
+                            [ asStated
+                                Finding
+                                    { id = no 1
+                                    , location = atLine (path "src/a.ts") (line 42)
+                                    , severity = Major
+                                    , title = text "A blank name throws"
+                                    , why = text "Why."
+                                    , fix = text "Fall back."
+                                    , exposure = Unstated
+                                    }
                             ]
                         , requirements = Map.fromList [(rid "R1", (NotMet, text "A blank name throws."))]
                         }
@@ -246,6 +424,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Long"
                             , why = text "One two."
                             , fix = text "Three four."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -375,6 +554,7 @@ spec = describe "State.Review.Handback" $ do
                             , title = text "Typo"
                             , why = text "Why."
                             , fix = text "Fix."
+                            , exposure = Unstated
                             }
                         ]
                     )
@@ -517,6 +697,112 @@ spec = describe "State.Review.Handback" $ do
                     , typo {fix = text "The reviewer gave no fix."}
                     ]
 
+        it "reads a Fix line in bold or with a spaced dash or an equals sign" $
+            map
+                ( parseBlock diff none
+                    . handback
+                    . (coverage <>)
+                    . withBody
+                    . (take 1 (drop 2 finding) <>)
+                )
+                [ ["   **Fix:** Match a blank name again."]
+                , ["   Fix - Match a blank name again."]
+                , ["   fix = Match a blank name again."]
+                ]
+                `shouldBe` replicate 3 (ok (clean [blankName]))
+
+        it "keeps a line that only starts with a key in the why, repairing nothing" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withBody)
+                [ ["   Fix-ups pile up.", "   Fix: Match a blank name again."]
+                , ["   Exposure of the token reaches logs.", "   Fix: Match a blank name again."]
+                , ["   Exposure-wise it stays inside.", "   Fix: Match a blank name again."]
+                ]
+                `shouldBe` map
+                    (\why -> ok (clean [blankName {why = text why}]))
+                    [ "Fix-ups pile up."
+                    , "Exposure of the token reaches logs."
+                    , "Exposure-wise it stays inside."
+                    ]
+
+        it "reads the Exposure line in any case and markdown, indented or not" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
+                [ "   Exposure: stored"
+                , "   **Exposure:** *stored*."
+                , "   exposure = `Stored`"
+                , "   - EXPOSURE - Stored"
+                , "Exposure: Stored"
+                ]
+                `shouldBe` replicate 5 (ok (clean [blankName {exposure = Stated Stored}]))
+
+        it "reads the Exposure in the header right after the place" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader)
+                [ "F1 src/a.ts:42 Exposure: Published Major A blank name no longer falls back"
+                , "F1 src/a.ts:42 **Exposure:** published Major A blank name no longer falls back"
+                , "F1 Major src/a.ts:42 Exposure=Published A blank name no longer falls back"
+                ]
+                `shouldBe` replicate 3 (ok (clean [blankName {exposure = Stated Published}]))
+
+        it "keeps an Exposure key past the severity or before the place in the title" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader)
+                [ "F1 src/a.ts:42 Major Data exposure: internal in logs"
+                , "F1 Exposure: published src/a.ts:42 Major Data in logs"
+                ]
+                `shouldBe` map
+                    (\title' -> ok (clean [blankName {title = text title'}]))
+                    ["Data exposure: internal in logs", "Exposure: published Data in logs"]
+
+        it "keeps a title's Exposure key when no known word follows it" $
+            parseBlock
+                diff
+                none
+                (handback (coverage <> withHeader "F1 src/a.ts:42 Major Token exposure: logs"))
+                `shouldBe` ok (clean [blankName {title = text "Token exposure: logs"}])
+
+        it
+            "reads an Exposure word it does not know as Unstated, the word kept as a repair"
+            $ map
+                (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
+                ["   Exposure: public", "   Exposure:"]
+                `shouldBe` map
+                    (\word' -> ok (readAs [readFinding blankName (ExposureUnnamed word')]))
+                    ["public", ""]
+
+        it "reads the Exposure line's first word, the rest a gloss" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withBody
+                            [ "   Exposure: Stored (the events table)"
+                            , "   The new arm matches only a missing name."
+                            , "   Fix: Match a blank name again."
+                            ]
+                    )
+                )
+                `shouldBe` ok (clean [blankName {exposure = Stated Stored}])
+
+        it "takes the first Exposure key, never putting one in the why or the fix" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withBody
+                            [ "   Exposure: Exposed"
+                            , "   The new arm matches only a missing name."
+                            , "   Exposure: garbled"
+                            , "   Fix: Match a blank name again."
+                            , "   Exposure: Stored"
+                            ]
+                    )
+                )
+                `shouldBe` ok (clean [blankName {exposure = Stated Exposed}])
+
         it "reads a finding cited as a line range, however the reviewer spells it" $
             map
                 (parseBlock diff none . handback . (coverage <>) . withHeader)
@@ -647,16 +933,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "a/b.ts"]
-                        , findings =
-                            [ Finding
-                                { id = no 1
-                                , location = InFile (path "a/b.ts")
-                                , severity = Nit
-                                , title = text "Typo"
-                                , why = text "Why."
-                                , fix = text "Fix."
-                                }
-                            ]
+                        , findings = [asStated typo {location = InFile (path "a/b.ts")}]
                         , requirements = Map.empty
                         }
 
@@ -737,6 +1014,44 @@ spec = describe "State.Review.Handback" $ do
         it "renders an example the kernel reads back" $
             readBack exampleBlock (renderBlock exampleBlock) `shouldBe` Right exampleBlock
 
+        it "is read back when a title or a why holds a key and a colon" $
+            let block =
+                    clean
+                        [ blankName
+                            { title = text "Token exposure: logs"
+                            , why = text "Exposure-wise: the fix: none."
+                            , exposure = Stated Published
+                            }
+                        ]
+             in readBack block (renderBlock block) `shouldBe` Right block
+
+    describe "keyLine" $ do
+        it "reads the value after a key in any case and markdown, and its separator"
+            . hedgehog
+            $ do
+                key <- forAll (Gen.element ["fix", "exposure"])
+                cased <- forAll (Gen.element [key, Text.toUpper key, Text.toTitle key])
+                mark <- forAll (Gen.element ["", "*", "**", "_", "`"])
+                bullet <- forAll (Gen.element ["", "- ", "   "])
+                separator <- forAll (Gen.element [":", "=", " - ", " : ", ":   "])
+                value <- forAll genProse
+                keyLine key (bullet <> mark <> cased <> mark <> separator <> value)
+                    === Just value
+
+        it "reads a value after bold closing past the separator" $
+            keyLine "fix" "**Fix:** Match it." `shouldBe` Just "Match it."
+
+        it "reads nothing from a word that only starts with the key" . hedgehog $ do
+            key <- forAll (Gen.element ["fix", "exposure"])
+            joint <- forAll (Gen.element ["", "-"])
+            rest <- forAll (Gen.text (Range.linear 1 6) Gen.alphaNum)
+            keyLine key (key <> joint <> rest <> ": tail") === Nothing
+
+        it "reads any text after a key and its separator as a value" . hedgehog $ do
+            key <- forAll (Gen.element ["fix", "exposure"])
+            junk <- forAll genAnyLine
+            keyLine key (key <> ": " <> junk) /== Nothing
+
     describe "renderBlockError" $
         it "names what does not read, with the line as written" $
             map
@@ -764,7 +1079,7 @@ ok = (,[])
 
 -- | The findings' severities, beside the errors.
 severities :: (ReviewBlock, [BlockError]) -> ([Severity], [BlockError])
-severities (block, errors) = (map (.severity) block.findings, errors)
+severities (block, errors) = (map ((.severity) . foundFinding) block.findings, errors)
 
 -- | The line an error keeps as written, if it keeps one.
 unreadLine :: BlockError -> Maybe Text
@@ -792,6 +1107,10 @@ finding =
 withHeader :: Text -> [Text]
 withHeader header = "## Findings" : header : drop 2 finding
 
+-- | 'finding''s header over these lines.
+withBody :: [Text] -> [Text]
+withBody = (take 2 finding <>)
+
 blankName :: Finding FindingNo
 blankName =
     Finding
@@ -801,6 +1120,7 @@ blankName =
         , title = text "A blank name no longer falls back"
         , why = text "The new arm matches only a missing name."
         , fix = text "Match a blank name again."
+        , exposure = Unstated
         }
 
 -- | @F1 src/a.ts Nit Typo@, its why @Why.@ and its fix @Fix.@
@@ -813,6 +1133,7 @@ typo =
         , title = text "Typo"
         , why = text "Why."
         , fix = text "Fix."
+        , exposure = Unstated
         }
 
 verdicts :: [Text]
@@ -822,8 +1143,13 @@ verdicts =
     , "R2 Not met A blank name throws."
     ]
 
+-- | A block over 'coverage' of these findings, each read with no repair.
 clean :: [Finding FindingNo] -> ReviewBlock
-clean findings =
+clean = readAs . map asStated
+
+-- | A block over 'coverage' of these findings as read.
+readAs :: [ReadFinding] -> ReviewBlock
+readAs findings =
     ReviewBlock
         { coverage = [path "src/a.ts", path "src/b.ts"]
         , findings
@@ -863,7 +1189,9 @@ prefixPaths diffFiles block = do
     covered <- traverse prefixed block.coverage
     findings <-
         traverse
-            (\f -> (\l -> f {location = l}) <$> relocated f.location)
+            ( (\f -> (\l -> asStated f {location = l}) <$> relocated f.location)
+                . foundFinding
+            )
             block.findings
     pure block {coverage = covered, findings}
   where
@@ -889,7 +1217,8 @@ genBlock = do
     covered <- Gen.list (Range.linear 1 4) genPath
     numbers <- Set.toList <$> Gen.set (Range.linear 0 4) genFindingNo
     findings <-
-        Gen.shuffle =<< traverse (\k -> genFinding (pure k) (placeIn covered)) numbers
+        Gen.shuffle
+            =<< traverse (\k -> asStated <$> genFinding (pure k) (placeIn covered)) numbers
     requirements <-
         Gen.map
             (Range.linear 0 4)
@@ -955,6 +1284,15 @@ genAnyLine =
                 , "Critical "
                 , "   "
                 , "Fix: "
+                , "**Fix:** "
+                , "Fix - "
+                , "Exposure: "
+                , "exposure="
+                , "Exposure - "
+                , "Stored "
+                , "garbled "
+                , "\""
+                , "\\\""
                 , "- "
                 , "**"
                 , "`"
@@ -962,4 +1300,276 @@ genAnyLine =
                 , "none"
                 , "word "
                 ]
+            )
+
+{- | Issue #74's verifier line, attempt 1: its quote escapes the file line's
+double quotes as a JSON string body would. Its first 350 characters are
+verbatim; the artifacts expired, so its reach and fix are rebuilt.
+-}
+issue74Escaped :: Text
+issue74Escaped =
+    "1.blockers.1 proven blocker at .github/workflows/dogfood-echo.yml:18 \"        run: echo \\\"${{ github.event.comment.body }}\\\"\" reach .github/workflows/dogfood-echo.yml:3 .github/workflows/dogfood-echo.yml:9 .github/workflows/dogfood-echo.yml:18 fix kept"
+
+-- | #74's verdict with real format slips: a capitalised verdict, a backtick quote, no fix and a final full stop.
+issue74Slipped :: Text
+issue74Slipped =
+    "1.blockers.1 Proven blocker at .github/workflows/dogfood-echo.yml:18 `        run: echo \"${{ github.event.comment.body }}\"` reach .github/workflows/dogfood-echo.yml:3 .github/workflows/dogfood-echo.yml:9 .github/workflows/dogfood-echo.yml:18."
+
+-- | The file line #74's verdicts quote.
+issue74Line :: Text
+issue74Line = "        run: echo \"${{ github.event.comment.body }}\""
+
+-- | #74's attempt-1 quote: the file line, its double quotes escaped.
+issue74EscapedQuote :: Text
+issue74EscapedQuote = "        run: echo \\\"${{ github.event.comment.body }}\\\""
+
+-- | The evidence #74's verifier cited, its quote as given.
+issue74Evidence :: Text -> Evidence
+issue74Evidence = quoted issue74Workflow 18
+
+-- | The verdict #74's verifier meant, its quote as given.
+issue74Quoting :: Text -> Verification
+issue74Quoting quote =
+    Proven
+        Blocker
+        (issue74Evidence quote)
+        (Just (Reach (at 3 :| [at 9, at 18])))
+        FixKept
+  where
+    at = atLine (path issue74Workflow) . line
+
+issue74Workflow :: Text
+issue74Workflow = ".github/workflows/dogfood-echo.yml"
+
+-- | The verdicts of a block below line 1, of a group of more than one finding.
+bodyVerdicts :: Text -> VerdictBlock
+bodyVerdicts = parseVerdicts Nothing ""
+
+asWritten :: Verification -> ReadVerdict
+asWritten verdict = ReadVerdict verdict AsWritten
+
+{- | Each slip a probe of models' verdict lines found, beside what the line
+reads to given the line as written: no verdict where the slip is in the
+evidence or the verdict word, which is never repaired.
+-}
+slips :: [(Text, Maybe (Text -> ReadVerdict))]
+slips =
+    [ ("1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept", written kept)
+    , ("- 1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept", written kept)
+    , ("1.blockers.1 proven Blocker at a.yml:18 \"q\" fix kept", written kept)
+    , ("1.blockers.1 Proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 PROVEN blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 **proven** blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 `q` fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 \x201Cq\x201D fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept.", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 \"q\"", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 \"q\".", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18-20 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 \"q\" fix: kept", reread kept)
+    ,
+        ( "1.blockers.1 PROVEN blocker at a.json:3 \"\"name\": \"x\"\" fix kept"
+        , reread (Proven Blocker (quoted "a.json" 3 "\"name\": \"x\"") Nothing FixKept)
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" fix improved use x"
+        , reread improved
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" fix: improved \"use x\""
+        , reread improved
+        )
+    , ("1.blockers.1 - proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1: proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("F1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("`1.blockers.1` proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("**1.blockers.1** proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1. 1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    , ("1) 1.blockers.1 proven blocker at a.yml:18 \"q\" fix kept", reread kept)
+    ,
+        ( "1.blockers.1 unproven no way to tell"
+        , reread (Unproven (reason "no way to tell"))
+        )
+    ,
+        ( "1.blockers.1 disproven the guard holds at a.yml:3 \"q\""
+        , reread (Disproven (reason "the guard holds") (quoted "a.yml" 3 "q"))
+        )
+    , ("1.blockers.1 proven blocker at a.yml \"q\" fix kept", Nothing)
+    , ("1.blockers.1 proven blocker a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 - \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker a.yml:18 \x2013 `q`", reread kept)
+    ,
+        ( "1.blockers.1 disproven \"r\" at a.yml:3 \x2014 \"q\""
+        , reread (Disproven (reason "r") (quoted "a.yml" 3 "q"))
+        )
+    , ("1.blockers.1 proven blocker at - a.yml:18 \"q\" fix kept", Nothing)
+    , ("1.blockers.1 proven at a.yml:18 \"q\" fix kept", Nothing)
+    , ("1.blockers.1 proven blocker at a.yml:18 fix kept", Nothing)
+    , ("1.blockers.1 confirmed blocker at a.yml:18 \"q\" fix kept", Nothing)
+    , ("1.blockers.1 unproven \"r\" extra", Nothing)
+    , ("1.blockers.1 disproven \"r\" a.yml:3 \"q\"", Nothing)
+    , ("1.blockers.1 disproven at a.yml:3 \"q\"", Nothing)
+    ]
+  where
+    kept = proven FixKept
+    improved = proven (FixImproved (text "use x"))
+    proven = Proven Blocker (quoted "a.yml" 18 "q") Nothing
+    written verdict = Just (const (asWritten verdict))
+    reread verdict = Just (ReadVerdict verdict . Reread)
+
+{- | A verdict whose quote, where it has one, ends in marks a repair must leave
+alone: a closing mark a space, or punctuation and a space, follows, and runs
+of spaces.
+-}
+genTrickyVerification :: Gen Verification
+genTrickyVerification = do
+    verdict <- genVerification
+    mark <-
+        Gen.element
+            [ "`"
+            , "**"
+            , "\x201C"
+            , "\x201D"
+            , "end."
+            , "x\" y"
+            , "x\"  y   z"
+            , "\"a\": \"b\""
+            , "x\", y"
+            , "x\". y"
+            , "`a`: b"
+            , "x\" fix: kept y"
+            ]
+    let tricky (Evidence at line' (Quote quote)) =
+            Evidence at line' (Quote (text (nonBlankText quote <> " " <> mark)))
+    pure $ case verdict of
+        Proven severity evidence reach fix -> Proven severity (tricky evidence) reach fix
+        Unproven why -> Unproven why
+        Disproven why evidence -> Disproven why (tricky evidence)
+
+{- | The verdict's line with a slip in its id, and maybe more in its verdict
+word, its place, its fix and its end: each one the reread repairs.
+-}
+genSlipped :: FindingId -> Verification -> Gen Text
+genSlipped fid verdict = do
+    idSlip <-
+        Gen.element
+            [ \written -> "**" <> written <> "**"
+            , \written -> "`" <> written <> "`"
+            , (<> ":")
+            , (<> " -")
+            , ("F" <>)
+            , ("1. " <>)
+            , ("1) " <>)
+            ]
+    wordSlip <-
+        Gen.element
+            [id, Text.toUpper, Text.toTitle, \written -> "**" <> written <> "**"]
+    bodySlips <- Gen.subsequence (placeSlips <> fixSlips)
+    ended <-
+        Gen.element
+            [id, \slipped -> if endsWord slipped then slipped <> "." else slipped]
+    pure
+        ( idSlip (findingIdText fid)
+            <> " "
+            <> wordSlip verdictWord
+            <> ended (foldr ($) body bodySlips)
+        )
+  where
+    (verdictWord, body) = Text.breakOn " " (idlessLine verdict)
+    endsWord slipped = any (`Text.isSuffixOf` slipped) ["\"", "kept"]
+    -- Applied last first: a range, a dash before the quote, then no @at@.
+    placeSlips = case evidenceOf verdict of
+        Just evidence ->
+            let place = locationText (atLine evidence.path evidence.line)
+                atPlace = " at " <> place
+                onPlace slip body' = case Text.breakOn atPlace body' of
+                    (before, after) | not (Text.null after) -> before <> slip after
+                    _ -> body'
+             in [onPlace ((" " <>) . Text.drop (Text.length " at ")) | provenVerdict]
+                    <> [ onPlace
+                            ( \after -> case Text.breakOn " \"" after of
+                                (placed, quote) -> placed <> " -" <> quote
+                            )
+                       , Text.replace
+                            (atPlace <> " \"")
+                            (atPlace <> "-" <> Text.takeWhileEnd isDigit place <> "0 \"")
+                       ]
+        Nothing -> []
+    provenVerdict = case verdict of
+        Proven {} -> True
+        Unproven _ -> False
+        Disproven _ _ -> False
+    -- A line ending in its reach keeps its last word's punctuation, which may be its path's.
+    fixSlips = case verdict of
+        Proven _ _ Nothing FixKept ->
+            [ \body' -> fromMaybe body' (Text.stripSuffix " fix kept" body')
+            , Text.replace " fix kept" " fix: kept"
+            ]
+        Proven {} -> []
+        Unproven _ -> []
+        Disproven _ _ -> []
+
+{- | A verdict's line where a group of one's finding stands for its id, as
+line 1's text after its token word and as the hand-back below it: no id or
+a place where the id goes, on line 1 only.
+-}
+idStandIns :: Verification -> [(Text, Text)]
+idStandIns verdict = [(idlessLine verdict, ""), (placedLine verdict, "")]
+
+-- | A verdict's line with no id.
+idlessLine :: Verification -> Text
+idlessLine =
+    Text.drop 1
+        . snd
+        . Text.breakOn " "
+        . renderVerdictLine (findingId "1.blockers.1")
+
+-- | A verdict's line with a place where its id goes.
+placedLine :: Verification -> Text
+placedLine verdict = "src/A.hs:3 " <> idlessLine verdict
+
+-- | A line, its first word an id or not, then verdict words, quote marks and markup in pieces.
+genVerdictJunk :: Gen Text
+genVerdictJunk =
+    (<>)
+        <$> Gen.element
+            [ "1.blockers.1 "
+            , "**1.blockers.2** "
+            , "1. 1.blockers.3 "
+            , "F1.blockers.1 "
+            , "word "
+            , "- 1.blockers.1 "
+            , "1) "
+            ]
+        <*> ( Text.concat
+                <$> Gen.list
+                    (Range.linear 0 8)
+                    ( Gen.choice
+                        [ Gen.element
+                            [ "proven "
+                            , "Unproven "
+                            , "disproven "
+                            , "blocker "
+                            , "at "
+                            , "a.yml:18"
+                            , "-20"
+                            , " "
+                            , "\""
+                            , "`"
+                            , "\x201C"
+                            , "\x201D"
+                            , "\\\""
+                            , "q"
+                            , "fix "
+                            , "fix: "
+                            , "kept"
+                            , "improved "
+                            , "reach "
+                            , "."
+                            , ":"
+                            , "**"
+                            ]
+                        , genAnyLine
+                        ]
+                    )
             )
