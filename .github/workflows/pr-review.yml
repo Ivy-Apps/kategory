@@ -261,23 +261,23 @@ jobs:
           HEAD_SHA: ${{ needs.gate.outputs.head }}
           FUEL: ${{ inputs.fuel }}
         run: |
-          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          case "${DECISION}" in
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          case "$DECISION" in
             review)
-              body="Review started at ${HEAD_SHA}, Fuel ${FUEL}. Run: ${run_url}"
+              body="Review started at $HEAD_SHA, Fuel $FUEL. Run: $run_url"
               ;;
             reviewed)
-              body="Review not started: ${HEAD_SHA} was already reviewed. Push a new commit first."
+              body="Review not started: $HEAD_SHA was already reviewed. Push a new commit first."
               ;;
             fork)
               exit 0
               ;;
             *)
-              echo "::error::Unknown gate decision '${DECISION}'."
+              echo "::error::Unknown gate decision '$DECISION'."
               exit 1
               ;;
           esac
-          gh pr comment "${PR}" --body "${body}"
+          gh pr comment "$PR" --body "$body"
 
   review:
     needs: gate
@@ -780,5 +780,5 @@ jobs:
           PR: ${{ inputs.pr }}
           HEAD_SHA: ${{ needs.gate.outputs.head }}
         run: |
-          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          gh pr comment "${PR}" --body "Review failed at ${HEAD_SHA}. Run: ${run_url}"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh pr comment "$PR" --body "Review failed at $HEAD_SHA. Run: $run_url"
