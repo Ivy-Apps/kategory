@@ -245,10 +245,11 @@ spec = describe "State.Review.Packet" $ do
                        , said <- humansSaid <> oursSaid
                        ]
 
-    it "puts the threads on a verifier's files before the timeline, the rest in their order" $
-        let reversed =
+    it
+        "puts the threads on a verifier's files before the timeline, the rest in their order"
+        $ let reversed =
                 limiterConversation {Conversation.threads = reverse limiterConversation.threads}
-            headingsFor own =
+              headingsFor own =
                 filter
                     ("## " `Text.isPrefixOf`)
                     ( readerSources
@@ -256,7 +257,7 @@ spec = describe "State.Review.Packet" $ do
                         theRun
                         (verifierText (Set.fromList own) (logged (conversedWith reversed)))
                     )
-         in (headingsFor [], headingsFor [path "src/limiter.ts"])
+           in (headingsFor [], headingsFor [path "src/limiter.ts"])
                 `shouldBe` (
                                [ "## Gathered sources"
                                , "## Conversation, oldest first"
@@ -273,11 +274,12 @@ spec = describe "State.Review.Packet" $ do
                                ]
                            )
 
-    it "keeps a verifier's threads on its files whole past a trusted comment near the cap" $
-        let opening = case limiterConversation.entries of
+    it
+        "keeps a verifier's threads on its files whole past a trusted comment near the cap"
+        $ let opening = case limiterConversation.entries of
                 e : _ -> trustedValue e.comment
                 [] -> error "the limiter's conversation opens with a comment"
-            long =
+              long =
                 fromMaybe (error "a member's comment is trusted") $
                     trusted
                         id
@@ -288,21 +290,24 @@ spec = describe "State.Review.Packet" $ do
                             , body = Text.replicate (bodyCap - 10) "y"
                             , visibility = Shown
                             }
-            chatty =
+              chatty =
                 limiterConversation
                     { Conversation.entries = Entry PrComment long : limiterConversation.entries
                     }
-            shown =
+              shown =
                 Text.unlines
                     ( readerSources
                         Verifier
                         theRun
-                        (verifierText (Set.singleton (path "src/limiter.ts")) (logged (conversedWith chatty)))
+                        ( verifierText
+                            (Set.singleton (path "src/limiter.ts"))
+                            (logged (conversedWith chatty))
+                        )
                     )
-         in [ said
-            | said <- ["Rename it to `RateLimiter`.", "Done.", "It is fine for now."]
-            , not (inFence "earlier_threads" said shown)
-            ]
+           in [ said
+              | said <- ["Rename it to `RateLimiter`.", "Done.", "It is fine for now."]
+              , not (inFence "earlier_threads" said shown)
+              ]
                 `shouldBe` []
 
     it

@@ -83,14 +83,19 @@ spec = describe "State.Review.Conversation" $ do
                 places viewed.ownThreads === places (filter onOwn c.threads)
                 places viewed.rest.threads === places (filter (not . onOwn) c.threads)
 
-        it "renders a view whole: each body it keeps cut to the cap, the fence closing once" . hedgehog $ do
-            (own, c) <- forAll genOwn
-            let viewed = forVerifier own c
-                text = renderView viewed
-            cover 10 "a thread on the files given" (not (null viewed.ownThreads))
-            annotate (Text.unpack text)
-            [b | b <- conversationBodies (whole viewed), not (capped b `Text.isInfixOf` text)] === []
-            closingTags (fenced "earlier_threads" text) === 1
+        it
+            "renders a view whole: each body it keeps cut to the cap, the fence closing once"
+            . hedgehog
+            $ do
+                (own, c) <- forAll genOwn
+                let viewed = forVerifier own c
+                    text = renderView viewed
+                cover 10 "a thread on the files given" (not (null viewed.ownThreads))
+                annotate (Text.unpack text)
+                [ b | b <- conversationBodies (whole viewed), not (capped b `Text.isInfixOf` text)
+                  ]
+                    === []
+                closingTags (fenced "earlier_threads" text) === 1
 
         it
             "only drops: each entry and each thread's comments come from the input, in order"
