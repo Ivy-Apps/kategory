@@ -491,13 +491,13 @@ summaryParts commentsOf view =
                     view.ran
                     view.filesRead
                     -- Before triage the view holds no decided finding, so no funnel.
-                    [ funnelLine
+                    ( funnelLine
                         view.round
                         view.findings
                         (length view.discardedConcerns)
                         view.verifications
-                    | NotTerminal Untriaged `notElem` view.shortfalls
-                    ]
+                        <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
+                    )
                 )
            ]
   where
@@ -931,10 +931,10 @@ fateText = \case
 
 {- | The round, fuel and wall time; the subagents the run spawned, by
 spender and by the model each spawn named, by count alone, as no reviewer
-id shows outside a marker; the files read; the funnel given, none before
-triage; and each spender's tokens when known.
+id shows outside a marker; the files read; this round's funnel, if any;
+and each spender's tokens when known.
 -}
-howItRan :: Round -> Fuel -> RunFacts -> Coverage -> [Text] -> [Text]
+howItRan :: Round -> Fuel -> RunFacts -> Coverage -> Maybe Text -> [Text]
 howItRan round' fuel ran coverage funnel =
     [ Text.intercalate
         " · "
@@ -959,7 +959,7 @@ howItRan round' fuel ran coverage funnel =
            , not (null onModels)
            ]
         <> ["Read " <> readOf coverage]
-        <> funnel
+        <> toList funnel
         <> [ Text.intercalate
                 "\n"
                 ( "Subagent tokens:"
