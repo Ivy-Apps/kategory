@@ -646,7 +646,10 @@ spec = describe "State.Run.Work.Reviewer" $ do
             -- The agent's stop after the lead piped its hand-back in.
             sameWhereReached
                 (spawn work >>= handback)
-                (spawn work >>= handback >>= Reviewer.ended reviewer (SpanId 1) (NoHandback Nothing))
+                ( spawn work
+                    >>= handback
+                    >>= Reviewer.ended reviewer (SpanId 1) (NoHandback Nothing)
+                )
 
     it "law: no sequence of operations drops a locked reviewer once planted"
         . hedgehog
@@ -855,7 +858,8 @@ operated fuel n op work = case op of
   where
     spanned = either (Left . SpanRefused) Right
     lastSpan spanOf reviewer =
-        listToMaybe (reverse (mapMaybe (spanOf . (.origin)) (Work.attemptsOf work reviewer)))
+        listToMaybe
+            (reverse (mapMaybe (spanOf . (.origin)) (Work.attemptsOf work reviewer)))
     eventOf now = \case
         ReviewerPlanted placed -> Reviewer.planted n placed now
         ReviewerDropped reviewer -> Reviewer.dropped reviewer now

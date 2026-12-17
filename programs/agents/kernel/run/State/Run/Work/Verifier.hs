@@ -263,7 +263,9 @@ the hook refuses such a spawn as it starts, so the fold replays any log.
 -}
 spanned :: Fuel -> VerifierGroup -> SpanId -> VerifierWork -> VerifierWork
 spanned fuel group span' work =
-    fromRight work (Work.started kind fuel group (Work.versionOf work group) (Work.Sent span') work)
+    fromRight
+        work
+        (Work.started kind fuel group (Work.versionOf work group) (Work.Sent span') work)
 
 {- | A worker's span on the group ended: with no hand-back it failed, else as
 its token says. The fold ends only a span it holds open, so the work never

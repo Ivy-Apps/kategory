@@ -38,6 +38,7 @@ module State.Run.Work.Reviewer (
     spent,
     spanned,
     continued,
+    continues,
     ended,
     replaced,
     moved,
@@ -103,9 +104,9 @@ import State.Run.Work (
     Closed (..),
     Edit (Add),
     Ending (Completed),
-    Origin (Continued),
     InFlight (..),
     Kind (..),
+    Origin (Continued),
     Releases (..),
     Respawns (..),
     Settling (..),
@@ -361,7 +362,14 @@ sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
     Just _ ->
         first
             SpanRefused
-            (Work.started kind fuel reviewer (Work.versionOf work reviewer) (Work.Sent span') work)
+            ( Work.started
+                kind
+                fuel
+                reviewer
+                (Work.versionOf work reviewer)
+                (Work.Sent span')
+                work
+            )
     Nothing -> Right work
 
 -- | Why the slot takes no further worker, as 'sent' refuses one before its span is logged.
@@ -384,7 +392,8 @@ continuation span @new@: its 'Work.continued' attempt. None for a slot the
 plan lacks, or whose last worker is not @old@ handed over: the span works
 on no slot.
 -}
-continued :: Fuel -> Slot -> SpanId -> SpanId -> ReviewerWork -> Maybe ReviewerWork
+continued ::
+    Fuel -> Slot -> SpanId -> SpanId -> ReviewerWork -> Maybe ReviewerWork
 continued fuel reviewer = Work.continued kind fuel reviewer
 
 {- | A reviewer's worker's span ended: @READY@ does the reviewer, @FAILED@
@@ -394,10 +403,11 @@ attempt alone ('Work.continuationEnded'), never a successor's. A reviewer
 the plan no longer holds moves none, nor one no worker of runs: the lead
 recorded its hand-back first.
 -}
-ended :: Slot -> SpanId -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
+ended ::
+    Slot -> SpanId -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
 ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
                                         , Work.spanning work reviewer
-                                        , any ((== Continued span') . (.origin)) (Work.attemptsOf work reviewer)
+                                        , continues work reviewer span'
                                         ) of
     (Just _, _, True) ->
         Right (Work.continuationEnded reviewer span' (Work.spanEnding ending) work)
@@ -414,6 +424,10 @@ ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
     (Just _, False, False) -> Right work
     (Nothing, _, _) -> Right work
 
+-- | The span is a continuation of the reviewer's: one of its 'Work.continued' attempts.
+continues :: ReviewerWork -> Slot -> SpanId -> Bool
+continues work reviewer span' = any ((== Continued span') . (.origin)) (Work.attemptsOf work reviewer)
+
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a
 @READY@ does the reviewer.
@@ -422,8 +436,9 @@ replaced :: Slot -> Told -> ReviewerWork -> ReviewerWork
 replaced reviewer told = Work.amended reviewer (Work.toldEnding told)
 
 {- | The lead's record of a reviewer's worker, when a hook missed it: sent,
-or handed back with this token. Refused for a reviewer the plan lacks. A
-move that holds already, the hook's or the lead's, leaves the work as it
+or handed back with this token; or the kernel's stop of its resumed
+worker, which halts it ('Work.halt'). Refused for a reviewer the plan
+lacks. A move that holds already, the hook's or the lead's, leaves the work as it
 is ('holds').
 -}
 moved ::
@@ -436,6 +451,7 @@ moved fuel reviewer move work =
     first SpanRefused $ case move of
         ReviewerSent -> Work.sent kind fuel reviewer version work
         ReviewerHandedBack told _ -> Work.ended kind reviewer version (Work.toldEnding told) work
+        ReviewerStopped -> first SpanGraph (Work.halt kind reviewer work)
   where
     version = Work.versionOf work reviewer
 

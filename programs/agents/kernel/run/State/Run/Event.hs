@@ -869,6 +869,10 @@ data ReviewerMove
       only on events logged before the kernel kept it.
       -}
       ReviewerHandedBack Told (Maybe Text)
+    | {- | The kernel stopped waiting on the reviewer's resumed worker: its
+      later hand-back moves nothing.
+      -}
+      ReviewerStopped
     deriving stock (Eq, Show)
 
 -- | How a slice's worker handed back its brief's version.

@@ -1178,13 +1178,24 @@ spec = describe "State.Run.Fold" $ do
             -- After planted and g1 reviewed: G2's span 5 hands over, then its agent is resumed as span 7.
             resumed =
                 [ reviewerSpan Event.Fresh
-                , SpanEnded (SpanId 5) (WithHandback (Told AwaitWord) "AWAIT files left") unreported Nothing
+                , SpanEnded
+                    (SpanId 5)
+                    (WithHandback (Told AwaitWord) "AWAIT files left")
+                    unreported
+                    Nothing
                 , reviewerSpan (Event.Continues (SpanId 5))
                 ]
             doneAfter events =
                 (\state -> Reviewer.lifecycle Balanced state.reviewers g2)
-                    <$> replay (awaitingBy (AgentRole "reviewer") reviewAgents) (logOf (started :| events))
-            continuationEnds n word = SpanEnded (SpanId n) (WithHandback (Told word) "READY reviewed") unreported Nothing
+                    <$> replay
+                        (awaitingBy (AgentRole "reviewer") reviewAgents)
+                        (logOf (started :| events))
+            continuationEnds n word =
+                SpanEnded
+                    (SpanId n)
+                    (WithHandback (Told word) "READY reviewed")
+                    unreported
+                    Nothing
         it "stays at the implementers' await while a slice is unsettled" $
             after implementers (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing)])
                 `shouldBe` Right (Just (StateName "implementers"))
@@ -1329,6 +1340,54 @@ spec = describe "State.Run.Fold" $ do
         it "does a reviewer by its resumed worker's hand-back" $
             doneAfter (planted <> reviewed g1 <> resumed <> [continuationEnds 7 ReadyWord])
                 `shouldBe` Right Reviewer.Done
+        it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
+            doneAfter
+                (planted <> reviewed g1 <> resumed <> [ReviewerMoved g2 ReviewerStopped])
+                `shouldBe` Right Reviewer.Planned
+        it "moves nothing by a stopped resumed reviewer's late hand-back" $
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ReviewerMoved g2 ReviewerStopped, continuationEnds 7 ReadyWord]
+                )
+                `shouldBe` Right Reviewer.Planned
+        it
+            "leaves the successor of a stopped resumed reviewer running at its late hand-back"
+            $
+            -- The successor is span 9; the late hand-back ends span 7.
+            doneAfter
+                ( planted
+                    <> reviewed g1
+                    <> resumed
+                    <> [ ReviewerMoved g2 ReviewerStopped
+                       , reviewerSpan Event.Fresh
+                       , continuationEnds 7 ReadyWord
+                       ]
+                )
+                `shouldBe` Right Reviewer.Running
+        it
+            "logs no rejection on its slot for a stopped resumed reviewer's late hand-back"
+            $ ( (\state -> Map.lookup g2 state.review.rejected)
+                    <$> replay
+                        (awaitingBy (AgentRole "reviewer") reviewAgents)
+                        ( logOf
+                            ( started
+                                :| ( planted
+                                        <> reviewed g1
+                                        <> resumed
+                                        <> [ ReviewerMoved g2 ReviewerStopped
+                                           , SpanEnded
+                                                (SpanId 7)
+                                                (WithHandback (Rejected (titled "no Coverage")) "READY")
+                                                unreported
+                                                Nothing
+                                           ]
+                                   )
+                            )
+                        )
+              )
+                `shouldBe` Right Nothing
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"

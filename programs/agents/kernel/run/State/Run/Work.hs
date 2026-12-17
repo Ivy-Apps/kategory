@@ -816,7 +816,10 @@ started kind fuel node version origin work =
         >> Right
             work
                 { spans =
-                    Map.insert node (attemptsOf work node <> [Attempt version Runs origin]) work.spans
+                    Map.insert
+                        node
+                        (attemptsOf work node <> [Attempt version Runs origin])
+                        work.spans
                 }
 
 {- | The node takes a further worker briefed at this version, or why not: a
@@ -870,7 +873,9 @@ closed kind fuel work node version =
                 (False, True) -> Just SuccessorsSpent
                 (False, False) -> Nothing
         (False, MaxAttempts most) ->
-            case compare (genericLength (filter (isSent . (.origin)) (attemptsOf work node))) most of
+            case compare
+                (genericLength (filter (isSent . (.origin)) (attemptsOf work node)))
+                most of
                 LT -> Nothing
                 EQ -> Just (AttemptsSpent most)
                 GT -> Just (AttemptsSpent most)
@@ -924,7 +929,9 @@ continued ::
     Work i a s n ->
     Maybe (Work i a s n)
 continued kind fuel node old new work =
-    case (reverse (attemptsOf work node), closed kind fuel work node (versionOf work node)) of
+    case ( reverse (attemptsOf work node)
+         , closed kind fuel work node (versionOf work node)
+         ) of
         (Attempt briefed (Over _ HandedOver) (Sent handedOver) : _, Nothing)
             | handedOver == old ->
                 Just
@@ -941,7 +948,8 @@ continued kind fuel node old new work =
 counted toward the version it was briefed at, and never another worker's.
 One halted or ended already holds, so a late hand-back moves nothing.
 -}
-continuationEnded :: (Ord i) => i -> SpanId -> Ending -> Work i a s n -> Work i a s n
+continuationEnded ::
+    (Ord i) => i -> SpanId -> Ending -> Work i a s n -> Work i a s n
 continuationEnded node span' ending work =
     work {spans = Map.adjust (map end) node work.spans}
   where

@@ -237,7 +237,9 @@ spec = describe "State.Run.Work" $ do
             (`attemptsOf` 1)
                 <$> spanned [grown 1, send 1 1, back 1 1 HandedOver, send 1 1]
                 `shouldBe` Right
-                    [Attempt (Revision 1) (Over (Revision 1) HandedOver) Recorded, Attempt (Revision 1) Runs Recorded]
+                    [ Attempt (Revision 1) (Over (Revision 1) HandedOver) Recorded
+                    , Attempt (Revision 1) Runs Recorded
+                    ]
         it "counts an older version's endings toward neither cap" $
             (`attemptsOf` 1)
                 <$> spanned
@@ -249,7 +251,9 @@ spec = describe "State.Run.Work" $ do
                     , send 1 2
                     ]
                 `shouldBe` Right
-                    [Attempt (Revision 1) (Over (Revision 1) Failed) Recorded, Attempt (Revision 2) Runs Recorded]
+                    [ Attempt (Revision 1) (Over (Revision 1) Failed) Recorded
+                    , Attempt (Revision 2) Runs Recorded
+                    ]
         it "holds its hand-back recorded twice" $
             spanned [grown 1, send 1 1, back 1 1 Completed, back 1 1 Completed]
                 `shouldBe` spanned [grown 1, send 1 1, back 1 1 Completed]

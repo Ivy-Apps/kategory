@@ -174,6 +174,7 @@ eventType = \case
     ReviewerMoved _ move -> case move of
         ReviewerSent -> "reviewer_spawned"
         ReviewerHandedBack _ _ -> "reviewer_handed_back"
+        ReviewerStopped -> "reviewer_stopped"
     ReviewGathered _ _ -> "gathered"
     CausesListed _ -> "causes_listed"
     CauseOwned _ _ -> "cause_owned"

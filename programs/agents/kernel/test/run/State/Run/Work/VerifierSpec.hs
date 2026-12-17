@@ -21,7 +21,10 @@ import State.Review.Finding (
 import State.Review.FindingGen (genCategory, genFindingId, genSeverity)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
-import State.Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap), SpanId (..))
+import State.Run.Event (
+    Event (Started, VerifierPlanted, VerifiersPastCap),
+    SpanId (..),
+ )
 import State.Run.EventGen (logOf, start)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.RunGen (g)

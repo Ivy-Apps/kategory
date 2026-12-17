@@ -603,6 +603,7 @@ eventData = \case
         slotData slot <> case move of
             ReviewerSent -> mempty
             ReviewerHandedBack told handback -> toldData told <> foldMap ("handback" .=) handback
+            ReviewerStopped -> mempty
     ReviewGathered origin source ->
         "source" .= sourceKindText (sourceKind source)
             <> "origin" .= sourceOriginText origin
@@ -1015,6 +1016,10 @@ eventDecoders =
         )
     , ("reviewer_dropped", fmap ReviewerDropped . slotAt)
     , ("reviewer_spawned", \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerSent)
+    ,
+        ( "reviewer_stopped"
+        , \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerStopped
+        )
     ,
         ( "reviewer_handed_back"
         , \obj ->

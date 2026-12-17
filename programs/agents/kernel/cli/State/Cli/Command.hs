@@ -2692,6 +2692,7 @@ eventHatch = \case
     ReviewerMoved _ move -> case move of
         ReviewerSent -> Just HandSpawn
         ReviewerHandedBack {} -> Just PipedHandback
+        ReviewerStopped -> Nothing
     Event.Started {} -> Nothing
     Event.Extended {} -> Nothing
     Event.Gapped {} -> Nothing

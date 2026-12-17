@@ -1276,7 +1276,8 @@ applyArm g state n = \case
                 OnVerifier _ -> Nothing
                 OnNoNode -> Nothing
             (node, moved) = fromMaybe (OnNoNode, state) continuedOn
-         in going (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
+         in going
+                (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
     SpanStarted start@SpanStart {origin = Fresh} ->
         let worker =
                 Worker
@@ -1405,6 +1406,7 @@ applyArm g state n = \case
             ( ( case move of
                     Event.ReviewerHandedBack told _ -> handedBack reviewer told
                     Event.ReviewerSent -> id
+                    Event.ReviewerStopped -> \moved -> moved {workers = map (stoppedOn reviewer moved.reviewers) moved.workers}
               )
                 <$> inReviewers (Reviewer.recorded (fuelOf state) reviewer move)
             )
@@ -1609,6 +1611,19 @@ spanOpen state span' = any (isSpan span') state.workers
 
 isSpan :: SpanId -> Worker -> Bool
 isSpan ended worker = SpanId worker.spawnedAt == ended
+
+{- | The worker once its reviewer's resumed worker was stopped
+(@reviewer_stopped@): on no node when it is that continuation, so its late
+end moves no slot, nor logs a rejection on it.
+-}
+stoppedOn :: Slot -> ReviewerWork -> Worker -> Worker
+stoppedOn reviewer reviewers worker =
+    case ( worker.node == OnReviewer reviewer
+         , Reviewer.continues reviewers reviewer (SpanId worker.spawnedAt)
+         ) of
+        (True, True) -> worker {node = OnNoNode}
+        (True, False) -> worker
+        (False, _) -> worker
 
 -- | The worker's oldest hand-back gone, once the run asked it as a question.
 triagedBy :: AgentRole -> [(AgentRole, OneLine)] -> [(AgentRole, OneLine)]
