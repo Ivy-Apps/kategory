@@ -83,6 +83,7 @@ module State.Cli.Shell.World (
     appendEvent,
     appendEventAfter,
     forgetReviewedHead,
+    gatheredConversation,
     lessUnread,
     unknownType,
     newerStart,
@@ -1149,6 +1150,15 @@ forgetReviewedHead = map $ \row -> case decodeRow shipped row of
         | ReviewGathered origin (Log.DiffIndex diff) <- e.event ->
             eventRow
                 e {event = ReviewGathered origin (Log.DiffIndex diff {Log.headSha = Nothing})}
+    _ -> row
+
+-- | The rows, the gathered conversation this one: as a gather of a PR with it would log.
+gatheredConversation :: Conversation.Conversation -> [EventRow] -> [EventRow]
+gatheredConversation conversation = map $ \row -> case decodeRow shipped row of
+    Known e
+        | ReviewGathered origin source <- e.event
+        , Log.sourceKind source == Log.BodyOf Log.EarlierThreads ->
+            eventRow e {event = ReviewGathered origin (Log.Conversation conversation)}
     _ -> row
 
 -- | The rows less those 'appendUnread' added.

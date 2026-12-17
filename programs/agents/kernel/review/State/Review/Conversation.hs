@@ -31,7 +31,6 @@ module State.Review.Conversation (
 
     -- * Text
     stampedText,
-    bodyCap,
     capped,
     notReadLine,
     leftOutLine,
@@ -48,6 +47,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Numeric.Natural (Natural)
+import State.Review.BodyKind (bodyCap)
 import State.Review.Finding (
     FindingId,
     Location,
@@ -345,12 +345,6 @@ stampedText labels (Trusted c) =
         Shown -> []
         Hidden Nothing -> ["hidden"]
         Hidden (Just (Reason reason)) -> ["hidden: " <> reason]
-
-{- | The most characters one body keeps, its truncation mark included: a
-long description or comment would crowd out the rest of the source.
--}
-bodyCap :: Int
-bodyCap = 4000
 
 -- | A body cut to 'bodyCap', marked when cut.
 capped :: Text -> Text

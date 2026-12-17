@@ -14,7 +14,14 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Golden (golden)
-import State.Review.BodyKind (Budget (..), Reader (..), readBy)
+import State.Review.BodyKind (
+    Budget (..),
+    Reader (..),
+    bodyCap,
+    fenceRoom,
+    readBy,
+    sourceBudget,
+ )
 import State.Review.Cause qualified as Cause
 import State.Review.Conversation qualified as Conversation (
     Conversation (entries, threads),
@@ -273,36 +280,50 @@ spec = describe "State.Review.Packet" $ do
                            )
 
     it
-        "cuts a busy PR's conversation to a verifier's share and keeps its ADR index whole"
+        "cuts a busy PR's conversation to a verifier's share and keeps a full ADR index and rules whole"
         $ let busy =
                 limiterConversation
                     { Conversation.entries = concat (replicate 3 limiterConversation.entries)
                     , Conversation.threads = concat (replicate 10 limiterConversation.threads)
                     }
-              -- This repo's sizes when measured: 414 characters of rules, 1641 of ADR index.
+              -- The ADR index and the rules at the most the gather keeps of one.
               adrs =
-                Text.intercalate
-                    "\n"
-                    [ "- docs/adr/"
-                        <> Text.pack (show n)
-                        <> "-a-decision.md - "
-                        <> Text.replicate 80 "x"
-                    | n <- [1000 .. 1015 :: Int]
-                    ]
+                Text.take
+                    bodyCap
+                    ( Text.intercalate
+                        "\n"
+                        [ "- docs/adr/"
+                            <> Text.pack (show n)
+                            <> "-a-decision.md - "
+                            <> Text.replicate 80 "x"
+                        | n <- [1000 .. 1099 :: Int]
+                        ]
+                    )
+              rules' = Text.replicate bodyCap "r"
               shown =
                 Text.unlines
                     ( shownTo
                         Verifier
                         ( logged
-                            ( gathersOf "" (Text.replicate 414 "r") (Conversation busy)
+                            ( gathersOf "" rules' (Conversation busy)
                                 <> [ReviewGathered Gathered (Body AdrIndex adrs)]
                             )
                         )
                     )
-           in ( inFence "adr_index" adrs shown
+           in ( Text.length adrs
+              , inFence "adr_index" adrs shown
+              , inFence "repo_rules" rules' shown
               , [l | l <- Text.lines shown, "cut to fit" `Text.isInfixOf` l]
               )
-                `shouldBe` (True, ["earlier_threads cut to fit."])
+                `shouldBe` (bodyCap, True, True, ["earlier_threads cut to fit."])
+
+    it "frames every kind's text in at most its fence room" $
+        [ kind
+        | kind <- [minBound .. maxBound]
+        , let (framedLines, _) = Packet.framedSources Unbounded [kind] (const (Just "x"))
+        , Text.length (Text.unlines framedLines) - 1 > fenceRoom
+        ]
+            `shouldBe` []
 
     it
         "fits a verifier's sources in its budget, each fence closed once, and names a cut with no load"
@@ -322,7 +343,7 @@ spec = describe "State.Review.Packet" $ do
                 notice = [l | l <- shown, "cut to fit" `Text.isInfixOf` l]
                 framedLines = take (length shown - 1 - 2 * length notice) (drop 1 shown)
             cover 20 "a source is cut" (not (null notice))
-            Hedgehog.assert (Text.length (Text.unlines framedLines) <= 8000)
+            Hedgehog.assert (Text.length (Text.unlines framedLines) `fitsIn` sourceBudget Verifier)
             closingTags (Text.unlines shown) === length (fencedSources (Text.unlines shown))
             [l | l <- notice, not ("cut to fit." `Text.isSuffixOf` l)] === []
 
@@ -453,6 +474,12 @@ shownTo reader log' =
             ReviewerSlot -> gatheredText log'
             Verifier -> verifierText Set.empty log'
         )
+
+-- | Whether this many characters fit in the budget.
+fitsIn :: Int -> Budget -> Bool
+fitsIn chars = \case
+    Unbounded -> True
+    Capped most -> chars <= most
 
 -- | Whether this text is said inside the fence of this source.
 inFence :: Text -> Text -> Text -> Bool

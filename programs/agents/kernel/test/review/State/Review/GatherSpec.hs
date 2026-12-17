@@ -26,8 +26,10 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Review.Conversation (Anchor (..), bodyCap, capped, render)
+import State.Review.BodyKind (bodyCap)
+import State.Review.Conversation (Anchor (..), capped, render)
 import State.Review.Conversation qualified as Conversation
+import State.Review.ConversationGen (conversationBodies)
 import State.Review.Finding (
     Finding (..),
     FindingId,
@@ -933,11 +935,6 @@ spec = describe "State.Review.Gather" $ do
     gathered changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
         Right [_, _, Log.Conversation c] -> Just c
         _ -> Nothing
-    conversationBodies c =
-        map (\e -> (Conversation.trustedValue e.comment).body) c.entries
-            <> concatMap
-                (map (\x -> (Conversation.trustedValue x).body) . (.comments))
-                c.threads
     prBodyOf changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
         Right (Body PrBody body : _) -> body
         other -> Text.pack (show other)

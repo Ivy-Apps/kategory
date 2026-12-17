@@ -92,6 +92,7 @@ import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Conversation qualified as Conversation
 import State.Review.Finding qualified as Review
+import State.Review.Gather (threadOwner)
 import State.Review.Handback (
     Concern (..),
     Repair (..),
@@ -1041,9 +1042,17 @@ eventDecoders =
                         BodyOf bodyKind ->
                             obj .:? "conversation" >>= \case
                                 Nothing -> Log.Body bodyKind <$> obj .: "body"
-                                Just c
-                                    | bodyKind == Log.EarlierThreads -> Log.Conversation <$> conversationOf c
-                                    | otherwise -> fail "only earlier_threads holds a conversation"
+                                Just c -> case bodyKind of
+                                    Log.EarlierThreads -> Log.Conversation <$> conversationOf c
+                                    Log.PrBody -> noConversation
+                                    Log.Risk -> noConversation
+                                    Log.RepoRules -> noConversation
+                                    Log.CodeContext -> noConversation
+                                    Log.LinkedIssue -> noConversation
+                                    Log.SimilarPrs -> noConversation
+                                    Log.AdrIndex -> noConversation
+                              where
+                                noConversation = fail "only earlier_threads holds a conversation"
                     )
         )
     ,
@@ -2504,15 +2513,6 @@ conversationEncoding c =
                    )
                 <> "resolved" .= t.resolved
                 <> "outdated" .= t.outdated
-                <> ( case t.owner of
-                        Conversation.Ours fid posted readback ->
-                            findingIdData fid
-                                <> "posted" .= Review.roundNumber posted
-                                <> case readback of
-                                    Conversation.ReadAs location -> locationData location
-                                    Conversation.NotAFinding -> mempty
-                        Conversation.Others -> mempty
-                   )
                 <> pair "comments" (list (pairs . commentData) t.comments)
                 <> "not_read" .= t.notRead
                 <> "untrusted" .= t.untrusted
@@ -2554,7 +2554,9 @@ conversationOf = withObject "conversation" $ \obj ->
         Conversation.Entry
             <$> (o .: "kind" >>= named "entry kind" (parseByName entryKindText))
             <*> trustedOf o
-    threadOf = withObject "thread" $ \o ->
+    -- The owner is rebuilt from the comments, never stored: they cannot disagree.
+    threadOf = withObject "thread" $ \o -> do
+        comments <- o .: "comments" >>= traverse (withObject "comment" trustedOf)
         Conversation.ReviewThread
             <$> ( o .:? "path" >>= \case
                     Just path -> Conversation.AtPath <$> pathNamed path
@@ -2565,18 +2567,8 @@ conversationOf = withObject "conversation" $ \obj ->
                 )
             <*> o .: "resolved"
             <*> o .: "outdated"
-            <*> ( o .:? "finding" >>= \case
-                    Nothing -> pure Conversation.Others
-                    Just fid ->
-                        Conversation.Ours
-                            <$> findingIdNamed fid
-                            <*> (o .: "posted" >>= roundOf)
-                            <*> ( if KeyMap.member "location" o
-                                    then Conversation.ReadAs <$> locationAt o
-                                    else pure Conversation.NotAFinding
-                                )
-                )
-            <*> (o .: "comments" >>= traverse (withObject "comment" trustedOf))
+            <*> pure (threadOwner (map Conversation.trustedValue comments))
+            <*> pure comments
             <*> (o .: "not_read" >>= ijsonNatural)
             <*> (o .: "untrusted" >>= ijsonNatural)
     trustedOf o = do

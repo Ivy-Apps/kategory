@@ -20,7 +20,16 @@
 
 ## 1.regressions.1 on `src/limiter.ts:42`, posted in round 1, outdated
 
-**us** (2026-01-02T03:04:10Z): The limit resets on restart.
+**us** (2026-01-02T03:04:10Z): 🟠 Major · 💬 Other
+
+**The limit resets on restart.**
+
+The counter lives in memory.
+
+**Fix:** Keep the counter in Redis.
+
+<!-- review-location: src/limiter.ts:42 -->
+<!-- review:1.regressions.1 round:1 -->
 
 **@alice** (2026-01-02T03:05:35Z, hidden: resolved): It is fine for now.
 

@@ -54,7 +54,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Review.Conversation (bodyCap, leftOutLine)
+import State.Review.BodyKind (bodyCap)
+import State.Review.Conversation (leftOutLine)
 import State.Review.Finding (Path, parsePath, pathText)
 import State.Review.Log (shardPath)
 

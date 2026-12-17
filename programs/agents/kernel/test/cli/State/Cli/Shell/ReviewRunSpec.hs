@@ -36,6 +36,12 @@ import State.Review.Finding (
     findingIdText,
     severityText,
  )
+import State.Review.Conversation qualified as Conversation (
+    Conversation (threads),
+    ReviewThread (file),
+    ThreadFile (AtPath),
+ )
+import State.Review.ConversationGen (limiterConversation)
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
@@ -1551,6 +1557,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                , "<untrusted-data source=\"repo_rules\">"
                                , "<untrusted-data source=\"adr_index\">"
                                ]
+
+        it "puts the thread on the group's finding's file first in the verifier's brief" $ \world -> do
+            atVerifying [major] world
+            let onApi = case limiterConversation.threads of
+                    first : _ -> first {Conversation.file = Conversation.AtPath (Review.path "src/Api.hs")}
+                    [] -> error "the limiter conversation has threads"
+            editLog
+                world
+                ( gatheredConversation
+                    limiterConversation {Conversation.threads = limiterConversation.threads <> [onApi]}
+                )
+            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+
+            take 2 (filter ("## Thread on " `Text.isPrefixOf`) brief)
+                `shouldBe` ["## Thread on `src/Api.hs:42`, resolved", "## Thread on `src/limiter.ts:42`, resolved"]
 
         it "logs a Proven verdict as the finding's verification, the await passing" $ \world -> do
             atVerifying [major] world

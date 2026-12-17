@@ -3,6 +3,7 @@ module State.Review.ConversationGen (
     genConversation,
     genJunkBody,
     limiterConversation,
+    conversationBodies,
 ) where
 
 import Data.Maybe (fromMaybe)
@@ -27,10 +28,12 @@ import State.Review.Conversation (
     Trusted,
     Visibility (..),
     trusted,
+    trustedValue,
  )
-import State.Review.Finding (atLine)
-import State.Review.FindingGen (genFindingId, genLocation, genPath, genRound)
+import State.Review.Finding (Marker (FindingMarker), atLine, renderMarker)
+import State.Review.FindingGen (genFindingId, genPath, genRound)
 import State.Review.Fixtures (findingId, line, path, round')
+import State.Review.Gather (threadOwner)
 
 {- | Any conversation the gather keeps, its bodies drawn from the generator
 given: only comments 'trusted' lets through, stamped in whole seconds as
@@ -49,37 +52,82 @@ genConversation genBody =
   where
     count = Gen.integral (Range.linear 0 3)
 
+{- | A thread, opened by a finding of ours or not, its owner read from its
+comments as the gather reads it.
+-}
 genThread :: Gen Text -> Gen ReviewThread
-genThread genBody =
-    ReviewThread
-        <$> Gen.choice [AtPath <$> genPath, AtOddPath . ("odd path " <>) <$> genBody]
-        <*> Gen.choice [pure OnFile, OnLine <$> Gen.integral (Range.linear 1 500)]
-        <*> Gen.bool
-        <*> Gen.bool
-        <*> Gen.choice
-            [ pure Others
-            , Ours
-                <$> genFindingId
+genThread genBody = do
+    file <- Gen.choice [AtPath <$> genPath, AtOddPath . ("odd path " <>) <$> genBody]
+    anchor <- Gen.choice [pure OnFile, OnLine <$> Gen.integral (Range.linear 1 500)]
+    resolved <- Gen.bool
+    outdated <- Gen.bool
+    opening <- Gen.maybe (genTrustedAs (pure Viewer) genOurs)
+    replies <- Gen.list (Range.linear 0 3) (genTrusted genBody)
+    notRead <- Gen.integral (Range.linear 0 3)
+    untrusted <- Gen.integral (Range.linear 0 3)
+    let comments = maybe replies (: replies) opening
+    pure
+        ReviewThread
+            { file
+            , anchor
+            , resolved
+            , outdated
+            , owner = threadOwner (map trustedValue comments)
+            , comments
+            , notRead
+            , untrusted
+            }
+  where
+    -- Our finding's comment: one that reads back, or any text ending in a marker.
+    genOurs =
+        Gen.choice
+            [ pure limiterInline
+            , (\body fid posted -> body <> "\n\n" <> renderMarker (FindingMarker fid posted))
+                <$> genBody
+                <*> genFindingId
                 <*> genRound
-                <*> Gen.choice [ReadAs <$> genLocation, pure NotAFinding]
             ]
-        <*> Gen.list (Range.linear 0 3) (genTrusted genBody)
-        <*> Gen.integral (Range.linear 0 3)
-        <*> Gen.integral (Range.linear 0 3)
 
--- | A comment by us or an owner, member or collaborator.
+-- | A comment 'trusted' lets through: ours, or by an owner, member or collaborator.
 genTrusted :: Gen Text -> Gen (Trusted Comment)
-genTrusted genBody =
+genTrusted = genTrustedAs (Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]])
+
+-- | A comment by an author drawn from the generator given, kept where 'trusted' lets it through.
+genTrustedAs :: Gen Author -> Gen Text -> Gen (Trusted Comment)
+genTrustedAs genAuthor genBody =
     Gen.mapMaybe (trusted id) $
         Comment
-            <$> Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]]
-            <*> Gen.element [Owner, Member, Collaborator]
+            <$> genAuthor
+            <*> genAssociation
             <*> (flip addUTCTime epoch . fromInteger <$> Gen.integral (Range.linear 0 100000))
             <*> genBody
             <*> Gen.choice
                 [ pure Shown
                 , Hidden <$> Gen.maybe (Reason <$> Gen.element ["outdated", "spam", "off-topic"])
                 ]
+
+-- | Any association GitHub may report, one it names in no case too.
+genAssociation :: Gen Association
+genAssociation =
+    Gen.choice
+        [ Gen.element
+            [ Owner
+            , Member
+            , Collaborator
+            , Contributor
+            , FirstTimeContributor
+            , FirstTimer
+            , Mannequin
+            , NoAssociation
+            ]
+        , pure (UnknownAssociation "BOT")
+        ]
+
+-- | Every comment's body, top-level and in threads.
+conversationBodies :: Conversation -> [Text]
+conversationBodies c =
+    map ((.body) . trustedValue . (.comment)) c.entries
+        <> concatMap (map ((.body) . trustedValue) . (.comments)) c.threads
 
 {- | A body a reader might trip on: one closing the fence in any case and
 spacing, a line that opens a heading, a long one past the cap, or any text.
@@ -102,6 +150,11 @@ genJunkBody =
                 , Gen.text (Range.linear 0 20) Gen.unicode
                 ]
             )
+
+-- | Our finding 1.regressions.1's inline comment, posted in round 1, as it reads back.
+limiterInline :: Text
+limiterInline =
+    "🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->"
 
 -- | 2026-01-02T03:04:05Z.
 epoch :: UTCTime
@@ -145,7 +198,7 @@ limiterConversation =
                         (round' 1)
                         (ReadAs (atLine (path "src/limiter.ts") (line 42)))
                 , comments =
-                    [ ours 5 "The limit resets on restart." Shown
+                    [ ours 5 limiterInline Shown
                     , member "alice" 90 "It is fine for now." (Hidden (Just (Reason "resolved")))
                     ]
                 , notRead = 2
@@ -170,6 +223,7 @@ limiterConversation =
         }
   where
     member login = trustedComment (Login login) Member
+    -- Ours with no association, as GitHub reports a bot's.
     ours = trustedComment Viewer NoAssociation
     trustedComment author association seconds body visibility =
         fromMaybe (error "a fixture comment the gather would not trust") $

@@ -23,6 +23,7 @@ module State.Review.Gather (
     Earlier (..),
     fromPr,
     prKinds,
+    threadOwner,
 
     -- * Similar PRs
     SimilarCommit (..),
@@ -462,9 +463,11 @@ fromPr :: GatherReply -> FromPr
 fromPr reply =
     FromPr
         { sources =
-            [ Body PrBody (prBody reply)
-            , Body LinkedIssue (readableBody (issuesBody reply.repository) reply.issues)
-            , Log.Conversation (conversationOf reply unread)
+            [ case source of
+                Description -> Body (prKind source) (prBody reply)
+                Issues -> Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
+                Talk -> Log.Conversation (conversationOf reply unread)
+            | source <- [minBound .. maxBound]
             ]
         , earlier =
             Map.elems
@@ -503,13 +506,37 @@ fromPr reply =
     later a b = if a.posted >= b.posted then a else b
     inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
 
--- | The kinds of a PR's own sources, in the order 'fromPr' builds them: a diff with no PR logs each empty.
+-- | A PR's own sources, in the order 'fromPr' builds them.
+data PrSource = Description | Issues | Talk
+    deriving stock (Eq, Show, Enum, Bounded)
+
+prKind :: PrSource -> BodyKind
+prKind = \case
+    Description -> PrBody
+    Issues -> LinkedIssue
+    Talk -> EarlierThreads
+
+-- | The kinds of a PR's own sources: a diff with no PR logs each empty.
 prKinds :: [BodyKind]
-prKinds = [PrBody, LinkedIssue, EarlierThreads]
+prKinds = map prKind [minBound .. maxBound]
 
 -- | Our thread's first comment and the marker it ends in.
 ourMarker :: Thread -> Maybe (Text, (FindingId, Round))
-ourMarker thread = case thread.comments.nodes of
+ourMarker thread = firstMarker thread.comments.nodes
+
+{- | Who opened a thread of these comments, oldest first: ours when the first
+is ours and ends in a finding's marker. The log's decoder rebuilds it from
+the comments it reads back, so the two cannot disagree.
+-}
+threadOwner :: [Comment] -> Owner
+threadOwner comments = case firstMarker comments of
+    Just (first, (fid, posted)) ->
+        Ours fid posted (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
+    Nothing -> Others
+
+-- | The first comment, when ours, and the finding's marker it ends in.
+firstMarker :: [Comment] -> Maybe (Text, (FindingId, Round))
+firstMarker = \case
     Comment {author = Viewer, body} : _ -> case parseMarker body of
         Just (FindingMarker fid posted) -> Just (body, (fid, posted))
         Just (SummaryMarker _) -> Nothing
@@ -574,13 +601,10 @@ reviewThread thread =
         , anchor = thread.anchor
         , resolved = thread.resolved
         , outdated = thread.outdated
-        , owner = case ourMarker thread of
-            Just (first, (fid, posted)) ->
-                Ours
-                    fid
-                    posted
-                    (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
-            Nothing -> Others
+        , {- Our comments are always trusted, so a thread we opened starts its
+          trusted comments too. From those, as the log's decoder reads them.
+          -}
+          owner = threadOwner (map trustedValue comments)
         , comments
         , notRead = notRead thread.comments
         , untrusted

@@ -24,6 +24,7 @@ import State.Review.Conversation (
     trustedValue,
  )
 import State.Review.ConversationGen (
+    conversationBodies,
     genConversation,
     genJunkBody,
     limiterConversation,
@@ -43,7 +44,7 @@ spec = describe "State.Review.Conversation" $ do
             c <- forAll (genConversation genJunkBody)
             let text = render c
             annotate (Text.unpack text)
-            [b | b <- bodies c, not (capped b `Text.isInfixOf` text)] === []
+            [b | b <- conversationBodies c, not (capped b `Text.isInfixOf` text)] === []
             closingTags (fenced "earlier_threads" text) === 1
 
     it
@@ -120,11 +121,6 @@ allComments :: Conversation -> [Comment]
 allComments c =
     map (trustedValue . (.comment)) c.entries
         <> concatMap (map trustedValue . (.comments)) c.threads
-
-bodies :: Conversation -> [Text]
-bodies c =
-    map (\e -> (trustedValue e.comment).body) c.entries
-        <> concatMap (\t -> map (\x -> (trustedValue x).body) t.comments) c.threads
 
 -- | The fence's closing tags, in any case and spacing.
 closingTags :: Text -> Int
