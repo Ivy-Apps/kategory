@@ -944,10 +944,11 @@ data Holding = Linked SpanId | Unlinked (Set SpanId) Job.Prompted
 
 {- | A spawned worker's start at its run: told a lead's start at a fork of
 child runs of the flow its role leads; its job, kept from its link or taken
-as the one that fits ('Job.starting'); none, its span closed; or neither one
+as the one that fits ('Job.starting'); continuing the span its link names,
+which ended, as a message resumed it; or neither one
 job nor a lead's start, as none or several fit.
 -}
-data WorkerBegin = LeadsFork | Keeps Job | Takes Job | SpanClosed | Unresolved
+data WorkerBegin = LeadsFork | Keeps Job | Takes Job | Continuing SpanId | Unresolved
     deriving stock (Eq, Show)
 
 {- | A spawned worker's start at the run its worktree holds: a worker
@@ -961,7 +962,7 @@ workerBegin ::
 workerBegin steps g state role holding
     | isJust (forkedFlowOf g state.at role) = LeadsFork
     | otherwise = case holding of
-        Linked spanId -> maybe SpanClosed Keeps (find ((== spanId) . (.spanId)) jobs)
+        Linked spanId -> maybe (Continuing spanId) Keeps (find ((== spanId) . (.spanId)) jobs)
         Unlinked held prompted -> case Job.starting role held prompted jobs of
             OneJob job -> Takes job
             NoJob -> Unresolved
@@ -988,7 +989,8 @@ beginText steps run = \case
             LeadsFork -> leadBegins
             Keeps job -> jobText g state worktree job
             Takes job -> jobText g state worktree job
-            SpanClosed -> ""
+            -- A continued agent holds its context: its prompt is a message.
+            Continuing _ -> ""
             -- Its prompt is its brief.
             Unresolved -> ""
     TypedSkill _ _ -> skillBegins
@@ -1023,7 +1025,7 @@ beginExpected begun = \case
         Just LeadsFork -> Just initRun
         Just (Keeps _) -> Nothing
         Just (Takes _) -> Nothing
-        Just SpanClosed -> Nothing
+        Just (Continuing _) -> Nothing
         Just Unresolved -> Nothing
     TypedSkill _ _ -> Just initRun
     CalledSkill _ -> Just initRun

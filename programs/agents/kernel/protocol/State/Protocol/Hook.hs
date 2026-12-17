@@ -95,6 +95,7 @@ module State.Protocol.Hook (
     opensChild,
     hookSources,
     spanStartedSource,
+    spanContinuedSource,
     spanEndedSource,
     spanReplacedSource,
     sliceSentSource,
@@ -197,6 +198,7 @@ import State.Run.Event (
     SessionId,
     Source (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Verbatim,
     namedModel,
@@ -1463,7 +1465,19 @@ spanStartOf steps harness parent step checkout spawn =
         , model = spawn.model
         , step = Just step
         , checkout
+        , origin = Fresh
         }
+
+{- | The id of a continuation's start: a hash of the run, the agent and the
+span it continues, so a start hook fired twice logs one, and each later
+continuation of the agent, of the span before it, logs its own.
+-}
+spanContinuedSource :: RunId -> AgentId -> SpanId -> Source
+spanContinuedSource run agent continued =
+    Hook
+        ( digestOf
+            [runIdText run, agent.agentIdText, Text.pack (show continued.spanSeq), "span_continued"]
+        )
 
 {- | A hand-back the log holds already: its first record's id is logged. The
 hook then records nothing, not even a refusal of the step it moved past.

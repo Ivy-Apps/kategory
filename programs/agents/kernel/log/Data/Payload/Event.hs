@@ -202,6 +202,7 @@ import State.Run.Event (
     Source (..),
     SpanEnding (..),
     SpanId (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     StateName (..),
@@ -538,6 +539,7 @@ eventData = \case
             <> modelData start.model
             <> foldMap (\(StateName step) -> "step" .= step) start.step
             <> checkoutData start.checkout
+            <> originData start.origin
     SpanEnded ended ending response head' ->
         "span" .= ended.spanSeq
             <> endingData ending
@@ -843,6 +845,7 @@ eventDecoders =
                         <*> modelOf obj
                         <*> (fmap StateName <$> obj .:? "step")
                         <*> checkoutOf obj
+                        <*> (maybe Fresh Continues <$> (obj .:? "continues" >>= traverse spanIdOf))
                     )
         )
     ,
@@ -1946,6 +1949,19 @@ checkoutData = \case
     InRepo worktree base ->
         "worktree" .= absPathText worktree
             <> "base_revision" .= Field.encode Field.sha base
+
+{- | How a span began: a spawn writes no key, a continuation @continues@,
+the span it continues, as an OpenTelemetry span Link points at a causally
+related span. A new optional key, so no version bump (ADR 0023). That is
+safe only because the hook logs every continuation's 'SpanBound' right after
+it: an older kernel, which would read the key away and take the
+continuation for a new worker, reads @span_bound@ as unknown and refuses
+to append to or resume the log.
+-}
+originData :: SpanOrigin -> Series
+originData = \case
+    Fresh -> mempty
+    Continues continued -> "continues" .= continued.spanSeq
 
 checkoutOf :: Object -> Parser Checkout
 checkoutOf obj =

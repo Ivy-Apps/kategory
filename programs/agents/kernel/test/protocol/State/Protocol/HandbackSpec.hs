@@ -684,6 +684,7 @@ typing = describe "typeHandback" $ do
                             Nothing
                             Nothing
                             Event.NoRepo
+                            Event.Fresh
                         )
                    ]
             )

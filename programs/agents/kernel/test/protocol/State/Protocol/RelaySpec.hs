@@ -24,6 +24,7 @@ import State.Run.Event (
     Harness (..),
     Session (..),
     SessionId (..),
+    SpanOrigin (..),
     SpanStart (..),
     TaskRef (..),
  )
@@ -442,6 +443,7 @@ leadSpawn role =
             , model = Nothing
             , step = Nothing
             , checkout = NoRepo
+            , origin = Fresh
             }
 
 genHandover :: Gen Event

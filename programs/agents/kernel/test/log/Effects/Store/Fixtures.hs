@@ -93,6 +93,7 @@ import State.Run.Event (
     Session (..),
     SessionId (..),
     SpanEnding (..),
+    SpanOrigin (..),
     SpanStart (..),
     Stop (..),
     StopReason (..),
@@ -229,6 +230,7 @@ asking events = do
                             <*> Gen.maybe genModel
                             <*> Gen.maybe (StateName <$> genText)
                             <*> genCheckout
+                            <*> pure Fresh
                         )
               , Gapped <$> genGap
               , StopgapSet
@@ -413,6 +415,7 @@ contextRun =
             (Just (Model "deepseek-v4" provider))
             (Just (StateName "research"))
             NoRepo
+            Fresh
 
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef

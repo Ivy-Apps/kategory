@@ -250,6 +250,7 @@ import State.Run.Event (
     RunId,
     Sha (..),
     Source (..),
+    SpanOrigin (..),
     SpanStart (..),
     Start (..),
     Task (..),
@@ -1128,6 +1129,7 @@ appendSpan role =
                 Nothing
                 Nothing
                 NoRepo
+                Fresh
             )
         )
 
