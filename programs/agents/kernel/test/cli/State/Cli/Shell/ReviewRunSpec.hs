@@ -21,7 +21,6 @@ import Data.Table (Insert (..), Value (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time (addUTCTime)
 import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Golden (golden)
@@ -1567,6 +1566,23 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                             ]
                         )
 
+        it
+            "sends no verifier to a re-planted group once a late hand-back verified its finding"
+            $ \world -> do
+                atVerifying [major] world
+                verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
+                spawnVerifier world "v2" "1"
+                _ <- succeeded =<< hook world "stop" (agentStop "verifier" "v2" [])
+                replanted <- spawnsAdvised world
+                _ <-
+                    succeeded
+                        =<< hook world "handback" (handedBackBy "verifier" "v2" (verdictsOf [proven major]))
+                advised <- succeeded =<< state world ["next"]
+
+                replanted `shouldBe` ["SPAWN verifier --verifier 2 background: no"]
+                count "verified" world `shouldReturn` 1
+                take 1 advised `shouldBe` [handbackAdvice]
+
         it "plants no group past the cap at Fuel low when a Major's group spent" $ \world -> do
             atVerifiable "low" majors world
             putApiAtHead world
@@ -1589,7 +1605,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atVerifying [major] world
             verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
             -- Three and a half hours in: past the child deadline at three, before the run's at four.
-            modifyIORef' world (\w -> w {clock = addUTCTime (3.5 * 3600) w.clock})
+            later world (3.5 * 3600)
             verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
             planted <- count "verifier_planted" world
 

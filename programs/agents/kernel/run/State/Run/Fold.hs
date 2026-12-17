@@ -73,6 +73,7 @@ module State.Run.Fold (
     append,
     appendTo,
     fuelOf,
+    verifiedOf,
     goalOf,
     shape,
     onRound,
@@ -2409,7 +2410,7 @@ replantsBefore now started before after = case (after.start.flow, standingOf aft
             Verifier.replanting
                 (fuelOf after)
                 (Log.triagedDecisions after.review)
-                (Map.keysSet after.review.verifications)
+                (verifiedOf after)
                 before
                 after.verifiers
         | otherwise -> []
@@ -3174,7 +3175,7 @@ unworked state scope = \case
     Verifiers ->
         idle
             [group | OnVerifier group <- spanNodes]
-            (Verifier.unsettled (fuelOf state) state.verifiers)
+            (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)
@@ -3792,6 +3793,10 @@ shipped = \case
 
 fuelOf :: RunState -> Fuel
 fuelOf state = fromMaybe unrecorded state.fuel
+
+-- | The review's findings with a verdict: none is checked again.
+verifiedOf :: RunState -> Set Finding.FindingId
+verifiedOf state = Map.keysSet state.review.verifications
 
 {- | The run's goal: the newest instructed goal in force, word for word, by
 its seq, if any.

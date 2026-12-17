@@ -188,7 +188,7 @@ import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
 import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
 import State.Review.Cause qualified as Cause
-import State.Review.Finding (concernIdText, findingIdText)
+import State.Review.Finding (FindingId, concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
 import State.Review.Log (ReviewLog)
 import State.Review.Log qualified as Log
@@ -303,6 +303,7 @@ import State.Run.Fold (
     triaging,
     upward,
     usedUp,
+    verifiedOf,
  )
 import State.Run.Id (seamsShard, shardIdText, sliceIdText)
 import State.Run.Strictness (
@@ -777,7 +778,9 @@ advise steps g facts state =
             | place.name == reviewersAwait ->
                 filter (/= action) (reviewersAtOnce (fuelOf state) state.reviewers)
             | place.name == verifiersAwait ->
-                filter (/= action) (verifiersAtOnce (fuelOf state) state.verifiers)
+                filter
+                    (/= action)
+                    (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
         (Nothing, Nothing, _) -> []
         (Just _, _, _) -> []
     -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
@@ -882,7 +885,9 @@ advise steps g facts state =
                 )
         (At place, _)
             | place.name == verifiersAwait ->
-                (atVerifiers (fuelOf state) state.verifiers, promptOf (row steps Verify))
+                ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
+                , promptOf (row steps Verify)
+                )
         (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
         (At place, _)
             | place.name == stepName Fuel ->
@@ -1519,8 +1524,8 @@ verifiersAwait = namedState Fan.verifiers
 takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
 spent group settles ('Verifier.unsettled'), so the await never waits on it.
 -}
-atVerifiers :: Category.Fuel -> VerifierWork -> Action
-atVerifiers fuel work = case verifiersAtOnce fuel work of
+atVerifiers :: Category.Fuel -> Set FindingId -> VerifierWork -> Action
+atVerifiers fuel verified work = case verifiersAtOnce fuel verified work of
     first : _ -> first
     [] ->
         Run
@@ -1529,11 +1534,13 @@ atVerifiers fuel work = case verifiersAtOnce fuel work of
                 "you spawned them in the foreground: each hand-back is recorded as it returns, then state next"
             )
 
--- | A spawn of each verifier group that takes a worker now, in the plan's order: parallel spans.
-verifiersAtOnce :: Category.Fuel -> VerifierWork -> [Action]
-verifiersAtOnce fuel work =
+{- | A spawn of each verifier group that takes a worker now, given the
+findings with a verdict, in the plan's order: parallel spans.
+-}
+verifiersAtOnce :: Category.Fuel -> Set FindingId -> VerifierWork -> [Action]
+verifiersAtOnce fuel verified work =
     [ Spawn Fan.verifier (Just (ForVerifier node.group))
-    | node <- Verifier.sendable fuel work
+    | node <- Verifier.sendable fuel verified work
     ]
 
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
@@ -2626,7 +2633,9 @@ atLine steps g state action more = case state.at of
             ( atPlace
                 place
                 ( tshow
-                    (length groups - length (Verifier.unsettled (fuelOf state) state.verifiers))
+                    ( length groups
+                        - length (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
+                    )
                     <> " of "
                     <> tshow (length groups)
                     <> " verifier groups done"
