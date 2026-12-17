@@ -5,7 +5,9 @@ Every group starts at once, waiting on none.
 The kernel plants the groups as triage is done ('planting'): each finding
 that can block on its own, the rest in batches ('verifyGroups'), up to the
 cap at the run's Fuel. The findings past it are logged as such, never
-checked. Where each finding stands is derived ('standings').
+checked. A blocking finding whose group settled with no verdict for it is
+planted once more ('replanting'). Where each finding stands is derived
+('standings').
 -}
 module State.Run.Work.Verifier (
     VerifierWork,
@@ -15,6 +17,7 @@ module State.Run.Work.Verifier (
     minorBatch,
     verifyGroups,
     planting,
+    replanting,
     planted,
     pastCapped,
     standings,
@@ -31,6 +34,7 @@ module State.Run.Work.Verifier (
     parseGroup,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.List (partition, sortOn)
@@ -51,6 +55,7 @@ import State.Review.Finding (
     Decision (..),
     FindingId,
     MergeVerdict (..),
+    Severity,
     severityVerdict,
  )
 import State.Review.Verification (GroupStanding (..), VerifierGroup (..))
@@ -144,15 +149,18 @@ verifyGroups decisions =
             (\(fid, severity) -> (Down severity, fid))
             [(fid, severity) | (fid, Kept severity _) <- Map.toList decisions]
     (alone, shared) = partition (blocks . snd) kept
-    blocks severity = case severityVerdict severity of
-        DontMerge -> True
-        ChangesNeeded -> True
-        Mergeable -> False
     batches = \case
         [] -> []
         fid : rest ->
             let (more, later) = splitAt (minorBatch - 1) rest
              in (fid :| more) : batches later
+
+-- | Whether a finding of this severity alone keeps the PR from merging.
+blocks :: Severity -> Bool
+blocks severity = case severityVerdict severity of
+    DontMerge -> True
+    ChangesNeeded -> True
+    Mergeable -> False
 
 {- | The events that plant the groups of these decisions' kept findings no
 group or cap took yet: the first groups within the cap at this Fuel,
@@ -162,20 +170,74 @@ recorded, never in the fold, so a log replays whatever today's caps.
 -}
 planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [Event]
 planting fuel decisions work =
-    [ VerifierPlanted (VerifierGroup n) findings
-    | (n, findings) <- zip [next ..] within
-    ]
+    plants work within
         <> [ VerifiersPastCap past
            | Just past <- [NonEmpty.nonEmpty (concatMap toList beyond)]
            ]
   where
-    planned = Work.nodesOf kind work
-    taken = Set.fromList (concatMap (toList . (.findings)) planned) <> work.notes.pastCap
-    (within, beyond) =
-        splitAt
-            (fromIntegral (atFuel fuel kind.runsAs.perPlan) - length planned)
-            (verifyGroups (Map.withoutKeys decisions taken))
-    next = 1 + maximum (0 : [n | VerifyGroup {group = VerifierGroup n} <- planned])
+    taken = Map.keysSet (findingGroups work) <> work.notes.pastCap
+    (within, beyond) = splitAt (room fuel work) (verifyGroups (Map.withoutKeys decisions taken))
+
+{- | The events that plant again, each in a group of its own, the kept
+findings that can block on their own and still lack a verdict, whose one
+group settled from @before@ to @after@: a finding is planted again once, as
+it then sits in two groups. Only the groups within the room the cap leaves
+at this Fuel; the rest stay as their group left them, never past the cap,
+since a verifier was sent to each. Checked as the events are recorded,
+like 'planting'.
+-}
+replanting ::
+    Fuel ->
+    Map FindingId Decision ->
+    -- | The findings with a verdict.
+    Set FindingId ->
+    -- | Before the event.
+    VerifierWork ->
+    -- | After it.
+    VerifierWork ->
+    [Event]
+replanting fuel decisions verified before after =
+    plants
+        after
+        (take (room fuel after) (verifyGroups (Map.restrictKeys decisions left)))
+  where
+    left =
+        Set.fromList
+            [ finding
+            | (finding, group :| []) <- Map.toList (findingGroups after)
+            , settledAt fuel after group
+            , not (settledAt fuel before group)
+            , Set.notMember finding verified
+            , Just (Kept severity _) <- [Map.lookup finding decisions]
+            , blocks severity
+            ]
+
+-- | The events that plant these groups, numbered past every group the work planted.
+plants :: VerifierWork -> [NonEmpty FindingId] -> [Event]
+plants work groups =
+    [ VerifierPlanted (VerifierGroup n) findings
+    | (n, findings) <- zip [next ..] groups
+    ]
+  where
+    next =
+        1
+            + maximum
+                (0 : [n | VerifyGroup {group = VerifierGroup n} <- Work.nodesOf kind work])
+
+-- | How many groups more the cap at this Fuel lets the work plant.
+room :: Fuel -> VerifierWork -> Int
+room fuel work =
+    fromIntegral (atFuel fuel kind.runsAs.perPlan) - length (Work.nodesOf kind work)
+
+-- | The groups holding each planted finding, in the plan's order: the latest last.
+findingGroups :: VerifierWork -> Map FindingId (NonEmpty VerifierGroup)
+findingGroups work =
+    Map.fromListWith
+        (flip (<>))
+        [ (finding, node.group :| [])
+        | node <- Work.nodesOf kind work
+        , finding <- toList node.findings
+        ]
 
 {- | A group planted at seq @n@ joins the plan, last. The kernel numbers
 each past every group before it, so a number seen again is a log no kernel
@@ -194,24 +256,21 @@ pastCapped findings work =
             work.notes {pastCap = work.notes.pastCap <> Set.fromList (toList findings)}
         }
 
-{- | Where each grouped finding stands at this Fuel: 'Settled' once a group
-holding it settled, else 'PastCap' when the cap left it out, else 'Open'.
-A finding in no group and past no cap is absent, so it is pending. Each
-standing only moves forward: an event never brings a finding back to
-'Open' or pending.
+{- | Where each grouped finding stands at this Fuel: by the latest group
+holding it, 'Settled' once that group settled, else 'Open'; 'PastCap' when
+the cap left it out. A finding in no group and past no cap is absent, so it
+is pending. Only a plant moves a standing back: a finding planted again
+('replanting') is 'Open' in its new group. Any other event never brings a
+finding back to 'Open' or pending.
 -}
 standings :: Fuel -> VerifierWork -> Map FindingId GroupStanding
 standings fuel work =
-    Map.unionsWith
+    Map.unionWith
         max'
-        ( Map.fromSet (const PastCap) work.notes.pastCap
-            : [ Map.fromList [(fid, standing) | fid <- toList node.findings]
-              | node <- Work.nodesOf kind work
-              , let standing = if settled node.group then Settled else Open
-              ]
-        )
+        (Map.fromSet (const PastCap) work.notes.pastCap)
+        (Map.map (standing . NonEmpty.last) (findingGroups work))
   where
-    settled = settledAt fuel work
+    standing group = if settledAt fuel work group then Settled else Open
     max' a b = if rank a >= rank b then a else b
     rank = \case
         Open -> 0 :: Int
@@ -299,9 +358,25 @@ toldBy group told work = case told of
 groupFindings :: VerifierGroup -> VerifierWork -> Maybe (NonEmpty FindingId)
 groupFindings group work = either (const Nothing) (Just . (.findings)) (Work.known kind group work)
 
--- | Why the kernel rejected the group's latest hand-back, if it did.
+{- | Why the kernel rejected the group's latest hand-back, if it did. A
+group planted again ('replanting') with none of its own yet gives the
+rejection of the latest earlier group that held one of its findings, so its
+first worker reads why the last one fell short.
+-}
 lastRejection :: VerifierGroup -> VerifierWork -> Maybe NonBlank
-lastRejection group work = Map.lookup group work.notes.rejected
+lastRejection group work =
+    Map.lookup group work.notes.rejected
+        <|> (earlier >>= (`Map.lookup` work.notes.rejected))
+  where
+    earlier =
+        Set.lookupMax
+            ( Set.fromList
+                [ before
+                | finding <- foldMap toList (groupFindings group work)
+                , groups <- toList (Map.lookup finding (findingGroups work))
+                , before <- NonEmpty.takeWhile (/= group) groups
+                ]
+            )
 
 -- | The brief line that names a verifier's group, which its spawn and hand-back hooks read.
 briefPrefix :: Text
