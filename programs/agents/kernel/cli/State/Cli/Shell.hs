@@ -927,7 +927,12 @@ spawnHeld session run spawned toolCall = do
         Relay.spawnHeldText
             (strictness loaded.state.start)
             (Relay.modeOf session (keptLines loaded))
-            (relayEnding launcher loaded.state (keptEvents loaded))
+            ( relayEnding
+                launcher
+                loaded.state
+                (worktreeOf loaded.state.start loaded.logged)
+                (keptEvents loaded)
+            )
             <$> spawnRefusalIn session loaded spawned toolCall
 
 {- | Why the spawn hook denies this call of the lead's: the ready list's
@@ -3607,6 +3612,7 @@ handOver steps handover review = do
                                 ( relayEnding
                                     launcher
                                     after
+                                    (worktreeOf run.state.start run.logged)
                                     (keptEvents run <> map (.envelope.event) written)
                                 )
                                 handover.reason
@@ -5578,7 +5584,12 @@ settledAdvice steps facts stamp run =
         Relay.Leads -> advice
         Relay.HandsOver handing ->
             Advice.drained
-                (relayEnding facts.launcher settled.state (keptEvents settled))
+                ( relayEnding
+                    facts.launcher
+                    settled.state
+                    (worktreeOf settled.state.start settled.logged)
+                    (keptEvents settled)
+                )
                 handing
                 (Relay.owing stamp.session (keptLines settled))
                 (Hook.atWork steps settled.state)
@@ -5651,21 +5662,27 @@ settledFirst owed planned =
 {- | How the session ends once it handed its run over: the launcher starts
 the successor of a run the user started, under the skill its flow begins
 with; a spawned lead's caller resumes it, and with no launcher the user does.
-The events are the run's kept log, which counts its restarts.
+The events are the run's kept log, which counts its restarts. The launch
+line first moves to the run's place ('worktreeOf'), so it runs from any
+directory: the launcher ends the old session from where it ran, and
+@state@ finds the run from there.
 -}
-relayEnding :: Maybe Text -> RunState -> [Event] -> Relay.Ending
-relayEnding launcher state events =
+relayEnding :: Maybe Text -> RunState -> AbsPath -> [Event] -> Relay.Ending
+relayEnding launcher state place events =
     case ( launcher
          , Ask.deliver state.start.principal
          , ledOf (runFlowName state.start.flow)
          ) of
         (Just command, Ask.TheUser, Just flow) ->
             Relay.Launches
-                ( Relay.launchLine
-                    command
-                    id'
-                    (Relay.restarts events)
-                    (resumePrompt flow)
+                ( cdThen
+                    (absPathText place)
+                    ( Relay.launchLine
+                        command
+                        id'
+                        (Relay.restarts events)
+                        (resumePrompt flow)
+                    )
                 )
         (Nothing, Ask.TheUser, Just flow) -> Relay.UserResumes (resumePrompt flow)
         _ -> Relay.EndsByHand
