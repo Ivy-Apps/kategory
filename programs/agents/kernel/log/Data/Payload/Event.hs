@@ -91,7 +91,14 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding qualified as Review
-import State.Review.Handback (Concern (..), concernItems)
+import State.Review.Handback (
+    Concern (..),
+    Repair (..),
+    RepairCase (..),
+    concernItems,
+    repairCase,
+    repairCaseText,
+ )
 import State.Review.Log (
     Change (..),
     ChangeCase (..),
@@ -1194,6 +1201,15 @@ eventDecoders =
                     <*> handbackRefusalOf obj
                     <*> obj .: "handback"
         )
+    ,
+        ( "handback_repaired"
+        , \obj ->
+            fmap Observed $
+                HandbackRepaired . AgentRole
+                    <$> obj .: "role"
+                    <*> findingIdAt obj
+                    <*> repairOf obj
+        )
     , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
     , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
     ,
@@ -1403,6 +1419,8 @@ observationData = \case
             <> foldMap (("span" .=) . (.spanSeq)) refusedSpan
             <> handbackRefusalData refusal
             <> "handback" .= handback
+    HandbackRepaired (AgentRole role) finding repair ->
+        "role" .= role <> findingIdData finding <> repairData repair
   where
     agentData = \case
         Main -> mempty
@@ -1435,6 +1453,17 @@ handbackRefusalOf obj =
                 <$> obj .: "awaited"
                 <*> (obj .:? "run" >>= traverse runIdOf)
         WhyCase -> HandbackRefusal.Why <$> obj .: "detail"
+
+-- | What the kernel repaired to read a finding: its case under @repair@, and the case's own fields.
+repairData :: Repair -> Series
+repairData repair =
+    "repair" .= repairCaseText (repairCase repair) <> case repair of
+        ExposureUnread word -> "word" .= word
+
+repairOf :: Object -> Parser Repair
+repairOf obj =
+    obj .: "repair" >>= named "repair" (parseByName repairCaseText) >>= \case
+        ExposureUnreadCase -> ExposureUnread <$> obj .: "word"
 
 -- | A self-resume step's payload ('State.Run.SelfResume').
 selfResumeData :: SelfResume -> Series

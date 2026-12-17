@@ -81,7 +81,7 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
-import State.Review.Handback (Concern (..))
+import State.Review.Handback (Concern (..), Repair (..), repairCaseText)
 import State.Review.Log (changeCaseText, sourceKindText, sourceOriginText)
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
@@ -1608,6 +1608,7 @@ enumSpellings =
         , map spawnRefusalText [minBound ..]
         , map relayRefusalText [minBound ..]
         , map refusalCaseText [minBound ..]
+        , map repairCaseText [minBound ..]
         , map sourceOriginText [minBound ..]
         , map sourceKindText [minBound ..]
         , map changeCaseText [minBound ..]
@@ -2055,6 +2056,13 @@ eventGoldens =
             , NotAwaitable "a review" (Just child)
             , Why "the run stopped"
             ]
+    , Observed
+        ( HandbackRepaired
+            (AgentRole "blockers-reviewer")
+            (Review.findingId "1.blockers.4")
+            (ExposureUnread "publik")
+        )
+        :| []
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)

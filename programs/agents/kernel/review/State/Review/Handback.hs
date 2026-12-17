@@ -6,6 +6,9 @@ module State.Review.Handback (
     ReviewBlock (..),
     BlockError (..),
     Repair (..),
+    RepairCase (..),
+    repairCase,
+    repairCaseText,
     Section (..),
     Concern (..),
     concernItems,
@@ -106,15 +109,31 @@ data ReviewBlock = ReviewBlock
     deriving stock (Eq, Show)
 
 {- | What the kernel changed to read a finding, which the finding keeps:
-unlike a 'BlockError', nothing is left unread. A newtype while it has one
-case: a second makes it a sum.
+unlike a 'BlockError', nothing is left unread. The run logs each
+("State.Run.Observation"'s @HandbackRepaired@).
 -}
-newtype Repair
+data Repair
     = {- | An @Exposure:@ key whose word names no 'Exposure', as written: the
       finding reads as 'Unstated'.
       -}
       ExposureUnread Text
     deriving stock (Eq, Show)
+
+-- A closed sum with one case so far: a newtype would hide that more come.
+{- HLINT ignore Repair "Use newtype instead of data" -}
+
+-- | A repair's case, its fields dropped.
+data RepairCase = ExposureUnreadCase
+    deriving stock (Eq, Show, Enum, Bounded)
+
+repairCase :: Repair -> RepairCase
+repairCase = \case
+    ExposureUnread _ -> ExposureUnreadCase
+
+-- | As the log spells it: a stable, low-cardinality code.
+repairCaseText :: RepairCase -> Text
+repairCaseText = \case
+    ExposureUnreadCase -> "exposure_unread"
 
 -- | What of a block does not read: each one the lead settles ('Concern').
 data BlockError

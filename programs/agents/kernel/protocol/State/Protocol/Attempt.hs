@@ -49,12 +49,19 @@ import State.Review.Slot (Placed (..), Slot (..))
 import State.Review.Verification (Verification, VerifyRefusal, renderRefusal)
 import State.Run.Event (
     AgentRole,
-    Event (FileReviewed, FindingRaised, FindingVerified, RequirementJudged),
+    Event (
+        FileReviewed,
+        FindingRaised,
+        FindingVerified,
+        Observed,
+        RequirementJudged
+    ),
     SpanId,
     TokenWord (..),
     Told (..),
  )
 import State.Run.Gap (GapArea)
+import State.Run.Observation (Observation (HandbackRepaired))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
@@ -136,26 +143,30 @@ settleAttempt ctx here agent refusal message =
     said = fromMaybe ReadyWord (lineOneWord message)
     (block, errors) =
         parseBlock ctx.diffFiles ctx.listed (Text.unlines (proseLines message))
-    events = blockEvents ctx block
+    events = blockEvents ctx agent block
     (told, unread) = case said of
         ReadyWord -> (readWord ctx.handover block.coverage, errors)
         other -> (other, filter (not . omission) errors)
     trailers = either (pure . refusalText) (const []) (parseHandback message)
 
 {- | The block as events: each file read, each finding under its fresh id in
-its @F<k>@ order, raised by the attempt's span, then each requirement's verdict.
+its @F<k>@ order, raised by the attempt's span, each followed by the repairs
+reading it took, then each requirement's verdict.
 -}
-blockEvents :: AttemptCtx -> ReviewBlock -> [Event]
-blockEvents ctx block =
+blockEvents :: AttemptCtx -> AgentRole -> ReviewBlock -> [Event]
+blockEvents ctx agent block =
     [ FileReviewed ctx.slot.reviewer ctx.slot.shard path
     | path <- Set.toList (Set.fromList block.coverage)
     ]
-        <> zipWith
-            ( \fid (finding, _repairs) ->
-                FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
+        <> concat
+            ( zipWith
+                ( \fid (finding, repairs) ->
+                    FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
+                        : map (Observed . HandbackRepaired agent fid) repairs
+                )
+                ctx.freshIds
+                (sortOn ((.id) . fst) block.findings)
             )
-            ctx.freshIds
-            (sortOn ((.id) . fst) block.findings)
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
