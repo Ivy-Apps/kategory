@@ -428,18 +428,6 @@ findingOf known header body = do
         pure location
     severityWord = parseSeverity . bareWord
 
--- | The Exposure an @Exposure:@ key's value names, else 'Unstated' and the value kept as a 'Repair'.
-statedAs :: Text -> (Stated, [Repair])
-statedAs written =
-    maybe
-        (Unstated, [ExposureUnread written])
-        (\given -> (Stated given, []))
-        (exposureOf written)
-
--- | The value of an @Exposure:@ key line ('keyLine').
-exposureKey :: Text -> Maybe Text
-exposureKey = keyLine "exposure"
-
 {- | The Exposure a header's words name with its key, @Exposure: Stored@,
 and the words without the key and its word. Only a known word counts, so
 a title such as @Token exposure: logs@ keeps its words.
@@ -453,6 +441,18 @@ headerExposure words' =
         , first : rest <- [Text.words value]
         , Just given <- [exposureOf first]
         ]
+
+-- | The Exposure an @Exposure:@ key's value names, else 'Unstated' and the value kept as a 'Repair'.
+statedAs :: Text -> (Stated, [Repair])
+statedAs written =
+    maybe
+        (Unstated, [ExposureUnread written])
+        (\given -> (Stated given, []))
+        (exposureOf written)
+
+-- | The value of an @Exposure:@ key line ('keyLine').
+exposureKey :: Text -> Maybe Text
+exposureKey = keyLine "exposure"
 
 {- | The value of a line under the key given, written in lowercase, as git
 reads a trailer: the key in any case, then @:@ or @=@, or @-@ with a space

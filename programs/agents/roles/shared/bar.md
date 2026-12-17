@@ -136,9 +136,10 @@ R2 Not met A blank name throws, where it should fall back.
   and, within one severity, bugs before rule findings. A header
   `F<k> <path>[:<line>] <Severity> <title>`, Severity
   `Blocker`, `Major`, `Minor` or `Nit`. Under it, indented three spaces: the
-  `Exposure:` line, the why, then the `Fix:` line. The why opens with its Proof word, then the
-  trigger, a concrete input or state -> the wrong outcome, and the one or two
-  lines of real code it rests on. At most 60 words a finding.
+  `Exposure:` line, the why, then the `Fix:` line. The why opens with its
+  Proof word, then the trigger, a concrete input or state -> the wrong
+  outcome, and the one or two lines of real code it rests on. At most 60
+  words a finding.
 - `## Requirements`: only when your prompt lists requirements. One line per
   requirement, `R<n> Met`, `R<n> Not met` or `R<n> Unverified`, then why:
   what you examined.
