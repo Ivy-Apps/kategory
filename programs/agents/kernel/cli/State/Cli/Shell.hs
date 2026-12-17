@@ -1964,7 +1964,7 @@ workerStarted steps call role = do
         Nothing -> do
             others <- otherLinks call
             onRun
-                (\_ run -> ([], Right (begun run (Unlinked (spansIn run.state.run others)))))
+                (\_ run -> ([], Right (begun run (Unlinked (spansIn run.state.run others) Job.Unprompted))))
                 >>= \case
                     Ran (Right found@(_, state, _, Takes job)) ->
                         case (keyOf call.agent, slot) of

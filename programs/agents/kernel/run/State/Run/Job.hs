@@ -9,6 +9,7 @@ module State.Run.Job (
     BriefPart (..),
     Job (..),
     Found (..),
+    Prompted (..),
     jobsOf,
     starting,
     briefed,
@@ -59,13 +60,26 @@ jobsOf stepOf = map job
         OnVerifier group -> Just (OfVerifier group)
         OnNoNode -> Section <$> stepOf worker.role
 
+{- | What an agent tells of its spawn as it starts: the spans whose brief is
+its prompt, or nothing, as a harness that gives no prompt (OpenCode).
+-}
+data Prompted = Briefed (Set SpanId) | Unprompted
+    deriving stock (Eq, Show)
+
 {- | The jobs an agent of this role may take at its start, other agents
 holding these spans: the open spans of its role none holds, so it never
-takes a held one.
+takes a held one. A prompted agent takes the newest of them its prompt
+briefed, or none: spawns of one prompt are interchangeable, and a failed
+spawn leaves an older one open. An unprompted one takes the only one.
 -}
-starting :: AgentRole -> Set SpanId -> [Job] -> Found Job
-starting role held jobs =
-    foundOf [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
+starting :: AgentRole -> Set SpanId -> Prompted -> [Job] -> Found Job
+starting role held prompted jobs = case prompted of
+    Briefed briefs ->
+        maybe NoJob OneJob (lastOf [job | job <- open, Set.member job.spanId briefs])
+    Unprompted -> foundOf open
+  where
+    open = [job | job <- jobs, job.role == role, Set.notMember job.spanId held]
+    lastOf = foldl' (\_ job -> Just job) Nothing
 
 {- | The briefs a worker's own @state brief --self@ may print, knowing
 neither its role nor its span: each job's with a part to print.
