@@ -26,17 +26,11 @@ This PR adds rate limiting to the API.
 
 <details><summary>Why this verdict</summary>
 
-- 🔴 Blocker: don't merge
+- 2 proven majors and no proven blocker. A proven major means changes needed.
 
-- 🟠 Major: changes needed
-
-- 🟡 Minor: mergeable
-
-- ⚪ Nit: mergeable
+- Other verdicts: Don't merge needs a proven blocker. Mergeable needs no proven blocker or major. Review incomplete means data a verdict needs is missing.
 
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
-
-- No verdict while a reviewer failed, the review read under 70% of its files or a blocker or major went unverified.
 
 </details>
 

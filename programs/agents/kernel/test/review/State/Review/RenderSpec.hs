@@ -2,7 +2,6 @@
 module State.Review.RenderSpec (spec) where
 
 import Control.Monad (guard)
-import Data.ByteString qualified as ByteString
 import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit)
 import Data.Foldable (for_, toList)
 import Data.List (sort)
@@ -15,10 +14,10 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text (decodeUtf8, encodeUtf8)
 import Hedgehog (Gen, annotate, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Network.URI (unEscapeString)
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (..))
@@ -1405,7 +1404,7 @@ spec = describe "State.Review.Render" $ do
                         (Text.drop (Text.length ("https://github.com/o/r/blob/" <> sha <> "/")) link)
                 lines' = Text.replace "-L" "-" (Text.drop (Text.length "?plain=1#L") fragment)
             -- A colon ends the path, so a path holding @#L1@ never reads as lines.
-            readLocation (percentDecoded encoded <> ":" <> lines')
+            readLocation (Text.pack (unEscapeString (Text.unpack encoded)) <> ":" <> lines')
                 === Just location
         it "law: posts the same comments whatever the findings' order" $ hedgehog $ do
             (hunks, view) <- forAll genRepeats
@@ -1773,15 +1772,6 @@ postedIn hunks view =
         FileLevel _ -> True
         Summary -> False
     ]
-
--- | RFC 3986 percent-encoding undone, the bytes read as UTF-8.
-percentDecoded :: Text -> Text
-percentDecoded = Text.decodeUtf8 . ByteString.pack . bytes . Text.unpack
-  where
-    bytes = \case
-        '%' : a : b : rest | [(n, "")] <- readHex [a, b] -> n : bytes rest
-        c : rest -> ByteString.unpack (Text.encodeUtf8 (Text.singleton c)) <> bytes rest
-        [] -> []
 
 -- | The commit 'viewWith' reviews.
 headOf :: Sha
