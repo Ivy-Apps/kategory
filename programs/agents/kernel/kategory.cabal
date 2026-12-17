@@ -467,6 +467,7 @@ library review-testlib
     State.Review.NoiseSpec
     State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.RescoreSpec
     State.Review.TestCodeSpec
     State.Review.VerificationSpec
 
