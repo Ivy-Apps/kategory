@@ -15,6 +15,7 @@ module State.Review.Fixtures (
     reason,
     known,
     attribute,
+    diffFile,
 ) where
 
 import Data.Map.Strict qualified as Map
@@ -40,7 +41,10 @@ import State.Review.Finding (
     parsePath,
     roundFrom,
  )
-import State.Review.Render (RunFacts (..))
+import State.Review.Log (Change, DiffFile (..))
+import State.Review.Render (Hunk, RunFacts (..))
+import State.Review.Skip (Filter)
+import State.Review.TestCode (noMarks)
 import State.Review.Verification (Evidence (..), Quote (..), Reason (..))
 import State.Step.Artifact (NonBlank, Url (..), knownNonBlank)
 
@@ -98,6 +102,13 @@ reason = Reason . text
 
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")
+
+{- | A diff file with no test marks, as gather reads a file with no
+@review-test@ attribute and no Rust test span.
+-}
+diffFile :: Path -> Change -> Maybe Filter -> [Hunk] -> DiffFile
+diffFile path' change filtered hunks =
+    DiffFile {path = path', change, filtered, marks = noMarks, hunks}
 
 -- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
 attribute :: Text -> Text -> Text -> Text

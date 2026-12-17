@@ -19,12 +19,18 @@ Paths match case-sensitively, as git matches them.
 -}
 module State.Review.Noise (
     AttrState (..),
+    Attr (..),
+    allAttrs,
     Attrs,
     attrs,
+    attrState,
     attributeName,
     parseAttributes,
+    overriding,
     Defaults (..),
     classify,
+    Segments (..),
+    segments,
 ) where
 
 import Data.Char (isDigit)
@@ -41,25 +47,43 @@ import State.Review.Skip (Filter (..))
 data AttrState = Set | Unset | Unspecified
     deriving stock (Eq, Show, Enum, Bounded)
 
-{- | Each 'Filter' attribute's state for one path. Total: a filter it does not
-hold is 'Unspecified'.
+{- | A gitattributes(5) attribute the review reads: one per skip 'Filter', and
+@review-test@, which marks a file as test code.
 -}
-newtype Attrs = Attrs (Map Filter AttrState)
+data Attr = FilterAttr Filter | TestAttr
+    deriving stock (Eq, Ord, Show)
+
+allAttrs :: [Attr]
+allAttrs = map FilterAttr [minBound .. maxBound] <> [TestAttr]
+
+{- | Each 'Attr''s state for one path. Total: an attribute it does not hold is
+'Unspecified'.
+-}
+newtype Attrs = Attrs (Map Attr AttrState)
     deriving stock (Eq, Show)
 
--- | The attributes these states give, a later state for a filter winning.
-attrs :: [(Filter, AttrState)] -> Attrs
-attrs = foldl' (\acc (f, state) -> with f state acc) (Attrs Map.empty)
+-- | The attributes these states give, a later state for an attribute winning.
+attrs :: [(Attr, AttrState)] -> Attrs
+attrs = foldl' (\acc (attr, state) -> with attr state acc) (Attrs Map.empty)
 
 -- | Unspecified is never stored, so two equal sets of states compare equal.
-with :: Filter -> AttrState -> Attrs -> Attrs
-with f state (Attrs states) = Attrs $ case state of
-    Unspecified -> Map.delete f states
-    Set -> Map.insert f Set states
-    Unset -> Map.insert f Unset states
+with :: Attr -> AttrState -> Attrs -> Attrs
+with attr state (Attrs states) = Attrs $ case state of
+    Unspecified -> Map.delete attr states
+    Set -> Map.insert attr Set states
+    Unset -> Map.insert attr Unset states
 
-attrState :: Filter -> Attrs -> AttrState
-attrState f (Attrs states) = Map.findWithDefault Unspecified f states
+attrState :: Attr -> Attrs -> AttrState
+attrState attr (Attrs states) = Map.findWithDefault Unspecified attr states
+
+{- | Whether an attribute marks a path: set marks it and unset does not,
+whatever its default rule says; unspecified leaves it to that rule.
+-}
+overriding :: AttrState -> Bool -> Bool
+overriding = \case
+    Set -> const True
+    Unset -> const False
+    Unspecified -> id
 
 {- | What the default rules may read of a changed file, by its change. The
 attributes the repo gives apply to every file alike.
@@ -80,10 +104,7 @@ default.
 classify :: Attrs -> Path -> Defaults -> Maybe Filter
 classify given path defaults = find marks [minBound .. maxBound]
   where
-    marks f = case attrState f given of
-        Set -> True
-        Unset -> False
-        Unspecified -> defaultRule f path defaults
+    marks f = overriding (attrState (FilterAttr f) given) (defaultRule f path defaults)
 
 defaultRule :: Filter -> Path -> Defaults -> Bool
 defaultRule f path = \case
@@ -190,7 +211,7 @@ goGenerated path headerLines =
 
 {- | The attributes of each path from @git check-attr -a -z@: NUL-terminated
 path, attribute and value fields. A path it does not name has every attribute
-'Unspecified'. An attribute no 'Filter' uses, such as @text@, is ignored, as is
+'Unspecified'. An attribute that is no 'Attr', such as @text@, is ignored, as is
 a path 'parsePath' refuses: its file is left out of the review anyway. git
 prints @attr=unset@ and @-attr@ alike, so both read as 'Unset'.
 -}
@@ -204,12 +225,13 @@ parseAttributes raw = foldl' add Map.empty <$> triples fields
         [] -> Right []
         path : name : value : rest -> ((path, name, value) :) <$> triples rest
         odd' -> Left ("git check-attr output ends mid-entry: " <> show odd')
-    add acc (path, name, value) = case (parsePath path, filterNamed name) of
-        (Just p, Just f) -> Map.alter (Just . with f (valueState value) . fromMaybe (attrs [])) p acc
+    add acc (path, name, value) = case (parsePath path, attrNamed name) of
+        (Just p, Just attr) ->
+            Map.alter (Just . with attr (valueState value) . fromMaybe (attrs [])) p acc
         _ -> acc
 
-filterNamed :: Text -> Maybe Filter
-filterNamed name = find ((== name) . attributeName) [minBound .. maxBound]
+attrNamed :: Text -> Maybe Attr
+attrNamed name = find ((== name) . attributeName) allAttrs
 
 {- | An attribute's state from the value @git check-attr@ prints, as
 Linguist's @boolean_attribute@ reads it: any value but these sets it.
@@ -221,9 +243,10 @@ valueState = \case
     "unspecified" -> Unspecified
     _ -> Set
 
--- | The gitattributes(5) attribute that marks a file with the filter.
-attributeName :: Filter -> Text
+-- | The attribute's name in .gitattributes.
+attributeName :: Attr -> Text
 attributeName = \case
-    Generated -> "linguist-generated"
-    Vendored -> "linguist-vendored"
-    Noise -> "review-noise"
+    FilterAttr Generated -> "linguist-generated"
+    FilterAttr Vendored -> "linguist-vendored"
+    FilterAttr Noise -> "review-noise"
+    TestAttr -> "review-test"

@@ -108,6 +108,7 @@ library review
     State.Review.Render
     State.Review.Skip
     State.Review.Slot
+    State.Review.TestCode
     State.Review.Verification
 
   build-depends:
@@ -460,6 +461,7 @@ library review-testlib
     State.Review.NoiseSpec
     State.Review.PostSpec
     State.Review.RenderSpec
+    State.Review.TestCodeSpec
     State.Review.VerificationSpec
 
   build-depends:
