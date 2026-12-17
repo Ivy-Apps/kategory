@@ -1,8 +1,9 @@
 # The deep-security references a reviewer reads, in the order a brief lists
 # them, each with when to read it. The kernel's deep blockers brief and every
 # verifier brief name them by store path (kernel/default.nix's
-# STATE_DEEP_SECURITY, flows/steps.nix's verify task): never a ~/.claude path,
-# which the kernel must not print.
+# STATE_DEEP_SECURITY, flows/steps.nix's verify task): never a path in the
+# agent's home config, which the kernel must not print. This file ships in the
+# skill folder, whose build refuses any text naming that home path.
 #
 # `text` is the rendered lines, `file` the same text in the store, `check`
 # the laws of the set check below.
