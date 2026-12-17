@@ -27,6 +27,28 @@ Review: one review-lead for the fix. Re-review with `--fixes <sha>`, the last re
 == state resume
 Your context size prints right below this packet.
 resume run 00010203 (engineer), active at re_review, fuel balanced
+
+Your Fuel rows at Balanced:
+
+| Step | Balanced |
+|---|---|
+| Researchers | up to 10 |
+| Interview questions | up to 60 |
+| Derisk researchers | up to 5 |
+| Derisk questions | up to 10 |
+| Questions | up to 20 |
+| Plan rounds | up to 10 |
+| Re-reviews | up to 6 |
+| Derisk | always |
+| Refine | always |
+| Refactor | above about 100 changed lines |
+| Polish | always |
+| Skill dry run | new or rewritten skill |
+| Slices per plan | up to 48 |
+| Retries per slice | up to 2 |
+| Successors per slice | up to 6 |
+| Full review of a fix to | data model, auth |
+
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
 core [1.0]: printed below, ~62 tok

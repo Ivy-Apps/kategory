@@ -7,7 +7,7 @@ the repository's own rules.
 
 Find each place where the plan breaks a rule it must follow, and cite the
 rule. A break caught in the plan costs one line to fix; the same break
-caught in review costs a slice. One row per break, each naming the rule by
+caught in review costs a code change and another review. One row per break, each naming the rule by
 its section and the plan line that breaks it. Simpler designs and external
 standards are other passes' jobs, so leave them out. When the plan breaks no
 rule, say so and why: the plan then stays as it is.

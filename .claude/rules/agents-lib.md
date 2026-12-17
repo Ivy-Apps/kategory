@@ -9,23 +9,30 @@ paths:
 ### Instructions
 
 - `instructions/agent.md` - what every agent gets, subagent roles included.
-  What only a subagent needs (asking its caller, hand-back, its checks) is in
-  `roles/shared/common.md`, the base profile's `forRole`, so a lead never
-  reads it.
-  `lead.md`, `topics/fuel.md`, `topics/fuel-lead.md`, `topics/glossary.md`
-  and `topics/state-lead.md` are for the agent leading a session, with
-  `fuel.md` also in the roles that vary by Fuel: `engineer`, `researcher`,
-  `refactorer`, `review-lead`, `reviewer`, and `fuel-lead.md` (the run rules:
-  Confirm, skips, `extend`) and `state-lead.md` (the lead's run log: gaps)
-  also in `engineer`, which runs a flow. `glossary.md` (the harness's terms)
-  is in every role but `checker` and `qa-runner`. Plain committed markdown.
+  What only a subagent needs (asking its caller, hand-back, its context
+  budget) is in `roles/shared/common.md`, the base profile's `forRole`, so a
+  lead never reads it.
+  `lead.md`, `topics/checks.md`, `topics/fuel.md`, `topics/fuel-lead.md`,
+  `topics/glossary.md` and `topics/state-lead.md` are for the agent leading a
+  session. `checks.md` (the one Checks block) is also in the roles that run
+  checks: the builders (`shared/building.md`'s roles), `checker`, `spike`,
+  `qa-runner`, `engineer` and `review-lead`. `fuel.md` is also in the roles
+  with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
+  `refactorer`, `review-lead`. `fuel-lead.md` (the run rules: Confirm, skips,
+  `extend`) and `state-lead.md` (the lead's run log: gaps) are also in
+  `engineer`, which runs a flow. `glossary.md` (the harness's terms) is also
+  in the leads, `engineer` and `review-lead`, and in no worker: a worker's
+  own prose defines the terms it uses (`shared/building.md` defines Slice).
+  Plain committed markdown.
 - `topics/engineering.md` - the coding style and engineering principles, in
   the lead and every role that writes, reviews or researches code (all but
   `checker`). Its `@tests@` becomes the store path of
   `topics/engineering/tests.md` through `replaceVars`.
-- `topics/fuel.md` holds no rows: each role's Fuel rows are pasted into the
-  skill it preloads from `state render fuel --role`, the only place a Fuel
-  changes a step.
+- `topics/fuel.md` holds no rows: the kernel is the only place a Fuel
+  changes a step. A lead's rows (engineer, 10x, architect, upgrader) are
+  printed by `state next` and `state resume` at its run's Fuel. A worker's
+  (researcher, refactorer, review-lead) are pasted into its role from
+  `state render fuel --role`, which prints a table only for these.
 
 ### Laws (`lib/`)
 
@@ -35,8 +42,12 @@ paths:
   sets, `append` concatenates each keeping the first occurrence, `empty` is its
   identity. `renderLead` gives the lead `forAll` and `forLead`, `renderRole` a
   role `forAll`, `forRole` and its own fragments, both sorted stably by layer.
-  `default.nix`'s `common` check holds the law: every role's render holds
-  `common.md` exactly once, the lead's none of it.
+  `default.nix`'s `holds` check holds the law per file of its table: a role's
+  render holds the file once if the role is a holder, else never, and the
+  lead's render once iff the row says so. Rows: `common.md` (every role, no
+  lead), `glossary.md` (the leads), `checks.md` (`edit` roles, the leads,
+  `checker`) and `fuel.md` (the `fuelSkills` roles), the last three also in
+  the lead.
 - `profile.nix` - the profile monoid. `mkProfile` throws on an unknown field, or
   a skill or MCP server not in its catalog. `append` unions lists keeping the
   first occurrence, appends instructions, and **throws when one key gets two
@@ -46,8 +57,8 @@ paths:
   still holds a skill twice or one file at two layers, across all three sets.
 - `passes/modes.nix` - a guard: it throws if a skill, role or instructions
   file holds a Fuel table row, a `<level>:` branch or a
-  self-activation phrase. The six skills that paste Fuel rows may hold the
-  rendered header line only.
+  self-activation phrase. The `fuelSkills` files may hold the rendered
+  header line only; `kernel/rendered.nix` fails a table in a lead's.
 - `passes/sections.nix` - a guard: a prompt file is read whole, so it throws if
   a role, skill, instruction, profile or `flows/steps.nix` says to read only a
   section of one, or an allowlist entry (`{ file; phrase; task; }`) is stale.

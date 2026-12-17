@@ -104,20 +104,10 @@ Intake -> Gather -> Propose the breakdown -> user confirms
 
 ## Fuel rows
 
-Your Fuel rows: how many researchers, questions and rounds your run gets, by
-your run's Fuel.
-
-| Step | Low | Balanced | Max |
-|---|---|---|---|
-| Researchers | 1 for all | up to 10 | one per group |
-| Interview questions | up to 15 | up to 60 | up to 200 |
-| Derisk researchers | skipped | up to 5 | half the open groups |
-| Derisk questions | skipped | up to 10 | up to 25 |
-| Questions | up to 10 | up to 20 | up to 50 |
-| Plan rounds | up to 5 | up to 10 | up to 30 |
-| Rounds | up to 9 | up to 15 | up to 50 |
-| Derisk | never | always | always |
-| Refine | never | always | always |
+Your Fuel rows say how many researchers, questions and rounds your run
+gets. `state next` prints them once, when the run records its Fuel.
+`state resume` and a compaction print them again. No file holds them, so
+note them.
 
 ## States
 

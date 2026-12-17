@@ -109,10 +109,6 @@ The first line of a hand-back, which the kernel parses: one token and its
 payload, from the token list every step brief carries. A review-lead's report
 opens with its findings table instead.
 
-**Gap**:
-A flaw in the harness itself that cost a run: in a flow, its prose or its
-tools. Tech debt in the code under change is not one.
-
 **Guard**:
 A hook that blocks an accident before it costs context or leaks a secret: a
 large read, a foreground wait, a context past its limit, a secret read. Its
@@ -132,14 +128,6 @@ and Not met requirements.
 
 **Epic**:
 An integration branch that collects the PRs of a run's tasks.
-
-**Fuel**:
-The spend level the user picks: Low, Balanced or Max. It names the tokens
-and time the user will spend; your Fuel rows say what each level changes.
-
-**Fuel row**:
-One line of a role's Fuel table in its skill, a cell per level. A step that
-names its row reads the cell for the level its brief carries.
 
 ## Review
 
