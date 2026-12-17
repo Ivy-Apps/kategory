@@ -7286,10 +7286,9 @@ gathering = \case
         similar <- case nonEmpty commits of
             Nothing -> pure ""
             Just found ->
-                fmap (Gather.readableBody Gather.similarPrsBody)
-                    . readOr "the SimilarPrs reply"
+                Gather.readableBody Gather.similarPrsBody
                     . Gather.parseSimilarPrs found
-                    =<< Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
+                    <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
         let fromPr = Gather.fromPr reply
         mechanical
             base
