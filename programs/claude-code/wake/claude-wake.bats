@@ -121,6 +121,32 @@ state wake check session=s1 dir=$WORK/repo" ]
   [ ! -s "$CALLS" ]
 }
 
+@test "exits 0 at once when KATEGORY_WAKE is off, never arming or sleeping" {
+  KATEGORY_WAKE=off wake "$(lead)"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] && [ -z "$stderr" ]
+  [ ! -s "$CALLS" ]
+}
+
+# The sleeper stays on by default: only the exact value `off` turns it off.
+@test "still arms and sleeps when KATEGORY_WAKE is unset" {
+  unset KATEGORY_WAKE
+  wake "$(lead)"
+
+  [ "$status" -eq 0 ]
+  [ "$(head -n 2 "$CALLS")" = "state wake arm session=s1 dir=$WORK/repo
+sleep 10" ]
+}
+
+@test "still arms and sleeps when KATEGORY_WAKE is anything but off" {
+  KATEGORY_WAKE=OFF wake "$(lead)"
+
+  [ "$status" -eq 0 ]
+  [ "$(head -n 2 "$CALLS")" = "state wake arm session=s1 dir=$WORK/repo
+sleep 10" ]
+}
+
 @test "fails with exit 1, never a wake's 2, on a payload it cannot read" {
   wake "not json"
 

@@ -243,6 +243,14 @@ Only a child's end exits early: no other event is sure to start a turn. A
 child that ends just before the arm, its notification still in flight, is
 not seen: that turn waits the full sleep, as before.
 
+The sleeper is on by default in every session: it keeps a stalled lead
+moving and its cache warm. `KATEGORY_WAKE=off`, that exact value only, makes
+it exit 0 at once, with no arm and no sleep. It is for a headless
+`claude -p` caller: there the hook holds the session open after the last
+answer, so the process would not exit until the sleep ends (~31 min). No
+mode detection: no sure signal tells a headless run from a Remote Control
+one, which must keep its sleeper.
+
 ### Secret files
 
 The `Read` deny rules and the shell's `secret-guard` are in
