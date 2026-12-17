@@ -69,6 +69,13 @@ runGitScripted worktree = interpret $ \_ -> \case
     Toplevel -> fmap takeDirectory <$> gitDirHere worktree
     HeadSha -> pure worktree.head
     HeadBranch -> pure worktree.branch
+    -- Every worktree is of the one repo, whose common dir is the main worktree's git dir.
+    CommonDir ->
+        gitDirHere worktree >>= \case
+            Right _ -> pure (either (const Nothing) Just worktree.gitDir)
+            Left _ -> pure Nothing
+    -- Every ref, origin's branches included, at HEAD.
+    CommitAt _ -> pure worktree.head
     Numstat since head' -> pure $ case lookup (since, head') worktree.numstats of
         Just out -> Right out
         Nothing ->

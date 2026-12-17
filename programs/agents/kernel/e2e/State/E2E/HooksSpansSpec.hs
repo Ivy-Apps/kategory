@@ -539,6 +539,82 @@ spec = stateSpec $ \bin hookBin -> do
 
                 relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
 
+            it
+                "name a relay worktree of the launch's repo for a run in a repo of its own, the same at every restart"
+                $ \repo -> do
+                    -- A 10x run: its dir ~/.10x/<run> is a repo of its own, its lead launched in a bridge worktree.
+                    let tenX = repo {work = repo.root </> "tenx"}
+                    createDirectory tenX.work
+                    git tenX ["init", "-q"]
+                    bridge <- bridgeWorktree repo
+                    run <-
+                        initBound
+                            bin
+                            hookBin
+                            bridge
+                            Null
+                            tenX
+                            ["--notes", tenX.work, "--goal", "ship it"]
+                    let relayDir = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
+                        named = "successor dir: " <> Text.pack relayDir
+                    _ <- succeeded =<< state bin tenX contextHandover
+
+                    first <- succeeded =<< state bin tenX relaySuccessor
+                    first `shouldSatisfy` elem named
+                    -- The remote-control server removes the bridge worktree once its session ends.
+                    git repo ["worktree", "remove", bridge.work]
+                    _ <- resumedBy "s2" bin hookBin repo {work = relayDir} run
+                    _ <- succeeded =<< state bin tenX contextHandover
+                    second <- succeeded =<< state bin tenX relaySuccessor
+
+                    second `shouldSatisfy` elem named
+                    gitOut repo {work = relayDir} ["rev-parse", "--show-toplevel"]
+                        `shouldReturn` (relayDir <> "\n")
+
+            it "name the run's worktree, and why, where git adds no relay worktree" $ \repo -> do
+                let tenX = repo {work = repo.root </> "tenx"}
+                createDirectory tenX.work
+                git tenX ["init", "-q"]
+                bridge <- bridgeWorktree repo
+                run <-
+                    initBound
+                        bin
+                        hookBin
+                        bridge
+                        Null
+                        tenX
+                        ["--notes", tenX.work, "--goal", "ship it"]
+                _ <- succeeded =<< state bin tenX contextHandover
+                git repo ["update-ref", "-d", "refs/remotes/origin/main"]
+
+                relayed <- succeeded =<< state bin tenX relaySuccessor
+
+                drop 2 relayed
+                    `shouldBe` [ "relay worktree "
+                                    <> Text.pack
+                                        (repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run))
+                                    <> " not added: origin/main names no commit to start it at"
+                               , "successor dir: " <> Text.pack tenX.work
+                               ]
+
+            it
+                "name the run's worktree of the launch's repo, never the bridge worktree it was launched in"
+                $ \repo -> do
+                    bridge <- bridgeWorktree repo
+                    _ <-
+                        initBound
+                            bin
+                            hookBin
+                            bridge
+                            Null
+                            repo
+                            ["--notes", repo.notes, "--goal", "ship it"]
+                    _ <- succeeded =<< state bin repo contextHandover
+
+                    relayed <- succeeded =<< state bin repo relaySuccessor
+
+                    relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
+
         describe "bind each agent to its run, wherever its hooks fire" $ do
             it
                 "record the main session's worker spawn and hand-back in the run its init bound it to"

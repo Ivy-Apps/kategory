@@ -6,6 +6,7 @@ module State.E2E.Drive (
     childEngineer,
     relaySuccessor,
     handedOverLaunchedApart,
+    bridgeWorktree,
     lawRuns,
     tenXAtFanOut,
     Stopped (..),
@@ -165,6 +166,16 @@ handedOverLaunchedApart bin hookBin repo = do
             ["--notes", repo.notes, "--goal", "ship it"]
     _ <- succeeded =<< state bin repo contextHandover
     pure launched
+
+{- | A worktree of the repo where Claude Code's remote control puts one for
+a session, @<repo>/.claude/worktrees/bridge-<session>@: that worktree.
+-}
+bridgeWorktree :: Repo -> IO Repo
+bridgeWorktree repo =
+    worktreeAt
+        repo
+        (repo.work </> ".claude" </> "worktrees" </> "bridge-cse_x")
+        "bridge-cse_x"
 
 {- | The runs the projection law holds on, each set up in a fresh repo: an
 engineer's that ran its path, with a gap and a stopgap, and a 10x's at its

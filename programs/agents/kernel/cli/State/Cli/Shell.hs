@@ -400,6 +400,7 @@ import State.Run.Event (
     Asker (..),
     Asking (..),
     Base (OnEpic),
+    Branch (..),
     Checkout (..),
     Child (..),
     DraftPr (..),
@@ -3853,26 +3854,57 @@ relaySuccessor steps successor = do
                         Left refusal -> ([], Left (explainIn run.g run.state refusal))
                         Right (written, _) ->
                             ( map (.envelope) written
-                            , (,) (Relay.origin events, worktreeOf run.state.start run.logged)
+                            , (,) (run.state.run, Relay.origin events, worktreeOf run.state.start run.logged)
                                 <$> relayOutcome run.state.run decided
                             )
             )
     case orNoRun ran of
         Left failure -> pure (Left failure)
-        Right ((origin, worktree), text) ->
-            Right . (text <>) . successorDirLine <$> successorDir origin worktree
-  where
-    successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+        Right ((run, origin, worktree), text) ->
+            Right . (text <>) <$> successorDir run origin worktree
 
-{- | The directory a successor starts in: the run's origin, where its lead
-was launched, while it is a worktree; else the run's worktree, as for a run
-that names no origin or one whose origin was removed.
+{- | The line naming the directory a successor starts in, as
+'Place.successorDir' decides it from what git finds at the run's origin,
+the repo it names and the run's worktree. The relay's own worktree is
+added where it starts there, or found from an earlier restart; where git
+cannot add it, the run's worktree, as before there was one, and why.
 -}
 successorDir ::
-    (Git :> es, RoFileSystem :> es) => Maybe AbsPath -> AbsPath -> Eff es AbsPath
-successorDir origin worktree = case origin of
-    Nothing -> pure worktree
-    Just dir -> isWorktree dir <&> \standing -> if standing then dir else worktree
+    (Git :> es, RoFileSystem :> es) =>
+    RunId -> Maybe AbsPath -> AbsPath -> Eff es Text
+successorDir run launched worktree = do
+    origin <-
+        maybe (pure Place.NoOrigin) (\dir -> Place.originAt dir <$> topAt dir) launched
+    repo <- maybe (pure Nothing) repoAt (Place.originRepo origin)
+    common <- commonDirAt worktree
+    case Place.successorDir run (Place.RunWorktree worktree common) origin repo of
+        Place.AtOrigin dir -> pure (successorDirLine dir)
+        Place.AtRunWorktree dir -> pure (successorDirLine dir)
+        Place.AtRelay root dir ->
+            FileSystem.inDirectory
+                (absPathText root)
+                (worktreeAdded dir =<< Git.commitAt relayBase)
+                <&> \case
+                    Right () -> successorDirLine dir
+                    Left notAdded ->
+                        "relay worktree "
+                            <> pathText dir
+                            <> " not added: "
+                            <> whyNotAdded relayBase notAdded
+                            <> "\n"
+                            <> successorDirLine worktree
+  where
+    successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+    topAt dir = (absPath =<<) <$> toplevelAt (absPathText dir)
+    repoAt root =
+        isWorktree root >>= \case
+            False -> pure Nothing
+            True -> fmap (Place.Repo root) <$> commonDirAt root
+    commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
+
+-- | The commit a relay's own worktree starts at: the repo's main branch as its last fetch left it.
+relayBase :: Branch
+relayBase = Branch "origin/main"
 
 -- | What @state relay successor@ prints, or why it refuses.
 relayOutcome :: RunId -> Relay.Relay -> Either Failure Text
@@ -6513,32 +6545,47 @@ directory would hit the parent run with a bare @cd@ line.
 cdLine :: AbsPath -> Text
 cdLine at = "next: cd " <> pathWord (absPathText at) <> " && state next\n"
 
-{- | A child run's own worktree at its path, detached at HEAD, where git
-has none: a retry finds the one it added. A worktree removed by hand, which
-git still records, is pruned first, as git refuses its path.
--}
+-- | A child run's own worktree at its path, detached at HEAD ('worktreeAdded').
 ownWorktreeAdded ::
     (Git :> es, RoFileSystem :> es) =>
     AbsPath -> Maybe Sha -> Eff es (Either Failure ())
 ownWorktreeAdded at sha =
+    Bifunctor.first failed <$> worktreeAdded at sha
+  where
+    failed = \case
+        NoCommit ->
+            refused
+                "HEAD names no commit to start it at"
+                (pure "commit, then retry the same state init")
+        GitRefused why -> refused why (pure "retry the same state init")
+    refused = Failure Outage ("the child's own worktree " <> pathText at)
+
+-- | Why git added no worktree: no commit to start it at, or git refused, and why.
+data NotAdded = NoCommit | GitRefused Text
+
+-- | Why git added no worktree at a commit the ref names.
+whyNotAdded :: Branch -> NotAdded -> Text
+whyNotAdded (Branch ref) = \case
+    NoCommit -> ref <> " names no commit to start it at"
+    GitRefused why -> why
+
+{- | A worktree of the repo the directory is in, at its path, detached at
+the commit, where git has none: a retry finds the one it added. A worktree
+removed by hand, which git still records, is pruned first, as git refuses
+its path.
+-}
+worktreeAdded ::
+    (Git :> es, RoFileSystem :> es) =>
+    AbsPath -> Maybe Sha -> Eff es (Either NotAdded ())
+worktreeAdded at sha =
     isWorktree at >>= \case
         True -> pure (Right ())
         False -> case sha of
-            Nothing ->
-                pure
-                    ( Left
-                        ( refused
-                            "HEAD names no commit to start it at"
-                            (pure "commit, then retry the same state init")
-                        )
-                    )
+            Nothing -> pure (Left NoCommit)
             Just commit' ->
                 Git.worktreePrune >>= \case
-                    Left why -> pure (Left (gitRefused why))
-                    Right () -> Bifunctor.first gitRefused <$> Git.worktreeAdd (absPathText at) commit'
-  where
-    gitRefused why = refused why (pure "retry the same state init")
-    refused = Failure Outage ("the child's own worktree " <> pathText at)
+                    Left why -> pure (Left (GitRefused why))
+                    Right () -> Bifunctor.first GitRefused <$> Git.worktreeAdd (absPathText at) commit'
 
 {- | The run's own worktree removed once it is over, its changes with it:
 nothing for a run that has none, or one already gone. It stays while

@@ -5,11 +5,12 @@ import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text qualified as Text
-import Hedgehog (Gen, annotateShow, assert, forAll, (===))
+import Hedgehog (Gen, annotateShow, assert, discard, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Artifact (AbsPath, absPathText)
+import State.Artifact (AbsPath, absPath, absPathText)
 import State.Run.Ask (Link (..), Parent (..), Principal (..))
 import State.Run.Event (RunId, Stop (..), StopReason (..))
 import State.Run.EventGen (
@@ -107,6 +108,94 @@ spec = describe "State.Run.Place" $ do
             , standing <- [RunFinished, RunStopped stop]
             ]
                 `shouldBe` [True, True, True, True]
+    describe "successorDir" $ do
+        it "starts a 10x run's successor in the relay worktree of the bridge's repo" $
+            successorDir r1 tenX (Bridge bridge) (Just (Repo repoTop repoCommon))
+                `shouldBe` AtRelay repoTop (absolutePath "/r/.claude/worktrees/relay-00000001")
+        it "starts an engineer run's successor in its worktree of the bridge's repo" $
+            successorDir r1 engineer (Bridge bridge) (Just (Repo repoTop repoCommon))
+                `shouldBe` AtRunWorktree engineer.at
+        it "starts no successor in a run's worktree that is the bridge itself" $
+            successorDir
+                r1
+                (RunWorktree bridge (Just repoCommon))
+                (Bridge bridge)
+                (Just (Repo repoTop repoCommon))
+                `shouldBe` AtRelay repoTop (absolutePath "/r/.claude/worktrees/relay-00000001")
+        it "starts the successor where the lead was launched while that stands"
+            . hedgehog
+            $ do
+                (run, worktree, dir) <-
+                    forAll ((,,) <$> genRunId <*> genRunWorktree <*> genLaunchDir)
+                repo <- forAll (genRepo dir)
+                case originAt dir (Just dir) of
+                    Bridge _ -> pure ()
+                    origin -> successorDir run worktree origin repo === AtOrigin dir
+        it
+            "starts a successor at a standing origin, the run's worktree or its relay worktree, a bridge only by the fallback"
+            . hedgehog
+            $ do
+                (run, worktree, origin) <-
+                    forAll ((,,) <$> genRunId <*> genRunWorktree <*> genOrigin)
+                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                let decided = successorDir run worktree origin repo
+                annotateShow decided
+                case decided of
+                    AtOrigin dir -> origin === Standing dir
+                    AtRunWorktree dir -> dir === worktree.at
+                    AtRelay root dir ->
+                        Just (root, dir)
+                            === ((\found -> (found.root,) <$> relayWorktree found.root run) =<< repo)
+                -- A bridge only by the fallback: no launch dir, or no repo it names.
+                assert (origin == NoOrigin || isNothing repo || not (isBridge (dirOf decided)))
+        it
+            "starts the successor of a run whose worktree is apart from the moved launch's repo in the relay worktree"
+            . hedgehog
+            $ do
+                (run, origin) <- forAll ((,) <$> genRunId <*> genMoved)
+                repo <- forAll (maybe Gen.discard genFoundRepo (originRepo origin))
+                worktree <-
+                    forAll (Gen.filter ((/= Just repo.common) . (.common)) genRunWorktree)
+                dir <- maybe discard pure (relayWorktree repo.root run)
+                successorDir run worktree origin (Just repo) === AtRelay repo.root dir
+        it
+            "never makes a relay worktree for a run whose worktree is one of the launch's repo"
+            . hedgehog
+            $ do
+                (run, origin) <- forAll ((,) <$> genRunId <*> genOrigin)
+                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                at <- forAll (Gen.filter (not . isBridge) genWorktreeDir)
+                let worktree = RunWorktree at ((.common) <$> repo)
+                case successorDir run worktree origin repo of
+                    AtRelay _ dir -> annotateShow dir >> failure
+                    _ -> pure ()
+    describe "originAt" $ do
+        it "names a remote-control session's worktree a bridge, standing or gone" $
+            [originAt bridge top | top <- [Just bridge, Nothing]]
+                `shouldBe` [Bridge bridge, Bridge bridge]
+        it "names another worktree standing at its top, else gone" $
+            [originAt w1 top | top <- [Just w1, Just w2, Nothing]]
+                `shouldBe` [Standing w1, Gone w1, Gone w1]
+    describe "originRepo"
+        $ it
+            "names the repo a moved origin in Claude Code's worktrees dir is in, none elsewhere"
+        $ map
+            originRepo
+            [ Bridge bridge
+            , Gone (absolutePath "/r/.claude/worktrees/feat")
+            , Gone w1
+            , Standing bridge
+            , NoOrigin
+            ]
+            `shouldBe` [Just repoTop, Just repoTop, Nothing, Nothing, Nothing]
+    describe "relayWorktree" $ do
+        it
+            "puts a run's relay worktree in the repo's Claude Code worktrees, named after the run"
+            $ relayWorktree repoTop r1
+                `shouldBe` Just (absolutePath "/r/.claude/worktrees/relay-00000001")
+        it "places none for an id that would leave the worktrees dir" $
+            map (relayWorktree repoTop . runId) ["..", "a/b"]
+                `shouldBe` [Nothing, Nothing]
     it
         "keeps at most one live run per worktree over any starts, take-overs, moves and ends"
         . hedgehog
@@ -176,3 +265,78 @@ genParent = (`Parent` Direct) <$> genRunId
 w1, w2 :: AbsPath
 w1 = absolutePath "/w1"
 w2 = absolutePath "/w2"
+
+bridge, repoTop :: AbsPath
+bridge = absolutePath "/r/.claude/worktrees/bridge-cse_1"
+repoTop = absolutePath "/r"
+
+repoCommon :: CommonDir
+repoCommon = CommonDir "/r/.git"
+
+-- | A 10x run's worktree, @~/.10x/<run>@, a repo of its own; an engineer run's, a worktree of the repo.
+tenX, engineer :: RunWorktree
+tenX =
+    RunWorktree
+        (absolutePath "/home/u/.10x/fix-2026-12-17")
+        (Just (CommonDir "/home/u/.10x/fix-2026-12-17/.git"))
+engineer = RunWorktree (absolutePath "/r/.claude/worktrees/feat") (Just repoCommon)
+
+-- | A directory a lead may be launched in: a bridge, another of Claude Code's worktrees, or any.
+genLaunchDir :: Gen AbsPath
+genLaunchDir = Gen.choice [genWorktreeDir, genAbsPath]
+
+-- | A worktree in Claude Code's worktrees dir of a repo, a bridge or another.
+genWorktreeDir :: Gen AbsPath
+genWorktreeDir =
+    Gen.mapMaybe absPath $
+        (\top name -> absPathText top </> ".claude" </> "worktrees" </> name)
+            <$> Gen.element [repoTop, absolutePath "/", absolutePath "/home/u/r"]
+            <*> Gen.element ["bridge-cse_1", "bridge-", "feat", "relay-00000001", "bridge"]
+
+genOrigin :: Gen Origin
+genOrigin = Gen.choice [pure NoOrigin, genStanding, genMoved]
+  where
+    genStanding = Gen.mapMaybe standing ((\dir -> originAt dir (Just dir)) <$> genLaunchDir)
+    standing = \case
+        origin@(Standing _) -> Just origin
+        _ -> Nothing
+
+-- | An origin no successor starts at: a bridge, standing or not, or one gone.
+genMoved :: Gen Origin
+genMoved = originAt <$> genLaunchDir <*> Gen.element [Nothing, Just w1]
+
+-- | What git finds of the repo a launch dir names, if it names one: none, as for no worktree top there.
+genRepo :: AbsPath -> Gen (Maybe Repo)
+genRepo dir = case originRepo (Gone dir) of
+    Nothing -> pure Nothing
+    Just top -> Gen.maybe (genFoundRepo top)
+
+genFoundRepo :: AbsPath -> Gen Repo
+genFoundRepo top = Repo top <$> genCommonDir
+
+genCommonDir :: Gen CommonDir
+genCommonDir =
+    Gen.element (map CommonDir ["/r/.git", "/home/u/r/.git", "/home/u/.10x/a/.git"])
+
+genRunWorktree :: Gen RunWorktree
+genRunWorktree =
+    RunWorktree
+        <$> Gen.choice [genWorktreeDir, genAbsPath]
+        <*> Gen.maybe genCommonDir
+
+-- | The launch dir an origin names, if any.
+launchDir :: Origin -> Maybe AbsPath
+launchDir = \case
+    NoOrigin -> Nothing
+    Standing dir -> Just dir
+    Bridge dir -> Just dir
+    Gone dir -> Just dir
+
+dirOf :: SuccessorDir -> AbsPath
+dirOf = \case
+    AtOrigin dir -> dir
+    AtRunWorktree dir -> dir
+    AtRelay _ dir -> dir
+
+isBridge :: AbsPath -> Bool
+isBridge dir = originAt dir Nothing == Bridge dir

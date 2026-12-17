@@ -9,6 +9,11 @@ A child run started where a live run holds the worktree works in a worktree
 of its own ('place'), at a path its id alone derives ('childWorktree'):
 creating, removing and resuming it compute the path, never store it. It
 goes once nothing more runs there ('ownWorktreeGoes').
+
+A relayed successor starts where the run's lead was launched, in a
+worktree of the run's repo ('successorDir'): never in a bridge worktree
+Claude Code's remote control removes, so a run in a repo of its own gets
+a worktree of the launch's repo at a path its id derives ('relayWorktree').
 -}
 module State.Run.Place (
     Held (..),
@@ -23,14 +28,24 @@ module State.Run.Place (
     childWorktree,
     Lead (..),
     ownWorktreeGoes,
+    Origin (..),
+    originAt,
+    originRepo,
+    CommonDir (..),
+    Repo (..),
+    RunWorktree (..),
+    SuccessorDir (..),
+    successorDir,
+    relayWorktree,
 ) where
 
+import Data.List (isPrefixOf)
 import State.Artifact (AbsPath, absPath, absPathText, pathComponent)
 import State.Run.Ask (Parent (..), Principal (..))
 import State.Run.Event (RunId, Stop)
 import State.Run.Fold (Standing (..))
 import State.Run.Id (runIdText)
-import System.FilePath ((</>))
+import System.FilePath (joinPath, splitDirectories, (</>))
 
 -- | A live run at a worktree, and its notes dir, which a refusal names.
 data Held = Held {run :: RunId, notes :: FilePath}
@@ -132,3 +147,109 @@ ownWorktreeGoes lead standing = case standing of
         LeadWorks -> False
         LeadHandsBack -> True
         LeadEnded -> True
+
+{- | Where a run's lead was first launched ('State.Protocol.Relay.origin'),
+by what git finds there now: where a relayed successor may start.
+-}
+data Origin
+    = -- | No session of the run's logged where it was launched.
+      NoOrigin
+    | -- | A worktree's top, no bridge: a successor starts there as its lead did.
+      Standing AbsPath
+    | {- | A worktree Claude Code's remote control made for one session,
+      @<repo>/.claude/worktrees/bridge-*@, standing or not: its server
+      removes it once that session ends, so no successor starts there.
+      -}
+      Bridge AbsPath
+    | -- | No worktree's top there now: removed, or never one.
+      Gone AbsPath
+    deriving stock (Eq, Show)
+
+-- | The origin at a launch directory, by the worktree top git finds there, if any.
+originAt :: AbsPath -> Maybe AbsPath -> Origin
+originAt dir top
+    | isBridge dir = Bridge dir
+    | top == Just dir = Standing dir
+    | otherwise = Gone dir
+
+-- | Whether the directory is a worktree Claude Code's remote control made for a session.
+isBridge :: AbsPath -> Bool
+isBridge = maybe False (("bridge-" `isPrefixOf`) . snd) . claudeWorktree
+
+{- | The repo a successor of a moved origin starts in, as the origin's path
+names it: @<repo>@ of @<repo>/.claude/worktrees/<name>@, where Claude Code
+puts a worktree. None for an origin a successor starts at or by no repo.
+-}
+originRepo :: Origin -> Maybe AbsPath
+originRepo = \case
+    NoOrigin -> Nothing
+    Standing _ -> Nothing
+    Bridge dir -> fst <$> claudeWorktree dir
+    Gone dir -> fst <$> claudeWorktree dir
+
+-- | A worktree Claude Code put in a repo, @<repo>/.claude/worktrees/<name>@: the repo's top and the name.
+claudeWorktree :: AbsPath -> Maybe (AbsPath, FilePath)
+claudeWorktree dir = case reverse (splitDirectories (absPathText dir)) of
+    name : "worktrees" : ".claude" : above -> (,name) <$> absPath (joinPath (reverse above))
+    _ -> Nothing
+
+{- | The directory git keeps a repo's objects and refs in, as @git rev-parse
+--git-common-dir@ names it absolute: every worktree of one repo names the
+same one.
+-}
+newtype CommonDir = CommonDir FilePath
+    deriving stock (Eq, Show)
+
+-- | The repo 'originRepo' names, as git found it: a worktree's top, and its common dir.
+data Repo = Repo {root :: AbsPath, common :: CommonDir}
+    deriving stock (Eq, Show)
+
+-- | The worktree the log places the run at, and its common dir: none where git finds no worktree there.
+data RunWorktree = RunWorktree {at :: AbsPath, common :: Maybe CommonDir}
+    deriving stock (Eq, Show)
+
+{- | Where a relayed successor starts: where the run's lead was launched,
+the run's worktree, or a worktree the relay makes for the run in the
+launch's repo ('relayWorktree'), which only this case adds, so it names
+the repo's top to add it from, then the worktree.
+-}
+data SuccessorDir
+    = AtOrigin AbsPath
+    | AtRunWorktree AbsPath
+    | AtRelay AbsPath AbsPath
+    deriving stock (Eq, Show)
+
+{- | Where a run's relayed successor starts, so it loads the repo's own
+instructions and never a bridge worktree its server removes: the origin
+while it stands; else the run's worktree while it is a worktree of the
+origin's repo and no bridge, as an engineer run's is; else the relay's own
+worktree in that repo, as for a 10x run, whose worktree is a repo of its
+own; else, with no repo to name, the run's worktree.
+-}
+successorDir :: RunId -> RunWorktree -> Origin -> Maybe Repo -> SuccessorDir
+successorDir run worktree origin repo = case origin of
+    NoOrigin -> AtRunWorktree worktree.at
+    Standing dir -> AtOrigin dir
+    Bridge _ -> moved
+    Gone _ -> moved
+  where
+    moved = case repo of
+        Nothing -> AtRunWorktree worktree.at
+        Just found ->
+            if worktree.common == Just found.common && not (isBridge worktree.at)
+                then AtRunWorktree worktree.at
+                else
+                    maybe
+                        (AtRunWorktree worktree.at)
+                        (AtRelay found.root)
+                        (relayWorktree found.root run)
+
+{- | The worktree a relay makes for a run in a repo,
+@<repo>/.claude/worktrees/relay-<run>@, where Claude Code puts its own:
+its id alone derives it, so every restart of the run finds the same one.
+'Nothing' for an id that is no single path component.
+-}
+relayWorktree :: AbsPath -> RunId -> Maybe AbsPath
+relayWorktree repo run =
+    absPath . ((absPathText repo </> ".claude" </> "worktrees") </>) . ("relay-" <>)
+        =<< pathComponent (runIdText run)

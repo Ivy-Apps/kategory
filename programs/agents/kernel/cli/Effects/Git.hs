@@ -7,6 +7,8 @@ module Effects.Git (
     toplevel,
     headSha,
     headBranch,
+    commonDir,
+    commitAt,
     Since (..),
     numstatRange,
     diffCounts,
@@ -63,6 +65,8 @@ data Git :: Effect where
     Toplevel :: Git m (Either Text FilePath)
     HeadSha :: Git m (Maybe Sha)
     HeadBranch :: Git m (Maybe Branch)
+    CommonDir :: Git m (Maybe FilePath)
+    CommitAt :: Branch -> Git m (Maybe Sha)
     Numstat :: Since -> Sha -> Git m (Either Text Text)
     OriginUrl :: Git m (Either Text Text)
     WorktreeAdd :: FilePath -> Sha -> Git m (Either Text ())
@@ -93,6 +97,16 @@ headSha = send HeadSha
 -- | The branch HEAD is on, or 'Nothing' when it is detached.
 headBranch :: (Git :> es) => Eff es (Maybe Branch)
 headBranch = send HeadBranch
+
+{- | The repo's common dir, absolute, which every worktree of one repo
+shares; 'Nothing' outside a repo.
+-}
+commonDir :: (Git :> es) => Eff es (Maybe FilePath)
+commonDir = send CommonDir
+
+-- | The commit a ref names, as git reads it (@origin/main@ a remote branch); 'Nothing' for none.
+commitAt :: (Git :> es) => Branch -> Eff es (Maybe Sha)
+commitAt = send . CommitAt
 
 {- | What a diff runs from: a branch on origin, a commit, or a ref as named,
 which git reads as a local branch or a sha.
@@ -175,6 +189,12 @@ runGitIO = interpret $ \_ -> \case
     HeadBranch ->
         either (const Nothing) (Just . Branch . Text.strip)
             <$> git ["symbolic-ref", "--short", "--quiet", "HEAD"]
+    CommonDir ->
+        either (const Nothing) (Just . Text.unpack . Text.strip)
+            <$> git ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+    CommitAt (Branch ref) ->
+        either (const Nothing) (Field.decode Field.sha . Text.strip)
+            <$> git ["rev-parse", "--verify", "--quiet", ref <> "^{commit}"]
     -- @-M@ pins rename detection, which @diff.renames@ may turn off: a rename counts as one file on every machine.
     Numstat since head' -> git ["diff", "--numstat", "-M", numstatRange since head']
     OriginUrl -> fmap Text.strip <$> git ["remote", "get-url", "origin"]
