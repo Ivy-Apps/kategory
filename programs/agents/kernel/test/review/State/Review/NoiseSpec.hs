@@ -11,8 +11,10 @@ import Hedgehog.Range qualified as Range
 import State.Review.Finding (Path, pathText)
 import State.Review.Fixtures (attribute, path)
 import State.Review.Noise (
+    Attr (..),
     AttrState (..),
     Defaults (..),
+    allAttrs,
     attributeName,
     attrs,
     classify,
@@ -35,26 +37,35 @@ spec = describe "State.Review.Noise" $ do
             ]
                 `shouldBe` goHeaders
         it "marks a file whose attribute is set, with no default rule" $
-            classify (attrs [(Noise, Set)]) (path "docs/big.md") PathRules
+            classify (attrs [(FilterAttr Noise, Set)]) (path "docs/big.md") PathRules
                 `shouldBe` Just Noise
         it "keeps a lockfile the repo opts back in" $
-            classify (attrs [(Generated, Unset)]) (path "flake.lock") PathRules
+            classify (attrs [(FilterAttr Generated, Unset)]) (path "flake.lock") PathRules
                 `shouldBe` Nothing
         it "lets an opt-out block only its own filter" $
-            classify (attrs [(Generated, Unset)]) (path "vendor/Cargo.lock") PathRules
+            classify
+                (attrs [(FilterAttr Generated, Unset)])
+                (path "vendor/Cargo.lock")
+                PathRules
                 `shouldBe` Just Vendored
         it "keeps a generated Go file the repo opts back in" $
             classify
-                (attrs [(Generated, Unset)])
+                (attrs [(FilterAttr Generated, Unset)])
                 (path "api.pb.go")
                 (PathAndHeader [goMarker])
                 `shouldBe` Nothing
         it "lets the default apply to an unspecified attribute" $
-            classify (attrs [(Generated, Unspecified)]) (path "Cargo.lock") PathRules
+            classify
+                (attrs [(FilterAttr Generated, Unspecified)])
+                (path "Cargo.lock")
+                PathRules
                 `shouldBe` Just Generated
         it
             "leaves a file whose attribute is unspecified, with no default rule, in review"
-            $ classify (attrs [(Noise, Unspecified)]) (path "docs/big.md") PathRules
+            $ classify
+                (attrs [(FilterAttr Noise, Unspecified)])
+                (path "docs/big.md")
+                PathRules
                 `shouldBe` Nothing
         it "marks a renamed or copied file only as a path no default rule reads"
             . hedgehog
@@ -65,13 +76,19 @@ spec = describe "State.Review.Noise" $ do
         it "never marks a file with a filter whose attribute is unset" . hedgehog $ do
             (given, p, header) <- forAll genCase
             f <- forAll Gen.enumBounded
-            classify (attrs (given <> [(f, Unset)])) p header /== Just f
+            classify (attrs (given <> [(FilterAttr f, Unset)])) p header /== Just f
         it "marks a file with a filter whose attribute is set, or an earlier one"
             . hedgehog
             $ do
                 (given, p, header) <- forAll genCase
                 f <- forAll Gen.enumBounded
-                assert (maybe False (<= f) (classify (attrs (given <> [(f, Set)])) p header))
+                assert
+                    (maybe False (<= f) (classify (attrs (given <> [(FilterAttr f, Set)])) p header))
+        it "marks no filter by the review-test attribute" . hedgehog $ do
+            (given, p, header) <- forAll genCase
+            state <- forAll Gen.enumBounded
+            classify (attrs (given <> [(TestAttr, state)])) p header
+                === classify (attrs [(attr, s) | (attr, s) <- given, attr /= TestAttr]) p header
         it "reads no header but a Go file's" . hedgehog $ do
             (given, _, _) <- forAll genCase
             header <- forAll genHeader
@@ -84,7 +101,12 @@ spec = describe "State.Review.Noise" $ do
             map noiseValue ["unset", "false", "unspecified", "set", "true"]
                 `shouldBe` map
                     (Right . Map.singleton (path "a.txt") . attrs)
-                    [[(Noise, Unset)], [(Noise, Unset)], [], [(Noise, Set)], [(Noise, Set)]]
+                    [ [(FilterAttr Noise, Unset)]
+                    , [(FilterAttr Noise, Unset)]
+                    , []
+                    , [(FilterAttr Noise, Set)]
+                    , [(FilterAttr Noise, Set)]
+                    ]
         it "reads any other value as set" . hedgehog $ do
             value <-
                 forAll
@@ -92,15 +114,19 @@ spec = describe "State.Review.Noise" $ do
                         (`notElem` ["unset", "false", "unspecified"])
                         (Gen.text (Range.linear 0 12) Gen.alphaNum)
                     )
-            noiseValue value === Right (Map.singleton (path "a.txt") (attrs [(Noise, Set)]))
-        it "reads each path's filter attributes and ignores the others" . hedgehog $ do
+            noiseValue value
+                === Right (Map.singleton (path "a.txt") (attrs [(FilterAttr Noise, Set)]))
+        it "reads review-test" $
+            parseAttributes "a.rs\0review-test\0set\0"
+                `shouldBe` Right (Map.singleton (path "a.rs") (attrs [(TestAttr, Set)]))
+        it "reads each path's review attributes and ignores the others" . hedgehog $ do
             entries <- forAll genEntries
             parseAttributes (Text.concat (concatMap render entries))
                 === Right
                     ( Map.fromList
-                        [ (path raw, attrs (filterStates fields))
+                        [ (path raw, attrs (attrStates fields))
                         | (raw, fields) <- entries
-                        , not (null (filterStates fields))
+                        , not (null (attrStates fields))
                         ]
                     )
         it "reads no output as no attributes" $
@@ -231,14 +257,15 @@ goHeaders =
 goMarker :: Text
 goMarker = "// Code generated by protoc-gen-go. DO NOT EDIT."
 
-genCase :: Gen ([(Filter, AttrState)], Path, Defaults)
+genCase :: Gen ([(Attr, AttrState)], Path, Defaults)
 genCase = (,,) <$> genStates <*> genNoisePath <*> genDefaults
 
 genDefaults :: Gen Defaults
 genDefaults = Gen.choice [pure NoDefaults, pure PathRules, PathAndHeader <$> genHeader]
 
-genStates :: Gen [(Filter, AttrState)]
-genStates = Gen.list (Range.linear 0 4) ((,) <$> Gen.enumBounded <*> Gen.enumBounded)
+genStates :: Gen [(Attr, AttrState)]
+genStates =
+    Gen.list (Range.linear 0 4) ((,) <$> Gen.element allAttrs <*> Gen.enumBounded)
 
 -- | A path built from the segments the default rules read, so they match often.
 genNoisePath :: Gen Path
@@ -278,31 +305,31 @@ genHeader =
             ["", "// license", goMarker, goMarker <> "\r", "package main", "import x"]
         )
 
-{- | A path's check-attr attributes and values, filter attributes mixed with
-others git reports. A filter attribute carries the state its value means.
+{- | A path's check-attr attributes and values, review attributes mixed with
+others git reports. A review attribute carries the state its value means.
 -}
-genEntries :: Gen [(Text, [(Maybe (Filter, AttrState), Text, Text)])]
+genEntries :: Gen [(Text, [(Maybe (Attr, AttrState), Text, Text)])]
 genEntries = do
     paths <- Gen.set (Range.linear 0 6) genNoisePath
     traverse
         (\p -> (pathText p,) <$> Gen.list (Range.linear 0 4) genField)
         (Set.toList paths)
   where
-    genField = Gen.choice [genFilterField, genOtherField]
-    genFilterField = do
-        f <- Gen.enumBounded
+    genField = Gen.choice [genReviewField, genOtherField]
+    genReviewField = do
+        attr <- Gen.element allAttrs
         (state, value) <-
             Gen.element
                 [(Set, "set"), (Set, "true"), (Set, "lf"), (Unset, "unset"), (Unset, "false")]
-        pure (Just (f, state), attributeName f, value)
+        pure (Just (attr, state), attributeName attr, value)
     genOtherField =
         (Nothing,,)
             <$> Gen.element ["text", "eol", "diff", "linguist-language"]
             <*> Gen.element ["set", "unset", "lf", "Go"]
 
-filterStates ::
-    [(Maybe (Filter, AttrState), Text, Text)] -> [(Filter, AttrState)]
-filterStates fields = [state | (Just state, _, _) <- fields]
+attrStates ::
+    [(Maybe (Attr, AttrState), Text, Text)] -> [(Attr, AttrState)]
+attrStates fields = [state | (Just state, _, _) <- fields]
 
-render :: (Text, [(Maybe (Filter, AttrState), Text, Text)]) -> [Text]
+render :: (Text, [(Maybe (Attr, AttrState), Text, Text)]) -> [Text]
 render (raw, fields) = [attribute raw name value | (_, name, value) <- fields]

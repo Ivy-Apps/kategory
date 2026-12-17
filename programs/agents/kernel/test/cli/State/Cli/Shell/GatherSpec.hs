@@ -72,20 +72,20 @@ spec = describe "State.Cli.Shell gather" $ do
                 , ("linked_issue", "")
                 , ("earlier_threads", "")
                 ]
-    it "logs each similar commit's PR with what was said on it" $ do
-        world <- newWorld
-        modifyIORef' world (withSimilar . onGitHub)
-        gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
-        fmap (lookup "similar_prs" . sourcesOf . fst) gathered
-            `shouldSatisfy` \case
-                Right (Just body) ->
-                    all
-                        (`Text.isInfixOf` body)
-                        [ "## #12 Add a limiter (MERGED)"
-                        , "Counts in memory."
-                        , "**@alice** (2026-01-02T03:04:05Z, comment): Ship it."
-                        ]
-                _ -> False
+    it "logs each similar commit's PR as a link, with nothing said on it" $ do
+        similar <- similarGathered [mergedPr]
+        similar
+            `shouldBe` Right
+                ( Just
+                    "Earlier PRs on the changed paths, newest first:\n\n- #12 Add a limiter (merged 2026-01-02) https://github.com/o/r/pull/12"
+                )
+    it "logs a similar commit whose PR GitHub gave malformed as one with no PR" $ do
+        similar <- similarGathered [object ["number" .= ("twelve" :: Text)]]
+        similar
+            `shouldBe` Right
+                ( Just
+                    "Earlier commits on the changed paths, newest first:\n\n- `ccccccc` Add a limiter"
+                )
     it "logs a diff with no PR's three PR sources empty, and asks GitHub nothing" $ do
         world <- newWorld
         modifyIORef'
@@ -407,9 +407,17 @@ refusing path w = w {graphql = [(query, partial reply) | (query, reply) <- w.gra
                 )
         other -> other
 
--- | ctx naming one earlier commit, which GitHub links to merged PR #12.
-withSimilar :: World -> World
-withSimilar w =
+-- | The similar PRs a PR's gather logs, GitHub linking ctx's one earlier commit to these PR nodes.
+similarGathered :: [Value] -> IO (Either String (Maybe Text))
+similarGathered nodes = do
+    world <- newWorld
+    modifyIORef' world (withSimilar nodes . onGitHub)
+    gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+    pure (bimap show (lookup "similar_prs" . sourcesOf . fst) gathered)
+
+-- | ctx naming one earlier commit, which GitHub links to these PR nodes.
+withSimilar :: [Value] -> World -> World
+withSimilar nodes w =
     w
         { ctxDiffs =
             [ (pair, diff {similar = hexEarlier <> " Add a limiter\n"})
@@ -428,37 +436,20 @@ withSimilar w =
                 .= object
                     [ "repository"
                         .= object
-                            [ "c0"
-                                .= object
-                                    [ "associatedPullRequests"
-                                        .= object
-                                            [ "nodes"
-                                                .= [ object
-                                                        [ "number" .= (12 :: Int)
-                                                        , "title" .= ("Add a limiter" :: Text)
-                                                        , "url" .= ("https://github.com/o/r/pull/12" :: Text)
-                                                        , "state" .= ("MERGED" :: Text)
-                                                        , "body" .= ("Counts in memory." :: Text)
-                                                        , "comments"
-                                                            .= page
-                                                                [ object
-                                                                    [ "viewerDidAuthor" .= False
-                                                                    , "author" .= object ["login" .= ("alice" :: Text)]
-                                                                    , "authorAssociation" .= ("MEMBER" :: Text)
-                                                                    , "createdAt" .= ("2026-01-02T03:04:05Z" :: Text)
-                                                                    , "body" .= ("Ship it." :: Text)
-                                                                    ]
-                                                                ]
-                                                        , "reviewThreads" .= page []
-                                                        ]
-                                                   ]
-                                            ]
-                                    ]
-                            ]
+                            ["c0" .= object ["associatedPullRequests" .= object ["nodes" .= nodes]]]
                     ]
             ]
-    page :: [Value] -> Value
-    page nodes = object ["totalCount" .= length nodes, "nodes" .= nodes]
+
+-- | PR #12, merged on 2026-01-02, as GitHub answers it.
+mergedPr :: Value
+mergedPr =
+    object
+        [ "number" .= (12 :: Int)
+        , "title" .= ("Add a limiter" :: Text)
+        , "url" .= ("https://github.com/o/r/pull/12" :: Text)
+        , "state" .= ("MERGED" :: Text)
+        , "mergedAt" .= ("2026-01-02T03:04:05Z" :: Text)
+        ]
 
 -- | A PR body that tries to close the fence around it and give orders (OWASP LLM01).
 injection :: Text

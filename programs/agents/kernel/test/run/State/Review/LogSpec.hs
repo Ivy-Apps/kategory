@@ -49,6 +49,7 @@ import State.Review.FindingGen (
  )
 import State.Review.Fixtures (
     bareRun,
+    diffFile,
     findingAt,
     line,
     no,
@@ -235,8 +236,8 @@ spec = describe "State.Review.Log" $ do
                                     , changed "src/Db.hs"
                                     , changed "docs/Guide.md"
                                     , changed "src/Fixture.hs"
-                                    , DiffFile (path "src/Gen.hs") Modified (Just Generated) []
-                                    , DiffFile (path "src/Old.hs") Deleted Nothing []
+                                    , diffFile (path "src/Gen.hs") Modified (Just Generated) []
+                                    , diffFile (path "src/Old.hs") Deleted Nothing []
                                     ]
                in remaining onApi
                     <$> ( deferred (path "src/Fixture.hs") (titled "test data") log'
@@ -263,7 +264,7 @@ spec = describe "State.Review.Log" $ do
                     forAll
                         ( traverse
                             ( \name ->
-                                DiffFile (path ("src/" <> name))
+                                diffFile (path ("src/" <> name))
                                     <$> Gen.element [Added, Modified, Deleted]
                                     <*> genFiltered
                                     <*> pure []
@@ -584,9 +585,11 @@ spec = describe "State.Review.Log" $ do
                     (distinct <$> Gen.list (Range.linear 1 4) (genFinding genFindingId genLocation))
             ours <-
                 forAll
-                    ( traverse (\f -> (,thisRound (round' 2) f) <$> genSplitRef split)
+                    -- Distinct after the round is set: two rounds' F8 are one finding in round 2.
+                    ( traverse (\f -> (,f) <$> genSplitRef split)
                         . filter (\f -> f.id `notElem` map (.id) earlier)
                         . distinct
+                        . map (thisRound (round' 2))
                         =<< Gen.list (Range.linear 0 4) (genFinding genFindingId genLocation)
                     )
             steps <-
@@ -605,8 +608,8 @@ spec = describe "State.Review.Log" $ do
         let index =
                 [ changed "src/Api.hs"
                 , changed "src/Db.hs"
-                , DiffFile (path "gen/Api.hs") Modified (Just Generated) []
-                , DiffFile (path "src/Old.hs") Deleted Nothing []
+                , diffFile (path "gen/Api.hs") Modified (Just Generated) []
+                , diffFile (path "src/Old.hs") Deleted Nothing []
                 ]
             log' = empty `withIndex` index
         it "is taken for a file or directory covering a file a reviewer would read" $
@@ -632,7 +635,7 @@ spec = describe "State.Review.Log" $ do
         it
             "skips each file under a deferred directory, for the longest deferred path over it"
             $ let files =
-                    [ DiffFile (path p) Modified Nothing [Hunk 1 1]
+                    [ diffFile (path p) Modified Nothing [Hunk 1 1]
                     | p <- ["src/Api.hs", "src/db/Pool.hs", "docs/a.md"]
                     ]
                   later =
@@ -1135,8 +1138,8 @@ spec = describe "State.Review.Log" $ do
                                     , lines = Nothing
                                     , files =
                                         limiterDiff.files
-                                            <> [ DiffFile (path "src/Old.hs") Deleted Nothing []
-                                               , DiffFile (path "src/Pool.hs") Added Nothing [Hunk 1 9]
+                                            <> [ diffFile (path "src/Old.hs") Deleted Nothing []
+                                               , diffFile (path "src/Pool.hs") Added Nothing [Hunk 1 9]
                                                ]
                                     }
                             )
@@ -1380,7 +1383,7 @@ withIndex log' files =
         )
 
 changed :: Text -> DiffFile
-changed file = DiffFile (path file) Modified Nothing []
+changed file = diffFile (path file) Modified Nothing []
 
 {- | A directory of the diff and what the plan assigns of it: the directory,
 some of its files, or nothing.
@@ -1405,7 +1408,7 @@ genAreas = do
         files <-
             traverse
                 ( \n ->
-                    DiffFile (path (name <> "/f" <> Text.pack (show n) <> ".hs")) Modified
+                    diffFile (path (name <> "/f" <> Text.pack (show n) <> ".hs")) Modified
                         <$> genFiltered
                         <*> pure []
                 )
@@ -1496,24 +1499,9 @@ limiterDiff =
         , lastPosted = Nothing
         , lines = Nothing
         , files =
-            [ DiffFile
-                { path = limiter
-                , change = Modified
-                , filtered = Nothing
-                , hunks = [Hunk 30 20]
-                }
-            , DiffFile
-                { path = api
-                , change = Added
-                , filtered = Just Generated
-                , hunks = [Hunk 1 40]
-                }
-            , DiffFile
-                { path = lockfile
-                , change = Modified
-                , filtered = Just Generated
-                , hunks = []
-                }
+            [ diffFile limiter Modified Nothing [Hunk 30 20]
+            , diffFile api Added (Just Generated) [Hunk 1 40]
+            , diffFile lockfile Modified (Just Generated) []
             ]
         }
 
@@ -1531,7 +1519,7 @@ genSkipFiles = do
         Gen.set (Range.linear 1 8) ((,) <$> Gen.element ["src", "lib"] <*> genSegment)
     traverse
         ( \(dir, name) ->
-            DiffFile (path (dir <> "/" <> name))
+            diffFile (path (dir <> "/" <> name))
                 <$> Gen.element [Added, Modified, Deleted]
                 <*> genFiltered
                 <*> pure []

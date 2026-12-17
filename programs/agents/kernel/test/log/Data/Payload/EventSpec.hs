@@ -81,9 +81,10 @@ import State.Review.Finding (
  )
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
-import State.Review.Handback (Concern (..))
+import State.Review.Handback (Concern (..), Repair (..), repairCaseText)
 import State.Review.Log (changeCaseText, sourceKindText, sourceOriginText)
 import State.Review.Log qualified as Log
+import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (
     Lane (..),
@@ -94,6 +95,7 @@ import State.Review.Reviewer (
 import State.Review.Seed (Tier (..), Tiered (..), Triviality (..), noFacts)
 import State.Review.Skip (Filter (..))
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.TestCode (TestMarks (..), noMarks)
 import State.Review.Verification qualified as Verification
 import State.Run.Ask (
     Above (..),
@@ -700,6 +702,16 @@ spec = describe "Data.Payload.Event" $ do
             "reads a finding logged before the posted and from_concern keys as raised this round by a reviewer"
             $ decoded ("{" <> fields <> "}")
                 `shouldBe` Right (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raised)
+        it
+            "reads a finding logged before the exposure key as Unstated, and the key as the Exposure stated"
+            $ map
+                decoded
+                ["{" <> fields <> "}", "{" <> fields <> ",\"exposure\":\"stored\"}"]
+                `shouldBe` map
+                    (Right . FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)))
+                    [ raised {Review.exposure = Review.Unstated}
+                    , raised {Review.exposure = Review.Stated Review.Stored}
+                    ]
         it "reads the span of the reviewer that raised a finding this round" $
             decoded ("{" <> fields <> ",\"shard\":\"api\",\"span\":5}")
                 `shouldBe` Right
@@ -906,14 +918,8 @@ spec = describe "Data.Payload.Event" $ do
 
     it
         "reads a version 1 diff index's generated flags as the generated filter, or none (FilesFiltered)"
-        $ let gatheredDiff files =
-                reviewRows
-                    { event =
-                        ReviewGathered
-                            Log.Gathered
-                            (Log.DiffIndex (Log.Diff Nothing Nothing Nothing files Nothing))
-                    }
-              file raw filtered = Log.DiffFile (Review.path raw) Log.Modified filtered []
+        $ let gatheredDiff files = gatheredIndex files Nothing
+              file raw filtered = Review.diffFile (Review.path raw) Log.Modified filtered []
            in (.event)
                 <$> known
                     ( decodeRow
@@ -930,13 +936,7 @@ spec = describe "Data.Payload.Event" $ do
                     (gatheredDiff [file "a.lock" (Just Generated), file "src/A.hs" Nothing]).event
 
     describe "a diff index's line counts" $ do
-        let gatheredDiff lines' =
-                reviewRows
-                    { event =
-                        ReviewGathered
-                            Log.Gathered
-                            (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
-                    }
+        let gatheredDiff = gatheredIndex []
             decodedWith payload =
                 decodeRow shipped (eventRow (gatheredDiff Nothing)) {Row.payload = payload}
         it "reads lines added and removed" $
@@ -964,6 +964,32 @@ spec = describe "Data.Payload.Event" $ do
                         Known _ -> False
                         Retired _ -> False
                     )
+
+    describe "a diff file's test marks" $ do
+        let gatheredFile file = gatheredIndex [file] Nothing
+            unmarked = Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing []
+            decodedWith fileJson =
+                decodeRow
+                    shipped
+                    (eventRow (gatheredFile unmarked))
+                        { Row.payload =
+                            "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":["
+                                <> fileJson
+                                <> "]}"
+                        }
+        it "reads a file an older kernel wrote, with no test keys, as unmarked" $
+            (.event)
+                <$> known
+                    (decodedWith "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"hunks\":[]}")
+                `shouldBe` Right (gatheredFile unmarked).event
+        it
+            "refuses a test span that ends before its start, and an unspecified test attr"
+            $ map
+                decodedWith
+                [ "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_spans\":[{\"start\":9,\"end\":3}],\"hunks\":[]}"
+                , "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_attr\":\"unspecified\",\"hunks\":[]}"
+                ]
+                `shouldSatisfy` all (malformed . known)
 
     describe "a shard's scope" $ do
         let shard scope =
@@ -1598,10 +1624,12 @@ enumSpellings =
         , map spawnRefusalText [minBound ..]
         , map relayRefusalText [minBound ..]
         , map refusalCaseText [minBound ..]
+        , map repairCaseText [minBound ..]
         , map sourceOriginText [minBound ..]
         , map sourceKindText [minBound ..]
         , map changeCaseText [minBound ..]
         , map severityName [minBound ..]
+        , map Review.exposureName [minBound ..]
         , map dropReasonCaseText [minBound ..]
         , map categoryCaseText [minBound ..]
         , map confidenceText [minBound ..]
@@ -2044,6 +2072,13 @@ eventGoldens =
             , NotAwaitable "a review" (Just child)
             , Why "the run stopped"
             ]
+    , Observed
+        ( HandbackRepaired
+            (AgentRole "blockers-reviewer")
+            (Review.findingId "1.blockers.4")
+            (ExposureUnread "publik")
+        )
+        :| []
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)
@@ -2070,42 +2105,56 @@ eventGoldens =
                 (Just (Branch "origin/main"))
                 (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
                 (Just (Review.round' 2))
-                [Log.DiffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]]
+                [Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]]
                 (Just (Lines 12 0))
             )
         )
         :| ReviewGathered
             Log.Gathered
             ( Log.DiffIndex . flip (Log.Diff Nothing Nothing Nothing) Nothing $
-                [ Log.DiffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]
-                , Log.DiffFile
+                [ Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]
+                , Review.diffFile
                     (Review.path "src/Main.hs")
                     Log.Modified
                     Nothing
                     [Hunk 3 2, Hunk 40 0]
-                , Log.DiffFile (Review.path "src/old.hs") Log.Deleted Nothing []
-                , Log.DiffFile
+                , Review.diffFile (Review.path "src/old.hs") Log.Deleted Nothing []
+                , Review.diffFile
                     (Review.path "src/To.hs")
                     (Log.Renamed (Review.path "src/From.hs"))
                     Nothing
                     [Hunk 7 1]
-                , Log.DiffFile
+                , Review.diffFile
                     (Review.path "src/Copy.hs")
                     (Log.Copied (Review.path "src/Main.hs"))
                     Nothing
                     []
-                , Log.DiffFile (Review.path "bin/run") Log.TypeChanged Nothing []
-                , Log.DiffFile
+                , Review.diffFile (Review.path "bin/run") Log.TypeChanged Nothing []
+                , Review.diffFile
                     (Review.path "package-lock.json")
                     Log.Modified
                     (Just Generated)
                     [Hunk 1 300]
-                , Log.DiffFile (Review.path "vendor/lib.js") Log.Added (Just Vendored) [Hunk 1 80]
-                , Log.DiffFile
+                , Review.diffFile
+                    (Review.path "vendor/lib.js")
+                    Log.Added
+                    (Just Vendored)
+                    [Hunk 1 80]
+                , Review.diffFile
                     (Review.path "fixtures/big.json")
                     Log.Added
                     (Just Noise)
                     [Hunk 1 900]
+                , (Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing [Hunk 1 40])
+                    { Log.marks =
+                        noMarks {testSpans = [Review.spanning (Review.line 20) (Review.line 38)]}
+                    }
+                , (Review.diffFile (Review.path "src/Helpers.hs") Log.Added Nothing [Hunk 1 9])
+                    { Log.marks = noMarks {testAttr = Set}
+                    }
+                , (Review.diffFile (Review.path "tests/real.rs") Log.Modified Nothing [Hunk 2 3])
+                    { Log.marks = noMarks {testAttr = Unset}
+                    }
                 ]
             )
         : [ ReviewGathered origin (Log.Body kind body)
@@ -2182,6 +2231,16 @@ eventGoldens =
            , FindingRaised
                 (Log.FromConcern (Review.no 1))
                 (raisedAt "1.blockers.3" (InFile (Review.path "src/Main.hs")))
+           ]
+        <> [ FindingRaised
+                (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+                (raisedAt fid (InFile (Review.path "src/Main.hs")))
+                    { Review.exposure = Review.Stated exposure
+                    }
+           | (fid, exposure) <-
+                zip
+                    ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7", "1.blockers.8"]
+                    [minBound .. maxBound]
            ]
     , FindingTriaged
         (Review.findingId "1.blockers.1")
@@ -2383,6 +2442,16 @@ reviewRows =
         , head = Just (Sha "0123456789abcdef0123456789abcdef01234567")
         , session = Nothing
         , event = stepTook (ReviewRows (Sha "abc123"))
+        }
+
+-- | 'reviewRows' as a gathered diff index of these files and line counts.
+gatheredIndex :: [Log.DiffFile] -> Maybe Lines -> Envelope
+gatheredIndex files lines' =
+    reviewRows
+        { event =
+            ReviewGathered
+                Log.Gathered
+                (Log.DiffIndex (Log.Diff Nothing Nothing Nothing files lines'))
         }
 
 -- | Picks of row A, with R1 met.

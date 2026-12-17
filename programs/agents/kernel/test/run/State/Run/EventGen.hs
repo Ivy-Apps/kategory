@@ -167,7 +167,7 @@ import State.Review.Cause qualified as Cause
 import State.Review.FindingGen (requirementId)
 import State.Review.FindingGen qualified as Review
 import State.Review.Fixtures qualified as ReviewFixture
-import State.Review.Handback (Concern (..))
+import State.Review.Handback (Concern (..), Repair (..))
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (LockedReviewer (..), Reviewer (..), reviewerId)
@@ -453,7 +453,15 @@ genObservation =
             <*> Gen.maybe (SpanId <$> genIJsonNatural)
             <*> genHandbackRefusal
             <*> genText
+        , HandbackRepaired
+            <$> genAgentRole
+            <*> Review.genFindingId
+            <*> genRepair
         ]
+
+-- | Any repair, of every case.
+genRepair :: Gen Repair
+genRepair = ExposureUnread <$> genText
 
 -- | The main agent or a subagent.
 genKey :: Gen Key
@@ -914,6 +922,7 @@ genDiffFile =
             , pure Log.TypeChanged
             ]
         <*> Gen.maybe Gen.enumBounded
+        <*> Review.genTestMarks
         <*> Gen.list (Range.linear 0 3) (Hunk <$> genIJsonNatural <*> genIJsonNatural)
 
 -- | The slice of this id waiting on these, briefed to build it.
