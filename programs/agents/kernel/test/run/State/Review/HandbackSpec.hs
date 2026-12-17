@@ -1334,11 +1334,14 @@ slips =
     written verdict = Just (const (asWritten verdict))
     reread verdict = Just (ReadVerdict verdict . Reread)
 
--- | A verdict whose quote, where it has one, ends in marks a repair must leave alone.
+{- | A verdict whose quote, where it has one, ends in marks a repair must leave
+alone: a closing mark a space follows, and runs of spaces.
+-}
 genTrickyVerification :: Gen Verification
 genTrickyVerification = do
     verdict <- genVerification
-    mark <- Gen.element ["`", "**", "\x201C", "\x201D", "end."]
+    mark <-
+        Gen.element ["`", "**", "\x201C", "\x201D", "end.", "x\" y", "x\"  y   z"]
     let tricky (Evidence at line' (Quote quote)) =
             Evidence at line' (Quote (text (nonBlankText quote <> " " <> mark)))
     pure $ case verdict of

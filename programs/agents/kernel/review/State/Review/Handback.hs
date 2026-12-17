@@ -52,6 +52,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.Category.Fuel (parseByName)
 import State.Requirement.Id (
     RequirementId,
     firstId,
@@ -92,10 +93,16 @@ import State.Review.Finding (
 import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
+    FixVerdictCase (..),
     Quote (..),
     Reach (..),
     Reason (..),
     Verification (..),
+    VerificationCase (..),
+    fixVerdictCase,
+    fixVerdictCaseText,
+    verificationCase,
+    verificationCaseText,
  )
 import State.Step.Artifact (
     Judgement (..),
@@ -844,44 +851,46 @@ verdictLine line = case (asRead line, asRead (normalised line)) of
 renderVerdictLine :: FindingId -> Verification -> Text
 renderVerdictLine fid verdict =
     Text.unwords $
-        findingIdText fid : case verdict of
+        findingIdText fid : verificationCaseText (verificationCase verdict) : case verdict of
             Proven severity evidence reach fix ->
-                ["proven", severityText severity, "at", evidenceText evidence]
+                [severityText severity, "at", evidenceText evidence]
                     <> concat
                         [ ["reach", Text.unwords (map locationText (toList at))]
                         | Just (Reach at) <- [reach]
                         ]
-                    <> ["fix", fixText fix]
-            Unproven (Reason why) -> ["unproven", quoted (nonBlankText why)]
+                    <> ["fix", fixVerdictCaseText (fixVerdictCase fix)]
+                    <> fixText fix
+            Unproven (Reason why) -> [quoted (nonBlankText why)]
             Disproven (Reason why) evidence ->
-                ["disproven", quoted (nonBlankText why), "at", evidenceText evidence]
+                [quoted (nonBlankText why), "at", evidenceText evidence]
   where
     evidenceText evidence =
         locationText (atLine evidence.path evidence.line)
             <> " "
             <> quoted (let Quote quote = evidence.quote in nonBlankText quote)
     fixText = \case
-        FixKept -> "kept"
-        FixImproved better -> "improved " <> quoted (nonBlankText better)
-        FixDropped (Reason why) -> "dropped " <> quoted (nonBlankText why)
+        FixKept -> []
+        FixImproved better -> [quoted (nonBlankText better)]
+        FixDropped (Reason why) -> [quoted (nonBlankText why)]
     quoted text' = "\"" <> text' <> "\""
 
 -- | A verdict after its finding's id, if it reads.
 findingVerdictOf :: Text -> Maybe Verification
 findingVerdictOf rest = case word rest of
-    ("proven", more) -> provenOf more
-    ("unproven", more) -> Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
-    ("disproven", more) ->
-        listToMaybe
-            [ verdict
-            | (before, after) <- Text.breakOnAll "\" at " more
-            , Just verdict <-
-                [ Disproven . Reason
-                    <$> (parseNonBlank =<< quotedWhole (before <> "\""))
-                    <*> evidenceOf (Text.drop 5 after)
-                ]
-            ]
-    _ -> Nothing
+    (raw, more) ->
+        parseByName verificationCaseText raw >>= \case
+            ProvenCase -> provenOf more
+            UnprovenCase -> Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
+            DisprovenCase ->
+                listToMaybe
+                    [ verdict
+                    | (before, after) <- Text.breakOnAll "\" at " more
+                    , Just verdict <-
+                        [ Disproven . Reason
+                            <$> (parseNonBlank =<< quotedWhole (before <> "\""))
+                            <*> evidenceOf (Text.drop 5 after)
+                        ]
+                    ]
   where
     provenOf more = do
         let (severityRaw, afterSeverity) = word more
@@ -906,10 +915,11 @@ findingVerdictOf rest = case word rest of
                 _ -> Nothing
             (reach,) <$> fixOf fixed
     fixOf fixed = case word fixed of
-        ("kept", "") -> Just FixKept
-        ("improved", better) -> FixImproved <$> (parseNonBlank =<< quotedWhole better)
-        ("dropped", why) -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole why)
-        _ -> Nothing
+        (raw, after) ->
+            parseByName fixVerdictCaseText raw >>= \case
+                FixKeptCase -> FixKept <$ guard (Text.null after)
+                FixImprovedCase -> FixImproved <$> (parseNonBlank =<< quotedWhole after)
+                FixDroppedCase -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole after)
     evidenceOf text' = do
         let (place, quote) = word text'
         (path, line) <- placeOf place
@@ -943,10 +953,10 @@ word, @fix:@, the quote marks and the words outside quotes change:
 -}
 normalised :: Text -> Text
 normalised line =
-    Text.unwords
-        ( unlettered (bareWord idWord)
-            : verdict
-            : map tokenText (repaired verdict (tokens rest))
+    rebuilt
+        ( Word (unlettered (bareWord idWord))
+            : Word verdict
+            : maybe id repaired (parseByName verificationCaseText verdict) (tokens rest)
         )
   where
     (idWord, afterId) = word (unlisted line)
@@ -968,27 +978,53 @@ orderedMarker marker = case Text.unsnoc marker of
     Just (digits, end) -> end `elem` ['.', ')'] && not (Text.null digits) && Text.all isDigit digits
     Nothing -> False
 
--- | A word of a verdict line, or the text of a quote, its marks dropped.
-data Token = Word Text | Quoted Text
+{- | A span of a verdict line: a word, the spaces between words as written,
+or the text of a quote, its marks dropped. The spaces are kept so that a
+quote closed too early, its rest read as words, rebuilds as written, for
+'findingVerdictOf' to close it where its rest reads.
+-}
+data Token = Word Text | Spaces Text | Quoted Text
     deriving stock (Eq)
 
-tokenText :: Token -> Text
-tokenText = \case
-    Word written -> written
-    Quoted inner -> "\"" <> inner <> "\""
+-- | The spans joined, one space put between two a repair added with no 'Spaces' between.
+rebuilt :: [Token] -> Text
+rebuilt = \case
+    first : next : more
+        | solid first && solid next -> spanText first <> " " <> rebuilt (next : more)
+    token : more -> spanText token <> rebuilt more
+    [] -> ""
+  where
+    solid = \case
+        Word _ -> True
+        Quoted _ -> True
+        Spaces _ -> False
+    spanText = \case
+        Word written -> written
+        Spaces written -> written
+        Quoted inner -> "\"" <> inner <> "\""
 
-{- | A line's words and quotes. A quote opens at a double quote, a backtick
-or U+201C, and closes at the first matching mark that the line's end or a
-space follows, punctuation between dropped. A mark that never closes is
-part of a word.
+isSpaces :: Token -> Bool
+isSpaces = \case
+    Spaces _ -> True
+    Word _ -> False
+    Quoted _ -> False
+
+{- | A line's spans. A quote opens at a double quote, a backtick or U+201C
+that starts a word, and closes at the first matching mark that the line's
+end or a space follows, punctuation between dropped. A mark that never
+closes, or within a word, is part of the word.
 -}
 tokens :: Text -> [Token]
-tokens text' =
-    map Word (Text.words bare) <> case quoteAt marked of
-        Just (inner, after) -> Quoted inner : tokens (Text.dropWhile endPunctuation after)
-        Nothing -> map Word (Text.words marked)
+tokens text'
+    | Text.null rest = spaces
+    | otherwise =
+        spaces <> case quoteAt rest of
+            Just (inner, after) -> Quoted inner : tokens (Text.dropWhile endPunctuation after)
+            Nothing -> case Text.break isSpace rest of
+                (written, after) -> Word written : tokens after
   where
-    (bare, marked) = Text.break (isJust . closerOf) text'
+    (gap, rest) = Text.span isSpace text'
+    spaces = [Spaces gap | not (Text.null gap)]
 
 -- | The quote a text opens with, and the text after its closing mark.
 quoteAt :: Text -> Maybe (Text, Text)
@@ -1013,29 +1049,28 @@ endPunctuation :: Char -> Bool
 endPunctuation = (`elem` (".,;:!?" :: String))
 
 -- | The words and quotes after a verdict word, each slip repaired.
-repaired :: Text -> [Token] -> [Token]
+repaired :: VerificationCase -> [Token] -> [Token]
 repaired verdict = reasoned . placed . map spelled . unpunctuated
   where
     reasoned = case verdict of
-        "proven" -> withFix
-        "unproven" -> \tokens' -> maybe tokens' (pure . Quoted) (wordsOnly tokens')
-        "disproven" -> disprovenReason
-        _ -> id
-    unpunctuated tokens' = case reverse tokens' of
-        Word written : before ->
-            reverse before
-                <> [ Word kept
-                   | let kept = Text.dropWhileEnd endPunctuation written
-                   , not (Text.null kept)
-                   ]
+        ProvenCase -> withFix
+        UnprovenCase -> \tokens' -> maybe tokens' (pure . Quoted) (wordsOnly tokens')
+        DisprovenCase -> disprovenReason
+    -- The line's end, its trailing spaces and punctuation dropped: a word left blank goes too.
+    unpunctuated tokens' = case dropWhile isSpaces (reverse tokens') of
+        Word written : before -> reverse $ case Text.dropWhileEnd endPunctuation written of
+            "" -> dropWhile isSpaces before
+            kept -> Word kept : before
         _ -> tokens'
     spelled = \case
         Word "fix:" -> Word "fix"
         token -> token
     -- Only the place right before a quote is the evidence's: a reach reads its own ranges.
     placed = \case
-        Word "at" : Word place : Quoted quote : more ->
-            Word "at" : Word (startOf place) : Quoted quote : placed more
+        Word "at" : more
+            | (gap, Word place : afterPlace) <- span isSpaces more
+            , (gap', Quoted quote : rest) <- span isSpaces afterPlace ->
+                Word "at" : gap <> (Word (startOf place) : gap' <> (Quoted quote : placed rest))
         token : more -> token : placed more
         [] -> []
     -- A range keeps its start line, as SARIF's @region.startLine@ does.
@@ -1047,31 +1082,44 @@ repaired verdict = reasoned . placed . map spelled . unpunctuated
 -- | A proven verdict's fix: its text quoted, or @fix kept@ where it has none.
 withFix :: [Token] -> [Token]
 withFix = \case
-    Word "fix" : Word how : more
-        | how `elem` ["kept", "improved", "dropped"] ->
-            Word "fix" : Word how : maybe more (pure . Quoted) (wordsOnly more)
+    Word "fix" : more
+        | (gap, Word how : rest) <- span isSpaces more
+        , Just fix <- parseByName fixVerdictCaseText how ->
+            Word "fix" : gap <> (Word how : fixText fix rest)
     token : more -> token : withFix more
-    [] -> [Word "fix", Word "kept"]
+    [] -> [Word "fix", Word (fixVerdictCaseText FixKeptCase)]
+  where
+    fixText fix rest = case fix of
+        FixKeptCase -> rest
+        FixImprovedCase -> quotedWords rest
+        FixDroppedCase -> quotedWords rest
+    quotedWords rest = maybe rest (pure . Quoted) (wordsOnly rest)
 
 -- | A disproven verdict's unquoted reason: the words before the last @at@ ahead of the first quote.
 disprovenReason :: [Token] -> [Token]
-disprovenReason tokens' = case span isWord tokens' of
+disprovenReason tokens' = case break isQuoted tokens' of
     (before, after@(Quoted _ : _)) -> case break (== Word "at") (reverse before) of
-        (place, Word "at" : reason@(_ : _)) ->
-            Quoted (Text.unwords [written | Word written <- reverse reason])
-                : Word "at"
-                : reverse place
-                    <> after
+        (place, Word "at" : reason)
+            | Just why <- wordsOnly (reverse reason) ->
+                Quoted why : Word "at" : reverse place <> after
         _ -> tokens'
     _ -> tokens'
   where
-    isWord = \case
-        Word _ -> True
-        Quoted _ -> False
+    isQuoted = \case
+        Quoted _ -> True
+        Word _ -> False
+        Spaces _ -> False
 
--- | The words joined, when there is one at least and no quote.
+-- | The words and the spaces between them, when there is a word at least and no quote.
 wordsOnly :: [Token] -> Maybe Text
 wordsOnly tokens' = do
-    words' <-
-        traverse (\case Word written -> Just written; Quoted _ -> Nothing) tokens'
-    Text.unwords . toList <$> nonEmpty words'
+    spans <-
+        traverse
+            ( \case
+                Word written -> Just written
+                Spaces written -> Just written
+                Quoted _ -> Nothing
+            )
+            tokens'
+    let joined = Text.strip (Text.concat spans)
+    joined <$ guard (not (Text.null joined))
