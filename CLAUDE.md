@@ -99,7 +99,15 @@ Before any agent design read `programs/agents/VISION.md`.
 Details: `.claude/rules/agents-*.md` and `claude-code-*.md`, each loaded only
 under its folder; why: `docs/adr/0011-agent-compiler.md`.
 
+## Host
+
+The user's NixOS host config consumes kategory. It lives in the public repo
+https://github.com/ILIYANGERMANOV/nixos. Host-side Nix config goes in a PR
+there, never here: systemd units, deployment, `flake.lock` bumps of the
+kategory input. kategory ships only reusable, host-agnostic programs and
+modules.
+
 ## Public repository
 
 This repository is public: no IP addresses, tailnet names or private
-repository names, ever.
+repository names, ever. The host repo above is public and may be named.
