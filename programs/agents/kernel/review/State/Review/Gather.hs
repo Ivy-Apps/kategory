@@ -465,7 +465,8 @@ fromPr reply =
         { sources =
             [ case source of
                 Description -> Body (prKind source) (prBody reply)
-                Issues -> Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
+                Issues ->
+                    Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
                 Talk -> Log.Conversation (conversationOf reply unread)
             | source <- [minBound .. maxBound]
             ]
@@ -531,7 +532,10 @@ the comments it reads back, so the two cannot disagree.
 threadOwner :: [Comment] -> Owner
 threadOwner comments = case firstMarker comments of
     Just (first, (fid, posted)) ->
-        Ours fid posted (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
+        Ours
+            fid
+            posted
+            (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
     Nothing -> Others
 
 -- | The first comment, when ours, and the finding's marker it ends in.

@@ -57,7 +57,8 @@ comments as the gather reads it.
 -}
 genThread :: Gen Text -> Gen ReviewThread
 genThread genBody = do
-    file <- Gen.choice [AtPath <$> genPath, AtOddPath . ("odd path " <>) <$> genBody]
+    file <-
+        Gen.choice [AtPath <$> genPath, AtOddPath . ("odd path " <>) <$> genBody]
     anchor <- Gen.choice [pure OnFile, OnLine <$> Gen.integral (Range.linear 1 500)]
     resolved <- Gen.bool
     outdated <- Gen.bool
@@ -90,7 +91,9 @@ genThread genBody = do
 
 -- | A comment 'trusted' lets through: ours, or by an owner, member or collaborator.
 genTrusted :: Gen Text -> Gen (Trusted Comment)
-genTrusted = genTrustedAs (Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]])
+genTrusted =
+    genTrustedAs
+        (Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]])
 
 -- | A comment by an author drawn from the generator given, kept where 'trusted' lets it through.
 genTrustedAs :: Gen Author -> Gen Text -> Gen (Trusted Comment)

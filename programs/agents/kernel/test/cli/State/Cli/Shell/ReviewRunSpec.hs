@@ -25,6 +25,12 @@ import Doubles.FileSystem (Disk (..))
 import State.Cli.Shell.World
 import State.Golden (golden)
 import State.Protocol.Hook (spanEndedSource)
+import State.Review.Conversation qualified as Conversation (
+    Conversation (threads),
+    ReviewThread (file),
+    ThreadFile (AtPath),
+ )
+import State.Review.ConversationGen (limiterConversation)
 import State.Review.Finding (
     Exposure (Stored),
     Finding (..),
@@ -36,12 +42,6 @@ import State.Review.Finding (
     findingIdText,
     severityText,
  )
-import State.Review.Conversation qualified as Conversation (
-    Conversation (threads),
-    ReviewThread (file),
-    ThreadFile (AtPath),
- )
-import State.Review.ConversationGen (limiterConversation)
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
@@ -1566,12 +1566,16 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             editLog
                 world
                 ( gatheredConversation
-                    limiterConversation {Conversation.threads = limiterConversation.threads <> [onApi]}
+                    limiterConversation
+                        { Conversation.threads = limiterConversation.threads <> [onApi]
+                        }
                 )
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
             take 2 (filter ("## Thread on " `Text.isPrefixOf`) brief)
-                `shouldBe` ["## Thread on `src/Api.hs:42`, resolved", "## Thread on `src/limiter.ts:42`, resolved"]
+                `shouldBe` [ "## Thread on `src/Api.hs:42`, resolved"
+                           , "## Thread on `src/limiter.ts:42`, resolved"
+                           ]
 
         it "logs a Proven verdict as the finding's verification, the await passing" $ \world -> do
             atVerifying [major] world

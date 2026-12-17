@@ -1051,8 +1051,8 @@ eventDecoders =
                                     Log.LinkedIssue -> noConversation
                                     Log.SimilarPrs -> noConversation
                                     Log.AdrIndex -> noConversation
-                              where
-                                noConversation = fail "only earlier_threads holds a conversation"
+                          where
+                            noConversation = fail "only earlier_threads holds a conversation"
                     )
         )
     ,

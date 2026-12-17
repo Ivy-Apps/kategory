@@ -343,7 +343,8 @@ spec = describe "State.Review.Packet" $ do
                 notice = [l | l <- shown, "cut to fit" `Text.isInfixOf` l]
                 framedLines = take (length shown - 1 - 2 * length notice) (drop 1 shown)
             cover 20 "a source is cut" (not (null notice))
-            Hedgehog.assert (Text.length (Text.unlines framedLines) `fitsIn` sourceBudget Verifier)
+            Hedgehog.assert
+                (Text.length (Text.unlines framedLines) `fitsIn` sourceBudget Verifier)
             closingTags (Text.unlines shown) === length (fencedSources (Text.unlines shown))
             [l | l <- notice, not ("cut to fit." `Text.isSuffixOf` l)] === []
 
