@@ -834,7 +834,7 @@ contents() {
 # one: its blob base64 in lines of 60. The URL fields are left out: no caller
 # reads them. A directory is not served; a missing path is GitHub's 404.
 content_file() {
-  local endpoint=$1 path ref=main object out
+  local endpoint=$1 path ref=main object sha size content out
   shift
   path=${endpoint#repos/*/*/contents/}
   path=${path%%\?*}
@@ -845,10 +845,12 @@ content_file() {
     tree) unserved_read "$endpoint" "$@" ;;
     *) http_error 404 "Not Found" '[]' ;;
   esac
-  out=$(jq -n -c --arg path "$path" \
-    --arg sha "$(git --git-dir="$origin" rev-parse "$object")" \
-    --argjson size "$(git --git-dir="$origin" cat-file -s "$object")" \
-    --arg content "$(git --git-dir="$origin" cat-file blob "$object" | base64 -w 60)" \
+  sha=$(git --git-dir="$origin" rev-parse "$object")
+  size=$(git --git-dir="$origin" cat-file -s "$object")
+  # shellcheck disable=SC2312 # pipefail is on: a git failure fails the assignment
+  content=$(git --git-dir="$origin" cat-file blob "$object" | base64 -w 60)
+  out=$(jq -n -c --arg path "$path" --arg sha "$sha" --argjson size "$size" \
+    --arg content "$content" \
     '{type: "file", encoding: "base64", name: ($path | split("/") | last), path: $path,
       sha: $sha, size: $size, content: ($content + "\n")}')
   print "$out"
