@@ -1296,6 +1296,10 @@ slips =
     , ("1.blockers.1 proven blocker at a.yml:18-20 \"q\" fix kept", reread kept)
     , ("1.blockers.1 proven blocker at a.yml:18 \"q\" fix: kept", reread kept)
     ,
+        ( "1.blockers.1 PROVEN blocker at a.json:3 \"\"name\": \"x\"\" fix kept"
+        , reread (Proven Blocker (quoted "a.json" 3 "\"name\": \"x\"") Nothing FixKept)
+        )
+    ,
         ( "1.blockers.1 proven blocker at a.yml:18 \"q\" fix improved use x"
         , reread improved
         )
@@ -1335,13 +1339,27 @@ slips =
     reread verdict = Just (ReadVerdict verdict . Reread)
 
 {- | A verdict whose quote, where it has one, ends in marks a repair must leave
-alone: a closing mark a space follows, and runs of spaces.
+alone: a closing mark a space, or punctuation and a space, follows, and runs
+of spaces.
 -}
 genTrickyVerification :: Gen Verification
 genTrickyVerification = do
     verdict <- genVerification
     mark <-
-        Gen.element ["`", "**", "\x201C", "\x201D", "end.", "x\" y", "x\"  y   z"]
+        Gen.element
+            [ "`"
+            , "**"
+            , "\x201C"
+            , "\x201D"
+            , "end."
+            , "x\" y"
+            , "x\"  y   z"
+            , "\"a\": \"b\""
+            , "x\", y"
+            , "x\". y"
+            , "`a`: b"
+            , "x\" fix: kept y"
+            ]
     let tricky (Evidence at line' (Quote quote)) =
             Evidence at line' (Quote (text (nonBlankText quote <> " " <> mark)))
     pure $ case verdict of
