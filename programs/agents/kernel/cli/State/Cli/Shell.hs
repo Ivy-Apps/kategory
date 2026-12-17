@@ -363,6 +363,7 @@ import State.Review.Handback (
     VerdictBlock (..),
     exampleBlock,
     findingBlocks,
+    foundVerdict,
     renderBlock,
  )
 import State.Review.Log qualified as ReviewLog
@@ -2860,7 +2861,7 @@ verdictsChecked runId groupIn message =
                                         (ReviewLog.triagedDecisions state.review)
                                         (Set.fromList (toList findings))
                                     )
-                                    (Map.toList (Attempt.verdictsOf message).verdicts)
+                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf message).verdicts))
                                 )
                     _ -> pure (Attempt.Unread "the review logged no reviewed head")
 
