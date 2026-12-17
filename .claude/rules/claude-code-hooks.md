@@ -103,8 +103,8 @@ Every subagent event names the agent's `prompt` (`agent.prompt`): the text
 of line 0 of its own transcript, a `user` line whose `message.content` is
 the spawn's prompt byte for byte. Claude's hooks never send the prompt, and
 that format is undocumented: a line 0 that does not match, or none yet,
-gives none. `probe-agents-hooks` pins that line 0 holds it at
-`SubagentStart`.
+gives none. `probe-agents-hooks` pins that there is no line 0 yet at
+`SubagentStart`: a worker binds by its prompt at its next hook.
 
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
 one (only when the agent's last block is text), else the last text of the

@@ -11,8 +11,8 @@ shipped matchers and timeouts. It rewrites three inputs, and the mock sees
 whether the rewrites reached the next turn. A scripted shell call fails, for
 the PostToolUseFailure and its error's first line; a subagent the mock fails
 ends in a StopFailure. At each SubagentStart the hook records line 0 of the
-starting agent's transcript: the spawn's prompt, which the kernel binds the
-agent by, must be there already. The settings' telemetry goes to a `state listener` of
+starting agent's transcript. Claude has written none yet, so a worker binds
+by its prompt at its next hook, not its start. The settings' telemetry goes to a `state listener` of
 the run's own, and each request the transcripts name must have its one usage
 row there, under the same session and agent.
 
@@ -538,8 +538,8 @@ def event(payload: Payload, repo: Path) -> Json:
         "cwd": relative(str(payload.get("cwd")), repo),
         "hook_runs_in_cwd": payload.get("pwd") == payload.get("cwd"),
         **{key: payload[key] for key in ("source", "agent_type") if key in payload},
-        # At a SubagentStart: the spawn's prompt, as the Agent call's input
-        # names it, is already line 0, which the binding reads.
+        # At a SubagentStart: line 0, which the binding reads. Claude has not
+        # written it yet, so the start binds nothing and the next hook does.
         **({"line_0": payload[LINE_0]} if LINE_0 in payload else {}),
     }
     match payload:
