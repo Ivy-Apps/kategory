@@ -574,7 +574,11 @@ verifierBrief steps g state agent group = do
                         : Text.lines (fenced "rejection" (nonBlankText why))
                     | Just why <- [Verifier.lastRejection group state.verifiers]
                     ]
-                <> ["", "The findings to check:"]
+                <> [ ""
+                   , "The findings to check:"
+                   , -- A verdict line has no Exposure slot: an extra word there fails its parse.
+                     "Check the Exposure too: rate the severity the real exposure supports, and never write Exposure in the verdict line."
+                   ]
                 <> concatMap
                     findingLines
                     ( mapMaybe
@@ -592,6 +596,7 @@ verifierBrief steps g state agent group = do
             , locationText logged.finding.location
             , Finding.severityText (keptSeverity logged)
             ]
+        , exposureLine logged.finding.exposure
         ]
             <> Text.lines
                 ( fenced
@@ -608,6 +613,10 @@ verifierBrief steps g state agent group = do
         Log.Triaged (Kept severity _) -> severity
         Log.Triaged (Dropped _) -> logged.finding.severity
         Log.Untriaged -> logged.finding.severity
+    -- From the parsed enum, never the reviewer's raw word: it sits outside the fence.
+    exposureLine = \case
+        Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
+        Finding.Unstated -> "Exposure: unstated"
 
 -- | Where a reviewer or verifier reads the diff, once the review recorded it.
 reviewDirLine :: Maybe Log.Diff -> [Text]
