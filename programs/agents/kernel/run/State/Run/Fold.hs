@@ -2394,15 +2394,15 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
     (Leads _, _) -> Nothing
 
 {- | The verifier groups a pr-review run plants again in the write of an
-event, before it: @before@ and @after@ are the run without and with the
-event, and the kernel logs the groups first so the verifiers' await stays
-open ('Verifier.replanting'). The findings with a verdict are those after
-the event, so a verdict logged earlier in the same write counts. None once
-the run is no longer active or the child deadline of a run started at
-@started@ has passed at @now@, as a spawn then dies at once. None in a
-@review@ run, which plants no verifier.
+event, before it: @before@ is the run's verifiers without the event and
+@after@ the run with it, and the kernel logs the groups first so the
+verifiers' await stays open ('Verifier.replanting'). The findings with a
+verdict are those after the event, so a verdict logged earlier in the same
+write counts. None once the run is no longer active or the child deadline
+of a run started at @started@ has passed at @now@, as a spawn then dies at
+once. None in a @review@ run, which plants no verifier.
 -}
-replantsBefore :: UTCTime -> UTCTime -> RunState -> RunState -> [Event]
+replantsBefore :: UTCTime -> UTCTime -> VerifierWork -> RunState -> [Event]
 replantsBefore now started before after = case (after.start.flow, standingOf after) of
     (Reviews FlowName.PrReview _, RunActive)
         | all ((now <) . Event.childDeadline started) after.start.deadline ->
@@ -2410,7 +2410,7 @@ replantsBefore now started before after = case (after.start.flow, standingOf aft
                 (fuelOf after)
                 (Log.triagedDecisions after.review)
                 (Map.keysSet after.review.verifications)
-                before.verifiers
+                before
                 after.verifiers
         | otherwise -> []
     (Reviews FlowName.PrReview _, RunStopped _) -> []

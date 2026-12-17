@@ -5773,7 +5773,7 @@ commit stamp = go []
                     plants -> go written run (map (Cli,) plants <> ((source, event) : rest))
                 AlreadyLogged -> go written run rest
     replants run =
-        Fold.replantsBefore stamp.ts (NonEmpty.head run.logged).ts run.state
+        Fold.replantsBefore stamp.ts (NonEmpty.head run.logged).ts run.state.verifiers
 
 -- | The plan written by these sources, or its refusal logged so the next read warns of it.
 record ::

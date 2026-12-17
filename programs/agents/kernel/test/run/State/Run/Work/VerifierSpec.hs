@@ -174,17 +174,14 @@ spec = describe "State.Run.Work.Verifier" $ do
              in replantingThree Set.empty (spent, moved [Start 2] spent) `shouldBe` []
 
         it "plants a finding again only once" $
-            let (_, spent) = spendsLast 1 atThree
-                again = folded' spent (replantingThree Set.empty (spendsLast 1 atThree))
+            let spend = spendsLast 1 atThree
+                again = folded' (snd spend) (replantingThree Set.empty spend)
              in replantingThree Set.empty (spendsLast 4 again) `shouldBe` []
 
         it "plants nothing past the cap" $
-            Verifier.replanting
-                Low
-                blockerAndMajors
-                Set.empty
-                (moved [Start 1, End 1 Failed, Start 1] (folded planting9))
-                (moved [Start 1, End 1 Failed, Start 1, End 1 Failed] (folded planting9))
+            uncurry
+                (Verifier.replanting Low blockerAndMajors Set.empty)
+                (spendsLast 1 (folded planting9))
                 `shouldBe` []
 
         it

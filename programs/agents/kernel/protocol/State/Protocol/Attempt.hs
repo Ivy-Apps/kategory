@@ -34,6 +34,7 @@ import State.Requirement.Id (RequirementId)
 import State.Review.Finding (Finding (..), FindingId, Path, findingIdText)
 import State.Review.Handback (
     Concern (..),
+    Repair,
     ReviewBlock (..),
     VerdictBlock (..),
     VerdictError (..),
@@ -165,10 +166,10 @@ blockEvents ctx agent block =
         <> concat
             ( zipWith
                 ( \fid found ->
-                    FindingRaised
-                        (At (ThisRound ctx.slot.shard ctx.by))
-                        (foundFinding found) {id = fid}
-                        : map (Observed . HandbackRepaired agent fid) (foundRepairs found)
+                    withRepairs agent fid (foundRepairs found) $
+                        FindingRaised
+                            (At (ThisRound ctx.slot.shard ctx.by))
+                            (foundFinding found) {id = fid}
                 )
                 ctx.freshIds
                 (sortOn ((.id) . foundFinding) block.findings)
@@ -176,6 +177,11 @@ blockEvents ctx agent block =
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
+
+-- | An event read from an agent's hand-back about a finding, then each repair reading it took.
+withRepairs :: AgentRole -> FindingId -> [Repair] -> Event -> [Event]
+withRepairs agent fid repairs event =
+    event : map (Observed . HandbackRepaired agent fid) repairs
 
 -- | @AWAIT@ while files the slot must read stay unread after this attempt, else @READY@.
 readWord :: Log.Remaining -> [Path] -> TokenWord
@@ -218,10 +224,11 @@ settleVerdicts findings logged message = \case
         )
     Checked checked ->
         ( concat
-            [ FindingVerified fid verdict
-                : map
-                    (Observed . HandbackRepaired Fan.verifier fid)
-                    (foldMap verdictRepairs (Map.lookup fid written))
+            [ withRepairs
+                Fan.verifier
+                fid
+                (foldMap verdictRepairs (Map.lookup fid written))
+                (FindingVerified fid verdict)
             | (fid, Right verdict) <- checked
             ]
         , maybe

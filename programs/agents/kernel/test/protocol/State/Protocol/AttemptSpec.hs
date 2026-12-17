@@ -294,8 +294,8 @@ spec = describe "State.Protocol.Attempt" $ do
                            )
 
         it
-            "log a repair after each passed verdict whose line was reread, none for one as written" $
-            fst
+            "log a repair after each passed verdict whose line was reread, none for one as written"
+            $ fst
                 ( settleVerdicts
                     (first :| [second])
                     Map.empty
