@@ -289,13 +289,16 @@ renderView v =
         ( filter (not . Text.null) [renderLed voicedText v.ownThreads v.rest]
             <> case v.rest.bots of
                 [] -> []
-                bots -> "## App bots' comments, oldest first, among those counted above as left out" : map botText bots
+                bots ->
+                    "## App bots' comments, oldest first, among those counted above as left out"
+                        : map botText bots
         )
 
 {- | The conversation as one text, each comment by the text given, these
 threads before its timeline. A conversation's bots are not in it.
 -}
-renderLed :: ([Text] -> Trusted Comment -> Text) -> [ReviewThread] -> Conversation -> Text
+renderLed ::
+    ([Text] -> Trusted Comment -> Text) -> [ReviewThread] -> Conversation -> Text
 renderLed commentText leading c =
     paragraphs
         ( concatMap threadPart leading
@@ -380,8 +383,10 @@ ours labelled and its body quoted line by line (OWASP LLM01:2025).
 voicedText :: [Text] -> Trusted Comment -> Text
 voicedText labels (Trusted c) = case voice of
     HumanVoice -> stampedText labels (Trusted c)
-    OurVoice -> claimText OurVoice (authorText c.author) labels c.createdAt c.visibility c.body
-    BotVoice -> claimText BotVoice (authorText c.author) labels c.createdAt c.visibility c.body
+    OurVoice ->
+        claimText OurVoice (authorText c.author) labels c.createdAt c.visibility c.body
+    BotVoice ->
+        claimText BotVoice (authorText c.author) labels c.createdAt c.visibility c.body
   where
     voice = voiceOf c.author
 
@@ -395,7 +400,10 @@ the voice's cap and quoted, each line behind @> @ under the stamp.
 claimText :: Voice -> Text -> [Text] -> UTCTime -> Visibility -> Text -> Text
 claimText voice by labels createdAt visibility body =
     Text.stripEnd (stamp by (labels <> voiceLabel voice) createdAt visibility "")
-        <> Text.concat ["\n>" <> (if Text.null l then "" else " " <> l) | l <- Text.splitOn "\n" (cappedAt (voiceCap voice) body)]
+        <> Text.concat
+            [ "\n>" <> (if Text.null l then "" else " " <> l)
+            | l <- Text.splitOn "\n" (cappedAt (voiceCap voice) body)
+            ]
 
 {- | The view cut to this many characters as escaped, so the fence around it
 cuts nothing more. Automated claims go first, by their key: an app bot's,
@@ -412,7 +420,8 @@ fitView budget view
   where
     fits v = overflow v <= 0
     overflow v = Text.length (escapeClosing (renderView v)) - budget
-    (claims, humans) = partition (\p -> voiceOfKey p.key /= HumanVoice) (sortOn (.key) (pieces view))
+    (claims, humans) =
+        partition (\p -> voiceOfKey p.key /= HumanVoice) (sortOn (.key) (pieces view))
     voiceOfKey (voice, _, _) = voice
     claimsGone = [Cut (Set.fromList gone) Map.empty | gone <- inits (map (.at) claims)]
     trimmed = trims (last claimsGone)
@@ -426,12 +435,21 @@ fitView budget view
     -- The longest human body kept, cut by the overflow, until it fits or each is a cut mark.
     trims c
         | fits (applied c) = [c]
-        | otherwise = c : case sortOn (Down . snd) [(p.at, current c p) | p <- humans] of
-            (at, len) : _
-                | len > Text.length truncationMark ->
-                    trims c {cuts = Map.insert at (max (Text.length truncationMark) (len - overflow (applied c))) c.cuts}
-            _ -> []
-    current c p = maybe (Text.length p.shown) (min (Text.length p.shown)) (Map.lookup p.at c.cuts)
+        | otherwise =
+            c : case sortOn (Down . snd) [(p.at, current c p) | p <- humans] of
+                (at, len) : _
+                    | len > Text.length truncationMark ->
+                        trims
+                            c
+                                { cuts =
+                                    Map.insert
+                                        at
+                                        (max (Text.length truncationMark) (len - overflow (applied c)))
+                                        c.cuts
+                                }
+                _ -> []
+    current c p =
+        maybe (Text.length p.shown) (min (Text.length p.shown)) (Map.lookup p.at c.cuts)
     applied c =
         editPieces
             ( \p ->
@@ -461,19 +479,29 @@ gone. A thread that held comments and keeps none goes too.
 editPieces :: (Piece -> Maybe Text) -> VerifierView -> VerifierView
 editPieces edit = runIdentity . traversePieces (Identity . edit)
 
-traversePieces :: (Applicative f) => (Piece -> f (Maybe Text)) -> VerifierView -> f VerifierView
+traversePieces ::
+    (Applicative f) => (Piece -> f (Maybe Text)) -> VerifierView -> f VerifierView
 traversePieces f v =
     ( \own entries others bots ->
         VerifierView {ownThreads = own, rest = v.rest {entries, threads = others, bots}}
     )
         <$> threadsAt InOwn True v.ownThreads
         <*> listAt
-            (\i e -> fmap (\b -> e {comment = withBody b e.comment}) <$> f (commentPiece (InEntries i) False e.comment))
+            ( \i e ->
+                fmap (\b -> e {comment = withBody b e.comment})
+                    <$> f (commentPiece (InEntries i) False e.comment)
+            )
             v.rest.entries
         <*> threadsAt InOther False v.rest.threads
         <*> listAt
             ( \i b ->
-                fmap (\body -> BotComment b.login b.createdAt body b.visibility) <$> f (Piece (InBots i) (BotVoice, False, b.createdAt) (cappedAt (voiceCap BotVoice) b.body))
+                fmap (\body -> BotComment b.login b.createdAt body b.visibility)
+                    <$> f
+                        ( Piece
+                            (InBots i)
+                            (BotVoice, False, b.createdAt)
+                            (cappedAt (voiceCap BotVoice) b.body)
+                        )
             )
             v.rest.bots
   where
@@ -482,13 +510,19 @@ traversePieces f v =
         fmap catMaybes
             . traverse
                 ( \(i, t) ->
-                    ( \kept -> if null kept && not (null t.comments) then Nothing else Just t {comments = kept}
+                    ( \kept ->
+                        if null kept && not (null t.comments) then Nothing else Just t {comments = kept}
                     )
-                        <$> listAt (\j c -> fmap (`withBody` c) <$> f (commentPiece (place i j) own c)) t.comments
+                        <$> listAt
+                            (\j c -> fmap (`withBody` c) <$> f (commentPiece (place i j) own c))
+                            t.comments
                 )
             . zip [0 ..]
     commentPiece place own (Trusted c) =
-        Piece place (voiceOf c.author, own, c.createdAt) (cappedAt (voiceCap (voiceOf c.author)) c.body)
+        Piece
+            place
+            (voiceOf c.author, own, c.createdAt)
+            (cappedAt (voiceCap (voiceOf c.author)) c.body)
     -- The same author, so still trusted.
     withBody body (Trusted c) = Trusted (Comment c.author c.association c.createdAt body c.visibility)
 
@@ -570,7 +604,8 @@ capped = cappedAt bodyCap
 cappedAt :: Int -> Text -> Text
 cappedAt cap body
     | Text.length body <= cap = body
-    | otherwise = Text.take (cap - Text.length truncationMark) body <> truncationMark
+    | otherwise =
+        Text.take (cap - Text.length truncationMark) body <> truncationMark
 
 truncationMark :: Text
 truncationMark = "\n\n[truncated]"

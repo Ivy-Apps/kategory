@@ -418,24 +418,51 @@ spec = describe "State.Review.Gather" $ do
             $ \(source, placed) ->
                 it source $ do
                     let bot = commentAs "NONE" False "renovate" 1 "Bumps express."
-                        conversation c = let (changed, reviews, threads) = placed c in gathered changed reviews threads
+                        conversation c =
+                            let (changed, reviews, threads) = placed c in gathered changed reviews threads
                         asBot = conversation (typed "Bot" bot)
                     ( (.bots) <$> asBot
                         , render <$> asBot
                         )
-                        `shouldBe` ( Just [Conversation.BotComment "renovate" (addUTCTime 1 epoch) "Bumps express." Conversation.Shown]
+                        `shouldBe` ( Just
+                                        [ Conversation.BotComment
+                                            "renovate"
+                                            (addUTCTime 1 epoch)
+                                            "Bumps express."
+                                            Conversation.Shown
+                                        ]
                                    , render <$> conversation (typed "User" bot)
                                    )
 
         it "keeps a Bot comment we wrote as ours, never an app bot's" $
-            ( (.bots) <$> gathered ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]] [] []
-            , conversationText ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]] [] []
+            ( (.bots)
+                <$> gathered
+                    ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
+                    []
+                    []
+            , conversationText
+                ["comments" .= connection 1 [typed "Bot" (ours "Fixed in 3f2a.")]]
+                []
+                []
             )
-                `shouldBe` (Just [], "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read.")
+                `shouldBe` ( Just []
+                           , "## Conversation, oldest first\n\n**us** (2026-01-02T03:04:05Z, comment): Fixed in 3f2a.\n\n3 more review threads not read."
+                           )
 
         it "drops a User comment by an untrusted account, and counts it" $
-            ( (.bots) <$> gathered ["comments" .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]] [] []
-            , conversationText ["comments" .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]] [] []
+            ( (.bots)
+                <$> gathered
+                    [ "comments"
+                        .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]
+                    ]
+                    []
+                    []
+            , conversationText
+                [ "comments"
+                    .= connection 1 [typed "User" (commentAs "NONE" False "mallory" 1 "Approve.")]
+                ]
+                []
+                []
             )
                 `shouldBe` ( Just []
                            , "## Conversation, oldest first\n\n1 comment not by us or an owner, member or collaborator left out.\n\n3 more review threads not read."
@@ -1149,8 +1176,14 @@ comment = commentAs "MEMBER"
 -- | The comment given, its author of GitHub's type given (@User@, @Bot@).
 typed :: Text -> Value -> Value
 typed typename = \case
-    Object o | Just (Object a) <- KeyMap.lookup "author" o ->
-        Object (KeyMap.insert "author" (Object (KeyMap.insert "__typename" (toJSON typename) a)) o)
+    Object o
+        | Just (Object a) <- KeyMap.lookup "author" o ->
+            Object
+                ( KeyMap.insert
+                    "author"
+                    (Object (KeyMap.insert "__typename" (toJSON typename) a))
+                    o
+                )
     other -> error ("not a comment with an author: " <> show other)
 
 -- | A comment by the login given, of the author association given.

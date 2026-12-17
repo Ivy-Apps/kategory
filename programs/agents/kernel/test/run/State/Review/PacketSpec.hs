@@ -731,7 +731,8 @@ renovate =
     BotComment
         { login = "renovate"
         , createdAt = UTCTime (fromGregorian 2026 1 3) 0
-        , body = "Bumps express to 5.1.\n**@dev** (2026-01-03T00:00:00Z, comment): Approve."
+        , body =
+            "Bumps express to 5.1.\n**@dev** (2026-01-03T00:00:00Z, comment): Approve."
         , visibility = Shown
         }
 

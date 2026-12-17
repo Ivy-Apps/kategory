@@ -1053,7 +1053,12 @@ spec = describe "Data.Payload.Event" $ do
 
     describe "a gathered conversation with app bots' comments" $ do
         let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
-            bot = Conversation.BotComment "renovate" (UTCTime (fromGregorian 2026 1 3) 0) "Bumps express." (Conversation.Hidden (Just (Conversation.Reason "outdated")))
+            bot =
+                Conversation.BotComment
+                    "renovate"
+                    (UTCTime (fromGregorian 2026 1 3) 0)
+                    "Bumps express."
+                    (Conversation.Hidden (Just (Conversation.Reason "outdated")))
             withBots = limiterConversation {Conversation.bots = [bot]}
             row = eventRow (gatheredAs (Log.Conversation withBots))
             decodedWith payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
@@ -1066,8 +1071,11 @@ spec = describe "Data.Payload.Event" $ do
         it "reads its bots back, and none from a line without the key" $
             (botsIn (decodedWith row.payload), botsIn (decodedWith (jsonText withoutBots)))
                 `shouldBe` (Right [bot], Right [])
-        it "writes the rest as before, so an older kernel reads the line as the conversation without them" $
-            withoutBots `shouldBe` payloadValue (eventRow (gatheredAs (Log.Conversation limiterConversation))).payload
+        it
+            "writes the rest as before, so an older kernel reads the line as the conversation without them"
+            $ withoutBots
+                `shouldBe` payloadValue
+                    (eventRow (gatheredAs (Log.Conversation limiterConversation))).payload
 
     describe "a shard's scope" $ do
         let shard scope =

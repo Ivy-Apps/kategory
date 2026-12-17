@@ -195,7 +195,8 @@ commentFields = authorFields <> " isMinimized minimizedReason"
 
 -- | An issue's, which GitHub never hides: no @isMinimized@.
 authorFields :: Text
-authorFields = "viewerDidAuthor author { __typename login } authorAssociation createdAt body"
+authorFields =
+    "viewerDidAuthor author { __typename login } authorAssociation createdAt body"
 
 {- | The PR GitHub links each commit to, one alias per commit, in one call:
 only what a link line needs, never its description or discussion. An earlier
@@ -379,7 +380,9 @@ commentsOf :: Object -> Parser (Page Comment)
 commentsOf o = oldestFirst (.createdAt) <$> (o .: "comments" >>= page comment)
 
 postsOf :: Object -> Parser (Page Posted)
-postsOf o = oldestFirst postedAt <$> (o .: "comments" >>= page (withObject "comment" postedOf))
+postsOf o =
+    oldestFirst postedAt
+        <$> (o .: "comments" >>= page (withObject "comment" postedOf))
 
 threadsOf :: Object -> Parser (Page Thread)
 threadsOf o = o .: "reviewThreads" >>= page thread
@@ -431,7 +434,13 @@ postedOf o = do
     typename <- o .:? "author" >>= fmap join . traverse (.:? "__typename")
     pure $ case (c.author, typename :: Maybe Text) of
         (Login login, Just "Bot") ->
-            ByBot BotComment {login, createdAt = c.createdAt, body = c.body, visibility = c.visibility}
+            ByBot
+                BotComment
+                    { login
+                    , createdAt = c.createdAt
+                    , body = c.body
+                    , visibility = c.visibility
+                    }
         (Login _, _) -> ByAccount c
         (Viewer, _) -> ByAccount c
 
@@ -532,7 +541,9 @@ fromPr reply =
     (unread, bullets) =
         partitionEithers
             ( concat
-                [parseBullets body | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes]
+                [ parseBullets body
+                | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes
+                ]
             )
     later a b = if a.posted >= b.posted then a else b
     inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
@@ -618,7 +629,12 @@ conversationOf reply unread =
     Conversation
         { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
         , threads = map reviewThread reply.threads.nodes
-        , bots = sortOn (.createdAt) (timelineBots <> [b | thread <- reply.threads.nodes, b <- botsOf thread.comments.nodes])
+        , bots =
+            sortOn
+                (.createdAt)
+                ( timelineBots
+                    <> [b | thread <- reply.threads.nodes, b <- botsOf thread.comments.nodes]
+                )
         , bulletsNotRead = unread
         , commentsNotRead = notRead reply.comments
         , reviewsNotRead = notRead reply.reviews
