@@ -20,13 +20,15 @@ import State.Protocol.Usage (Raw (..), Source (..), parseUsageRow)
 import State.Protocol.UsageGen (genRaw)
 import State.Run.Ask (Link (Direct), Parent (..), Principal (..))
 import State.Run.Event (
-    Event (Extended, Started),
+    AgentId (..),
+    Event (Extended, SessionStarted, Started),
     SessionId (..),
     Start (..),
     runIdText,
  )
 import State.Run.Event qualified as Event
 import State.Run.EventGen (run, runId, start)
+import State.Run.Trigger (Trigger (ByInit))
 import State.Step.Artifact (Shape (OwnPr))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -155,7 +157,42 @@ spec = describe "v_usage" $ do
             view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
+
+    it
+        "puts a child run's lead's row in the child run, with its span's role, step and id from the parent run"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $ do
+                locked run (const (toList contextRun, ()))
+                locked child (const (childLedBy "a0123456789abcdef", ()))
+            view <- viewAt dir [boundAgentRow]
+            map (`column` view) ["run_id", "role", "step", "span_id"]
+                `shouldBe` [[runIdText child], ["researcher"], ["research"], ["3"]]
+
+    it "puts a child run's lead's row from before its state init in the child run" $
+        withSystemTempDirectory "state-usage" $ \dir -> do
+            atStore dir $ do
+                locked run (const (toList contextRun, ()))
+                locked child (const (childLedBy "a0123456789abcdef", ()))
+            view <- viewAt dir [boundAgentRow {time = addUTCTime (-10) epoch}]
+            column "run_id" view `shouldBe` [runIdText child]
+
     describe "state report usage" $ do
+        it "counts a child run's lead's rows in the child run's report" $
+            withSystemTempDirectory "state-usage" $
+                \dir -> do
+                    atStore dir $ do
+                        locked run (const (toList contextRun, ()))
+                        locked child (const (childLedBy "a0123456789abcdef", ()))
+                    stored dir [boundAgentRow]
+                    atStore
+                        dir
+                        (Log.usageReport (Bounds Nothing Nothing) (Just child) [Query.ByRole])
+                        `shouldReturn` Text.unlines
+                            [ "role\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                            , "researcher\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                            ]
+
         it "groups an agent's row by the role and step of the span it was bound to" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
@@ -227,6 +264,20 @@ spec = describe "v_usage" $ do
     first = runId "ra1"
     second = runId "rb2"
     child = runId "rc3"
+    {- A child run of 'run' whose session this agent bound by @state init@:
+    the child's lead, spawned by a span of 'run'.
+    -}
+    childLedBy agent =
+        [ begin child 0 (ByRole (Parent run Direct) OwnPr minBound)
+        , line child 2 0 . SessionStarted $
+            Event.Session
+                (Event.Harness "claude-code")
+                Nothing
+                Nothing
+                ByInit
+                Nothing
+                (Just (AgentId agent))
+        ]
     -- A run's first line, written in session s1 this many seconds after 'epoch'.
     begin ofRun at principal = line ofRun 1 at (Started start {principal})
     -- A run's line at this seq, written in session s1 this many seconds after 'epoch'.

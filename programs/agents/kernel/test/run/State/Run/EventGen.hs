@@ -322,6 +322,7 @@ genEvent =
                     <*> Gen.maybe genAbsPath
                     <*> Gen.choice [pure ByInit, ByHarness <$> Gen.enumBounded]
                     <*> Gen.maybe genModel
+                    <*> Gen.maybe (AgentId <$> genText)
                 )
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded

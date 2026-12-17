@@ -516,6 +516,7 @@ eventData = \case
             <> foldMap (("launch_dir" .=) . absPathText) session.launchDir
             <> "source" .= triggerText session.trigger
             <> modelData session.model
+            <> foldMap (("agent" .=) . (.agentIdText)) session.agent
     -- The gap is its line's seq in this run, as a void names its line.
     GapMoved n move ->
         "gap" .= n <> case move of
@@ -805,6 +806,7 @@ eventDecoders =
                         <*> (obj .:? "launch_dir" >>= traverse pathOf)
                         <*> (obj .: "source" >>= named "source" parseTrigger)
                         <*> modelOf obj
+                        <*> (fmap AgentId <$> obj .:? "agent")
                     )
         )
     ,

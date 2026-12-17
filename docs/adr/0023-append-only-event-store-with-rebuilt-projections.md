@@ -49,8 +49,10 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `estimated`. An explicit rank decides, so no row stored later displaces
   an OTel row, and the view is the same whatever order the rows came in.
   OTel reports no reasoning, so an OTel row takes the request's reasoning
-  from its estimate's row. The run is resolved when read: an agent's row
-  by its span's harness agent id. Else the latest root run whose session's
+  from its estimate's row. The run is resolved when read: a child run's
+  lead's row goes to the child run whose `session_started` names its
+  agent. Else an agent's row goes by its span's harness agent id. Its role,
+  step and span always come from the span. Else the latest root run whose session's
   events span the row's time, as runs of one session may overlap. Else the
   latest root run its session was in by then.
 - **Harness token quirks live in one kernel module.** Each harness counts

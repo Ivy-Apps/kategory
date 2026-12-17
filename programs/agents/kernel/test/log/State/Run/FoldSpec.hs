@@ -2339,7 +2339,8 @@ spec = describe "State.Run.Fold" $ do
     it "logs a session's start and its restart after the run finished, still at out" $
         map
             (fmap (.at) . afterFinish)
-            [ SessionStarted (Session (Harness "claude-code") Nothing Nothing ByInit Nothing)
+            [ SessionStarted
+                (Session (Harness "claude-code") Nothing Nothing ByInit Nothing Nothing)
             , Restarted
             ]
             `shouldBe` replicate 2 (Right Out)

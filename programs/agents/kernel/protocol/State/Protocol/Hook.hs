@@ -436,13 +436,19 @@ sessionOf call opened =
         , launchDir = call.launchDir
         , trigger = ByHarness opened.source
         , model = opened.model
+        , agent = Nothing
         }
 
 {- | The session a bind by @state init@ starts on its run: the caller's, by
 its own facts and the model its session started with, unless the caller
 names no session or the run's latest bind is the caller's already
 ('latestClaim'). A bind after another session's takes the run over from it,
-so it is logged again.
+so it is logged again. A subagent's bind names it: it leads a child run.
+
+Known gap: the dedup is on the session only, so a fresh subagent that runs
+@state init --resume@ on a child run its session already bound logs nothing,
+and its tokens stay with its span's run. Keying it on the agent too would log
+@restarted@ for each such bind and move the take-over seq.
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
@@ -456,6 +462,7 @@ initSession call model logged = case call.session of
                     , launchDir = call.launchDir
                     , trigger = ByInit
                     , model
+                    , agent = call.agent >>= (.agentId)
                     }
     _ -> Nothing
 

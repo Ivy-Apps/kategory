@@ -402,7 +402,9 @@ shown said = fromMaybe (ShownOther said) $ case Text.words said of
 
 -- | A Claude Code session started by @state init@, launched here.
 startedIn :: Maybe AbsPath -> Event
-startedIn dir = SessionStarted (Session (Harness "claude-code") Nothing dir ByInit Nothing)
+startedIn dir =
+    SessionStarted
+        (Session (Harness "claude-code") Nothing dir ByInit Nothing Nothing)
 
 repo :: AbsPath
 repo = absolutePath "/home/u/repo"
