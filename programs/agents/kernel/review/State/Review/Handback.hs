@@ -5,6 +5,12 @@ trailers: the files it covered, its findings and its requirement verdicts.
 module State.Review.Handback (
     ReviewBlock (..),
     BlockError (..),
+    ReadFinding,
+    ExposureRead (..),
+    readFinding,
+    asStated,
+    foundFinding,
+    foundRepairs,
     Repair (..),
     RepairCase (..),
     repairCase,
@@ -29,10 +35,11 @@ module State.Review.Handback (
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
+import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Either (partitionEithers)
 import Data.Foldable (toList)
-import Data.List (find, inits, partition, tails)
+import Data.List (find, partition)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -97,16 +104,65 @@ import State.Step.Artifact (
  )
 
 {- | What one reviewer's hand-back says: the files it covered, its findings
-keyed by their local @F<k>@, each beside the repairs reading it took, and
+keyed by their local @F<k>@, each beside what its Exposure read gave, and
 a verdict with its reason on each requirement its slot lists. 'renderBlock'
 writes a finding as read, so its text reads back with no repair.
 -}
 data ReviewBlock = ReviewBlock
     { coverage :: [Path]
-    , findings :: [(Finding FindingNo, [Repair])]
+    , findings :: [ReadFinding]
     , requirements :: Map RequirementId (Judgement, NonBlank)
     }
     deriving stock (Eq, Show)
+
+{- | A finding as read, beside what its @Exposure:@ key gave. Built by
+'readFinding' or 'asStated' alone, so the finding's 'Stated' always derives
+from that read: an unread word never sits beside a stated Exposure.
+-}
+data ReadFinding = ReadFinding (Finding FindingNo) ExposureRead
+    deriving stock (Eq, Show)
+
+-- | What a finding's @Exposure:@ key gave.
+data ExposureRead
+    = -- | No key below the header, nor one with a known word right after its place.
+      ExposureAbsent
+    | -- | A key whose value's first word names this Exposure.
+      ExposureNamed Exposure
+    | {- | A key whose value's first word names no 'Exposure', the value as
+      written: the finding reads as 'Unstated', a 'Repair'.
+      -}
+      ExposureUnnamed Text
+    deriving stock (Eq, Show)
+
+-- | The finding, its Exposure set from the read.
+readFinding :: Finding FindingNo -> ExposureRead -> ReadFinding
+readFinding finding read' = ReadFinding finding {exposure = statedOf read'} read'
+  where
+    statedOf = \case
+        ExposureAbsent -> Unstated
+        ExposureNamed given -> Stated given
+        ExposureUnnamed _ -> Unstated
+
+-- | The finding as its Exposure says, read with no repair.
+asStated :: Finding FindingNo -> ReadFinding
+asStated finding = readFinding finding $ case finding.exposure of
+    Stated given -> ExposureNamed given
+    Unstated -> ExposureAbsent
+
+foundFinding :: ReadFinding -> Finding FindingNo
+foundFinding (ReadFinding finding _) = finding
+
+-- | The repairs reading the finding took.
+foundRepairs :: ReadFinding -> [Repair]
+foundRepairs (ReadFinding _ read') = case read' of
+    ExposureAbsent -> []
+    ExposureNamed _ -> []
+    ExposureUnnamed written -> [ExposureUnread written]
+
+-- | The read with its finding changed, its Exposure kept from the read.
+onFinding ::
+    (Finding FindingNo -> Finding FindingNo) -> ReadFinding -> ReadFinding
+onFinding change (ReadFinding finding read') = readFinding (change finding) read'
 
 {- | What the kernel changed to read a finding, which the finding keeps:
 unlike a 'BlockError', nothing is left unread. The run logs each
@@ -184,9 +240,9 @@ block or kept, as written, in an error. It tolerates what reviewers write:
   is an error, kept as written.
 * A key line, @Fix:@ or @Exposure:@, may come in bold and in any case, its
   separator @:@, @=@ or a spaced @-@ ('keyLine'). An @Exposure:@ line may
-  sit unindented right under its header, or in the header itself. Its word
-  reads in any case, markdown around it dropped; any other word reads as
-  'Unstated', a 'Repair' beside the finding.
+  sit unindented right under its header, or in the header right after the
+  place. Its value's first word reads in any case, markdown around it
+  dropped; any other word reads as 'Unstated', a 'Repair' beside the finding.
 * A finding in a file @## Coverage@ does not list is kept, and a number
   given again is taken anew past the highest ('renumbered').
 * A verdict's reason loses a dash, colon, period, comma or semicolon before
@@ -223,9 +279,10 @@ parseBlock diffFiles listed raw =
             (findingsIn (Set.union diffFiles (Set.fromList coverage)) (lines' Findings))
     findings =
         renumbered
-            [ (f {location = onPath (unprefixed diffFiles) f.location}, repairs)
-            | (f, repairs) <- written
-            ]
+            ( map
+                (onFinding (\f -> f {location = onPath (unprefixed diffFiles) f.location}))
+                written
+            )
     (requirements, requirementErrors) = requirementsIn listed (lines' Requirements)
     coveragePath line =
         maybe
@@ -252,7 +309,7 @@ findingBlocks diffFiles raw =
                     "no finding block, F<k> <path>:<line> <Severity> <title>, with its why and Fix: lines indented"
                 )
                 Right
-                (nonEmpty (map fst findings))
+                (nonEmpty (map foundFinding findings))
         (errors, _) -> Left (Text.intercalate " " (map renderBlockError errors))
 
 {- | The lines above the first section heading, then each heading's section
@@ -291,13 +348,13 @@ headingText = \case
 {- | The findings in order, each number a finding repeats taken anew from
 past the highest written, so a slip in numbering loses no finding.
 -}
-renumbered :: [(Finding FindingNo, a)] -> [(Finding FindingNo, a)]
+renumbered :: [ReadFinding] -> [ReadFinding]
 renumbered findings =
-    [ (maybe f (\no -> f {id = no}) (Map.lookup at fresh), beside)
-    | (at, (f, beside)) <- zip [0 :: Int ..] findings
+    [ maybe found (\no -> onFinding (\f -> f {id = no}) found) (Map.lookup at fresh)
+    | (at, found) <- zip [0 :: Int ..] findings
     ]
   where
-    nos = map ((.id) . fst) findings
+    nos = map ((.id) . foundFinding) findings
     seenBefore = zipWith Set.member nos (scanl (flip Set.insert) Set.empty nos)
     repeats = [at | (at, True) <- zip [0 ..] seenBefore]
     fresh = Map.fromList (zip repeats (findingNosPast nos))
@@ -308,8 +365,7 @@ as written an error too when no severity reads in it; or else an error
 keeping it as written. An @Exposure:@ line left unindented right under a
 finding header belongs to that finding.
 -}
-findingsIn ::
-    Set Path -> [Text] -> [Either BlockError (Finding FindingNo, [Repair])]
+findingsIn :: Set Path -> [Text] -> [Either BlockError ReadFinding]
 findingsIn known = \case
     [] -> []
     line : rest
@@ -371,38 +427,38 @@ unbulleted line =
         (listToMaybe (mapMaybe (`Text.stripPrefix` line) ["- ", "* ", "+ "]))
 
 {- | One finding from its header, @F<k> <place> <Severity> <title>@, and its
-indented lines: the why, then the @Fix:@ line, beside the repairs its read
-took. A further line goes on with the one above it. Only a header with no
-path-like word reads as no finding: a part left out takes a neutral
+indented lines: the why, then the @Fix:@ line, beside what its Exposure
+read gave. A further line goes on with the one above it. Only a header with
+no path-like word reads as no finding: a part left out takes a neutral
 stand-in triage corrects, so no finding is lost. The place is the first
 path-like word ('pathLike'). The severity is the word after it, a name or
 a synonym ('severityAfterPlace'), else a severity name before it, else
 Minor, 'Unrated'; the other words make the title, and a missing title is
 the header as written; a missing why or fix says so. The Exposure is the
-first an @Exposure:@ key names, in the header ('headerExposure') or on a
-line of its own ('exposureKey'); every such line is dropped from the why
-and the fix.
+first an @Exposure:@ key names, in the header right after the place
+('headerExposure') or on a line of its own ('exposureKey'); every such line
+is dropped from the why and the fix.
 -}
-findingOf ::
-    Set Path -> Text -> [Text] -> Maybe ((Finding FindingNo, [Repair]), Rating)
+findingOf :: Set Path -> Text -> [Text] -> Maybe (ReadFinding, Rating)
 findingOf known header body = do
     let (k, afterK) = word header
     no <- Text.stripPrefix "F" k >>= parseFindingNo
-    let (inHeader, headerWords) = headerExposure (Text.words afterK)
-    (before, location, after) <- splitAtFirst place headerWords
-    let ((severity, rating), titleWords) = case after of
+    (before, location, afterPlace) <- splitAtFirst place (Text.words afterK)
+    let (inHeader, after) = headerExposure afterPlace
+        ((severity, rating), titleWords) = case after of
             rated : rest | Just given <- severityAfterPlace rated -> ((given, Rated), before <> rest)
             _ -> case splitAtFirst severityWord before of
                 Just (pre, given, post) -> ((given, Rated), pre <> post <> after)
                 Nothing -> ((Minor, Unrated), before <> after)
-        (exposure, repairs) = case (inHeader, mapMaybe exposureKey body) of
-            (Just given, _) -> (Stated given, [])
-            (Nothing, written : _) -> statedAs written
-            (Nothing, []) -> (Unstated, [])
+        exposure = case (inHeader, mapMaybe exposureKey body) of
+            (Just given, _) -> ExposureNamed given
+            (Nothing, written : _) ->
+                maybe (ExposureUnnamed written) (ExposureNamed . fst) (valueExposure written)
+            (Nothing, []) -> ExposureAbsent
     title <- parseNonBlank (Text.unwords titleWords) <|> parseNonBlank header
     pure
-        (
-            ( Finding
+        ( readFinding
+            Finding
                 { id = no
                 , location
                 , severity
@@ -410,10 +466,10 @@ findingOf known header body = do
                 , why = fromMaybe (knownNonBlank "The reviewer gave no why.") (joined whyLines)
                 , fix =
                     fromMaybe (knownNonBlank "The reviewer gave no fix.") (joined =<< fixLines)
-                , exposure
+                , -- 'readFinding' sets it from the read.
+                  exposure = Unstated
                 }
-            , repairs
-            )
+            exposure
         , rating
         )
   where
@@ -428,27 +484,25 @@ findingOf known header body = do
         pure location
     severityWord = parseSeverity . bareWord
 
-{- | The Exposure a header's words name with its key, @Exposure: Stored@,
-and the words without the key and its word. Only a known word counts, so
-a title such as @Token exposure: logs@ keeps its words.
+{- | The Exposure a header names with its key right after the place,
+@F1 src/a.ts:42 Exposure: Stored Major ...@, and the words past its word.
+Only there, and only a known word, so a title such as
+@Data exposure: internal in logs@ keeps its words.
 -}
 headerExposure :: [Text] -> (Maybe Exposure, [Text])
-headerExposure words' =
-    fromMaybe (Nothing, words') . listToMaybe $
-        [ (Just given, before <> rest)
-        | (before, from) <- zip (inits words') (tails words')
-        , Just value <- [exposureKey (Text.unwords from)]
-        , first : rest <- [Text.words value]
-        , Just given <- [exposureOf first]
-        ]
-
--- | The Exposure an @Exposure:@ key's value names, else 'Unstated' and the value kept as a 'Repair'.
-statedAs :: Text -> (Stated, [Repair])
-statedAs written =
+headerExposure afterPlace =
     maybe
-        (Unstated, [ExposureUnread written])
-        (\given -> (Stated given, []))
-        (exposureOf written)
+        (Nothing, afterPlace)
+        (Bifunctor.first Just)
+        (valueExposure =<< exposureKey (Text.unwords afterPlace))
+
+{- | The Exposure a key's value names by its first word, and the words past
+it: @Stored (the events table)@ reads as 'Stored'.
+-}
+valueExposure :: Text -> Maybe (Exposure, [Text])
+valueExposure value = case Text.words value of
+    named : rest -> (,rest) <$> exposureOf named
+    [] -> Nothing
 
 -- | The value of an @Exposure:@ key line ('keyLine').
 exposureKey :: Text -> Maybe Text
@@ -635,7 +689,7 @@ renderBlock block =
   where
     findingLines = case block.findings of
         [] -> ["none"]
-        findings -> concatMap (renderFinding localId . fst) findings
+        findings -> concatMap (renderFinding localId . foundFinding) findings
     requirementLines
         | Map.null block.requirements = []
         | otherwise =
@@ -669,8 +723,8 @@ exampleBlock =
     ReviewBlock
         { coverage = [checked, other]
         , findings =
-            [
-                ( Finding
+            [ asStated
+                Finding
                     { id = known (findingNoFrom 1)
                     , location = atLine checked (known (lineFrom 42))
                     , severity = Major
@@ -681,8 +735,6 @@ exampleBlock =
                     , fix = text "Match a blank name in the fallback arm again."
                     , exposure = Stated Internal
                     }
-                , []
-                )
             ]
         , requirements =
             Map.fromList

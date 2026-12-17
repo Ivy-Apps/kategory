@@ -45,15 +45,19 @@ import State.Review.Fixtures (
  )
 import State.Review.Handback (
     BlockError (..),
-    Repair (..),
+    ExposureRead (..),
+    ReadFinding,
     ReviewBlock (..),
     Section (..),
     VerdictBlock (..),
     VerdictError (..),
+    asStated,
     exampleBlock,
+    foundFinding,
     keyLine,
     parseBlock,
     parseVerdicts,
+    readFinding,
     renderBlock,
     renderBlockError,
     renderVerdictLine,
@@ -158,7 +162,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
-                        , findings = [(blankName, [])]
+                        , findings = [asStated blankName]
                         , requirements =
                             Map.fromList
                                 [ (rid "R1", (Met, text "The command prints the block."))
@@ -214,8 +218,8 @@ spec = describe "State.Review.Handback" $ do
                     ReviewBlock
                         { coverage = [path "src/a.ts", path "src/b.ts"]
                         , findings =
-                            [
-                                ( Finding
+                            [ asStated
+                                Finding
                                     { id = no 1
                                     , location = atLine (path "src/a.ts") (line 42)
                                     , severity = Major
@@ -224,8 +228,6 @@ spec = describe "State.Review.Handback" $ do
                                     , fix = text "Fall back."
                                     , exposure = Unstated
                                     }
-                                , []
-                                )
                             ]
                         , requirements = Map.fromList [(rid "R1", (NotMet, text "A blank name throws."))]
                         }
@@ -566,14 +568,24 @@ spec = describe "State.Review.Handback" $ do
                 ]
                 `shouldBe` replicate 5 (ok (clean [blankName {exposure = Stated Stored}]))
 
-        it "reads the Exposure in the header, before or after the place" $
+        it "reads the Exposure in the header right after the place" $
             map
                 (parseBlock diff none . handback . (coverage <>) . withHeader)
                 [ "F1 src/a.ts:42 Exposure: Published Major A blank name no longer falls back"
-                , "F1 **Exposure:** published src/a.ts:42 Major A blank name no longer falls back"
-                , "F1 src/a.ts:42 Major A blank name no longer falls back Exposure=Published"
+                , "F1 src/a.ts:42 **Exposure:** published Major A blank name no longer falls back"
+                , "F1 Major src/a.ts:42 Exposure=Published A blank name no longer falls back"
                 ]
                 `shouldBe` replicate 3 (ok (clean [blankName {exposure = Stated Published}]))
+
+        it "keeps an Exposure key past the severity or before the place in the title" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader)
+                [ "F1 src/a.ts:42 Major Data exposure: internal in logs"
+                , "F1 Exposure: published src/a.ts:42 Major Data in logs"
+                ]
+                `shouldBe` map
+                    (\title' -> ok (clean [blankName {title = text title'}]))
+                    ["Data exposure: internal in logs", "Exposure: published Data in logs"]
 
         it "keeps a title's Exposure key when no known word follows it" $
             parseBlock
@@ -588,8 +600,23 @@ spec = describe "State.Review.Handback" $ do
                 (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
                 ["   Exposure: public", "   Exposure:"]
                 `shouldBe` map
-                    (\word' -> ok (repaired [(blankName, [ExposureUnread word'])]))
+                    (\word' -> ok (readAs [readFinding blankName (ExposureUnnamed word')]))
                     ["public", ""]
+
+        it "reads the Exposure line's first word, the rest a gloss" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withBody
+                            [ "   Exposure: Stored (the events table)"
+                            , "   The new arm matches only a missing name."
+                            , "   Fix: Match a blank name again."
+                            ]
+                    )
+                )
+                `shouldBe` ok (clean [blankName {exposure = Stated Stored}])
 
         it "takes the first Exposure key, never putting one in the why or the fix" $
             parseBlock
@@ -738,7 +765,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` ok
                     ReviewBlock
                         { coverage = [path "a/b.ts"]
-                        , findings = [(typo {location = InFile (path "a/b.ts")}, [])]
+                        , findings = [asStated typo {location = InFile (path "a/b.ts")}]
                         , requirements = Map.empty
                         }
 
@@ -884,7 +911,7 @@ ok = (,[])
 
 -- | The findings' severities, beside the errors.
 severities :: (ReviewBlock, [BlockError]) -> ([Severity], [BlockError])
-severities (block, errors) = (map ((.severity) . fst) block.findings, errors)
+severities (block, errors) = (map ((.severity) . foundFinding) block.findings, errors)
 
 -- | The line an error keeps as written, if it keeps one.
 unreadLine :: BlockError -> Maybe Text
@@ -950,11 +977,11 @@ verdicts =
 
 -- | A block over 'coverage' of these findings, each read with no repair.
 clean :: [Finding FindingNo] -> ReviewBlock
-clean = repaired . map (,[])
+clean = readAs . map asStated
 
--- | A block over 'coverage' of these findings, each beside its repairs.
-repaired :: [(Finding FindingNo, [Repair])] -> ReviewBlock
-repaired findings =
+-- | A block over 'coverage' of these findings as read.
+readAs :: [ReadFinding] -> ReviewBlock
+readAs findings =
     ReviewBlock
         { coverage = [path "src/a.ts", path "src/b.ts"]
         , findings
@@ -994,7 +1021,9 @@ prefixPaths diffFiles block = do
     covered <- traverse prefixed block.coverage
     findings <-
         traverse
-            (\(f, repairs) -> (\l -> (f {location = l}, repairs)) <$> relocated f.location)
+            ( (\f -> (\l -> asStated f {location = l}) <$> relocated f.location)
+                . foundFinding
+            )
             block.findings
     pure block {coverage = covered, findings}
   where
@@ -1021,7 +1050,7 @@ genBlock = do
     numbers <- Set.toList <$> Gen.set (Range.linear 0 4) genFindingNo
     findings <-
         Gen.shuffle
-            =<< traverse (\k -> (,[]) <$> genFinding (pure k) (placeIn covered)) numbers
+            =<< traverse (\k -> asStated <$> genFinding (pure k) (placeIn covered)) numbers
     requirements <-
         Gen.map
             (Range.linear 0 4)

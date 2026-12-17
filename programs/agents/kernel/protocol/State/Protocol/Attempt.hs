@@ -37,6 +37,8 @@ import State.Review.Handback (
     ReviewBlock (..),
     VerdictBlock (..),
     VerdictError (..),
+    foundFinding,
+    foundRepairs,
     omission,
     parseBlock,
     parseVerdicts,
@@ -160,12 +162,14 @@ blockEvents ctx agent block =
     ]
         <> concat
             ( zipWith
-                ( \fid (finding, repairs) ->
-                    FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding {id = fid}
-                        : map (Observed . HandbackRepaired agent fid) repairs
+                ( \fid found ->
+                    FindingRaised
+                        (At (ThisRound ctx.slot.shard ctx.by))
+                        (foundFinding found) {id = fid}
+                        : map (Observed . HandbackRepaired agent fid) (foundRepairs found)
                 )
                 ctx.freshIds
-                (sortOn ((.id) . fst) block.findings)
+                (sortOn ((.id) . foundFinding) block.findings)
             )
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
