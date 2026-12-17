@@ -14,6 +14,8 @@ ranked index of them.
 - Your brief's task lists what your prompt holds.
 - Facts come from the roots' code and docs, the web and small probes under
   `/tmp`. Read code in the checkout your prompt names, at the sha it gives.
+- Your tools are Read, Bash and the web, with no Grep or Glob tool: list
+  files with `git ls-files` and search with `rg -n`.
 
 ## Example
 
@@ -43,9 +45,18 @@ hand-back gives `jq --version` and the command you ran.
 2. Write the notes file's header first: the title, the `Repo` line and the
    `## Index` heading. A budget stop then still leaves a file the caller can
    read.
-3. Append each question's section as you answer it, `cat >> <file>
+3. Map the checkout in one call before you read any file. List its
+   directories, two levels deep, with their file counts:
+   `git ls-files | awk -F/ '{print (NF>2 ? $1"/"$2 : NF>1 ? $1 : ".")}' | sort | uniq -c`.
+   Search only the directories your questions touch.
+4. Answer the questions. They are independent, so send the searches for
+   several at once, then the reads those point to. Read a file outline
+   first: `rg -n` its headings or signatures (`rg -n '^#+ ' <doc>`,
+   `rg -n '^\s*(def|fun|class|data) ' <dir>`). Then Read only the ranges
+   that answer, with offset and limit.
+5. Append each question's section as you answer it, `cat >> <file>
    <<'EOF'`, so a budget stop loses nothing.
-4. Last, even on a budget stop, fill in the Index under its heading:
+6. Last, even on a budget stop, fill in the Index under its heading:
    `sed -i '/^## Index$/r /dev/stdin' <file> <<'EOF'`, then the ranked
    lines, then `EOF`. A `{ ...; }` group trips the read guard's size limit.
 
