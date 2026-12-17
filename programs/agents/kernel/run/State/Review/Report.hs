@@ -110,6 +110,7 @@ import State.Review.Render (
     markdownText,
     placement,
     reviewParts,
+    shortfallsOf,
     verdictOf,
     viewStage,
  )
@@ -427,7 +428,7 @@ json head' report =
                         ]
                , "pr" .= urlText report.pr
                , "verdict" .= verdictName (verdictOf view)
-               , "shortfalls" .= map shortfallJson view.shortfalls
+               , "shortfalls" .= map shortfallJson (shortfallsOf view)
                , "uncovered" .= uncoveredJson view.uncovered
                , "findings"
                     .= [ findingJson
@@ -579,9 +580,10 @@ justification reason = case reason of
     label = dropReasonCaseLabel (dropReasonCase reason)
 
 {- | Where the posted review comments on a kept finding, beside its summary
-bullet; @disproved@ for one its verifier disproved, or @unproven@ for a Minor
-or Nit it could not prove, each listed in the summary with no marker; none
-for a dropped one.
+bullet; @disproved@ for one its verifier disproved, @unproven@ for one it
+could not prove (in an engineer's child review only a Minor or Nit), or
+@unsettled@ for one of a pr-review no verifier settled, each listed in the
+summary with no marker; none for a dropped one.
 -}
 placementName :: Shown -> Maybe Text
 placementName = \case
@@ -604,7 +606,7 @@ verdictName = \case
 and its shard's, null for the whole diff, so a reviewer on two shards
 shows twice and each record names its own.
 @not_terminal@ carries no stage: the plan's @progress.stage@ states it once,
-so the two cannot disagree.
+so the two cannot disagree. @unsettled@ names its findings by id.
 -}
 shortfallJson :: Shortfall -> Value
 shortfallJson = \case
@@ -614,6 +616,11 @@ shortfallJson = \case
     NoDiff -> object ["kind" .= ("no_diff" :: Text)]
     LowCoverage _ -> object ["kind" .= ("low_coverage" :: Text)]
     NotTerminal _ -> object ["kind" .= ("not_terminal" :: Text)]
+    UnsettledFindings findings ->
+        object
+            [ "kind" .= ("unsettled" :: Text)
+            , "findings" .= map findingIdText (toList findings)
+            ]
   where
     slotJson kind slot =
         object

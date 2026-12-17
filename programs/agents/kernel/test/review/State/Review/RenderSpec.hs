@@ -22,6 +22,7 @@ import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (..))
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Requirement.Id (RequirementId)
 import State.Review.Finding (
     Category (..),
     Confidence (..),
@@ -72,6 +73,7 @@ import State.Review.FindingGen (
     genSeverity,
     genShortfall,
     genStage,
+    genVerification,
  )
 import State.Review.Fixtures (
     findingId,
@@ -128,7 +130,13 @@ import State.Review.Verification (
     Verification (..),
  )
 import State.Run.Id (seamsShard)
-import State.Step.Artifact (Judgement (..), Sha (..), Url (..), nonBlankText)
+import State.Step.Artifact (
+    Judgement (..),
+    NonBlank,
+    Sha (..),
+    Url (..),
+    nonBlankText,
+ )
 import Test.Hspec (
     Spec,
     describe,
@@ -1276,6 +1284,58 @@ spec = describe "State.Review.Render" $ do
         it "counts a Proven Blocker at the verifier's severity when no cap binds" $
             verdictOf (prReviewView {findings = take 1 prReviewView.findings})
                 `shouldBe` Judged DontMerge
+        it "gives no verdict while a Blocker or Major went unverified, naming it" $
+            verdictOf prReviewView
+                `shouldBe` Incomplete (UnsettledFindings (findingId "1.regressions.3" :| []) :| [])
+        it
+            "lists an unverified finding under its own heading, apart from the verifier's drops"
+            $ let summary = (rendered limiterHunks prReviewView).summary
+               in map
+                    (`Text.isInfixOf` summary)
+                    [ "<summary>Dropped by the verifier (2)</summary>"
+                    , "<summary>Not verified, not counted (1)</summary>"
+                    ]
+                    `shouldBe` [True, True]
+        it "judges with an unverified finding its caps leave a Minor" $
+            verdictOf (unsettledView PrReview (Kept Major Design) Unstated)
+                `shouldBe` Judged Mergeable
+        it
+            "never lets a requirement not met alone change the verdict, as a child review does"
+            $ map
+                (\flow -> verdictOf ((viewOf []) {flow, requirements = notMet}))
+                [Review, PrReview]
+                `shouldBe` [Judged ChangesNeeded, Judged Mergeable]
+        it "law: adding or raising a finding never moves the verdict toward mergeable"
+            . hedgehog
+            $ do
+                (current, _, findings) <- forAll genReview
+                flow <- forAll (Gen.element [Review, PrReview])
+                let ids = [finding.id | (finding, _) <- findings]
+                verified <- forAll (Gen.subsequence ids)
+                verifications <- forAll (traverse (\fid -> (fid,) <$> genVerification) verified)
+                settled <- forAll (Gen.subsequence ids)
+                let view kept =
+                        (viewWith current kept)
+                            { flow
+                            , verifications = Map.fromList verifications
+                            , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                            }
+                    keptAt' = [k | (k, (_, Kept _ _)) <- zip [0 :: Int ..] findings]
+                raised <-
+                    forAll
+                        (if null keptAt' then pure Nothing else Just <$> Gen.element keptAt')
+                higher <- forAll genSeverity
+                let added = (view (List.init findings), view findings)
+                    raise k (finding, Kept severity category)
+                        | Just k == raised = (finding, Kept (max severity higher) category)
+                    raise _ other = other
+                    lifted = (view findings, view (zipWith raise [0 ..] findings))
+                cover
+                    5
+                    "incomplete by an unsettled finding"
+                    (unsettledIn (verdictOf (view findings)))
+                for_ ([added | not (null findings)] <> [lifted]) $ \(before, after) ->
+                    assert (verdictOf after `noLaxerThan` verdictOf before)
 
     describe "golden" $ do
         it "renders a clean review" $
@@ -2096,6 +2156,38 @@ prReviewView =
             , Kept Major (Bug Potential)
             )
         ]
+
+{- | A view of one finding in production code no verifier settled, so
+decided and stated, in this flow.
+-}
+unsettledView :: ReviewedFlow -> Decision -> Stated -> ReviewView
+unsettledView flow decision exposure =
+    ( viewWith
+        (round' 1)
+        [(resets {id = findingId "1.regressions.1", exposure}, decision)]
+    )
+        { flow
+        , standings = Map.singleton (findingId "1.regressions.1") Settled
+        }
+
+-- | One requirement, not met.
+notMet :: Map RequirementId (Judgement, Maybe NonBlank)
+notMet = Map.singleton (rid "R1") (NotMet, Nothing)
+
+-- | Whether a verdict is missing for an unsettled finding.
+unsettledIn :: Verdict -> Bool
+unsettledIn = \case
+    Incomplete missed -> not (null [() | UnsettledFindings _ <- toList missed])
+    Judged _ -> False
+
+{- | Whether a verdict is at least as far from mergeable as another: none at
+all is farthest, as no data lets the author merge.
+-}
+noLaxerThan :: Verdict -> Verdict -> Bool
+noLaxerThan after before = case (after, before) of
+    (Incomplete _, _) -> True
+    (Judged _, Incomplete _) -> False
+    (Judged now, Judged was) -> now >= was
 
 -- | A view of 'testSecret' alone, Proven a Blocker, in this flow.
 testSecretView :: ReviewedFlow -> ReviewView

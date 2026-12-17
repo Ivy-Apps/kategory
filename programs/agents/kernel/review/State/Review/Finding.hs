@@ -820,6 +820,10 @@ data Shortfall
       LowCoverage Coverage
     | -- | The run is not terminal: it stopped at this stage, so no verdict is final.
       NotTerminal Stage
+    | {- | In a pr-review, the kept findings at Blocker or Major no verifier
+      settled: a proof could have blocked the merge, so no verdict holds.
+      -}
+      UnsettledFindings (NonEmpty FindingId)
     deriving stock (Eq, Ord, Show)
 
 {- | How many of the diff's files to review the reviewers read: none a

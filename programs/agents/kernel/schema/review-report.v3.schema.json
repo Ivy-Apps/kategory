@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Ivy-Apps/kategory/main/programs/agents/kernel/schema/review-report.v3.schema.json",
   "title": "Review report, version 3",
-  "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read; and, as `state report review --pr <url> --json` prints it, the run beside it. Version policy: a new optional field keeps `version` 3; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none. The run fields (`run`, `pr`, `verdict`, `shortfalls`, `uncovered`, `findings`) state the review the plan posts: the latest stage's, so an unfinished run's verdict is `incomplete`. Each finding is a SARIF 2.1.0 `result` by its names: `ruleId`, `level` (never `kind`), `message`, `locations`, `partialFingerprints`, `baselineState`, `suppressions`, `taxa`, `properties`. `partialFingerprints.reviewFinding/v1` is the SHA-256 hex of the UTF-8 bytes of the path, the rule id and the title (case-folded, trimmed, inner whitespace one space), joined by NUL; a change to that recipe is `reviewFinding/v2`.",
+  "description": "A review's post plan: the GitHub reviews that post it, in order, for the commit it read; and, as `state report review --pr <url> --json` prints it, the run beside it. Version policy: a new optional field keeps `version` 3, and so does a new enum value or tagged arm: readers treat an unknown value as unknown; removing, renaming or changing the meaning of a field bumps `version` and makes a new schema file and `$id`. Each part is one GitHub review: a summary, its inline comments on the diff's right side and its file-level comments. A part's review marker is derived from `headSha`, `round`, `progress` and the part's place in `parts`, so the plan stores none. The run fields (`run`, `pr`, `verdict`, `shortfalls`, `uncovered`, `findings`) state the review the plan posts: the latest stage's, so an unfinished run's verdict is `incomplete`. Each finding is a SARIF 2.1.0 `result` by its names: `ruleId`, `level` (never `kind`), `message`, `locations`, `partialFingerprints`, `baselineState`, `suppressions`, `taxa`, `properties`. `partialFingerprints.reviewFinding/v1` is the SHA-256 hex of the UTF-8 bytes of the path, the rule id and the title (case-folded, trimmed, inner whitespace one space), joined by NUL; a change to that recipe is `reviewFinding/v2`.",
   "$comment": "Written by State.Review.Post (the plan) and State.Review.Report (the run fields) in the kernel. Objects stay open: no additionalProperties, so a new optional field validates against this file. test_review_report_schema.py validates the kernel's v3 goldens against it, and PostSpec holds `version` and the inline limit to the kernel's constants. PostSpec also holds the `stage` enum to the kernel's stage names. The kernel alone holds two rules a schema cannot: GitHub's body limit, which counts UTF-8 bytes, and an inline comment's `startLine` before its `line`.",
   "type": "object",
   "required": ["version", "headSha", "round", "progress", "parts"],
@@ -39,7 +39,7 @@
       "enum": ["mergeable", "changes_needed", "dont_merge", "incomplete"]
     },
     "shortfalls": {
-      "description": "Each way the review falls short of the data a verdict needs, by its `kind`: `no_plan`, the run went past its plan step; `slot_failed`, a reviewer's slot whose retries or successors ran out; `slot_unsettled`, a reviewer's slot no worker settled; `no_diff`, the run gathered no diff; `low_coverage`, the reviewers read under 70% of the files to review; `not_terminal`, the run has not finished, and its review is the one of the stage `progress.stage` names: present exactly when `progress` is `in_progress`. Empty exactly when the verdict is judged.",
+      "description": "Each way the review falls short of the data a verdict needs, by its `kind`: `no_plan`, the run went past its plan step; `slot_failed`, a reviewer's slot whose retries or successors ran out; `slot_unsettled`, a reviewer's slot no worker settled; `no_diff`, the run gathered no diff; `low_coverage`, the reviewers read under 70% of the files to review; `not_terminal`, the run has not finished, and its review is the one of the stage `progress.stage` names: present exactly when `progress` is `in_progress`; `unsettled`, in a pr-review, the kept findings at blocker or major, under their caps, no verifier settled, by `findings`. Empty exactly when the verdict is judged.",
       "type": "array",
       "items": { "$ref": "#/$defs/shortfall" }
     },
@@ -311,8 +311,8 @@
               "$ref": "#/$defs/reviewer"
             },
             "placement": {
-              "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, `unproven` for a minor or nit it could not prove, each listed in the summary with no marker. Absent for a dropped finding.",
-              "enum": ["inline", "file_level", "summary", "disproved", "unproven"]
+              "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, `unproven` for one it could not prove, `unsettled` for one no verifier settled, each listed in the summary with no marker. In an engineer's child review an unproven finding is a minor or nit, and none is `unsettled`; in a pr-review only a proven finding posts inline, file-level or in the summary. Absent for a dropped finding.",
+              "enum": ["inline", "file_level", "summary", "disproved", "unproven", "unsettled"]
             },
             "category": {
               "description": "A kept finding's kind of problem, as the lead set it.",
@@ -482,7 +482,19 @@
           "required": ["kind"],
           "properties": { "kind": { "const": "low_coverage" } }
         },
-        { "$ref": "#/$defs/notTerminal" }
+        { "$ref": "#/$defs/notTerminal" },
+        {
+          "type": "object",
+          "required": ["kind", "findings"],
+          "properties": {
+            "kind": { "const": "unsettled" },
+            "findings": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/findingId" }
+            }
+          }
+        }
       ]
     },
     "notTerminal": {

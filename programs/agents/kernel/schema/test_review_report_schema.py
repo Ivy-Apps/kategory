@@ -153,6 +153,7 @@ def test_an_incomplete_report_with_its_shortfalls_validates() -> None:
                 {"kind": "slot_unsettled", "reviewer": "G1", "shard": None},
                 {"kind": "no_diff"},
                 {"kind": "low_coverage"},
+                {"kind": "unsettled", "findings": ["1.blockers.1", "1.bugs.2"]},
             ]
         )
     )
@@ -228,6 +229,9 @@ def test_an_unfinished_runs_complete_report_is_invalid(status: str) -> None:
         {"kind": "slot_failed"},
         {"kind": "slot_unsettled", "reviewer": ""},
         {"kind": "slot_failed", "reviewer": "blockers", "shard": ""},
+        {"kind": "unsettled"},
+        {"kind": "unsettled", "findings": []},
+        {"kind": "unsettled", "findings": ["blockers.1"]},
     ],
 )
 def test_a_shortfall_short_of_its_data_is_invalid(shortfall: Json) -> None:
@@ -347,6 +351,13 @@ def test_a_disproved_finding_validates() -> None:
 def test_an_unproven_finding_validates() -> None:
     run_report = report()
     kept(run_report)["placement"] = "unproven"
+
+    assert valid(run_report)
+
+
+def test_an_unsettled_finding_validates() -> None:
+    run_report = report()
+    kept(run_report)["placement"] = "unsettled"
 
     assert valid(run_report)
 

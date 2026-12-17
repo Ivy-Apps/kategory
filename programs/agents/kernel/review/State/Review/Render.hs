@@ -21,6 +21,7 @@ module State.Review.Render (
     ReviewPart (..),
     reviewParts,
     verdictOf,
+    shortfallsOf,
     viewStage,
     Kept (..),
     keptFinding,
@@ -44,6 +45,7 @@ module State.Review.Render (
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
+import Data.Either (partitionEithers)
 import Data.Foldable (toList)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -209,7 +211,7 @@ data ReviewView = ReviewView
     , filesRead :: Coverage
     -- ^ How many of the diff's files to review the reviewers read.
     , shortfalls :: [Shortfall]
-    -- ^ Each way the review falls short of the data a verdict needs: none when its findings judge it.
+    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'shortfallsOf' adds the findings' own.
     , verifications :: Map FindingId Verification
     -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
     , standings :: Map FindingId GroupStanding
@@ -478,7 +480,7 @@ summaryParts commentsOf view =
         ( impactOf
             verdict
             (countedSeverities keptAll)
-            (map fst (Map.elems view.requirements))
+            (countedJudgements view)
         )
     ]
         <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
@@ -494,6 +496,7 @@ summaryParts commentsOf view =
            , section (Collapsed (titled "Files not read" unread)) unread
            , section (Collapsed (titled "Skipped noise files" noise)) noise
            , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
+           , section (Collapsed (titled "Not verified, not counted" unverified)) unverified
            , section (Collapsed (titled "Deferred files" deferred)) deferred
            , Section (Open (titled "Not blocking" others)) shown
            , Section (Collapsed (counted (length more) "more finding" "more findings")) more
@@ -501,7 +504,7 @@ summaryParts commentsOf view =
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
            , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section (Collapsed "Why this verdict") legend
+           , section (Collapsed "Why this verdict") (legend view.flow)
            , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
@@ -536,11 +539,16 @@ summaryParts commentsOf view =
     flagged = onShelf Flags
     others = onShelf Lists
     nits = onShelf Nits
-    dropped =
-        [ droppedLine kept why
-        | kept <- keptAll
-        , Treatment.Collapsed why <- [kept.treatment]
-        ]
+    (unverified, dropped) =
+        partitionEithers
+            [ case why of
+                DroppedUnsettled _ -> Left line
+                DroppedUnproven _ -> Right line
+                DroppedDisproven _ -> Right line
+            | kept <- keptAll
+            , Treatment.Collapsed why <- [kept.treatment]
+            , let line = droppedLine kept why
+            ]
     detailed kept =
         Item
             { text = bullet view.pr view.round kept
@@ -590,8 +598,38 @@ blocks ('countedSeverity').
 verdictOf :: ReviewView -> Verdict
 verdictOf view =
     verdictFrom
-        view.shortfalls
-        (mergeVerdict (countedSeverities (keptFindings view)) (fst <$> view.requirements))
+        (shortfallsOf view)
+        (mergeVerdict (countedSeverities (keptFindings view)) (countedJudgements view))
+
+{- | Each way the review falls short of the data a verdict needs: the log's
+('shortfalls'), then the kept findings at Blocker or Major no verifier
+settled ('UnsettledFindings'), which only a pr-review's treatment leaves.
+-}
+shortfallsOf :: ReviewView -> [Shortfall]
+shortfallsOf view =
+    view.shortfalls
+        <> maybe
+            []
+            (pure . UnsettledFindings)
+            (NonEmpty.nonEmpty (unsettledBlocking (keptFindings view)))
+
+-- | The kept findings no verifier settled whose severity, under its caps, would block.
+unsettledBlocking :: [Kept] -> [FindingId]
+unsettledBlocking keptAll =
+    [ kept.finding.id
+    | kept <- keptAll
+    , Treatment.Collapsed (DroppedUnsettled severity) <- [kept.treatment]
+    , Right _ <- [blocking severity]
+    ]
+
+{- | The requirement verdicts the merge verdict reads. In a pr-review none:
+a requirement not met alone never changes it, and its findings count as
+any other.
+-}
+countedJudgements :: ReviewView -> [Judgement]
+countedJudgements view = case view.flow of
+    Review -> map fst (Map.elems view.requirements)
+    PrReview -> []
 
 countedSeverities :: [Kept] -> [Severity]
 countedSeverities = mapMaybe (countedSeverity . (.treatment))
@@ -693,6 +731,7 @@ data Missed
     | Diffless
     | TooFewRead Coverage
     | StoppedAt Stage
+    | UnverifiedFindings Int
     deriving stock (Eq, Ord)
 
 missedOf :: Shortfall -> Missed
@@ -703,6 +742,7 @@ missedOf = \case
     NoDiff -> Diffless
     LowCoverage coverage -> TooFewRead coverage
     NotTerminal stage -> StoppedAt stage
+    UnsettledFindings findings -> UnverifiedFindings (length findings)
 
 shortfallText :: Missed -> Int -> Text
 shortfallText kind n = case kind of
@@ -724,6 +764,11 @@ shortfallText kind n = case kind of
         Untriaged -> "The review stopped before the lead triaged its findings."
         Triaged -> "The review stopped before its verifiers checked every kept finding."
         Verified -> "The review stopped after its verifiers, before it finished."
+    UnverifiedFindings findings ->
+        counted findings "blocker or major finding" "blocker or major findings"
+            <> " went unverified, so "
+            <> (if findings == 1 then "it" else "they")
+            <> " cannot decide the verdict."
 
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
@@ -814,26 +859,42 @@ requirementLines requirements =
     | (rid, (judgement, why)) <- Map.toList requirements
     ]
 
--- | What each severity and a requirement not met say about merging, worst first.
-legend :: [Text]
-legend =
+{- | What each severity and, in an engineer's child review, a requirement not
+met say about merging, worst first ('countedJudgements').
+-}
+legend :: ReviewedFlow -> [Text]
+legend flow =
     [ "- "
         <> severityLabel severity
         <> ": "
         <> Text.toLower (verdictTitle (severityVerdict severity))
     | severity <- reverse [minBound .. maxBound]
     ]
-        <> [ "- A requirement not met: "
-                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
-           , "- "
+        <> requirementLine
+        <> [ "- "
                 <> Text.unwords
                     [ confidenceLabel confidence <> ": " <> confidenceMeaning confidence
                     | confidence <- [minBound .. maxBound]
                     ]
-           , "- No verdict while a reviewer failed or the review read under "
-                <> tshow coveragePercent
-                <> "% of its files."
+           , noVerdictLine
            ]
+  where
+    requirementLine = case flow of
+        Review ->
+            [ "- A requirement not met: "
+                <> Text.toLower (verdictTitle (judgementVerdict NotMet))
+            ]
+        PrReview -> []
+    noVerdictLine = case flow of
+        Review ->
+            "- No verdict while a reviewer failed or the review read under "
+                <> readShare
+                <> "."
+        PrReview ->
+            "- No verdict while a reviewer failed, the review read under "
+                <> readShare
+                <> " or a blocker or major went unverified."
+    readShare = tshow coveragePercent <> "% of its files"
 
 {- | The files to review no reviewer read: those the counts line leaves
 unread ('toCover' less those read), less those out of the plan, which the

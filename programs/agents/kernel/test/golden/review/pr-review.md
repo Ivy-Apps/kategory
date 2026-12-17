@@ -1,6 +1,8 @@
-## 🔴 Don't merge
+## ❓ Review incomplete
 
-1 blocker must be fixed before merge.
+This review gives no verdict: it lacks the data one needs.
+
+- 1 blocker or major finding went unverified, so it cannot decide the verdict.
 
 Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4d3c2b1a098765432)
 
@@ -13,11 +15,15 @@ Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4
   <!-- review-location: src/limiter.ts:36 -->
   <!-- review:F1.blockers.1 round:1 exposure:exposed -->
 
-<details><summary>Dropped by the verifier (3)</summary>
+<details><summary>Dropped by the verifier (2)</summary>
 
 - **Unproven**: The window never slides. `src/limiter.ts:40`
 
 - **Disproven**: The limit is read twice. `src/limiter.ts:42`
+
+</details>
+
+<details><summary>Not verified, not counted (1)</summary>
 
 - **Not verified**: Bursts pass the limit. `src/limiter.ts:44`
 
@@ -46,11 +52,9 @@ This PR adds rate limiting to the API.
 
 - ⚪ Nit: mergeable
 
-- A requirement not met: changes needed
-
 - Confirmed: an input traced, by reading the code, to a wrong result. Potential: the code allows an input that can reach a failure, under a stated assumption.
 
-- No verdict while a reviewer failed or the review read under 70% of its files.
+- No verdict while a reviewer failed, the review read under 70% of its files or a blocker or major went unverified.
 
 </details>
 

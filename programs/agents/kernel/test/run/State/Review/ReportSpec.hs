@@ -27,6 +27,7 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Exposure (..),
     Finding (..),
     Location (..),
     Marker (..),
@@ -34,6 +35,7 @@ import State.Review.Finding (
     Severity (..),
     Shortfall (..),
     Stage (..),
+    Stated (..),
     atLine,
     categoryCaseText,
     confidenceText,
@@ -726,6 +728,28 @@ spec = describe "State.Review.Report" $ do
                                     , "shard" .= Aeson.Null
                                     ]
                                , Aeson.object ["kind" .= ("low_coverage" :: Text)]
+                               ]
+                        ]
+                    )
+
+        it "states a pr-review's unverified Blocker or Major as unsettled, naming each" $
+            viewFacts
+                ( ( finished
+                        [ (findingAt "2.blockers.1" inHunk Major) {exposure = Stated Exposed}
+                        , (findingAt "2.blockers.2" inHunk Minor) {exposure = Stated Exposed}
+                        ]
+                  )
+                    { flow = PrReview
+                    }
+                )
+                `shouldBe` Just
+                    ( Aeson.object
+                        [ "verdict" .= ("incomplete" :: Text)
+                        , "shortfalls"
+                            .= [ Aeson.object
+                                    [ "kind" .= ("unsettled" :: Text)
+                                    , "findings" .= ["2.blockers.1" :: Text]
+                                    ]
                                ]
                         ]
                     )
