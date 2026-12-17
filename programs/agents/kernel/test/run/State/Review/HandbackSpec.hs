@@ -99,7 +99,7 @@ spec :: Spec
 spec = describe "State.Review.Handback" $ do
     describe "parseVerdicts" $ do
         it "reads a proven, an unproven and a disproven verdict, each by its finding" $
-            parseVerdicts
+            bodyVerdicts
                 ( Text.unlines
                     [ "1.tests.1 proven major at src/A.hs:12 \"  x = head xs\" reach src/Main.hs:3 src/A.hs:12 fix kept"
                     , "- 1.tests.2 unproven \"no caller reaches it\""
@@ -136,7 +136,7 @@ spec = describe "State.Review.Handback" $ do
                     }
 
         it "keeps a quote holding double quotes whole, with an improved fix" $
-            ( parseVerdicts
+            ( bodyVerdicts
                 "1.tests.1 proven minor at src/A.hs:3 \"putStrLn \"hi\"\" fix improved \"use say\"\n"
             ).verdicts
                 `shouldBe` Map.singleton
@@ -151,7 +151,7 @@ spec = describe "State.Review.Handback" $ do
 
         it
             "keeps each line it cannot read as an error, the first verdict on a finding standing"
-            $ parseVerdicts
+            $ bodyVerdicts
                 ( Text.unlines
                     [ "1.tests.1 unproven \"first\""
                     , "1.tests.1 unproven \"again\""
@@ -172,7 +172,7 @@ spec = describe "State.Review.Handback" $ do
                     }
 
         it "reads a finding's verdict after a line on it that does not read" $
-            parseVerdicts
+            bodyVerdicts
                 ( Text.unlines
                     [ "1.tests.1 proven major at src/A.hs \"x\" fix kept"
                     , "1.tests.1 unproven \"no caller\""
@@ -191,7 +191,7 @@ spec = describe "State.Review.Handback" $ do
                     }
 
         it "reads #74's escaped quote as written, a quote its file line passes" $ do
-            (parseVerdicts issue74Escaped).verdicts
+            (bodyVerdicts issue74Escaped).verdicts
                 `shouldBe` Map.singleton
                     (findingId "1.blockers.1")
                     (asWritten (issue74Quoting issue74EscapedQuote))
@@ -201,7 +201,7 @@ spec = describe "State.Review.Handback" $ do
                 `shouldBe` Nothing
 
         it "rereads #74's verdict with format slips to its proven blocker, a repair" $ do
-            let read' = Map.lookup (findingId "1.blockers.1") (parseVerdicts issue74Slipped).verdicts
+            let read' = Map.lookup (findingId "1.blockers.1") (bodyVerdicts issue74Slipped).verdicts
             read'
                 `shouldBe` Just (ReadVerdict (issue74Quoting issue74Line) (Reread issue74Slipped))
             foldMap verdictRepairs read' `shouldBe` [VerdictReread issue74Slipped]
@@ -209,13 +209,13 @@ spec = describe "State.Review.Handback" $ do
         describe "reads each slip a model makes, or knowingly gives no verdict" $
             for_ slips $ \(written, expected) ->
                 it (Text.unpack written) $
-                    Map.lookup (findingId "1.blockers.1") (parseVerdicts written).verdicts
+                    Map.lookup (findingId "1.blockers.1") (bodyVerdicts written).verdicts
                         `shouldBe` (($ written) <$> expected)
 
         it "reads back every verdict it renders, as written" $ hedgehog $ do
             fid <- forAll genFindingId
             verdict <- forAll genVerification
-            parseVerdicts (renderVerdictLine fid verdict)
+            bodyVerdicts (renderVerdictLine fid verdict)
                 === VerdictBlock (Map.singleton fid (asWritten verdict)) []
 
         it
@@ -225,7 +225,7 @@ spec = describe "State.Review.Handback" $ do
                 fid <- forAll genFindingId
                 verdict <- forAll genTrickyVerification
                 slipped <- forAll (genSlipped fid verdict)
-                parseVerdicts slipped
+                bodyVerdicts slipped
                     === VerdictBlock (Map.singleton fid (ReadVerdict verdict (Reread slipped))) []
 
         it
@@ -248,13 +248,57 @@ spec = describe "State.Review.Handback" $ do
                             ]
                 Map.lookup
                     fid
-                    (parseVerdicts (Text.replace " proven " " Proven " missing)).verdicts
+                    (bodyVerdicts (Text.replace " proven " " Proven " missing)).verdicts
                     === Nothing
 
         it "gives a verdict or an error for each line of any text" $ hedgehog $ do
             lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
-            let block = parseVerdicts (Text.unlines lines')
+            let block = bodyVerdicts (Text.unlines lines')
             Map.size block.verdicts + length block.errors === length lines'
+
+        it "gives a verdict or an error for line 1's text and each line below, for any group" $
+            hedgehog $ do
+                sole <- forAll (Gen.maybe genFindingId)
+                payload <- forAll genVerdictJunk
+                lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
+                let block = parseVerdicts sole payload (Text.unlines lines')
+                Map.size block.verdicts + length block.errors
+                    === length lines' + fromEnum (not (Text.null (Text.strip payload)))
+
+        it "reads a group of one's verdict with no id on line 1, or its place for the id below, reread" $
+            hedgehog $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                (payload, body) <- forAll (Gen.element (idStandIns verdict))
+                Map.lookup fid (parseVerdicts (Just fid) payload body).verdicts
+                    === Just (ReadVerdict verdict (Reread (Text.strip (payload <> body))))
+
+        it "never names a finding for a line with no id in a group of more than one" $
+            hedgehog $ do
+                verdict <- forAll genVerification
+                (payload, body) <- forAll (Gen.element (idStandIns verdict))
+                (parseVerdicts Nothing payload body).verdicts === Map.empty
+
+        it "reads no verdict from an id-less line below line 1, or a place for the id in a fence" $
+            hedgehog $ do
+                fid <- forAll genFindingId
+                verdict <- forAll genVerification
+                body <-
+                    forAll $
+                        Gen.element
+                            [ idlessLine verdict
+                            , "```\n" <> placedLine verdict <> "\n```"
+                            , "Verdict: " <> idlessLine verdict
+                            ]
+                (parseVerdicts (Just fid) "" body).verdicts === Map.empty
+
+        it "keeps a verdict below line 1 whatever line 1 says" $ hedgehog $ do
+            fid <- forAll genFindingId
+            verdict <- forAll genVerification
+            payload <- forAll (Gen.choice [genVerdictJunk, pure (idlessLine verdict)])
+            sole <- forAll (Gen.element [Nothing, Just fid])
+            Map.lookup fid (parseVerdicts sole payload (renderVerdictLine fid verdict)).verdicts
+                === Just (asWritten verdict)
 
     describe "parseBlock" $ do
         it "reads coverage, a finding and the listed requirements' verdicts" $
@@ -1273,6 +1317,10 @@ issue74Quoting quote =
 issue74Workflow :: Text
 issue74Workflow = ".github/workflows/dogfood-echo.yml"
 
+-- | The verdicts of a block below line 1, of a group of more than one finding.
+bodyVerdicts :: Text -> VerdictBlock
+bodyVerdicts = parseVerdicts Nothing ""
+
 asWritten :: Verification -> ReadVerdict
 asWritten verdict = ReadVerdict verdict AsWritten
 
@@ -1323,7 +1371,14 @@ slips =
         , reread (Disproven (reason "the guard holds") (quoted "a.yml" 3 "q"))
         )
     , ("1.blockers.1 proven blocker at a.yml \"q\" fix kept", Nothing)
-    , ("1.blockers.1 proven blocker a.yml:18 \"q\" fix kept", Nothing)
+    , ("1.blockers.1 proven blocker a.yml:18 \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker at a.yml:18 - \"q\" fix kept", reread kept)
+    , ("1.blockers.1 proven blocker a.yml:18 \x2013 `q`", reread kept)
+    ,
+        ( "1.blockers.1 disproven \"r\" at a.yml:3 \x2014 \"q\""
+        , reread (Disproven (reason "r") (quoted "a.yml" 3 "q"))
+        )
+    , ("1.blockers.1 proven blocker at - a.yml:18 \"q\" fix kept", Nothing)
     , ("1.blockers.1 proven at a.yml:18 \"q\" fix kept", Nothing)
     , ("1.blockers.1 proven blocker at a.yml:18 fix kept", Nothing)
     , ("1.blockers.1 confirmed blocker at a.yml:18 \"q\" fix kept", Nothing)
@@ -1401,14 +1456,26 @@ genSlipped fid verdict = do
             " "
             (Text.drop 1 (snd (Text.breakOn " " (renderVerdictLine fid verdict))))
     endsWord slipped = any (`Text.isSuffixOf` slipped) ["\"", "kept"]
+    -- Applied last first: a range, a dash before the quote, then no @at@.
     placeSlips = case evidenceOf verdict of
         Just evidence ->
             let place = locationText (atLine evidence.path evidence.line)
-             in [ Text.replace
-                    (" at " <> place <> " \"")
-                    (" at " <> place <> "-" <> Text.takeWhileEnd isDigit place <> "0 \"")
-                ]
+                atPlace = " at " <> place
+                onPlace slip body' = case Text.breakOn atPlace body' of
+                    (before, after) | not (Text.null after) -> before <> slip after
+                    _ -> body'
+             in [onPlace ((" " <>) . Text.drop (Text.length " at ")) | provenVerdict]
+                    <> [ onPlace (\after -> case Text.breakOn " \"" after of
+                            (placed, quote) -> placed <> " -" <> quote)
+                       , Text.replace
+                            (atPlace <> " \"")
+                            (atPlace <> "-" <> Text.takeWhileEnd isDigit place <> "0 \"")
+                       ]
         Nothing -> []
+    provenVerdict = case verdict of
+        Proven {} -> True
+        Unproven _ -> False
+        Disproven _ _ -> False
     -- A line ending in its reach keeps its last word's punctuation, which may be its path's.
     fixSlips = case verdict of
         Proven _ _ Nothing FixKept ->
@@ -1418,6 +1485,22 @@ genSlipped fid verdict = do
         Proven {} -> []
         Unproven _ -> []
         Disproven _ _ -> []
+
+{- | A verdict's line where a group of one's finding stands for its id, as
+line 1's text after its token word and as the hand-back below it: no id on
+line 1, or a place where the id goes on either.
+-}
+idStandIns :: Verification -> [(Text, Text)]
+idStandIns verdict =
+    [(idlessLine verdict, ""), (placedLine verdict, ""), ("", placedLine verdict)]
+
+-- | A verdict's line with no id.
+idlessLine :: Verification -> Text
+idlessLine = Text.drop 1 . snd . Text.breakOn " " . renderVerdictLine (findingId "1.blockers.1")
+
+-- | A verdict's line with a place where its id goes.
+placedLine :: Verification -> Text
+placedLine verdict = "src/A.hs:3 " <> idlessLine verdict
 
 -- | A line, its first word an id or not, then verdict words, quote marks and markup in pieces.
 genVerdictJunk :: Gen Text

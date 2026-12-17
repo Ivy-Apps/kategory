@@ -2862,7 +2862,7 @@ verdictsChecked runId groupIn message =
                                         (ReviewLog.triagedDecisions state.review)
                                         (Set.fromList (toList findings))
                                     )
-                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf message).verdicts))
+                                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf findings message).verdicts))
                                 )
                     _ -> pure (Attempt.Unread "the review logged no reviewed head")
 
