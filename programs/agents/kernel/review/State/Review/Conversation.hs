@@ -15,6 +15,7 @@ module State.Review.Conversation (
     Reason (..),
     Trusted,
     trusted,
+    trustedBy,
     trustedValue,
 
     -- * The conversation
@@ -143,9 +144,17 @@ newtype Trusted a = Trusted a
 
 -- | The value given, trusted when its opening comment's author is.
 trusted :: (a -> Comment) -> a -> Maybe (Trusted a)
-trusted opening a = case c.author of
+trusted opening a = trustedBy c.author c.association a
+  where
+    c = opening a
+
+{- | The value given, trusted when this author, tied to the repository so,
+is: the one rule for every text, a PR's description included.
+-}
+trustedBy :: Author -> Association -> a -> Maybe (Trusted a)
+trustedBy author association a = case author of
     Viewer -> Just (Trusted a)
-    Login _ -> case c.association of
+    Login _ -> case association of
         Owner -> Just (Trusted a)
         Member -> Just (Trusted a)
         Collaborator -> Just (Trusted a)
@@ -155,8 +164,6 @@ trusted opening a = case c.author of
         Mannequin -> Nothing
         NoAssociation -> Nothing
         UnknownAssociation _ -> Nothing
-  where
-    c = opening a
 
 trustedValue :: Trusted a -> a
 trustedValue (Trusted a) = a

@@ -100,12 +100,13 @@ readsSource = \case
         -- Planning reads them; in a reviewer's packet they cost tokens and found nothing (#838).
         SimilarPrs -> False
         EarlierThreads -> True
-    {- A verifier checks a finding against the rules it may cite and what
-    trusted humans said of it; the rest it reads in the diff. Never the PR's
-    description: its author may be anyone.
+    {- A verifier checks a finding against the rules it may cite, what the
+    PR means to do and what trusted humans said of it; the rest it reads in
+    the diff. The description only when its author is trusted: its brief
+    drops any other.
     -}
     Verifier -> \case
-        PrBody -> False
+        PrBody -> True
         Risk -> False
         RepoRules -> True
         CodeContext -> False
@@ -170,15 +171,32 @@ kindBudget = \case
         EarlierThreads -> Capped 8000
         AdrIndex -> Unbounded
     ReviewerSlot -> const Unbounded
-    -- Each kind a verifier reads takes one body's share, so 'framedShares' bounds its brief.
+    -- Each kind a verifier reads takes a share, so 'framedShares' bounds its brief.
     Verifier -> \case
-        PrBody -> Unbounded
+        PrBody -> Capped verifierDescription
         Risk -> Unbounded
-        RepoRules -> Capped bodyCap
+        RepoRules -> Capped verifierShare
         CodeContext -> Unbounded
         LinkedIssue -> Unbounded
         SimilarPrs -> Unbounded
         -- A busy conversation must not cut out the ADR index after it.
-        EarlierThreads -> Capped bodyCap
-        -- The gather already cuts the index to this.
-        AdrIndex -> Capped bodyCap
+        EarlierThreads -> Capped verifierShare
+        AdrIndex -> Capped verifierShare
+
+{- | The most characters of sources a verifier's brief holds, fences
+included: the review-lead pastes it into every group's prompt.
+-}
+verifierSources :: Int
+verifierSources = 12600
+
+{- | A verifier's characters of the PR's description, its title first: what
+the PR means to do, taken from the other kinds' shares.
+-}
+verifierDescription :: Int
+verifierDescription = 1500
+
+-- | A verifier's characters of each other kind it reads: what the description leaves.
+verifierShare :: Int
+verifierShare = (verifierSources - kinds * fenceRoom - verifierDescription) `div` (kinds - 1)
+  where
+    kinds = length (readBy Verifier)

@@ -1,6 +1,8 @@
 -- | Conversations the gather may log, and one a golden pins.
 module State.Review.ConversationGen (
     genConversation,
+    genAuthor,
+    genAssociation,
     genJunkBody,
     limiterConversation,
     conversationBodies,
@@ -97,16 +99,18 @@ genThread genBody = do
 
 -- | A comment 'trusted' lets through: ours, or by an owner, member or collaborator.
 genTrusted :: Gen Text -> Gen (Trusted Comment)
-genTrusted =
-    genTrustedAs
-        (Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]])
+genTrusted = genTrustedAs genAuthor
+
+-- | Ours or another's.
+genAuthor :: Gen Author
+genAuthor = Gen.choice [pure Viewer, Login <$> Gen.element ["alice", "bob", "carol-1"]]
 
 -- | A comment by an author drawn from the generator given, kept where 'trusted' lets it through.
 genTrustedAs :: Gen Author -> Gen Text -> Gen (Trusted Comment)
-genTrustedAs genAuthor genBody =
+genTrustedAs genBy genBody =
     Gen.mapMaybe (trusted id) $
         Comment
-            <$> genAuthor
+            <$> genBy
             <*> genAssociation
             <*> (flip addUTCTime epoch . fromInteger <$> Gen.integral (Range.linear 0 100000))
             <*> genBody

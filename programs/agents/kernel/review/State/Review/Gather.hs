@@ -161,7 +161,7 @@ gatherDocument =
         , "  repository(owner: $owner, name: $name) {"
         , "    nameWithOwner"
         , "    pullRequest(number: $number) {"
-        , "      title body baseRefOid headRefOid"
+        , "      title baseRefOid headRefOid " <> authorFields
         , "      " <> commentsField 100
         , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
             <> "repository { nameWithOwner } "
@@ -243,7 +243,8 @@ data GatherReply = GatherReply
     { repository :: Repo
     -- ^ The PR's repository, from GitHub's @nameWithOwner@.
     , title :: Text
-    , body :: Text
+    , opening :: Comment
+    -- ^ The PR's author and description: GitHub's PR is a comment too.
     , baseOid :: Sha
     , headOid :: Sha
     , comments :: Page Comment
@@ -341,7 +342,7 @@ parseGather value = do
         GatherReply
             <$> repoNamed repo
             <*> pr .: "title"
-            <*> bodyOf pr
+            <*> commentOf pr
             <*> (pr .: "baseRefOid" >>= named "commit sha" parseSha)
             <*> (pr .: "headRefOid" >>= named "commit sha" parseSha)
             <*> commentsOf pr
@@ -463,7 +464,8 @@ fromPr reply =
     FromPr
         { sources =
             [ case source of
-                Description -> Body (prKind source) (prBody reply)
+                Description ->
+                    Log.Description reply.opening.author reply.opening.association (prBody reply)
                 Issues ->
                     Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
                 Talk -> Log.Conversation (conversationOf reply unread)
@@ -564,12 +566,15 @@ summaryFinding b =
     sentence = knownNonBlank
 
 {- | The title and the description: the conversation is its own source. The
-description is the PR author's, whoever that is.
+description is the PR author's, whoever that is: the log keeps the author,
+so a reader that must trust it checks.
 -}
 prBody :: GatherReply -> Text
 prBody reply =
     paragraphs
-        (["# " <> reply.title] <> [capped reply.body | not (Text.null reply.body)])
+        (["# " <> reply.title] <> [capped body | not (Text.null body)])
+  where
+    body = reply.opening.body
 
 {- | What 'trusted' lets through of every comment, review with a body and
 review thread, with the summary bullets given that did not read back.

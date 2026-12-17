@@ -27,7 +27,13 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Review.BodyKind (bodyCap)
-import State.Review.Conversation (Anchor (..), capped, render)
+import State.Review.Conversation (
+    Anchor (..),
+    Association (Member),
+    Author (..),
+    capped,
+    render,
+ )
 import State.Review.Conversation qualified as Conversation
 import State.Review.ConversationGen (conversationBodies)
 import State.Review.Finding (
@@ -76,7 +82,7 @@ import State.Review.Log (
     DiffFile (..),
     Source (Body),
  )
-import State.Review.Log qualified as Log (Source (Conversation))
+import State.Review.Log qualified as Log (Source (Conversation, Description))
 import State.Review.Noise (AttrState (..))
 import State.Review.Render (Hunk (..))
 import State.Review.Skip (Filter (..))
@@ -116,7 +122,7 @@ spec = describe "State.Review.Gather" $ do
 
     describe "the pull request" $ do
         it "reads the body with its CRLF line ends made LF" $
-            (.body) <$> parseGather (reply [] [])
+            (.opening.body) <$> parseGather (reply [] [])
                 `shouldBe` Right "Adds a limiter.\nIt counts requests."
 
         it "reads a thread on a whole file, an old line or a moved line as on the file" $ do
@@ -136,15 +142,27 @@ spec = describe "State.Review.Gather" $ do
                 )
                 `shouldSatisfy` isLeft
 
-        it "gives the PR title and body, then linked issues, as sources" $
+        it "gives the PR title and body with its author, then linked issues, as sources" $
             fmap (take 2 . (.sources)) (fromPr <$> parseGather (reply [] []))
                 `shouldBe` Right
-                    [ Body
-                        PrBody
+                    [ Log.Description
+                        (Login "dev")
+                        Member
                         "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
                     , Body
                         LinkedIssue
                         "## #7 Rate limit the API\nhttps://github.com/acme/api/issues/7\n\nClients flood us."
+                    ]
+
+        it "names the PR's author ours when the query's account opened it" $
+            fmap
+                (take 1 . (.sources))
+                (fromPr <$> parseGather (reply' ["viewerDidAuthor" .= True] [] []))
+                `shouldBe` Right
+                    [ Log.Description
+                        Viewer
+                        Member
+                        "# Limit requests per client\n\nAdds a limiter.\nIt counts requests."
                     ]
 
         it "gives linked issues GitHub would not show an empty body with a note" $ do
@@ -944,7 +962,7 @@ spec = describe "State.Review.Gather" $ do
         Right [_, _, Log.Conversation c] -> Just c
         _ -> Nothing
     prBodyOf changed reviews threads = case (.sources) . fromPr <$> parseGather (reply' changed reviews threads) of
-        Right (Body PrBody body : _) -> body
+        Right (Log.Description _ _ body : _) -> body
         other -> Text.pack (show other)
     issuesOf value = case (.sources) . fromPr <$> parseGather value of
         Right (_ : Body LinkedIssue body : _) -> body
@@ -973,6 +991,10 @@ reply' changed reviews threads =
                         , "pullRequest"
                             .= object
                                 ( [ "title" .= ("Limit requests per client" :: Text)
+                                  , "viewerDidAuthor" .= False
+                                  , "author" .= object ["login" .= ("dev" :: Text)]
+                                  , "authorAssociation" .= ("MEMBER" :: Text)
+                                  , "createdAt" .= epoch
                                   , "body" .= ("Adds a limiter.\r\nIt counts requests." :: Text)
                                   , "baseRefOid" .= hexA
                                   , "headRefOid" .= hexB

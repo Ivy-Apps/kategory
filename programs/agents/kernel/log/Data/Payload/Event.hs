@@ -622,6 +622,9 @@ eventData = \case
                 -- The rendered text stays the body, so an older kernel still reads the line.
                 Log.Conversation c ->
                     "body" .= Conversation.render c <> pair "conversation" (conversationEncoding c)
+                -- An optional key: an older kernel reads the body alone.
+                Log.Description author association body ->
+                    "body" .= body <> pair "author" (pairs (bylineData author association))
     CausesListed listed ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
@@ -1040,9 +1043,9 @@ eventDecoders =
                                         <*> linesOf obj
                                     )
                         BodyOf bodyKind ->
-                            obj .:? "conversation" >>= \case
-                                Nothing -> Log.Body bodyKind <$> obj .: "body"
-                                Just c -> case bodyKind of
+                            (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
+                                (Nothing, Nothing) -> Log.Body bodyKind <$> obj .: "body"
+                                (Just c, Nothing) -> case bodyKind of
                                     Log.EarlierThreads -> Log.Conversation <$> conversationOf c
                                     Log.PrBody -> noConversation
                                     Log.Risk -> noConversation
@@ -1051,8 +1054,21 @@ eventDecoders =
                                     Log.LinkedIssue -> noConversation
                                     Log.SimilarPrs -> noConversation
                                     Log.AdrIndex -> noConversation
+                                (Nothing, Just author) -> case bodyKind of
+                                    Log.PrBody ->
+                                        withObject "author" bylineOf author
+                                            >>= \(by, association) -> Log.Description by association <$> obj .: "body"
+                                    Log.EarlierThreads -> noAuthor
+                                    Log.Risk -> noAuthor
+                                    Log.RepoRules -> noAuthor
+                                    Log.CodeContext -> noAuthor
+                                    Log.LinkedIssue -> noAuthor
+                                    Log.SimilarPrs -> noAuthor
+                                    Log.AdrIndex -> noAuthor
+                                (Just _, Just _) -> noAuthor
                           where
                             noConversation = fail "only earlier_threads holds a conversation"
+                            noAuthor = fail "only pr_body names its author"
                     )
         )
     ,
@@ -2519,11 +2535,7 @@ conversationEncoding c =
 
 commentData :: Conversation.Trusted Conversation.Comment -> Series
 commentData t =
-    ( case c.author of
-        Conversation.Viewer -> "viewer" .= True
-        Conversation.Login login -> "login" .= login
-    )
-        <> "association" .= Conversation.associationText c.association
+    bylineData c.author c.association
         <> "created_at" .= Field.encode Field.time c.createdAt
         <> "body" .= c.body
         <> case c.visibility of
@@ -2533,6 +2545,27 @@ commentData t =
                     <> foldMap (\(Conversation.Reason r) -> "hidden_reason" .= r) reason
   where
     c = Conversation.trustedValue t
+
+-- | Who wrote a text: ours (@viewer@) or by a @login@, and their tie to the repository.
+bylineData :: Conversation.Author -> Conversation.Association -> Series
+bylineData author association =
+    ( case author of
+        Conversation.Viewer -> "viewer" .= True
+        Conversation.Login login -> "login" .= login
+    )
+        <> "association" .= Conversation.associationText association
+
+-- | 'bylineData''s inverse.
+bylineOf :: Object -> Parser (Conversation.Author, Conversation.Association)
+bylineOf o = do
+    viewer <- o .:? "viewer"
+    login <- o .:? "login"
+    author <- case (viewer, login) of
+        (Just True, Nothing) -> pure Conversation.Viewer
+        (Nothing, Just name) -> pure (Conversation.Login name)
+        _ -> fail "a text is ours (\"viewer\") or by a \"login\""
+    association <- Conversation.associationOf <$> o .: "association"
+    pure (author, association)
 
 entryKindText :: Conversation.EntryKind -> Text
 entryKindText = \case
@@ -2572,13 +2605,7 @@ conversationOf = withObject "conversation" $ \obj ->
             <*> (o .: "not_read" >>= ijsonNatural)
             <*> (o .: "untrusted" >>= ijsonNatural)
     trustedOf o = do
-        viewer <- o .:? "viewer"
-        login <- o .:? "login"
-        author <- case (viewer, login) of
-            (Just True, Nothing) -> pure Conversation.Viewer
-            (Nothing, Just name) -> pure (Conversation.Login name)
-            _ -> fail "a comment is ours (\"viewer\") or by a \"login\""
-        association <- Conversation.associationOf <$> o .: "association"
+        (author, association) <- bylineOf o
         createdAt <- o .: "created_at" >>= named "time" (Field.decode Field.time)
         body <- o .: "body"
         visibility <-

@@ -72,6 +72,7 @@ import State.LineCounts (LineCounts (..), Lines (..))
 import State.Requirement (Version (..))
 import State.Review.Cause qualified as Cause
 import State.Review.Conversation (render)
+import State.Review.Conversation qualified as Conversation
 import State.Review.ConversationGen (limiterConversation)
 import State.Review.Finding (
     Location (..),
@@ -1021,6 +1022,33 @@ spec = describe "Data.Payload.Event" $ do
                     "\"association\":\"CONTRIBUTOR\""
                     row.payload
                 )
+                `shouldSatisfy` malformed
+
+    describe "a gathered description" $ do
+        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
+            description = Log.Description (Conversation.Login "dev") Conversation.Contributor "# Limit"
+            row = eventRow (gatheredAs description)
+            decodedWith payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
+            withoutAuthor = case payloadValue row.payload of
+                Object o -> Object (KeyMap.delete "author" o)
+                other -> other
+        it "reads its author and their tie to the repository back" $
+            decodedWith row.payload `shouldBe` Right (gatheredAs description).event
+        it "reads the PR body an older kernel wrote, with no author, as that text" $
+            decodedWith
+                "{\"source\":\"pr_body\",\"origin\":\"gathered\",\"body\":\"# Old\"}"
+                `shouldBe` Right (gatheredAs (Log.Body Log.PrBody "# Old")).event
+        it
+            "keeps the pr_body source and its body, so a kernel that reads no author reads the text"
+            $ ( parseEither (withObject "payload" (.: "source")) withoutAuthor
+              , decodedWith (jsonText withoutAuthor)
+              )
+                `shouldBe` ( Right ("pr_body" :: Text)
+                           , Right (gatheredAs (Log.Body Log.PrBody "# Limit")).event
+                           )
+        it "refuses an author on any kind but the PR body" $
+            decodedWith
+                "{\"source\":\"risk\",\"origin\":\"gathered\",\"body\":\"x\",\"author\":{\"viewer\":true,\"association\":\"NONE\"}}"
                 `shouldSatisfy` malformed
 
     describe "a shard's scope" $ do
