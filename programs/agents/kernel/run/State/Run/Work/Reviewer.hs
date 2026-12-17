@@ -39,6 +39,7 @@ module State.Run.Work.Reviewer (
     spanned,
     continued,
     continues,
+    lastSent,
     ended,
     replaced,
     moved,
@@ -58,7 +59,7 @@ import Data.Foldable (find, toList)
 import Data.List (genericLength, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -101,12 +102,13 @@ import State.Run.Event (
 import State.Run.Id (newShardId, seamsShard)
 import State.Run.Work (
     AsSpan (..),
+    Attempt (..),
     Closed (..),
     Edit (Add),
     Ending (Completed),
     InFlight (..),
     Kind (..),
-    Origin (Continued),
+    Origin (Continued, Sent),
     Releases (..),
     Respawns (..),
     Settling (..),
@@ -427,6 +429,13 @@ ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
 -- | The span is a continuation of the reviewer's: one of its 'Work.continued' attempts.
 continues :: ReviewerWork -> Slot -> SpanId -> Bool
 continues work reviewer span' = any ((== Continued span') . (.origin)) (Work.attemptsOf work reviewer)
+
+-- | The span of the reviewer's latest worker sent as a span: none when none was.
+lastSent :: ReviewerWork -> Slot -> Maybe SpanId
+lastSent work reviewer =
+    listToMaybe
+        [ span' | Attempt {origin = Sent span'} <- reverse (Work.attemptsOf work reviewer)
+        ]
 
 {- | A reviewer's worker handed back so after its span ended with none: the
 failure that end counted ('ended') ends as the hand-back says, so a

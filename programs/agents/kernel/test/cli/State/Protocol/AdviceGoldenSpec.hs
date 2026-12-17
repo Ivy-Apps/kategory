@@ -64,7 +64,7 @@ import State.Review.Seed (
     Tier (..),
     Tiered (..),
  )
-import State.Review.Slot (ShardRef (WholeDiff), wholeDiff)
+import State.Review.Slot (ShardRef (WholeDiff), placedSlot, wholeDiff)
 import State.Run.Ask (Kind (..), Op (Spawner), QId (..), Question (..))
 import State.Run.Event (
     AgentRole (..),
@@ -109,6 +109,7 @@ import State.Run.Fold (
     WorkerNode (..),
     replay,
  )
+import State.Run.Id (AgentId (..))
 import State.Run.RunGen (
     childLead,
     g,
@@ -491,6 +492,10 @@ arms =
     , OnHold question (oneLine "the plan waits on it")
     , AwaitOn (CiOn (PrsKnown (Url "https://pr/1" :| [])))
     , Resume (runId "c1") "with the answer to c1:1: postgres"
+    , ResumeReviewer
+        (AgentId "a5")
+        (placedSlot (wholeDiff (Locked HouseRules)))
+        (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
     , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop Blocked "no access")
     , TriageHandback (AgentRole "implementer") (oneLine "FAILED tests red")
     , AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode)
@@ -528,6 +533,8 @@ armOf = \case
     OnHold {} -> ("on hold", Engineer, Nothing)
     AwaitOn {} -> ("await on", Engineer, Just (StateName "await_ci"))
     Resume {} -> ("resume", TenX, Nothing)
+    -- A review run's lead resumes its reviewer: the engineer's review step runs one.
+    ResumeReviewer {} -> ("resume reviewer", Engineer, Nothing)
     TriageStop {} -> ("triage stop", TenX, Nothing)
     TriageHandback {} -> ("triage hand-back", Engineer, Nothing)
     AwaitWorker {} -> ("await worker", Engineer, Nothing)

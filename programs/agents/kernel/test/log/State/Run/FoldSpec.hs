@@ -1388,6 +1388,22 @@ spec = describe "State.Run.Fold" $ do
                         )
               )
                 `shouldBe` Right Nothing
+        it
+            "keeps the sent span whose resume the kernel stopped, though its continuation never started"
+            $ ( (.stoppedSpans)
+                    <$> replay
+                        (awaitingBy (AgentRole "reviewer") reviewAgents)
+                        ( logOf
+                            ( started
+                                :| ( planted
+                                        <> reviewed g1
+                                        <> take 2 resumed
+                                        <> [ReviewerMoved g2 ReviewerStopped]
+                                   )
+                            )
+                        )
+              )
+                `shouldBe` Right (Set.singleton (SpanId 5))
 
     describe "a lead's spans" $ do
         let fixer = AgentRole "fixer"

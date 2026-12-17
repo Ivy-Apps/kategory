@@ -20,6 +20,13 @@ import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
 import State.Protocol.Record (Option (..), commandOption, spawnChildOption)
+import State.Review.Fixtures (path)
+import State.Review.Log (Shard (..), ShardScope (Whole))
+import State.Review.Reviewer (LockedReviewer (..), Reviewer (..))
+import State.Review.Seed (Tier (Code), Tiered (..))
+import State.Review.Seed qualified as Seed
+import State.Review.Slot (Placed (..), Slot, placedSlot)
+import State.Review.Slot qualified as Slot
 import State.Role (Rung (Lead), skipHere)
 import State.Run.Ask (
     Above (..),
@@ -51,8 +58,10 @@ import State.Run.EventGen (
     oneLine,
     run,
     runId,
+    shardId,
     start,
     started,
+    titled,
  )
 import State.Run.Fold (
     RunState (..),
@@ -79,6 +88,7 @@ import State.Run.RunGen (
     plainTask,
     refTo,
     resumeTail,
+    reviewGraph,
     runAt,
     runOf,
     runUnder,
@@ -100,6 +110,7 @@ import State.Step.Build (Outcome (..))
 import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..))
 import State.Step.Review (Outcome (..))
+import State.Step.ReviewRun (Outcome (ReviewPlanDone))
 import State.Step.Ship (Outcome (..))
 import State.Step.Ticket (Outcome (..))
 import Test.Hspec (
@@ -1291,6 +1302,37 @@ spec = describe "State.Protocol.Advice" $ do
                         (tenXReplay tasks (events <> [Gone gone cause, Resumed gone Nothing]))
                 freshFor gone resumed === []
 
+    describe "the reviewers' await" $ do
+        let workerOf ops fuel events =
+                take 4 (Text.words (deliver Map.empty state.start advice.action))
+              where
+                state = reviewersAt ops fuel events
+                advice = advise steps reviewGraph noFacts state
+            continues = Set.singleton Continuer
+        it
+            "resumes a reviewer's agent that handed over files unread, where the interface continues one"
+            $ workerOf continues Balanced handedOver
+                `shouldBe` ["RESUME", "a6", "--reviewer", "house-rules@api"]
+        it "spawns a successor where the interface continues no agent" $
+            workerOf Set.empty Balanced handedOver
+                `shouldBe` reviewerSpawned
+        it "spawns a successor once the kernel stopped waiting on the resumed agent" $
+            workerOf
+                continues
+                Balanced
+                (handedOver <> [continuation, ReviewerMoved apiHouseRules ReviewerStopped])
+                `shouldBe` reviewerSpawned
+        it "spawns a successor where the resumed agent handed over again" $
+            workerOf
+                continues
+                Balanced
+                ( handedOver
+                    <> [continuation, SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)]
+                )
+                `shouldBe` reviewerSpawned
+        it "never resumes a reviewer's agent at Low, which leaves its files unread" $
+            workerOf continues Low handedOver `shouldBe` reviewerSpawned
+
     describe "expected" $ do
         it "never has a lead under a parent run or a caller ask the user" . hedgehog $ do
             from <- forAll (Gen.filter ((/= TheUser) . Ask.deliver . (.principal)) genStart)
@@ -1862,6 +1904,7 @@ handingBack = \case
     EndsTurn -> False
     AsksUser -> False
     Resumes _ -> False
+    ContinuesAgent _ -> False
 
 {- | Whether a call is of the kind a delivered line's words name by their
 token: a hand-back and a resume by their second word too.
@@ -1875,8 +1918,95 @@ fits line = \case
     AsksUser -> token == ["ASK"]
     HandsBack word -> take 2 line == ["HANDBACK", tokenWordText word]
     Resumes child -> take 2 line == ["RESUME", runIdText child]
+    ContinuesAgent agent -> take 2 line == ["RESUME", agent.agentIdText]
   where
     token = take 1 line
+
+{- | A review run of a branch at this Fuel, its interface these ops, after
+its plan and these events: at its reviewers' await while one is unsettled.
+-}
+reviewersAt :: Set.Set Op -> Fuel -> [Event] -> RunState
+reviewersAt ops fuel events =
+    either
+        (error . show)
+        id
+        ( replay
+            reviewGraph
+            ( logOf
+                ( Started
+                    start
+                        { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
+                        , interface = ops
+                        }
+                    :| [ fuelSet fuel
+                       , Overridden (StateName "review_plan") "the sources are gathered"
+                       ]
+                    <> events
+                )
+            )
+        )
+
+-- | The house-rules lane on shard api, which reads src/Api.hs and src/Ui.hs.
+apiHouseRules :: Slot
+apiHouseRules = placedSlot apiPlaced
+
+apiPlaced :: Placed
+apiPlaced = Placed (Locked HouseRules) (Slot.Planned (shardId "api"))
+
+{- | The house-rules lane planted on shard api, the plan done, then the lane
+sent as span 6, bound to agent a6, which handed over with its files unread.
+-}
+handedOver :: [Event]
+handedOver =
+    [ ReviewerPlanted apiPlaced
+    , ShardPlanned
+        ( Shard
+            (shardId "api")
+            (titled "the API")
+            (titled "its handlers change together")
+            (path "src/Api.hs" :| [path "src/Ui.hs"])
+            []
+            []
+            Whole
+        )
+    , stepTook (ReviewPlanDone (Tiered Code Seed.noFacts) [])
+    , reviewerSpan Fresh
+    , SpanBound (SpanId 6) (AgentId "a6")
+    , handsOver (SpanId 6)
+    ]
+
+-- | Span 6's agent resumed, as span 9.
+continuation :: Event
+continuation = reviewerSpan (Continues (SpanId 6))
+
+-- | A span of the house-rules lane on shard api.
+reviewerSpan :: SpanOrigin -> Event
+reviewerSpan origin =
+    SpanStarted
+        ( SpanStart
+            (AgentRole "house-rules-reviewer")
+            (AgentRole "reviewer")
+            (Harness "claude-code")
+            "Review it.\nReviewer: house-rules@api\n"
+            Nothing
+            Nothing
+            Nothing
+            NoRepo
+            origin
+        )
+
+-- | This span handed over: its AWAIT.
+handsOver :: SpanId -> Event
+handsOver span' =
+    SpanEnded
+        span'
+        (WithHandback (Told AwaitWord) "AWAIT files left")
+        unreported
+        Nothing
+
+-- | The fresh spawn of the house-rules lane on shard api, its first words.
+reviewerSpawned :: [Text]
+reviewerSpawned = ["SPAWN", "house-rules-reviewer", "--reviewer", "house-rules@api"]
 
 -- | A run's flow that names no PR: a lead, or a review of a base branch.
 genFlowNamingNoPr :: Gen RunFlow

@@ -503,6 +503,7 @@ judge() {
         elif $verb == "state" then $bash and opens($call.input.command; "state " + $arg)
         elif $verb == "shell" then $bash and opens($call.input.command; $arg)
         elif $verb == "resumes" then $call.name == "SendMessage" or ($bash and opens($call.input.command; "state record resumed " + $arg))
+        elif $verb == "continues" then $call.name == "SendMessage" and $call.input.to == $arg
         elif $verb == "ends-turn" then $call == null
         elif $verb == "asks-user" then $call == null and ($text | contains("?"))
         elif $verb == "hands-back" then $call == null and opens($text; $arg)

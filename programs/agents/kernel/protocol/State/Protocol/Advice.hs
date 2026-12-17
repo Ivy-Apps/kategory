@@ -1,7 +1,8 @@
 {- | What a run does next, decided from its state alone (#360's @state next@).
-'advise' never reads who started the run or what its interface can do (law
-Principal-blind); 'deliver' alone turns the advice into the line that
-principal and interface need.
+'advise' never reads who started the run (law Principal-blind), and of what
+its interface can do only whether it continues an agent, which decides
+whether a reviewer's agent is resumed ('reviewersAtOnce'); 'deliver' alone
+turns the advice into the line that principal and interface need.
 -}
 module State.Protocol.Advice (
     Facts (..),
@@ -145,6 +146,7 @@ import State.Category.Step (
 import State.Category.Ty (TyOf (..), TyVal)
 import State.Flow.Block (deriskName, gatherName)
 import State.FlowName (LedFlow (..), ReviewedFlow (PrReview))
+import State.Protocol.Attempt qualified as Attempt
 import State.Protocol.Handback (
     Need (Asks),
     Token (NeedsDecision),
@@ -189,11 +191,11 @@ import State.Requirement qualified as Requirement
 import State.Requirement.Id (requirementIdText)
 import State.Review.BodyKind (BodyKind, Reader (PlanLead), bodyKindText, readBy)
 import State.Review.Cause qualified as Cause
-import State.Review.Finding (concernIdText, findingIdText)
+import State.Review.Finding (Path, concernIdText, findingIdText)
 import State.Review.Handback (concernItems, renderFinding)
 import State.Review.Log (ReviewLog)
 import State.Review.Log qualified as Log
-import State.Review.Packet (fencedCauses, framedSources)
+import State.Review.Packet (fencedCauses, framedSources, resumeMessage)
 import State.Review.Slot (placedSlot, slotText)
 import State.Review.Slot qualified as Slot
 import State.Review.Verification (VerifierGroup)
@@ -300,7 +302,7 @@ import State.Run.Fold (
     upward,
     usedUp,
  )
-import State.Run.Id (seamsShard, shardIdText, sliceIdText)
+import State.Run.Id (AgentId (..), seamsShard, shardIdText, sliceIdText)
 import State.Run.Strictness (
     Spawning (..),
     Strictness (..),
@@ -309,7 +311,6 @@ import State.Run.Strictness (
  )
 import State.Run.Work (ChildRun (..), Work (..))
 import State.Run.Work qualified as Work
-import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice (
     Count (..),
@@ -454,6 +455,7 @@ filledIn fill advice =
         same@(OnHold _ _) -> same
         same@(AwaitOn _) -> same
         same@(Resume _ _) -> same
+        same@(ResumeReviewer {}) -> same
         same@(TriageStop {}) -> same
         same@(TriageHandback _ _) -> same
         same@(AwaitWorker _) -> same
@@ -574,6 +576,11 @@ data Action
       AwaitOn Awaited
     | -- | A child to resume, and what with: the answer to its question, or its CI.
       Resume RunId Text
+    | {- | A reviewer's worker that handed over, resumed with its context kept
+      ('State.Protocol.Attempt.Resume'): its agent, its slot and the files it
+      has still to read.
+      -}
+      ResumeReviewer AgentId Slot.Slot (Set Path)
     | -- | A stopped child's stop, for @state ask --from@ before any retry; its task while a retry is left, for @state retry@.
       TriageStop RunId (Maybe TaskId) Stop
     | -- | A worker's hand-back line 1, for @state ask --from@ before the run goes on.
@@ -766,7 +773,7 @@ advise steps g facts state =
                     (/= action)
                     (slicesAtOnce (fuelOf state) askedKinds state.endedUnreported state.slices)
             | place.name == reviewersAwait ->
-                filter (/= action) (reviewersAtOnce (fuelOf state) state.reviewers)
+                filter (/= action) (reviewersAtOnce state)
             | place.name == verifiersAwait ->
                 filter (/= action) (verifiersAtOnce (fuelOf state) state.verifiers)
         (Nothing, Nothing, _) -> []
@@ -868,7 +875,7 @@ advise steps g facts state =
                 )
         (At place, _)
             | place.name == reviewersAwait ->
-                ( atReviewers (fuelOf state) state.reviewers
+                ( atReviewers state
                 , promptOf (row steps ReviewGroup)
                 )
         (At place, _)
@@ -1478,10 +1485,10 @@ other unsettled one takes a worker. With none to send and none running, a
 reviewer briefed for no reviewer of the plan still runs: the await is left
 by itself once it hands back.
 -}
-atReviewers :: Category.Fuel -> ReviewerWork -> Action
-atReviewers fuel work = case reviewersAtOnce fuel work of
+atReviewers :: RunState -> Action
+atReviewers state = case reviewersAtOnce state of
     first : _ -> first
-    [] -> case Work.busy Reviewer.kind work of
+    [] -> case Work.busy Reviewer.kind state.reviewers of
         _ : _ ->
             Run
                 ( one
@@ -1495,12 +1502,36 @@ atReviewers fuel work = case reviewersAtOnce fuel work of
                     "the await moves on by itself once it hands back"
                 )
 
--- | A spawn of each reviewer that takes a worker now, in the plan's order: parallel spans.
-reviewersAtOnce :: Category.Fuel -> ReviewerWork -> [Action]
-reviewersAtOnce fuel work =
-    [ Spawn (Reviewer.roleOf slot.reviewer) (Just (ForReviewer slot))
-    | slot <- map placedSlot (Reviewer.sendable fuel work)
+{- | A worker for each reviewer that takes one now, in the plan's order:
+parallel spans. Who reads the files a worker handed over unread is
+'Attempt.cover''s to say, by whether the interface continues an agent; an
+agent whose resume the kernel stopped waiting on is never resumed again.
+-}
+reviewersAtOnce :: RunState -> [Action]
+reviewersAtOnce state =
+    [ reviewerWorker slot (coverOf slot)
+    | slot <- map placedSlot (Reviewer.sendable fuel state.reviewers)
     ]
+  where
+    fuel = fuelOf state
+    coverOf slot = case Log.remaining slot state.review of
+        Log.Remaining files ->
+            Attempt.cover
+                (atFuel fuel Category.unreadFiles)
+                (Attempt.continuing state.start.interface)
+                (Map.withoutKeys state.agents state.stoppedSpans)
+                (Work.attemptsOf state.reviewers slot)
+                files
+        Log.NeverHandsOver -> Attempt.LeaveUnread
+
+-- | The slot's worker as its cover says: its agent resumed, else a fresh spawn.
+reviewerWorker :: Slot.Slot -> Attempt.Cover -> Action
+reviewerWorker slot = \case
+    Attempt.Resume agent files -> ResumeReviewer agent slot files
+    Attempt.Successor _ -> spawn
+    Attempt.LeaveUnread -> spawn
+  where
+    spawn = Spawn (Reviewer.roleOf slot.reviewer) (Just (ForReviewer slot))
 
 -- | The verifiers' await: the state of a pr-review run's group of verifiers.
 verifiersAwait :: StateName
@@ -1955,6 +1986,7 @@ unreadyDropped loop advice = maybe advice (\action -> advice {action}) (kept adv
         OnHold _ _ -> Nothing
         AwaitOn _ -> Nothing
         Resume _ _ -> Nothing
+        ResumeReviewer {} -> Nothing
         TriageStop {} -> Nothing
         TriageHandback _ _ -> Nothing
         AwaitWorker _ -> Nothing
@@ -2046,6 +2078,7 @@ drained end handing owing workers fans advice =
             | Relay.spawnsInHandover (Just role) -> Just (Spawn role assignment)
             | otherwise -> Nothing
         Resume _ _ -> Nothing
+        ResumeReviewer {} -> Nothing
         Run options -> Run <$> NonEmpty.nonEmpty (NonEmpty.filter startsNothing options)
         action@(Ask _ _) -> Just action
         action@(Triage _ _) -> Just action
@@ -2065,6 +2098,7 @@ drained end handing owing workers fans advice =
         action@(Done _) -> Just action
         Spawn _ _ -> Nothing
         Resume _ _ -> Nothing
+        ResumeReviewer {} -> Nothing
         Run _ -> Nothing
         Ask _ _ -> Nothing
         Triage _ _ -> Nothing
@@ -2089,6 +2123,7 @@ drained end handing owing workers fans advice =
         Spawn _ _ -> False
         Ask _ _ -> False
         Resume _ _ -> False
+        ResumeReviewer {} -> False
         Triage _ _ -> False
         AwaitAnswer _ -> False
         OnHold _ _ -> False
@@ -2184,12 +2219,15 @@ type Tools = Map HarnessTool ToolName
 
 -- | How a spawn the spawner starts runs: by its tool, by name where the harness gives it.
 bySpawner :: Tools -> Text
-bySpawner tools =
-    " by "
-        <> maybe
-            "your spawner tool"
-            (\(ToolName name) -> name)
-            (Map.lookup SpawnerTool tools)
+bySpawner tools = " by " <> toolNamed tools SpawnerTool
+
+-- | A harness tool by its name where the harness gives it, else in words.
+toolNamed :: Tools -> HarnessTool -> Text
+toolNamed tools tool = maybe unnamed (\(ToolName name) -> name) (Map.lookup tool tools)
+  where
+    unnamed = case tool of
+        SpawnerTool -> "your spawner tool"
+        ContinuerTool -> "your continue tool"
 
 {- | The advice as its first line, for this principal and interface: the only
 place either is read. A spawn the spawner starts ('SpawnerSpawns') names the
@@ -2235,6 +2273,14 @@ deliver tools start = \case
             <> " - run state record resumed "
             <> runIdText child
             <> ", then resume it as your skill says"
+    ResumeReviewer agent slot files ->
+        "RESUME "
+            <> agent.agentIdText
+            <> assignmentArg (ForReviewer slot)
+            <> " with "
+            <> toolNamed tools ContinuerTool
+            <> " - send it: "
+            <> resumeMessage files
     TriageStop child task stop ->
         "RUN "
             <> foldMap
@@ -2346,6 +2392,7 @@ copiedAsWritten start = \case
     AwaitMerge _ -> not (Set.member Event.Await start.interface)
     OnHold _ _ -> False
     Resume _ _ -> False
+    ResumeReviewer {} -> False
     AwaitWorker _ -> False
     AwaitChildren _ -> False
   where
@@ -2370,6 +2417,8 @@ data Expected
       HandsBack TokenWord
     | -- | A resume of this child run.
       Resumes RunId
+    | -- | A message to this agent, which handed back, by the continuer's tool.
+      ContinuesAgent AgentId
     deriving stock (Eq, Show)
 
 {- | What 'deliver' tells this lead to do first, for each way it offers. It
@@ -2396,6 +2445,7 @@ expected steps start = \case
     AwaitOn (CiOn _) -> only (awaiting (RunsShell ciWaitCommand))
     AwaitOn (MergeOf _) -> only (awaiting (RunsShell "gh pr view"))
     Resume child _ -> only (Resumes child)
+    ResumeReviewer agent _ _ -> only (ContinuesAgent agent)
     TriageStop _ task _ -> case task of
         Just _ -> RunsState "retry" :| [RunsState "ask"]
         Nothing -> only (RunsState "ask")
@@ -2434,6 +2484,7 @@ expectedText = \case
     AsksUser -> "asks-user"
     HandsBack word -> "hands-back " <> tokenWordText word
     Resumes child -> "resumes " <> runIdText child
+    ContinuesAgent agent -> "continues " <> agent.agentIdText
 
 -- | The command that reopens the task's stopped child under its id.
 reopenRetry :: TaskId -> Text
@@ -2740,6 +2791,7 @@ awaits = \case
     AwaitAnswer _ -> False
     OnHold _ _ -> False
     Resume _ _ -> False
+    ResumeReviewer {} -> False
     TriageStop {} -> False
     TriageHandback _ _ -> False
     AwaitWorker _ -> False
@@ -3049,6 +3101,7 @@ runOptions = \case
     OnHold _ _ -> []
     AwaitOn _ -> []
     Resume _ _ -> []
+    ResumeReviewer {} -> []
     TriageStop {} -> []
     TriageHandback _ _ -> []
     AwaitWorker _ -> []
