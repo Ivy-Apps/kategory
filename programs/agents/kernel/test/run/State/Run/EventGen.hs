@@ -922,6 +922,7 @@ genDiffFile =
             , pure Log.TypeChanged
             ]
         <*> Gen.maybe Gen.enumBounded
+        <*> Review.genTestMarks
         <*> Gen.list (Range.linear 0 3) (Hunk <$> genIJsonNatural <*> genIJsonNatural)
 
 -- | The slice of this id waiting on these, briefed to build it.

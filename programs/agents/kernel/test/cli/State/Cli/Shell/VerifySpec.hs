@@ -16,7 +16,7 @@ import State.Review.Finding (
     Severity (..),
     atLine,
  )
-import State.Review.Fixtures (findingId, path, quoted, reason)
+import State.Review.Fixtures (diffFile, findingId, path, quoted, reason)
 import State.Review.Log (Change (..), DiffFile (..))
 import State.Review.Verification (
     Evidence (..),
@@ -200,4 +200,4 @@ proven evidence =
         FixKept
 
 removed :: Text -> DiffFile
-removed file = DiffFile {path = path file, change = Deleted, filtered = Nothing, hunks = []}
+removed file = diffFile (path file) Deleted Nothing []

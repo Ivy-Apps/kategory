@@ -43,7 +43,7 @@ import Data.Bifunctor (first)
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Run (RunRow (..))
 import Data.Field qualified as Field
-import Data.Foldable (toList)
+import Data.Foldable (find, toList)
 import Data.Functor ((<&>))
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
@@ -116,6 +116,7 @@ import State.Review.Log (
     sourceOriginText,
  )
 import State.Review.Log qualified as Log
+import State.Review.Noise qualified as Noise
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (
     Depth,
@@ -130,6 +131,7 @@ import State.Review.Reviewer (
  )
 import State.Review.Skip (filterName)
 import State.Review.Slot (Placed (..), Slot (..))
+import State.Review.TestCode (TestMarks (..))
 import State.Review.Verification qualified as Verification
 import State.Role (FlowName, drawnDecoders, flowText)
 import State.Run.Ask (
@@ -1896,6 +1898,8 @@ pathNamed = named "path, no space or colon" Review.parsePath
 
 {- | A file of the diff. Its @status@ is the union's discriminator, as
 @git diff --name-status@ names it: a rename or copy adds its @from@ path.
+Its test marks are optional keys, each left out at its default, as an older
+log has none.
 -}
 diffFileEncoding :: DiffFile -> Encoding
 diffFileEncoding file =
@@ -1910,6 +1914,7 @@ diffFileEncoding file =
                 Deleted -> mempty
                 TypeChanged -> mempty
             <> foldMap (("filtered" .=) . filterName) file.filtered
+            <> testMarksData file.marks
             <> pair "hunks" (list hunkEncoding file.hunks)
 
 diffFileOf :: Value -> Parser DiffFile
@@ -1925,7 +1930,54 @@ diffFileOf = withObject "diff file" $ \obj ->
                 TypeChangedCase -> pure TypeChanged
             )
         <*> (obj .:? "filtered" >>= traverse (named "filter" (parseByName filterName)))
+        <*> testMarksOf obj
         <*> (obj .: "hunks" >>= traverse hunkOf)
+
+{- | A file's @review-test@ attribute as @test_attr@, @set@ or @unset@, and
+its Rust test spans as @test_spans@, new-side @start@ to @end@ lines.
+-}
+testMarksData :: TestMarks -> Series
+testMarksData marks =
+    foldMap ("test_attr" .=) (testAttrName marks.testAttr)
+        <> case marks.testSpans of
+            [] -> mempty
+            spans -> pair "test_spans" (list testSpanEncoding spans)
+
+testMarksOf :: Object -> Parser TestMarks
+testMarksOf obj =
+    TestMarks
+        <$> ( obj .:? "test_attr"
+                >>= maybe (pure Noise.Unspecified) (named "test attribute" testAttrNamed)
+            )
+        <*> (obj .:? "test_spans" >>= maybe (pure []) (traverse testSpanOf))
+  where
+    testAttrNamed raw =
+        find ((== Just raw) . testAttrName) [minBound .. maxBound]
+
+-- | Unspecified, the default, is never written.
+testAttrName :: Noise.AttrState -> Maybe Text
+testAttrName = \case
+    Noise.Set -> Just "set"
+    Noise.Unset -> Just "unset"
+    Noise.Unspecified -> Nothing
+
+testSpanEncoding :: Review.Lines -> Encoding
+testSpanEncoding span' =
+    pairs
+        ( "start" .= Review.lineNumber (Review.linesStart span')
+            <> "end" .= Review.lineNumber (Review.linesEnd span')
+        )
+
+testSpanOf :: Value -> Parser Review.Lines
+testSpanOf = withObject "test span" $ \obj -> do
+    start <- obj .: "start" >>= lineOf
+    end <- obj .: "end" >>= lineOf
+    if end < start
+        then fail "a test span ends at its start or past it"
+        else pure (Review.spanning start end)
+  where
+    lineOf n =
+        ijsonNatural n >>= maybe (fail "a line counts from 1") pure . Review.lineFrom
 
 hunkEncoding :: Hunk -> Encoding
 hunkEncoding hunk = pairs ("start" .= hunk.start <> "count" .= hunk.count)

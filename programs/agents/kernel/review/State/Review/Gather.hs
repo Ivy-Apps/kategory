@@ -83,13 +83,21 @@ import State.Review.Finding (
     roundText,
  )
 import State.Review.Log (Change (..), DiffFile (..), Source (..))
-import State.Review.Noise (Defaults (..), attrs, classify, parseAttributes)
+import State.Review.Noise (
+    Attr (TestAttr),
+    Defaults (..),
+    attrState,
+    attrs,
+    classify,
+    parseAttributes,
+ )
 import State.Review.Render (
     Hunk (..),
     PostedBullet (..),
     parseBullets,
     parseInline,
  )
+import State.Review.TestCode (HunkText (..), readMarks)
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -897,8 +905,9 @@ data DiffFolder = DiffFolder
 {- | The diff's files: paths from @index@ (from @--name-only -z@, so never
 quoted), each change from @status@, row for row in the same order, and the
 hunks from the @\@\@@ headers inside each file's range of @diff@. Its filter
-is the one 'classify' gives from its attributes and its change's 'Defaults'.
-A folder whose files disagree is a bug: 'Left'.
+is the one 'classify' gives from its attributes and its change's 'Defaults';
+its marks, the ones 'readMarks' reads from its attributes and hunks. A folder
+whose files disagree is a bug: 'Left'.
 
 A path 'parsePath' refuses, with a space or a colon, is left out: no finding
 can name it, and the reviewers still read it in the diff.
@@ -919,13 +928,19 @@ diffIndex folder = do
   where
     file byPath (raw, first, final) change = do
         let section = slice first final
-        hunks <- traverse hunkOf (filter (Text.isPrefixOf "@@ ") section)
+        (hunks, texts) <- unzip <$> traverse hunkText (hunkSections section)
         pure $ do
             path <- parsePath raw
             change' <- change
             let given = Map.findWithDefault (attrs []) path byPath
             pure
-                (DiffFile path change' (classify given path (defaultsOf change' section)) hunks)
+                DiffFile
+                    { path
+                    , change = change'
+                    , filtered = classify given path (defaultsOf change' section)
+                    , marks = readMarks (attrState TestAttr given) path texts
+                    , hunks
+                    }
     diffLines = Text.lines folder.diff
     slice first final = take (final - first + 1) (drop (first - 1) diffLines)
 
@@ -941,7 +956,7 @@ defaultsOf = \case
             . take 40
             . mapMaybe (Text.stripPrefix "+")
             . drop 1
-            . dropWhile (not . Text.isPrefixOf "@@ ")
+            . dropWhile (not . isHunkHeader)
     Modified -> const PathRules
     Deleted -> const PathRules
     TypeChanged -> const PathRules
@@ -975,6 +990,32 @@ changeOf row = case Text.splitOn "\t" row of
     _ -> unknown
   where
     unknown = Left ("not a status row: " <> Text.unpack row)
+
+-- | Each hunk of a file's diff section: its @\@\@@ header and the lines up to the next.
+hunkSections :: [Text] -> [(Text, [Text])]
+hunkSections section = case dropWhile (not . isHunkHeader) section of
+    [] -> []
+    header : rest ->
+        let (body, next) = break isHunkHeader rest in (header, body) : hunkSections next
+
+isHunkHeader :: Text -> Bool
+isHunkHeader = Text.isPrefixOf "@@ "
+
+{- | A hunk's range from its header, and its text: the funcname git prints
+after the header's closing @\@\@@ and one space, and the body.
+-}
+hunkText :: (Text, [Text]) -> Either String (Hunk, HunkText)
+hunkText (header, body) = do
+    hunk <- hunkOf header
+    let closed = Text.drop 3 (snd (Text.breakOn " @@" (Text.drop 3 header)))
+    pure
+        ( hunk
+        , HunkText
+            { newStart = hunk.start
+            , funcname = fromMaybe closed (Text.stripPrefix " " closed)
+            , body
+            }
+        )
 
 {- | A hunk header, @\@\@ -a[,b] +c[,d] \@\@@: the new side's range from @c@,
 @d@ lines long, 1 when @d@ is left out (GNU diffutils unified format).
