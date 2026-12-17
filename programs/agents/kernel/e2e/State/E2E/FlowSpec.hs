@@ -365,6 +365,18 @@ spec = stateSpec $ \bin _hookBin -> do
             `shouldBe` [ "2026-12-10T12:00:00.000Z\t[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\",\"spawner\"]"
                        ]
 
+    it "starts a run with the continuer its harness names, and no spawner" $ \repo -> do
+        _ <-
+            startedIn
+                bin
+                (exporting "STATE_CONTINUER" "SendMessage" repo)
+                ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+        started <-
+            succeeded
+                =<< state bin repo ["sql", "SELECT data ->> '$.interface' FROM events WHERE type = 'started'"]
+        drop 1 started
+            `shouldBe` ["[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\",\"continuer\"]"]
+
     it "starts a run with no deadline and no spawner when its harness names neither" $ \repo -> do
         _ <-
             startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]

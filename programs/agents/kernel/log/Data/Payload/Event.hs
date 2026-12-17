@@ -2391,3 +2391,4 @@ opText = \case
     Hooks -> "hooks"
     Background -> "background"
     Spawner -> "spawner"
+    Continuer -> "continuer"

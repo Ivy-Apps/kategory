@@ -337,6 +337,7 @@
       "read"
       "shell"
       "delegate"
+      "continueAgent"
     ];
     skills = [ ];
     operations = [

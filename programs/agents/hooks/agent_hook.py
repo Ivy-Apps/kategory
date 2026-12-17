@@ -173,6 +173,7 @@ class Tool(StrEnum):
     WEB = "web"
     SKILL = "skill"
     STOP_AGENT = "stopAgent"
+    CONTINUE_AGENT = "continueAgent"
     OTHER = "other"
 
 

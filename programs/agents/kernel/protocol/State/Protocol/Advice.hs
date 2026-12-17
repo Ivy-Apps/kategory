@@ -33,7 +33,9 @@ module State.Protocol.Advice (
     unreadyDropped,
     drained,
     handedOn,
-    SpawnerTool (..),
+    HarnessTool (..),
+    ToolName (..),
+    Tools,
     deliver,
     AdvisedSpawn (..),
     spawnsOf,
@@ -2165,22 +2167,32 @@ workerName worker = case worker.node of
     OnVerifier group -> "for group " <> Verifier.groupText group
     OnNoNode -> "(spawned at event " <> tshow worker.spawnedAt <> ")"
 
-{- | The tool a harness's spawner runs as, by the name @STATE_SPAWNER@ gives
-it: the kernel names no harness, so it prints the name it is told.
+{- | A tool the harness gives the lead for one of the run's operations: its
+spawner ('Ask.Spawner') or its continuer ('Ask.Continuer').
 -}
-newtype SpawnerTool = SpawnerTool Text
+data HarnessTool = SpawnerTool | ContinuerTool
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+{- | A harness tool's name, as the harness gives it: the kernel names no
+harness, so it prints the name it is told.
+-}
+newtype ToolName = ToolName Text
     deriving stock (Eq, Show)
 
+-- | The tools the harness names, each by its name.
+type Tools = Map HarnessTool ToolName
+
 -- | How a spawn the spawner starts runs: by its tool, by name where the harness gives it.
-bySpawner :: Maybe SpawnerTool -> Text
-bySpawner tool = " by " <> maybe "your spawner tool" (\(SpawnerTool name) -> name) tool
+bySpawner :: Tools -> Text
+bySpawner tools =
+    " by " <> maybe "your spawner tool" (\(ToolName name) -> name) (Map.lookup SpawnerTool tools)
 
 {- | The advice as its first line, for this principal and interface: the only
 place either is read. A spawn the spawner starts ('SpawnerSpawns') names the
 spawner's tool, given when the harness names it, in place of how it runs.
 -}
-deliver :: Maybe SpawnerTool -> Start -> Action -> Text
-deliver tool start = \case
+deliver :: Tools -> Start -> Action -> Text
+deliver tools start = \case
     Spawn (AgentRole role) task ->
         "SPAWN "
             <> role
@@ -2189,7 +2201,7 @@ deliver tool start = \case
                 LeadSpawns ->
                     " background: "
                         <> if has Event.Background && inBackground task then "yes" else "no"
-                SpawnerSpawns -> bySpawner tool
+                SpawnerSpawns -> bySpawner tools
     Ask kind what -> "ASK " <> kindName kind <> " " <> what
     Triage question RulesOrForwards ->
         ruleLine question
@@ -2426,8 +2438,8 @@ reopenRetry task = "state retry " <> taskIdText task <> " --reopen --why " <> sl
 {- | The unindented lines after the advice's first: each other action it
 takes at once ('takenAtOnce').
 -}
-deliverMore :: Maybe SpawnerTool -> Start -> Advice -> [Text]
-deliverMore tool start = map (deliver tool start) . drop 1 . takenAtOnce start
+deliverMore :: Tools -> Start -> Advice -> [Text]
+deliverMore tools start = map (deliver tools start) . drop 1 . takenAtOnce start
 
 -- | A spawn the advice takes now: its role, and the task, slice or reviewer it takes, if any.
 data AdvisedSpawn = AdvisedSpawn {role :: AgentRole, assignment :: Maybe Assignment}
@@ -2466,7 +2478,7 @@ handsBack = ("HANDBACK " `Text.isPrefixOf`)
 ('handsBack'): never a spawn, so the spawner's name never turns it.
 -}
 handsBackOn :: Start -> Action -> Bool
-handsBackOn start = handsBack . deliver Nothing start
+handsBackOn start = handsBack . deliver Map.empty start
 
 -- | What @state next@ prints for a step: an agent step's lead part, then the task.
 promptOf :: Row -> Text
@@ -2969,8 +2981,8 @@ missedShown = \case
 if a hook missed ('missedShown'), then each option to take, or where the
 step's outcomes lead, one per line.
 -}
-explained :: Maybe SpawnerTool -> Start -> Advice -> [Text]
-explained tool start advice =
+explained :: Tools -> Start -> Advice -> [Text]
+explained tools start advice =
     NonEmpty.toList advice.at
         <> missedShown (strictness start) advice.missed
         <> listed "options:" (runOptions advice.action)
@@ -2999,7 +3011,7 @@ explained tool start advice =
     listed _ [] = []
     listed heading options =
         heading
-            : [ "  " <> option.command <> " - " <> optionMeans tool start option
+            : [ "  " <> option.command <> " - " <> optionMeans tools start option
               | option <- options
               ]
 
@@ -3008,8 +3020,8 @@ child run's lead, runs in the background only where the interface can, or
 by the spawner where it starts the run's spawns, as 'deliver' says of a
 @SPAWN@.
 -}
-optionMeans :: Maybe SpawnerTool -> Start -> Option -> Text
-optionMeans tool start option = case option.starts of
+optionMeans :: Tools -> Start -> Option -> Text
+optionMeans tools start option = case option.starts of
     SpawnsAgent -> option.means <> spawnMode
     BriefsChild -> option.means <> spawnMode
     StartsNothing -> option.means
@@ -3020,7 +3032,7 @@ optionMeans tool start option = case option.starts of
             if Set.member Event.Background start.interface
                 then " in the background"
                 else " in the foreground"
-        SpawnerSpawns -> bySpawner tool
+        SpawnerSpawns -> bySpawner tools
 
 -- | The options a 'Run' offers.
 runOptions :: Action -> [Option]
