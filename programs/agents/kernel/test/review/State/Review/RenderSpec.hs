@@ -1460,14 +1460,22 @@ spec = describe "State.Review.Render" $ do
                 (hunks, view) <- forAll genRepeats
                 for_ (commentsIn (rendered hunks view)) $ \(_, body) ->
                     assert (bodyBytes body <= bodyLimit)
-        it "lists no more places than fit, a long path's group within the body limit" $
-            let long k = path (Text.replicate 400 "d/" <> "f" <> Text.pack (show k) <> ".ts")
-                many = [repeatAt (long k) 1 k "The limit resets." | k <- [1 .. 30]]
-                review =
-                    rendered
-                        (Map.fromList [(long k, [Hunk 1 5]) | k <- [1 .. 30 :: Natural]])
-                        (repeatsView many)
-             in map (bodyBytes . snd) (commentsIn review) `shouldSatisfy` all (<= bodyLimit)
+        -- Each place line holds its path twice, so 20 of these paths pass the body limit.
+        it "lists no more places than fit, a long path's group within the body limit" $ do
+            let long k = path (Text.replicate 800 "d/" <> "f" <> Text.pack (show k) <> ".ts")
+                comments = commentsIn (placesReview long 30)
+            map (bodyBytes . snd) comments `shouldSatisfy` all (<= bodyLimit)
+            map (length . fst . placesIn . snd) comments `shouldSatisfy` \case
+                [listed] -> listed > 0 && listed < 20
+                _ -> False
+        it "lists all of a group's 20 places" $
+            map (placesIn . snd) (commentsIn (placesReview short 20))
+                `shouldBe` [(map placeText [1 .. 20], 0)]
+        it "lists 20 of a group's 21 places and counts the one more" $ do
+            let bodies = map snd (commentsIn (placesReview short 21))
+            map placesIn bodies `shouldBe` [(map placeText [1 .. 20], 1)]
+            bodies
+                `shouldSatisfy` all ("\n- and 1 more place, listed in the summary" `Text.isInfixOf`)
 
     describe "golden" $ do
         it "renders a pr-review's repeats as one comment listing both places" $
@@ -1879,6 +1887,23 @@ repeatsView findings =
                 , let n = lineNumber (linesStart lines')
                 ]
         }
+
+{- | A pr-review of one title's Major Bugs at line 1 of the first @n@ paths
+of @at@, each in the diff: one group of @n@ places.
+-}
+placesReview :: (Natural -> Path) -> Natural -> Rendered
+placesReview at n =
+    rendered
+        (Map.fromList [(at k, [Hunk 1 5]) | k <- [1 .. n]])
+        (repeatsView [repeatAt (at k) 1 k "The limit resets." | k <- [1 .. n]])
+
+-- | A short path, numbered so the paths sort in their numbers' order.
+short :: Natural -> Path
+short k = path ("src/f" <> Text.justifyRight 2 '0' (Text.pack (show k)) <> ".ts")
+
+-- | The link text 'placesIn' reads for line 1 of a 'short' path.
+placeText :: Natural -> Text
+placeText k = codeSpan (locationText (atLine (short k) (line 1)))
 
 -- | A Major Bug of this title on a line, numbered @1.tests.k@.
 repeatAt :: Path -> Natural -> Natural -> Text -> (Finding FindingId, Decision)
