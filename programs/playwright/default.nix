@@ -53,7 +53,7 @@ let
         ];
       };
       fetcherVersion = 4;
-      hash = "sha256-ETIC7KJogqX+0k1zOEMXpmVdzpbkq42TSYfMgFtrbck=";
+      hash = "sha256-6IKJDXX0BdqoIsaN4LZHX/Zb9S9jtwrJqUzO8FTTs9s=";
     };
     tsc = pkgs.typescript-go;
     # What a derivation needs to get `node_modules` from `pnpmDeps`.
