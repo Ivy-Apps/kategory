@@ -1672,6 +1672,19 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             brief
                 `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: unstated" : fenced)
 
+        it "marks a Potential finding's proof above the fence" $ \world -> do
+            atVerifiableBy id [] "balanced" [major] world
+            putApiAtHead world
+            _ <- succeeded =<< state world (triagedKeepingAs "bug:potential" [major])
+            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+
+            brief
+                `shouldContain` ( "1.blockers.1 src/Api.hs Major"
+                                    : "Exposure: unstated"
+                                    : "Proof: Potential"
+                                    : fenced
+                                )
+
         it "shows a stated Exposure above the fence, as its enum names it" $ \world -> do
             atVerifying [major {exposure = Stated Stored}] world
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
@@ -3410,14 +3423,19 @@ atOwnersBy changes argv fuel world = do
 
 -- | The triage keeping each of these findings at its severity, R1 met and R2 not.
 triagedKeeping :: [Finding FindingId] -> [Text]
-triagedKeeping kept =
+triagedKeeping = triagedKeepingAs "other"
+
+-- | 'triagedKeeping' in this category, as the CLI spells it.
+triagedKeepingAs :: Text -> [Finding FindingId] -> [Text]
+triagedKeepingAs category kept =
     ["record", "triage.done"]
         <> concat
             [ [ "--decide"
               , findingIdText finding.id
                     <> "=kept:"
                     <> severityText finding.severity
-                    <> ":other"
+                    <> ":"
+                    <> category
               ]
             | finding <- kept
             ]

@@ -88,6 +88,7 @@ module State.Review.Finding (
     Category (..),
     Confidence (..),
     categoryConfidence,
+    confirmed,
     confidenceText,
     parseConfidence,
     CweId,
@@ -689,6 +690,19 @@ categoryConfidence = \case
     Rule _ -> Nothing
     Tests -> Nothing
     Other -> Nothing
+
+-- | The category once a verifier proved it: a Potential one is Confirmed, any other unchanged.
+confirmed :: Category -> Category
+confirmed = \case
+    Bug _ -> Bug Confirmed
+    Security _ cwe -> Security Confirmed cwe
+    DataIntegrity _ -> DataIntegrity Confirmed
+    Requirement requirement -> Requirement requirement
+    Performance -> Performance
+    Design -> Design
+    Rule path -> Rule path
+    Tests -> Tests
+    Other -> Other
 
 -- | As the CLI, the log and SARIF properties spell it: @potential@.
 confidenceText :: Confidence -> Text

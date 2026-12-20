@@ -540,7 +540,7 @@ weighedProperties = \case
   where
     exposureJson stated = "exposure" .= statedName stated
     clamped = \case
-        Counts proved cap _ ->
+        Counts proved cap _ _ ->
             ("reportedSeverity" .= severityName proved) : case cap of
                 Uncapped -> []
                 CappedBy source _ -> ["cappedBy" .= capSourceName source]
