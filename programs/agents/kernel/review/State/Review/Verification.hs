@@ -23,6 +23,7 @@ module State.Review.Verification (
     checking,
     stageOf,
     Treatment (..),
+    Proof (..),
     Dropped (..),
     Unverdicted (..),
     treatment,
@@ -202,9 +203,9 @@ counted cases reach the merge verdict.
 -}
 data Treatment
     = {- | Proven, at the verifier's severity as the caps left it ('Capped'), by
-      its evidence, and for a Potential finding the reach where its assumption holds.
+      its evidence, and what it proves.
       -}
-      Counts Severity Capped Evidence (Maybe Reach)
+      Counts Severity Capped Evidence Proof
     | -- | Not checked yet, at triage's severity.
       CountsPending Severity
     | -- | Never checked, at triage's severity, and why.
@@ -213,6 +214,12 @@ data Treatment
       Flagged Blocking
     | -- | Out of the findings the review posts, and why.
       Collapsed Dropped
+    deriving stock (Eq, Show)
+
+{- | What a counted finding's verdict proves: the finding as flagged, or a
+pr-review's Potential finding with the reach where its assumption holds.
+-}
+data Proof = ProvenConfirmed | ProvenPotential Reach
     deriving stock (Eq, Show)
 
 {- | Why a kept finding collapses, and the severity it shows at, so every
@@ -236,7 +243,7 @@ severity and its checking: no cap, and a finding no verifier settled counts.
 -}
 treatment :: Severity -> Checking -> Treatment
 treatment triaged = \case
-    Checked (Proven verified evidence _ _) -> Counts verified Uncapped evidence Nothing
+    Checked (Proven verified evidence _ _) -> Counts verified Uncapped evidence ProvenConfirmed
     Checked (Unproven _) -> case blocking triaged of
         Right severity -> Flagged severity
         Left _ -> Collapsed (DroppedUnproven triaged)
@@ -247,7 +254,9 @@ treatment triaged = \case
 {- | A kept finding's treatment in a pr-review: only a Proven one counts, at
 the verifier's severity under the caps of the finding's stated exposure,
 its category and the code of the reviewer's location and the evidence's. A
-Proven Potential one keeps its reach: where its assumption holds.
+Proven Potential one keeps its reach: where its assumption holds. One with
+no reach, a verdict an older kernel took before 'verdictRefusal' refused
+it, proves nothing, so it collapses as one the verifier gave none for.
 Every other one collapses: one no verifier settled at triage's severity
 under the same caps, its reviewer's location alone.
 -}
@@ -261,20 +270,22 @@ prTreatment ::
     Treatment
 prTreatment codeOf stated category reviewed triaged = \case
     Checked (Proven verified evidence reach _) ->
-        Counts
-            verified
-            ( capped
+        case (categoryConfidence category, reach) of
+            (Just Potential, Just held) -> counts (ProvenPotential held)
+            (Just Potential, Nothing) -> unsettled (NoVerdict VerifierGaveNone)
+            (Just Confirmed, _) -> counts ProvenConfirmed
+            (Nothing, _) -> counts ProvenConfirmed
+      where
+        counts =
+            Counts
                 verified
-                stated
-                category
-                (codeOf <$> reviewed :| [atLine evidence.path evidence.line])
-            )
-            evidence
-            ( case categoryConfidence category of
-                Just Potential -> reach
-                Just Confirmed -> Nothing
-                Nothing -> Nothing
-            )
+                ( capped
+                    verified
+                    stated
+                    category
+                    (codeOf <$> reviewed :| [atLine evidence.path evidence.line])
+                )
+                evidence
     Checked (Unproven _) -> Collapsed (DroppedUnproven triaged)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
     NotChecked why -> unsettled (NoVerdict why)

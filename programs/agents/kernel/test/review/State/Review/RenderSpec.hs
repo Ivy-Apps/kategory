@@ -1290,6 +1290,32 @@ spec = describe "State.Review.Render" $ do
                   ]
                     `shouldBe` [("🟡 Minor · 🐛 Bug · Confirmed", True, Just (findingId "1.regressions.4"))]
         it
+            "keeps a Proven Potential finding with no reach, as an older kernel recorded, Potential and out of the inline comments"
+            $ let unreached =
+                    ( exposedAt
+                        "1.regressions.9"
+                        (atLine limiter (line 46))
+                        "A stale key outlives its bucket."
+                    )
+                        { severity = Major
+                        }
+                  view =
+                    prReviewView
+                        { findings = prReviewView.findings <> [(unreached, Kept Major (Bug Potential))]
+                        , verifications =
+                            prReviewView.verifications
+                                <> Map.singleton
+                                    unreached.id
+                                    (Proven Major (quoted "src/limiter.ts" 47 "userId") Nothing FixKept)
+                        }
+                  kept = keptFinding view unreached Major (Bug Potential)
+                  bodies = map (markdownText . (.body)) (rendered limiterHunks view).inline
+               in ( kept.category
+                  , kept.finding.location
+                  , any ("A stale key outlives its bucket." `Text.isInfixOf`) bodies
+                  )
+                    `shouldBe` (Bug Potential, atLine limiter (line 46), False)
+        it
             "posts a Proven Minor internal data-model finding and a Proven house-rule finding inline"
             $ let modeling =
                     ( exposedAt

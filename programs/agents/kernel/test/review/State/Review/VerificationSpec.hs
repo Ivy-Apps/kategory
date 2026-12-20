@@ -39,6 +39,7 @@ import State.Review.Verification (
     Checking (..),
     Evidence,
     GroupStanding (..),
+    Proof (..),
     Reach,
     Reason (..),
     Treatment (..),
@@ -111,7 +112,8 @@ spec = describe "State.Review.Verification" $ do
             verdictRefusal decision verification === Just NotKept
 
     describe "prTreatment" $ do
-        it "collapses a Potential finding with no Proven verdict, never counting it"
+        it
+            "collapses a Potential finding with no Proven verdict that has a reach, never counting it"
             . hedgehog
             $ do
                 (category, triaged) <- forAll ((,) <$> genPotential <*> genSeverity)
@@ -122,6 +124,9 @@ spec = describe "State.Review.Verification" $ do
                         ( Gen.choice
                             [ Checked . Unproven <$> genReason
                             , Checked <$> (Disproven <$> genReason <*> genEvidence)
+                            , -- A verdict an older kernel took, before it refused one with no reach.
+                              Checked
+                                <$> (Proven <$> genSeverity <*> genEvidence <*> pure Nothing <*> genFixVerdict)
                             , NotChecked <$> Gen.enumBounded
                             , pure Pending
                             ]
@@ -310,7 +315,8 @@ collapsed = \case
 
 reachOf :: Treatment -> Maybe Reach
 reachOf = \case
-    Counts _ _ _ reach -> reach
+    Counts _ _ _ (ProvenPotential reach) -> Just reach
+    Counts _ _ _ ProvenConfirmed -> Nothing
     CountsPending _ -> Nothing
     CountsUnchecked _ _ -> Nothing
     Flagged _ -> Nothing

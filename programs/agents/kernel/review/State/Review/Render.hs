@@ -136,10 +136,10 @@ import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
 import State.Review.TestCode (TestMarks, codeIn)
 import State.Review.Verification (
-    Checking (..),
     Dropped (..),
     Evidence (..),
     GroupStanding,
+    Proof (..),
     Quote (..),
     Reach (..),
     Treatment,
@@ -482,36 +482,38 @@ keptFindings view =
     ]
 
 {- | The one point a kept finding meets its verification: its treatment by
-the view's flow ('treatment', 'prTreatment'), and a Proven one's location
-moved to its evidence's line, which the verifier quoted, and its category
-'confirmed'. Every other finding keeps the reviewer's location and
-category. The treatment reads triage's category.
+the view's flow ('treatment', 'prTreatment'), and a counted Proven one's
+location moved to its evidence's line, which the verifier quoted, and its
+category 'confirmed'. Every other finding, a pr-review's Proven Potential
+one with no reach among them, keeps the reviewer's location and category.
+The treatment reads triage's category.
 -}
 keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
 keptFinding view finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
-        , treatment = case view.flow of
-            Review -> treatment severity checked
-            PrReview ->
-                prTreatment
-                    (codeIn view.testMarks)
-                    finding.exposure
-                    category
-                    finding.location
-                    severity
-                    checked
+        , treatment = treated
         , category = shownCategory
         }
   where
     checked = checking view.verifications view.standings finding.id
-    (location, shownCategory) = case checked of
-        Checked (Proven _ evidence _ _) ->
+    treated = case view.flow of
+        Review -> treatment severity checked
+        PrReview ->
+            prTreatment
+                (codeIn view.testMarks)
+                finding.exposure
+                category
+                finding.location
+                severity
+                checked
+    (location, shownCategory) = case treated of
+        Treatment.Counts _ _ evidence _ ->
             (atLine evidence.path evidence.line, confirmed category)
-        Checked (Unproven _) -> (finding.location, category)
-        Checked (Disproven _ _) -> (finding.location, category)
-        NotChecked _ -> (finding.location, category)
-        Pending -> (finding.location, category)
+        Treatment.CountsPending _ -> (finding.location, category)
+        Treatment.CountsUnchecked _ _ -> (finding.location, category)
+        Treatment.Flagged _ -> (finding.location, category)
+        Treatment.Collapsed _ -> (finding.location, category)
 
 {- | Where the posted review shows a kept finding: inline over lines one hunk
 holds, on its file as a whole, or in the summary alone.
@@ -1680,8 +1682,7 @@ impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ _ evidence reach ->
-        Just (evidenceLine evidence <> foldMap assumptionAt reach)
+    Treatment.Counts _ _ evidence proof -> Just (evidenceLine evidence <> proofLine proof)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1710,6 +1711,11 @@ evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
 location in a code span. On the evidence's line, so 'parseInline' reads the
 comment back unchanged.
 -}
+proofLine :: Proof -> Text
+proofLine = \case
+    ProvenConfirmed -> ""
+    ProvenPotential reach -> assumptionAt reach
+
 assumptionAt :: Reach -> Text
 assumptionAt (Reach locations) =
     " · **Assumption holds at:** "
