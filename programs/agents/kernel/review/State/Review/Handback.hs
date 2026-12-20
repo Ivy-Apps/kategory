@@ -974,7 +974,7 @@ findingVerdictOf rest = case word rest of
                 ("", _) -> Just Nothing
                 (keyword, places)
                     | keyword == reachKeyword ->
-                        Just . Reach <$> (nonEmpty =<< traverse readLocation (placesOf places))
+                        Just . Reach <$> (nonEmpty =<< traverse readLocation =<< placesOf places)
                 _ -> Nothing
             (reach,) <$> fixOf fixed
     fixOf fixed = case word fixed of
@@ -983,8 +983,8 @@ findingVerdictOf rest = case word rest of
                 FixKeptCase -> FixKept <$ guard (Text.null after)
                 FixImprovedCase -> FixImproved <$> (parseNonBlank =<< quotedWhole after)
                 FixDroppedCase -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole after)
-    -- A comma splits places too, so a path holding one is cut: no repo seen names one.
-    placesOf = filter (not . Text.null) . Text.split (\c -> isSpace c || c == ',')
+    -- A comma between places is a slip 'reachRead' repairs, so read as written it is no place.
+    placesOf places = Text.words places <$ guard (not (Text.any (== ',') places))
     evidenceOf text' = do
         let (place, quote) = word text'
         (path, line) <- placeOf place
@@ -1192,8 +1192,10 @@ reachRead tokens' = case break isQuoted tokens' of
         Text.toLower (fromMaybe written (Text.stripSuffix ":" written))
             `elem` [reachKeyword, "assumption"]
     unquoted = concatMap $ \case
-        Quoted inner -> Word <$> Text.words inner
-        token -> [token]
+        Quoted inner -> Word <$> placesIn inner
+        Word written -> Word <$> placesIn written
+    -- A comma splits places too, so a path holding one is cut: no repo seen names one.
+    placesIn = filter (not . Text.null) . Text.split (\c -> isSpace c || c == ',')
 
 -- | Whether a place cites lines, as a verdict's evidence does.
 isAtLines :: Maybe Location -> Bool

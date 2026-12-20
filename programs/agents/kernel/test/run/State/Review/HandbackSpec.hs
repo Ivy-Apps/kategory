@@ -1461,11 +1461,11 @@ slips =
         )
     ,
         ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3, b.yml:4 fix kept"
-        , written reachedTwo
+        , reread reachedTwo
         )
     ,
         ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3,b.yml:4 fix kept"
-        , written reachedTwo
+        , reread reachedTwo
         )
     ,
         ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach `a.yml:3` fix kept"
