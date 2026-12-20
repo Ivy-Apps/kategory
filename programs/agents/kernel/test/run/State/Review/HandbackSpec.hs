@@ -2,7 +2,7 @@
 module State.Review.HandbackSpec (spec) where
 
 import Data.Char (isDigit)
-import Data.Foldable (for_)
+import Data.Foldable (for_, toList)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -38,6 +38,7 @@ import State.Review.FindingGen (
     genFindingNo,
     genFixVerdict,
     genLines,
+    genLocation,
     genPath,
     genReviewText,
     genSeverity,
@@ -250,6 +251,35 @@ spec = describe "State.Review.Handback" $ do
                     fid
                     (bodyVerdicts (Text.replace " proven " " Proven " missing)).verdicts
                     === Nothing
+
+        it
+            "reads a reach spelled as a near miss, its places joined by commas, as the canonical one"
+            $ hedgehog
+            $ do
+                fid <- forAll genFindingId
+                severity <- forAll genSeverity
+                evidence <- forAll genEvidence
+                places <- forAll (Gen.nonEmpty (Range.linear 1 4) genLocation)
+                fix <- forAll genFixVerdict
+                keyword <-
+                    forAll $
+                        Gen.element ["reach", "reach:", "Reach", "REACH:", "assumption", "Assumption:"]
+                joint <- forAll (Gen.element [" ", ", ", ","])
+                let canonical = Proven severity evidence (Just (Reach places)) fix
+                    unreached = renderVerdictLine fid (Proven severity evidence Nothing fix)
+                    beforeFix =
+                        Text.dropEnd
+                            (Text.length " fix kept")
+                            (renderVerdictLine fid (Proven severity evidence Nothing FixKept))
+                    nearMiss =
+                        Text.unwords
+                            [ beforeFix
+                            , keyword
+                            , Text.intercalate joint (map locationText (toList places))
+                            ]
+                            <> Text.drop (Text.length beforeFix) unreached
+                fmap readVerification (Map.lookup fid (bodyVerdicts nearMiss).verdicts)
+                    === Just canonical
 
         it "gives a verdict or an error for each line of any text" $ hedgehog $ do
             lines' <- forAll (Gen.list (Range.linear 0 12) genVerdictJunk)
@@ -1341,6 +1371,9 @@ issue74Quoting quote =
 issue74Workflow :: Text
 issue74Workflow = ".github/workflows/dogfood-echo.yml"
 
+readVerification :: ReadVerdict -> Verification
+readVerification (ReadVerdict verdict _) = verdict
+
 -- | The verdicts of a block below line 1, of a group of more than one finding.
 bodyVerdicts :: Text -> VerdictBlock
 bodyVerdicts = parseVerdicts Nothing ""
@@ -1402,6 +1435,55 @@ slips =
         ( "1.blockers.1 disproven \"r\" at a.yml:3 \x2014 \"q\""
         , reread (Disproven (reason "r") (quoted "a.yml" 3 "q"))
         )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3 fix kept"
+        , written reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach: a.yml:3 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" Reach a.yml:3 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" REACH: a.yml:3 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" assumption a.yml:3 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" Assumption: a.yml:3 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3, b.yml:4 fix kept"
+        , written reachedTwo
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3,b.yml:4 fix kept"
+        , written reachedTwo
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach `a.yml:3` fix kept"
+        , written reached
+        )
+    ,
+        ( "1.blockers.1 Proven blocker at a.yml:18 \"q\" reach `a.yml:3` fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 Proven blocker at a.yml:18 \"q\" reach `a.yml:3` `b.yml:4`"
+        , reread reachedTwo
+        )
+    ,
+        ( "1.blockers.1 Proven blocker at a.yml:18 \"q\" Reach `a.yml:3`, `b.yml:4`."
+        , reread reachedTwo
+        )
+    , ("1.blockers.1 proven blocker at a.yml:18 \"q\" reach fix kept", Nothing)
     , ("1.blockers.1 proven blocker at - a.yml:18 \"q\" fix kept", Nothing)
     , ("1.blockers.1 proven at a.yml:18 \"q\" fix kept", Nothing)
     , ("1.blockers.1 proven blocker at a.yml:18 fix kept", Nothing)
@@ -1414,6 +1496,19 @@ slips =
     kept = proven FixKept
     improved = proven (FixImproved (text "use x"))
     proven = Proven Blocker (quoted "a.yml" 18 "q") Nothing
+    reached =
+        Proven
+            Blocker
+            (quoted "a.yml" 18 "q")
+            (Just (Reach (place "a.yml" 3 :| [])))
+            FixKept
+    reachedTwo =
+        Proven
+            Blocker
+            (quoted "a.yml" 18 "q")
+            (Just (Reach (place "a.yml" 3 :| [place "b.yml" 4])))
+            FixKept
+    place file n = atLine (path file) (line n)
     written verdict = Just (const (asWritten verdict))
     reread verdict = Just (ReadVerdict verdict . Reread)
 

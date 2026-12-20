@@ -142,6 +142,9 @@ Line 1 `READY`. Then one line per finding of your prompt, in this grammar:
 <finding-id> disproven "<reason>" at <path>:<line> "<the whole line>"
 ```
 
+A Potential finding's assumption line goes in `reach`, on the verdict's
+line; `assumption` is read as `reach`.
+
 `<finding-id>` is the id your prompt prints. The kernel checks each raw
 quote against the head and refuses a verdict whose quote is not there. A finding
 with no valid verdict goes to a retry, with the reason.
