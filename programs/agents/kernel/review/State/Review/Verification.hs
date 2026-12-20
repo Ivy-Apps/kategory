@@ -45,6 +45,7 @@ import State.Review.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import State.Review.Finding (
     Blocking (..),
     Category,
+    Confidence (..),
     Decision (..),
     FindingId,
     Line,
@@ -55,6 +56,7 @@ import State.Review.Finding (
     Stated,
     atLine,
     blocking,
+    categoryConfidence,
     lineAt,
     locationText,
     pathText,
@@ -199,8 +201,10 @@ one carrier of the severity it shows. Proof before blocking: only the
 counted cases reach the merge verdict.
 -}
 data Treatment
-    = -- | Proven, at the verifier's severity as the caps left it ('Capped'), by its evidence.
-      Counts Severity Capped Evidence
+    = {- | Proven, at the verifier's severity as the caps left it ('Capped'), by
+      its evidence, and for a Potential finding the reach where its assumption holds.
+      -}
+      Counts Severity Capped Evidence (Maybe Reach)
     | -- | Not checked yet, at triage's severity.
       CountsPending Severity
     | -- | Never checked, at triage's severity, and why.
@@ -232,7 +236,7 @@ severity and its checking: no cap, and a finding no verifier settled counts.
 -}
 treatment :: Severity -> Checking -> Treatment
 treatment triaged = \case
-    Checked (Proven verified evidence _ _) -> Counts verified Uncapped evidence
+    Checked (Proven verified evidence _ _) -> Counts verified Uncapped evidence Nothing
     Checked (Unproven _) -> case blocking triaged of
         Right severity -> Flagged severity
         Left _ -> Collapsed (DroppedUnproven triaged)
@@ -242,7 +246,8 @@ treatment triaged = \case
 
 {- | A kept finding's treatment in a pr-review: only a Proven one counts, at
 the verifier's severity under the caps of the finding's stated exposure,
-its category and the code of the reviewer's location and the evidence's.
+its category and the code of the reviewer's location and the evidence's. A
+Proven Potential one keeps its reach: where its assumption holds.
 Every other one collapses: one no verifier settled at triage's severity
 under the same caps, its reviewer's location alone.
 -}
@@ -255,7 +260,7 @@ prTreatment ::
     Checking ->
     Treatment
 prTreatment codeOf stated category reviewed triaged = \case
-    Checked (Proven verified evidence _ _) ->
+    Checked (Proven verified evidence reach _) ->
         Counts
             verified
             ( capped
@@ -265,6 +270,11 @@ prTreatment codeOf stated category reviewed triaged = \case
                 (codeOf <$> reviewed :| [atLine evidence.path evidence.line])
             )
             evidence
+            ( case categoryConfidence category of
+                Just Potential -> reach
+                Just Confirmed -> Nothing
+                Nothing -> Nothing
+            )
     Checked (Unproven _) -> Collapsed (DroppedUnproven triaged)
     Checked (Disproven _ _) -> Collapsed (DroppedDisproven triaged)
     NotChecked why -> unsettled (NoVerdict why)
@@ -277,7 +287,7 @@ prTreatment codeOf stated category reviewed triaged = \case
 -- | The severity a treatment adds to the merge verdict: none unless it counts.
 countedSeverity :: Treatment -> Maybe Severity
 countedSeverity = \case
-    Counts severity cap _ -> Just (cappedSeverity severity cap)
+    Counts severity cap _ _ -> Just (cappedSeverity severity cap)
     CountsPending severity -> Just severity
     CountsUnchecked severity _ -> Just severity
     Flagged _ -> Nothing
@@ -286,7 +296,7 @@ countedSeverity = \case
 -- | The severity a treatment shows the finding at.
 shownSeverity :: Treatment -> Severity
 shownSeverity = \case
-    Counts severity cap _ -> cappedSeverity severity cap
+    Counts severity cap _ _ -> cappedSeverity severity cap
     CountsPending severity -> severity
     CountsUnchecked severity _ -> severity
     Flagged BlockingBlocker -> Blocker
@@ -299,6 +309,8 @@ shownSeverity = \case
 data VerifyRefusal
     = -- | Triage did not keep the finding.
       NotKept
+    | -- | A Proven Potential finding with no reach to the line that makes its assumption true.
+      NoAssumption
     | -- | A Proven Major or Blocker with no reach.
       NoReach Severity
     | -- | The quote is not on that line.
@@ -312,19 +324,26 @@ data VerifyRefusal
 -- | The refusal a verdict meets from its finding's triage decision alone, before any file is read.
 verdictRefusal :: Maybe Decision -> Verification -> Maybe VerifyRefusal
 verdictRefusal decision verification = case decision of
-    Just (Kept _ _) -> reachRefusal verification
+    Just (Kept _ category) -> reachRefusal category verification
     Just (Dropped _) -> Just NotKept
     Nothing -> Just NotKept
 
--- | A Proven Major or Blocker must say how input reaches it.
-reachRefusal :: Verification -> Maybe VerifyRefusal
-reachRefusal = \case
-    Proven severity _ Nothing _ -> case blocking severity of
-        Left _ -> Nothing
-        Right _ -> Just (NoReach severity)
+{- | A Proven Potential finding must point at the line that makes its
+assumption true, and a Proven Major or Blocker must say how input reaches it.
+-}
+reachRefusal :: Category -> Verification -> Maybe VerifyRefusal
+reachRefusal category = \case
+    Proven severity _ Nothing _ -> case categoryConfidence category of
+        Just Potential -> Just NoAssumption
+        Just Confirmed -> severityReach severity
+        Nothing -> severityReach severity
     Proven _ _ (Just _) _ -> Nothing
     Unproven _ -> Nothing
     Disproven _ _ -> Nothing
+  where
+    severityReach severity = case blocking severity of
+        Left _ -> Nothing
+        Right _ -> Just (NoReach severity)
 
 {- | Refused unless the quote, trimmed, is part of the evidence's line among
 the file's lines. One line only; a line past the end holds no quote. A
@@ -362,6 +381,8 @@ quoteText (Quote quote) = Text.strip (nonBlankText quote)
 renderRefusal :: VerifyRefusal -> Text
 renderRefusal = \case
     NotKept -> "triage did not keep this finding, so it takes no verdict"
+    NoAssumption ->
+        "a Proven Potential finding needs a reach: the line that makes its assumption true, not the flagged line"
     NoReach severity ->
         "a Proven "
             <> severityText severity

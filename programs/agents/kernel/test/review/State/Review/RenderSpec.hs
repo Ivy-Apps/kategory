@@ -1276,7 +1276,19 @@ spec = describe "State.Review.Render" $ do
     describe "a pr-review" $ do
         it "posts only its Proven findings inline" $
             map (.path) (rendered limiterHunks prReviewView).inline
-                `shouldBe` [limiter, apiTest]
+                `shouldBe` [limiter, limiter, apiTest]
+        it
+            "posts a Proven Potential finding as Confirmed, with the lines its assumption holds at, and reads it back"
+            $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline
+               in [ ( Text.takeWhile (/= '\n') body
+                    , "**Assumption holds at:** `src/limiter.ts:31` → `src/limiter.ts:38`"
+                        `Text.isInfixOf` body
+                    , fmap ((.id) . fst) (parseInline body)
+                    )
+                  | body <- bodies
+                  , "A missing key shares one bucket." `Text.isInfixOf` body
+                  ]
+                    `shouldBe` [("🟡 Minor · 🐛 Bug · Confirmed", True, Just (findingId "1.regressions.4"))]
         it
             "posts a Proven Minor internal data-model finding and a Proven house-rule finding inline"
             $ let modeling =
@@ -1369,7 +1381,7 @@ spec = describe "State.Review.Render" $ do
             $ let summary = (rendered limiterHunks prReviewView).summary
                in map
                     (`Text.isInfixOf` summary)
-                    [ "<summary>Dropped by the verifier (2)</summary>"
+                    [ "<summary>Dropped by the verifier (3)</summary>"
                     , "<summary>Not verified, not counted (1)</summary>"
                     ]
                     `shouldBe` [True, True]
@@ -2541,6 +2553,15 @@ prReviewView =
                     )
                 , (findingId "1.regressions.1", Unproven (reason "No caller passes a window."))
                 , (findingId "1.regressions.2", disproven)
+                ,
+                    ( findingId "1.regressions.4"
+                    , Proven
+                        Minor
+                        (quoted "src/limiter.ts" 38 "key ??")
+                        (Just (Reach (atLine limiter (line 31) :| [atLine limiter (line 38)])))
+                        FixKept
+                    )
+                , (findingId "1.regressions.5", Unproven (reason "No caller sends a blank id."))
                 ]
         , standings = Map.singleton (findingId "1.regressions.3") Settled
         }
@@ -2572,6 +2593,20 @@ prReviewView =
         ,
             ( exposedAt "1.regressions.3" (atLine limiter (line 44)) "Bursts pass the limit."
             , Kept Major (Bug Potential)
+            )
+        ,
+            ( exposedAt
+                "1.regressions.4"
+                (atLine limiter (line 38))
+                "A missing key shares one bucket."
+            , Kept Minor (Bug Potential)
+            )
+        ,
+            ( exposedAt
+                "1.regressions.5"
+                (atLine limiter (line 33))
+                "A blank id skips the limit."
+            , Kept Minor (Bug Potential)
             )
         ]
 

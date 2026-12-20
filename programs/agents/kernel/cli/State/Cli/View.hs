@@ -610,6 +610,7 @@ verifierBrief steps g state agent group = do
             ]
         , exposureLine logged.finding.exposure
         ]
+            <> proofLine logged
             <> Text.lines
                 ( fenced
                     "finding"
@@ -629,6 +630,12 @@ verifierBrief steps g state agent group = do
     exposureLine = \case
         Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
         Finding.Unstated -> "Exposure: unstated"
+    -- A Potential finding is proven only with the line its assumption holds at, so the verifier must know it is one.
+    proofLine logged =
+        [ "Proof: Potential"
+        | Log.Triaged (Kept _ category) <- [logged.triage]
+        , Just Finding.Potential <- [Finding.categoryConfidence category]
+        ]
 
 -- | Where a reviewer or verifier reads the diff, once the review recorded it.
 reviewDirLine :: Maybe Log.Diff -> [Text]

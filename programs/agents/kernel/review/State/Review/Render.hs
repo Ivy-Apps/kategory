@@ -99,6 +99,7 @@ import State.Review.Finding (
     categoryCase,
     categoryConfidence,
     categoryLabel,
+    confirmed,
     coveragePercent,
     dropReasonCase,
     dropReasonCaseLabel,
@@ -140,6 +141,7 @@ import State.Review.Verification (
     Evidence (..),
     GroupStanding,
     Quote (..),
+    Reach (..),
     Treatment,
     Unchecked (..),
     Verification (..),
@@ -481,8 +483,9 @@ keptFindings view =
 
 {- | The one point a kept finding meets its verification: its treatment by
 the view's flow ('treatment', 'prTreatment'), and a Proven one's location
-moved to its evidence's line, which the verifier quoted. Every other
-finding keeps the reviewer's location.
+moved to its evidence's line, which the verifier quoted, and its category
+'confirmed'. Every other finding keeps the reviewer's location and
+category. The treatment reads triage's category.
 -}
 keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
 keptFinding view finding severity category =
@@ -498,16 +501,17 @@ keptFinding view finding severity category =
                     finding.location
                     severity
                     checked
-        , category
+        , category = shownCategory
         }
   where
     checked = checking view.verifications view.standings finding.id
-    location = case checked of
-        Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
-        Checked (Unproven _) -> finding.location
-        Checked (Disproven _ _) -> finding.location
-        NotChecked _ -> finding.location
-        Pending -> finding.location
+    (location, shownCategory) = case checked of
+        Checked (Proven _ evidence _ _) ->
+            (atLine evidence.path evidence.line, confirmed category)
+        Checked (Unproven _) -> (finding.location, category)
+        Checked (Disproven _ _) -> (finding.location, category)
+        NotChecked _ -> (finding.location, category)
+        Pending -> (finding.location, category)
 
 {- | Where the posted review shows a kept finding: inline over lines one hunk
 holds, on its file as a whole, or in the summary alone.
@@ -709,7 +713,7 @@ data Shelf
 -- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
 shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
-    Treatment.Counts severity cap _ -> Just (bySeverity (cappedSeverity severity cap))
+    Treatment.Counts severity cap _ _ -> Just (bySeverity (cappedSeverity severity cap))
     Treatment.CountsPending severity -> Just (bySeverity severity)
     Treatment.CountsUnchecked severity _ -> Just (bySeverity severity)
     Treatment.Flagged _ -> Just Flags
@@ -779,7 +783,7 @@ comment is the one the user wants posted whatever else is cut.
 -}
 priorityOf :: Treatment -> Priority
 priorityOf = \case
-    Treatment.Counts severity cap _ -> case cappedSeverity severity cap of
+    Treatment.Counts severity cap _ _ -> case cappedSeverity severity cap of
         Blocker -> ProvenFinding
         Major -> ProvenFinding
         Minor -> ProvenFinding
@@ -1676,7 +1680,8 @@ impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ _ evidence -> Just (evidenceLine evidence)
+    Treatment.Counts _ _ evidence reach ->
+        Just (evidenceLine evidence <> foldMap assumptionAt reach)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1700,6 +1705,15 @@ evidenceLine :: Evidence -> Text
 evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
   where
     Quote quoted = evidence.quote
+
+{- | Where a proven Potential finding's assumption holds: its reach, each
+location in a code span. On the evidence's line, so 'parseInline' reads the
+comment back unchanged.
+-}
+assumptionAt :: Reach -> Text
+assumptionAt (Reach locations) =
+    " · **Assumption holds at:** "
+        <> Text.intercalate " → " (map (codeSpan . locationText) (toList locations))
 
 evidenceTitle :: Text
 evidenceTitle = "**Evidence:** "
