@@ -70,8 +70,7 @@ wins:
 **Persistence gets the most scrutiny**: a DB schema, a migration, a stored or
 wire format, the data model behind them, any hard-to-reverse decision. A
 Confirmed finding there, or a Potential one the verifier proves, is Major
-at least. The
-commonest is a **data-model violation**, stored or not: a shape that admits
+at least. The commonest is a **data-model violation**, stored or not: a shape that admits
 contradictory records, stores a derivable value (a copy of state another
 owner holds is one), lacks a uniqueness, reference or required-field
 constraint the domain has, or discards a fact that cannot be recovered. A
