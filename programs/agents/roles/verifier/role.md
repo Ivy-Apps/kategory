@@ -80,15 +80,18 @@ the shape the rule forbids. You hand back
    whole line that proves or refutes it, exactly as `git show` prints it.
    Copy the line raw: a `"` stays `"`, never `\"`.
 3. Look for reach: the callers that bring an input to that line,
-   following `git grep` one hop at a time. Blocker and Major need reach;
-   for a schema or config line, reach is the file that reads it. An entry
-   point with no caller, such as a CLI or a script, is its own reach: the
+   following `git grep` one hop at a time. Blocker, Major and a proven
+   Potential finding need reach; for a schema or config line, reach is
+   the file that reads it. An entry point with no caller, such as a CLI or a script, is its own reach: the
    lines that read argv or main, or the workflow step or cron line that
    runs it.
 4. Decide one verdict:
    - `proven`: the line does what the finding says. A data-model or
      rule finding is proven by its shape, the shape the cited rule
-     forbids, never by a runtime failure.
+     forbids, never by a runtime failure. A finding whose line reads
+     `Proof: Potential` is proven only when you also show its assumption
+     holds at the head: put the line that makes it true in reach, never
+     the flagged line. An assumption you cannot show is `unproven`.
    - `disproven`: a line you quote refutes the claim.
    - `unproven`: neither, with the reason.
 5. Rate a proven finding by the bar's Severity: by its impact. You may

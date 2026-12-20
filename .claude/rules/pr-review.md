@@ -21,7 +21,8 @@ accepted. A false one costs the developers' trust.
 - **Block only when certain.** Anything the kernel cannot decide or parse
   falls to the non-blocking side.
 - **The kernel decides, prose names.** Severity caps, the Exposure default
-  and "only Proven counts" are kernel rules, on the first rung of the
+  and "only Proven counts", a Potential finding only with its assumption
+  proven, are kernel rules, on the first rung of the
   [logic ladder](agents-logic-ladder.md), stated in
   [ADR 0025](../../docs/adr/0025-review-shards-on-the-work-graph.md) and
   [ADR 0026](../../docs/adr/0026-strict-review-runs.md). Role prose names
