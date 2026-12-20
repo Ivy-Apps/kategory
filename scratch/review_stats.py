@@ -1,22 +1,28 @@
-"""Summarise a pull request's reviews for a status line."""
+"""Summarise a pull request's reviews for a status line.
+
+Input: the JSON array `gh api repos/<o>/<r>/pulls/<n>/reviews` prints.
+"""
 
 import json
+import os
 import sys
 
 
-def latest_reviewer(reviews: list[dict]) -> str:
-    # GitHub lists reviews oldest first.
-    return reviews[-1]["user"]["login"]
+def reviewer_logins(reviews: list[dict]) -> list[str]:
+    return [r["user"]["login"] for r in reviews]
 
 
-def approval_ratio(reviews: list[dict]) -> float:
-    approved = [r for r in reviews if r["state"] == "APPROVED"]
-    return len(approved) / len(reviews)
+def page_limit() -> int:
+    return int(os.environ.get("REVIEW_PAGE_LIMIT", "100"))
 
 
 def main() -> None:
-    reviews = json.load(sys.stdin)
-    print(f"{latest_reviewer(reviews)} {approval_ratio(reviews):.0%}")
+    reviews = json.load(sys.stdin)[: page_limit()]
+    if not reviews:
+        print("no reviews")
+        return
+    logins = reviewer_logins(reviews)
+    print(f"{logins[-1]} and {len(set(logins)) - 1} others")
 
 
 if __name__ == "__main__":
