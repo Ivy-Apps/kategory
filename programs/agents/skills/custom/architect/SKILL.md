@@ -230,7 +230,8 @@ talk meanwhile.
      to step 4. It fails: remove that line from your notes and go on.
      `command -v python3` prints nothing: say so, give
      `<output dir>/olog.svg` and stop here. Else start the server as a
-     background task:
+     background task. Give it the longest timeout your harness allows
+     (Claude Code: 2 hours):
 
      ```bash
      python3 -I -m http.server <port> \
@@ -241,9 +242,14 @@ talk meanwhile.
      - The range: the ports your instructions give dev servers. They
        name none: 3000-3098.
      - `<port>`: the first port of the range not yet tried this run.
-     - Your instructions name ports the user reaches dev servers on:
-       `<addr>` is `0.0.0.0` and `<host>` is what `hostname` prints.
-       Else `<addr>` is `127.0.0.1` and `<host>` is `localhost`.
+     - Your instructions say the user reaches this machine's dev-server
+       ports from another device, as on a remote box ("only 3000-3099
+       is reachable from the person's devices"): `<addr>` is `0.0.0.0`
+       and `<host>` is what `hostname` prints. A project's own
+       dev-server port, such as "dev server on 5173" in its
+       `CLAUDE.md`, is not that signal.
+     - Else `<addr>` is `127.0.0.1` and `<host>` is `localhost`. The
+       server has no auth: never bind `0.0.0.0` in this case.
   3. Check that the olog answers. Always curl `127.0.0.1`, never
      `<host>`:
 
@@ -254,7 +260,11 @@ talk meanwhile.
        http://127.0.0.1:<port>/<slug>.svg
      ```
 
-     - It passes: write this line in `<notes>/notes.md`:
+     - It passes: check that your background task still runs. Another
+       program on the port may have answered, and ours exits at once
+       when it cannot bind. It stopped: treat the check as failed.
+     - It passes and your task runs: write this line in
+       `<notes>/notes.md`:
        `olog server: task <task id>, link http://<host>:<port>/`.
        `<task id>` is the background task's id, as your harness reports
        it.
@@ -267,9 +277,10 @@ talk meanwhile.
      of the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`),
      also run `open <link>`.
   5. The link lives as long as the task: it is for the talk. You stop
-     the task when the talk ends (Ending). It stopped before that:
-     remove the `olog server` line from your notes. Start a new server
-     only when the user asks.
+     the task when the talk ends (Ending). It ended before that, as
+     its end notice or its timeout says: tell the user the link is
+     down and remove the `olog server` line from your notes. Start a
+     new server only when the user asks.
 
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
@@ -283,12 +294,14 @@ talk meanwhile.
     sends only code through a child engineer.
   1. Make a fresh worktree on a new branch from `origin/main`, as
      Current code (Rules) says: `git fetch origin main`, then
-     `git worktree add -b <branch> <dir> origin/main`. In it, run
+     `git worktree add -b olog-<slug> <dir> origin/main`. In it, run
      `mkdir -p docs/ologs/<slug>`. Copy `<output dir>/olog.d2` and
      `<output dir>/olog.svg` there.
   2. Commit them, push the branch and open a PR, as Doc does.
   3. Record each file: `state artifact <path> --kind notes --label
-     <level> --tier core`. `<level>` is the level of the olog's brief.
+     <level> --tier core`. Record the PR too: `state artifact <pr url>
+     --kind pr --label <level> --tier core`. `<level>` is the level of
+     the olog's brief.
 
 ## Finalize
 
