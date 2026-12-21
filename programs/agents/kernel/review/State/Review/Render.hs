@@ -1702,7 +1702,7 @@ swapProofWord :: Text -> Text -> NonBlank -> NonBlank
 swapProofWord from to text = case Text.splitAt (Text.length from) raw of
     (word, rest)
         | Text.toLower word == Text.toLower from
-            && any (`Text.isPrefixOf` rest) [":", " ", "—"] ->
+            && any (`Text.isPrefixOf` rest) [":", " ", "\x2014"] ->
             knownNonBlank (to <> rest)
     _ -> text
   where
