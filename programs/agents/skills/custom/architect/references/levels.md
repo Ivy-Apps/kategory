@@ -20,7 +20,7 @@ information flows obey one set of principles than fit one architecture.
 | Idea | what we imagine ("tell me the idea", "my idea is") | what is it for? | `idea` |
 | Requirements | the task's requirements: what we need to achieve ("it needs to do X, Y, Z") | what must it do? | `requirements` |
 | Principles | what we care about, and the laws they imply | what must stay true? | `principles` |
-| Information flow | the raw information and how it moves, the paths it takes, regardless of the architecture | what moves where? | `flow` |
+| Information flow | the raw information and how it moves, the paths it takes, regardless of the architecture | what moves where? | `information-flow` |
 | Architecture | the layers, the relationships between layers, and the technical details | how is it organized? | `architecture` |
 | Implementation | the concrete elements | how is it written? | `implementation` |
 

@@ -131,8 +131,8 @@ Note what the answer settled, one note per finding:
 `state note --topic <topic> --label <level> --tier core|useful|archive "<finding>"`.
 
 - The topic is the note's subject, a short name.
-- The level label is the one-word token `levels.md`'s ladder gives, such
-  as `flow`; `--label` repeats, once per level the finding spans.
+- The level label is the single token `levels.md`'s ladder gives, such
+  as `information-flow`; `--label` repeats, once per level the finding spans.
 
 The answer is your final text, after the last tool call.
 
@@ -142,7 +142,7 @@ A later session reads one level back with `state sql`:
 SELECT n.topic, n.text FROM notes n
 JOIN labels l ON l.run_id = n.run_id
   AND l.event_seq = n.id
-WHERE l.label = 'flow'
+WHERE l.label = 'information-flow'
 ```
 
 Join `questions` or `artifacts` on `id` the same way.
@@ -208,7 +208,7 @@ answer, or the user asks for one, `explain` spawns a `category-theorist` in
 the background. Its brief names:
 
 - the subject and the question the olog answers;
-- the level it draws, a `levels.md` ladder token, mostly `flow`;
+- the level it draws, a `levels.md` ladder token, mostly `information-flow`;
 - its sources: notes, files and `path:line`s, by path;
 - an output dir, `<notes>/olog-<slug>/`.
 
