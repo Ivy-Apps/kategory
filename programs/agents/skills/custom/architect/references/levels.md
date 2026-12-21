@@ -30,7 +30,8 @@ The order is partial inside a level: two flows can be incomparable. The
 ladder orders kinds of description, not every pair of them.
 
 "What's the design?" is answered in three parts, in this order. The Idea,
-briefly. The key Principles. The Information flow, in more detail.
+briefly. The key Principles. The Information flow, in more detail. The
+`[Idea]` part opens with no move. The next two parts are `↓ refine`.
 
 ## Moves
 
@@ -188,8 +189,10 @@ It is drawn as an olog, by Spivak's rules, mostly in sets or Haskell types. A bo
 is a type, an arrow a function, a ✓ two paths declared equal. The flow
 obeys the principles: a ✓ in it shows a law holding.
 
-Answer with the olog, or a text diagram of it, then its arrows read as
-sentences. Zoom in on one part with a second, finer olog when asked.
+Answer with a text diagram of the olog, then its arrows read as
+sentences. Add a drawn olog as the skill's Olog section says: only when a
+picture helps or the user asks. Zoom in on one part with a second, finer
+olog when asked.
 
 ## Architecture
 
