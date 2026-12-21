@@ -40,15 +40,10 @@ let
       hspec-discover,
       hspec-golden,
       hspec-hedgehog,
-      http-types,
-      network,
       optparse-applicative,
       process,
       temporary,
       text,
-      unix,
-      wai,
-      warp,
     }:
     mkDerivation {
       pname = "olog";
@@ -71,15 +66,9 @@ let
         base
         bytestring
         containers
-        directory
         filepath
-        http-types
-        network
         process
         text
-        unix
-        wai
-        warp
       ];
       executableHaskellDepends = [
         base
@@ -96,12 +85,9 @@ let
         hspec
         hspec-golden
         hspec-hedgehog
-        http-types
-        network
         process
         temporary
         text
-        unix
       ];
       # The tools `olog render` runs: the checks run the unwrapped binary.
       testToolDepends = [ hspec-discover ] ++ drawTools;

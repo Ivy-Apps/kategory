@@ -9,7 +9,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Olog.D2 (Olog, Refusal, parseOlog)
-import Olog.Store (sourceFile, svgFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.Process (readProcessWithExitCode)
@@ -35,10 +34,10 @@ readOlog file =
             Right source -> either (Left . Refused file) Right (parseOlog source)
 
 {- | Only an olog 'parseOlog' accepts reaches d2: d2 inlines the file or URL
-an @icon@ names into the SVG, which publish serves and save commits.
+an @icon@ names into the SVG, which the user is shown and may commit.
 
 ELK and no version comment: the same d2 draws the same bytes every time, so
-a republish changes the SVG only when the source changed.
+a rerender changes the SVG only when the source changed.
 -}
 render :: FilePath -> IO (Either Failure ())
 render dir =
@@ -47,10 +46,11 @@ render dir =
         Right _ ->
             run "d2" ["--layout=elk", "--omit-version", source, svg] >>= \case
                 Left failure -> pure (Left failure)
-                Right () -> run "rsvg-convert" ["--output", dir </> "olog.png", svg]
+                Right () -> run "rsvg-convert" ["--output", png, svg]
   where
-    source = dir </> sourceFile
-    svg = dir </> svgFile
+    source = dir </> "olog.d2"
+    svg = dir </> "olog.svg"
+    png = dir </> "olog.png"
 
 -- | A tool run to its end, its output dropped unless it fails.
 run :: FilePath -> [String] -> IO (Either Failure ())

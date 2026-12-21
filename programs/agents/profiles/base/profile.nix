@@ -61,7 +61,7 @@
   # a cached folder, `state`, the engineer flow's event log, `vale-house`, vale
   # with the house style for prose (programs/agents/vale), `pr-ci-wait`, the
   # lead's CI wait on a PR, `ast-grep`, structural code search and rewrite,
-  # and `olog`, which checks, draws and serves the category-theorist's ologs.
+  # and `olog`, which checks and draws the category-theorist's ologs.
   # /qa's browser tooling is the `qa` profile's.
   runtime = [
     ctx
