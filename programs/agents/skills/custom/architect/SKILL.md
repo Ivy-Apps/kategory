@@ -81,9 +81,8 @@ The format is how the user reads you. Keep it for every answer.
   configuration entries. A general question may walk several levels in one
   answer, each under its own tag. The walk goes in the move's direction: a
   refine walks top-down, a lift bottom-up.
-- **"What's the design?"** walks the Idea in brief, then the key
-  Principles, then the Information flow in detail. `[Idea]` opens with no
-  move; each next part is `↓ refine`.
+- **"What's the design?"** has a fixed three-part answer: `levels.md`,
+  above Moves.
 - **Fit length and depth to the question and its risk.**
   - The test: does it ask about a whole system or level, such as "how does
     X work"? Then it is general: a long, complete answer.
