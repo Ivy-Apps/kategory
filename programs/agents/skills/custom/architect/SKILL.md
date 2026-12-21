@@ -224,7 +224,10 @@ talk meanwhile.
   serves that folder.
   1. Copy: `mkdir -p <notes>/olog-site`, then
      `cp <output dir>/olog.svg <notes>/olog-site/<slug>.svg`.
-  2. Your notes name a running olog server: skip to step 4.
+  2. Your notes hold an `olog server` line: check that its server still
+     runs. Take `<port>` from its link and run
+     `curl -sf -o /dev/null http://127.0.0.1:<port>/`. It passes: skip
+     to step 4. It fails: remove that line from your notes and go on.
      `command -v python3` prints nothing: say so, give
      `<output dir>/olog.svg` and stop here. Else start the server as a
      background task:
@@ -237,7 +240,7 @@ talk meanwhile.
 
      - The range: the ports your instructions give dev servers. They
        name none: 3000-3098.
-     - `<port>`: the lowest port of the range.
+     - `<port>`: the first port of the range not yet tried this run.
      - Your instructions name ports the user reaches dev servers on:
        `<addr>` is `0.0.0.0` and `<host>` is what `hostname` prints.
        Else `<addr>` is `127.0.0.1` and `<host>` is `localhost`.
@@ -253,8 +256,10 @@ talk meanwhile.
 
      - It passes: write this line in `<notes>/notes.md`:
        `olog server: task <task id>, link http://<host>:<port>/`.
-     - It fails: another program holds the port. Stop that background
-       task. Go back to step 2 with the next port. You are still
+       `<task id>` is the background task's id, as your harness reports
+       it.
+     - It fails: another program holds the port. Stop the background
+       task you just started, by its id. Go back to step 2 with the next port. You are still
        finding the run's one server.
      - No port left in the range: say so, give
        `<output dir>/olog.svg` and stop here.
@@ -269,12 +274,19 @@ talk meanwhile.
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
 - **Keep.** The user asks to keep an olog: it becomes a repo doc.
-  "Keep" already names the doc, so skip Deliver's ask. Then do exactly
-  what Deliver's Doc does, with these files. They are a doc, not code:
-  you commit them yourself, as Doc does.
-  1. On a new branch from `origin/main`, copy `<output dir>/olog.d2`
-     and `<output dir>/olog.svg` into `docs/ologs/<slug>/`.
-  2. Commit them and open a PR, as Doc does.
+  "Keep" already names the doc, so skip Deliver's ask. The run made
+  several ologs and the user's words name none: ask which, through
+  `state ask`, with each slug as an option. Then follow Deliver's Doc
+  with these two changes:
+  - The path is `docs/ologs/<slug>/`. Do not ask the user for one.
+  - These files are a doc, not code. Commit them yourself. Doc's rule
+    sends only code through a child engineer.
+  1. Make a fresh worktree on a new branch from `origin/main`, as
+     Current code (Rules) says: `git fetch origin main`, then
+     `git worktree add -b <branch> <dir> origin/main`. In it, run
+     `mkdir -p docs/ologs/<slug>`. Copy `<output dir>/olog.d2` and
+     `<output dir>/olog.svg` there.
+  2. Commit them, push the branch and open a PR, as Doc does.
   3. Record each file: `state artifact <path> --kind notes --label
      <level> --tier core`. `<level>` is the level of the olog's brief.
 
@@ -381,7 +393,7 @@ prompt.
 ## Ending
 
 `enough` when the user is done. First, if your notes hold an `olog
-server` line, stop that background task. The end names the notes. It
+server` line, stop the background task by the id that line names. The end names the notes. It
 names each design, prompt, issue url, doc, child PR and olog folder
 link the run made. End your last message with them.
 
