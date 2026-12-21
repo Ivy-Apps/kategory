@@ -9,7 +9,16 @@ import Data.Text.IO qualified as Text
 import Olog.Check (report)
 import Olog.D2 (Refusal (..), header)
 import Olog.Render (Failure (..), readOlog, render)
-import Olog.Serve (Port, defaultPort, parsePort, serve)
+import Olog.Serve (
+    Host,
+    Port,
+    defaultHost,
+    defaultPort,
+    hostText,
+    parseHost,
+    parsePort,
+    serve,
+ )
 import Olog.Slug (Slug, parseSlug, slugText)
 import Olog.Store (Missing (..), openStore, publish, save)
 import Options.Applicative hiding (Failure, header)
@@ -28,7 +37,7 @@ data Command
     | Check FilePath
     | Render FilePath
     | Publish Slug FilePath
-    | Serve Port
+    | Serve Host Port
     | Save Slug FilePath
 
 main :: IO ()
@@ -46,12 +55,13 @@ main = do
             publish store slug dir >>= \case
                 Left (Missing file) -> die ("olog: " <> file <> ": missing")
                 Right () -> Text.putStrLn ("/olog/" <> slugText slug <> ".svg")
-        Serve port -> do
+        Serve host port -> do
             store <- openStore
-            -- A supervisor or a test reads the port line as it comes.
+            -- A supervisor or a test reads the URL line as it comes.
             hSetBuffering stdout LineBuffering
-            serve store port $ \bound ->
-                putStrLn ("olog: serving /olog/ on port " <> show bound)
+            serve store host port $ \bound ->
+                putStrLn
+                    ("olog: serving http://" <> hostText host <> ":" <> show bound <> "/olog/")
         Save slug dir -> do
             store <- openStore
             save store slug dir >>= \case
@@ -92,6 +102,14 @@ commands =
                 "Serve the published ologs at /olog/"
                 ( Serve
                     <$> option
+                        (maybeReader parseHost)
+                        ( long "host"
+                            <> metavar "ADDR"
+                            <> value defaultHost
+                            <> showDefaultWith hostText
+                            <> help "The IPv4 address to listen on"
+                        )
+                    <*> option
                         (maybeReader parsePort)
                         ( long "port"
                             <> metavar "PORT"

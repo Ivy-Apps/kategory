@@ -2,6 +2,10 @@
 draws one. Read only, so GET and HEAD alone.
 -}
 module Olog.Serve (
+    Host (..),
+    parseHost,
+    defaultHost,
+    hostText,
     Port (..),
     parsePort,
     defaultPort,
@@ -20,10 +24,12 @@ module Olog.Serve (
 import Control.Exception (bracketOnError)
 import Data.ByteString qualified as Strict
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Char (isDigit)
+import Data.List (intercalate)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Data.Word (Word16)
+import Data.Word (Word16, Word8)
 import Network.HTTP.Types (
     Method,
     ResponseHeaders,
@@ -57,6 +63,36 @@ import Olog.Slug (Slug, parseSlug, slugText)
 import Olog.Store (Store, published, readSvg)
 import Text.Read (readMaybe)
 
+{- | The IPv4 address to listen on, as its four octets. IPv4 only: the
+loopback default and a tailnet address both are.
+-}
+newtype Host = Host (Word8, Word8, Word8, Word8)
+    deriving stock (Eq, Show)
+
+{- | A dotted quad in canonical decimal, as @127.0.0.1@: no leading zero,
+which @inet_aton@ would read as octal, no sign or space.
+-}
+parseHost :: String -> Maybe Host
+parseHost raw = case traverse octet (splitOn '.' raw) of
+    Just [a, b, c, d] -> Just (Host (a, b, c, d))
+    _ -> Nothing
+  where
+    octet part = case readMaybe @Integer part of
+        Just n | all isDigit part, show n == part, n <= 255 -> Just (fromIntegral n)
+        _ -> Nothing
+    splitOn separator text = case break (== separator) text of
+        (part, []) -> [part]
+        (part, _ : rest) -> part : splitOn separator rest
+
+{- | Loopback: no other machine reaches the ologs unless the host opens
+them with @--host@, the address it trusts.
+-}
+defaultHost :: Host
+defaultHost = Host (127, 0, 0, 1)
+
+hostText :: Host -> String
+hostText (Host (a, b, c, d)) = intercalate "." (map show [a, b, c, d])
+
 -- | A TCP port, 0 for any free one.
 newtype Port = Port Word16
     deriving stock (Eq, Show)
@@ -72,12 +108,12 @@ or a person starting @olog serve@ never picks it.
 defaultPort :: Port
 defaultPort = Port 3098
 
-{- | Serves until killed. On every address: the host's firewall keeps the
-port to the tailnet. Calls @bound@ with the port it got once listening.
+{- | Serves on @host@ until killed. Calls @bound@ with the port it got once
+listening.
 -}
-serve :: Store -> Port -> (PortNumber -> IO ()) -> IO ()
-serve store port bound = do
-    sock <- listening port
+serve :: Store -> Host -> Port -> (PortNumber -> IO ()) -> IO ()
+serve store host port bound = do
+    sock <- listening host port
     bound =<< portOf sock
     runSettingsSocket defaultSettings sock (app store)
   where
@@ -86,14 +122,14 @@ serve store port bound = do
             SockAddrInet number _ -> pure number
             other -> ioError (userError ("olog: bound to " <> show other))
 
-listening :: Port -> IO Socket
-listening (Port port) =
+listening :: Host -> Port -> IO Socket
+listening (Host address) (Port port) =
     bracketOnError (socket AF_INET Stream defaultProtocol) Socket.close $ \sock -> do
         -- A restart may bind while the last one's connections linger.
         setSocketOption sock ReuseAddr 1
         Socket.bind
             sock
-            (SockAddrInet (fromIntegral port) (tupleToHostAddress (0, 0, 0, 0)))
+            (SockAddrInet (fromIntegral port) (tupleToHostAddress address))
         Socket.listen sock maxListenQueue
         pure sock
 

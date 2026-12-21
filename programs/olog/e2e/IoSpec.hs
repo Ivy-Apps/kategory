@@ -3,11 +3,12 @@
 -}
 module IoSpec (spec) where
 
-import Control.Exception (bracket)
+import Control.Exception (IOException, bracket, try)
 import Control.Monad (forM_)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.List (sort, stripPrefix)
+import Data.Word (Word8)
 import Network.Socket (
     Family (AF_INET),
     SockAddr (SockAddrInet),
@@ -128,25 +129,30 @@ spec = describe "olog's files and server" $ do
                 ["..", "a/b", "-a"]
         codes `shouldBe` replicate 3 (ExitFailure 2)
 
-    it "serves the index and a published drawing" $ withOlog $ \tmp work run -> do
+    it "serves the index and a published drawing on loopback" $ withOlog $ \tmp work run -> do
         _ <- run ["publish", "levels", work]
         svg <- ByteString.readFile (work </> "olog.svg")
-        env <- dataEnv (tmp </> "data")
-        let server = (proc bin ["serve", "--port", "0"]) {env = Just env, std_out = CreatePipe}
-        bracket (createProcess server) cleanupProcess $ \case
-            (_, Just out, _, _) -> do
-                line <- hGetLine out
-                case read <$> stripPrefix "olog: serving /olog/ on port " line of
-                    Nothing -> fail ("olog serve said: " <> line)
-                    Just port -> do
-                        index <- get port "/olog/"
-                        drawing <- get port "/olog/levels.svg"
-                        Char8.unpack index `shouldContain` "<a href=\"levels.svg\">levels</a>"
-                        Char8.unpack (fst (ByteString.breakSubstring "\r\n" drawing))
-                            `shouldBe` "HTTP/1.0 200 OK"
-                        snd (ByteString.breakSubstring "\r\n\r\n" drawing)
-                            `shouldBe` "\r\n\r\n" <> svg
-            _ -> fail "olog serve has no stdout"
+        withServer bin tmp [] $ \host port -> do
+            index <- get loopback port "/olog/"
+            drawing <- get loopback port "/olog/levels.svg"
+            -- 0.0.0.0 would answer on every loopback address.
+            elsewhere <- try @IOException (get otherLoopback port "/olog/")
+            host `shouldBe` "127.0.0.1"
+            Char8.unpack index `shouldContain` "<a href=\"levels.svg\">levels</a>"
+            Char8.unpack (fst (ByteString.breakSubstring "\r\n" drawing))
+                `shouldBe` "HTTP/1.0 200 OK"
+            snd (ByteString.breakSubstring "\r\n\r\n" drawing)
+                `shouldBe` "\r\n\r\n" <> svg
+            either (const "refused") Char8.unpack elsewhere `shouldBe` "refused"
+
+    it "serves on the --host address only" $ withOlog $ \tmp _ _ ->
+        withServer bin tmp ["--host", "127.0.0.2"] $ \host port -> do
+            there <- get otherLoopback port "/olog/"
+            elsewhere <- try @IOException (get loopback port "/olog/")
+            host `shouldBe` "127.0.0.2"
+            Char8.unpack (fst (ByteString.breakSubstring "\r\n" there))
+                `shouldBe` "HTTP/1.0 200 OK"
+            either (const "refused") Char8.unpack elsewhere `shouldBe` "refused"
 
 {- | Tails that would make d2 read a local file into the SVG: an icon, one
 hidden from a line-by-line reader by a block string, and an import.
@@ -176,13 +182,36 @@ dataEnv dataHome =
     (("XDG_DATA_HOME", dataHome) :) . filter ((/= "XDG_DATA_HOME") . fst)
         <$> getEnvironment
 
--- | One HTTP/1.0 GET on localhost, its whole response: the server closes.
-get :: Int -> String -> IO ByteString.ByteString
-get port path =
+{- | The @olog@ at @bin@ serving on any free port with these extra
+arguments, its store in @tmp@, given the host and port its first line names.
+-}
+withServer ::
+    FilePath -> FilePath -> [String] -> (String -> Int -> IO a) -> IO a
+withServer bin tmp args act = do
+    env <- dataEnv (tmp </> "data")
+    let server =
+            (proc bin (["serve", "--port", "0"] <> args))
+                { env = Just env
+                , std_out = CreatePipe
+                }
+    bracket (createProcess server) cleanupProcess $ \case
+        (_, Just out, _, _) -> do
+            line <- hGetLine out
+            case break (== ':') <$> stripPrefix "olog: serving http://" line of
+                Just (host, ':' : rest) -> act host (read (takeWhile (/= '/') rest))
+                _ -> fail ("olog serve said: " <> line)
+        _ -> fail "olog serve has no stdout"
+
+-- | Two loopback addresses: Linux routes all of 127.0.0.0/8 to @lo@.
+loopback, otherLoopback :: (Word8, Word8, Word8, Word8)
+loopback = (127, 0, 0, 1)
+otherLoopback = (127, 0, 0, 2)
+
+-- | One HTTP/1.0 GET, its whole response: the server closes.
+get :: (Word8, Word8, Word8, Word8) -> Int -> String -> IO ByteString.ByteString
+get address port path =
     bracket (socket AF_INET Stream defaultProtocol) Socket.close $ \sock -> do
-        connect
-            sock
-            (SockAddrInet (fromIntegral port) (tupleToHostAddress (127, 0, 0, 1)))
+        connect sock (SockAddrInet (fromIntegral port) (tupleToHostAddress address))
         sendAll sock (Char8.pack ("GET " <> path <> " HTTP/1.0\r\n\r\n"))
         readAll sock
   where

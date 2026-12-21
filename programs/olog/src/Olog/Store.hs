@@ -1,11 +1,14 @@
 {- | The published ologs: one directory per slug under the data dir, each
-holding 'ologFiles'. The only module that knows that layout.
+holding 'sourceFile' and 'svgFile'. The only module that knows that layout,
+and the one source of an olog dir's file names.
 -}
 module Olog.Store (
     Store,
     Missing (..),
     openStore,
     storeAt,
+    sourceFile,
+    svgFile,
     publish,
     save,
     published,
@@ -117,8 +120,13 @@ copyOlog from to = do
 server may sit on a shared network.
 -}
 ologFiles :: [FilePath]
-ologFiles = ["olog.d2", svgFile]
+ologFiles = [sourceFile, svgFile]
 
+-- | An olog dir's D2 source.
+sourceFile :: FilePath
+sourceFile = "olog.d2"
+
+-- | An olog dir's drawing, drawn from 'sourceFile'.
 svgFile :: FilePath
 svgFile = "olog.svg"
 

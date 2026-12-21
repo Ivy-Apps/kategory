@@ -71,7 +71,8 @@
       # as the systemd user unit `state-listener.service` (Linux only).
       homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
       # `services.olog.enable = true` keeps `olog serve` running as the
-      # systemd user unit `olog.service` (Linux only).
+      # systemd user unit `olog.service` (Linux only), on loopback unless
+      # `services.olog.address` opens it.
       homeModules.olog = import ./adapters/olog.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
@@ -388,7 +389,7 @@
             service = "olog";
             expected = [
               "Type=exec"
-              "ExecStart=${ours.olog}/bin/olog serve"
+              "ExecStart=${ours.olog}/bin/olog serve --host 127.0.0.1"
               "Restart=on-failure"
               "RestartSec=5"
               "WantedBy=default.target"

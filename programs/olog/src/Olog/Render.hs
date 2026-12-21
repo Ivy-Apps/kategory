@@ -9,6 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Olog.D2 (Olog, Refusal, parseOlog)
+import Olog.Store (sourceFile, svgFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.Process (readProcessWithExitCode)
@@ -48,8 +49,8 @@ render dir =
                 Left failure -> pure (Left failure)
                 Right () -> run "rsvg-convert" ["--output", dir </> "olog.png", svg]
   where
-    source = dir </> "olog.d2"
-    svg = dir </> "olog.svg"
+    source = dir </> sourceFile
+    svg = dir </> svgFile
 
 -- | A tool run to its end, its output dropped unless it fails.
 run :: FilePath -> [String] -> IO (Either Failure ())
