@@ -214,22 +214,94 @@ answer, or the user asks for one, `explain` spawns it in the background,
 Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
 
-- **Relay.** Its line 1 is `READY <output dir> /olog/<slug>.svg`, a path
-  `olog serve` serves on port 3098. Check it runs:
-  `systemctl --user is-active olog`. Active: relay
-  `http://<host>:3098/olog/<slug>.svg`, `<host>` from `hostname`. Else say
-  so and give `<output dir>/olog.svg`.
+- **Relay.** Its line 1 is `READY <output dir>` or `FAILED <why>`.
+  `FAILED`: there is no `olog.svg`. Send the user that line and stop
+  here. `READY`: do the steps below.
+
+  One folder per run, `<notes>/olog-site/`, holds the run's ologs. It
+  holds only copies of `olog.svg`. Never put notes or a symlink in it:
+  the server follows symlinks out of the folder. One server per run
+  serves that folder.
+  1. Copy: `mkdir -p <notes>/olog-site`, then
+     `cp <output dir>/olog.svg <notes>/olog-site/<slug>.svg`.
+  2. Your notes hold an `olog server` line: check that its server still
+     runs. Take `<port>` from its link and run
+     `curl -sf -o /dev/null http://127.0.0.1:<port>/`. It passes: skip
+     to step 4. It fails: remove that line from your notes and go on.
+     `command -v python3` prints nothing: say so, give
+     `<output dir>/olog.svg` and stop here. Else start the server as a
+     background task. Give it the longest timeout your harness allows
+     (Claude Code: 2 hours):
+
+     ```bash
+     python3 -I -m http.server <port> \
+       --bind <addr> \
+       --directory <notes>/olog-site
+     ```
+
+     - The range: the ports your instructions give dev servers. They
+       name none: 3000-3098.
+     - `<port>`: the first port of the range not yet tried this run.
+     - Your instructions say the user reaches this machine's dev-server
+       ports from another device, as on a remote box ("only 3000-3099
+       is reachable from the person's devices"): `<addr>` is `0.0.0.0`
+       and `<host>` is what `hostname` prints. A project's own
+       dev-server port, such as "dev server on 5173" in its
+       `CLAUDE.md`, is not that signal.
+     - Else `<addr>` is `127.0.0.1` and `<host>` is `localhost`. The
+       server has no auth: never bind `0.0.0.0` in this case.
+  3. Check that the olog answers. Always curl `127.0.0.1`, never
+     `<host>`:
+
+     ```bash
+     curl -sf --retry 5 \
+       --retry-connrefused \
+       --retry-delay 1 -o /dev/null \
+       http://127.0.0.1:<port>/<slug>.svg
+     ```
+
+     - It passes: check that your background task still runs. Another
+       program on the port may have answered, and ours exits at once
+       when it cannot bind. It stopped: treat the check as failed.
+     - It passes and your task runs: write this line in
+       `<notes>/notes.md`:
+       `olog server: task <task id>, link http://<host>:<port>/`.
+       `<task id>` is the background task's id, as your harness reports
+       it.
+     - It fails: another program holds the port. Stop the background
+       task you just started, by its id. Go back to step 2 with the
+       next port. You are still finding the run's one server.
+     - No port left in the range: say so, give
+       `<output dir>/olog.svg` and stop here.
+  4. Send the folder link, `http://<host>:<port>/`. It lists every olog
+     of the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`),
+     also run `open <link>`.
+  5. The link lives as long as the task: it is for the talk. You stop
+     the task when the talk ends (Ending). It ended before that, as
+     its end notice or its timeout says: tell the user the link is
+     down and remove the `olog server` line from your notes. Start a
+     new server only when the user asks.
 
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
-- **Keep.** When the user asks to keep one, take `<slug>` from its READY
-  line, then:
-  1. `git fetch origin main`, then
-     `git worktree add -b olog-<slug> <dir> origin/main`.
-  2. In `<dir>`: `olog save <slug> docs/ologs/<slug>/`, commit, push and
-     `gh pr create`.
-  3. Record the PR, not the dir:
-     `state artifact <pr url> --kind pr --label <level> --tier core`.
+- **Keep.** The user asks to keep an olog: it becomes a repo doc.
+  "Keep" already names the doc, so skip Deliver's ask. The run made
+  several ologs and the user's words name none: ask which, through
+  `state ask`, with each slug as an option. Then follow Deliver's Doc
+  with these two changes:
+  - The path is `docs/ologs/<slug>/`. Do not ask the user for one.
+  - These files are a doc, not code. Commit them yourself. Doc's rule
+    sends only code through a child engineer.
+  1. Make a fresh worktree on a new branch from `origin/main`, as
+     Current code (Rules) says: `git fetch origin main`, then
+     `git worktree add -b olog-<slug> <dir> origin/main`. In it, run
+     `mkdir -p docs/ologs/<slug>`. Copy `<output dir>/olog.d2` and
+     `<output dir>/olog.svg` there.
+  2. Commit them, push the branch and open a PR, as Doc does.
+  3. Record each file: `state artifact <path> --kind notes --label
+     <level> --tier core`. Record the PR too: `state artifact <pr url>
+     --kind pr --label <level> --tier core`. `<level>` is the level of
+     the olog's brief.
 
 ## Finalize
 
@@ -333,9 +405,11 @@ prompt.
 
 ## Ending
 
-`enough` when the user is done. The end names the notes and each design,
-prompt, issue url, doc and child PR the run made. End your last message
-with them.
+`enough` when the user is done. First, if your notes hold an `olog
+server` line, stop the background task by the id that line names. The
+end names the notes. It names each design, prompt, issue url, doc,
+child PR and olog folder link the run made. End your last message with
+them.
 
 ## Rules
 

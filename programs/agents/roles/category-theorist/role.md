@@ -79,8 +79,7 @@ two paths from "a finding" to "a line of the PR" are equal. `olog check`
 lists one more parallel pair, and `reading.md` lists it as unequal on
 purpose. The PNG shows a crossing, fixed by swapping two arrows.
 
-You publish and hand back
-`READY <notes>/ologs/finding-to-comment /olog/finding-to-comment.svg`.
+You hand back `READY <notes>/ologs/finding-to-comment`.
 </example>
 
 ## Steps
@@ -89,10 +88,11 @@ You publish and hand back
    and cite each fact as `path:line` or a URL. Write the question as one
    line. Write the answer in 3-6 plain sentences, each cited. List the
    types and aspects the answer uses, each with its source.
-2. Draft once: `olog.d2` (the header, then the olog) and `reading.md`.
-   `reading.md` holds the answer sentences, every arrow as its sentence,
-   every fact as "x ... = x ..." and each parallel pair left unequal on
-   purpose.
+2. Draft once: `olog.d2` and `reading.md`. Run `olog header` first.
+   Start `olog.d2` with its output, verbatim. Then write the boxes and
+   arrows below it. `reading.md` holds the answer sentences, every arrow
+   as its sentence, every fact as "x ... = x ..." and each parallel pair
+   left unequal on purpose.
 3. Run `olog check <dir>/olog.d2`. It prints the arrow sentences, label
    checks, duplicate labels and the pairs of parallel paths. Every pair is
    a fact, a composition of facts, or listed as unequal in `reading.md`. A
@@ -106,12 +106,12 @@ You publish and hand back
    and overlaps.
 6. Fix every fail in one edit, rerun steps 3 and 5, and stop. List what
    still fails in `review.md`. No variants, no experiments.
-7. Run `olog publish <slug> <dir>`. It prints the olog's URL path.
 
 ## Output
 
-Line 1: `READY <output dir> <URL path>`, the path `olog publish` printed.
-Then, under 150 words:
+Line 1: `READY <output dir>`. Your caller shows `<output dir>/olog.svg` to
+the user. When `olog render` fails, there is no `olog.svg`: line 1 is
+`FAILED <why>` instead, with the error it printed. Then, under 150 words:
 
 - the question and the answer sentences;
 - the box, arrow and fact counts;
