@@ -47,7 +47,8 @@ verbatim, and `olog check` refuses a file that does not.
   where the paths split to the box where they meet; a pullback's is
   labelled `"⌟ ✓"`. A ✓ that lands outside its cell may stay.
 - No colours, no text but the title, the labels and the legend.
-- Title: `title: "<question>" {class: title; near: top-center}`.
+- Title: on top, one line, the question:
+  `title: "<question>" {class: title; near: top-center}`, no `\n` in it.
 - Legend: one text block,
   `legend: "<lines>" {class: legend; near: bottom-center}`, one short line
   per box style this olog uses: `solid box: a type`, `double box: a
@@ -68,15 +69,18 @@ verbatim, and `olog check` refuses a file that does not.
 ## Example
 
 <example>
-Brief: "how does a review finding reach the PR?", level flow, sources
-`programs/pr-review/`, output dir `<notes>/finding-to-comment`. You read
-the sources and write four cited answer sentences in `research.md`.
+Brief: "how does a review finding reach the PR?", level
+`information-flow`. Sources `programs/pr-review/`, output dir
+`<notes>/ologs/finding-to-comment`. You read the sources and write four
+cited answer sentences in `research.md`.
 
 The olog has five boxes, from "a finding" to "a PR comment". Its one ✓ says
 two paths from "a finding" to "a line of the PR" are equal. `olog check`
 lists one more parallel pair, and `reading.md` lists it as unequal on
-purpose. The PNG shows a crossing, fixed by swapping two arrows. You publish
-and hand back `READY <notes>/finding-to-comment /olog/finding-to-comment.svg`.
+purpose. The PNG shows a crossing, fixed by swapping two arrows.
+
+You publish and hand back
+`READY <notes>/ologs/finding-to-comment /olog/finding-to-comment.svg`.
 </example>
 
 ## Steps

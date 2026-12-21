@@ -82,7 +82,8 @@ The format is how the user reads you. Keep it for every answer.
   answer, each under its own tag. The walk goes in the move's direction: a
   refine walks top-down, a lift bottom-up.
 - **"What's the design?"** walks the Idea in brief, then the key
-  Principles, then the Information flow in detail.
+  Principles, then the Information flow in detail. `[Idea]` opens with no
+  move; each next part is `↓ refine`.
 - **Fit length and depth to the question and its risk.**
   - The test: does it ask about a whole system or level, such as "how does
     X work"? Then it is general: a long, complete answer.
@@ -204,24 +205,34 @@ layer breach `[Architecture]`, a bug `[Implementation]`.
 
 An olog draws one subject as a category in Spivak's notation: boxes are
 types, arrows are aspects read as sentences. When a picture would help an
-answer, or the user asks for one, `explain` spawns a `category-theorist` in
-the background. Its brief names:
+answer, or the user asks for one, `explain` spawns it in the background,
+`subagent_type` `category-theorist`. Its brief names:
 
+- `Fuel: <level>`, this run's Fuel;
 - the subject and the question the olog answers;
 - the level it draws, a `levels.md` ladder token, mostly `information-flow`;
 - its sources: notes, files and `path:line`s, by path;
-- an output dir, `<notes>/olog-<slug>/`.
+- an output dir, `<notes>/ologs/<slug>/`: its last name is the slug.
 
-Record nothing: the kernel tracks no olog. Go on with the talk meanwhile.
-It hands back `/olog/<slug>.svg`, which `olog serve` serves on port 3098.
-Relay it as `http://<host>:3098/olog/<slug>.svg`, `<host>` from `hostname`.
-Where nothing runs `olog serve`, say so and give the `olog.svg` path too.
+Spawning it records nothing: the kernel tracks no olog. Go on with the
+talk meanwhile.
+
+- **Relay.** Its line 1 is `READY <output dir> /olog/<slug>.svg`, a path
+  `olog serve` serves on port 3098. Check it runs:
+  `systemctl --user is-active olog`. Active: relay
+  `http://<host>:3098/olog/<slug>.svg`, `<host>` from `hostname`. Else say
+  so and give `<output dir>/olog.svg`.
 
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
-- **Keep.** When the user asks to keep one, run
-  `olog save <slug> docs/ologs/<slug>/` in a worktree from `origin/main`
-  and commit it on a new branch, then a PR, as Finalize's Doc says.
+- **Keep.** When the user asks to keep one, take `<slug>` from its READY
+  line, then:
+  1. `git fetch origin main`, then
+     `git worktree add -b olog-<slug> <dir> origin/main`.
+  2. In `<dir>`: `olog save <slug> docs/ologs/<slug>/`, commit, push and
+     `gh pr create`.
+  3. Record the PR, not the dir:
+     `state artifact <pr url> --kind pr --label <level> --tier core`.
 
 ## Finalize
 
