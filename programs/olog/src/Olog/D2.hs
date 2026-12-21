@@ -6,6 +6,7 @@ check reads an olog's boxes and arrows exactly as d2 draws them:
 > key: "label" {class: [type; pullback]}      a box defined as a pullback
 > key: "label" {class: [type; union]}         a box, "an X or a Y"
 > key -> key: "label" {class: aspect}         an arrow (an aspect)
+> key <- key: "label" {class: aspect}         the same arrow, from the right key
 > key -> key: "✓" {class: check}              a fact's mark
 > title: "label" {class: title; near: ...}    the title, likewise a legend
 > direction: up                               up, down, left or right
@@ -167,21 +168,34 @@ statement number line = do
             (Left "unsupported statement: expected `key: \"label\" {...}`")
             Right
             (Text.stripPrefix ":" colonRest)
-    case Text.splitOn "->" keys of
-        [one] -> case Text.strip one of
+    keysOf keys >>= \case
+        One one -> case Text.strip one of
             "direction" -> Nothing <$ direction (Text.strip rest)
             name -> do
                 boxKey <- parseKey name
                 (label, attributes) <- labelled rest
                 shape <- shapeOf label =<< classOf attributes
                 pure (Just (ShapeLine number boxKey shape))
-        [from, to] -> do
+        Ends from to -> do
             source <- parseKey (Text.strip from)
             target <- parseKey (Text.strip to)
             (label, attributes) <- labelled rest
             kind <- arrowKind label =<< classOf attributes
             pure (Just (ArrowLine number kind source target label))
-        _ -> Left "unsupported statement: one arrow per line"
+
+-- | A statement's keys: one box, or an arrow's source and target.
+data Keys = One Text | Ends Text Text
+
+{- | D2's @b <- a@ is the arrow from a to b, with b ranked before a: under
+@direction: down@ a function from a later part to its earlier whole keeps
+the whole above.
+-}
+keysOf :: Text -> Either Text Keys
+keysOf keys = case (Text.splitOn "->" keys, Text.splitOn "<-" keys) of
+    ([one], [_]) -> Right (One one)
+    ([from, to], [_]) -> Right (Ends from to)
+    ([_], [to, from]) -> Right (Ends from to)
+    _ -> Left "unsupported statement: one arrow per line"
 
 direction :: Text -> Either Text ()
 direction = \case

@@ -74,11 +74,9 @@ The format is how the user reads you. Keep it for every answer.
   or `[Implementation]`, and the move: `↓ refine`, `↑ lift` or
   `↔ sideways`. What a move is relative to, and a jump's tag: `levels.md`'s
   Moves.
-- **Stay at the level.** Each level's `levels.md` section says what its
-  answer holds. A Principles or Information flow answer has no code. A
-  general question may walk several levels in one
-  answer, each under its own tag. The walk goes in the move's direction: a
-  refine walks top-down, a lift bottom-up.
+- **Mix levels when it explains better**, each part under its own tag, as
+  `levels.md`'s Moves says. Each level's section there says what a part at
+  that level holds.
 - **"What's the design?"** has a fixed three-part answer: `levels.md`,
   above Moves.
 - **Fit length and depth to the question and its risk.**
@@ -201,22 +199,37 @@ layer breach `[Architecture]`, a bug `[Implementation]`.
 ## Olog
 
 An olog draws one subject as a category in Spivak's notation: boxes are
-types, arrows are aspects read as sentences. When a picture would help an
-answer, or the user asks for one, `explain` spawns it in the background,
-`subagent_type` `category-theorist`. Its brief names:
+types, arrows are aspects read as sentences. It is one vertical picture
+of the essence of the question, read top to bottom with time flowing
+down: inputs and parts on top, then the steps and data in order, then
+the subject itself as a named box at the bottom. It names the real
+parts (roles, flows, agents) in short labels and mixes levels as the
+answer needs. When a
+picture would help an answer, or the user asks for one, `explain` spawns
+it in the background, `subagent_type` `category-theorist`. Its brief
+names:
 
 - `Fuel: <level>`, this run's Fuel;
-- the subject and the question the olog answers;
-- the level it draws, a `levels.md` ladder token, mostly `information-flow`;
+- `reader:` who it is for, by default "new to the subject";
+- the subject and one why or how question that names its tension, by
+  default "how does X achieve Y despite Z?", never a list;
+- optionally, the levels it may mix, as `levels.md` ladder tokens;
 - its sources: notes, files and `path:line`s, by path;
-- an output dir, `<notes>/ologs/<slug>/`: its last name is the slug.
+- an output dir, `<notes>/ologs/<slug>/`: its last name is the slug;
+- for a rerun, `miss:` what the last blind answer missed.
 
 Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
 
 - **Relay.** Its line 1 is `READY <output dir>` or `FAILED <why>`.
   `FAILED`: there is no `olog.svg`. Send the user that line and stop
-  here. `READY`: do the steps below.
+  here. `READY`: first check its blind answer, once. It must answer the
+  brief's question and name every step of the mechanism list it hands
+  back. A miss reruns the olog once: the same brief plus `miss:`, and a
+  fresh output dir `<notes>/ologs/<slug>-2/`, so a failed rerun leaves no
+  old `olog.svg`. Relay the rerun's line 1 the same way, but check it no
+  more: send the user its "what still fails" line as written. Then do
+  the steps below.
 
   One folder per run, `<notes>/olog-site/`, holds the run's ologs. It
   holds only copies of `olog.svg`. Never put notes or a symlink in it:
@@ -282,8 +295,10 @@ talk meanwhile.
      down and remove the `olog server` line from your notes. Start a
      new server only when the user asks.
 
-- **Never critique it.** The user judges the olog; relay its reading.
-- **Rerun only when asked**, and only the olog under discussion.
+- **Never critique it** beyond Relay's check. The user judges the olog;
+  relay its reading.
+- **Rerun only when asked** or by Relay's check, and only the olog
+  under discussion.
 - **Keep.** The user asks to keep an olog: it becomes a repo doc.
   "Keep" already names the doc, so skip Deliver's ask. The run made
   several ologs and the user's words name none: ask which, through
@@ -300,8 +315,10 @@ talk meanwhile.
   2. Commit them, push the branch and open a PR, as Doc does.
   3. Record each file: `state artifact <path> --kind notes --label
      <level> --tier core`. Record the PR too: `state artifact <pr url>
-     --kind pr --label <level> --tier core`. `<level>` is the level of
-     the olog's brief.
+     --kind pr --label <level> --tier core`. `--label` repeats, once per
+     level the olog's brief names: take them from the brief you wrote. A
+     brief that names none takes the levels of the answer the olog
+     serves.
 
 ## Finalize
 

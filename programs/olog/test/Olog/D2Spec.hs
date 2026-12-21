@@ -111,6 +111,10 @@ spec = do
         it "nests an attribute block" $
             refused "c: \"a c\" {class: type; style: {opacity: 1}}"
         it "chains arrows" $ refused "a -> b -> a: \"has\" {class: aspect}"
+        it "chains reversed arrows" $ refused "a <- b <- a: \"has\" {class: aspect}"
+        it "points both ways" $ refused "a <-> b: \"has\" {class: aspect}"
+        it "reverses an arrow to an unknown box" $
+            refused "c <- a: \"has\" {class: aspect}"
         it "draws an undirected edge" $ refused "a -- b: \"has\" {class: aspect}"
         it "names an unknown box" $ refused "a -> c: \"has\" {class: aspect}"
         it "ends an arrow at a title" $ do
