@@ -214,22 +214,49 @@ answer, or the user asks for one, `explain` spawns it in the background,
 Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
 
-- **Relay.** Its line 1 is `READY <output dir> /olog/<slug>.svg`, a path
-  `olog serve` serves on port 3098. Check it runs:
-  `systemctl --user is-active olog`. Active: relay
-  `http://<host>:3098/olog/<slug>.svg`, `<host>` from `hostname`. Else say
-  so and give `<output dir>/olog.svg`.
+- **Relay.** Its line 1 is `READY <output dir>`. One folder per run,
+  `<notes>/olog-site/`, serves the run's ologs. It holds only copies of
+  `olog.svg`. Never put notes or a symlink in it: the server follows
+  symlinks out of the folder.
+  1. Copy: `mkdir -p <notes>/olog-site`, then
+     `cp <output dir>/olog.svg <notes>/olog-site/<slug>.svg`.
+  2. Serve, once per run, as a background task:
+
+     ```bash
+     python3 -I -m http.server <port> \
+       --bind <addr> \
+       --directory <notes>/olog-site
+     ```
+
+     - `<port>`: the lowest port of the range your instructions give dev
+       servers, else 3000.
+     - Your instructions name ports the user reaches dev servers on:
+       `<addr>` is `0.0.0.0` and `<host>` is what `hostname` prints. Else
+       `<addr>` is `127.0.0.1` and `<host>` is `localhost`.
+  3. Check that the olog answers:
+
+     ```bash
+     curl -sf --retry 5 \
+       --retry-connrefused \
+       --retry-delay 1 -o /dev/null \
+       http://<host>:<port>/<slug>.svg
+     ```
+
+     It fails: stop that task, then serve and check on the next port. No
+     port left in the range (3098 without one), or no `python3`: say so
+     and give `<output dir>/olog.svg`.
+  4. Send the folder link, `http://<host>:<port>/`: it lists every olog of
+     the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`), also
+     run `open <link>`.
+  5. The link lives as long as the task: it is for the talk. Once it
+     stops, serve again only when the user asks.
 
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
-- **Keep.** When the user asks to keep one, take `<slug>` from its READY
-  line, then:
-  1. `git fetch origin main`, then
-     `git worktree add -b olog-<slug> <dir> origin/main`.
-  2. In `<dir>`: `olog save <slug> docs/ologs/<slug>/`, commit, push and
-     `gh pr create`.
-  3. Record the PR, not the dir:
-     `state artifact <pr url> --kind pr --label <level> --tier core`.
+- **Keep.** When the user asks to keep one, it is a repo doc: on the
+  new branch Deliver's Doc says, copy `<output dir>/olog.d2` and
+  `<output dir>/olog.svg` into `docs/ologs/<slug>/`. Commit, PR and record
+  them as Doc says.
 
 ## Finalize
 
@@ -333,9 +360,9 @@ prompt.
 
 ## Ending
 
-`enough` when the user is done. The end names the notes and each design,
-prompt, issue url, doc and child PR the run made. End your last message
-with them.
+`enough` when the user is done. Stop the olog server you started, if
+any. The end names the notes and each design, prompt, issue url, doc and
+child PR the run made. End your last message with them.
 
 ## Rules
 
