@@ -72,7 +72,7 @@ log: "an append-only\nevent log" {class: type}
 state: "a run state" {class: type}
 next: "a next action: a step,\na finish, an ask,\na wait or a stop" {class: [type; union]}
 fuel: "a Fuel level: low,\nbalanced or max" {class: type}
-step: "a step that SPAWNs a\nrole or RUNs a command" {class: type}
+step: "a step that spawns a\nrole or runs a command" {class: type}
 runner: "a lead agent\nor a subagent" {class: [type; union]}
 install: "an agent install for Claude\nCode or OpenCode, compiled\nfrom the vendor-free config" {class: type}
 finish: "a finish, printed as DONE" {class: type}
