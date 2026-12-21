@@ -214,13 +214,20 @@ answer, or the user asks for one, `explain` spawns it in the background,
 Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
 
-- **Relay.** Its line 1 is `READY <output dir>`. One folder per run,
-  `<notes>/olog-site/`, serves the run's ologs. It holds only copies of
-  `olog.svg`. Never put notes or a symlink in it: the server follows
-  symlinks out of the folder.
+- **Relay.** Its line 1 is `READY <output dir>` or `FAILED <why>`.
+  `FAILED`: there is no `olog.svg`. Send the user that line and stop
+  here. `READY`: do the steps below.
+
+  One folder per run, `<notes>/olog-site/`, holds the run's ologs. It
+  holds only copies of `olog.svg`. Never put notes or a symlink in it:
+  the server follows symlinks out of the folder. One server per run
+  serves that folder.
   1. Copy: `mkdir -p <notes>/olog-site`, then
      `cp <output dir>/olog.svg <notes>/olog-site/<slug>.svg`.
-  2. Serve, once per run, as a background task:
+  2. Your notes name a running olog server: skip to step 4.
+     `command -v python3` prints nothing: say so, give
+     `<output dir>/olog.svg` and stop here. Else start the server as a
+     background task:
 
      ```bash
      python3 -I -m http.server <port> \
@@ -228,35 +235,48 @@ talk meanwhile.
        --directory <notes>/olog-site
      ```
 
-     - `<port>`: the lowest port of the range your instructions give dev
-       servers, else 3000.
+     - The range: the ports your instructions give dev servers. They
+       name none: 3000-3098.
+     - `<port>`: the lowest port of the range.
      - Your instructions name ports the user reaches dev servers on:
-       `<addr>` is `0.0.0.0` and `<host>` is what `hostname` prints. Else
-       `<addr>` is `127.0.0.1` and `<host>` is `localhost`.
-  3. Check that the olog answers:
+       `<addr>` is `0.0.0.0` and `<host>` is what `hostname` prints.
+       Else `<addr>` is `127.0.0.1` and `<host>` is `localhost`.
+  3. Check that the olog answers. Always curl `127.0.0.1`, never
+     `<host>`:
 
      ```bash
      curl -sf --retry 5 \
        --retry-connrefused \
        --retry-delay 1 -o /dev/null \
-       http://<host>:<port>/<slug>.svg
+       http://127.0.0.1:<port>/<slug>.svg
      ```
 
-     It fails: stop that task, then serve and check on the next port. No
-     port left in the range (3098 without one), or no `python3`: say so
-     and give `<output dir>/olog.svg`.
-  4. Send the folder link, `http://<host>:<port>/`: it lists every olog of
-     the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`), also
-     run `open <link>`.
-  5. The link lives as long as the task: it is for the talk. Once it
-     stops, serve again only when the user asks.
+     - It passes: write this line in `<notes>/notes.md`:
+       `olog server: task <task id>, link http://<host>:<port>/`.
+     - It fails: another program holds the port. Stop that background
+       task. Go back to step 2 with the next port. You are still
+       finding the run's one server.
+     - No port left in the range: say so, give
+       `<output dir>/olog.svg` and stop here.
+  4. Send the folder link, `http://<host>:<port>/`. It lists every olog
+     of the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`),
+     also run `open <link>`.
+  5. The link lives as long as the task: it is for the talk. You stop
+     the task when the talk ends (Ending). It stopped before that:
+     remove the `olog server` line from your notes. Start a new server
+     only when the user asks.
 
 - **Never critique it.** The user judges the olog; relay its reading.
 - **Rerun only when asked**, and only the olog under discussion.
-- **Keep.** When the user asks to keep one, it is a repo doc: on the
-  new branch Deliver's Doc says, copy `<output dir>/olog.d2` and
-  `<output dir>/olog.svg` into `docs/ologs/<slug>/`. Commit, PR and record
-  them as Doc says.
+- **Keep.** The user asks to keep an olog: it becomes a repo doc.
+  "Keep" already names the doc, so skip Deliver's ask. Then do exactly
+  what Deliver's Doc does, with these files. They are a doc, not code:
+  you commit them yourself, as Doc does.
+  1. On a new branch from `origin/main`, copy `<output dir>/olog.d2`
+     and `<output dir>/olog.svg` into `docs/ologs/<slug>/`.
+  2. Commit them and open a PR, as Doc does.
+  3. Record each file: `state artifact <path> --kind notes --label
+     <level> --tier core`. `<level>` is the level of the olog's brief.
 
 ## Finalize
 
@@ -360,9 +380,10 @@ prompt.
 
 ## Ending
 
-`enough` when the user is done. Stop the olog server you started, if
-any. The end names the notes and each design, prompt, issue url, doc and
-child PR the run made. End your last message with them.
+`enough` when the user is done. First, if your notes hold an `olog
+server` line, stop that background task. The end names the notes. It
+names each design, prompt, issue url, doc, child PR and olog folder
+link the run made. End your last message with them.
 
 ## Rules
 
