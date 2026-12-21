@@ -40,9 +40,8 @@ back, never change the model silently.
   Reify it as "a pair (x, y) where ..." with one arrow per variable only
   when the answer needs the pair, else drop the arrow. "is" goes from the
   narrower type to the wider.
-- Facts: declare every pair of equal paths. Draw a ✓ only where the reader
-  must see it to get the answer; write every other one as an equation in
-  `reading.md`.
+- Facts: declare every pair of equal paths in `reading.md`. Draw a ✓ only
+  where the reader must see it to get the answer.
 - Constructs only when they shorten the answer: "is" subtypes, compound
   types, a pullback for "a X whose Y is Z", a union for "a X or a Y", an
   image for a derived role. Nothing else.
@@ -100,8 +99,8 @@ work repeatable, when the AI models are not?". Sources
 
 The unreliable inputs sit on one edge: an AI agent's or a hook's report
 and a snapshot of outside facts. Log, replay and step graph sit in the
-middle, the next step on the other edge. Labels carry the why: "(a pure fold)", "capped by
-Fuel". `Fold.hs` and `Advice.hs` sit in `reading.md`. One ✓ shows the
+middle, the next step on the other edge. Labels carry the why: "(a pure
+fold)", "capped by Fuel". `Fold.hs` and `Advice.hs` sit in `reading.md`. One ✓ shows the
 state is never stored apart from the log. Below the header:
 
 ```d2
@@ -116,7 +115,7 @@ ev -> lg: "is appended to" {class: aspect}
 lg -> rs: "is replayed\n(a pure fold) to" {class: aspect}
 ```
 
-Your blind answer from the PNG names every step on the list. You hand back
+Your blind answer names every step on the mechanism list. You hand back
 `READY <notes>/ologs/harness-determinism-intro`.
 </example>
 
@@ -131,8 +130,8 @@ Your blind answer from the PNG names every step on the list. You hand back
    Start `olog.d2` with its output, verbatim. Then write the boxes and
    arrows below it. `reading.md` holds the answer sentences, every arrow
    as its sentence with its code names and `path:line`, every fact as
-   "x ... = x ...", and one "left out on purpose" list: each parallel pair
-   left unequal and each detail cut, never a mechanism step.
+   "x ... = x ...", and the left-out list: each parallel pair left unequal
+   on purpose and each detail cut, never a mechanism step.
 3. Run `olog check <dir>/olog.d2`. It prints the arrow sentences, label
    checks, duplicate labels and the pairs of parallel paths. Every pair is
    a fact, a composition of facts, or on the left-out list. A
@@ -142,10 +141,10 @@ Your blind answer from the PNG names every step on the list. You hand back
 4. Judge once into `review.md`: each arrow is a function, each type has a
    real instance, each label is plain words, and every mechanism step is
    drawn.
-5. Run `olog render <dir>`, then Read `<dir>/olog.png` once: the blind read,
-   a paraphrase test. Before reopening your notes, answer the question from
-   the PNG alone in 3-5 sentences into `review.md`. A mechanism step it
-   misses is a fail. Note crossings and overlaps.
+5. Run `olog render <dir>`, then Read `<dir>/olog.png` once. Before
+   reopening your notes, write your blind answer into `review.md`: the
+   question answered from the PNG alone in 3-5 sentences. A mechanism step
+   it misses is a fail. Note crossings and overlaps.
 6. Fix every fail in one edit, rerun steps 3 and 5, and stop. List what
    still fails in `review.md`. No variants, no experiments.
 

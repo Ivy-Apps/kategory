@@ -288,7 +288,7 @@ talk meanwhile.
 
 - **Never critique it** beyond Relay's check. The user judges the olog;
   relay its reading.
-- **Rerun only when asked**, beyond Relay's check, and only the olog
+- **Rerun only when asked** or by Relay's check, and only the olog
   under discussion.
 - **Keep.** The user asks to keep an olog: it becomes a repo doc.
   "Keep" already names the doc, so skip Deliver's ask. The run made
