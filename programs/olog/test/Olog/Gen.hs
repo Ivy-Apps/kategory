@@ -1,5 +1,5 @@
 -- | Generators and builders of olog parts for the specs.
-module Olog.Gen (genBody, genArrows, genSlug, withHeader, slug) where
+module Olog.Gen (genBody, genArrows, withHeader) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -15,7 +15,6 @@ import Olog.D2 (
     Label (..),
     header,
  )
-import Olog.Slug (Slug, parseSlug)
 
 genStatement :: Gen Text
 genStatement =
@@ -58,19 +57,6 @@ genArrows = do
         n <- Text.pack . show @Int <$> Gen.int (Range.constant 0 4)
         pure Box {key = BoxKey ("b" <> n), label = Label ("a " <> n), shape = Plain}
 
--- | A slug: alphanumeric ends, any of the charset between.
-genSlug :: Gen Slug
-genSlug = Gen.just $ do
-    first <- Gen.alphaNum
-    inner <- Gen.text (Range.linear 0 8) (Gen.element @[] "ab1-_.")
-    parseSlug . Text.cons first . Text.snoc inner <$> Gen.alphaNum
-
 -- | An olog file: the header, then these body lines.
 withHeader :: [Text] -> Text
 withHeader lines' = header <> Text.unlines lines'
-
--- | A slug a spec spells out, such as @levels@.
-slug :: Text -> Slug
-slug name = case parseSlug name of
-    Just parsed -> parsed
-    Nothing -> error ("not a slug: " <> show name)

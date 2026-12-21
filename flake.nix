@@ -24,7 +24,7 @@
       url = "github:Ivy-Apps/deslop";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Only the `<service>-module` checks use it, to evaluate the
+    # Only the `<service>-module` check uses it, to evaluate the
     # homeModules; the modules themselves never see it.
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
@@ -70,10 +70,6 @@
       # `services.state-listener.enable = true` keeps `state listener` running
       # as the systemd user unit `state-listener.service` (Linux only).
       homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
-      # `services.olog.enable = true` keeps `olog serve` running as the
-      # systemd user unit `olog.service` (Linux only), on loopback unless
-      # `services.olog.address` opens it.
-      homeModules.olog = import ./adapters/olog.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
@@ -378,19 +374,6 @@
               "Type=exec"
               "ExecStart=${ours.state}/bin/state listener"
               "Restart=always"
-              "RestartSec=5"
-              "WantedBy=default.target"
-            ];
-          };
-
-          # The generated systemd unit of homeModules.olog.
-          olog-module = unitCheck {
-            module = self.homeModules.olog;
-            service = "olog";
-            expected = [
-              "Type=exec"
-              "ExecStart=${ours.olog}/bin/olog serve --host 127.0.0.1"
-              "Restart=on-failure"
               "RestartSec=5"
               "WantedBy=default.target"
             ];
