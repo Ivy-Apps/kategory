@@ -19,7 +19,9 @@ engineering instructions and the `ui-coding` skill.
 - **Confirmed** - you traced a concrete input through the code to a wrong
   result.
 - **Potential** - the types or the data model allow an input that can reach
-  a failure. Name the assumption.
+  a failure. Name the assumption: it posts only when the verifier proves it.
+  A failure whose input only an outside system (an API, a tool) produces is
+  Potential.
 
 **Severity**, exactly one per finding, by impact. No other text rates findings:
 
@@ -69,8 +71,8 @@ wins:
 
 **Persistence gets the most scrutiny**: a DB schema, a migration, a stored or
 wire format, the data model behind them, any hard-to-reverse decision. A
-Confirmed or undisputed Potential finding there is Major at least. The
-commonest is a **data-model violation**, stored or not: a shape that admits
+Confirmed finding there, or a Potential one the verifier proves, is Major
+at least. The commonest is a **data-model violation**, stored or not: a shape that admits
 contradictory records, stores a derivable value (a copy of state another
 owner holds is one), lacks a uniqueness, reference or required-field
 constraint the domain has, or discards a fact that cannot be recovered. A

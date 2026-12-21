@@ -105,6 +105,7 @@ import State.Review.Verification (
     Evidence (..),
     FixVerdict (..),
     GroupStanding (..),
+    Proof (..),
     Quote (..),
     Reason (..),
     Treatment (..),
@@ -484,7 +485,11 @@ spec = describe "State.Review.Report" $ do
                     , "verification"
                         .= map
                             verificationName
-                            [ Counts Major Uncapped (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                            [ Counts
+                                Major
+                                Uncapped
+                                (Evidence (path "src/a.ts") (line 4) (Quote (text "x")))
+                                ProvenConfirmed
                             , Collapsed (DroppedUnproven Major)
                             , Collapsed (DroppedDisproven Major)
                             , Collapsed (DroppedUnsettled Major AwaitingVerdict)

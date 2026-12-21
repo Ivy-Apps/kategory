@@ -5,15 +5,18 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, forAll, (===))
+import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Review.Finding (
+    Category,
+    Confidence (..),
     Decision (..),
     FindingId,
     Severity (..),
     Stage (..),
+    categoryConfidence,
  )
 import State.Review.FindingGen (
     genCategory,
@@ -22,22 +25,30 @@ import State.Review.FindingGen (
     genFindingId,
     genFixVerdict,
     genGroupStanding,
+    genLocation,
     genReach,
     genReason,
     genSeverity,
+    genStated,
     genVerification,
  )
 import State.Review.Fixtures (quoted, text)
 import State.Review.Fixtures qualified as Fixtures
+import State.Review.TestCode (Code (..))
 import State.Review.Verification (
     Checking (..),
     Evidence,
     GroupStanding (..),
+    Proof (..),
+    Reach,
     Reason (..),
+    Treatment (..),
     Unchecked (..),
     Verification (..),
     VerifyRefusal (..),
     checking,
+    countedSeverity,
+    prTreatment,
     quoteRefusal,
     renderRefusal,
     stageOf,
@@ -72,6 +83,22 @@ spec = describe "State.Review.Verification" $ do
                         )
                 verdictRefusal (Just kept) verification === Nothing
 
+        it "refuses a Proven Potential finding with no reach, whatever its severity"
+            . hedgehog
+            $ do
+                kept <- forAll (Kept <$> genSeverity <*> genPotential)
+                (severity, at, fix) <-
+                    forAll ((,,) <$> genSeverity <*> genEvidence <*> genFixVerdict)
+                verdictRefusal (Just kept) (Proven severity at Nothing fix)
+                    === Just NoAssumption
+
+        it "takes a Proven Potential finding with a reach" . hedgehog $ do
+            kept <- forAll (Kept <$> genSeverity <*> genPotential)
+            verification <-
+                forAll
+                    (Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict)
+            verdictRefusal (Just kept) verification === Nothing
+
         it "takes an Unproven or Disproven verdict on a kept finding" . hedgehog $ do
             kept <- forAll genKept
             verification <-
@@ -83,6 +110,45 @@ spec = describe "State.Review.Verification" $ do
             decision <- forAll (Gen.maybe (Gen.filter dropped genDecision))
             verification <- forAll genVerification
             verdictRefusal decision verification === Just NotKept
+
+    describe "prTreatment" $ do
+        it
+            "collapses a Potential finding with no Proven verdict that has a reach, never counting it"
+            . hedgehog
+            $ do
+                (category, triaged) <- forAll ((,) <$> genPotential <*> genSeverity)
+                (stated, reviewed, code) <-
+                    forAll ((,,) <$> genStated <*> genLocation <*> Gen.element [Test, Production])
+                checked <-
+                    forAll
+                        ( Gen.choice
+                            [ Checked . Unproven <$> genReason
+                            , Checked <$> (Disproven <$> genReason <*> genEvidence)
+                            , -- A verdict an older kernel took, before it refused one with no reach.
+                              Checked
+                                <$> (Proven <$> genSeverity <*> genEvidence <*> pure Nothing <*> genFixVerdict)
+                            , NotChecked <$> Gen.enumBounded
+                            , pure Pending
+                            ]
+                        )
+                let treated = prTreatment (const code) stated category reviewed triaged checked
+                countedSeverity treated === Nothing
+                assert (collapsed treated)
+
+        it "keeps a Proven finding's reach only when it is Potential" . hedgehog $ do
+            (category, triaged, stated, reviewed) <-
+                forAll ((,,,) <$> genCategory <*> genSeverity <*> genStated <*> genLocation)
+            (verified, at, reach, fix) <-
+                forAll ((,,,) <$> genSeverity <*> genEvidence <*> genReach <*> genFixVerdict)
+            let treated =
+                    prTreatment
+                        (const Production)
+                        stated
+                        category
+                        reviewed
+                        triaged
+                        (Checked (Proven verified at (Just reach) fix))
+            reachOf treated === if potential category then Just reach else Nothing
 
     describe "checking" $ do
         it "is the finding's verdict whatever its group's standing" . hedgehog $ do
@@ -232,8 +298,32 @@ spec = describe "State.Review.Verification" $ do
             map renderRefusal [FileAbsent (evidenceAt 3 "x"), NoBase (evidenceAt 3 "x")]
                 `shouldSatisfy` all (Text.isInfixOf "src/a.hs:3")
 
+-- | A kept finding whose category is not Potential, which needs a reach only at Major or above.
 genKept :: Gen Decision
-genKept = Kept <$> genSeverity <*> genCategory
+genKept = Kept <$> genSeverity <*> Gen.filter (not . potential) genCategory
+
+genPotential :: Gen Category
+genPotential = Gen.filter potential genCategory
+
+collapsed :: Treatment -> Bool
+collapsed = \case
+    Collapsed _ -> True
+    Counts {} -> False
+    CountsPending _ -> False
+    CountsUnchecked _ _ -> False
+    Flagged _ -> False
+
+reachOf :: Treatment -> Maybe Reach
+reachOf = \case
+    Counts _ _ _ (ProvenPotential reach) -> Just reach
+    Counts _ _ _ ProvenConfirmed -> Nothing
+    CountsPending _ -> Nothing
+    CountsUnchecked _ _ -> Nothing
+    Flagged _ -> Nothing
+    Collapsed _ -> Nothing
+
+potential :: Category -> Bool
+potential = (== Just Potential) . categoryConfidence
 
 dropped :: Decision -> Bool
 dropped = \case
