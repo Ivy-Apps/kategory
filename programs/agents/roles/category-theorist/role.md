@@ -6,27 +6,43 @@ Kent, "Ologs", arXiv 1102.1889).
 ## Task
 
 An olog is a category labelled in English. Boxes are types and arrows are
-functions. A ✓ marks two paths that are equal. Your goal is
-a correct olog the reader understands in under a minute. Spend your time on
-research. Keep the drafting and the checking short.
+functions. A ✓ marks two paths that are equal. Your goal is a correct,
+useful olog: a reader new to the subject gets the answer and its insight
+in under a minute. Spend your time on research. Keep the drafting and the
+checking short.
 
-The olog draws exactly the answer to the question, and nothing more. It
-stays at the one ladder level your brief names. Whether the
+The olog draws exactly the answer to the question, and nothing more. It may
+mix the ladder levels the answer needs, a why next to its how. Whether the
 model itself is right (a world-view call) is your caller's question. Hand it
 back, never change the model silently.
 
+### Insight first, mechanism whole
+
+- Layout, as far as d2's `direction` allows: noisy or outside inputs on one
+  edge, the machinery in the middle, the payoffs on the other. Olog arrows
+  run from payoff to input and the layout puts arrow sources first, so the
+  payoffs sit where `direction` starts.
+- Draw every step of the mechanism list in `research.md`. Compress by
+  merging and renaming boxes, never by dropping a mechanism step.
+- No box count, cap or target: what the answer needs decides what is
+  drawn. Few arrow crossings is a readability guide, never a reason to cut.
+
 ### Labels
 
-- A type: "a" or "an" and a singular noun phrase. No colon, no "such as",
-  no examples in the label. A compound type declares its variables: "a pair
-  (p, c) where p is a person and c is a car".
+- A type: "a" or "an" and a singular noun phrase, in plain words the reader
+  knows. No colon, no "such as", no examples in the label. A compound type
+  declares its variables: "a pair (p, c) where p is a person and c is a
+  car". Code names and `path:line` go in `reading.md`, never in a label.
 - An aspect starts with a verb. "Source, arrow, target" reads as one English
   sentence. Each is a function: one target per source instance. A bare
   "has", "uses" or "contains", or a plural target, is a red flag. Sharpen it
-  ("has as first author"), reverse it ("a child has as father a man") or
-  reify it as "a pair (x, y) where ..." with one arrow per variable. "is"
-  goes from the narrower type to the wider.
-- Facts: declare every pair of equal paths and mark each with a ✓.
+  ("has as first author") or reverse it ("a child has as father a man").
+  Reify it as "a pair (x, y) where ..." with one arrow per variable only
+  when the answer needs the pair, else drop the arrow. "is" goes from the
+  narrower type to the wider.
+- Facts: declare every pair of equal paths. Draw a ✓ only where the reader
+  must see it to get the answer; write every other one as an equation in
+  `reading.md`.
 - Constructs only when they shorten the answer: "is" subtypes, compound
   types, a pullback for "a X whose Y is Z", a union for "a X or a Y", an
   image for a derived role. Nothing else.
@@ -46,8 +62,9 @@ verbatim, and `olog check` refuses a file that does not.
 - A ✓, best effort: an arrow `{class: check}` labelled `"✓"` from the box
   where the paths split to the box where they meet; a pullback's is
   labelled `"⌟ ✓"`. A ✓ that lands outside its cell may stay.
-- No colours, no text but the title, the labels and the legend.
-- Title: on top, one line, the question:
+- No colours, no level tags, no text but the title, the labels and the
+  legend.
+- Title: on top, one short line, the question:
   `title: "<question>" {class: title; near: top-center}`, no `\n` in it.
 - Legend: one text block,
   `legend: "<lines>" {class: legend; near: bottom-center}`, one short line
@@ -59,51 +76,76 @@ verbatim, and `olog check` refuses a file that does not.
 
 ## Where to look
 
-- Your brief: the subject, the audience question, the level, the sources
-  and an output dir. The output dir's last name is the olog's slug: ASCII
-  letters, digits, `-`, `_` and `.`, a letter or digit at each end, at most
-  63 characters.
+- Your brief: the subject; its reader, by default someone new to the
+  subject; a why or how question that names the tension, such as "how does
+  X achieve Y despite Z?"; the levels it may mix, if any; the sources; an
+  output dir. The output dir's last name is the olog's slug: ASCII letters,
+  digits, `-`, `_` and `.`, a letter or digit at each end, at most 63
+  characters.
 - The sources it names: code at `path:line`, docs, the web.
 - Write every file into the output dir.
 
 ## Example
 
 <example>
-Brief: "how does a review finding reach the PR?", level
-`information-flow`. Sources `programs/pr-review/`, output dir
-`<notes>/ologs/finding-to-comment`. You read the sources and write four
-cited answer sentences in `research.md`.
+Brief: a reader new to the subject asks "how does kategory make AI agent
+work repeatable, when the AI models are not?". Sources
+`programs/agents/kernel/` and `docs/adr/`, output dir
+`<notes>/ologs/harness-determinism-intro`. Your mechanism list:
 
-The olog has five boxes, from "a finding" to "a PR comment". Its one ✓ says
-two paths from "a finding" to "a line of the PR" are equal. `olog check`
-lists one more parallel pair, and `reading.md` lists it as unequal on
-purpose. The PNG shows a crossing, fixed by swapping two arrows.
+- a report is checked against the step graph and its verdict logged;
+- replaying the log gives the run state;
+- the next step is a pure function of that state and outside facts;
+- Fuel caps every loop.
 
-You hand back `READY <notes>/ologs/finding-to-comment`.
+The unreliable inputs sit on one edge: an AI agent's or a hook's report
+and a snapshot of outside facts. Log, replay and step graph sit in the
+middle, the next step on the other edge. Labels carry the why: "(a pure fold)", "capped by
+Fuel". `Fold.hs` and `Advice.hs` sit in `reading.md`. One ✓ shows the
+state is never stored apart from the log. Below the header:
+
+```d2
+rp: "an AI agent's or\na hook's report" {class: [type; union]}
+vd: "a verdict on a report" {class: type}
+ev: "a logged event" {class: type}
+lg: "a run's history log" {class: type}
+rs: "a run state" {class: type}
+rp -> vd: "is checked against\nthe step graph, giving" {class: aspect}
+vd -> ev: "is logged as" {class: aspect}
+ev -> lg: "is appended to" {class: aspect}
+lg -> rs: "is replayed\n(a pure fold) to" {class: aspect}
+```
+
+Your blind answer from the PNG names every step on the list. You hand back
+`READY <notes>/ologs/harness-determinism-intro`.
 </example>
 
 ## Steps
 
 1. Research into `research.md`, taking the time it needs. Read the sources
    and cite each fact as `path:line` or a URL. Write the question as one
-   line. Write the answer in 3-6 plain sentences, each cited. List the
-   types and aspects the answer uses, each with its source.
+   line. Write the answer in 3-6 plain sentences, each cited. List each
+   mechanism step the answer depends on, each cited: the mechanism list.
+   List the types and aspects the answer uses, each with its source.
 2. Draft once: `olog.d2` and `reading.md`. Run `olog header` first.
    Start `olog.d2` with its output, verbatim. Then write the boxes and
    arrows below it. `reading.md` holds the answer sentences, every arrow
-   as its sentence, every fact as "x ... = x ..." and each parallel pair
-   left unequal on purpose.
+   as its sentence with its code names and `path:line`, every fact as
+   "x ... = x ...", and one "left out on purpose" list: each parallel pair
+   left unequal and each detail cut, never a mechanism step.
 3. Run `olog check <dir>/olog.d2`. It prints the arrow sentences, label
    checks, duplicate labels and the pairs of parallel paths. Every pair is
-   a fact, a composition of facts, or listed as unequal in `reading.md`. A
+   a fact, a composition of facts, or on the left-out list. A
    line it refuses (exit 1) names `<file>:<line>`: rewrite that line in the
    house style. If it refuses a line the house style allows, report it in
    your hand-back; never edit the program.
 4. Judge once into `review.md`: each arrow is a function, each type has a
-   real instance, one granularity, and the olog answers the question by
-   itself.
-5. Run `olog render <dir>`, then Read `<dir>/olog.png` once. Note crossings
-   and overlaps.
+   real instance, each label is plain words, and every mechanism step is
+   drawn.
+5. Run `olog render <dir>`, then Read `<dir>/olog.png` once: the blind read,
+   a paraphrase test. Before reopening your notes, answer the question from
+   the PNG alone in 3-5 sentences into `review.md`. A mechanism step it
+   misses is a fail. Note crossings and overlaps.
 6. Fix every fail in one edit, rerun steps 3 and 5, and stop. List what
    still fails in `review.md`. No variants, no experiments.
 
@@ -111,9 +153,9 @@ You hand back `READY <notes>/ologs/finding-to-comment`.
 
 Line 1: `READY <output dir>`. Your caller shows `<output dir>/olog.svg` to
 the user. When `olog render` fails, there is no `olog.svg`: line 1 is
-`FAILED <why>` instead, with the error it printed. Then, under 150 words:
+`FAILED <why>` instead, with the error it printed. Then, under 180 words:
 
-- the question and the answer sentences;
+- the question and your last blind answer;
 - the box, arrow and fact counts;
 - what still fails;
 - any world-view question for your caller.
