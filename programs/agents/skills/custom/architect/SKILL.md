@@ -209,7 +209,8 @@ answer, or the user asks for one, `explain` spawns it in the background,
   default "how does X achieve Y despite Z?", never a list;
 - optionally, the levels it may mix, as `levels.md` ladder tokens;
 - its sources: notes, files and `path:line`s, by path;
-- an output dir, `<notes>/ologs/<slug>/`: its last name is the slug.
+- an output dir, `<notes>/ologs/<slug>/`: its last name is the slug;
+- for a rerun, `miss:` what the last blind answer missed.
 
 Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
@@ -217,10 +218,12 @@ talk meanwhile.
 - **Relay.** Its line 1 is `READY <output dir>` or `FAILED <why>`.
   `FAILED`: there is no `olog.svg`. Send the user that line and stop
   here. `READY`: first check its blind answer, once. It must answer the
-  brief's question and name the mechanism. A miss reruns the olog once,
-  its brief naming the miss. Relay the rerun's line 1 the same way, but
-  check it no more: give the user any miss it still has. Then do the
-  steps below.
+  brief's question and name every step of the mechanism list it hands
+  back. A miss reruns the olog once: the same brief plus `miss:`, and a
+  fresh output dir `<notes>/ologs/<slug>-2/`, so a failed rerun leaves no
+  old `olog.svg`. Relay the rerun's line 1 the same way, but check it no
+  more: send the user its "what still fails" line as written. Then do
+  the steps below.
 
   One folder per run, `<notes>/olog-site/`, holds the run's ologs. It
   holds only copies of `olog.svg`. Never put notes or a symlink in it:
@@ -307,8 +310,9 @@ talk meanwhile.
   3. Record each file: `state artifact <path> --kind notes --label
      <level> --tier core`. Record the PR too: `state artifact <pr url>
      --kind pr --label <level> --tier core`. `--label` repeats, once per
-     level the olog's brief names. A brief that names none takes the
-     levels of the answer the olog serves.
+     level the olog's brief names: take them from the brief you wrote. A
+     brief that names none takes the levels of the answer the olog
+     serves.
 
 ## Finalize
 

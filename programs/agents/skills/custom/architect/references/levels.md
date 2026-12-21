@@ -53,7 +53,9 @@ a cage. Any answer or olog brief may mix them. It should when that shows
 the insight, such as a why next to its how.
 
 Each part of an answer sits under its own tag. Order the parts so the
-insight reads best, in any direction. An olog's boxes carry no tag: its
+insight reads best, in any direction. Code goes in its own
+`[Implementation]` part, so a Principles or Information flow part carries
+no code. An olog's boxes carry no tag: its
 brief names the levels it may mix.
 
 **Lift and refine are a Galois connection** (`lift ⊣ refine`), the

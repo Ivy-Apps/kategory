@@ -18,10 +18,9 @@ back, never change the model silently.
 
 ### Insight first, mechanism whole
 
-- Layout, as far as d2's `direction` allows: noisy or outside inputs on one
-  edge, the machinery in the middle, the payoffs on the other. Olog arrows
-  run from payoff to input and the layout puts arrow sources first, so the
-  payoffs sit where `direction` starts.
+- Layout: noisy or outside inputs on one edge, the machinery in the
+  middle, the payoffs on the other. Pick d2's `direction` so the payoffs
+  land on one edge.
 - Draw every step of the mechanism list in `research.md`. Compress by
   merging and renaming boxes, never by dropping a mechanism step.
 - No box count, cap or target: what the answer needs decides what is
@@ -77,8 +76,9 @@ verbatim, and `olog check` refuses a file that does not.
 
 - Your brief: the subject; its reader, by default someone new to the
   subject; a why or how question that names the tension, such as "how does
-  X achieve Y despite Z?"; the levels it may mix, if any; the sources; an
-  output dir. The output dir's last name is the olog's slug: ASCII letters,
+  X achieve Y despite Z?"; the levels it may mix, if any, which bound the
+  boxes; the sources; an output dir; for a rerun, `miss:` what the last
+  blind answer missed. The output dir's last name is the olog's slug: ASCII letters,
   digits, `-`, `_` and `.`, a letter or digit at each end, at most 63
   characters.
 - The sources it names: code at `path:line`, docs, the web.
@@ -101,7 +101,7 @@ The unreliable inputs sit on one edge: an AI agent's or a hook's report
 and a snapshot of outside facts. Log, replay and step graph sit in the
 middle, the next step on the other edge. Labels carry the why: "(a pure
 fold)", "capped by Fuel". `Fold.hs` and `Advice.hs` sit in `reading.md`. One ✓ shows the
-state is never stored apart from the log. Below the header:
+state is never stored apart from the log. An excerpt, below the header:
 
 ```d2
 rp: "an AI agent's or\na hook's report" {class: [type; union]}
@@ -145,16 +145,17 @@ Your blind answer names every step on the mechanism list. You hand back
    reopening your notes, write your blind answer into `review.md`: the
    question answered from the PNG alone in 3-5 sentences. A mechanism step
    it misses is a fail. Note crossings and overlaps.
-6. Fix every fail in one edit, rerun steps 3 and 5, and stop. List what
+6. Fix every fail in one pass over `olog.d2` and `reading.md`, rerun
+   steps 3 and 5, and stop. List what
    still fails in `review.md`. No variants, no experiments.
 
 ## Output
 
 Line 1: `READY <output dir>`. Your caller shows `<output dir>/olog.svg` to
 the user. When `olog render` fails, there is no `olog.svg`: line 1 is
-`FAILED <why>` instead, with the error it printed. Then, under 180 words:
+`FAILED <why>` instead, with the error it printed. Then, under 220 words:
 
-- the question and your last blind answer;
+- the question, your mechanism list and your last blind answer;
 - the box, arrow and fact counts;
 - what still fails;
 - any world-view question for your caller.
