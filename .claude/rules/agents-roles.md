@@ -63,7 +63,7 @@ prose defines each term it uses, so a worker never needs it.
   CI and rebases `ci-fixer`; the PR body `pr-describer`, its visuals
   `pr-visualizer` and its shortening `pr-simplifier`; a long check
   `checker`; the QA planner `qa-planner`; the QA executor `qa-runner`; the
-  QA evidence check `qa-evidence`.
+  QA evidence check `qa-evidence`; an olog `category-theorist`.
 
 ### The shape of a role.md
 
