@@ -63,14 +63,14 @@ data Box = Box
 data ArrowKind = Aspect | Fact
     deriving stock (Eq, Show)
 
-{- | Its ends are the boxes the statement names, resolved. Its line tells two
-arrows with the same ends and label apart.
+{- | Its ends are the keys of boxes in the same 'Olog': 'parseOlog' refuses
+any other. Its line tells two arrows with the same ends and label apart.
 -}
 data Arrow = Arrow
     { line :: Int
     , kind :: ArrowKind
-    , source :: Box
-    , target :: Box
+    , source :: BoxKey
+    , target :: BoxKey
     , label :: Label
     }
     deriving stock (Eq, Show)
@@ -165,6 +165,8 @@ direction = \case
 
 parseKey :: Text -> Either Text BoxKey
 parseKey name
+    | Text.toLower name `elem` reservedKeys =
+        Left ("unsupported key '" <> name <> "': a D2 keyword, not a box")
     | not (Text.null name) && Text.all keyChar name = Right (BoxKey name)
     | otherwise =
         Left
@@ -174,6 +176,33 @@ parseKey name
             )
   where
     keyChar c = isAsciiLower c || isAsciiUpper c || isDigit c || c == '_'
+
+{- | D2's reserved keys a box key could spell, matched case-blind as d2
+does. As a top-level key one sets a field of the diagram, not a box: an
+@icon@ or @link@ names a file or URL d2 fetches into the SVG.
+-}
+reservedKeys :: [Text]
+reservedKeys =
+    [ "label"
+    , "desc"
+    , "shape"
+    , "icon"
+    , "constraint"
+    , "tooltip"
+    , "link"
+    , "near"
+    , "width"
+    , "height"
+    , "top"
+    , "left"
+    , "class"
+    , "classes"
+    , "vars"
+    , "style"
+    , "layers"
+    , "scenarios"
+    , "steps"
+    ]
 
 -- | A quoted label, then one attribute block ending the line.
 labelled :: Text -> Either Text (Label, [Attribute])
@@ -317,7 +346,7 @@ arrow shapes number kind from to label = do
     pure Arrow {line = number, kind, source, target, label}
   where
     end key = case Map.lookup key shapes of
-        Just (BoxShaped boxLabel shape) -> Right Box {key, label = boxLabel, shape}
+        Just (BoxShaped _ _) -> Right key
         Just Text ->
             Left
                 ( Refusal

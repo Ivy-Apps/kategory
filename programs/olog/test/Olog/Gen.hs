@@ -9,9 +9,7 @@ import Hedgehog.Range qualified as Range
 import Olog.D2 (
     Arrow (..),
     ArrowKind (..),
-    Box (..),
     BoxKey (..),
-    BoxShape (..),
     Label (..),
     header,
  )
@@ -50,14 +48,11 @@ genArrows = do
     traverse arrowAt [1 .. count]
   where
     arrowAt line = do
-        source <- genBox
-        target <- genBox
+        source <- genKey
+        target <- genKey
         label <- Gen.element ["has", "is", "reads"]
         pure Arrow {line, kind = Aspect, source, target, label = Label label}
-    genBox = do
-        n <- Gen.int (Range.constant 0 4)
-        let key = "b" <> Text.pack (show n)
-        pure Box {key = BoxKey key, label = Label ("a " <> key), shape = Plain}
+    genKey = BoxKey . ("b" <>) . Text.pack . show @Int <$> Gen.int (Range.constant 0 4)
 
 -- | A slug: alphanumeric ends, any of the charset between.
 genSlug :: Gen Slug

@@ -16,10 +16,12 @@ spec = do
         it "parses alone as an empty olog" $
             parseOlog header `shouldBe` Right Olog {boxes = [], arrows = []}
 
-        it "is required as the exact prefix, refused at the first line off" $ do
+        it "is required: an empty file is refused at line 1" $
             parseOlog "" `shouldBe` Left (refusalAt 1)
-            let edited = Text.replace "pad: 20" "pad: 30" header
-            parseOlog edited `shouldBe` Left (refusalAt 5)
+
+        it "is required exactly, refused at the first line off" $
+            parseOlog (Text.replace "pad: 20" "pad: 30" header)
+                `shouldBe` Left (refusalAt 5)
 
     describe "a body" $ do
         it "reads boxes of each shape and both arrow kinds, in order" $
@@ -43,15 +45,15 @@ spec = do
                             [ Arrow
                                 { line = bodyLine 8
                                 , kind = Aspect
-                                , source = run
-                                , target = step
+                                , source = run.key
+                                , target = step.key
                                 , label = Label "has as next"
                                 }
                             , Arrow
                                 { line = bodyLine 9
                                 , kind = Fact
-                                , source = pair
-                                , target = run
+                                , source = pair.key
+                                , target = run.key
                                 , label = Label "✓"
                                 }
                             ]
@@ -75,6 +77,10 @@ spec = do
         it "is a container" $ refused "c: {"
         it "is a container with a label" $ refused "c: \"a c\" {class: type} {"
         it "is a nested key" $ refused "a.b: \"a part\" {class: type}"
+        it "names a D2 keyword as a box" $ refused "icon: \"/etc/passwd\" {class: type}"
+        it "names a D2 keyword in capitals as a box" $
+            refused "Link: \"https://example.com\" {class: type}"
+        it "sets an icon" $ refused "c: \"a c\" {class: type; icon: /etc/passwd}"
         it "is an unquoted label" $ refused "c: a c {class: type}"
         it "is an unterminated label" $ refused "c: \"a c {class: type}"
         it "is an unknown escape" $ refused "c: \"a\\tc\" {class: type}"

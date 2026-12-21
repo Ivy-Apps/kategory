@@ -1,5 +1,5 @@
 boxes 15, arrows 17
-## A3 arrow sentences
+## arrow sentences
 - an ask, such as /engineer <task> starts a run
 - a run is led by a lead skill, such as engineer or architect
 - a lead skill, such as engineer or architect drives a flow, a state machine of steps
@@ -17,7 +17,7 @@ boxes 15, arrows 17
 - a ready pull request with green CI is a delivery: a ready PR with green CI, an epic or a design
 - a hand-back or a lead's record is appended by a hook or state record to an append-only event log
 - a hand-back or a lead's record closes a step that spawns a role or runs a command
-## T1/T2/T7 labels
+## labels
 - ask: starts a/an=True ends-punct=False
 - flow: starts a/an=True ends-punct=False
 - run: starts a/an=True ends-punct=False
@@ -34,7 +34,7 @@ boxes 15, arrows 17
 - pr: starts a/an=True ends-punct=False
 - outcome: starts a/an=True ends-punct=False
 ## duplicate labels
-## F1 parallel path pairs up to length 4
+## parallel path pairs up to length 4
 - a run → walks → a flow, a state machine of steps
   vs a run → is led by → a lead skill, such as engineer or architect → drives → a flow, a state machine of steps
 - a run → is at → a run state

@@ -1,5 +1,5 @@
 boxes 24, arrows 32
-## A3 arrow sentences
+## arrow sentences
 - a requirement is set by an engineer run
 - a PR diff is the work of an engineer run
 - an inherited research source joins the research of an engineer run
@@ -32,7 +32,7 @@ boxes 24, arrows 32
 - a review hand-back has as last triage a triage
 - a review hand-back is the return of a child review run
 - an engineer's first pick judges a review hand-back
-## T1/T2/T7 labels
+## labels
 - E: starts a/an=True ends-punct=False
 - R: starts a/an=True ends-punct=False
 - D: starts a/an=True ends-punct=False
@@ -58,7 +58,7 @@ boxes 24, arrows 32
 - H: starts a/an=True ends-punct=False
 - PK: starts a/an=True ends-punct=False
 ## duplicate labels
-## F1 parallel path pairs up to length 4
+## parallel path pairs up to length 4
 - an inherited research source → joins the research of → an engineer run
   vs an inherited research source → is gathered for → a child review run → is forked by → an engineer run
 - an inherited research source → joins the research of → an engineer run

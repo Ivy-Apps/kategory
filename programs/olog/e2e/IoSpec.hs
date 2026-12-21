@@ -21,6 +21,7 @@ import Network.Socket.ByteString (recv, sendAll)
 import System.Directory (
     copyFile,
     createDirectory,
+    doesDirectoryExist,
     doesFileExist,
     getCurrentDirectory,
     listDirectory,
@@ -38,7 +39,15 @@ import System.Process (
     proc,
     readCreateProcessWithExitCode,
  )
-import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldContain)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    runIO,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+ )
 
 spec :: Spec
 spec = describe "olog's files and server" $ do
@@ -57,22 +66,41 @@ spec = describe "olog's files and server" $ do
                 copyFile fixture (work </> "olog.d2")
                 act tmp work run
 
-    it "renders the same SVG twice, and a PNG" $ withOlog $ \_ work run -> do
-        first <- run ["render", work]
+    it "renders the same SVG twice" $ withOlog $ \_ work run -> do
+        _ <- run ["render", work]
         svg <- ByteString.readFile (work </> "olog.svg")
-        second <- run ["render", work]
-        again <- ByteString.readFile (work </> "olog.svg")
-        png <- doesFileExist (work </> "olog.png")
-        (first, second, svg == again, png)
-            `shouldBe` ((ExitSuccess, "", ""), (ExitSuccess, "", ""), True, True)
+        _ <- run ["render", work]
+        ByteString.readFile (work </> "olog.svg") `shouldReturn` svg
 
-    it "publishes the source and drawing alone, and prints the URL path" $
+    it "renders a PNG, silent, exit 0" $ withOlog $ \_ work run -> do
+        out <- run ["render", work]
+        png <- doesFileExist (work </> "olog.png")
+        (out, png) `shouldBe` ((ExitSuccess, "", ""), True)
+
+    it "refuses to render an olog with an icon, drawing nothing" $
+        withOlog $ \_ work run -> do
+            line <- withIcon work
+            (code, _, err) <- run ["render", work]
+            files <- listDirectory work
+            (code, takeWhile (/= ' ') err, files)
+                `shouldBe` (ExitFailure 1, work </> "olog.d2:" <> show line <> ":", ["olog.d2"])
+
+    it "refuses to publish an olog with an icon, publishing nothing" $
         withOlog $ \tmp work run -> do
-            writeFile (work </> "reading.md") "a note"
-            out <- run ["publish", "levels", work]
-            files <- listDirectory (tmp </> "data/olog/levels")
-            (out, sort files)
-                `shouldBe` ((ExitSuccess, "/olog/levels.svg\n", ""), ["olog.d2", "olog.svg"])
+            _ <- withIcon work
+            (code, _, _) <- run ["publish", "levels", work]
+            published <- doesDirectoryExist (tmp </> "data/olog/levels")
+            (code, published) `shouldBe` (ExitFailure 1, False)
+
+    it "publishes the source and drawing alone" $ withOlog $ \tmp work run -> do
+        writeFile (work </> "reading.md") "a note"
+        _ <- run ["publish", "levels", work]
+        sort <$> listDirectory (tmp </> "data/olog/levels")
+            `shouldReturn` ["olog.d2", "olog.svg"]
+
+    it "prints the published olog's URL path" $ withOlog $ \_ work run ->
+        run ["publish", "levels", work]
+            `shouldReturn` (ExitSuccess, "/olog/levels.svg\n", "")
 
     it "saves a published olog into a new dir" $ withOlog $ \tmp work run -> do
         _ <- run ["publish", "levels", work]
@@ -117,6 +145,17 @@ spec = describe "olog's files and server" $ do
                         snd (ByteString.breakSubstring "\r\n\r\n" drawing)
                             `shouldBe` "\r\n\r\n" <> svg
             _ -> fail "olog serve has no stdout"
+
+{- | The olog in @dir@ given a last line with a box that sets an icon, a
+local file d2 would inline into the SVG. Returns that line's number.
+-}
+withIcon :: FilePath -> IO Int
+withIcon dir = do
+    let file = dir </> "olog.d2"
+    ByteString.appendFile
+        file
+        "leak: \"a leak\" {class: type; icon: /etc/hostname}\n"
+    Char8.count '\n' <$> ByteString.readFile file
 
 -- | The caller's environment, its XDG_DATA_HOME this dir.
 dataEnv :: FilePath -> IO [(String, String)]

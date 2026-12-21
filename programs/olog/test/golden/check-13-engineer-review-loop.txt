@@ -1,5 +1,5 @@
 boxes 17, arrows 28
-## A3 arrow sentences
+## arrow sentences
 - an engineer run has as Fuel a Fuel level
 - a Fuel level allows as review rounds a count
 - a Fuel level allows as re-reviews a count
@@ -28,7 +28,7 @@ boxes 17, arrows 28
 - a clean re-review is a re-review
 - a re-review with rows is judged at a pick
 - a clean re-review ends the loop of an engineer run
-## T1/T2/T7 labels
+## labels
 - E: starts a/an=True ends-punct=False
 - FU: starts a/an=True ends-punct=False
 - N: starts a/an=True ends-punct=False
@@ -47,7 +47,7 @@ boxes 17, arrows 28
 - RW: starts a/an=True ends-punct=False
 - RC: starts a/an=True ends-punct=False
 ## duplicate labels
-## F1 parallel path pairs up to length 4
+## parallel path pairs up to length 4
 - a Fuel level → allows as review rounds → a count
   vs a Fuel level → allows as re-reviews → a count
 - a child review hand-back → returns to → an engineer run

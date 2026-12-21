@@ -2,8 +2,6 @@
 label checks, the duplicate labels and every pair of parallel paths. Each
 pair must be a fact, a composition of facts or read as unequal on purpose:
 that call is the author's, so the report only lists.
-
-The section codes (A3, T1, F1) are the category-theorist role's checklist.
 -}
 module Olog.Check (
     report,
@@ -27,6 +25,7 @@ import Olog.D2 (
     ArrowKind (..),
     Box (..),
     BoxKey (..),
+    Label,
     Olog (..),
     oneLine,
  )
@@ -44,10 +43,10 @@ newtype Path = Path (NonEmpty Arrow)
 pathArrows :: Path -> NonEmpty Arrow
 pathArrows (Path arrows) = arrows
 
-pathStart :: Path -> Box
+pathStart :: Path -> BoxKey
 pathStart (Path arrows) = (NonEmpty.head arrows).source
 
-pathEnd :: Path -> Box
+pathEnd :: Path -> BoxKey
 pathEnd (Path arrows) = (NonEmpty.last arrows).target
 
 report :: Olog -> Text
@@ -57,35 +56,47 @@ report olog =
             <> tshow (length olog.boxes)
             <> ", arrows "
             <> tshow (length aspects)
-        , "## A3 arrow sentences"
+        , "## arrow sentences"
         ]
             <> map sentence aspects
-            <> ["## T1/T2/T7 labels"]
+            <> ["## labels"]
             <> map labelChecks olog.boxes
             <> ["## duplicate labels"]
             <> map ("- " <>) (duplicates (map (oneLine . (.label)) olog.boxes))
-            <> [ "## F1 parallel path pairs up to length "
+            <> [ "## parallel path pairs up to length "
                     <> tshow maxPathArrows
                ]
             <> concatMap pair (parallelPairs maxPathArrows aspects)
   where
     aspects = filter isAspect olog.arrows
+    name = boxName olog.boxes
     sentence arrow =
         "- "
-            <> oneLine arrow.source.label
+            <> name arrow.source
             <> " "
             <> oneLine arrow.label
             <> " "
-            <> oneLine arrow.target.label
-    pair (a, b) = ["- " <> showPath a, "  vs " <> showPath b]
+            <> name arrow.target
+    pair (a, b) = ["- " <> showPath name a, "  vs " <> showPath name b]
+
+{- | A box's label on one line. Every arrow end is a box of its olog, as
+'Olog.D2.parseOlog' makes sure, so a miss is a bug.
+-}
+boxName :: [Box] -> BoxKey -> Text
+boxName boxes = \key -> case Map.lookup key labels of
+    Just label -> oneLine label
+    Nothing -> error ("olog check: no box " <> show key)
+  where
+    labels :: Map.Map BoxKey Label
+    labels = Map.fromList [(box.key, box.label) | box <- boxes]
 
 isAspect :: Arrow -> Bool
 isAspect arrow = case arrow.kind of
     Aspect -> True
     Fact -> False
 
-{- | T1: a label starts with "a" or "an"; T7: it ends with no punctuation.
-Shown for every box, as True or False.
+{- | Whether a label starts with "a" or "an", and whether it ends with
+punctuation. Shown for every box, as True or False.
 -}
 labelChecks :: Box -> Text
 labelChecks Box {key = BoxKey key, label} =
@@ -106,13 +117,13 @@ duplicates labels =
   where
     counts = Map.fromListWith (+) [(label, 1) | label <- labels]
 
-showPath :: Path -> Text
-showPath path =
-    oneLine (pathStart path).label
+showPath :: (BoxKey -> Text) -> Path -> Text
+showPath name path =
+    name (pathStart path)
         <> foldMap step (pathArrows path)
   where
     step arrow =
-        " → " <> oneLine arrow.label <> " → " <> oneLine arrow.target.label
+        " → " <> oneLine arrow.label <> " → " <> name arrow.target
 
 {- | Every simple path of 1 to @depth@ arrows, shortest first, each length in
 the arrows' order. A cycle is no simple path: it visits its start twice.
@@ -122,12 +133,12 @@ simplePaths depth arrows =
     concat (take depth (iterate (concatMap extend) singles))
   where
     singles =
-        [Path (arrow :| []) | arrow <- arrows, arrow.source.key /= arrow.target.key]
+        [Path (arrow :| []) | arrow <- arrows, arrow.source /= arrow.target]
     extend path =
         [ Path (pathArrows path <> (arrow :| []))
         | arrow <- arrows
-        , arrow.source.key == (pathEnd path).key
-        , arrow.target.key `notElem` map (.key) (visited path)
+        , arrow.source == pathEnd path
+        , arrow.target `notElem` visited path
         ]
     visited path = pathStart path : map (.target) (NonEmpty.toList (pathArrows path))
 
@@ -137,8 +148,8 @@ parallelPairs depth arrows =
     [ (a, b)
     | a : rest <- tails (simplePaths depth arrows)
     , b <- rest
-    , (pathStart a).key == (pathStart b).key
-    , (pathEnd a).key == (pathEnd b).key
+    , pathStart a == pathStart b
+    , pathEnd a == pathEnd b
     ]
 
 tshow :: (Show a) => a -> Text

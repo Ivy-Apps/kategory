@@ -48,7 +48,6 @@ executable olog
   hs-source-dirs: app
   main-is:        Main.hs
   build-depends:
-    , bytestring
     , olog
     , optparse-applicative
     , text

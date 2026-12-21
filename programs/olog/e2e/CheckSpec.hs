@@ -24,10 +24,10 @@ spec = describe "olog" $ do
                 `shouldBe` ( ExitSuccess
                            ,
                                [ "boxes 0, arrows 0"
-                               , "## A3 arrow sentences"
-                               , "## T1/T2/T7 labels"
+                               , "## arrow sentences"
+                               , "## labels"
                                , "## duplicate labels"
-                               , "## F1 parallel path pairs up to length 4"
+                               , "## parallel path pairs up to length 4"
                                ]
                            )
 
@@ -35,7 +35,7 @@ spec = describe "olog" $ do
         (code, out, _) <-
             olog ["check", root </> "test/fixtures/08b-levels.d2"]
         code `shouldBe` ExitSuccess
-        out `shouldContain` "- an idea is specified by a set of requirements"
+        out `shouldContain` "- a set of requirements specifies an idea"
 
     it "refuses an unsupported line with its file and line, exit 1" $
         withSystemTempDirectory "olog" $ \dir -> do

@@ -11,6 +11,7 @@ import Network.HTTP.Types (
  )
 import Olog.Gen (slug)
 import Olog.Serve (
+    Port (..),
     Reply (..),
     Route (..),
     Target (..),
@@ -76,8 +77,11 @@ spec = describe "olog serve" $ do
                 `shouldBe` Just csp
 
         it "405 names the allowed methods" $
-            ((notAllowed.status, notAllowed.headers), notFound.status)
-                `shouldBe` ((status405, [("Allow", "GET, HEAD")]), status404)
+            (notAllowed.status, notAllowed.headers)
+                `shouldBe` (status405, [("Allow", "GET, HEAD")])
+
+        it "404 is not found" $
+            notFound.status `shouldBe` status404
 
     it "the index links each slug in the order given" $
         filter
@@ -87,9 +91,12 @@ spec = describe "olog serve" $ do
                        , "<li><a href=\"b.c.svg\">b.c</a></li>"
                        ]
 
-    it "a port is 0 to 65535" $
-        map (fmap show . parsePort) ["0", "3098", "65535", "65536", "-1", "x"]
-            `shouldBe` [Just "Port 0", Just "Port 3098", Just "Port 65535", Nothing, Nothing, Nothing]
+    it "reads a port of 0 to 65535" $
+        map parsePort ["0", "3098", "65535"]
+            `shouldBe` map Just [Port 0, Port 3098, Port 65535]
+
+    it "refuses a port out of range or not a number" $
+        map parsePort ["65536", "-1", "x"] `shouldBe` [Nothing, Nothing, Nothing]
   where
     csp = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; sandbox"
     levels = slug "levels"

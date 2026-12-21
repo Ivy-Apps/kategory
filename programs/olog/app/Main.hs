@@ -4,14 +4,11 @@ unpublished slug, 2 a usage error.
 -}
 module Main (main) where
 
-import Control.Exception (IOException, try)
-import Data.ByteString qualified as ByteString
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
 import Olog.Check (report)
-import Olog.D2 (Refusal (..), header, parseOlog)
-import Olog.Render (Failure (..), render)
+import Olog.D2 (Refusal (..), header)
+import Olog.Render (Failure (..), readOlog, render)
 import Olog.Serve (Port, defaultPort, parsePort, serve)
 import Olog.Slug (Slug, parseSlug, slugText)
 import Olog.Store (Missing (..), openStore, publish, save)
@@ -120,32 +117,26 @@ commands =
             )
 
 check :: FilePath -> IO ()
-check file = do
-    bytes <-
-        try (ByteString.readFile file) >>= \case
-            Left (problem :: IOException) -> die ("olog: " <> show problem)
-            Right bytes -> pure bytes
-    source <- case decodeUtf8' bytes of
-        Left _ -> die ("olog: " <> file <> ": not UTF-8")
-        Right source -> pure source
-    case parseOlog source of
-        Left refusal -> do
-            Text.hPutStrLn
-                stderr
-                ( Text.pack file
-                    <> ":"
-                    <> Text.pack (show refusal.line)
-                    <> ": "
-                    <> refusal.message
-                )
-            exitFailure
-        Right olog -> Text.putStr (report olog)
+check file = readOlog file >>= either failed (Text.putStr . report)
 
 -- | The olog in @dir@ drawn, or the command ends with exit 1.
 drawn :: FilePath -> IO ()
-drawn dir =
-    render dir >>= \case
-        Right () -> pure ()
-        Left (NoSource file) -> die ("olog: " <> file <> ": missing")
-        Left (ToolFailed tool err) ->
-            die ("olog: " <> Text.unpack (tool <> " failed:\n" <> err))
+drawn dir = render dir >>= either failed pure
+
+-- | Exit 1, the failure on stderr: a refused line as @file:line: why@.
+failed :: Failure -> IO a
+failed = \case
+    Unreadable problem -> die ("olog: " <> show problem)
+    NotUtf8 file -> die ("olog: " <> file <> ": not UTF-8")
+    Refused file refusal -> do
+        Text.hPutStrLn
+            stderr
+            ( Text.pack file
+                <> ":"
+                <> Text.pack (show refusal.line)
+                <> ": "
+                <> refusal.message
+            )
+        exitFailure
+    ToolFailed tool err ->
+        die ("olog: " <> Text.unpack (tool <> " failed:\n" <> err))

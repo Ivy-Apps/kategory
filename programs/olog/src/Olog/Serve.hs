@@ -2,7 +2,7 @@
 draws one. Read only, so GET and HEAD alone.
 -}
 module Olog.Serve (
-    Port,
+    Port (..),
     parsePort,
     defaultPort,
     serve,

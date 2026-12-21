@@ -1,16 +1,11 @@
-boxes 6, arrows 10
-## A3 arrow sentences
-- an idea is specified by a set of requirements
-- a set of requirements specifies an idea
-- a set of requirements is translated into a set of principles
-- a set of principles translates a set of requirements
-- a set of principles is followed by an information flow
-- an information flow follows a set of principles
-- an information flow is grouped into an architecture
-- an architecture groups an information flow
-- an architecture is realized by an implementation
+boxes 6, arrows 5
+## arrow sentences
 - an implementation realizes an architecture
-## T1/T2/T7 labels
+- an architecture groups an information flow
+- an information flow obeys a set of principles
+- a set of principles translates a set of requirements
+- a set of requirements specifies an idea
+## labels
 - idea: starts a/an=True ends-punct=False
 - req: starts a/an=True ends-punct=False
 - pri: starts a/an=True ends-punct=False
@@ -18,4 +13,4 @@ boxes 6, arrows 10
 - arch: starts a/an=True ends-punct=False
 - impl: starts a/an=True ends-punct=False
 ## duplicate labels
-## F1 parallel path pairs up to length 4
+## parallel path pairs up to length 4

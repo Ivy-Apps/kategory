@@ -44,38 +44,56 @@ spec = describe "the store" $ do
         _ <- publish (store tmp) levels second
         readSvg (store tmp) levels `shouldReturn` Just "<svg>2</svg>"
 
-    it "copies nothing when a file is missing" $ inTemp $ \tmp -> do
-        createDirectory (tmp </> "from")
-        writeFile (tmp </> "from/olog.svg") "<svg/>"
-        result <- publish (store tmp) levels (tmp </> "from")
-        files <- listDirectory (tmp </> "data/levels")
-        (result, files) `shouldBe` (Left (Missing (tmp </> "from/olog.d2")), [])
-
-    it "saves a published olog's two files, and refuses an unpublished slug" $
+    it "leaves only the olog's dir in the store after a republish" $
         inTemp $ \tmp -> do
             source <- olog tmp "src" "<svg/>"
             _ <- publish (store tmp) levels source
-            saved <- save (store tmp) levels (tmp </> "docs/levels")
-            files <- listDirectory (tmp </> "docs/levels")
-            missing <- save (store tmp) other (tmp </> "docs/other")
-            (saved, sort files, missing)
-                `shouldBe` ( Right ()
-                           , ["olog.d2", "olog.svg"]
-                           , Left (Missing (tmp </> "data/other/olog.d2"))
-                           )
-
-    it "never lists or reads through a symlink, nor a dir with no slug name" $
-        inTemp $ \tmp -> do
-            source <- olog tmp "src" "<svg/>"
             _ <- publish (store tmp) levels source
-            createSymbolicLink (tmp </> "data/levels") (tmp </> "data/linked")
-            createDirectoryIfMissing True (tmp </> "data/real")
-            createSymbolicLink (source </> "olog.svg") (tmp </> "data/real/olog.svg")
-            createDirectoryIfMissing True (tmp </> "data/.hidden")
-            writeFile (tmp </> "data/.hidden/olog.svg") "<svg/>"
-            listed <- published (store tmp)
-            drawings <- mapM (readSvg (store tmp) . slug) ["linked", "real"]
-            (listed, drawings) `shouldBe` ([levels], [Nothing, Nothing])
+            listDirectory (tmp </> "data") `shouldReturn` ["levels"]
+
+    it "refuses a source dir with a file missing" $ inTemp $ \tmp -> do
+        from <- svgOnly tmp
+        publish (store tmp) levels from
+            `shouldReturn` Left (Missing (from </> "olog.d2"))
+
+    it "keeps the published olog when a republish has a file missing" $
+        inTemp $ \tmp -> do
+            source <- olog tmp "src" "<svg>1</svg>"
+            _ <- publish (store tmp) levels source
+            _ <- publish (store tmp) levels =<< svgOnly tmp
+            readSvg (store tmp) levels `shouldReturn` Just "<svg>1</svg>"
+
+    it "saves a published olog's two files" $ inTemp $ \tmp -> do
+        source <- olog tmp "src" "<svg/>"
+        _ <- publish (store tmp) levels source
+        _ <- save (store tmp) levels (tmp </> "docs/levels")
+        sort <$> listDirectory (tmp </> "docs/levels")
+            `shouldReturn` ["olog.d2", "olog.svg"]
+
+    it "refuses to save an unpublished slug" $ inTemp $ \tmp ->
+        save (store tmp) other (tmp </> "docs/other")
+            `shouldReturn` Left (Missing (tmp </> "data/other/olog.d2"))
+
+    it "never lists or reads through a symlinked dir" $ inTemp $ \tmp -> do
+        source <- olog tmp "src" "<svg/>"
+        _ <- publish (store tmp) levels source
+        createSymbolicLink (tmp </> "data/levels") (tmp </> "data/linked")
+        listed <- published (store tmp)
+        drawing <- readSvg (store tmp) (slug "linked")
+        (listed, drawing) `shouldBe` ([levels], Nothing)
+
+    it "never lists or reads through a symlinked drawing" $ inTemp $ \tmp -> do
+        source <- olog tmp "src" "<svg/>"
+        createDirectoryIfMissing True (tmp </> "data/real")
+        createSymbolicLink (source </> "olog.svg") (tmp </> "data/real/olog.svg")
+        listed <- published (store tmp)
+        drawing <- readSvg (store tmp) (slug "real")
+        (listed, drawing) `shouldBe` ([], Nothing)
+
+    it "never lists a dir with no slug name" $ inTemp $ \tmp -> do
+        createDirectoryIfMissing True (tmp </> "data/.hidden")
+        writeFile (tmp </> "data/.hidden/olog.svg") "<svg/>"
+        published (store tmp) `shouldReturn` []
 
     it "lists none before the first publish" $ inTemp $ \tmp ->
         published (store tmp) `shouldReturn` []
@@ -92,6 +110,14 @@ spec = describe "the store" $ do
     store tmp = storeAt (tmp </> "data") :: Store
     levels = slug "levels"
     other = slug "other"
+
+-- | A dir under @tmp@ holding a drawing and no source.
+svgOnly :: FilePath -> IO FilePath
+svgOnly tmp = do
+    let dir = tmp </> "svg-only"
+    createDirectory dir
+    writeFile (dir </> "olog.svg") "<svg/>"
+    pure dir
 
 -- | A dir under @tmp@ holding an olog source and this drawing.
 olog :: FilePath -> FilePath -> String -> IO FilePath

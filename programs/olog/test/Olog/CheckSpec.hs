@@ -7,7 +7,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Hedgehog (assert, forAll)
 import Olog.Check
-import Olog.D2 (Arrow (..), Box (..), parseOlog)
+import Olog.D2 (Arrow (..), parseOlog)
 import Olog.Gen (genArrows, withHeader)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Golden (Golden (..), defaultGolden)
@@ -26,7 +26,7 @@ spec = do
 
     describe "the report" $ do
         it "reads each aspect as a sentence, not a fact's ✓" $
-            sections "## A3" (check diamond)
+            sections "## arrow sentences" (check diamond)
                 `shouldBe` [ "- a run has a step"
                            , "- a run has a log"
                            , "- a step folds to a state"
@@ -35,7 +35,7 @@ spec = do
 
         it "checks each label for a/an and trailing punctuation" $
             sections
-                "## T1"
+                "## labels"
                 ( check
                     [ "a: \"an idea\" {class: type}"
                     , "b: \"the plan.\" {class: type}"
@@ -60,14 +60,14 @@ spec = do
                 `shouldBe` ["- a run"]
 
         it "pairs the two paths of a diamond" $
-            sections "## F1" (check diamond)
+            sections "## parallel" (check diamond)
                 `shouldBe` [ "- a run → has → a step → folds to → a state"
                            , "  vs a run → has → a log → folds to → a state"
                            ]
 
         it "pairs no walk that goes back and forth" $
             sections
-                "## F1"
+                "## parallel"
                 ( check
                     [ "a: \"an idea\" {class: type}"
                     , "b: \"a plan\" {class: type}"
@@ -82,8 +82,8 @@ spec = do
             arrows <- forAll genArrows
             assert $
                 and
-                    [ (pathStart a).key == (pathStart b).key
-                        && (pathEnd a).key == (pathEnd b).key
+                    [ pathStart a == pathStart b
+                        && pathEnd a == pathEnd b
                         && a /= b
                     | (a, b) <- parallelPairs maxPathArrows arrows
                     ]
@@ -94,7 +94,7 @@ spec = do
                 and
                     [ length steps <= maxPathArrows
                         && chained steps
-                        && distinct (map (.key) (boxesOf path))
+                        && distinct (boxesOf path)
                     | path <- simplePaths maxPathArrows arrows
                     , let steps = NonEmpty.toList (pathArrows path)
                     ]
@@ -111,7 +111,7 @@ spec = do
         , "r -> t: \"✓\" {class: check}"
         ]
     chained steps =
-        and (zipWith (\a b -> a.target.key == b.source.key) steps (drop 1 steps))
+        and (zipWith (\a b -> a.target == b.source) steps (drop 1 steps))
     boxesOf path =
         pathStart path : map (.target) (NonEmpty.toList (pathArrows path))
     distinct = \case

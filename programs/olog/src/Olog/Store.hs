@@ -12,7 +12,8 @@ module Olog.Store (
     readSvg,
 ) where
 
-import Control.Monad (filterM)
+import Control.Exception (tryJust)
+import Control.Monad (filterM, guard)
 import Data.ByteString qualified as ByteString
 import Data.List (sort)
 import Data.Maybe (isJust, mapMaybe)
@@ -21,12 +22,16 @@ import Olog.Slug (Slug, parseSlug, slugText)
 import System.Directory (
     XdgDirectory (XdgData),
     copyFile,
+    createDirectory,
     createDirectoryIfMissing,
     doesDirectoryExist,
     getXdgDirectory,
     listDirectory,
+    removePathForcibly,
+    renameDirectory,
  )
 import System.FilePath ((</>))
+import System.IO.Error (isDoesNotExistError)
 import System.Posix.Files (
     fileExist,
     getSymbolicLinkStatus,
@@ -51,16 +56,37 @@ openStore = Store <$> getXdgDirectory XdgData "olog"
 storeAt :: FilePath -> Store
 storeAt = Store
 
--- | The olog in @from@ published as @slug@, replacing an earlier one.
+{- | The olog in @from@ published as @slug@, replacing an earlier one.
+
+Both files are staged in a sibling dir, then swapped in by two renames: a
+reader finds the old pair, no olog for that instant, or the new pair, never
+one file of each. The staging names start with a dot, which no 'Slug' does,
+so 'published' never lists them; a publish a crash cut short leaves them,
+and the next one clears them. Two publishes of one slug at once may still
+clash: one person publishes, so that is left alone.
+-}
 publish :: Store -> Slug -> FilePath -> IO (Either Missing ())
 publish (Store root) slug from = do
     let to = root </> slugDir slug
-    createDirectoryIfMissing True to
+        staged = root </> ('.' : slugDir slug <> ".new")
+        old = root </> ('.' : slugDir slug <> ".old")
+    createDirectoryIfMissing True root
+    mapM_ removePathForcibly [staged, old]
+    createDirectory staged
     -- Owner only: the store and each olog in it.
-    mapM_ (`setFileMode` 0o700) [root, to]
-    copyOlog from to
+    mapM_ (`setFileMode` 0o700) [root, staged]
+    copyOlog from staged >>= \case
+        Left missing -> Left missing <$ removePathForcibly staged
+        Right () -> do
+            -- No earlier olog: nothing to move aside.
+            _ <- tryJust (guard . isDoesNotExistError) (renameDirectory to old)
+            renameDirectory staged to
+            Right () <$ removePathForcibly old
 
--- | The olog published as @slug@ copied into @to@, made if missing.
+{- | The olog published as @slug@ copied into @to@, made if missing. It
+reads the two files by path, so a publish of the same slug between the two
+reads would mix the pair: one person runs both, so that is left alone.
+-}
 save :: Store -> Slug -> FilePath -> IO (Either Missing ())
 save (Store root) slug to = do
     createDirectoryIfMissing True to
