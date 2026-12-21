@@ -107,13 +107,13 @@ After a deploy, every client gets a fresh quota.
 **A missing key shares one bucket.**
 
 **Evidence:** `key ??` · **Assumption holds at:** `src/limiter.ts:31` → `src/limiter.ts:38`
-The counter lives in memory.
+Confirmed: a request with no key shares the bucket of every keyless request.
 
 **Fix:** Keep the counter in Redis.
 
 <details><summary>Why this was flagged</summary>
 
-After a deploy, every client gets a fresh quota.
+One client then throttles them all.
 
 </details>
 

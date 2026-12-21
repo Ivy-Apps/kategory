@@ -91,7 +91,10 @@ the shape the rule forbids. You hand back
      forbids, never by a runtime failure. A finding whose line reads
      `Proof: Potential` is proven only when you also show its assumption
      holds at the head: put the line that makes it true in reach, never
-     the flagged line. An assumption you cannot show is `unproven`.
+     the flagged line. An assumption you cannot show is `unproven`. So is
+     one about an outside system (a tool's default, an API's response
+     shape) that no line at the head shows: its reach must be a line in
+     the repo that makes it true.
    - `disproven`: a line you quote refutes the claim.
    - `unproven`: neither, with the reason.
 5. Rate a proven finding by the bar's Severity: by its impact. You may

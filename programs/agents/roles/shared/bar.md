@@ -20,6 +20,8 @@ engineering instructions and the `ui-coding` skill.
   result.
 - **Potential** - the types or the data model allow an input that can reach
   a failure. Name the assumption: it posts only when the verifier proves it.
+  A failure whose input only an outside system (an API, a tool) produces is
+  Potential.
 
 **Severity**, exactly one per finding, by impact. No other text rates findings:
 

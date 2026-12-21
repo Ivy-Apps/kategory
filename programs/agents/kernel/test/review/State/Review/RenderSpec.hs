@@ -1290,6 +1290,20 @@ spec = describe "State.Review.Render" $ do
                   ]
                     `shouldBe` [("🟡 Minor · 🐛 Bug · Confirmed", True, Just (findingId "1.regressions.4"))]
         it
+            "says a Proven Potential finding's why is Confirmed, not Potential, and reads its why back"
+            $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline
+               in [ ( "Confirmed: a request with no key" `Text.isInfixOf` body
+                    , "Potential" `Text.isInfixOf` body
+                    , fmap ((.why) . fst) (parseInline body)
+                    )
+                  | body <- bodies
+                  , "A missing key shares one bucket." `Text.isInfixOf` body
+                  ]
+                    `shouldBe` [(True, False, Just provenPotential.why)]
+        it "keeps a Confirmed finding's why as its reviewer wrote it" $
+            inlineWhy "Potential: the count resets."
+                `shouldSatisfy` elem "Potential: the count resets."
+        it
             "keeps a Proven Potential finding with no reach, as an older kernel recorded, Potential and out of the inline comments"
             $ let unreached =
                     ( exposedAt
@@ -2621,10 +2635,7 @@ prReviewView =
             , Kept Major (Bug Potential)
             )
         ,
-            ( exposedAt
-                "1.regressions.4"
-                (atLine limiter (line 38))
-                "A missing key shares one bucket."
+            ( provenPotential
             , Kept Minor (Bug Potential)
             )
         ,
@@ -2722,6 +2733,19 @@ testSecret =
         "1.blockers.2"
         (atLine apiTest (line 10))
         "A live API key is committed."
+
+-- | 'prReviewView''s Proven Potential finding, its why opening with its reviewer's proof word.
+provenPotential :: Finding FindingId
+provenPotential =
+    ( exposedAt
+        "1.regressions.4"
+        (atLine limiter (line 38))
+        "A missing key shares one bucket."
+    )
+        { why =
+            text
+                "Potential: a request with no key shares the bucket of every keyless request. One client then throttles them all."
+        }
 
 -- | 'resets' raised at this id, location and title, stated 'Exposed'.
 exposedAt :: Text -> Location -> Text -> Finding FindingId

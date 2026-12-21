@@ -1671,7 +1671,42 @@ commentDetail stage kept =
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
   where
-    (impact, rest) = firstSentence kept.finding.why
+    (impact, rest) = firstSentence (shownWhy kept.treatment kept.finding.why)
+
+{- | The why as a comment shows it: a proven Potential finding was proven, so
+its reviewer's leading proof word 'Potential' reads 'Confirmed', as its header
+does. 'parseInline' undoes it ('readWhy'). Every other why shows as written.
+-}
+shownWhy :: Treatment -> NonBlank -> NonBlank
+shownWhy = \case
+    Treatment.Counts _ _ _ proof -> case proof of
+        ProvenPotential _ -> swapProofWord "Potential" "Confirmed"
+        ProvenConfirmed -> id
+    Treatment.CountsPending _ -> id
+    Treatment.CountsUnchecked _ _ -> id
+    Treatment.Flagged _ -> id
+    Treatment.Collapsed _ -> id
+
+{- | 'shownWhy' undone, for a why whose comment shows a proven Potential's
+reach. A reviewer's own leading @Confirmed@ there, or a lower-case
+@potential@, reads back as @Potential@: rare, and only a later round's
+context of the finding shifts.
+-}
+readWhy :: NonBlank -> NonBlank
+readWhy = swapProofWord "Confirmed" "Potential"
+
+{- | The text with its leading proof word @from@, in any case, made @to@ when
+a @:@, a dash or a space follows it, the separator kept.
+-}
+swapProofWord :: Text -> Text -> NonBlank -> NonBlank
+swapProofWord from to text = case Text.splitAt (Text.length from) raw of
+    (word, rest)
+        | Text.toLower word == Text.toLower from
+            && any (`Text.isPrefixOf` rest) [":", " ", "—"] ->
+            knownNonBlank (to <> rest)
+    _ -> text
+  where
+    raw = nonBlankText text
 
 {- | What a finding's comment says of its checking: a proven one quotes its
 evidence, an unproven blocker or major is flagged, and a finding never
@@ -1718,11 +1753,14 @@ proofLine = \case
 
 assumptionAt :: Reach -> Text
 assumptionAt (Reach locations) =
-    " · **Assumption holds at:** "
+    assumptionTitle
         <> Text.intercalate " → " (map (codeSpan . locationText) (toList locations))
 
 evidenceTitle :: Text
 evidenceTitle = "**Evidence:** "
+
+assumptionTitle :: Text
+assumptionTitle = " · **Assumption holds at:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
@@ -1774,17 +1812,17 @@ parseInline body = case withoutPlaces (Text.splitOn "\n\n" (Text.strip body)) of
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
-        opening <-
-            unescapeReviewerText =<< case Text.lines impact of
-                [above, said]
-                    | above `elem` unverifiedLabel : map notVerifiedLabel [minBound .. maxBound]
-                        || evidenceTitle `Text.isPrefixOf` above ->
-                        Just said
-                [said] -> Just said
-                _ -> Nothing
+        (opening, reached) <- case Text.lines impact of
+            [above, said]
+                | above `elem` unverifiedLabel : map notVerifiedLabel [minBound .. maxBound]
+                    || evidenceTitle `Text.isPrefixOf` above ->
+                    (,assumptionTitle `Text.isInfixOf` above) <$> unescapeReviewerText said
+            [said] -> (,False) <$> unescapeReviewerText said
+            _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
-            parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
+            (if reached then readWhy else id)
+                <$> parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
         pure
             ( Finding {id = fid, location, severity, title, why, fix, exposure}
