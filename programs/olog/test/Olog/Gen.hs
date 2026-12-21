@@ -1,5 +1,5 @@
 -- | Generators of olog parts for the property specs.
-module Olog.Gen (genBody, genArrows) where
+module Olog.Gen (genBody, genArrows, genSlug) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -14,6 +14,7 @@ import Olog.D2 (
     BoxShape (..),
     Label (..),
  )
+import Olog.Slug (Slug, parseSlug)
 
 genStatement :: Gen Text
 genStatement =
@@ -56,3 +57,10 @@ genArrows = do
         n <- Gen.int (Range.constant 0 4)
         let key = "b" <> Text.pack (show n)
         pure Box {key = BoxKey key, label = Label ("a " <> key), shape = Plain}
+
+-- | A slug: alphanumeric ends, any of the charset between.
+genSlug :: Gen Slug
+genSlug = Gen.just $ do
+    first <- Gen.alphaNum
+    inner <- Gen.text (Range.linear 0 8) (Gen.element @[] "ab1-_.")
+    parseSlug . Text.cons first . Text.snoc inner <$> Gen.alphaNum

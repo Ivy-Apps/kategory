@@ -1,7 +1,8 @@
 # `olog`: checks and draws ologs in the house style. Its own cabal package,
 # not a kernel feature, so the kernel stays untouched by it.
 #
-# The result is the installed `olog`; `passthru.tooling` its dev shell,
+# The result is the installed `olog`, wrapped with the d2 and rsvg-convert it
+# draws with; `passthru.tooling` its dev shell,
 # runners and checks (programs/haskell). Hand-written in cabal2nix's shape, as
 # the kernel's is (programs/agents/kernel/default.nix says why): every
 # dependency in olog.cabal is named here too.
@@ -12,6 +13,14 @@
 }:
 let
   inherit (pkgs) lib;
+  # `olog render`'s d2 and rsvg-convert, first on the installed one's PATH:
+  # the pinned d2 is what draws the same SVG bytes every time.
+  # librsvg's output named: stdenv swaps a bare multi-output input for its
+  # `dev`, which lacks the binary, on the runners' PATH (mkPackage's toolchain).
+  drawTools = [
+    pkgs.d2
+    (lib.getBin pkgs.librsvg)
+  ];
   sourceDirs = [
     "app"
     "src"
@@ -31,10 +40,15 @@ let
       hspec-discover,
       hspec-golden,
       hspec-hedgehog,
+      http-types,
+      network,
       optparse-applicative,
       process,
       temporary,
       text,
+      unix,
+      wai,
+      warp,
     }:
     mkDerivation {
       pname = "olog";
@@ -55,8 +69,17 @@ let
       isExecutable = true;
       libraryHaskellDepends = [
         base
+        bytestring
         containers
+        directory
+        filepath
+        http-types
+        network
+        process
         text
+        unix
+        wai
+        warp
       ];
       executableHaskellDepends = [
         base
@@ -73,11 +96,15 @@ let
         hspec
         hspec-golden
         hspec-hedgehog
+        http-types
+        network
         process
         temporary
         text
+        unix
       ];
-      testToolDepends = [ hspec-discover ];
+      # The tools `olog render` runs: the checks run the unwrapped binary.
+      testToolDepends = [ hspec-discover ] ++ drawTools;
       license = lib.licenses.mit;
       mainProgram = "olog";
     };
@@ -101,15 +128,20 @@ let
     # A fixed seed replays a red property the same on every machine.
     testFlags = [ "--seed=351" ];
   };
+  # The installed build skips the suites: `tooling.tests` runs them.
+  built = lib.pipe unwrapped [
+    pkgs.haskell.lib.compose.dontCheck
+    (pkgs.haskell.lib.compose.setBuildTargets [ "exe:olog" ])
+    pkgs.haskell.lib.compose.justStaticExecutables
+  ];
 in
-# The installed build skips the suites: `tooling.tests` runs them.
-lib.pipe unwrapped [
-  pkgs.haskell.lib.compose.dontCheck
-  (pkgs.haskell.lib.compose.setBuildTargets [ "exe:olog" ])
-  pkgs.haskell.lib.compose.justStaticExecutables
-  (pkgs.haskell.lib.compose.overrideCabal (drv: {
-    passthru = (drv.passthru or { }) // {
-      inherit tooling;
-    };
-  }))
-]
+pkgs.runCommand "olog"
+  {
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    meta.mainProgram = "olog";
+    passthru = { inherit tooling; };
+  }
+  ''
+    makeWrapper ${lib.getExe built} "$out/bin/olog" \
+      --prefix PATH : ${lib.makeBinPath drawTools}
+  ''

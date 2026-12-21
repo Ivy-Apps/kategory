@@ -5,7 +5,7 @@ paths:
   - "programs/haskell/**"
 ---
 
-## Haskell (`programs/haskell`, the kernel in `programs/agents/kernel`)
+## Haskell (`programs/haskell`, the kernel in `programs/agents/kernel`, `olog` in `programs/olog`)
 
 Check ladder, fastest first. Stop at the rung that covers the edit:
 
@@ -155,3 +155,11 @@ the package with `dontCheck` and `setBuildTargets` on its executables, so a
 profile never waits on a suite or a testlib. A sub-library's dependencies go
 in `libraryHaskellDepends`: cabal configures every component even then. Never name the passthru attribute `dev`: stdenv reads a
 dependency's `dev` as its dev output.
+
+`olog` is the second package. Its runners are `olog-<call>`, the kernel's
+ladder above with `kernel` swapped for `olog` (no feature suites): `olog-test`,
+`olog-e2e`, `olog-lint`, `olog-format`, `olog-accept`. Its checks are
+`haskell-olog-tests`, `-e2e`, `-lint`, `-solver` and `-runners`. A tool its
+specs run goes in `testToolDepends`, since the checks run the unwrapped
+binary. Name a multi-output tool's binary output, `lib.getBin pkgs.librsvg`:
+stdenv swaps a bare one for its `dev`, which the runners' PATH then lacks.

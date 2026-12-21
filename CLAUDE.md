@@ -13,6 +13,7 @@ adapters/       - bind flake inputs to host-agnostic programs and modules (agent
 modules/        - Home Manager modules a host imports (state-listener)
 programs/       - reusable, host-agnostic program configs
 programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
+programs/olog/  - `olog`, its own Haskell package: checks, draws, publishes and serves ologs
 programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
 programs/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)

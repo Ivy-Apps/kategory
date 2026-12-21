@@ -16,6 +16,7 @@
   vale-house,
   pr-ci-wait,
   ast-grep,
+  olog,
 }:
 
 lib.mapAttrs (
@@ -32,6 +33,7 @@ lib.mapAttrs (
         vale-house
         pr-ci-wait
         ast-grep
+        olog
         ;
     }
   )

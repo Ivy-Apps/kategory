@@ -25,11 +25,23 @@ library
   exposed-modules:
     Olog.Check
     Olog.D2
+    Olog.Render
+    Olog.Serve
     Olog.Slug
+    Olog.Store
 
   build-depends:
+    , bytestring
     , containers
+    , directory
+    , filepath
+    , http-types
+    , network
+    , process
     , text
+    , unix
+    , wai
+    , warp
 
 executable olog
   import:         shared-properties
@@ -53,17 +65,24 @@ test-suite olog-test
     Olog.CheckSpec
     Olog.D2Spec
     Olog.Gen
+    Olog.ServeSpec
     Olog.SlugSpec
+    Olog.StoreSpec
     Specs
 
   build-depends:
     , bytestring
+    , directory
+    , filepath
     , hedgehog
     , hspec
     , hspec-golden
     , hspec-hedgehog
+    , http-types
     , olog
+    , temporary
     , text
+    , unix
 
 -- The specs that run the built `olog`.
 test-suite olog-e2e
@@ -73,10 +92,15 @@ test-suite olog-e2e
   build-tool-depends: hspec-discover:hspec-discover
   hs-source-dirs:     e2e
   main-is:            Main.hs
-  other-modules:      CheckSpec
+  other-modules:
+    CheckSpec
+    IoSpec
+
   build-depends:
+    , bytestring
     , directory
     , filepath
     , hspec
+    , network
     , process
     , temporary

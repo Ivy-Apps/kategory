@@ -10,14 +10,18 @@
   ...
 }:
 
+let
+  haskell = import "${root}/programs/haskell" { inherit pkgs; };
+in
 import "${root}/programs/agents" {
   inherit
     pkgs
     lib
     secrets
     profiles
+    haskell
     ;
   inherit (import "${root}/programs/playwright" { inherit pkgs; }) qa;
-  haskell = import "${root}/programs/haskell" { inherit pkgs; };
   shellCheck = import "${root}/programs/shell-check" { inherit pkgs; };
+  olog = import "${root}/programs/olog" { inherit pkgs haskell; };
 }

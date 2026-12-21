@@ -11,6 +11,7 @@
   vale-house,
   pr-ci-wait,
   ast-grep,
+  olog,
   ...
 }:
 {
@@ -59,14 +60,16 @@
   # On PATH in every session, whatever the project: `ctx`, the review diff in
   # a cached folder, `state`, the engineer flow's event log, `vale-house`, vale
   # with the house style for prose (programs/agents/vale), `pr-ci-wait`, the
-  # lead's CI wait on a PR, and `ast-grep`, structural code search and
-  # rewrite. /qa's browser tooling is the `qa` profile's.
+  # lead's CI wait on a PR, `ast-grep`, structural code search and rewrite,
+  # and `olog`, which checks, draws and serves the category-theorist's ologs.
+  # /qa's browser tooling is the `qa` profile's.
   runtime = [
     ctx
     state
     vale-house
     pr-ci-wait
     ast-grep
+    olog
   ];
   # The state hooks (the kernel's hooks.nix, as `state.hooks`) keep the
   # engineer flow's record as the agents work; a worktree with no `state` run,
