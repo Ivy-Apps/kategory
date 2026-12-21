@@ -1,6 +1,6 @@
 """Summarise a pull request's reviews for a status line.
 
-Input: the JSON array `gh api repos/<o>/<r>/pulls/<n>/reviews` prints.
+Input: the JSON array (one page) `gh api repos/<o>/<r>/pulls/<n>/reviews` prints.
 """
 
 import json
