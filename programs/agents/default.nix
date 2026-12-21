@@ -10,6 +10,8 @@
   # programs/shell-check, which builds the agents' own scripts. An argument for
   # the same reason as `haskell`.
   shellCheck,
+  # programs/olog, on every session's PATH. An argument: another program.
+  olog,
   # name -> decrypted-file path, for the secrets THIS host provides. Paths only,
   # never values. A server or secret file whose secret is absent is dropped.
   secrets ? { },
@@ -355,6 +357,7 @@ let
           state
           vale-house
           pr-ci-wait
+          olog
           ;
         inherit (pkgs) ast-grep;
       };

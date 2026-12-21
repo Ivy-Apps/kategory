@@ -768,6 +768,21 @@ in
       ]
     )
     // {
+      # The architect's olog, spawned from `explain`: its own family, so the
+      # hooks leave its spawn and hand-back alone. `edit` writes the olog, and
+      # an `edit` role carries the Checks block (`holdsCheck`).
+      category_theorist = {
+        role = "category-theorist";
+        tools = [
+          "read"
+          "edit"
+          "shell"
+          "web"
+        ];
+        skills = [ ];
+        prose = engProse ++ [ "topics/checks.md" ];
+        ops = [ ];
+      };
       # The full check, inside `ready` and wherever lead.md's Checks send it.
       full_check = {
         role = "checker";

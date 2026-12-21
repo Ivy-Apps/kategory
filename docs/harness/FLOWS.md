@@ -232,8 +232,9 @@ Each child is a full engineer run of its own, with its own log, linked to the
 
 ## Architect
 
-A talk with the user about a design, on the levels Idea > Principles >
-Design > Architecture > Code. Each round the agent picks one:
+A talk with the user about a design, on the levels Idea > Requirements >
+Principles > Information flow > Architecture > Implementation. Each round
+the agent picks one:
 
 - explain, at the level the question needs, noting each finding with its
   level as a label;

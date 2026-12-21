@@ -1,23 +1,37 @@
-# The Haskell kernel in programs/agents/kernel, the repo's only Haskell. Its
-# checks and runners come from programs/haskell through the agents' entry point.
+# The repo's Haskell packages: the kernel in programs/agents/kernel and olog in
+# programs/olog. Their checks and runners come from programs/haskell.
 {
   pkgs,
   kernelDev,
+  ologDev,
 }:
-{
-  # The hspec unit and e2e suites, each run from the one kernel build that
-  # compiles them all: the installed kernel skips them.
-  haskell-tests = kernelDev.tests.test;
-  haskell-e2e = kernelDev.tests.e2e;
+let
+  # One package's checks, each name starting with `prefix`.
+  checksOf =
+    prefix: dev:
+    {
+      # The hspec unit suite and every other one (`<prefix>-e2e`), each run
+      # from the one package build that compiles them all: the installed
+      # package skips them.
+      "${prefix}-tests" = dev.tests.test;
 
-  # hlint, fourmolu and cabal-fmt, as `nix run .#kernel-lint -- --full` runs
-  # them: the sandbox has no git, so the runner lints every file. The
-  # format half repeats `just format --ci`, so a miss shows in this job too.
-  haskell-lint = kernelDev.lint;
+      # hlint, fourmolu and cabal-fmt, as `nix run .#<name>-lint -- --full`
+      # runs them: the sandbox has no git, so the runner lints every file.
+      # The format half repeats `just format --ci`, so a miss shows in this
+      # job too.
+      "${prefix}-lint" = dev.lint;
 
-  # cabal's offline plan of the kernel, as the cabal runners make it.
-  haskell-solver = kernelDev.solver;
+      # cabal's offline plan of the package, as the cabal runners make it.
+      "${prefix}-solver" = dev.solver;
 
-  # The runners' shellcheck, which only building them runs.
-  haskell-runners = pkgs.linkFarmFromDrvs "haskell-runners" kernelDev.scripts;
-}
+      # The runners' shellcheck, which only building them runs.
+      "${prefix}-runners" = pkgs.linkFarmFromDrvs "${prefix}-runners" dev.scripts;
+    }
+    // pkgs.lib.mapAttrs' (key: check: {
+      name = "${prefix}-${key}";
+      value = check;
+    }) (removeAttrs dev.tests [ "test" ]);
+in
+# `haskell-` first in every name: `just tech haskell` and CI's tech matrix
+# build the checks by that prefix.
+checksOf "haskell" kernelDev // checksOf "haskell-olog" ologDev

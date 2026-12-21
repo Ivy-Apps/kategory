@@ -1,0 +1,9 @@
+# olog.cabal's language and default-extensions again: hlint 3.10 does not
+# read a .cabal file. Keep the two lists in step.
+- arguments:
+    - -XGHC2024
+    - -XDuplicateRecordFields
+    - -XLambdaCase
+    - -XNoFieldSelectors
+    - -XOverloadedRecordDot
+    - -XOverloadedStrings

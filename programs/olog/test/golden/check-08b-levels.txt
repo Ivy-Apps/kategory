@@ -1,0 +1,16 @@
+boxes 6, arrows 5
+## arrow sentences
+- an implementation realizes an architecture
+- an architecture groups an information flow
+- an information flow obeys a set of principles
+- a set of principles translates a set of requirements
+- a set of requirements specifies an idea
+## labels
+- idea: starts a/an=True ends-punct=False
+- req: starts a/an=True ends-punct=False
+- pri: starts a/an=True ends-punct=False
+- flow: starts a/an=True ends-punct=False
+- arch: starts a/an=True ends-punct=False
+- impl: starts a/an=True ends-punct=False
+## duplicate labels
+## parallel path pairs up to length 4

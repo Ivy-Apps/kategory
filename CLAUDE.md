@@ -10,9 +10,10 @@ Entry point: `flake.nix`.
 flake.nix       - outputs: packages, apps, devShells, checks, homeModules
 lib/            - flake helpers (systems, binary caches)
 adapters/       - bind flake inputs to host-agnostic programs and modules (agents.nix, claude-code.nix)
-modules/        - Home Manager modules a host imports (state-listener)
+modules/        - Home Manager modules a host imports (state-listener, olog)
 programs/       - reusable, host-agnostic program configs
 programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
+programs/olog/  - `olog`, its own Haskell package: checks, draws, publishes and serves ologs
 programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
 programs/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)
@@ -64,7 +65,7 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
    and `just tech ts` for `programs/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
-   A `modules/<x>` edit builds its check the same way (`state-listener-module`).
+   A `modules/<x>` edit builds its check the same way (`<name>-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and
    `just tech shell`.

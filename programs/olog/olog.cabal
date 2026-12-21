@@ -1,0 +1,105 @@
+cabal-version: 3.4
+name:          olog
+version:       0.1.0
+synopsis:      Check and draw ologs in the house style
+build-type:    Simple
+
+-- The kernel's shared-properties (programs/agents/kernel/kategory.cabal),
+-- minus the extensions olog does not use.
+common shared-properties
+  default-language:   GHC2024
+  ghc-options:        -Wall -Werror -Wunused-packages
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    LambdaCase
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  build-depends:      base >=4.18 && <5
+
+library
+  import:          shared-properties
+  hs-source-dirs:  src
+  exposed-modules:
+    Olog.Check
+    Olog.D2
+    Olog.Render
+    Olog.Serve
+    Olog.Slug
+    Olog.Store
+
+  build-depends:
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , http-types
+    , network
+    , process
+    , text
+    , unix
+    , wai
+    , warp
+
+executable olog
+  import:         shared-properties
+  hs-source-dirs: app
+  main-is:        Main.hs
+  build-depends:
+    , olog
+    , optparse-applicative
+    , text
+
+-- The unit and property specs. Its Main exports `spec` for the quick runners.
+test-suite olog-test
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     test
+  main-is:            Main.hs
+  other-modules:
+    Olog.CheckSpec
+    Olog.D2Spec
+    Olog.Gen
+    Olog.ServeSpec
+    Olog.SlugSpec
+    Olog.StoreSpec
+    Specs
+
+  build-depends:
+    , bytestring
+    , directory
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-golden
+    , hspec-hedgehog
+    , http-types
+    , olog
+    , temporary
+    , text
+    , unix
+
+-- The specs that run the built `olog`.
+test-suite olog-e2e
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     e2e
+  main-is:            Main.hs
+  other-modules:
+    CheckSpec
+    IoSpec
+
+  build-depends:
+    , bytestring
+    , directory
+    , filepath
+    , hspec
+    , network
+    , process
+    , temporary

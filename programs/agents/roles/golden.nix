@@ -14,6 +14,20 @@
       "topics/engineering.md"
     ];
   };
+  category-theorist = {
+    capabilities = [
+      "read"
+      "edit"
+      "shell"
+      "web"
+    ];
+    skills = [ ];
+    operations = [ ];
+    prose = [
+      "topics/engineering.md"
+      "topics/checks.md"
+    ];
+  };
   checker = {
     capabilities = [
       "read"

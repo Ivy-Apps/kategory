@@ -1,0 +1,55 @@
+boxes 15, arrows 17
+## arrow sentences
+- an ask, such as /engineer <task> starts a run
+- a run is led by a lead skill, such as engineer or architect
+- a lead skill, such as engineer or architect drives a flow, a state machine of steps
+- a run walks a flow, a state machine of steps
+- a run is at a run state
+- a run is kept as an append-only event log
+- an append-only event log folds to a run state
+- a run state has its loops capped by a Fuel level: low, balanced or max
+- a run state advises a next action: a step, a finish, an ask, a wait or a stop
+- a step that spawns a role or runs a command is a next action: a step, a finish, an ask, a wait or a stop
+- a step that spawns a role or runs a command is run by a lead agent or a subagent
+- a lead agent or a subagent runs in an agent install for Claude Code or OpenCode, compiled from the vendor-free config
+- a finish, printed as DONE is a next action: a step, a finish, an ask, a wait or a stop
+- a finish, printed as DONE names a delivery: a ready PR with green CI, an epic or a design
+- a ready pull request with green CI is a delivery: a ready PR with green CI, an epic or a design
+- a hand-back or a lead's record is appended by a hook or state record to an append-only event log
+- a hand-back or a lead's record closes a step that spawns a role or runs a command
+## labels
+- ask: starts a/an=True ends-punct=False
+- flow: starts a/an=True ends-punct=False
+- run: starts a/an=True ends-punct=False
+- skill: starts a/an=True ends-punct=False
+- log: starts a/an=True ends-punct=False
+- state: starts a/an=True ends-punct=False
+- next: starts a/an=True ends-punct=False
+- fuel: starts a/an=True ends-punct=False
+- step: starts a/an=True ends-punct=False
+- runner: starts a/an=True ends-punct=False
+- install: starts a/an=True ends-punct=False
+- finish: starts a/an=True ends-punct=False
+- delivery: starts a/an=True ends-punct=False
+- pr: starts a/an=True ends-punct=False
+- outcome: starts a/an=True ends-punct=False
+## duplicate labels
+## parallel path pairs up to length 4
+- a run → walks → a flow, a state machine of steps
+  vs a run → is led by → a lead skill, such as engineer or architect → drives → a flow, a state machine of steps
+- a run → is at → a run state
+  vs a run → is kept as → an append-only event log → folds to → a run state
+- an ask, such as /engineer <task> → starts → a run → walks → a flow, a state machine of steps
+  vs an ask, such as /engineer <task> → starts → a run → is led by → a lead skill, such as engineer or architect → drives → a flow, a state machine of steps
+- an ask, such as /engineer <task> → starts → a run → is at → a run state
+  vs an ask, such as /engineer <task> → starts → a run → is kept as → an append-only event log → folds to → a run state
+- a run → is at → a run state → has its loops capped by → a Fuel level: low, balanced or max
+  vs a run → is kept as → an append-only event log → folds to → a run state → has its loops capped by → a Fuel level: low, balanced or max
+- a run → is at → a run state → advises → a next action: a step, a finish, an ask, a wait or a stop
+  vs a run → is kept as → an append-only event log → folds to → a run state → advises → a next action: a step, a finish, an ask, a wait or a stop
+- a hand-back or a lead's record → closes → a step that spawns a role or runs a command → is → a next action: a step, a finish, an ask, a wait or a stop
+  vs a hand-back or a lead's record → is appended by a hook or state record to → an append-only event log → folds to → a run state → advises → a next action: a step, a finish, an ask, a wait or a stop
+- an ask, such as /engineer <task> → starts → a run → is at → a run state → has its loops capped by → a Fuel level: low, balanced or max
+  vs an ask, such as /engineer <task> → starts → a run → is kept as → an append-only event log → folds to → a run state → has its loops capped by → a Fuel level: low, balanced or max
+- an ask, such as /engineer <task> → starts → a run → is at → a run state → advises → a next action: a step, a finish, an ask, a wait or a stop
+  vs an ask, such as /engineer <task> → starts → a run → is kept as → an append-only event log → folds to → a run state → advises → a next action: a step, a finish, an ask, a wait or a stop

@@ -24,8 +24,8 @@
       url = "github:Ivy-Apps/deslop";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Only the `state-listener-module` check uses it, to evaluate
-    # homeModules.state-listener; the module itself never sees it.
+    # Only the `<service>-module` checks use it, to evaluate the
+    # homeModules; the modules themselves never see it.
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -36,6 +36,13 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
+      # `olog` (programs/olog), its tooling in `passthru.tooling`.
+      ologOf =
+        pkgs:
+        import ./programs/olog {
+          inherit pkgs;
+          haskell = import ./programs/haskell { inherit pkgs; };
+        };
     in
     {
       # The adapters for another flake, such as a host config:
@@ -63,6 +70,10 @@
       # `services.state-listener.enable = true` keeps `state listener` running
       # as the systemd user unit `state-listener.service` (Linux only).
       homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
+      # `services.olog.enable = true` keeps `olog serve` running as the
+      # systemd user unit `olog.service` (Linux only), on loopback unless
+      # `services.olog.address` opens it.
+      homeModules.olog = import ./adapters/olog.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
@@ -75,6 +86,20 @@
       # this set on aarch64-linux (`check`) and x86_64-linux (`checks-x86_64`).
       checks = lib.forAllSystems (
         pkgs:
+        let
+          ours = self.packages.${pkgs.stdenv.hostPlatform.system};
+          # A homeModule's generated systemd user unit (lib/unit-check.nix).
+          unitCheck =
+            args:
+            import ./lib/unit-check.nix (
+              {
+                inherit pkgs;
+                darwinPkgs = inputs.nixpkgs.legacyPackages.aarch64-darwin;
+                inherit (inputs.home-manager.lib) homeManagerConfiguration;
+              }
+              // args
+            );
+        in
         {
           agents =
             (import ./adapters/agents.nix {
@@ -346,12 +371,29 @@
               };
 
           # The generated systemd unit of homeModules.state-listener.
-          state-listener-module = import ./modules/state-listener/check.nix {
-            inherit pkgs;
-            darwinPkgs = inputs.nixpkgs.legacyPackages.aarch64-darwin;
-            inherit (inputs.home-manager.lib) homeManagerConfiguration;
+          state-listener-module = unitCheck {
             module = self.homeModules.state-listener;
-            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) state;
+            service = "state-listener";
+            expected = [
+              "Type=exec"
+              "ExecStart=${ours.state}/bin/state listener"
+              "Restart=always"
+              "RestartSec=5"
+              "WantedBy=default.target"
+            ];
+          };
+
+          # The generated systemd unit of homeModules.olog.
+          olog-module = unitCheck {
+            module = self.homeModules.olog;
+            service = "olog";
+            expected = [
+              "Type=exec"
+              "ExecStart=${ours.olog}/bin/olog serve --host 127.0.0.1"
+              "Restart=on-failure"
+              "RestartSec=5"
+              "WantedBy=default.target"
+            ];
           };
         }
         // import ./programs/tech-checks {
@@ -401,18 +443,21 @@
             kernelDev
             state
             ;
+          ologDev = (ologOf pkgs).tooling;
         }
       );
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`. The full ladder: .claude/rules/haskell.md.
+      # `kernel-accept`, and olog's, `olog-<call>`. The full ladder:
+      # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
           inherit inputs pkgs;
           root = self;
         }).kernelDev.apps
+        // (ologOf pkgs).tooling.apps
       );
 
       packages = lib.forAllSystems (
@@ -434,6 +479,8 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
+          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          olog = ologOf pkgs;
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # programs/pr-review/review-loop.sh.
           review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
@@ -515,6 +562,8 @@
           # The kernel's GHC with its deps, cabal and ghcid: its quick runners'
           # session runs in it.
           kernel = kernelDev.shell;
+          # olog's, likewise for its quick runners.
+          olog = (ologOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
           # `default`. The Python tests' env too, so a plain `pytest` reads

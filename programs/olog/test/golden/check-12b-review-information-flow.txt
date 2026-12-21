@@ -1,0 +1,129 @@
+boxes 24, arrows 32
+## arrow sentences
+- a requirement is set by an engineer run
+- a PR diff is the work of an engineer run
+- an inherited research source joins the research of an engineer run
+- an inherited research source is gathered for a child review run
+- a child review run is forked by an engineer run
+- a child review run reviews a PR diff
+- a child review run is led by a review-lead agent
+- a review plan plans a round of a child review run
+- a shard or the whole diff is part of a PR diff
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff is planted by a review plan
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff has as reviewer r a lane or a requirement group
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff reads s a shard or the whole diff
+- a reviewer agent fills a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff
+- a finding is raised by a reviewer agent
+- a finding is at a location
+- a finding has as raised severity a severity
+- a finding has as title a non-blank text
+- a finding has as why a non-blank text
+- a finding has as fix a non-blank text
+- a requirement verdict is given by a reviewer agent
+- a requirement verdict judges a requirement
+- a triage closes a review plan
+- a triage decision is made in a triage
+- a triage decision decides a finding
+- a kept decision is a triage decision
+- a dropped decision is a triage decision
+- a kept decision has as triaged severity a severity
+- a kept decision has as category a category
+- a dropped decision has as drop reason a drop reason
+- a review hand-back has as last triage a triage
+- a review hand-back is the return of a child review run
+- an engineer's first pick judges a review hand-back
+## labels
+- E: starts a/an=True ends-punct=False
+- R: starts a/an=True ends-punct=False
+- D: starts a/an=True ends-punct=False
+- S: starts a/an=True ends-punct=False
+- L: starts a/an=True ends-punct=False
+- RR: starts a/an=True ends-punct=False
+- P: starts a/an=True ends-punct=False
+- SH: starts a/an=True ends-punct=False
+- LG: starts a/an=True ends-punct=False
+- SL: starts a/an=True ends-punct=False
+- A: starts a/an=True ends-punct=False
+- F: starts a/an=True ends-punct=False
+- LOC: starts a/an=True ends-punct=False
+- SEV: starts a/an=True ends-punct=False
+- T: starts a/an=True ends-punct=False
+- V: starts a/an=True ends-punct=False
+- TR: starts a/an=True ends-punct=False
+- DEC: starts a/an=True ends-punct=False
+- K: starts a/an=True ends-punct=False
+- X: starts a/an=True ends-punct=False
+- C: starts a/an=True ends-punct=False
+- DR: starts a/an=True ends-punct=False
+- H: starts a/an=True ends-punct=False
+- PK: starts a/an=True ends-punct=False
+## duplicate labels
+## parallel path pairs up to length 4
+- an inherited research source → joins the research of → an engineer run
+  vs an inherited research source → is gathered for → a child review run → is forked by → an engineer run
+- an inherited research source → joins the research of → an engineer run
+  vs an inherited research source → is gathered for → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a child review run → is forked by → an engineer run
+  vs a child review run → reviews → a PR diff → is the work of → an engineer run
+- a finding → has as title → a non-blank text
+  vs a finding → has as why → a non-blank text
+- a finding → has as title → a non-blank text
+  vs a finding → has as fix → a non-blank text
+- a finding → has as why → a non-blank text
+  vs a finding → has as fix → a non-blank text
+- a kept decision → has as triaged severity → a severity
+  vs a kept decision → is → a triage decision → decides → a finding → has as raised severity → a severity
+- a review hand-back → is the return of → a child review run
+  vs a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run
+- an inherited research source → is gathered for → a child review run → is forked by → an engineer run
+  vs an inherited research source → is gathered for → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a review plan → plans a round of → a child review run → is forked by → an engineer run
+  vs a review plan → plans a round of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → reads s → a shard or the whole diff → is part of → a PR diff
+  vs a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → reviews → a PR diff
+- a triage decision → is made in → a triage → closes → a review plan
+  vs a triage decision → decides → a finding → is raised by → a reviewer agent → fills → a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan
+- a triage decision → decides → a finding → has as title → a non-blank text
+  vs a triage decision → decides → a finding → has as why → a non-blank text
+- a triage decision → decides → a finding → has as title → a non-blank text
+  vs a triage decision → decides → a finding → has as fix → a non-blank text
+- a triage decision → decides → a finding → has as why → a non-blank text
+  vs a triage decision → decides → a finding → has as fix → a non-blank text
+- a review hand-back → is the return of → a child review run → is forked by → an engineer run
+  vs a review hand-back → is the return of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a review hand-back → is the return of → a child review run → is forked by → an engineer run
+  vs a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run → is forked by → an engineer run
+- a review hand-back → is the return of → a child review run → reviews → a PR diff
+  vs a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run → reviews → a PR diff
+- a review hand-back → is the return of → a child review run → is led by → a review-lead agent
+  vs a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run → is led by → a review-lead agent
+- an engineer's first pick → judges → a review hand-back → is the return of → a child review run
+  vs an engineer's first pick → judges → a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → is forked by → an engineer run
+  vs a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → reads s → a shard or the whole diff → is part of → a PR diff → is the work of → an engineer run
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → is forked by → an engineer run
+  vs a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → reads s → a shard or the whole diff → is part of → a PR diff → is the work of → an engineer run
+  vs a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a reviewer agent → fills → a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → reads s → a shard or the whole diff → is part of → a PR diff
+  vs a reviewer agent → fills → a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → reviews → a PR diff
+- a triage → closes → a review plan → plans a round of → a child review run → is forked by → an engineer run
+  vs a triage → closes → a review plan → plans a round of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a kept decision → is → a triage decision → decides → a finding → has as title → a non-blank text
+  vs a kept decision → is → a triage decision → decides → a finding → has as why → a non-blank text
+- a kept decision → is → a triage decision → decides → a finding → has as title → a non-blank text
+  vs a kept decision → is → a triage decision → decides → a finding → has as fix → a non-blank text
+- a kept decision → is → a triage decision → decides → a finding → has as why → a non-blank text
+  vs a kept decision → is → a triage decision → decides → a finding → has as fix → a non-blank text
+- a dropped decision → is → a triage decision → decides → a finding → has as title → a non-blank text
+  vs a dropped decision → is → a triage decision → decides → a finding → has as why → a non-blank text
+- a dropped decision → is → a triage decision → decides → a finding → has as title → a non-blank text
+  vs a dropped decision → is → a triage decision → decides → a finding → has as fix → a non-blank text
+- a dropped decision → is → a triage decision → decides → a finding → has as why → a non-blank text
+  vs a dropped decision → is → a triage decision → decides → a finding → has as fix → a non-blank text
+- a review hand-back → is the return of → a child review run → reviews → a PR diff → is the work of → an engineer run
+  vs a review hand-back → has as last triage → a triage → closes → a review plan → plans a round of → a child review run → is forked by → an engineer run
+- an engineer's first pick → judges → a review hand-back → is the return of → a child review run → is forked by → an engineer run
+  vs an engineer's first pick → judges → a review hand-back → is the return of → a child review run → reviews → a PR diff → is the work of → an engineer run
+- a reviewer agent → fills → a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → is planted by → a review plan → plans a round of → a child review run → is forked by → an engineer run
+  vs a reviewer agent → fills → a slot (r, s) where r is a lane or a requirement group and s is a shard or the whole diff → reads s → a shard or the whole diff → is part of → a PR diff → is the work of → an engineer run
