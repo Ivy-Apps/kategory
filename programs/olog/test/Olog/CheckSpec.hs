@@ -65,6 +65,9 @@ spec = do
                            , "  vs a run → has → a log → folds to → a state"
                            ]
 
+        it "reads a reversed arrow as the same function as the forward one" $
+            check reversedDiamond `shouldBe` check diamond
+
         it "pairs no walk that goes back and forth" $
             sections
                 "## parallel"
@@ -115,6 +118,13 @@ spec = do
         , "l -> t: \"folds to\" {class: aspect}"
         , "r -> t: \"✓\" {class: check}"
         ]
+    -- the diamond with its folds written from the state's side
+    reversedDiamond =
+        take 6 diamond
+            <> [ "t <- s: \"folds to\" {class: aspect}"
+               , "t <- l: \"folds to\" {class: aspect}"
+               , "r -> t: \"✓\" {class: check}"
+               ]
     chained steps =
         and (zipWith (\a b -> a.target == b.source) steps (drop 1 steps))
     boxesOf path =

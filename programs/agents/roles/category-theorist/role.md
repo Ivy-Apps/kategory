@@ -26,7 +26,9 @@ back, never change the model silently.
 - `direction: down`. Phrase each arrow so it points forward in time or
   from a part to its whole: "a reviewer writes a report", "a lead runs a
   review flow". An arrow pointing up is a red flag: rephrase it, or keep
-  it only where no forward function exists.
+  it only where no forward function exists. A function from a later part
+  to its earlier whole is written reversed, `report <- finding: "is
+  parsed from"`, so the whole stays above.
 - Name the real things. Besides the data, draw the concrete parts a
   reader would meet: the roles, flows, agents and programs, by their real
   names, such as "an engineer agent", "the engineer role", "the engineer
