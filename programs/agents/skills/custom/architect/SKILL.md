@@ -200,9 +200,11 @@ layer breach `[Architecture]`, a bug `[Implementation]`.
 
 An olog draws one subject as a category in Spivak's notation: boxes are
 types, arrows are aspects read as sentences. It is one vertical picture
-of the essence of the question: scanned top to bottom, it shows the
-subject as a whole at the top, then its main parts and how they relate,
-then how the data flows, mixing levels as the answer needs. When a
+of the essence of the question, read top to bottom with time flowing
+down: inputs and parts on top, then the steps and data in order, then
+the subject itself as a named box at the bottom. It names the real
+parts (roles, flows, agents) in short labels and mixes levels as the
+answer needs. When a
 picture would help an answer, or the user asks for one, `explain` spawns
 it in the background, `subagent_type` `category-theorist`. Its brief
 names:
