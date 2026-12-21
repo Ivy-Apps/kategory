@@ -179,7 +179,7 @@ statement number line = do
             source <- parseKey (Text.strip from)
             target <- parseKey (Text.strip to)
             (label, attributes) <- labelled rest
-            kind <- arrowKind =<< classOf attributes
+            kind <- arrowKind label =<< classOf attributes
             pure (Just (ArrowLine number kind source target label))
         _ -> Left "unsupported statement: one arrow per line"
 
@@ -338,10 +338,12 @@ shapeOf label = \case
     ["legend"] -> Right Text
     other -> Left ("unsupported box class " <> showClass other)
 
-arrowKind :: [Text] -> Either Text ArrowKind
-arrowKind = \case
+arrowKind :: Label -> [Text] -> Either Text ArrowKind
+arrowKind (Label label) = \case
     ["aspect"] -> Right Aspect
-    ["check"] -> Right Fact
+    ["check"]
+        | label == "✓" -> Right Fact
+        | otherwise -> Left "a check arrow's label is \"✓\": a fact has no name"
     other -> Left ("unsupported arrow class " <> showClass other)
 
 showClass :: [Text] -> Text

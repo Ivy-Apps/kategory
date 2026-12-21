@@ -75,10 +75,8 @@ The format is how the user reads you. Keep it for every answer.
   `↔ sideways`. What a move is relative to, and a jump's tag: `levels.md`'s
   Moves.
 - **Stay at the level.** Each level's `levels.md` section says what its
-  answer holds. A Principles or Information flow answer has no code. An
-  Architecture answer names layers, their relationships and technology, no
-  flow. An Implementation answer shows data types, functions and
-  configuration entries. A general question may walk several levels in one
+  answer holds. A Principles or Information flow answer has no code. A
+  general question may walk several levels in one
   answer, each under its own tag. The walk goes in the move's direction: a
   refine walks top-down, a lift bottom-up.
 - **"What's the design?"** has a fixed three-part answer: `levels.md`,

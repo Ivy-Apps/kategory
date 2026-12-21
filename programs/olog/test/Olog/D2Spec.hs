@@ -122,6 +122,7 @@ spec = do
                 (parseOlog (withHeader [title, line]))
                 `shouldBe` Just (bodyLine 2)
         it "gives an arrow a box class" $ refused "a -> b: \"has\" {class: type}"
+        it "labels a check other than ✓" $ refused "a -> b: \"has\" {class: check}"
         it "declares a key twice" $ refused "a: \"a run\" {class: type}"
         it "has an unknown direction" $ refused "direction: sideways"
 

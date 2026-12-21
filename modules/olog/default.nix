@@ -12,6 +12,10 @@
 }:
 let
   cfg = config.services.olog;
+  # A canonical decimal octet, the grammar of Olog.Serve.parseHost: no
+  # leading zero, so a value `olog serve --host` refuses fails at eval
+  # instead of restart-looping the unit.
+  octet = "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])";
 in
 {
   _class = "homeManager";
@@ -19,7 +23,7 @@ in
   options.services.olog = {
     enable = lib.mkEnableOption "the `olog serve` olog server as a systemd user unit";
     address = lib.mkOption {
-      type = lib.types.str;
+      type = lib.types.strMatching "${octet}(\\.${octet}){3}";
       default = "127.0.0.1";
       example = "0.0.0.0";
       description = ''
