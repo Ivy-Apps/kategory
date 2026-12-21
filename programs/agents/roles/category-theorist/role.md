@@ -76,8 +76,8 @@ verbatim, and `olog check` refuses a file that does not.
 
 - Your brief: the subject; its reader, by default someone new to the
   subject; a why or how question that names the tension, such as "how does
-  X achieve Y despite Z?"; the levels it may mix, if any, which bound the
-  boxes; the sources; an output dir; for a rerun, `miss:` what the last
+  X achieve Y despite Z?"; the levels it may mix, if any, a guide and
+  never a reason to drop a mechanism step; the sources; an output dir; for a rerun, `miss:` what the last
   blind answer missed. The output dir's last name is the olog's slug: ASCII letters,
   digits, `-`, `_` and `.`, a letter or digit at each end, at most 63
   characters.
