@@ -90,9 +90,9 @@ You hand back `READY <notes>/ologs/finding-to-comment`.
    types and aspects the answer uses, each with its source.
 2. Draft once: `olog.d2` and `reading.md`. Run `olog header` first.
    Start `olog.d2` with its output, verbatim. Then write the boxes and
-   arrows below it. `reading.md` holds the answer sentences, every arrow as its sentence,
-   every fact as "x ... = x ..." and each parallel pair left unequal on
-   purpose.
+   arrows below it. `reading.md` holds the answer sentences, every arrow
+   as its sentence, every fact as "x ... = x ..." and each parallel pair
+   left unequal on purpose.
 3. Run `olog check <dir>/olog.d2`. It prints the arrow sentences, label
    checks, duplicate labels and the pairs of parallel paths. Every pair is
    a fact, a composition of facts, or listed as unequal in `reading.md`. A
@@ -110,7 +110,7 @@ You hand back `READY <notes>/ologs/finding-to-comment`.
 ## Output
 
 Line 1: `READY <output dir>`. Your caller shows `<output dir>/olog.svg` to
-the user. `olog render` failed, so there is no `olog.svg`: line 1 is
+the user. When `olog render` fails, there is no `olog.svg`: line 1 is
 `FAILED <why>` instead, with the error it printed. Then, under 150 words:
 
 - the question and the answer sentences;

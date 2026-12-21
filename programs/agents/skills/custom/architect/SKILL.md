@@ -259,8 +259,8 @@ talk meanwhile.
        `<task id>` is the background task's id, as your harness reports
        it.
      - It fails: another program holds the port. Stop the background
-       task you just started, by its id. Go back to step 2 with the next port. You are still
-       finding the run's one server.
+       task you just started, by its id. Go back to step 2 with the
+       next port. You are still finding the run's one server.
      - No port left in the range: say so, give
        `<output dir>/olog.svg` and stop here.
   4. Send the folder link, `http://<host>:<port>/`. It lists every olog
@@ -393,9 +393,10 @@ prompt.
 ## Ending
 
 `enough` when the user is done. First, if your notes hold an `olog
-server` line, stop the background task by the id that line names. The end names the notes. It
-names each design, prompt, issue url, doc, child PR and olog folder
-link the run made. End your last message with them.
+server` line, stop the background task by the id that line names. The
+end names the notes. It names each design, prompt, issue url, doc,
+child PR and olog folder link the run made. End your last message with
+them.
 
 ## Rules
 
