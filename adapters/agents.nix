@@ -6,7 +6,7 @@
   secrets ? { },
   # `{ local, factory }` profile lists: see programs/agents.
   profiles ? { },
-  # Callers pass `inputs`; no `flake = false` skill source uses it today.
+  inputs,
   ...
 }:
 
@@ -23,5 +23,6 @@ import "${root}/programs/agents" {
     ;
   inherit (import "${root}/programs/playwright" { inherit pkgs; }) qa;
   shellCheck = import "${root}/programs/shell-check" { inherit pkgs; };
-  olog = import "${root}/programs/olog" { inherit pkgs haskell; };
+  # The flake's own package: olog is built in one place, flake.nix's ologOf.
+  inherit (inputs.self.packages.${pkgs.stdenv.hostPlatform.system}) olog;
 }
