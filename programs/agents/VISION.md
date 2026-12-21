@@ -24,7 +24,9 @@ A fresh agent should predict the author's answer to a harness question from this
 Paths are under `programs/agents/`, a `State/...` path under a feature dir of `kernel/` (`kernel/run/` for `State/Run/Fold.hs`), ADRs under `docs/adr/`.
 How it all works today: [`docs/harness/`](../../docs/harness/README.md).
 
-This page walks the ladder the `/architect` skill uses, top-down: Idea, Principles, Design, Architecture, then Direction (`skills/custom/architect/references/levels.md`).
+This page walks the ladder the `/architect` skill uses, top-down (`skills/custom/architect/references/levels.md`): Idea, Principles, Design, Architecture, then Direction.
+Design holds the Information flow level and the laws it obeys; it keeps its name for the links to it.
+Requirements live in each task and Implementation in the code, so neither has a section here.
 Providers and Scope close it.
 
 ## Idea
@@ -175,7 +177,7 @@ agent, hooks ──append──► Log ──fold──► RunState ──advise
 ```
 
 **Properties, as laws.**
-Each is an equation or rule of the Design, gives a principle above, and has a test.
+Each is an equation or rule the information flow obeys, gives a principle above, and has a test.
 They hold whatever model drives the flow: a cheaper model lowers only the quality of the judgment steps, never these.
 
 | Property | Law | Gives | Where |

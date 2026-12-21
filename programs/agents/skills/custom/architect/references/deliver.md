@@ -29,10 +29,9 @@ it is needed; what is in the picture and what is not>
 
 ## Design
 
-<the levels the talk settled, each under its tag:
-[Principles] in the principle shape, [Design] objects,
-arrows and laws, [Architecture] the views it needs,
-[Code] the key signatures. Skip a level not discussed.>
+<the levels the talk settled, top-down, each under
+its tag and in the shape its `levels.md` section
+gives. Skip a level not discussed.>
 
 ## Alternatives considered
 
@@ -82,7 +81,7 @@ single PR can close. The skill's Finalize says how it is filed.
 
 A doc is the same sections, as a markdown file in the repo or the notes
 dir, where the user asks. A decision record follows the repo's ADR shape
-instead, as `levels.md`'s Decisions says. A section added to an existing
+instead. A section added to an existing
 file, such as a README, follows that file's shape.
 
 ## Prompt
@@ -102,8 +101,8 @@ A prompt is a markdown file, `<notes>/prompt-<topic>.md`.
 ```markdown
 ## Authority
 
-- **The user and the architect own:** the intent, idea, principles,
-  high-level design and architecture, and every item under Decisions.
+- **The user and the architect own:** the idea, requirements, principles,
+  information flow and architecture, and every item under Decisions.
   Follow them as written.
 - **You own the task breakdown.** The design gives none on purpose. Order
   hints from the talk: <hints, or none>.
