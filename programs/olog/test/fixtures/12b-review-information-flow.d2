@@ -1,0 +1,132 @@
+# Olog house style v3. Boxes = types, arrows = aspects, ✓ = facts.
+vars: {
+  d2-config: {
+    theme-id: 0
+    pad: 20
+    sketch: false
+  }
+}
+
+classes: {
+  type: {
+    shape: rectangle
+    style: {
+      fill: white
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 16
+      border-radius: 0
+      bold: false
+    }
+  }
+  # a box defined as a pullback: compose as [type; pullback]
+  pullback: {
+    style.double-border: true
+  }
+  # "a X or a Y": compose as [type; union]
+  union: {
+    style.stroke-dash: 4
+  }
+  aspect: {
+    style: {
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 14
+      italic: true
+    }
+  }
+  # the invisible arrow that carries a fact's ✓ into its region
+  check: {
+    style: {
+      stroke: transparent
+      font-color: black
+      font-size: 20
+      italic: false
+    }
+  }
+  title: {
+    shape: text
+    style: {
+      font-size: 20
+      bold: false
+    }
+  }
+  legend: {
+    shape: text
+    style: {
+      font-color: "#666666"
+      font-size: 12
+    }
+  }
+}
+
+direction: up
+title: "What path does information take through a review?" {class: title; near: top-center}
+
+E: "an engineer run" {class: type}
+R: "a requirement" {class: type}
+D: "a PR diff" {class: type}
+S: "an inherited research source" {class: type}
+L: "a review-lead agent" {class: type}
+RR: "a child review run" {class: type}
+P: "a review plan" {class: type}
+SH: "a shard or the whole diff" {class: type}
+LG: "a lane or a\nrequirement group" {class: type}
+SL: "a slot (r, s) where r is a\nlane or a requirement group\nand s is a shard or the whole diff" {class: type}
+A: "a reviewer agent" {class: type}
+F: "a finding" {class: type}
+LOC: "a location" {class: type}
+SEV: "a severity" {class: type}
+T: "a non-blank text" {class: type}
+V: "a requirement verdict" {class: type}
+TR: "a triage" {class: type}
+DEC: "a triage decision" {class: type}
+K: "a kept decision" {class: type}
+X: "a dropped decision" {class: type}
+C: "a category" {class: type}
+DR: "a drop reason" {class: type}
+H: "a review hand-back" {class: type}
+PK: "an engineer's first pick" {class: type}
+
+R -> E: "is set by" {class: aspect}
+D -> E: "is the work of" {class: aspect}
+S -> E: "joins the research of" {class: aspect}
+S -> RR: "is gathered for" {class: aspect}
+RR -> E: "is forked by" {class: aspect}
+RR -> D: "reviews" {class: aspect}
+RR -> L: "is led by" {class: aspect}
+P -> RR: "plans a round of" {class: aspect}
+SH -> D: "is part of" {class: aspect}
+SL -> P: "is planted by" {class: aspect}
+SL -> LG: "has as reviewer r" {class: aspect}
+SL -> SH: "reads s" {class: aspect}
+A -> SL: "fills" {class: aspect}
+F -> A: "is raised by" {class: aspect}
+F -> LOC: "is at" {class: aspect}
+F -> SEV: "has as raised severity" {class: aspect}
+F -> T: "has as title" {class: aspect}
+F -> T: "has as why" {class: aspect}
+F -> T: "has as fix" {class: aspect}
+V -> A: "is given by" {class: aspect}
+V -> R: "judges" {class: aspect}
+TR -> P: "closes" {class: aspect}
+DEC -> TR: "is made in" {class: aspect}
+DEC -> F: "decides" {class: aspect}
+K -> DEC: "is" {class: aspect}
+X -> DEC: "is" {class: aspect}
+K -> SEV: "has as triaged severity" {class: aspect}
+K -> C: "has as category" {class: aspect}
+X -> DR: "has as drop reason" {class: aspect}
+H -> TR: "has as last triage" {class: aspect}
+H -> RR: "is the return of" {class: aspect}
+PK -> H: "judges" {class: aspect}
+
+S -> E: "✓" {class: check}
+RR -> E: "✓" {class: check}
+SL -> D: "✓" {class: check}
+H -> P: "✓" {class: check}
+V -> E: "✓" {class: check}
+
+legend: "solid box: a type" {class: legend; near: bottom-center}

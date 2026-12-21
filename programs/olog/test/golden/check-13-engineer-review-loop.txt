@@ -1,0 +1,286 @@
+boxes 17, arrows 28
+## A3 arrow sentences
+- an engineer run has as Fuel a Fuel level
+- a Fuel level allows as review rounds a count
+- a Fuel level allows as re-reviews a count
+- a Fuel level names for full review an area set
+- a Fuel level limits fixes by a row filter
+- a child review hand-back returns to an engineer run
+- a child review hand-back is judged at a pick
+- a pick is made in an engineer run
+- a loop pick is a pick
+- a final pick is a pick
+- a loop pick spends a re-review of an engineer run
+- a final pick ends the loop of an engineer run
+- a fix slice is added at a loop pick
+- a fixer hand-back fixes a fix slice
+- a fixer hand-back has as Touches line an area set
+- a fix round follows a loop pick
+- a fix round has as Touches union an area set
+- a fix round has as (run Fuel, union) a pair (f, a) where f is a Fuel level and a is an area set
+- a pair (f, a) where f is a Fuel level and a is an area set has as f a Fuel level
+- a pair (f, a) where f is a Fuel level and a is an area set has as a an area set
+- a pair (f, a) where f is a Fuel level and a is an area set decides a re-review scope
+- a re-review checks a fix round
+- a re-review is bought by a loop pick
+- a re-review has as scope a re-review scope
+- a re-review with rows is a re-review
+- a clean re-review is a re-review
+- a re-review with rows is judged at a pick
+- a clean re-review ends the loop of an engineer run
+## T1/T2/T7 labels
+- E: starts a/an=True ends-punct=False
+- FU: starts a/an=True ends-punct=False
+- N: starts a/an=True ends-punct=False
+- AS: starts a/an=True ends-punct=False
+- RF: starts a/an=True ends-punct=False
+- CH: starts a/an=True ends-punct=False
+- PK: starts a/an=True ends-punct=False
+- LP: starts a/an=True ends-punct=False
+- FP: starts a/an=True ends-punct=False
+- FS: starts a/an=True ends-punct=False
+- FH: starts a/an=True ends-punct=False
+- FR: starts a/an=True ends-punct=False
+- P: starts a/an=True ends-punct=False
+- SC: starts a/an=True ends-punct=False
+- RR: starts a/an=True ends-punct=False
+- RW: starts a/an=True ends-punct=False
+- RC: starts a/an=True ends-punct=False
+## duplicate labels
+## F1 parallel path pairs up to length 4
+- a Fuel level → allows as review rounds → a count
+  vs a Fuel level → allows as re-reviews → a count
+- a child review hand-back → returns to → an engineer run
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run
+- a loop pick → spends a re-review of → an engineer run
+  vs a loop pick → is → a pick → is made in → an engineer run
+- a final pick → ends the loop of → an engineer run
+  vs a final pick → is → a pick → is made in → an engineer run
+- a fix round → has as Touches union → an area set
+  vs a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+- a fix round → has as Touches union → an area set
+  vs a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+- a fix round → has as Touches union → an area set
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+- a re-review → is bought by → a loop pick
+  vs a re-review → checks → a fix round → follows → a loop pick
+- a re-review → has as scope → a re-review scope
+  vs a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → decides → a re-review scope
+- a re-review with rows → is judged at → a pick
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → is → a pick
+- a re-review with rows → is judged at → a pick
+  vs a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick → is → a pick
+- a clean re-review → ends the loop of → an engineer run
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+- a clean re-review → ends the loop of → an engineer run
+  vs a clean re-review → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+- a clean re-review → ends the loop of → an engineer run
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a fix slice → is added at → a loop pick → spends a re-review of → an engineer run
+  vs a fix slice → is added at → a loop pick → is → a pick → is made in → an engineer run
+- a fix round → follows → a loop pick → spends a re-review of → an engineer run
+  vs a fix round → follows → a loop pick → is → a pick → is made in → an engineer run
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a fix round → follows → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+- a re-review → checks → a fix round → has as Touches union → an area set
+  vs a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+- a re-review → checks → a fix round → has as Touches union → an area set
+  vs a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+- a re-review → checks → a fix round → has as Touches union → an area set
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a re-review → is bought by → a loop pick → is → a pick
+  vs a re-review → checks → a fix round → follows → a loop pick → is → a pick
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a re-review → checks → a fix round → follows → a loop pick → is → a pick → is made in → an engineer run
+- a re-review with rows → is → a re-review → is bought by → a loop pick
+  vs a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick
+- a re-review with rows → is → a re-review → has as scope → a re-review scope
+  vs a re-review with rows → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → decides → a re-review scope
+- a clean re-review → is → a re-review → is bought by → a loop pick
+  vs a clean re-review → is → a re-review → checks → a fix round → follows → a loop pick
+- a clean re-review → is → a re-review → has as scope → a re-review scope
+  vs a clean re-review → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → decides → a re-review scope
+- a re-review with rows → is judged at → a pick → is made in → an engineer run
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+- a re-review with rows → is judged at → a pick → is made in → an engineer run
+  vs a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+- a re-review with rows → is judged at → a pick → is made in → an engineer run
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level
+  vs a clean re-review → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+- a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a child review hand-back → returns to → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+- a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a final pick → ends the loop of → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+- a fix slice → is added at → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a fix slice → is added at → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a fixer hand-back → fixes → a fix slice → is added at → a loop pick → spends a re-review of → an engineer run
+  vs a fixer hand-back → fixes → a fix slice → is added at → a loop pick → is → a pick → is made in → an engineer run
+- a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a fix round → follows → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → limits fixes by → a row filter
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+- a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+  vs a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+  vs a re-review → checks → a fix round → follows → a loop pick → is → a pick → is made in → an engineer run
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+  vs a re-review → checks → a fix round → follows → a loop pick → is → a pick → is made in → an engineer run
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a re-review with rows → is → a re-review → checks → a fix round → has as Touches union → an area set
+  vs a re-review with rows → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+- a re-review with rows → is → a re-review → checks → a fix round → has as Touches union → an area set
+  vs a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a re-review with rows → is → a re-review → is bought by → a loop pick → is → a pick
+  vs a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick → is → a pick
+- a re-review with rows → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+- a re-review with rows → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a clean re-review → is → a re-review → checks → a fix round → has as Touches union → an area set
+  vs a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a clean re-review → is → a re-review → checks → a fix round → has as Touches union → an area set
+  vs a clean re-review → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+- a clean re-review → is → a re-review → is bought by → a loop pick → is → a pick
+  vs a clean re-review → is → a re-review → checks → a fix round → follows → a loop pick → is → a pick
+- a clean re-review → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a clean re-review → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+- a clean re-review → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+  vs a re-review with rows → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+- a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a clean re-review → ends the loop of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+  vs a clean re-review → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+- a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a child review hand-back → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a final pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a fix slice → is added at → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a fix slice → is added at → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+  vs a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run → has as Fuel → a Fuel level
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as review rounds → a count
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → allows as re-reviews → a count
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → names for full review → an area set
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level → limits fixes by → a row filter
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → limits fixes by → a row filter
+- a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count
+- a re-review with rows → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a re-review with rows → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a re-review with rows → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a re-review with rows → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as a → an area set
+  vs a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → names for full review → an area set
+- a clean re-review → is → a re-review → checks → a fix round → follows → a loop pick → spends a re-review of → an engineer run
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → is → a pick → is made in → an engineer run
+- a clean re-review → is → a re-review → checks → a fix round → has as (run Fuel, union) → a pair (f, a) where f is a Fuel level and a is an area set → has as f → a Fuel level
+  vs a clean re-review → is → a re-review → is bought by → a loop pick → spends a re-review of → an engineer run → has as Fuel → a Fuel level
+- a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as review rounds → a count
+  vs a re-review with rows → is judged at → a pick → is made in → an engineer run → has as Fuel → a Fuel level → allows as re-reviews → a count

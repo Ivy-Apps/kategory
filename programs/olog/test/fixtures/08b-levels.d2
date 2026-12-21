@@ -1,0 +1,86 @@
+# Olog house style v3. Boxes = types, arrows = aspects, ✓ = facts.
+vars: {
+  d2-config: {
+    theme-id: 0
+    pad: 20
+    sketch: false
+  }
+}
+
+classes: {
+  type: {
+    shape: rectangle
+    style: {
+      fill: white
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 16
+      border-radius: 0
+      bold: false
+    }
+  }
+  # a box defined as a pullback: compose as [type; pullback]
+  pullback: {
+    style.double-border: true
+  }
+  # "a X or a Y": compose as [type; union]
+  union: {
+    style.stroke-dash: 4
+  }
+  aspect: {
+    style: {
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 14
+      italic: true
+    }
+  }
+  # the invisible arrow that carries a fact's ✓ into its region
+  check: {
+    style: {
+      stroke: transparent
+      font-color: black
+      font-size: 20
+      italic: false
+    }
+  }
+  title: {
+    shape: text
+    style: {
+      font-size: 20
+      bold: false
+    }
+  }
+  legend: {
+    shape: text
+    style: {
+      font-color: "#666666"
+      font-size: 12
+    }
+  }
+}
+
+title: "What are the levels, and how\ndoes each relate to the next?" {class: title; near: top-center}
+direction: down
+
+idea: "an idea" {class: type; width: 340}
+req: "a set of requirements" {class: type; width: 340}
+pri: "a set of principles" {class: type; width: 340}
+flow: "an information flow" {class: type; width: 340}
+arch: "an architecture" {class: type; width: 340}
+impl: "an implementation" {class: type; width: 340}
+
+idea -> req: "is specified by" {class: aspect}
+req -> idea: "specifies" {class: aspect}
+req -> pri: "is translated into" {class: aspect}
+pri -> req: "translates" {class: aspect}
+pri -> flow: "is followed by" {class: aspect}
+flow -> pri: "follows" {class: aspect}
+flow -> arch: "is grouped into" {class: aspect}
+arch -> flow: "groups" {class: aspect}
+arch -> impl: "is realized by" {class: aspect}
+impl -> arch: "realizes" {class: aspect}
+
+legend: "solid box: a type" {class: legend; near: bottom-center}

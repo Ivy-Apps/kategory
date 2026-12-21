@@ -1,0 +1,101 @@
+# Olog house style v3. Boxes = types, arrows = aspects, ✓ = facts.
+vars: {
+  d2-config: {
+    theme-id: 0
+    pad: 20
+    sketch: false
+  }
+}
+
+classes: {
+  type: {
+    shape: rectangle
+    style: {
+      fill: white
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 16
+      border-radius: 0
+      bold: false
+    }
+  }
+  # a box defined as a pullback: compose as [type; pullback]
+  pullback: {
+    style.double-border: true
+  }
+  # "a X or a Y": compose as [type; union]
+  union: {
+    style.stroke-dash: 4
+  }
+  aspect: {
+    style: {
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 14
+      italic: true
+    }
+  }
+  # the invisible arrow that carries a fact's ✓ into its region
+  check: {
+    style: {
+      stroke: transparent
+      font-color: black
+      font-size: 20
+      italic: false
+    }
+  }
+  title: {
+    shape: text
+    style: {
+      font-size: 20
+      bold: false
+    }
+  }
+  legend: {
+    shape: text
+    style: {
+      font-color: "#666666"
+      font-size: 12
+    }
+  }
+}
+
+title: "How does the kategory harness turn my ask into delivered work?" {class: title; near: top-center}
+
+ask: "an ask, such as\n/engineer <task>" {class: type}
+flow: "a flow, a state\nmachine of steps" {class: type}
+run: "a run" {class: type}
+skill: "a lead skill, such as\nengineer or architect" {class: type}
+log: "an append-only\nevent log" {class: type}
+state: "a run state" {class: type}
+next: "a next action: a step,\na finish, an ask,\na wait or a stop" {class: [type; union]}
+fuel: "a Fuel level: low,\nbalanced or max" {class: type}
+step: "a step that SPAWNs a\nrole or RUNs a command" {class: type}
+runner: "a lead agent\nor a subagent" {class: [type; union]}
+install: "an agent install for Claude\nCode or OpenCode, compiled\nfrom the vendor-free config" {class: type}
+finish: "a finish, printed as DONE" {class: type}
+delivery: "a delivery: a ready PR\nwith green CI, an epic\nor a design" {class: [type; union]}
+pr: "a ready pull request\nwith green CI" {class: type}
+outcome: "a hand-back or\na lead's record" {class: [type; union]}
+
+ask -> run: "starts" {class: aspect}
+run -> skill: "is led by" {class: aspect}
+skill -> flow: "drives" {class: aspect}
+run -> flow: "✓" {class: check; style.opacity: 1; style.stroke: transparent}
+run -> flow: "walks" {class: aspect}
+run -> state: "is at" {class: aspect}
+run -> state: "✓" {class: check; style.opacity: 1; style.stroke: transparent}
+run -> log: "is kept as" {class: aspect}
+log -> state: "folds to" {class: aspect}
+state -> fuel: "has its loops\ncapped by" {class: aspect}
+state -> next: "advises" {class: aspect}
+step -> next: "is" {class: aspect}
+step -> runner: "is run by" {class: aspect}
+runner -> install: "runs in" {class: aspect}
+finish -> next: "is" {class: aspect}
+finish -> delivery: "names" {class: aspect}
+pr -> delivery: "is" {class: aspect}
+outcome -> log: "is appended by a hook\nor state record to" {class: aspect}
+outcome -> step: "closes" {class: aspect}

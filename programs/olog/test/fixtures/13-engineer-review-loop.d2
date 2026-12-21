@@ -1,0 +1,125 @@
+# Olog house style v3. Boxes = types, arrows = aspects, ✓ = facts.
+vars: {
+  d2-config: {
+    theme-id: 0
+    pad: 20
+    sketch: false
+  }
+}
+
+classes: {
+  type: {
+    shape: rectangle
+    style: {
+      fill: white
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 16
+      border-radius: 0
+      bold: false
+    }
+  }
+  # a box defined as a pullback: compose as [type; pullback]
+  pullback: {
+    style.double-border: true
+  }
+  # "a X or a Y": compose as [type; union]
+  union: {
+    style.stroke-dash: 4
+  }
+  aspect: {
+    style: {
+      stroke: black
+      stroke-width: 1
+      font-color: black
+      font-size: 14
+      italic: true
+    }
+  }
+  # the invisible arrow that carries a fact's ✓ into its region
+  check: {
+    style: {
+      stroke: transparent
+      font-color: black
+      font-size: 20
+      italic: false
+    }
+  }
+  title: {
+    shape: text
+    style: {
+      font-size: 20
+      bold: false
+    }
+  }
+  legend: {
+    shape: text
+    style: {
+      font-color: "#666666"
+      font-size: 12
+    }
+  }
+}
+
+direction: up
+title: "How does Fuel cap and keep the review - fix - re-review loop?" {class: title; near: top-center}
+
+E: "an engineer run" {class: type}
+FU: "a Fuel level" {class: type}
+N: "a count" {class: type}
+AS: "an area set" {class: type}
+RF: "a row filter" {class: type}
+CH: "a child review hand-back" {class: type}
+PK: "a pick" {class: type}
+LP: "a loop pick" {class: type}
+FP: "a final pick" {class: type}
+FS: "a fix slice" {class: type}
+FH: "a fixer hand-back" {class: type}
+FR: "a fix round" {class: type}
+P: "a pair (f, a) where\nf is a Fuel level\nand a is an area set" {class: type}
+SC: "a re-review scope" {class: type}
+RR: "a re-review" {class: type}
+RW: "a re-review with rows" {class: type}
+RC: "a clean re-review" {class: type}
+
+E -> FU: "has as Fuel" {class: aspect}
+FU -> N: "allows as\nreview rounds" {class: aspect}
+FU -> N: "allows as\nre-reviews" {class: aspect}
+FU -> AS: "names for\nfull review" {class: aspect}
+FU -> RF: "limits fixes by" {class: aspect}
+CH -> E: "returns to" {class: aspect}
+CH -> PK: "is judged at" {class: aspect}
+PK -> E: "is made in" {class: aspect}
+LP -> PK: "is" {class: aspect}
+FP -> PK: "is" {class: aspect}
+LP -> E: "spends a re-review of" {class: aspect}
+FP -> E: "ends the loop of" {class: aspect}
+FS -> LP: "is added at" {class: aspect}
+FH -> FS: "fixes" {class: aspect}
+FH -> AS: "has as Touches line" {class: aspect}
+FR -> LP: "follows" {class: aspect}
+FR -> AS: "has as Touches union" {class: aspect}
+FR -> P: "has as (run Fuel, union)" {class: aspect}
+P -> FU: "has as f" {class: aspect}
+P -> AS: "has as a" {class: aspect}
+P -> SC: "decides" {class: aspect}
+RR -> FR: "checks" {class: aspect}
+RR -> LP: "is bought by" {class: aspect}
+RR -> SC: "has as scope" {class: aspect}
+RW -> RR: "is" {class: aspect}
+RC -> RR: "is" {class: aspect}
+RW -> PK: "is judged at" {class: aspect}
+RC -> E: "ends the loop of" {class: aspect}
+
+CH -> E: "✓" {class: check}
+LP -> E: "✓" {class: check}
+FP -> E: "✓" {class: check}
+RR -> LP: "✓" {class: check}
+FR -> AS: "✓" {class: check}
+FR -> FU: "✓" {class: check}
+RR -> SC: "✓" {class: check}
+RW -> E: "✓" {class: check}
+RC -> E: "✓" {class: check}
+
+legend: "solid box: a type" {class: legend; near: bottom-center}

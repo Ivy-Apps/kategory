@@ -1,0 +1,4 @@
+# HLS: hie-bios asks cabal which component holds each file, so this lists no
+# source directory to keep in step with kategory.cabal.
+cradle:
+  cabal:

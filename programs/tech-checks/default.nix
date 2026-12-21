@@ -13,6 +13,8 @@
   guards,
   # The Haskell kernel's dev tooling and checks (programs/haskell).
   kernelDev,
+  # olog's (programs/olog), the same.
+  ologDev,
   # The installed `state`, which python-tests builds a real run store with.
   state,
   # The fake GitHub, which python-tests posts reviews to.
@@ -52,4 +54,4 @@ import ./shell.nix {
     extraFiles
     ;
 }
-// import ./haskell.nix { inherit pkgs kernelDev; }
+// import ./haskell.nix { inherit pkgs kernelDev ologDev; }

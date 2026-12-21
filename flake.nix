@@ -36,6 +36,13 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
+      # `olog` (programs/olog), its tooling in `passthru.tooling`.
+      ologOf =
+        pkgs:
+        import ./programs/olog {
+          inherit pkgs;
+          haskell = import ./programs/haskell { inherit pkgs; };
+        };
     in
     {
       # The adapters for another flake, such as a host config:
@@ -401,18 +408,21 @@
             kernelDev
             state
             ;
+          ologDev = (ologOf pkgs).tooling;
         }
       );
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`. The full ladder: .claude/rules/haskell.md.
+      # `kernel-accept`, and olog's, `olog-<call>`. The full ladder:
+      # .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
           inherit inputs pkgs;
           root = self;
         }).kernelDev.apps
+        // (ologOf pkgs).tooling.apps
       );
 
       packages = lib.forAllSystems (
@@ -434,6 +444,8 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
+          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          olog = ologOf pkgs;
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # programs/pr-review/review-loop.sh.
           review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
@@ -515,6 +527,8 @@
           # The kernel's GHC with its deps, cabal and ghcid: its quick runners'
           # session runs in it.
           kernel = kernelDev.shell;
+          # olog's, likewise for its quick runners.
+          olog = (ologOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
           # `default`. The Python tests' env too, so a plain `pytest` reads
