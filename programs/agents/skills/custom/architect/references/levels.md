@@ -46,8 +46,15 @@ from the level the user asked from.
 
 Any jump is allowed, such as Idea straight to Implementation. A jump takes
 ↓ or ↑ by its direction and names both levels:
-`[Implementation] ↓ refine (Idea -> Implementation)`. It still keeps the
-answer at one level per tag.
+`[Implementation] ↓ refine (Idea -> Implementation)`.
+
+**Mix levels when it explains better.** The levels are a vocabulary, not
+a cage. Any answer or olog brief may mix them. It should when that shows
+the insight, such as a why next to its how.
+
+Each part of an answer sits under its own tag. Order the parts so the
+insight reads best, in any direction. An olog's boxes carry no tag: its
+brief names the levels it may mix.
 
 **Lift and refine are a Galois connection** (`lift ⊣ refine`), the
 standard of abstract interpretation (Cousot and Cousot 1977):
@@ -126,8 +133,8 @@ drawing.
 |---|---|---|
 | The ladder's order | a poset: a thin category, one chain | Idea > ... > Implementation |
 | Lift, refine | a Galois connection `lift ⊣ refine` | the drift check |
-| Olog | a category presented by types, aspects and facts (equal paths) | how an Information flow is drawn |
-| Set, Haskell types | types are sets, aspects are total functions | where most information flows live |
+| Olog | a category presented by types, aspects and facts (equal paths) | how an answer is drawn, often across levels |
+| Set | types are sets, aspects are total functions | what an olog's boxes and arrows mean, whatever they name |
 | Law | an equation every model must satisfy | a precise principle, in Principles |
 | Data model | algebraic data types: sums and products | Implementation's data types |
 | Zoom in | a functor sending each arrow to a path of finer arrows | one flow drawn again in more detail |
@@ -185,9 +192,10 @@ equation. Say what is not claimed too: a law the work does not promise.
 The raw information and how it moves: the paths it takes, regardless of
 the architecture. The user cares about this level most.
 
-It is drawn as an olog, by Spivak's rules, mostly in sets or Haskell types. A box
-is a type, an arrow a function, a ✓ two paths declared equal. The flow
-obeys the principles: a ✓ in it shows a law holding.
+It is drawn as an olog, by Spivak's rules. A box is a type, an arrow a
+function, a ✓ two paths declared equal. A box names a thing the reader
+knows, in plain words. The flow obeys the principles: a ✓ in it shows a
+law holding.
 
 Answer with a text diagram of the olog, then its arrows read as
 sentences. Add a drawn olog as the skill's Olog section says: only when a
