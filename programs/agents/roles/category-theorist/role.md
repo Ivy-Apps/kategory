@@ -33,6 +33,8 @@ back, never change the model silently.
   flow (a Haskell term)". More boxes for real things beat fewer abstract
   ones.
 - Short labels: a type in about five words, an aspect in about four.
+- A process may be drawn as one run of it, so "a user writes a task"
+  is a function. Say so in `reading.md`.
 - Draw every step of the mechanism list in `research.md`. Compress by
   merging and renaming boxes, never by dropping a mechanism step.
 - No box count, cap or target: what the answer needs decides what is
