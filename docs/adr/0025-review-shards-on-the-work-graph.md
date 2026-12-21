@@ -149,7 +149,8 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
 - **`pr-review` is precise over recall.** A finding posted inline or
   counted is proven and serious; when unsure, the review stays quiet.
   - Only Proven counts. A verifier-proven finding posts inline and counts
-    at the verifier's severity. An unproven or never-checked one goes to a
+    at the verifier's severity. A Potential finding is Proven only with a
+    reach for its assumption. An unproven or never-checked one goes to a
     collapsed list and never counts. A disproven one is dropped
     ([`Verification.hs`](../../programs/agents/kernel/review/State/Review/Verification.hs)).
   - A triage Blocker or Major the verifiers leave unsettled is a

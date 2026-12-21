@@ -99,6 +99,7 @@ import State.Review.Finding (
     categoryCase,
     categoryConfidence,
     categoryLabel,
+    confirmed,
     coveragePercent,
     dropReasonCase,
     dropReasonCaseLabel,
@@ -135,11 +136,12 @@ import State.Review.Reviewer (ReviewerId)
 import State.Review.Skip (Skip (..), filterName)
 import State.Review.TestCode (TestMarks, codeIn)
 import State.Review.Verification (
-    Checking (..),
     Dropped (..),
     Evidence (..),
     GroupStanding,
+    Proof (..),
     Quote (..),
+    Reach (..),
     Treatment,
     Unchecked (..),
     Verification (..),
@@ -480,34 +482,38 @@ keptFindings view =
     ]
 
 {- | The one point a kept finding meets its verification: its treatment by
-the view's flow ('treatment', 'prTreatment'), and a Proven one's location
-moved to its evidence's line, which the verifier quoted. Every other
-finding keeps the reviewer's location.
+the view's flow ('treatment', 'prTreatment'), and a counted Proven one's
+location moved to its evidence's line, which the verifier quoted, and its
+category 'confirmed'. Every other finding, a pr-review's Proven Potential
+one with no reach among them, keeps the reviewer's location and category.
+The treatment reads triage's category.
 -}
 keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
 keptFinding view finding severity category =
     KeptFinding
         { finding = finding {Finding.location = location}
-        , treatment = case view.flow of
-            Review -> treatment severity checked
-            PrReview ->
-                prTreatment
-                    (codeIn view.testMarks)
-                    finding.exposure
-                    category
-                    finding.location
-                    severity
-                    checked
-        , category
+        , treatment = treated
+        , category = shownCategory
         }
   where
     checked = checking view.verifications view.standings finding.id
-    location = case checked of
-        Checked (Proven _ evidence _ _) -> atLine evidence.path evidence.line
-        Checked (Unproven _) -> finding.location
-        Checked (Disproven _ _) -> finding.location
-        NotChecked _ -> finding.location
-        Pending -> finding.location
+    treated = case view.flow of
+        Review -> treatment severity checked
+        PrReview ->
+            prTreatment
+                (codeIn view.testMarks)
+                finding.exposure
+                category
+                finding.location
+                severity
+                checked
+    (location, shownCategory) = case treated of
+        Treatment.Counts _ _ evidence _ ->
+            (atLine evidence.path evidence.line, confirmed category)
+        Treatment.CountsPending _ -> (finding.location, category)
+        Treatment.CountsUnchecked _ _ -> (finding.location, category)
+        Treatment.Flagged _ -> (finding.location, category)
+        Treatment.Collapsed _ -> (finding.location, category)
 
 {- | Where the posted review shows a kept finding: inline over lines one hunk
 holds, on its file as a whole, or in the summary alone.
@@ -709,7 +715,7 @@ data Shelf
 -- | Nothing for a finding the verifier collapsed: it is a dropped line, never a bullet.
 shelfOf :: Treatment -> Maybe Shelf
 shelfOf = \case
-    Treatment.Counts severity cap _ -> Just (bySeverity (cappedSeverity severity cap))
+    Treatment.Counts severity cap _ _ -> Just (bySeverity (cappedSeverity severity cap))
     Treatment.CountsPending severity -> Just (bySeverity severity)
     Treatment.CountsUnchecked severity _ -> Just (bySeverity severity)
     Treatment.Flagged _ -> Just Flags
@@ -779,7 +785,7 @@ comment is the one the user wants posted whatever else is cut.
 -}
 priorityOf :: Treatment -> Priority
 priorityOf = \case
-    Treatment.Counts severity cap _ -> case cappedSeverity severity cap of
+    Treatment.Counts severity cap _ _ -> case cappedSeverity severity cap of
         Blocker -> ProvenFinding
         Major -> ProvenFinding
         Minor -> ProvenFinding
@@ -1665,7 +1671,42 @@ commentDetail stage kept =
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
   where
-    (impact, rest) = firstSentence kept.finding.why
+    (impact, rest) = firstSentence (shownWhy kept.treatment kept.finding.why)
+
+{- | The why as a comment shows it: a proven Potential finding was proven, so
+its reviewer's leading proof word 'Potential' reads 'Confirmed', as its header
+does. 'parseInline' undoes it ('readWhy'). Every other why shows as written.
+-}
+shownWhy :: Treatment -> NonBlank -> NonBlank
+shownWhy = \case
+    Treatment.Counts _ _ _ proof -> case proof of
+        ProvenPotential _ -> swapProofWord "Potential" "Confirmed"
+        ProvenConfirmed -> id
+    Treatment.CountsPending _ -> id
+    Treatment.CountsUnchecked _ _ -> id
+    Treatment.Flagged _ -> id
+    Treatment.Collapsed _ -> id
+
+{- | 'shownWhy' undone, for a why whose comment shows a proven Potential's
+reach. A reviewer's own leading @Confirmed@ there, or a lower-case
+@potential@, reads back as @Potential@: rare, and only a later round's
+context of the finding shifts.
+-}
+readWhy :: NonBlank -> NonBlank
+readWhy = swapProofWord "Confirmed" "Potential"
+
+{- | The text with its leading proof word @from@, in any case, made @to@ when
+a @:@, a dash or a space follows it, the separator kept.
+-}
+swapProofWord :: Text -> Text -> NonBlank -> NonBlank
+swapProofWord from to text = case Text.splitAt (Text.length from) raw of
+    (word, rest)
+        | Text.toLower word == Text.toLower from
+            && any (`Text.isPrefixOf` rest) [":", " ", "\x2014"] ->
+            knownNonBlank (to <> rest)
+    _ -> text
+  where
+    raw = nonBlankText text
 
 {- | What a finding's comment says of its checking: a proven one quotes its
 evidence, an unproven blocker or major is flagged, and a finding never
@@ -1676,7 +1717,7 @@ impact.
 -}
 checkingLabel :: Stage -> Treatment -> Maybe Text
 checkingLabel stage = \case
-    Treatment.Counts _ _ evidence -> Just (evidenceLine evidence)
+    Treatment.Counts _ _ evidence proof -> Just (evidenceLine evidence <> proofLine proof)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1701,8 +1742,25 @@ evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
   where
     Quote quoted = evidence.quote
 
+{- | Where a proven Potential finding's assumption holds: its reach, each
+location in a code span. On the evidence's line, so 'parseInline' reads the
+comment back unchanged.
+-}
+proofLine :: Proof -> Text
+proofLine = \case
+    ProvenConfirmed -> ""
+    ProvenPotential reach -> assumptionAt reach
+
+assumptionAt :: Reach -> Text
+assumptionAt (Reach locations) =
+    assumptionTitle
+        <> Text.intercalate " → " (map (codeSpan . locationText) (toList locations))
+
 evidenceTitle :: Text
 evidenceTitle = "**Evidence:** "
+
+assumptionTitle :: Text
+assumptionTitle = " · **Assumption holds at:** "
 
 whyTitle :: Text
 whyTitle = "Why this was flagged"
@@ -1754,17 +1812,17 @@ parseInline body = case withoutPlaces (Text.splitOn "\n\n" (Text.strip body)) of
             _ -> Nothing
         title <-
             unescapeReviewerText =<< (Text.stripPrefix "**" bold >>= Text.stripSuffix "**")
-        opening <-
-            unescapeReviewerText =<< case Text.lines impact of
-                [above, said]
-                    | above `elem` unverifiedLabel : map notVerifiedLabel [minBound .. maxBound]
-                        || evidenceTitle `Text.isPrefixOf` above ->
-                        Just said
-                [said] -> Just said
-                _ -> Nothing
+        (opening, reached) <- case Text.lines impact of
+            [above, said]
+                | above `elem` unverifiedLabel : map notVerifiedLabel [minBound .. maxBound]
+                    || evidenceTitle `Text.isPrefixOf` above ->
+                    (,assumptionTitle `Text.isInfixOf` above) <$> unescapeReviewerText said
+            [said] -> (,False) <$> unescapeReviewerText said
+            _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
-            parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
+            (if reached then readWhy else id)
+                <$> parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
         pure
             ( Finding {id = fid, location, severity, title, why, fix, exposure}

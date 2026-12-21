@@ -1276,7 +1276,59 @@ spec = describe "State.Review.Render" $ do
     describe "a pr-review" $ do
         it "posts only its Proven findings inline" $
             map (.path) (rendered limiterHunks prReviewView).inline
-                `shouldBe` [limiter, apiTest]
+                `shouldBe` [limiter, limiter, apiTest]
+        it
+            "posts a Proven Potential finding as Confirmed, with the lines its assumption holds at, and reads it back"
+            $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline
+               in [ ( Text.takeWhile (/= '\n') body
+                    , "**Assumption holds at:** `src/limiter.ts:31` → `src/limiter.ts:38`"
+                        `Text.isInfixOf` body
+                    , fmap ((.id) . fst) (parseInline body)
+                    )
+                  | body <- bodies
+                  , "A missing key shares one bucket." `Text.isInfixOf` body
+                  ]
+                    `shouldBe` [("🟡 Minor · 🐛 Bug · Confirmed", True, Just (findingId "1.regressions.4"))]
+        it
+            "says a Proven Potential finding's why is Confirmed, not Potential, and reads its why back"
+            $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline
+               in [ ( "Confirmed: a request with no key" `Text.isInfixOf` body
+                    , "Potential" `Text.isInfixOf` body
+                    , fmap ((.why) . fst) (parseInline body)
+                    )
+                  | body <- bodies
+                  , "A missing key shares one bucket." `Text.isInfixOf` body
+                  ]
+                    `shouldBe` [(True, False, Just provenPotential.why)]
+        it "keeps a Confirmed finding's why as its reviewer wrote it" $
+            inlineWhy "Potential: the count resets."
+                `shouldSatisfy` elem "Potential: the count resets."
+        it
+            "keeps a Proven Potential finding with no reach, as an older kernel recorded, Potential and out of the inline comments"
+            $ let unreached =
+                    ( exposedAt
+                        "1.regressions.9"
+                        (atLine limiter (line 46))
+                        "A stale key outlives its bucket."
+                    )
+                        { severity = Major
+                        }
+                  view =
+                    prReviewView
+                        { findings = prReviewView.findings <> [(unreached, Kept Major (Bug Potential))]
+                        , verifications =
+                            prReviewView.verifications
+                                <> Map.singleton
+                                    unreached.id
+                                    (Proven Major (quoted "src/limiter.ts" 47 "userId") Nothing FixKept)
+                        }
+                  kept = keptFinding view unreached Major (Bug Potential)
+                  bodies = map (markdownText . (.body)) (rendered limiterHunks view).inline
+               in ( kept.category
+                  , kept.finding.location
+                  , any ("A stale key outlives its bucket." `Text.isInfixOf`) bodies
+                  )
+                    `shouldBe` (Bug Potential, atLine limiter (line 46), False)
         it
             "posts a Proven Minor internal data-model finding and a Proven house-rule finding inline"
             $ let modeling =
@@ -1369,7 +1421,7 @@ spec = describe "State.Review.Render" $ do
             $ let summary = (rendered limiterHunks prReviewView).summary
                in map
                     (`Text.isInfixOf` summary)
-                    [ "<summary>Dropped by the verifier (2)</summary>"
+                    [ "<summary>Dropped by the verifier (3)</summary>"
                     , "<summary>Not verified, not counted (1)</summary>"
                     ]
                     `shouldBe` [True, True]
@@ -2541,6 +2593,15 @@ prReviewView =
                     )
                 , (findingId "1.regressions.1", Unproven (reason "No caller passes a window."))
                 , (findingId "1.regressions.2", disproven)
+                ,
+                    ( findingId "1.regressions.4"
+                    , Proven
+                        Minor
+                        (quoted "src/limiter.ts" 38 "key ??")
+                        (Just (Reach (atLine limiter (line 31) :| [atLine limiter (line 38)])))
+                        FixKept
+                    )
+                , (findingId "1.regressions.5", Unproven (reason "No caller sends a blank id."))
                 ]
         , standings = Map.singleton (findingId "1.regressions.3") Settled
         }
@@ -2572,6 +2633,17 @@ prReviewView =
         ,
             ( exposedAt "1.regressions.3" (atLine limiter (line 44)) "Bursts pass the limit."
             , Kept Major (Bug Potential)
+            )
+        ,
+            ( provenPotential
+            , Kept Minor (Bug Potential)
+            )
+        ,
+            ( exposedAt
+                "1.regressions.5"
+                (atLine limiter (line 33))
+                "A blank id skips the limit."
+            , Kept Minor (Bug Potential)
             )
         ]
 
@@ -2661,6 +2733,19 @@ testSecret =
         "1.blockers.2"
         (atLine apiTest (line 10))
         "A live API key is committed."
+
+-- | 'prReviewView''s Proven Potential finding, its why opening with its reviewer's proof word.
+provenPotential :: Finding FindingId
+provenPotential =
+    ( exposedAt
+        "1.regressions.4"
+        (atLine limiter (line 38))
+        "A missing key shares one bucket."
+    )
+        { why =
+            text
+                "Potential: a request with no key shares the bucket of every keyless request. One client then throttles them all."
+        }
 
 -- | 'resets' raised at this id, location and title, stated 'Exposed'.
 exposedAt :: Text -> Location -> Text -> Finding FindingId

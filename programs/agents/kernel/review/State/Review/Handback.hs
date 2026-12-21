@@ -974,7 +974,7 @@ findingVerdictOf rest = case word rest of
                 ("", _) -> Just Nothing
                 (keyword, places)
                     | keyword == reachKeyword ->
-                        Just . Reach <$> (nonEmpty =<< traverse readLocation (Text.words places))
+                        Just . Reach <$> (nonEmpty =<< traverse readLocation =<< placesOf places)
                 _ -> Nothing
             (reach,) <$> fixOf fixed
     fixOf fixed = case word fixed of
@@ -983,6 +983,8 @@ findingVerdictOf rest = case word rest of
                 FixKeptCase -> FixKept <$ guard (Text.null after)
                 FixImprovedCase -> FixImproved <$> (parseNonBlank =<< quotedWhole after)
                 FixDroppedCase -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole after)
+    -- A comma between places is a slip 'reachRead' repairs, so read as written it is no place.
+    placesOf places = Text.words places <$ guard (not (Text.any (== ',') places))
     evidenceOf text' = do
         let (place, quote) = word text'
         (path, line) <- placeOf place
@@ -1014,6 +1016,8 @@ close gives one way, the earliest first. Only the id, the verdict word,
 * a quote in backticks or in curly double quotes (U+201C, U+201D);
 * punctuation at the line's end;
 * @fix:@ for @fix@, an unquoted fix text, and a missing fix as @fix kept@;
+* @reach:@ or @assumption@, in any case, for @reach@, and a reach's place
+  in backticks;
 * an unquoted unproven or disproven reason;
 * a line range as the evidence's place;
 * a missing @at@ before a proven verdict's place, and a dash between a
@@ -1126,7 +1130,7 @@ endPunctuation = (`elem` (".,;:!?" :: String))
 
 -- | The words and quotes after a verdict word, each slip repaired.
 repaired :: VerificationCase -> [Token] -> [Token]
-repaired verdict = reasoned . placed . undashed . keyed . map spelled
+repaired verdict = reasoned . placed . undashed . keyed . reached . map spelled
   where
     reasoned = case verdict of
         ProvenCase -> withFix
@@ -1135,6 +1139,10 @@ repaired verdict = reasoned . placed . undashed . keyed . map spelled
     spelled = \case
         Word written | written == fixKeyword <> ":" -> Word fixKeyword
         token -> token
+    reached = case verdict of
+        ProvenCase -> reachRead
+        UnprovenCase -> id
+        DisprovenCase -> id
     keyed = case verdict of
         ProvenCase -> atAdded
         UnprovenCase -> id
@@ -1165,6 +1173,29 @@ repaired verdict = reasoned . placed . undashed . keyed . map spelled
         Just (AtLines path lines') -> locationText (atLine path (linesStart lines'))
         Just (InFile _) -> place
         Nothing -> place
+
+{- | A proven verdict's reach right after its evidence's quote, its keyword
+spelled @reach@ and each place a word. A reach's keyword may come as
+@reach:@ or @assumption@, in any case, as the reach is the line that makes a
+finding's assumption true; a place in backticks would read as a quote.
+-}
+reachRead :: [Token] -> [Token]
+reachRead tokens' = case break isQuoted tokens' of
+    (before, quote : Word keyword : rest)
+        | isReachWord keyword ->
+            before <> (quote : Word reachKeyword : unquoted places) <> fixed
+      where
+        (places, fixed) = break (== Word fixKeyword) rest
+    _ -> tokens'
+  where
+    isReachWord written =
+        Text.toLower (fromMaybe written (Text.stripSuffix ":" written))
+            `elem` [reachKeyword, "assumption"]
+    unquoted = concatMap $ \case
+        Quoted inner -> Word <$> placesIn inner
+        Word written -> Word <$> placesIn written
+    -- A comma splits places too, so a path holding one is cut: no repo seen names one.
+    placesIn = filter (not . Text.null) . Text.split (\c -> isSpace c || c == ',')
 
 -- | Whether a place cites lines, as a verdict's evidence does.
 isAtLines :: Maybe Location -> Bool
@@ -1198,10 +1229,11 @@ disprovenReason tokens' = case break isQuoted tokens' of
                 Quoted why : keyword : reverse place <> after
         _ -> tokens'
     _ -> tokens'
-  where
-    isQuoted = \case
-        Quoted _ -> True
-        Word _ -> False
+
+isQuoted :: Token -> Bool
+isQuoted = \case
+    Quoted _ -> True
+    Word _ -> False
 
 -- | The words joined, when there is a word at least and no quote.
 wordsOnly :: [Token] -> Maybe Text

@@ -80,15 +80,21 @@ the shape the rule forbids. You hand back
    whole line that proves or refutes it, exactly as `git show` prints it.
    Copy the line raw: a `"` stays `"`, never `\"`.
 3. Look for reach: the callers that bring an input to that line,
-   following `git grep` one hop at a time. Blocker and Major need reach;
-   for a schema or config line, reach is the file that reads it. An entry
-   point with no caller, such as a CLI or a script, is its own reach: the
+   following `git grep` one hop at a time. Blocker, Major and a proven
+   Potential finding need reach; for a schema or config line, reach is
+   the file that reads it. An entry point with no caller, such as a CLI or a script, is its own reach: the
    lines that read argv or main, or the workflow step or cron line that
    runs it.
 4. Decide one verdict:
    - `proven`: the line does what the finding says. A data-model or
      rule finding is proven by its shape, the shape the cited rule
-     forbids, never by a runtime failure.
+     forbids, never by a runtime failure. A finding whose line reads
+     `Proof: Potential` is proven only when you also show its assumption
+     holds at the head: put the line that makes it true in reach, never
+     the flagged line. An assumption you cannot show is `unproven`. So is
+     one about an outside system (a tool's default, an API's response
+     shape) that no line at the head shows: its reach must be a line in
+     the repo that makes it true.
    - `disproven`: a line you quote refutes the claim.
    - `unproven`: neither, with the reason.
 5. Rate a proven finding by the bar's Severity: by its impact. You may
@@ -138,6 +144,9 @@ Line 1 `READY`. Then one line per finding of your prompt, in this grammar:
 <finding-id> unproven "<reason>"
 <finding-id> disproven "<reason>" at <path>:<line> "<the whole line>"
 ```
+
+A Potential finding's assumption line goes in `reach`, on the verdict's
+line; `assumption` is read as `reach`.
 
 `<finding-id>` is the id your prompt prints. The kernel checks each raw
 quote against the head and refuses a verdict whose quote is not there. A finding
