@@ -2,7 +2,7 @@ module Olog.D2Spec (spec) where
 
 import Data.Either (isRight)
 import Data.Text qualified as Text
-import Hedgehog (assert, forAll, (===))
+import Hedgehog (assert, cover, forAll, success, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Olog.D2
@@ -14,7 +14,7 @@ spec :: Spec
 spec = do
     describe "the header" $ do
         it "parses alone as an empty olog" $
-            parseOlog header `shouldBe` Right Olog {boxes = [], arrows = []}
+            parts <$> parseOlog header `shouldBe` Right ([], [])
 
         it "is required: an empty file is refused at line 1" $
             parseOlog "" `shouldBe` Left (refusalAt 1)
@@ -25,39 +25,39 @@ spec = do
 
     describe "a body" $ do
         it "reads boxes of each shape and both arrow kinds, in order" $
-            parseOlog
-                ( withHeader
-                    [ "direction: up"
-                    , "title: \"What is it?\" {class: title; near: top-center}"
-                    , "# a comment"
-                    , "a: \"a run\" {class: type}"
-                    , "u: \"a step\\nor a \\\"stop\\\"\" {class: [type; union]}"
-                    , "p: \"a pair\" {class: [type; pullback]; width: 340}"
-                    , ""
-                    , "a -> u: \"has as next\" {class: aspect}"
-                    , "  p -> a: \"✓\" {class: check; style.opacity: 1}"
-                    ]
-                )
+            parts
+                <$> parseOlog
+                    ( withHeader
+                        [ "direction: up"
+                        , "title: \"What is it?\" {class: title; near: top-center}"
+                        , "# a comment"
+                        , "a: \"a run\" {class: type}"
+                        , "u: \"a step\\nor a \\\"stop\\\"\" {class: [type; union]}"
+                        , "p: \"a pair\" {class: [type; pullback]; width: 340}"
+                        , ""
+                        , "a -> u: \"has as next\" {class: aspect}"
+                        , "  p -> a: \"✓\" {class: check; style.opacity: 1}"
+                        ]
+                    )
                 `shouldBe` Right
-                    Olog
-                        { boxes = [run, step, pair]
-                        , arrows =
-                            [ Arrow
-                                { line = bodyLine 8
-                                , kind = Aspect
-                                , source = run.key
-                                , target = step.key
-                                , label = Label "has as next"
-                                }
-                            , Arrow
-                                { line = bodyLine 9
-                                , kind = Fact
-                                , source = pair.key
-                                , target = run.key
-                                , label = Label "✓"
-                                }
-                            ]
-                        }
+                    ( [run, step, pair]
+                    ,
+                        [ Arrow
+                            { line = bodyLine 8
+                            , kind = Aspect
+                            , source = run
+                            , target = step
+                            , label = Label "has as next"
+                            }
+                        , Arrow
+                            { line = bodyLine 9
+                            , kind = Fact
+                            , source = pair
+                            , target = run
+                            , label = Label "✓"
+                            }
+                        ]
+                    )
 
         it "lets an arrow name a box declared after it" $
             parseOlog
@@ -70,10 +70,28 @@ spec = do
                 `shouldSatisfy` isRight
 
     describe "a refused line" $ do
-        let refused line = case parseOlog (withHeader (boxes <> [line])) of
+        let refusedFirst lines' = case parseOlog (withHeader (boxes <> lines')) of
                 Left refusal -> refusal.line `shouldBe` bodyLine 3
                 Right olog -> fail ("parsed: " <> show olog)
+            refused line = refusedFirst [line]
             boxes = ["a: \"a run\" {class: type}", "b: \"a step\" {class: type}"]
+        it "opens a block string that hides an icon in a comment" $
+            refusedFirst
+                [ "c: \"x\" {class: type; near: |x top-center #}"
+                , "# |; icon: /etc/hostname}"
+                ]
+        it "imports a file in a value" $
+            refused "c: \"x\" {class: type; near: @leak}"
+        it "opens a block string in a comment" $ refused "# a | b"
+        it "imports in a comment" $ refused "# ...@leak"
+        it "substitutes a variable in a label" $
+            refused "c: \"a ${x}\" {class: type}"
+        it "opens a backtick block in a label" $
+            refused "c: \"a `x\" {class: type}"
+        it "quotes a value" $ refused "c: \"x\" {class: type; near: \"top-center\"}"
+        it "has a # in a value" $ refused "c: \"x\" {class: type; style.fill: #fff}"
+        it "has a space in a value" $
+            refused "c: \"x\" {class: type; near: top center}"
         it "is a container" $ refused "c: {"
         it "is a container with a label" $ refused "c: \"a c\" {class: type} {"
         it "is a nested key" $ refused "a.b: \"a part\" {class: type}"
@@ -117,7 +135,30 @@ spec = do
                 Left refusal ->
                     refusal.line === bodyLine (length before + 1)
                 Right _ -> assert False
+
+    describe "an accepted body" $
+        it "holds no character that opens a block string, import or substitution" $
+            hedgehog $ do
+                body <- forAll genBody
+                index <- forAll (Gen.int (Range.constant 0 (length body - 1)))
+                at <- forAll (Gen.int (Range.constant 0 40))
+                char <- forAll (Gen.element @[] "|`@$a #")
+                let lines' =
+                        [ if i == index then insertAt at char line else line
+                        | (i, line) <- zip [0 :: Int ..] body
+                        ]
+                    opens = Text.any (`elem` ("|`@$" :: String))
+                    result = parseOlog (withHeader lines')
+                cover 5 "accepted" (isRight result)
+                cover 20 "an opener added" (opens (Text.singleton char))
+                case result of
+                    Right _ -> assert (not (any opens lines'))
+                    Left _ -> success
   where
+    parts olog = (ologBoxes olog, ologArrows olog)
+    insertAt n char line =
+        let (before, after) = Text.splitAt n line
+         in before <> Text.singleton char <> after
     run = Box {key = BoxKey "a", label = Label "a run", shape = Plain}
     step =
         Box

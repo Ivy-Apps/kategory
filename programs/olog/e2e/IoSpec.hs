@@ -4,6 +4,7 @@
 module IoSpec (spec) where
 
 import Control.Exception (bracket)
+import Control.Monad (forM_)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.List (sort, stripPrefix)
@@ -77,20 +78,21 @@ spec = describe "olog's files and server" $ do
         png <- doesFileExist (work </> "olog.png")
         (out, png) `shouldBe` ((ExitSuccess, "", ""), True)
 
-    it "refuses to render an olog with an icon, drawing nothing" $
-        withOlog $ \_ work run -> do
-            line <- withIcon work
-            (code, _, err) <- run ["render", work]
-            files <- listDirectory work
-            (code, takeWhile (/= ' ') err, files)
-                `shouldBe` (ExitFailure 1, work </> "olog.d2:" <> show line <> ":", ["olog.d2"])
+    forM_ leaks $ \(name, tail') -> do
+        it ("refuses to render an olog with " <> name <> ", drawing nothing") $
+            withOlog $ \_ work run -> do
+                line <- appendLines work tail'
+                (code, _, err) <- run ["render", work]
+                files <- listDirectory work
+                (code, takeWhile (/= ' ') err, files)
+                    `shouldBe` (ExitFailure 1, work </> "olog.d2:" <> show line <> ":", ["olog.d2"])
 
-    it "refuses to publish an olog with an icon, publishing nothing" $
-        withOlog $ \tmp work run -> do
-            _ <- withIcon work
-            (code, _, _) <- run ["publish", "levels", work]
-            published <- doesDirectoryExist (tmp </> "data/olog/levels")
-            (code, published) `shouldBe` (ExitFailure 1, False)
+        it ("refuses to publish an olog with " <> name <> ", publishing nothing") $
+            withOlog $ \tmp work run -> do
+                _ <- appendLines work tail'
+                (code, _, _) <- run ["publish", "levels", work]
+                published <- doesDirectoryExist (tmp </> "data/olog/levels")
+                (code, published) `shouldBe` (ExitFailure 1, False)
 
     it "publishes the source and drawing alone" $ withOlog $ \tmp work run -> do
         writeFile (work </> "reading.md") "a note"
@@ -146,16 +148,27 @@ spec = describe "olog's files and server" $ do
                             `shouldBe` "\r\n\r\n" <> svg
             _ -> fail "olog serve has no stdout"
 
-{- | The olog in @dir@ given a last line with a box that sets an icon, a
-local file d2 would inline into the SVG. Returns that line's number.
+{- | Tails that would make d2 read a local file into the SVG: an icon, one
+hidden from a line-by-line reader by a block string, and an import.
 -}
-withIcon :: FilePath -> IO Int
-withIcon dir = do
+leaks :: [(String, ByteString.ByteString)]
+leaks =
+    [ ("an icon", "leak: \"a leak\" {class: type; icon: /etc/hostname}\n")
+    ,
+        ( "a block string hiding an icon"
+        , "leak: \"a leak\" {class: type; near: |x top-center #}\n\
+          \# |; icon: /etc/hostname}\n"
+        )
+    , ("an import", "leak: \"a leak\" {class: type; near: @leak}\n")
+    ]
+
+-- | The olog in @dir@ given these last lines. Returns the first one's number.
+appendLines :: FilePath -> ByteString.ByteString -> IO Int
+appendLines dir tail' = do
     let file = dir </> "olog.d2"
-    ByteString.appendFile
-        file
-        "leak: \"a leak\" {class: type; icon: /etc/hostname}\n"
-    Char8.count '\n' <$> ByteString.readFile file
+    before <- Char8.count '\n' <$> ByteString.readFile file
+    ByteString.appendFile file tail'
+    pure (before + 1)
 
 -- | The caller's environment, its XDG_DATA_HOME this dir.
 dataEnv :: FilePath -> IO [(String, String)]

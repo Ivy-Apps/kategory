@@ -25,8 +25,9 @@ import Olog.D2 (
     ArrowKind (..),
     Box (..),
     BoxKey (..),
-    Label,
-    Olog (..),
+    Olog,
+    ologArrows,
+    ologBoxes,
     oneLine,
  )
 
@@ -43,33 +44,33 @@ newtype Path = Path (NonEmpty Arrow)
 pathArrows :: Path -> NonEmpty Arrow
 pathArrows (Path arrows) = arrows
 
-pathStart :: Path -> BoxKey
+pathStart :: Path -> Box
 pathStart (Path arrows) = (NonEmpty.head arrows).source
 
-pathEnd :: Path -> BoxKey
+pathEnd :: Path -> Box
 pathEnd (Path arrows) = (NonEmpty.last arrows).target
 
 report :: Olog -> Text
 report olog =
     Text.unlines $
         [ "boxes "
-            <> tshow (length olog.boxes)
+            <> tshow (length boxes)
             <> ", arrows "
             <> tshow (length aspects)
         , "## arrow sentences"
         ]
             <> map sentence aspects
             <> ["## labels"]
-            <> map labelChecks olog.boxes
+            <> map labelChecks boxes
             <> ["## duplicate labels"]
-            <> map ("- " <>) (duplicates (map (oneLine . (.label)) olog.boxes))
+            <> map ("- " <>) (duplicates (map name boxes))
             <> [ "## parallel path pairs up to length "
                     <> tshow maxPathArrows
                ]
             <> concatMap pair (parallelPairs maxPathArrows aspects)
   where
-    aspects = filter isAspect olog.arrows
-    name = boxName olog.boxes
+    boxes = ologBoxes olog
+    aspects = filter isAspect (ologArrows olog)
     sentence arrow =
         "- "
             <> name arrow.source
@@ -77,18 +78,11 @@ report olog =
             <> oneLine arrow.label
             <> " "
             <> name arrow.target
-    pair (a, b) = ["- " <> showPath name a, "  vs " <> showPath name b]
+    pair (a, b) = ["- " <> showPath a, "  vs " <> showPath b]
 
-{- | A box's label on one line. Every arrow end is a box of its olog, as
-'Olog.D2.parseOlog' makes sure, so a miss is a bug.
--}
-boxName :: [Box] -> BoxKey -> Text
-boxName boxes = \key -> case Map.lookup key labels of
-    Just label -> oneLine label
-    Nothing -> error ("olog check: no box " <> show key)
-  where
-    labels :: Map.Map BoxKey Label
-    labels = Map.fromList [(box.key, box.label) | box <- boxes]
+-- | A box's label on one line.
+name :: Box -> Text
+name box = oneLine box.label
 
 isAspect :: Arrow -> Bool
 isAspect arrow = case arrow.kind of
@@ -117,8 +111,8 @@ duplicates labels =
   where
     counts = Map.fromListWith (+) [(label, 1) | label <- labels]
 
-showPath :: (BoxKey -> Text) -> Path -> Text
-showPath name path =
+showPath :: Path -> Text
+showPath path =
     name (pathStart path)
         <> foldMap step (pathArrows path)
   where

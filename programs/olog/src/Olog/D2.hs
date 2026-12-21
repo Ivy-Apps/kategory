@@ -13,10 +13,20 @@ check reads an olog's boxes and arrows exactly as d2 draws them:
 Blank lines and @#@ comments are skipped. Anything else, such as a
 container, a nested key or an unquoted label, is refused with its line
 rather than misread.
+
+The invariant that keeps d2 and this parser reading the same file: no
+accepted body line holds @|@, a backtick, @\@@ or @$@, in a label or a
+comment alike, and every attribute value is a bare token of letters,
+digits, @_@, @.@ and @-@, or a @[...]@ list of them. So d2 meets no block
+string, import or substitution, nor a quoted value, and each line is one
+statement to both: none can hide the next line, say an @icon@ d2 would
+inline into the SVG, behind a comment.
 -}
 module Olog.D2 (
     header,
-    Olog (..),
+    Olog,
+    ologBoxes,
+    ologArrows,
     Box (..),
     BoxKey (..),
     BoxShape (..),
@@ -63,24 +73,30 @@ data Box = Box
 data ArrowKind = Aspect | Fact
     deriving stock (Eq, Show)
 
-{- | Its ends are the keys of boxes in the same 'Olog': 'parseOlog' refuses
-any other. Its line tells two arrows with the same ends and label apart.
+{- | Its ends are boxes, so naming one needs no lookup that could miss. Its
+line tells two arrows with the same ends and label apart.
 -}
 data Arrow = Arrow
     { line :: Int
     , kind :: ArrowKind
-    , source :: BoxKey
-    , target :: BoxKey
+    , source :: Box
+    , target :: Box
     , label :: Label
     }
     deriving stock (Eq, Show)
 
--- | Boxes and arrows in the order the file declares them.
-data Olog = Olog
-    { boxes :: [Box]
-    , arrows :: [Arrow]
-    }
+{- | Boxes and arrows in the order the file declares them. Only 'parseOlog'
+makes one, so its box keys are distinct and every arrow end is one of its
+boxes.
+-}
+data Olog = Olog [Box] [Arrow]
     deriving stock (Eq, Show)
+
+ologBoxes :: Olog -> [Box]
+ologBoxes (Olog boxes _) = boxes
+
+ologArrows :: Olog -> [Arrow]
+ologArrows (Olog _ arrows) = arrows
 
 -- | Why a file is not an olog: its 1-based line and what is wrong there.
 data Refusal = Refusal
@@ -126,10 +142,22 @@ data Shape = BoxShaped Label BoxShape | Text
 -- | A blank, comment or direction line is no statement.
 statementAt :: Int -> Text -> Either Refusal (Maybe Statement)
 statementAt number raw = case Text.strip raw of
+    line
+        | Text.any (`elem` opener) line ->
+            Left
+                ( Refusal
+                    number
+                    "unsupported character: |, `, @ and $ open a D2 block\
+                    \ string, import or substitution, even in a comment"
+                )
     "" -> Right Nothing
     line
         | "#" `Text.isPrefixOf` line -> Right Nothing
         | otherwise -> first (Refusal number) (statement number line)
+
+-- | The characters that start a D2 block string, import or substitution.
+opener :: String
+opener = "|`@$"
 
 statement :: Int -> Text -> Either Text (Maybe Statement)
 statement number line = do
@@ -263,7 +291,7 @@ attribute item = case Text.breakOn ":" item of
         , allowedAttribute (Text.strip name)
         , value <- Text.strip raw
         , not (Text.null value) ->
-            Right (Attribute (Text.strip name) (parseValue value))
+            Attribute (Text.strip name) <$> parseValue value
     _ -> Left ("unsupported attribute '" <> item <> "'")
 
 {- | Layout and style only: a key that changes what a statement means,
@@ -274,11 +302,25 @@ allowedAttribute name =
     name `elem` ["class", "near", "width", "height"]
         || "style." `Text.isPrefixOf` name
 
-parseValue :: Text -> Value
+parseValue :: Text -> Either Text Value
 parseValue value =
     case Text.stripPrefix "[" value >>= Text.stripSuffix "]" of
-        Just inner -> Many (map Text.strip (Text.splitOn ";" inner))
-        Nothing -> Single value
+        Just inner -> Many <$> traverse (token . Text.strip) (Text.splitOn ";" inner)
+        Nothing -> Single <$> token value
+
+-- | A bare word: d2 reads nothing in it but the word.
+token :: Text -> Either Text Text
+token text
+    | not (Text.null text) && Text.all tokenChar text = Right text
+    | otherwise =
+        Left
+            ( "unsupported value '"
+                <> text
+                <> "': a value is letters, digits, _, . and -, unquoted"
+            )
+  where
+    tokenChar c =
+        isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("_.-" :: String)
 
 classOf :: [Attribute] -> Either Text [Text]
 classOf attributes = case [value | Attribute "class" value <- attributes] of
@@ -317,13 +359,12 @@ resolve statements = do
             | ArrowLine number kind from to label <- statements
             ]
     pure
-        Olog
-            { boxes =
-                [ Box {key, label, shape}
-                | ShapeLine _ key (BoxShaped label shape) <- statements
-                ]
-            , arrows
-            }
+        ( Olog
+            [ Box {key, label, shape}
+            | ShapeLine _ key (BoxShaped label shape) <- statements
+            ]
+            arrows
+        )
   where
     declare shapes = \case
         ShapeLine number key shape
@@ -346,7 +387,7 @@ arrow shapes number kind from to label = do
     pure Arrow {line = number, kind, source, target, label}
   where
     end key = case Map.lookup key shapes of
-        Just (BoxShaped _ _) -> Right key
+        Just (BoxShaped boxLabel shape) -> Right Box {key, label = boxLabel, shape}
         Just Text ->
             Left
                 ( Refusal

@@ -15,6 +15,8 @@ module Olog.Store (
 import Control.Exception (tryJust)
 import Control.Monad (filterM, guard)
 import Data.ByteString qualified as ByteString
+import Data.Either (fromRight)
+import Data.Functor ((<&>))
 import Data.List (sort)
 import Data.Maybe (isJust, mapMaybe)
 import Data.Text qualified as Text
@@ -93,15 +95,23 @@ save (Store root) slug to = do
     copyOlog (root </> slugDir slug) to
 
 {- | 'ologFiles' copied from one dir into another, all checked first so a
-missing one copies nothing. 'copyFile' writes a temp file then renames it,
-so a reader never sees half a file.
+missing one copies nothing. One gone between the check and its copy, as a
+publish of the same slug moves it, is missing too. 'copyFile' writes a temp
+file then renames it, so a reader never sees half a file.
 -}
 copyOlog :: FilePath -> FilePath -> IO (Either Missing ())
 copyOlog from to = do
     absent <- filterM (fmap not . fileExist) [from </> file | file <- ologFiles]
     case absent of
         missing : _ -> pure (Left (Missing missing))
-        [] -> Right <$> mapM_ (\file -> copyFile (from </> file) (to </> file)) ologFiles
+        [] -> copyAll ologFiles
+  where
+    copyAll = \case
+        [] -> pure (Right ())
+        file : rest ->
+            absentAs Nothing (Just <$> copyFile (from </> file) (to </> file)) >>= \case
+                Nothing -> pure (Left (Missing (from </> file)))
+                Just () -> copyAll rest
 
 {- | The source and its drawing. The notes beside them stay out: the
 server may sit on a shared network.
@@ -122,10 +132,14 @@ published (Store root) =
             let slugs = mapMaybe (parseSlug . Text.pack) names
             sort <$> filterM (fmap isJust . drawingOf root) slugs
 
--- | The drawing published as @slug@, if any.
+{- | The drawing published as @slug@, if any. A publish of that slug may
+swap its dir away between the stat and the read: that is no drawing.
+-}
 readSvg :: Store -> Slug -> IO (Maybe ByteString.ByteString)
 readSvg (Store root) slug =
-    drawingOf root slug >>= traverse ByteString.readFile
+    drawingOf root slug >>= \case
+        Nothing -> pure Nothing
+        Just file -> absentAs Nothing (Just <$> ByteString.readFile file)
 
 {- | The drawing's path when its dir is a real directory and the drawing a
 regular file: a symlink planted in the store never leads the server out.
@@ -134,16 +148,19 @@ drawingOf :: FilePath -> Slug -> IO (Maybe FilePath)
 drawingOf root slug = do
     let dir = root </> slugDir slug
         file = dir </> svgFile
-    dirOk <- statIs isDirectory dir
-    fileOk <- statIs isRegularFile file
-    pure $ case (dirOk, fileOk) of
-        (True, True) -> Just file
-        _ -> Nothing
+    statIs isDirectory dir >>= \case
+        False -> pure Nothing
+        True ->
+            statIs isRegularFile file <&> \case
+                False -> Nothing
+                True -> Just file
   where
-    statIs kind path =
-        fileExist path >>= \case
-            False -> pure False
-            True -> kind <$> getSymbolicLinkStatus path
+    statIs kind path = absentAs False (kind <$> getSymbolicLinkStatus path)
+
+-- | The action's result, or @absent@ when a path it names does not exist.
+absentAs :: a -> IO a -> IO a
+absentAs absent act =
+    fromRight absent <$> tryJust (guard . isDoesNotExistError) act
 
 slugDir :: Slug -> FilePath
 slugDir = Text.unpack . slugText

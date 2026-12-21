@@ -2,7 +2,7 @@ module Olog.StoreSpec (spec) where
 
 import Data.Bits ((.&.))
 import Data.List (nub, sort)
-import Hedgehog (evalIO, forAll, (===))
+import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Olog.Gen (genSlug, slug)
@@ -99,7 +99,10 @@ spec = describe "the store" $ do
         published (store tmp) `shouldReturn` []
 
     it "lists every published slug once, sorted" $ hedgehog $ do
-        names <- forAll (Gen.list (Range.linear 0 8) genSlug)
+        -- A small pool, so a slug is often published twice.
+        pool <- forAll (Gen.list (Range.linear 1 3) genSlug)
+        names <- forAll (Gen.list (Range.linear 0 8) (Gen.element pool))
+        cover 20 "a slug published twice" (length (nub names) < length names)
         listed <- evalIO $ inTemp $ \tmp -> do
             source <- olog tmp "src" "<svg/>"
             mapM_ (\name -> publish (store tmp) name source) names

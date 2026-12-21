@@ -5,7 +5,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
-import Hedgehog (assert, forAll)
+import Hedgehog (assert, cover, forAll)
 import Olog.Check
 import Olog.D2 (Arrow (..), parseOlog)
 import Olog.Gen (genArrows, withHeader)
@@ -80,22 +80,27 @@ spec = do
     describe "the parallel pairs" $ do
         it "share their start and end, and differ" $ hedgehog $ do
             arrows <- forAll genArrows
+            let pairs = parallelPairs maxPathArrows arrows
+            cover 20 "has a pair" (not (null pairs))
             assert $
                 and
                     [ pathStart a == pathStart b
                         && pathEnd a == pathEnd b
                         && a /= b
-                    | (a, b) <- parallelPairs maxPathArrows arrows
+                    | (a, b) <- pairs
                     ]
 
         it "are made of simple paths of at most the depth" $ hedgehog $ do
             arrows <- forAll genArrows
+            let paths = simplePaths maxPathArrows arrows
+            cover 20 "has a path longer than 1" $
+                any ((> 1) . NonEmpty.length . pathArrows) paths
             assert $
                 and
                     [ length steps <= maxPathArrows
                         && chained steps
                         && distinct (boxesOf path)
-                    | path <- simplePaths maxPathArrows arrows
+                    | path <- paths
                     , let steps = NonEmpty.toList (pathArrows path)
                     ]
   where
