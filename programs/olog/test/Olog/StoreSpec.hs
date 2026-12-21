@@ -2,16 +2,13 @@ module Olog.StoreSpec (spec) where
 
 import Data.Bits ((.&.))
 import Data.List (nub, sort)
-import Data.Maybe (mapMaybe)
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Olog.Gen (genSlug)
-import Olog.Slug (parseSlug)
+import Olog.Gen (genSlug, slug)
 import Olog.Store (
     Missing (..),
     Store,
-    copyOlog,
     publish,
     published,
     readSvg,
@@ -50,9 +47,8 @@ spec = describe "the store" $ do
     it "copies nothing when a file is missing" $ inTemp $ \tmp -> do
         createDirectory (tmp </> "from")
         writeFile (tmp </> "from/olog.svg") "<svg/>"
-        createDirectory (tmp </> "to")
-        result <- copyOlog (tmp </> "from") (tmp </> "to")
-        files <- listDirectory (tmp </> "to")
+        result <- publish (store tmp) levels (tmp </> "from")
+        files <- listDirectory (tmp </> "data/levels")
         (result, files) `shouldBe` (Left (Missing (tmp </> "from/olog.d2")), [])
 
     it "saves a published olog's two files, and refuses an unpublished slug" $
@@ -78,7 +74,7 @@ spec = describe "the store" $ do
             createDirectoryIfMissing True (tmp </> "data/.hidden")
             writeFile (tmp </> "data/.hidden/olog.svg") "<svg/>"
             listed <- published (store tmp)
-            drawings <- mapM (readSvg (store tmp)) (slugs ["linked", "real"])
+            drawings <- mapM (readSvg (store tmp) . slug) ["linked", "real"]
             (listed, drawings) `shouldBe` ([levels], [Nothing, Nothing])
 
     it "lists none before the first publish" $ inTemp $ \tmp ->
@@ -96,10 +92,6 @@ spec = describe "the store" $ do
     store tmp = storeAt (tmp </> "data") :: Store
     levels = slug "levels"
     other = slug "other"
-    slugs = mapMaybe parseSlug
-    slug name = case slugs [name] of
-        [parsed] -> parsed
-        _ -> error "not a slug"
 
 -- | A dir under @tmp@ holding an olog source and this drawing.
 olog :: FilePath -> FilePath -> String -> IO FilePath

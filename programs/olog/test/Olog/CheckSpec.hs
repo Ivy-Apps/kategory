@@ -7,8 +7,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Hedgehog (assert, forAll)
 import Olog.Check
-import Olog.D2 (Arrow (..), Box (..), header, parseOlog)
-import Olog.Gen (genArrows)
+import Olog.D2 (Arrow (..), Box (..), parseOlog)
+import Olog.Gen (genArrows, withHeader)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Golden (Golden (..), defaultGolden)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -139,7 +139,7 @@ fixture name = do
 
 -- | The report on the header and these body lines.
 check :: [Text] -> Text
-check lines' = case parseOlog (header <> Text.unlines lines') of
+check lines' = case parseOlog (withHeader lines') of
     Right olog -> report olog
     Left refusal -> error (show refusal)
 

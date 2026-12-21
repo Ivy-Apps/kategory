@@ -1,6 +1,5 @@
 module Olog.ServeSpec (spec) where
 
-import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import Network.HTTP.Types (
     methodDelete,
@@ -10,6 +9,7 @@ import Network.HTTP.Types (
     status404,
     status405,
  )
+import Olog.Gen (slug)
 import Olog.Serve (
     Reply (..),
     Route (..),
@@ -22,7 +22,6 @@ import Olog.Serve (
     route,
     svgReply,
  )
-import Olog.Slug (parseSlug)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -81,7 +80,9 @@ spec = describe "olog serve" $ do
                 `shouldBe` ((status405, [("Allow", "GET, HEAD")]), status404)
 
     it "the index links each slug in the order given" $
-        filter ("<li>" `Text.isPrefixOf`) (Text.lines (indexHtml (slugs ["a", "b.c"])))
+        filter
+            ("<li>" `Text.isPrefixOf`)
+            (Text.lines (indexHtml (map slug ["a", "b.c"])))
             `shouldBe` [ "<li><a href=\"a.svg\">a</a></li>"
                        , "<li><a href=\"b.c.svg\">b.c</a></li>"
                        ]
@@ -91,7 +92,4 @@ spec = describe "olog serve" $ do
             `shouldBe` [Just "Port 0", Just "Port 3098", Just "Port 65535", Nothing, Nothing, Nothing]
   where
     csp = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; sandbox"
-    slugs = mapMaybe parseSlug
-    levels = case slugs ["levels"] of
-        [slug] -> slug
-        _ -> error "levels is a slug"
+    levels = slug "levels"

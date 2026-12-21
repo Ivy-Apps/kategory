@@ -1,13 +1,12 @@
 module Olog.D2Spec (spec) where
 
 import Data.Either (isRight)
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Olog.D2
-import Olog.Gen (genBody)
+import Olog.Gen (genBody, withHeader)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -25,7 +24,7 @@ spec = do
     describe "a body" $ do
         it "reads boxes of each shape and both arrow kinds, in order" $
             parseOlog
-                ( body
+                ( withHeader
                     [ "direction: up"
                     , "title: \"What is it?\" {class: title; near: top-center}"
                     , "# a comment"
@@ -60,7 +59,7 @@ spec = do
 
         it "lets an arrow name a box declared after it" $
             parseOlog
-                ( body
+                ( withHeader
                     [ "a -> b: \"has\" {class: aspect}"
                     , "a: \"a run\" {class: type}"
                     , "b: \"a step\" {class: type}"
@@ -69,7 +68,7 @@ spec = do
                 `shouldSatisfy` isRight
 
     describe "a refused line" $ do
-        let refused line = case parseOlog (body (boxes <> [line])) of
+        let refused line = case parseOlog (withHeader (boxes <> [line])) of
                 Left refusal -> refusal.line `shouldBe` bodyLine 3
                 Right olog -> fail ("parsed: " <> show olog)
             boxes = ["a: \"a run\" {class: type}", "b: \"a step\" {class: type}"]
@@ -96,7 +95,7 @@ spec = do
             either
                 (\refusal -> Just refusal.line)
                 (const Nothing)
-                (parseOlog (body [title, line]))
+                (parseOlog (withHeader [title, line]))
                 `shouldBe` Just (bodyLine 2)
         it "gives an arrow a box class" $ refused "a -> b: \"has\" {class: type}"
         it "declares a key twice" $ refused "a: \"a run\" {class: type}"
@@ -108,7 +107,7 @@ spec = do
             bad <- forAll (Gen.element ["c: {", "x.y: \"z\" {class: type}", "}"])
             spaces <- forAll (Gen.text (Range.linear 0 2) (pure ' '))
             let lines' = before <> [spaces <> bad] <> after
-            case parseOlog (body lines') of
+            case parseOlog (withHeader lines') of
                 Left refusal ->
                     refusal.line === bodyLine (length before + 1)
                 Right _ -> assert False
@@ -128,10 +127,6 @@ refusalAt n =
         n
         "differs from the house-style header: start the file with\
         \ what `olog header` prints"
-
--- | The header, then these lines.
-body :: [Text] -> Text
-body lines' = header <> Text.unlines lines'
 
 -- | The file line of the body's line @n@, from 1.
 bodyLine :: Int -> Int

@@ -6,7 +6,6 @@ module Main (main) where
 
 import Control.Exception (IOException, try)
 import Data.ByteString qualified as ByteString
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
@@ -148,7 +147,5 @@ drawn dir =
     render dir >>= \case
         Right () -> pure ()
         Left (NoSource file) -> die ("olog: " <> file <> ": missing")
-        Left (ToolFailed tool err) -> dieText (tool <> " failed:\n" <> err)
-  where
-    dieText :: Text -> IO ()
-    dieText message = die ("olog: " <> Text.unpack message)
+        Left (ToolFailed tool err) ->
+            die ("olog: " <> Text.unpack (tool <> " failed:\n" <> err))

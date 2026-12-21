@@ -33,6 +33,7 @@ import Data.Bifunctor (first)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -99,7 +100,7 @@ parseOlog source = do
         traverse
             (uncurry statementAt)
             (zip [length headerLines + 1 ..] body)
-    resolve (concat statements)
+    resolve (catMaybes statements)
 
 stripHeader :: Int -> [Text] -> [Text] -> Either Refusal [Text]
 stripHeader number expected actual = case (expected, actual) of
@@ -122,14 +123,15 @@ data Statement
 -- | A title or legend is text on the canvas: no arrow may end at it.
 data Shape = BoxShaped Label BoxShape | Text
 
-statementAt :: Int -> Text -> Either Refusal [Statement]
+-- | A blank, comment or direction line is no statement.
+statementAt :: Int -> Text -> Either Refusal (Maybe Statement)
 statementAt number raw = case Text.strip raw of
-    "" -> Right []
+    "" -> Right Nothing
     line
-        | "#" `Text.isPrefixOf` line -> Right []
+        | "#" `Text.isPrefixOf` line -> Right Nothing
         | otherwise -> first (Refusal number) (statement number line)
 
-statement :: Int -> Text -> Either Text [Statement]
+statement :: Int -> Text -> Either Text (Maybe Statement)
 statement number line = do
     let (keys, colonRest) = Text.breakOn ":" line
     rest <-
@@ -139,18 +141,18 @@ statement number line = do
             (Text.stripPrefix ":" colonRest)
     case Text.splitOn "->" keys of
         [one] -> case Text.strip one of
-            "direction" -> [] <$ direction (Text.strip rest)
+            "direction" -> Nothing <$ direction (Text.strip rest)
             name -> do
                 boxKey <- parseKey name
                 (label, attributes) <- labelled rest
                 shape <- shapeOf label =<< classOf attributes
-                pure [ShapeLine number boxKey shape]
+                pure (Just (ShapeLine number boxKey shape))
         [from, to] -> do
             source <- parseKey (Text.strip from)
             target <- parseKey (Text.strip to)
             (label, attributes) <- labelled rest
             kind <- arrowKind =<< classOf attributes
-            pure [ArrowLine number kind source target label]
+            pure (Just (ArrowLine number kind source target label))
         _ -> Left "unsupported statement: one arrow per line"
 
 direction :: Text -> Either Text ()

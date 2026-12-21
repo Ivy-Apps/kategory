@@ -8,7 +8,6 @@ module Olog.Store (
     storeAt,
     publish,
     save,
-    copyOlog,
     published,
     readSvg,
 ) where
