@@ -199,9 +199,13 @@ layer breach `[Architecture]`, a bug `[Implementation]`.
 ## Olog
 
 An olog draws one subject as a category in Spivak's notation: boxes are
-types, arrows are aspects read as sentences. When a picture would help an
-answer, or the user asks for one, `explain` spawns it in the background,
-`subagent_type` `category-theorist`. Its brief names:
+types, arrows are aspects read as sentences. It is one vertical picture
+of the essence of the question: scanned top to bottom, it shows the
+subject as a whole at the top, then its main parts and how they relate,
+then how the data flows, mixing levels as the answer needs. When a
+picture would help an answer, or the user asks for one, `explain` spawns
+it in the background, `subagent_type` `category-theorist`. Its brief
+names:
 
 - `Fuel: <level>`, this run's Fuel;
 - `reader:` who it is for, by default "new to the subject";

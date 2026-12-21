@@ -18,9 +18,16 @@ back, never change the model silently.
 
 ### Insight first, mechanism whole
 
-- Layout: noisy or outside inputs on one edge, the machinery in the
-  middle, the payoffs on the other. Pick d2's `direction` so the payoffs
-  land on one edge.
+- The olog is one vertical picture of the essence of the question, read
+  top to bottom in one scan. The biggest thing sits at the top: the
+  subject as a whole, such as "a PR review run". Below it come its
+  main parts and how they relate. Below those, the data in the order it
+  flows, each box made from the one above it. The payoff is at the bottom.
+- Vertical by construction: `direction: up`, and every arrow points from
+  the smaller or later type to the bigger or earlier one it belongs to or
+  comes from: "a finding is raised by a reviewer", "a verdict judges a
+  finding". d2 then puts each target above its source. An arrow that
+  points down is a red flag: reverse its sentence.
 - Draw every step of the mechanism list in `research.md`. Compress by
   merging and renaming boxes, never by dropping a mechanism step.
 - No box count, cap or target: what the answer needs decides what is
@@ -69,8 +76,7 @@ verbatim, and `olog check` refuses a file that does not.
   per box style this olog uses: `solid box: a type`, `double box: a
   pullback`, `dashed box: "a X or a Y", a union of the boxes with "is"
   arrows into it`.
-- `direction: down` when the arrows follow time, `up` when they point back
-  in time.
+- `direction: up`, always, under the header: see Insight first.
 
 ## Where to look
 
@@ -97,22 +103,21 @@ work repeatable, when the AI models are not?". Sources
 - the next step is a pure function of that state and outside facts;
 - Fuel caps every loop.
 
-The unreliable inputs sit on one edge: an AI agent's or a hook's report
-and a snapshot of outside facts. Log, replay and step graph sit in the
-middle, the next step on the other edge. Labels carry the why: "(a pure
-fold)", "capped by Fuel". `Fold.hs` and `Advice.hs` sit in `reading.md`. One ✓ shows the
-state is never stored apart from the log. An excerpt, below the header:
+"A run" sits on top, its step graph and its history log below it, then
+each report, its verdict and its event, then the run state replayed
+from the log, and the next step at the bottom. Labels carry the why:
+"(a pure fold)", "capped by Fuel". `Fold.hs` and `Advice.hs` sit in
+`reading.md`. An excerpt, below the header:
 
 ```d2
-rp: "an AI agent's or\na hook's report" {class: [type; union]}
-vd: "a verdict on a report" {class: type}
-ev: "a logged event" {class: type}
+direction: up
+rn: "a run" {class: type}
 lg: "a run's history log" {class: type}
+ev: "a logged event" {class: type}
 rs: "a run state" {class: type}
-rp -> vd: "is checked against\nthe step graph, giving" {class: aspect}
-vd -> ev: "is logged as" {class: aspect}
+lg -> rn: "records" {class: aspect}
 ev -> lg: "is appended to" {class: aspect}
-lg -> rs: "is replayed\n(a pure fold) to" {class: aspect}
+rs -> lg: "is replayed\n(a pure fold) from" {class: aspect}
 ```
 
 Your blind answer names every step on the mechanism list. You hand back
@@ -139,8 +144,8 @@ Your blind answer names every step on the mechanism list. You hand back
    house style. If it refuses a line the house style allows, report it in
    your hand-back; never edit the program.
 4. Judge once into `review.md`: each arrow is a function, each type has a
-   real instance, each label is plain words, and every mechanism step is
-   drawn.
+   real instance, each label is plain words, every mechanism step is
+   drawn, and it reads top to bottom from the subject down.
 5. Run `olog render <dir>`, then Read `<dir>/olog.png` once. Before
    reopening your notes, write your blind answer into `review.md`: the
    question answered from the PNG alone in 3-5 sentences. A mechanism step
