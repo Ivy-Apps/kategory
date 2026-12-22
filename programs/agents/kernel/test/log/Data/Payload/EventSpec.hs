@@ -2255,6 +2255,18 @@ eventGoldens =
                     (Review.findingId "1.blockers.4")
                     (VerdictReread "1.blockers.4 unproven no caller reaches it")
                 )
+           , Observed
+                ( HandbackRepaired
+                    (AgentRole "blockers-reviewer")
+                    (Review.findingId "1.blockers.4")
+                    (PlaceReread "src/a.ts:12:5")
+                )
+           , Observed
+                ( HandbackRepaired
+                    (AgentRole "blockers-reviewer")
+                    (Review.findingId "1.blockers.4")
+                    (PlaceUnread "src/a.ts:x")
+                )
            ]
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []

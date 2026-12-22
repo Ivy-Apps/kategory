@@ -46,6 +46,7 @@ import State.Review.Finding (
     severityText,
  )
 import State.Review.Fixtures qualified as Review
+import State.Review.Gather (DiffFolder (..))
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (Reviewer (Grouped))
@@ -1596,6 +1597,167 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                            )
             owned.code `shouldBe` 0
 
+    describe "a finding a reviewer raises outside the PR's diff" $ do
+        it
+            "is dropped by the kernel in a pr-review, and only the rest listed at the triage"
+            $ \world -> do
+                atPrReviewPlaces fourPlaces world
+                rows <- logRows world
+                next <- succeeded =<< state world ["next"]
+
+                map (payloadAt "finding") (ofType "finding" rows)
+                    `shouldBe` map (Just . Aeson.String) fourIds
+                triagedAs rows `shouldBe` droppedOutside (drop 1 fourIds)
+                listedFindings next `shouldBe` ["  1.blockers.1 src/Api.hs:12 Major in a hunk"]
+
+        it "waits for the lead in a review, as each finding does" $ \world -> do
+            atReviewPlaces [] fourPlaces world
+            rows <- logRows world
+            next <- succeeded =<< state world ["next"]
+
+            map (payloadAt "finding") (ofType "finding" rows)
+                `shouldBe` map (Just . Aeson.String) fourIds
+            triagedAs rows `shouldBe` []
+            listedFindings next
+                `shouldBe` [ "  1.blockers.1 src/Api.hs:12 Major in a hunk"
+                           , "  1.blockers.2 src/Api.hs:40 Blocker off its hunk"
+                           , "  1.blockers.3 src/Ui.hs Blocker with no line"
+                           , "  1.blockers.4 src/Wire.hs:3 Blocker in another file"
+                           ]
+
+        it "gets no verifier, and leaves the verdict as if it was never raised" $ \world -> do
+            atPrReviewPlaces (drop 1 fourPlaces) world
+            _ <- succeeded =<< state world (["record", "triage.done"] <> verdicts)
+            rows <- logRows world
+            _ <- succeeded =<< state world ["record", "handback.done"]
+            json <- state world ["report", "review", "--pr", prUrl, "--json"]
+
+            ofType "verifier_planted" rows <> ofType "verifiers_past_cap" rows `shouldBe` []
+            ( lookup "verdict" =<< reportFields json
+                , lookup "shortfalls" =<< reportFields json
+                )
+                `shouldBe` (Just "mergeable", Just (Aeson.toJSON ([] :: [Text])))
+
+        it "is dropped when the lead raises it from a concern of a pr-review" $ \world -> do
+            atPrReviewWith (concernReport "blockers") world
+            _ <-
+                succeeded =<< stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
+            rows <- logRows world
+            ran <- state world (["record", "triage.done"] <> verdicts)
+
+            map (payloadAt "from_concern") (ofType "finding" rows)
+                `shouldBe` [Just (Aeson.String "1.blockers.c1")]
+            triagedAs rows `shouldBe` droppedOutside ["1.blockers.1"]
+            (ran.code, ran.err) `shouldBe` (0, [])
+
+        it "stays when the lead raises it in a hunk under git's b/ prefix" $ \world -> do
+            atPrReviewWith (concernReport "blockers") world
+            _ <-
+                succeeded
+                    =<< stateIn
+                        world
+                        (raisedBlockAt "b/src/Api.hs:12")
+                        ["concern", "raise", "1.blockers.c1"]
+            rows <- logRows world
+
+            map (payloadAt "location") (ofType "finding" rows)
+                `shouldBe` [Just (Aeson.String "src/Api.hs:12")]
+            triagedAs rows `shouldBe` []
+
+        it "is refused any other decision in a pr-review, the fix dropping it again" $ \world -> do
+            atPrReviewPlaces fourPlaces world
+            let triage decision =
+                    state
+                        world
+                        ( ["record", "triage.done", "--decide", "1.blockers.1=kept:major:other"]
+                            <> ["--decide", decision]
+                            <> verdicts
+                        )
+            refused <- triage "1.blockers.2=kept:blocker:other"
+            unchanged <- triagedAs <$> logRows world
+            again <- triage "1.blockers.2=dropped:outside_diff"
+
+            (refused.code, refused.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state record: 1.blockers.2 - src/Api.hs:40 is outside the PR's diff, and a pr-review only drops such a finding"
+                               , "fix: state record triage.done --decide 1.blockers.2=dropped:outside_diff  # with the other --decide, --note and --verdict flags it had"
+                               ]
+                           )
+            unchanged `shouldBe` droppedOutside (drop 1 fourIds)
+            (again.code, again.err) `shouldBe` (0, [])
+
+        it "can be dropped as fixed in a pr-review when an earlier round posted it" $ \world -> do
+            atPrReviewPlaces [] world
+            editLog
+                world
+                (appendEvent (FindingRaised (Log.At (Log.PostedIn (Review.round' 1))) earlier))
+            ran <-
+                state
+                    world
+                    (["record", "triage.done", "--decide", "1.tests.1=dropped:fixed"] <> verdicts)
+            rows <- logRows world
+
+            (ran.code, ran.err) `shouldBe` (0, [])
+            triagedAs rows `shouldBe` [(Just "1.tests.1", Just "fixed")]
+
+        it "can be kept in a review after the lead dropped it as outside_diff" $ \world -> do
+            atReviewPlaces ["--child"] (take 1 (drop 1 fourPlaces)) world
+            let decide decision =
+                    state
+                        world
+                        (["record", "triage.done", "--decide", "1.blockers.1=" <> decision] <> verdicts)
+            _ <- succeeded =<< decide "dropped:outside_diff"
+            _ <- succeeded =<< state world ["override", "triage", "the finding stands"]
+            kept <- decide "kept:blocker:other"
+            rows <- logRows world
+
+            (kept.code, kept.err) `shouldBe` (0, [])
+            map (payloadAt "decision") (ofType "triaged" rows)
+                `shouldBe` [Just "dropped", Just "kept"]
+
+    describe "a reviewer's lines that count the diff file's" $ do
+        let sourceLines rows = do
+                map (payloadAt "location") (ofType "finding" rows)
+                    `shouldBe` [Just "src/Api.hs:2", Just "src/Ui.hs:6"]
+                repairedPlaces rows
+                    `shouldBe` [ (Just "1.blockers.1", Just "place_reread", Just "src/Api.hs:6")
+                               , (Just "1.blockers.2", Just "place_reread", Just "src/Ui.hs:12")
+                               ]
+            asWritten rows = do
+                map (payloadAt "location") (ofType "finding" rows)
+                    `shouldBe` [Just "src/Api.hs:6", Just "src/Ui.hs:12"]
+                repairedPlaces rows `shouldBe` []
+
+        it "are logged as the source's in a pr-review, so none is dropped" $ \world -> do
+            atPrReviewCitingDiffFile id world
+            rows <- logRows world
+
+            sourceLines rows
+            triagedAs rows `shouldBe` []
+
+        it "are logged as the source's in a review" $ \world -> do
+            atReviewOf citedDiff [] citingDiffFile world
+            rows <- logRows world
+
+            sourceLines rows
+
+        it "stay as written when the diff's folder does not read" $ \world -> do
+            atPrReviewCitingDiffFile
+                (withFolder citedFolder {index = "src/Api.hs x 6\n"})
+                world
+            rows <- logRows world
+
+            asWritten rows
+            triagedAs rows `shouldBe` droppedOutside ["1.blockers.1", "1.blockers.2"]
+
+        it "stay as written when ctx fails" $ \world -> do
+            atPrReviewCitingDiffFile (\w -> w {ctxDiffs = []}) world
+            rows <- logRows world
+
+            asWritten rows
+            triagedAs rows `shouldBe` droppedOutside ["1.blockers.1", "1.blockers.2"]
+
     describe "a pr-review's verifiers" $ do
         it
             "plants a group per Blocker and Major at triage.done, past the cap at Fuel low"
@@ -1670,7 +1832,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
             brief
-                `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: unstated" : fenced)
+                `shouldContain` ("1.blockers.1 src/Api.hs:2 Major" : "Exposure: unstated" : fenced)
 
         it "marks a Potential finding's proof above the fence" $ \world -> do
             atVerifiableBy id [] "balanced" [major] world
@@ -1679,7 +1841,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
             brief
-                `shouldContain` ( "1.blockers.1 src/Api.hs Major"
+                `shouldContain` ( "1.blockers.1 src/Api.hs:2 Major"
                                     : "Exposure: unstated"
                                     : "Proof: Potential"
                                     : fenced
@@ -1690,7 +1852,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
 
             brief
-                `shouldContain` ("1.blockers.1 src/Api.hs Major" : "Exposure: Stored" : fenced)
+                `shouldContain` ("1.blockers.1 src/Api.hs:2 Major" : "Exposure: Stored" : fenced)
 
         it
             "lists the trusted author's PR body, the repo's rules, the earlier threads (none in the doubles) and the ADR index in the verifier's brief, fenced"
@@ -1891,7 +2053,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                        , "The findings to check:"
                                        , "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                                        , ""
-                                       , "1.blockers.2 src/Api.hs Minor"
+                                       , "1.blockers.2 src/Api.hs:2 Minor"
                                        ]
                                 )
             filter ("1.blockers.1" `Text.isPrefixOf`) brief `shouldBe` []
@@ -2587,11 +2749,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         "- [`src/Api.hs:2`](https://github.com/o/r/blob/"
                             <> headSha
                             <> "/src/Api.hs?plain=1#L2)"
-                atVerifyingBy
-                    (withChanges [(Review.path "src/Api.hs", Hunk 1 2)])
-                    []
-                    [major, twin]
-                    world
+                atVerifying [major, twin] world
                 verifierHandsBack world "v1" "1" (verdictsOf [proven major])
                 verifierHandsBack world "v2" "2" (verdictsOf [proven twin])
                 _ <- succeeded =<< state world ["record", "handback.done"]
@@ -3014,12 +3172,12 @@ atConcernIn plant world = do
             =<< hook
                 world
                 "handback"
-                ( handedBackBy
-                    "blockers-reviewer"
-                    "a1"
-                    (cleanReview "blockers" <> "the limiter resets on restart\n")
-                )
+                (handedBackBy "blockers-reviewer" "a1" (concernReport "blockers"))
     pure ()
+
+-- | A clean review by this slot's reviewer, but for a line the kernel does not read: its concern.
+concernReport :: Text -> Text
+concernReport slot = cleanReview slot <> "the limiter resets on restart\n"
 
 -- | 'atReportedTriage', then triage and the hand-back recorded: the review is finished.
 finishedReview :: IORef World -> IO ()
@@ -3258,10 +3416,14 @@ ofType kind = filter ((== kind) . (.eventType))
 
 -- | A finding block the lead raises from blockers' concern, as a reviewer writes it under @## Findings@.
 raisedBlock :: BS.ByteString
-raisedBlock =
+raisedBlock = raisedBlockAt "src/Api.hs:3"
+
+-- | 'raisedBlock' with its finding at this place.
+raisedBlockAt :: Text -> BS.ByteString
+raisedBlockAt place =
     encodeUtf8
         ( Text.unlines
-            [ "F1 src/Api.hs:3 Major the limiter resets on restart"
+            [ "F1 " <> place <> " Major the limiter resets on restart"
             , "   its count lives in memory"
             , "   Fix: keep the count in the store"
             ]
@@ -3365,6 +3527,141 @@ postedRound1 w = w {graphql = [(query, prReplyWith [summary]) | (query, _) <- w.
             , "body" Aeson..= ("## Looks good\n\n<!-- review:summary round:1 -->\n" :: Text)
             ]
 
+-- | A pr-review at @triage@: blockers handed back these findings of 'placesDiff', the others none.
+atPrReviewPlaces :: [Text] -> IORef World -> IO ()
+atPrReviewPlaces = atPrReviewWith . placesReport
+
+-- | A pr-review of 'placesDiff' at @triage@: blockers handed back this report, the others no finding.
+atPrReviewWith :: Text -> IORef World -> IO ()
+atPrReviewWith report world = do
+    atOwnersBy placesDiff [] "balanced" world
+    settleOwners world
+    blockersReport world report
+
+-- | 'atPrReviewPlaces' in a review started with these further init arguments.
+atReviewPlaces :: [Text] -> [Text] -> IORef World -> IO ()
+atReviewPlaces = atReviewOf placesDiff
+
+-- | 'atReviewPlaces' in this changed world, its diff of the files of 'placesDiff'.
+atReviewOf :: (World -> World) -> [Text] -> [Text] -> IORef World -> IO ()
+atReviewOf changes argv findings world = do
+    _ <- atPlanOf changes "balanced" world (argv <> ["--pr", prUrl])
+    addRequirements world
+    _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+    blockersReport world (placesReport findings)
+
+-- | Every reviewer of 'groupedReviewers' sent and handed back, blockers this report, the others no finding.
+blockersReport :: IORef World -> Text -> IO ()
+blockersReport world report = do
+    handsBackReady world "a0" "house-rules"
+    reviewerHandsBack world "a1" "blockers" report
+    handsBackReady world "a2" "G1"
+
+-- | A review of the files of 'placesDiff' with these findings.
+placesReport :: [Text] -> Text
+placesReport = readyReview ["src/Api.hs", "src/Ui.hs"]
+
+placesDiff :: World -> World
+placesDiff =
+    withChanges
+        [(Review.path "src/Api.hs", Hunk 10 5), (Review.path "src/Ui.hs", Hunk 1 3)]
+
+-- | A finding in a hunk of 'placesDiff', then one off it, one with no line and one in a file it does not change.
+fourPlaces :: [Text]
+fourPlaces =
+    [ Text.intercalate
+        "\n"
+        ["F" <> Text.pack (show n) <> " " <> header, "   it breaks", "   Fix: mend it"]
+    | (n, header) <-
+        zip
+            [1 :: Int ..]
+            [ "src/Api.hs:12 Major in a hunk"
+            , "src/Api.hs:40 Blocker off its hunk"
+            , "src/Ui.hs Blocker with no line"
+            , "src/Wire.hs:3 Blocker in another file"
+            ]
+    ]
+
+{- | A pr-review of 'citedDiff' at @triage@: blockers handed back
+'citingDiffFile' in this world, changed since the gather, the others no
+finding.
+-}
+atPrReviewCitingDiffFile :: (World -> World) -> IORef World -> IO ()
+atPrReviewCitingDiffFile sinceGather world = do
+    atOwnersBy citedDiff [] "balanced" world
+    settleOwners world
+    modifyIORef' world sinceGather
+    blockersReport world (placesReport citingDiffFile)
+
+-- | 'citedFolder' as the PR's diff, its head holding a src/Api.hs of 2 lines and a src/Ui.hs of 7.
+citedDiff :: World -> World
+citedDiff w =
+    withFolder
+        citedFolder
+        w
+            { committed =
+                [ ((prHead, "src/Api.hs"), "module Api where\nparse xs = head xs\n")
+                , ((prHead, "src/Ui.hs"), Text.replicate 7 "ui\n")
+                ]
+            }
+
+-- | A diff whose file shows src/Api.hs's line 2 at its line 6, and src/Ui.hs's line 6 at its line 12.
+citedFolder :: DiffFolder
+citedFolder =
+    DiffFolder
+        { index = "src/Api.hs 1 6\nsrc/Ui.hs 7 13\n"
+        , status = "M\tsrc/Api.hs\nM\tsrc/Ui.hs\n"
+        , diff =
+            Text.unlines
+                [ "diff --git a/src/Api.hs b/src/Api.hs"
+                , "--- a/src/Api.hs"
+                , "+++ b/src/Api.hs"
+                , "@@ -1 +1,2 @@"
+                , " module Api where"
+                , "+parse xs = head xs"
+                , "diff --git a/src/Ui.hs b/src/Ui.hs"
+                , "--- a/src/Ui.hs"
+                , "+++ b/src/Ui.hs"
+                , "@@ -5,2 +5,3 @@"
+                , " ui"
+                , "+ui"
+                , " ui"
+                ]
+        , attributes = ""
+        }
+
+-- | Findings at lines of 'citedFolder''s diff file, each past its own source file's end.
+citingDiffFile :: [Text]
+citingDiffFile =
+    [ "F1 src/Api.hs:6 Major an empty input crashes\n   it breaks\n   Fix: mend it"
+    , "F2 src/Ui.hs:12 Major a label is lost\n   it breaks\n   Fix: mend it"
+    ]
+
+-- | Each hand-back repair logged, as its finding, its case and the place as written.
+repairedPlaces ::
+    [EventRow] -> [(Maybe Aeson.Value, Maybe Aeson.Value, Maybe Aeson.Value)]
+repairedPlaces rows =
+    [ (payloadAt "finding" row, payloadAt "repair" row, payloadAt "place" row)
+    | row <- ofType "handback_repaired" rows
+    ]
+
+-- | The ids 'fourPlaces' get.
+fourIds :: [Text]
+fourIds = ["1.blockers.1", "1.blockers.2", "1.blockers.3", "1.blockers.4"]
+
+-- | Each triage logged, as its finding and drop reason.
+triagedAs :: [EventRow] -> [(Maybe Aeson.Value, Maybe Aeson.Value)]
+triagedAs rows =
+    [ (payloadAt "finding" row, payloadAt "reason" row) | row <- ofType "triaged" rows
+    ]
+
+droppedOutside :: [Text] -> [(Maybe Aeson.Value, Maybe Aeson.Value)]
+droppedOutside fids = [(Just (Aeson.String fid), Just "outside_diff") | fid <- fids]
+
+-- | The findings @state next@ lists at the triage.
+listedFindings :: [Text] -> [Text]
+listedFindings = filter ("  1.blockers." `Text.isPrefixOf`)
+
 {- | A pr-review at @triage@ at this Fuel: its owners settled, every
 reviewer sent and handed back, and these findings raised by hand.
 -}
@@ -3381,11 +3678,7 @@ atVerifiableBy ::
     IO ()
 atVerifiableBy changes argv fuel raised world = do
     atOwnersBy changes argv fuel world
-    for_
-        [ ["cause", "C1", "--owner", "blockers"]
-        , ["record", "owners.done"]
-        ]
-        $ succeeded <=< state world
+    settleOwners world
     for_ groupedReviewers (uncurry (handsBackReady world))
     for_ raised $ \finding ->
         editLog
@@ -3394,18 +3687,30 @@ atVerifiableBy changes argv fuel raised world = do
                 (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding)
             )
 
+-- | From 'atOwners', cause C1 given to blockers and the owners done.
+settleOwners :: IORef World -> IO ()
+settleOwners world =
+    for_
+        [ ["cause", "C1", "--owner", "blockers"]
+        , ["record", "owners.done"]
+        ]
+        $ succeeded <=< state world
+
 {- | A pr-review at @owners@ at this Fuel: its skeptic handed back cause C1,
 which has no owner yet.
 -}
 atOwners :: Text -> IORef World -> IO ()
 atOwners = atOwnersBy id []
 
-{- | 'atOwners' in a pr-review started on GitHub in this further changed
-world, as a diff with hunks, with these further init arguments.
+{- | 'atOwners' in a pr-review started on GitHub, its diff one hunk of
+src/Api.hs over the lines 'putApiAtHead' holds, in this further changed
+world, as another diff, with these further init arguments.
 -}
 atOwnersBy :: (World -> World) -> [Text] -> Text -> IORef World -> IO ()
 atOwnersBy changes argv fuel world = do
-    modifyIORef' world (changes . onGitHub)
+    modifyIORef'
+        world
+        (changes . withChanges [(Review.path "src/Api.hs", Hunk 1 2)] . onGitHub)
     _ <- startedIn world (argv <> ["--flow", "pr-review", "--pr", prUrl])
     for_ [["record", "fuel.set", fuel], ["next"]] (succeeded <=< state world)
     researched
@@ -3536,12 +3841,12 @@ major = apiFinding Major 1
 minor :: Int -> Finding FindingId
 minor = apiFinding Minor
 
--- | A finding of this severity in src/Api.hs, 1.blockers.<n>.
+-- | A finding of this severity on line 2 of src/Api.hs, in 'atOwnersBy''s diff, 1.blockers.<n>.
 apiFinding :: Severity -> Int -> Finding FindingId
 apiFinding severity n =
     Review.findingAt
         ("1.blockers." <> Text.pack (show n))
-        (InFile (Review.path "src/Api.hs"))
+        (atLine (Review.path "src/Api.hs") (Review.line 2))
         severity
 
 -- | A verifier quote that tries to close the fence and give an order.

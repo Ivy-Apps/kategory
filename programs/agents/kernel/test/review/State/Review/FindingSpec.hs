@@ -3,7 +3,7 @@ module State.Review.FindingSpec (spec) where
 
 import Data.Either (isRight)
 import Data.List (find)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as Text
 import Hedgehog (Gen, annotate, assert, cover, failure, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
@@ -15,6 +15,8 @@ import State.Review.Finding (
     Finding (..),
     FindingId (..),
     Group (..),
+    Line,
+    Lines,
     Location (..),
     Marker (..),
     MergeVerdict (..),
@@ -45,6 +47,7 @@ import State.Review.Finding (
     locationPath,
     locationText,
     mergeVerdict,
+    oneLine,
     origin,
     parseCategoryLabel,
     parseConfidence,
@@ -319,8 +322,6 @@ spec = describe "State.Review.Finding" $ do
                 , "a#b.ts"
                 , "a.ts:0"
                 , "a.ts:x"
-                , "a.ts:12:5"
-                , "a.ts:3-"
                 , "a.ts:"
                 ]
                 `shouldBe` map
@@ -337,9 +338,65 @@ spec = describe "State.Review.Finding" $ do
                     , "a.ts"
                     , "a.ts"
                     , "a.ts"
-                    , "a.ts"
-                    , "a.ts"
                     ]
+
+        it "reads the line out of each near-miss a reviewer writes" . hedgehog $ do
+            path' <- forAll genPath
+            (a, b) <- forAll ((,) <$> genLine <*> genLine)
+            column <- forAll genLine
+            (near, lines') <- forAll (Gen.element (nearMisses path' a b column))
+            readLocation near === Just (AtLines path' lines')
+
+        it "guesses no line from a word that only holds one" $
+            map
+                (fmap locationText . readLocation)
+                [ "v1:2/x"
+                , "v1:2/"
+                , "a#L"
+                , "a#L2/x"
+                , "a.ts:12abc"
+                , "a.ts:12.5"
+                , "a.ts:x line 3"
+                , "a.ts outline 12"
+                , "a.ts line twelve"
+                , "a.ts 12"
+                , "a.ts L2 cache"
+                , "a.ts: 12 callers"
+                , "app/(group)/[id].tsx"
+                ]
+                `shouldBe` [ Just "v1"
+                           , Just "v1"
+                           , Just "a#L"
+                           , Just "a#L2/x"
+                           , Just "a.ts"
+                           , Just "a.ts"
+                           , Just "a.ts"
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Just "a.ts"
+                           , Just "app/(group)/[id].tsx"
+                           ]
+
+        it "keeps the brackets a path's own name holds" $
+            map
+                (fmap locationText . readLocation)
+                [ "[slug].tsx:12"
+                , "(auth)/a.ts:L12"
+                , "([slug]/a.ts:12)"
+                , "app/[id]/a.ts line 12"
+                ]
+                `shouldBe` map
+                    Just
+                    ["[slug].tsx:12", "(auth)/a.ts:12", "[slug]/a.ts:12", "app/[id]/a.ts:12"]
+
+        it "reads any text as nothing, or as a place that reads back" . hedgehog $ do
+            written <- forAll genPlaceText
+            let read' = readLocation written
+            cover 10 "lines" (any (isJust . locationLines) read')
+            cover 10 "nothing" (isNothing read')
+            (readLocation . locationText =<< read') === read'
 
         it "reads no place from text with no path" $
             map readLocation [":3", "", "``", "#L3", "a b:3"]
@@ -589,6 +646,85 @@ atPath :: Path -> Location -> Location
 atPath to = \case
     InFile _ -> InFile to
     AtLines _ lines' -> AtLines to lines'
+
+locationLines :: Location -> Maybe Lines
+locationLines = \case
+    InFile _ -> Nothing
+    AtLines _ lines' -> Just lines'
+
+{- | Each near-miss of a place at these two lines and a column, beside the
+lines it means.
+-}
+nearMisses :: Path -> Line -> Line -> Line -> [(Text.Text, Lines)]
+nearMisses path' a b column =
+    [ (file <> ":" <> from <> at, oneLine a)
+    , (file <> ":" <> from <> "-" <> to <> at, spanning a b)
+    , (file <> ":" <> from <> at <> "-" <> to <> at, spanning a b)
+    , (file <> ":" <> from <> at <> "-" <> to, oneLine a)
+    , (file <> ":L" <> from, oneLine a)
+    , (file <> ":L" <> from <> "-L" <> to, spanning a b)
+    , (file <> "#L" <> from <> "C1-L" <> to <> "C9", spanning a b)
+    , (file <> ":" <> from <> "," <> to, oneLine a)
+    , (file <> " line " <> from, oneLine a)
+    , (file <> " Lines " <> from <> "-" <> to, spanning a b)
+    , (file <> " (line " <> from <> ")", oneLine a)
+    , (file <> ", line " <> from <> ": a title", oneLine a)
+    , ("`" <> file <> "` line " <> from, oneLine a)
+    , ("`" <> file <> "`:" <> from, oneLine a)
+    , ("**" <> file <> ":" <> from <> "**", oneLine a)
+    , (file <> ":" <> from <> "-", oneLine a)
+    , (file <> ":" <> from <> "),", oneLine a)
+    , (file <> "#L" <> from <> ":", oneLine a)
+    , (file <> ":" <> from <> " and a few words", oneLine a)
+    , (file <> ": " <> from, oneLine a)
+    , (file <> ": " <> from <> "-" <> to, spanning a b)
+    , (file <> " L" <> from, oneLine a)
+    , (file <> " (L" <> from <> ")", oneLine a)
+    , (file <> ":l" <> from, oneLine a)
+    , (file <> " at line " <> from, oneLine a)
+    , (file <> " on line " <> from, oneLine a)
+    , (file <> ":line " <> from, oneLine a)
+    , ("(" <> file <> ":" <> from <> ")", oneLine a)
+    , ("(" <> file <> ":" <> from <> " and more)", oneLine a)
+    , ("[" <> file <> ":" <> from <> "]", oneLine a)
+    , ("(" <> file <> " line " <> from <> ")", oneLine a)
+    , ("<" <> file <> ":" <> from <> ">", oneLine a)
+    , ("\"" <> file <> ":" <> from <> "\"", oneLine a)
+    , ("'" <> file <> "':" <> from, oneLine a)
+    , ("\x201C" <> file <> "\x201D line " <> from, oneLine a)
+    , (file <> ":" <> from <> ".." <> to, spanning a b)
+    ]
+        <> rising
+  where
+    -- A spaced range reads only where it rises, so a title's count is not its end.
+    rising
+        | a < b =
+            [ (file <> ":" <> from <> " - " <> to, spanning a b)
+            , (file <> ":" <> from <> " to " <> to, spanning a b)
+            , (file <> " (lines " <> from <> " to " <> to <> ")", spanning a b)
+            ]
+        | otherwise = []
+    file = pathText path'
+    from = lineText a
+    to = lineText b
+    at = ":" <> lineText column
+
+{- | Pieces of places and junk, joined. No @#L@: a file's own name may hold
+one, and the whole file it reads as then spells lines.
+-}
+genPlaceText :: Gen Text.Text
+genPlaceText = (<>) <$> Gen.element ["", "a.ts", "src/b:12"] <*> pieces
+  where
+    pieces =
+        Text.concat
+            <$> Gen.list
+                (Range.linear 0 5)
+                ( Gen.frequency
+                    [ (4, Gen.element ["a.ts", ":12", ":0", "-", ",", "7"])
+                    , (4, Gen.element [" ", " line ", " (line ", ")", "`", "**", "L3", "/"])
+                    , (1, Gen.text (Range.linear 0 3) (Gen.filter (/= '#') Gen.unicode))
+                    ]
+                )
 
 -- | A whole file, or one line of it: what the strict reader takes.
 oneLineAtMost :: Location -> Bool

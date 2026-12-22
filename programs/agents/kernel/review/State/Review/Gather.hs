@@ -38,6 +38,10 @@ module State.Review.Gather (
     -- * The diff index
     DiffFolder (..),
     diffIndex,
+    DiffSection (..),
+    diffSections,
+    hunkSections,
+    hunkOf,
 ) where
 
 import Control.Applicative ((<|>))
@@ -905,35 +909,54 @@ can name it, and the reviewers still read it in the diff.
 -}
 diffIndex :: DiffFolder -> Either String [DiffFile]
 diffIndex folder = do
-    rows <- traverse indexRow (Text.lines folder.index)
+    sections <- diffSections folder
     changes <- traverse changeOf (Text.lines folder.status)
-    when (length rows /= length changes) $
+    when (length sections /= length changes) $
         Left
-            ( show (length rows)
+            ( show (length sections)
                 <> " index rows for "
                 <> show (length changes)
                 <> " status rows"
             )
     byPath <- parseAttributes folder.attributes
-    catMaybes <$> zipWithM (file byPath) rows changes
+    catMaybes <$> zipWithM (file byPath) sections changes
   where
-    file byPath (raw, first, final) change = do
-        let section = slice first final
-        (hunks, texts) <- unzip <$> traverse hunkText (hunkSections section)
+    file byPath section change = do
+        (hunks, texts) <- unzip <$> traverse hunkText (hunkSections section.body)
         pure $ do
-            path <- parsePath raw
+            path <- parsePath section.path
             change' <- change
             let given = Map.findWithDefault (attrs []) path byPath
             pure
                 DiffFile
                     { path
                     , change = change'
-                    , filtered = classify given path (defaultsOf change' section)
+                    , filtered = classify given path (defaultsOf change' section.body)
                     , marks = readMarks (attrState TestAttr given) path texts
                     , hunks
                     }
+
+-- | A file's section of the @diff@ file.
+data DiffSection = DiffSection
+    { path :: Text
+    -- ^ As @index@ writes it, never quoted.
+    , first :: Int
+    -- ^ Its first line's number in @diff@, from 1.
+    , body :: [Text]
+    }
+    deriving stock (Eq, Show)
+
+-- | Each file's section, in @index@'s order.
+diffSections :: DiffFolder -> Either String [DiffSection]
+diffSections folder = map section <$> traverse indexRow (Text.lines folder.index)
+  where
     diffLines = Text.lines folder.diff
-    slice first final = take (final - first + 1) (drop (first - 1) diffLines)
+    section (path, first, final) =
+        DiffSection
+            { path
+            , first
+            , body = take (final - first + 1) (drop (first - 1) diffLines)
+            }
 
 {- | What the default rules may read of a file with this change and diff
 section. An added file's header is its first 40 lines, the @+@ lines of its one

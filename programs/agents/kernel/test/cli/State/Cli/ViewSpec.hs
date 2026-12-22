@@ -4,6 +4,7 @@ import Data.Bifunctor (bimap)
 import Data.ByteString qualified as BS
 import Data.Either (fromLeft, fromRight)
 import Data.Foldable (for_, toList)
+import Data.List ((\\))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Data.Set qualified as Set
@@ -28,18 +29,31 @@ import State.Cli.View (
     showRun,
     workerBegin,
  )
-import State.FlowName (FlowName (ReviewFlow))
+import State.FlowName (FlowName (ReviewFlow), ReviewedFlow (..), reviewedFlow)
 import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook (Begin (..), LeadSkill (..))
 import State.Review.Fixtures (findingId)
 import State.Review.Handback (Repair (..))
+import State.Review.Reviewer (Depth (..), LockedReviewer (..), Reviewer (..))
+import State.Review.Slot (placedSlot, wholeDiff)
 import State.Role (leads)
 import State.Run.Event (
     AgentId (..),
     AgentRole (..),
     Checkout (..),
-    Event (Gapped, Noted, Observed, SliceAdded, SpanStarted, Took),
+    Event (
+        Gapped,
+        Noted,
+        Observed,
+        ReviewerPlanted,
+        SliceAdded,
+        SpanStarted,
+        Started,
+        Took
+    ),
     Harness (..),
+    ReviewTarget (..),
+    RunFlow (Reviews),
     Slice (..),
     SliceJob (..),
     SpanOrigin (..),
@@ -52,8 +66,10 @@ import State.Run.EventGen (
     bareGap,
     fuelSet,
     logOf,
+    requirementId,
     runLabels,
     sliceId,
+    start,
     started,
     titled,
  )
@@ -65,7 +81,15 @@ import State.Run.Observation (
     Observation (..),
     SessionEndReason (..),
  )
-import State.Run.RunGen (forkGraph, g, happyPath, loadSteps, runAt, toSlice)
+import State.Run.RunGen (
+    flowGraph,
+    forkGraph,
+    g,
+    happyPath,
+    loadSteps,
+    runAt,
+    toSlice,
+ )
 import State.Run.SelfResume (Tokens (..))
 import State.Run.Tier (Tier (..))
 import State.Step.Artifact (Branch (..), DraftPr (..), Url (..))
@@ -136,6 +160,30 @@ spec = describe "the texts that need no run" $ do
         it "is refused for a role that runs no step, naming no step" $
             briefAt steps g (runAt []) (AgentRole "Explore") Nothing
                 `shouldBe` Left (NoStepHere [])
+
+    describe "a reviewer's brief"
+        $ it
+            "asks for a line the diff shows in a pr-review alone, and is else the same as in a review"
+        $ for_ [Locked (Blockers Standard), Grouped 1 (requirementId 1 :| [])]
+        $ \reviewer -> do
+            let placed = wholeDiff reviewer
+                briefIn flow =
+                    let graph = flowGraph (reviewedFlow flow)
+                        run = reviewing graph flow placed
+                     in Text.lines
+                            <$> briefPart
+                                steps
+                                graph
+                                run
+                                run.start.worktree
+                                (AgentRole "reviewer")
+                                (OfReviewer (placedSlot placed))
+                onlyIn xs ys = (\\) <$> briefIn xs <*> briefIn ys
+            onlyIn PrReview Review
+                `shouldBe` Right
+                    [ "Give each finding a line of the new file the diff shows; for a deleted line, the nearest line left in its hunk. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
+                    ]
+            onlyIn Review PrReview `shouldBe` Right []
 
     describe "one section of a role's brief" $ do
         let researcher = AgentRole "researcher"
@@ -477,6 +525,19 @@ spec = describe "the texts that need no run" $ do
   where
     -- The brief of a run that works where it started.
     briefAt steps graph run = brief steps graph run run.start.worktree
+    -- A run of this review flow of a diff from main, with this reviewer planted.
+    reviewing graph flow placed =
+        either
+            (error . show)
+            id
+            ( replay
+                graph
+                ( logOf
+                    ( Started start {flow = Reviews flow (ReviewsFrom (Branch "main"))}
+                        :| [fuelSet Balanced, ReviewerPlanted placed]
+                    )
+                )
+            )
     -- The plan done and refined to align_plan; the run past refactor, at review.
     atAlignPlanEvents = fuelSet Balanced : take 12 happyPath
     atReviewEvents = fuelSet Balanced : take 23 happyPath

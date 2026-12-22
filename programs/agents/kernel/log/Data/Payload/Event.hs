@@ -1524,12 +1524,16 @@ handbackRefusalOf obj =
 repairData :: Repair -> Series
 repairData repair =
     "repair" .= repairCaseText (repairCase repair) <> case repair of
+        PlaceReread place -> "place" .= place
+        PlaceUnread place -> "place" .= place
         ExposureUnread word -> "word" .= word
         VerdictReread line -> "line" .= line
 
 repairOf :: Object -> Parser Repair
 repairOf obj =
     obj .: "repair" >>= named "repair" (parseByName repairCaseText) >>= \case
+        PlaceRereadCase -> PlaceReread <$> obj .: "place"
+        PlaceUnreadCase -> PlaceUnread <$> obj .: "place"
         ExposureUnreadCase -> ExposureUnread <$> obj .: "word"
         VerdictRereadCase -> VerdictReread <$> obj .: "line"
 

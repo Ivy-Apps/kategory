@@ -56,6 +56,8 @@ module State.Review.Finding (
     locationText,
     parseLocation,
     readLocation,
+    PlaceRead (..),
+    readPlace,
     readLines,
     FindingId (..),
     findingIdText,
@@ -79,6 +81,7 @@ module State.Review.Finding (
     DiscardReason (..),
     DropReasonCase (..),
     dropReasonCase,
+    dropsOutside,
     discarding,
     dropReasonCaseText,
     dropReasonCaseLabel,
@@ -136,11 +139,13 @@ module State.Review.Finding (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Char (isAlphaNum, isSpace)
-import Data.List (genericDrop)
+import Control.Monad (guard)
+import Data.Bifunctor qualified as Bifunctor
+import Data.Char (isAlphaNum, isDigit, isSpace)
+import Data.List (elemIndex, genericDrop)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -419,14 +424,236 @@ parseLocation raw = case Text.breakOnEnd ":" raw of
     ("", _) -> InFile <$> parsePath raw
     (pathColon, line) -> atLine <$> parsePath (Text.dropEnd 1 pathColon) <*> parseLine line
 
-{- | Lenient, as reviewers cite a place: @path:N@, @path:N-M@, @path:N–M@ (an
-en dash), GitHub's @path#LN@ and @path#LN-LM@, in backticks or not, the
-ends in either order. A path with lines it cannot read, @path:0@ or
-@path:12:5@, still reads as the whole file, so a finding is never lost to
-its lines: only text with no path reads as nothing.
+{- | Lenient, as reviewers cite a place ('readPlace'), any words after a line
+it reads left out. A path with lines it cannot read, @path:0@ or @path:x@,
+still reads as the whole file, so a finding is never lost to its lines: only
+text with no path reads as nothing.
 -}
 readLocation :: Text -> Maybe Location
-readLocation raw = case Text.breakOn ":" bare of
+readLocation raw = case readPlace null (Text.words raw) of
+    Just (at@(AtLines _ _), _, _) -> Just at
+    Just (at@(InFile _), _, []) -> Just at
+    Just (InFile _, _, _ : _) -> citedPlace raw
+    Nothing -> citedPlace raw
+
+-- | How a place read.
+data PlaceRead
+    = -- | In a form 'citedPlace' takes.
+      PlaceAsWritten
+    | {- | Only once its slips were read past ('slippedPlace'), or its lines were
+      moved from the diff file's to the source's, the words as written.
+      -}
+      PlaceSlipped Text
+    | -- | As its whole file, though lines were written: none could be read, the words as written.
+      LinesUnread Text
+    deriving stock (Eq, Show)
+
+{- | The place a line's words open with, and the words after it, given
+whether a place may end before these words. A form a title may open with
+too, @path L2 cache@ or @path: 3 callers@, gives a line only where it does.
+-}
+readPlace :: ([Text] -> Bool) -> [Text] -> Maybe (Location, PlaceRead, [Text])
+readPlace endsBefore words' = case words' of
+    [] -> Nothing
+    first : after -> do
+        (location, rest) <-
+            slippedPlace endsBefore first after <|> ((,after) <$> wholeFile first)
+        let written = Text.unwords (take (length words' - length rest) words')
+        pure (location, howRead first written location, rest)
+  where
+    howRead first written location = case location of
+        InFile _
+            | linesWritten first -> LinesUnread written
+            | otherwise -> asCited written location
+        AtLines _ _ -> asCited written location
+    asCited written location
+        | citedPlace written == Just location = PlaceAsWritten
+        | otherwise = PlaceSlipped written
+    linesWritten first =
+        or
+            [ Text.any
+                isAlphaNum
+                (Text.drop (Text.length mark) (snd (Text.breakOn mark (unwrapped first))))
+            | mark <- [":", "#L"]
+            ]
+    wholeFile = citedPlace . unwrapped . fst . Text.breakOn ":" . unwrapped
+
+{- | A place with lines, a reviewer's slips read past, given its first word
+and the words after it. Beside the forms 'citedPlace' takes:
+
+* a column, @path:12:5@ or @path:12-15:3@, as compilers print one. Past a
+  start with a column, an end with none is a column too: @path:12:5-9@;
+* an @L@ before a line, @path:L12-L15@ or @path:l12@;
+* a list, @path:12,15@: its first item;
+* parentheses, @path(12,5)@, as MSBuild prints a line and its column;
+* the line in words, @path line 12@, @path at line 12@, @path (lines 12-15)@;
+* the line as a word of its own, @path (L12)@, and @path: 12@, @path L12@
+  or @path 12@ where the place ends;
+* a range with spaces or dots, @path:12 - 15@, @path:12 to 15@, @path:12..15@;
+* markdown, quotes or brackets around the place or a part of it
+  ('unwrapped'), and punctuation after the line.
+
+The whole word must read, so a name such as @v1:2/x@ gives no line.
+-}
+slippedPlace :: ([Text] -> Bool) -> Text -> [Text] -> Maybe (Location, [Text])
+slippedPlace endsBefore first after = glued <|> spoken
+  where
+    bare = unwrapped first
+    (file, colonLines) = Text.drop 1 <$> Text.breakOn ":" bare
+    glued = do
+        (path, lines') <-
+            at (file, colonLines)
+                <|> at (Bifunctor.first (Text.dropEnd 2) (Text.breakOnEnd "#L" bare))
+                <|> at (Bifunctor.first (Text.dropEnd 1) (Text.breakOnEnd "(" bare))
+        pure (Bifunctor.first (AtLines path) (ranged endsRange lines' after))
+      where
+        endsRange end rest = endsBefore rest || (opens first && closes end)
+    at (written, lines') = (,) <$> pathOf written <*> citedLines lines'
+    spoken = do
+        path <- pathOf file
+        Bifunctor.first (AtLines path)
+            <$> spokenLines
+                endsBefore
+                (opens first)
+                (Text.any (== ':') first)
+                ([colonLines | not (Text.null colonLines)] <> after)
+    pathOf = parsePath . unwrapped
+
+-- | The lines a place's words after its path give ('slippedPlace'), and the words after them.
+spokenLines ::
+    ([Text] -> Bool) ->
+    -- | Whether a bracket opened before the path.
+    Bool ->
+    -- | Whether a colon follows the path.
+    Bool ->
+    [Text] ->
+    Maybe (Lines, [Text])
+spokenLines endsBefore opened colon said = keyed (dropPreposition said) <|> alone said
+  where
+    dropPreposition = \case
+        preposition : more | lowered preposition `elem` ["at", "on"] -> more
+        words' -> words'
+    keyed = \case
+        keyword : written : rest
+            | lowered keyword `elem` ["line", "lines"] ->
+                let endsRange end rest' =
+                        lowered keyword == "lines"
+                            || endsBefore rest'
+                            || ((opened || opens keyword) && closes end)
+                 in (\lines' -> ranged endsRange lines' rest) <$> citedLines (unopened written)
+        _ -> Nothing
+    alone = \case
+        written : more -> do
+            lines' <- citedLines (unopened written)
+            let bracketed end = (opened || opens written) && closes end
+                (read', rest) = ranged (\end rest' -> endsBefore rest' || bracketed end) lines' more
+                lettered = Text.toLower (Text.take 1 (unopened written)) == "l"
+                marked = colon || lettered || bracketed written
+            guard
+                ( (lettered && bracketed written)
+                    || (endsBefore rest && (marked || not (null rest)))
+                )
+            pure (read', rest)
+        [] -> Nothing
+    lowered = Text.toLower . bareWord
+    unopened = Text.dropWhile (\c -> markup c || isJust (closerFor c))
+
+{- | One line made a range by the words after it, @- 15@ or @to 15@, where the
+range rises and may end at that word before the rest. So a title's count,
+@path:12 - 3 callers break@, is no end.
+-}
+ranged :: (Text -> [Text] -> Bool) -> Lines -> [Text] -> (Lines, [Text])
+ranged endsRange lines' = \case
+    joint : written : rest
+        | joint `elem` ["-", "–", "to"]
+        , Nothing <- rangeEnd lines'
+        , Just end <- linesEnd <$> citedLines written
+        , end > linesStart lines'
+        , endsRange written rest ->
+            (spanning (linesStart lines') end, rest)
+    words' -> (lines', words')
+
+{- | The word without the markdown, quotes and brackets around it, and a comma
+or colon after it: @(path:12)@, @"path"@, @[path:12](url)@ as its text. An
+opening bracket goes when nothing but punctuation follows its partner, or it
+has none, so a path's own stay: @(auth)/a.ts@, @[slug].tsx@.
+-}
+unwrapped :: Text -> Text
+unwrapped raw = case Text.uncons bare of
+    Just (open, inner)
+        | Just close <- closerFor open -> case partnerIn open close inner of
+            Nothing -> unwrapped inner
+            Just (inside, outside)
+                | not (Text.any isAlphaNum outside) || link open outside -> unwrapped inside
+                | otherwise -> bare
+    _ -> bare
+  where
+    bare =
+        Text.dropWhile
+            markup
+            (Text.dropWhileEnd (\c -> markup c || c `elem` [',', ':']) raw)
+    link open outside = open == '[' && "(" `Text.isPrefixOf` outside
+
+-- | The text before and after the bracket that closes one opened just before the text.
+partnerIn :: Char -> Char -> Text -> Maybe (Text, Text)
+partnerIn open close inner =
+    (\at -> Text.drop 1 <$> Text.splitAt at inner)
+        <$> elemIndex 0 (drop 1 (scanl depth (1 :: Int) (Text.unpack inner)))
+  where
+    depth level c
+        | c == open = level + 1
+        | c == close = level - 1
+        | otherwise = level
+
+closerFor :: Char -> Maybe Char
+closerFor = (`lookup` brackets)
+
+brackets :: [(Char, Char)]
+brackets = [('(', ')'), ('[', ']'), ('<', '>')]
+
+-- | Whether a word opens a bracket, or closes one.
+opens, closes :: Text -> Bool
+opens = Text.any (`elem` map fst brackets)
+closes = Text.any (`elem` map snd brackets)
+
+-- | Markdown and quotes around a place.
+markup :: Char -> Bool
+markup = (`elem` ("`*\"'\x2018\x2019\x201C\x201D" :: String))
+
+-- | The lines a place's slipped line part means ('slippedPlace').
+citedLines :: Text -> Maybe Lines
+citedLines raw = case traverse lineAndColumn (Text.split rangeDash dashed) of
+    Just [(line, _)] -> Just (oneLine line)
+    Just [(line, Column), (_, NoColumn)] -> Just (oneLine line)
+    Just [(start, _), (end, _)] -> Just (spanning start end)
+    _ -> Nothing
+  where
+    dashed = Text.replace ".." "-" item
+    item = Text.dropWhileEnd closing (Text.takeWhile (`notElem` [',', ';']) raw)
+    closing c = not (isAlphaNum c) && c /= '/'
+
+data Column = NoColumn | Column
+
+-- | @12@, @L12@, @l12@, @12:5@, or @L12C5@ as GitHub's permalinks write a column.
+lineAndColumn :: Text -> Maybe (Line, Column)
+lineAndColumn raw = (,) <$> parseLine digits <*> column
+  where
+    (digits, rest) =
+        Text.span
+            isDigit
+            (fromMaybe raw (Text.stripPrefix "L" raw <|> Text.stripPrefix "l" raw))
+    column = case Text.uncons rest of
+        Nothing -> Just NoColumn
+        Just (mark, n)
+            | mark `elem` [':', 'C'], not (Text.null n), Text.all isDigit n -> Just Column
+            | otherwise -> Nothing
+
+{- | @path@, @path:N@, @path:N-M@, @path:N–M@ (an en dash), GitHub's
+@path#LN@ and @path#LN-LM@, in backticks or not, the ends in either order.
+Lines it cannot read leave the whole file.
+-}
+citedPlace :: Text -> Maybe Location
+citedPlace raw = case Text.breakOn ":" bare of
     (written, "") -> anchored written
     (written, colonLines) -> do
         path <- parsePath written
@@ -442,10 +669,14 @@ readLocation raw = case Text.breakOn ":" bare of
 
 -- | @N@, or two ends joined by a hyphen or an en dash, in either order.
 readLines :: Text -> Maybe Lines
-readLines raw = case Text.split (`elem` ['-', '–']) raw of
+readLines raw = case Text.split rangeDash raw of
     [one] -> oneLine <$> parseLine one
     [a, b] -> spanning <$> parseLine a <*> parseLine b
     _ -> Nothing
+
+-- | A hyphen or an en dash.
+rangeDash :: Char -> Bool
+rangeDash = (`elem` ['-', '–'])
 
 {- | A finding's id across the whole review: the round it was raised in, its
 reviewer and its number there. Spelled @<round>.<reviewer>.<n>@, @2.blockers.1@.
@@ -557,19 +788,21 @@ thread fixed since or refuted by the author's reply.
 data DropReason = Discarded Discard | Fixed | Refuted
     deriving stock (Eq, Show)
 
-{- | A finding or concern the lead sets aside: a reason from a closed list,
-and a note the lead may add in its own words.
+{- | A finding or concern set aside: a reason from a closed list, and a note
+the lead may add in its own words. The lead sets it aside, or the kernel,
+with no note, a pr-review's finding outside the diff
+('State.Review.Log.outsideDiff').
 -}
 data Discard = Discard {reason :: DiscardReason, note :: Maybe NonBlank}
     deriving stock (Eq, Show)
 
--- | Why the lead discards a finding raised this round, with its evidence.
+-- | Why a finding raised this round is discarded, with its evidence.
 data DiscardReason
     = -- | Another finding, which the lead keeps, says the same.
       Duplicate FindingId
     | -- | This line, at the reviewed head, shows the finding wrong.
       FalsePositive Path Line
-    | -- | The finding is about code the diff does not change.
+    | -- | The finding is about code the diff does not change: the lead's judgement, or the kernel's by its location.
       OutsideDiff
     | -- | A competent engineer would argue it, for this reason.
       Disputed NonBlank
@@ -600,6 +833,12 @@ discardReasonCase = \case
     FalsePositive _ _ -> FalsePositiveCase
     OutsideDiff -> OutsideDiffCase
     Disputed _ -> DisputedCase
+
+-- | Whether a decision drops its finding as outside the diff, whoever decided it.
+dropsOutside :: Decision -> Bool
+dropsOutside = \case
+    Kept _ _ -> False
+    Dropped reason -> dropReasonCase reason == OutsideDiffCase
 
 {- | Whether a drop reason discards a finding raised this round, or a
 concern: a 'Discard''s, as 'discardReasonCase' gives. Fixed and refuted say

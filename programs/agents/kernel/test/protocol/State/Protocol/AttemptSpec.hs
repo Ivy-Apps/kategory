@@ -15,6 +15,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (Low), atFuel, unreadFiles)
 import State.Category.Fuel qualified as Fuel
+import State.FlowName (ReviewedFlow (..))
 import State.Protocol.Attempt (
     AttemptCtx (..),
     Checked (..),
@@ -27,9 +28,15 @@ import State.Protocol.Attempt (
     settleVerdicts,
     verdictsOf,
  )
+import State.Review.DiffLines (sectionsOf)
 import State.Review.Finding (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
     Finding (..),
     FindingId,
+    LineCount (..),
     Location (..),
     Path,
     Severity (..),
@@ -61,6 +68,7 @@ import State.Review.Fixtures (
     verdictInProse,
     verdictOnLineOne,
  )
+import State.Review.Gather (DiffFolder (..))
 import State.Review.Handback (
     BlockError (..),
     Concern (..),
@@ -73,6 +81,7 @@ import State.Review.Handback (
     renderBlockError,
  )
 import State.Review.Log (Raise (..), RaisedIn (..), Remaining (..))
+import State.Review.Render (Hunk (..), Hunks)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
@@ -88,6 +97,7 @@ import State.Run.Event (
     Event (
         FileReviewed,
         FindingRaised,
+        FindingTriaged,
         FindingVerified,
         Gapped,
         Observed,
@@ -115,7 +125,12 @@ import State.Run.Work (
     Origin (..),
     Revision (..),
  )
-import State.Step.Artifact (Judgement (..))
+import State.Step.Artifact (
+    Branch (..),
+    Judgement (..),
+    ReviewTarget (..),
+    RunFlow (..),
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -156,6 +171,110 @@ spec = describe "State.Protocol.Attempt" $ do
                 ]
                 ReadyWord
                 Nothing
+
+    describe
+        "a finding outside the diff: off its hunks, with no line, or in another file"
+        $ do
+            let raises ctx = case settle ctx taken fourPlaces of
+                    Accepted events ReadyWord Nothing -> drop 1 events
+                    other -> error (show other)
+                raisedAt fid location title =
+                    FindingRaised
+                        (At (ThisRound (Planned api) (Just raiser)))
+                        (raised fid location Major title)
+                inHunk = raisedAt "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) "in a hunk"
+                offHunk = raisedAt "1.blockers.5" (atLine (path "src/Api.hs") (line 40)) "off the hunk"
+                noLine = raisedAt "1.blockers.6" (InFile (path "src/Types.hs")) "no line"
+                offFile =
+                    raisedAt "1.blockers.7" (atLine (path "src/Other.hs") (line 3)) "another file"
+                dropped fid =
+                    FindingTriaged
+                        (findingId fid)
+                        (Dropped (Discarded (Discard OutsideDiff Nothing)))
+
+            it "is raised, then dropped as outside_diff, in a pr-review" $
+                raises (lane NeverHandsOver) {flow = prReview}
+                    `shouldBe` [ inHunk
+                               , offHunk
+                               , dropped "1.blockers.5"
+                               , noLine
+                               , dropped "1.blockers.6"
+                               , offFile
+                               , dropped "1.blockers.7"
+                               ]
+
+            it "is only raised in a review" $
+                raises (lane NeverHandsOver) {flow = theReview}
+                    `shouldBe` [inHunk, offHunk, noLine, offFile]
+
+            it "is only raised in a pr-review that logged no diff" $
+                raises (lane NeverHandsOver) {flow = prReview, hunks = Nothing}
+                    `shouldBe` [inHunk, offHunk, noLine, offFile]
+
+    describe "a finding whose line counts the diff file" $ do
+        -- src/Api.hs: 5 lines at the head, a hunk on lines 1 to 3 after two deleted ones,
+        -- at lines 21 to 28 of the diff file.
+        let api' = path "src/Api.hs"
+            folder =
+                DiffFolder
+                    { index = "src/Api.hs 21 28\n"
+                    , status = "M\tsrc/Api.hs\n"
+                    , diff =
+                        Text.unlines $
+                            replicate 20 " another file"
+                                <> ["diff --git a/src/Api.hs b/src/Api.hs", "--- a/src/Api.hs"]
+                                <> ["@@ -1,4 +1,3 @@", "-a", "-b", "+c", " d", " e"]
+                    , attributes = ""
+                    }
+            sections' =
+                either error id (sectionsOf (Map.fromList [(api', LineCount 5)]) folder)
+            settled ctx =
+                settle
+                    ctx {hunks = Just (Map.fromList [(api', [Hunk 1 3])]), sections = sections'}
+                    taken
+                    . apiFindings
+            at fid n title =
+                FindingRaised
+                    (At (ThisRound (Planned api) (Just raiser)))
+                    (raised fid (atLine api' (line n)) Major title)
+            reread fid place =
+                Observed (HandbackRepaired reviewer (findingId fid) (PlaceReread place))
+            inFlows events =
+                for_ [theReview, prReview] $ \flow ->
+                    events ((lane NeverHandsOver) {flow})
+            accepted events =
+                Accepted
+                    (FileReviewed blockers (Planned api) api' : events)
+                    ReadyWord
+                    Nothing
+
+        it
+            "moves to its source line, one past its file's end moving the hand-back's others"
+            $ inFlows
+            $ \ctx ->
+                settled
+                    ctx {sections = sections'}
+                    ["F1 src/Api.hs:27 Major past the end", "F2 src/Api.hs L25 Major deleted"]
+                    `shouldBe` accepted
+                        [ at "1.blockers.4" 2 "past the end"
+                        , reread "1.blockers.4" "src/Api.hs:27"
+                        , at "1.blockers.5" 1 "deleted"
+                        , reread "1.blockers.5" "src/Api.hs L25"
+                        ]
+
+        it "leaves a line in a hunk where it is, whatever the others count" $
+            settled
+                (lane NeverHandsOver) {flow = prReview}
+                ["F1 src/Api.hs:27 Major past the end", "F2 src/Api.hs:3 Major in a hunk"]
+                `shouldBe` accepted
+                    [ at "1.blockers.4" 2 "past the end"
+                    , reread "1.blockers.4" "src/Api.hs:27"
+                    , at "1.blockers.5" 3 "in a hunk"
+                    ]
+
+        it "stays as written past the file's end but outside its section" $
+            settled (lane NeverHandsOver) ["F1 src/Api.hs:40 Major nowhere"]
+                `shouldBe` accepted [at "1.blockers.4" 40 "nowhere"]
 
     it "logs a garbled Exposure word as one repair naming the finding's fresh id" $
         settle
@@ -289,11 +408,13 @@ spec = describe "State.Protocol.Attempt" $ do
         settle
             AttemptCtx
                 { slot = group'
-                , diffFiles = files
+                , flow = theReview
+                , hunks = Just diffHunks
                 , listed = Set.fromList [rid "R1"]
                 , freshIds = []
                 , handover = NeverHandsOver
                 , by = Nothing
+                , sections = mempty
                 }
             taken
             (clean <> "## Requirements\nR1 Not met the store drops the id\n")
@@ -648,11 +769,14 @@ lane :: Remaining -> AttemptCtx
 lane handover =
     AttemptCtx
         { slot = Slot blockers (Planned api)
-        , diffFiles = files
+        , flow = theReview
+        , hunks = Just diffHunks
         , listed = Set.empty
-        , freshIds = map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6"]
+        , freshIds =
+            map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7"]
         , handover
         , by = Just raiser
+        , sections = mempty
         }
 
 -- | The span of the worker whose hand-back 'lane' settles.
@@ -670,6 +794,14 @@ api = shardId "api"
 
 files :: Set Path
 files = Set.fromList (map path ["src/Api.hs", "src/Types.hs", "src/Ui.hs"])
+
+theReview, prReview :: RunFlow
+theReview = Reviews Review (ReviewsFrom (Branch "main"))
+prReview = Reviews PrReview (ReviewsFrom (Branch "main"))
+
+-- | The hunks of 'files'.
+diffHunks :: Hunks
+diffHunks = Map.fromSet (const [Hunk 1 10]) files
 
 -- | A clean review of src/Api.hs.
 clean :: Text
@@ -694,15 +826,23 @@ twoFindings line1 =
 
 -- | A review of src/Api.hs with one finding under this header.
 apiFinding :: Text -> Text
-apiFinding header =
-    Text.unlines
-        [ "READY"
-        , "## Coverage"
-        , "src/Api.hs"
-        , "## Findings"
-        , header
-        , "   it breaks"
-        , "   Fix: mend it"
+apiFinding header = apiFindings [header]
+
+-- | A review of src/Api.hs with a finding under each of these headers.
+apiFindings :: [Text] -> Text
+apiFindings headers =
+    Text.unlines $
+        ["READY", "## Coverage", "src/Api.hs", "## Findings"]
+            <> concat [[header, "   it breaks", "   Fix: mend it"] | header <- headers]
+
+-- | A review of src/Api.hs with a finding in its hunk, one off it, one with no line and one in a file not in the diff.
+fourPlaces :: Text
+fourPlaces =
+    apiFindings
+        [ "F1 src/Api.hs:3 Major in a hunk"
+        , "F2 src/Api.hs:40 Major off the hunk"
+        , "F3 src/Types.hs Major no line"
+        , "F4 src/Other.hs:3 Major another file"
         ]
 
 -- | A finding bullet whose place names no file.

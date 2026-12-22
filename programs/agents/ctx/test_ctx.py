@@ -223,6 +223,127 @@ def test_a_rename_is_one_row_whatever_the_users_rename_config(
     ]
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("diff.context", "0"),
+        ("diff.context", "1000"),
+        ("diff.interHunkContext", "10"),
+        ("diff.algorithm", "histogram"),
+        ("diff.indentHeuristic", "false"),
+        ("diff.renameLimit", "1"),
+        ("diff.ignoreSubmodules", "all"),
+        ("diff.submodule", "log"),
+        ("core.bigFileThreshold", "1"),
+    ],
+)
+def test_the_folder_is_the_same_whatever_the_users_hunk_config(
+    hunks: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    value: str,
+) -> None:
+    _, plain, _ = run(hunks, tmp_path / "plain", capsys, "diff", "main", "HEAD")
+    _ = git(hunks, "config", key, value)
+
+    _, configured, _ = run(
+        hunks, tmp_path / "configured", capsys, "diff", "main", "HEAD"
+    )
+
+    assert files_in(folder_of(configured)) == files_in(folder_of(plain))
+
+
+def test_the_folder_is_the_same_whatever_the_users_global_attributes(
+    hunks: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, plain, _ = run(hunks, tmp_path / "plain", capsys, "diff", "main", "HEAD")
+    global_file = tmp_path / "global-attributes"
+    _ = global_file.write_text("*.txt -diff\n")
+    _ = git(hunks, "config", "core.attributesFile", str(global_file))
+
+    _, configured, _ = run(
+        hunks, tmp_path / "configured", capsys, "diff", "main", "HEAD"
+    )
+
+    assert files_in(folder_of(configured)) == files_in(folder_of(plain))
+
+
+def test_the_folder_is_the_same_whatever_git_diff_opts_says(
+    hunks: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GIT_DIFF_OPTS", raising=False)
+    _, plain, _ = run(hunks, tmp_path / "plain", capsys, "diff", "main", "HEAD")
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=0")
+
+    _, configured, _ = run(
+        hunks, tmp_path / "configured", capsys, "diff", "main", "HEAD"
+    )
+
+    assert files_in(folder_of(configured)) == files_in(folder_of(plain))
+
+
+def test_a_pr_cannot_hide_a_submodule_bump_with_its_gitmodules(
+    hunks: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gitmodules = '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n'
+    _ = commit(hunks, {".gitmodules": gitmodules}, "hide the bump")
+
+    _, out, _ = run(hunks, tmp_path / "store", capsys, "diff", "main", "HEAD")
+
+    assert "M\tlib" in (folder_of(out) / "status").read_text().splitlines()
+
+
+@pytest.fixture
+def hunks(repo: Path) -> Path:
+    """main holds HUNKS_BEFORE; branch `hunks` turns it into HUNKS_AFTER, with
+    two edited renames, and bumps the submodule `lib`."""
+    _ = git(repo, "switch", "--quiet", "main")
+    (repo / "lib").mkdir()
+    first = commit(repo, HUNKS_BEFORE, "before")
+    second = bump_lib(repo, first)
+    _ = git(repo, "switch", "--quiet", "--create", "hunks")
+    _ = git(repo, "mv", "odd.txt", "odd-moved.txt")
+    _ = git(repo, "mv", "even.txt", "even-moved.txt")
+    _ = commit(repo, HUNKS_AFTER, "after")
+    _ = bump_lib(repo, second)
+    return repo
+
+
+def bump_lib(repo: Path, sha: str) -> str:
+    """Commit the submodule `lib` at `sha`, which need not exist in it."""
+    _ = git(repo, "update-index", "--add", "--cacheinfo", f"160000,{sha},lib")
+    _ = git(repo, "commit", "--quiet", "--message=bump lib")
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+# Each file's diff moves with one of git's hunk settings: two edits 9 lines
+# apart with the context ones, `swap.txt` with the algorithm, a block added
+# between two alike with the indent heuristic, and the two edited renames with
+# the rename limit.
+HUNKS_BEFORE = {
+    "far.txt": "".join(f"line {n}\n" for n in range(30)),
+    "swap.txt": "c\nb\nc\n",
+    "blocks.txt": "# doc\ndef a\n  1\nend\n\n# doc\ndef c\n  3\nend\n",
+    "odd.txt": "".join(f"odd {n}\n" for n in range(1, 60, 2)),
+    "even.txt": "".join(f"even {n}\n" for n in range(0, 60, 2)),
+}
+HUNKS_AFTER = {
+    "far.txt": HUNKS_BEFORE["far.txt"]
+    .replace("line 10\n", "ten\n")
+    .replace("line 20\n", "twenty\n"),
+    "swap.txt": "c\nc\nb\n",
+    "blocks.txt": HUNKS_BEFORE["blocks.txt"].replace(
+        "def c\n", "def b\n  2\nend\n\n# doc\ndef c\n"
+    ),
+    "odd-moved.txt": HUNKS_BEFORE["odd.txt"].replace("odd 31\n", "edited\n"),
+    "even-moved.txt": HUNKS_BEFORE["even.txt"].replace("even 30\n", "edited\n"),
+}
+
+
 def test_delta_on_an_ancestor_diffs_from_prev_without_merge_base(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -163,6 +163,42 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
     lowest cap. `bar.md` names the words; the kernel holds the caps.
   - Requirement, rule, docs and ADR findings never block.
   - The engineer flow's child review keeps its verdict and has no clamp.
+- **`pr-review` drops a finding outside the diff.** The kernel does it, at
+  every severity, by the reviewer's location alone (`place` in
+  [`Render.hs`](../../programs/agents/kernel/review/State/Review/Render.hs)).
+  A `review` keeps such a finding for its lead to decide.
+
+  ```text
+  reviewer's hand-back | state concern raise
+          |
+          v
+  finding logged --> place --> Inside  --> triage --> verifiers --> PR
+                       |
+                       +-----> Outside --> dropped:outside_diff, log only
+  ```
+
+  - Inside means its lines share one with a hunk, the 3 context lines
+    included. Lines elsewhere, no line, or a file not in the diff are
+    outside. Lines are the new file's: for a deleted line, the reviewer
+    cites the nearest line left in its hunk. When the diff breaks code
+    elsewhere, the reviewer cites the changed line and names the broken
+    place in the why.
+  - This is reviewdog's `-filter-mode diff_context`, with one deviation. A
+    changed file whose hunks hold no line (deleted, binary, or `-diff` in
+    `.gitattributes`) is inside, with or without a line. Else a pull
+    request could silence its own review with one attribute line.
+  - It is judged once, as the finding is raised, so a drop costs no lead
+    decision and no verifier. A replay reads the logged drop, and a finding
+    from an earlier round is not judged again.
+  - The lead cannot bring a drop back: triage refuses any other decision on
+    it (`NotInDiff`).
+  - The PR neither shows nor counts this round's `outside_diff` drops, the
+    kernel's or the lead's. The run log and `state report review` keep them.
+  - A requirement's Not met reason stays on the PR, even when it tells of a
+    dropped finding's defect. It answers whether the PR does what it
+    promises. It is no finding and never sets the verdict.
+  - A comment sits on the reviewer's line, the one known to be inside. The
+    verifier's quote names its own place when that differs.
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
   ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
@@ -195,6 +231,7 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `ClampSpec.hs`, `FindingSpec.hs` |
 | Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/RenderSpec.hs` |
 | Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `test/review/State/Review/RenderSpec.hs` |
+| On the diff | in `pr-review` a finding outside the diff is dropped as it is raised, and the PR reads as if it never was; a `review` keeps it | `RenderSpec.hs`, `ReviewRunSpec.hs`, `test/protocol/State/Protocol/AttemptSpec.hs` |
 | Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
 ## Consequences
@@ -205,8 +242,12 @@ Test paths are under `programs/agents/kernel/` unless named in full.
   standalone review spawns only the skeptic before it.
 - `pr-review` trades recall for precision. A real Blocker the verifier
   cannot settle is not posted inline, and a real secret in a test fixture
-  posts as Minor.
+  posts as Minor. A real finding cited outside the diff is lost to the PR.
 - Known gaps:
+  - A pre-existing issue within 3 lines of a change can still post: its
+    location cannot tell it apart.
+  - A file only renamed, or with only its mode changed, has no hunk, so all
+    its findings are inside.
   - Rust doctests and other in-file tests outside a `#[cfg(test)]` hunk
     are not detected as test code.
   - Low Fuel's slot cap leaves little room for shards: every locked lane

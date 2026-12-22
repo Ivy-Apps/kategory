@@ -8,6 +8,8 @@ module State.Protocol.Attempt (
     attemptCtx,
     Settled (..),
     settleAttempt,
+    citedPlaces,
+    kernelDrop,
     verdictsOf,
     Checked (..),
     settleVerdicts,
@@ -17,7 +19,7 @@ module State.Protocol.Attempt (
     cover,
 ) where
 
-import Data.Foldable (toList)
+import Data.Foldable (fold, toList)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -38,7 +40,18 @@ import State.Protocol.Handback (
     tokenPayload,
  )
 import State.Requirement.Id (RequirementId)
-import State.Review.Finding (Finding (..), FindingId, Path, findingIdText)
+import State.Review.DiffLines (Sections, sourcePlace)
+import State.Review.Finding (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
+    Finding (..),
+    FindingId,
+    Location,
+    Path,
+    findingIdText,
+ )
 import State.Review.Handback (
     Concern (..),
     Repair,
@@ -47,14 +60,16 @@ import State.Review.Handback (
     VerdictError (..),
     foundFinding,
     foundRepairs,
+    movedTo,
     omission,
     parseBlock,
     parseVerdicts,
     renderBlockError,
     verdictRepairs,
  )
-import State.Review.Log (DiffFile (..), Raise (..), RaisedIn (..), ReviewLog)
+import State.Review.Log (Raise (..), RaisedIn (..), ReviewLog)
 import State.Review.Log qualified as Log
+import State.Review.Render (Hunks)
 import State.Review.Reviewer (Reviewer (..))
 import State.Review.Slot (Placed (..), Slot (..))
 import State.Review.Verification (Verification, VerifyRefusal, renderRefusal)
@@ -63,6 +78,7 @@ import State.Run.Event (
     Event (
         FileReviewed,
         FindingRaised,
+        FindingTriaged,
         FindingVerified,
         Observed,
         RequirementJudged
@@ -78,14 +94,18 @@ import State.Run.Observation (Observation (HandbackRepaired))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.Artifact (NonBlank, RunFlow, knownNonBlank)
 import State.Step.Fan qualified as Fan
 
 -- | What settling an attempt of a slot reads besides its hand-back.
 data AttemptCtx = AttemptCtx
     { slot :: Slot
-    , diffFiles :: Set Path
-    -- ^ The diff's files, so a path keeps or loses git's @a/@ @b/@ prefix.
+    , flow :: RunFlow
+    -- ^ The run's flow, which decides whether a finding outside the diff is dropped ('Log.outsideDiff').
+    , hunks :: Maybe Hunks
+    {- ^ The diff's hunks, once gathered ('Log.gatheredHunks'). Their files say
+    whether a path keeps or loses git's @a/@ @b/@ prefix.
+    -}
     , listed :: Set RequirementId
     -- ^ The requirements the slot judges: a group's, none for a lane.
     , freshIds :: [FindingId]
@@ -94,6 +114,8 @@ data AttemptCtx = AttemptCtx
     -- ^ The files its attempts left to read, before this one ('Log.remaining').
     , by :: Maybe SpanId
     -- ^ The span of the worker whose hand-back this is: none for one piped in by hand.
+    , sections :: Sections
+    -- ^ The diff file's sections the hand-back's lines may count ('sourcePlace'): none when not read.
     }
     deriving stock (Eq, Show)
 
@@ -104,14 +126,22 @@ graph refuses or ignores. A level that leaves unread files unread
 stay in the review's unread list ('Log.uncovered').
 -}
 attemptCtx ::
-    Fuel -> ReviewLog -> ReviewerWork -> Slot -> Maybe SpanId -> Maybe AttemptCtx
-attemptCtx fuel log' work slot by =
+    RunFlow ->
+    Fuel ->
+    ReviewLog ->
+    ReviewerWork ->
+    Slot ->
+    Maybe SpanId ->
+    Sections ->
+    Maybe AttemptCtx
+attemptCtx flow fuel log' work slot by sections =
     either (const Nothing) (Just . ctxOf) (Work.known Reviewer.kind slot work)
   where
     ctxOf placed =
         AttemptCtx
             { slot
-            , diffFiles = Set.fromList (map (.path) (Log.diffFiles log'))
+            , flow
+            , hunks = Log.gatheredHunks log'
             , listed = case placed.reviewer of
                 Locked _ -> Set.empty
                 Grouped _ requirements -> Set.fromList (toList requirements)
@@ -120,6 +150,7 @@ attemptCtx fuel log' work slot by =
                 Fuel.LeaveUnread -> Log.NeverHandsOver
                 Fuel.HandToSuccessor -> Log.remaining slot log'
             , by
+            , sections
             }
 
 {- | Who reads the files a reviewer's worker handed over unread: none, at
@@ -199,17 +230,37 @@ settleAttempt ctx here agent refusal message =
     )
   where
     said = fromMaybe ReadyWord (lineOneWord message)
-    (block, errors) =
-        parseBlock ctx.diffFiles ctx.listed (Text.unlines (proseLines message))
+    (written, errors) =
+        parseBlock
+            (foldMap Map.keysSet ctx.hunks)
+            ctx.listed
+            (Text.unlines (proseLines message))
+    block = inSource ctx written
     events = blockEvents ctx agent block
     (told, unread) = case said of
         ReadyWord -> (readWord ctx.handover block.coverage, errors)
         other -> (other, filter (not . omission) errors)
     trailers = either (pure . refusalText) (const []) (parseHandback message)
 
+-- | The block with each finding whose line counts the diff file's lines at its source line ('sourcePlace').
+inSource :: AttemptCtx -> ReviewBlock -> ReviewBlock
+inSource ctx block = block {findings = map sourced block.findings}
+  where
+    located found = (foundFinding found).location
+    source = sourcePlace ctx.sections (fold ctx.hunks) (map located block.findings)
+    sourced found = maybe found (`movedTo` found) (source (located found))
+
+-- | Where a hand-back's findings sit as written, given the diff's hunks.
+citedPlaces :: Hunks -> Text -> [Location]
+citedPlaces hunks message =
+    map ((.location) . foundFinding) block.findings
+  where
+    (block, _) = parseBlock (Map.keysSet hunks) Set.empty (Text.unlines (proseLines message))
+
 {- | The block as events: each file read, each finding under its fresh id in
 its @F<k>@ order, raised by the attempt's span, each followed by the repairs
-reading it took, then each requirement's verdict.
+reading it took and the kernel's drop of it, if any ('kernelDrop'), then
+each requirement's verdict.
 -}
 blockEvents :: AttemptCtx -> AgentRole -> ReviewBlock -> [Event]
 blockEvents ctx agent block =
@@ -219,10 +270,13 @@ blockEvents ctx agent block =
         <> concat
             ( zipWith
                 ( \fid found ->
-                    withRepairs agent fid (foundRepairs found) $
-                        FindingRaised
-                            (At (ThisRound ctx.slot.shard ctx.by))
-                            (foundFinding found) {id = fid}
+                    let finding = (foundFinding found) {id = fid}
+                     in withRepairs
+                            agent
+                            fid
+                            (foundRepairs found)
+                            (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding)
+                            <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
                 )
                 ctx.freshIds
                 (sortOn ((.id) . foundFinding) block.findings)
@@ -230,6 +284,16 @@ blockEvents ctx agent block =
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
+
+{- | The discard the kernel logs right after it raises this finding, where
+the run drops it as outside the diff ('Log.outsideDiff'): so no lead
+decides it and no verifier checks it.
+-}
+kernelDrop :: RunFlow -> Maybe Hunks -> FindingId -> Location -> Maybe Event
+kernelDrop flow hunks fid location
+    | Log.outsideDiff flow hunks location =
+        Just (FindingTriaged fid (Dropped (Discarded (Discard OutsideDiff Nothing))))
+    | otherwise = Nothing
 
 -- | An event read from an agent's hand-back about a finding, then each repair reading it took.
 withRepairs :: AgentRole -> FindingId -> [Repair] -> Event -> [Event]

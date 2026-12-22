@@ -1,4 +1,6 @@
 [
 {"role":"blockers-reviewer","finding":"1.blockers.4","repair":"exposure_unread","word":"publik"},
-{"role":"verifier","finding":"1.blockers.4","repair":"verdict_reread","line":"1.blockers.4 unproven no caller reaches it"}
+{"role":"verifier","finding":"1.blockers.4","repair":"verdict_reread","line":"1.blockers.4 unproven no caller reaches it"},
+{"role":"blockers-reviewer","finding":"1.blockers.4","repair":"place_reread","place":"src/a.ts:12:5"},
+{"role":"blockers-reviewer","finding":"1.blockers.4","repair":"place_unread","place":"src/a.ts:x"}
 ]

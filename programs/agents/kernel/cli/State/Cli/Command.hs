@@ -207,6 +207,7 @@ import State.Review.Finding (
     concernIdText,
     findingIdText,
     lineText,
+    locationText,
     parseConcernId,
     pathText,
     undecidedText,
@@ -3064,6 +3065,18 @@ triageRefused at = \case
                                 )
                 )
             )
+    Log.NotInDiff fid location ->
+        Failure
+            BadInput
+            (findingIdText fid)
+            ( locationText location
+                <> " is outside the PR's diff, and a pr-review only drops such a finding"
+            )
+            ( pure
+                ( triageAgain at ("--decide " <> findingIdText fid <> "=dropped:outside_diff")
+                    `commented` triageFlagsItHad
+                )
+            )
     Log.NoFileAtHead target path ->
         Failure
             BadInput
@@ -4569,6 +4582,7 @@ refusalCode =
         TriageRefused inner -> case inner of
             Log.NoLiveRequirement {} -> "no_live_requirement"
             Log.DuplicateNotKept {} -> "duplicate_not_kept"
+            Log.NotInDiff {} -> "not_in_diff"
             Log.NoFileAtHead {} -> "no_file_at_head"
             Log.PastFileEnd {} -> "past_file_end"
         LinkRefused _ _ inner -> case inner of

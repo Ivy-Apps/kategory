@@ -46,6 +46,7 @@ import State.Review.Cause qualified as Cause
 import State.Review.Finding (
     ConcernId,
     LineCount (..),
+    Location (InFile),
     Path,
     Undecided (OnConcern, OnFinding),
     pathText,
@@ -604,6 +605,11 @@ constructorSamples given =
                 ( Log.DuplicateNotKept
                     (OnFinding (Review.findingId "1.blockers.2"))
                     (Review.findingId "1.blockers.1")
+                )
+           , TriageRefused
+                ( Log.NotInDiff
+                    (Review.findingId "1.blockers.2")
+                    (InFile (Review.path "src/Api.hs"))
                 )
            , TriageRefused
                 ( Log.NoFileAtHead

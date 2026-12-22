@@ -11,8 +11,8 @@ Reviewed commit [9f8e7d6](https://github.com/o/r/commit/9f8e7d6c5b4a39281706f5e4
 ### Blocking (1)
 
 - 🔴 Blocker · 🐛 Bug · Confirmed
-  [The check compares the count with the wrong limit.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR36) · New
-  <!-- review-location: src/limiter.ts:36 -->
+  [The check compares the count with the wrong limit.](https://github.com/o/r/pull/1/files#diff-e5dc3bf6eb0828c0f06d81c0870634da77211acd0505554d93c3e268999e3fccR35-R37) · New
+  <!-- review-location: src/limiter.ts:35-37 -->
   <!-- review:F1.blockers.1 round:1 exposure:exposed -->
 
 <details><summary>Dropped by the verifier (3)</summary>
@@ -79,13 +79,13 @@ Subagent tokens:
 </details>
 
 
-<!-- inline comment on src/limiter.ts:36 -->
+<!-- inline comment on src/limiter.ts:35-37 -->
 
 🔴 Blocker · 🐛 Bug · Confirmed
 
 **The check compares the count with the wrong limit.**
 
-**Evidence:** `free`
+**Evidence:** `free` at `src/limiter.ts:36`
 The counter lives in memory.
 
 **Fix:** Keep the counter in Redis.
@@ -96,7 +96,7 @@ After a deploy, every client gets a fresh quota.
 
 </details>
 
-<!-- review-location: src/limiter.ts:36 -->
+<!-- review-location: src/limiter.ts:35-37 -->
 <!-- review:F1.blockers.1 round:1 exposure:exposed -->
 
 

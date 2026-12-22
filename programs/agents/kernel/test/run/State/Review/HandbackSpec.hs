@@ -21,6 +21,7 @@ import State.Review.Finding (
     FindingNo,
     Location (..),
     Path,
+    PlaceRead (..),
     Severity (..),
     Stated (..),
     atLine,
@@ -67,7 +68,9 @@ import State.Review.Handback (
     VerdictRead (..),
     asStated,
     exampleBlock,
+    findingBlocks,
     foundFinding,
+    foundRepairs,
     keyLine,
     parseBlock,
     parseVerdicts,
@@ -798,7 +801,8 @@ spec = describe "State.Review.Handback" $ do
                 (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
                 ["   Exposure: public", "   Exposure:"]
                 `shouldBe` map
-                    (\word' -> ok (readAs [readFinding blankName (ExposureUnnamed word')]))
+                    ( \word' -> ok (readAs [readFinding blankName PlaceAsWritten (ExposureUnnamed word')])
+                    )
                     ["public", ""]
 
         it "reads the Exposure line's first word, the rest a gloss" $
@@ -857,10 +861,117 @@ spec = describe "State.Review.Handback" $ do
                 none
                 ( handback
                     ( coverage
-                        <> withHeader "F1 src/a.ts:42:7 Major A blank name no longer falls back"
+                        <> withHeader "F1 src/a.ts:x Major A blank name no longer falls back"
                     )
                 )
-                `shouldBe` ok (clean [blankName {location = InFile (path "src/a.ts")}])
+                `shouldBe` ok
+                    ( readAs
+                        [ readFinding
+                            blankName {location = InFile (path "src/a.ts")}
+                            (LinesUnread "src/a.ts:x")
+                            ExposureAbsent
+                        ]
+                    )
+
+        it "reads no line from a title that only opens like one" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader . ("F1 " <>))
+                [ "Major src/a.ts L2 cache goes stale"
+                , "Major src/a.ts: 3 callers break"
+                , "Major src/a.ts: 3 minor callers break"
+                , "Major src/a.ts 12 callers break"
+                ]
+                `shouldBe` map
+                    ( \title ->
+                        ok
+                            ( clean
+                                [blankName {location = InFile (path "src/a.ts"), title = text title}]
+                            )
+                    )
+                    [ "L2 cache goes stale"
+                    , "3 callers break"
+                    , "3 minor callers break"
+                    , "12 callers break"
+                    ]
+
+        it "reads a line alone before an Exposure and its severity" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withHeader
+                            "F1 src/a.ts L42 Exposure: Published Major A blank name no longer falls back"
+                    )
+                )
+                `shouldBe` ok
+                    ( readAs
+                        [ readFinding
+                            blankName
+                            (PlaceSlipped "src/a.ts L42")
+                            (ExposureNamed Published)
+                        ]
+                    )
+
+        it "reads a spaced range before the severity, and only its start before a title" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader . ("F1 " <>))
+                [ "src/a.ts:42 - 45 Major A blank name no longer falls back"
+                , "Major src/a.ts:42 to 45 callers"
+                ]
+                `shouldBe` [ ok
+                                ( readAs
+                                    [ readFinding
+                                        blankName
+                                            { location =
+                                                AtLines (path "src/a.ts") (spanning (line 42) (line 45))
+                                            }
+                                        (PlaceSlipped "src/a.ts:42 - 45")
+                                        ExposureAbsent
+                                    ]
+                                )
+                           , ok (clean [blankName {title = text "to 45 callers"}])
+                           ]
+
+        it
+            "reads the line out of a slipped place, the place as written kept as a repair"
+            $ map
+                ( \place ->
+                    parseBlock diff none . handback $
+                        coverage
+                            <> withHeader (blankNameAt place)
+                )
+                slippedPlaces
+                `shouldBe` map
+                    ( \place -> ok (readAs [readFinding blankName (PlaceSlipped place) ExposureAbsent])
+                    )
+                    slippedPlaces
+
+        it "reads a slipped place after the severity, the title whole" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withHeader
+                            "F1 Major src/a.ts (line 42): A blank name no longer falls back"
+                    )
+                )
+                `shouldBe` ok
+                    ( readAs
+                        [ readFinding blankName (PlaceSlipped "src/a.ts (line 42):") ExposureAbsent
+                        ]
+                    )
+
+        it
+            "logs a repair for a slipped place and for an unread Exposure, each as written"
+            $ foundRepairs
+                (readFinding blankName (PlaceSlipped "src/a.ts:42:7") (ExposureUnnamed "publik"))
+                `shouldBe` [PlaceReread "src/a.ts:42:7", ExposureUnread "publik"]
+
+        it "logs a repair for a place whose lines do not read, as written" $
+            foundRepairs (readFinding blankName (LinesUnread "src/a.ts:x") ExposureAbsent)
+                `shouldBe` [PlaceUnread "src/a.ts:x"]
 
         it
             "keeps every bullet: one with a path-like place as a finding, the rest an error as written"
@@ -947,6 +1058,39 @@ spec = describe "State.Review.Handback" $ do
                 )
                 `shouldBe` ok (clean [blankName])
 
+        it "reads a path past what stands before its one diff file" $
+            map
+                (parseBlock diff none . handback . (coverage <>) . withHeader . blankNameAt)
+                [ "./src/a.ts:42"
+                , "./b/src/a.ts:42"
+                , "/home/me/repo/src/a.ts:42"
+                , "repo/src/a.ts:42"
+                , "w/src/a.ts:42"
+                ]
+                `shouldBe` replicate 5 (ok (clean [blankName]))
+
+        it "keeps a path that may name another file than the diff's" $
+            map
+                ( \(files, place) ->
+                    map ((.location) . foundFinding)
+                        . (.findings)
+                        . fst
+                        . parseBlock (Set.fromList (map path files)) none
+                        . handback
+                        . (coverage <>)
+                        $ withHeader ("F1 " <> place <> " Major A title")
+                )
+                [ (["README.md"], "docs/README.md")
+                , (["src/a.ts", "x/src/a.ts"], "/repo/x/src/a.ts")
+                , (["src/a.ts"], "/repo/src/other.ts")
+                , (["b/src/a.ts", "src/a.ts"], "./b/src/a.ts")
+                ]
+                `shouldBe` [ [InFile (path "docs/README.md")]
+                           , [InFile (path "/repo/x/src/a.ts")]
+                           , [InFile (path "/repo/src/other.ts")]
+                           , [InFile (path "b/src/a.ts")]
+                           ]
+
         it "keeps an a/ path that is a diff file" $
             parseBlock
                 (Set.fromList [path "a/b.ts"])
@@ -1030,6 +1174,13 @@ spec = describe "State.Review.Handback" $ do
                                )
                            , (clean [], [MissingSection Findings])
                            ]
+
+    describe "findingBlocks" $
+        it "reads a path past git's prefix or a ./, as a hand-back's does" $
+            map
+                (findingBlocks diff . Text.unlines . drop 1 . withHeader . blankNameAt)
+                ["src/a.ts:42", "b/src/a.ts:42", "./src/a.ts:42", "/repo/src/a.ts:42"]
+                `shouldBe` replicate 4 (Right (blankName :| []))
 
     describe "renderBlock" $ do
         it "is read back as the block it renders" . hedgehog $ do
@@ -1132,6 +1283,37 @@ finding =
     , "   The new arm matches only a missing name."
     , "   Fix: Match a blank name again."
     ]
+
+-- | Near-misses of 'blankName''s place, in one word and in more.
+slippedPlaces :: [Text]
+slippedPlaces =
+    [ "src/a.ts:42:7"
+    , "src/a.ts:L42"
+    , "src/a.ts:42,57"
+    , "src/a.ts:42,"
+    , "src/a.ts line 42"
+    , "src/a.ts (line 42)"
+    , "`src/a.ts`, line 42:"
+    , "src/a.ts: 42"
+    , "src/a.ts L42"
+    , "src/a.ts 42"
+    , "src/a.ts (L42)"
+    , "src/a.ts:l42"
+    , "src/a.ts at line 42"
+    , "src/a.ts on line 42"
+    , "src/a.ts:line 42"
+    , "src/a.ts(42,7)"
+    , "(src/a.ts:42)"
+    , "(src/a.ts line 42)"
+    , "[src/a.ts:42]"
+    , "[src/a.ts:42](src/a.ts#L42)"
+    , "\"src/a.ts:42\""
+    , "'src/a.ts':42"
+    ]
+
+-- | 'finding''s header at another place.
+blankNameAt :: Text -> Text
+blankNameAt place = "F1 " <> place <> " Major A blank name no longer falls back"
 
 -- | 'finding' under another header line.
 withHeader :: Text -> [Text]
@@ -1310,6 +1492,13 @@ genAnyLine =
                 , "src/a.ts"
                 , ":3"
                 , "#L2-L4"
+                , ":12:5"
+                , " (line 12) "
+                , "(src/a.ts"
+                , " L12"
+                , " - 15"
+                , "["
+                , ")"
                 , " Major "
                 , "Critical "
                 , "   "
@@ -1461,6 +1650,14 @@ slips =
         )
     ,
         ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3, b.yml:4 fix kept"
+        , reread reachedTwo
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml:3:5 fix kept"
+        , reread reached
+        )
+    ,
+        ( "1.blockers.1 proven blocker at a.yml:18 \"q\" reach a.yml line 3 b.yml:4 fix kept"
         , reread reachedTwo
         )
     ,
