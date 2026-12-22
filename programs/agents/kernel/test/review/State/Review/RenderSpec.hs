@@ -1390,12 +1390,21 @@ spec = describe "State.Review.Render" $ do
                     ).summary
                in map
                     (`Text.isInfixOf` summary)
-                    [ "**Disputed**: The limit resets"
+                    [ "<summary>Discarded (1)</summary>\n\n- **Disputed**: The limit resets"
                     , "src/limiter.ts:32"
                     , "- Discarded: 1"
                     , "This round: 1 raised → 0 kept"
                     ]
                     `shouldBe` [True, False, True, True]
+        it "keeps a requirement's Not met reason beside a finding outside the diff" $
+            let view =
+                    (viewOf [(resets, Dropped (Discarded (Discard OutsideDiff Nothing)))])
+                        { flow = PrReview
+                        , requirements =
+                            Map.singleton (rid "R1") (NotMet, Just (text "The limit resets."))
+                        }
+             in summaryOf (rendered limiterHunks view)
+                    `shouldSatisfy` Text.isInfixOf "Not met · R1: The limit resets."
         it
             "posts a Proven Potential finding as Confirmed, with the lines its assumption holds at, and reads it back"
             $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline

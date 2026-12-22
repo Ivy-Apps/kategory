@@ -181,7 +181,7 @@ spec = describe "the texts that need no run" $ do
                 onlyIn xs ys = (\\) <$> briefIn xs <*> briefIn ys
             onlyIn PrReview Review
                 `shouldBe` Right
-                    [ "Give each finding a line the diff shows. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
+                    [ "Give each finding a line of the new file the diff shows; for a deleted line, the nearest line left in its hunk. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
                     ]
             onlyIn Review PrReview `shouldBe` Right []
 
