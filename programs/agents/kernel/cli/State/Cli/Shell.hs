@@ -1402,6 +1402,7 @@ reviewerTold ::
     ([Event], Event.Told)
 reviewerTold stamp run role reviewer by message =
     case Attempt.attemptCtx
+        run.state.start.flow
         (Fold.fuelOf run.state)
         run.state.review
         run.state.reviewers
@@ -4884,12 +4885,14 @@ reviewerAlready rejected reviewer move = case (move, Map.lookup reviewer rejecte
     named what = "reviewer " <> slotText reviewer <> " " <> what
 
 {- | The findings the lead raises from a concern, read strictly
-('findingBlocks'), each naming it, as 'ReviewLog.raiseFrom' places them.
+('findingBlocks'), each naming it, as 'ReviewLog.raiseFrom' places them,
+each followed by the kernel's drop of it, if any ('Attempt.kernelDrop').
 Refused, writing nothing, for blocks that do not all read, and as
 'ReviewLog.raiseFrom' refuses.
 -}
-raisedFrom :: ReviewLog.ReviewLog -> ConcernId -> Text -> Either Unplanned Plan
-raisedFrom review cid input = case findingBlocks diffPaths input of
+raisedFrom ::
+    RunFlow -> ReviewLog.ReviewLog -> ConcernId -> Text -> Either Unplanned Plan
+raisedFrom flow review cid input = case findingBlocks diffPaths input of
     Left why ->
         Left
             ( Told
@@ -4902,8 +4905,11 @@ raisedFrom review cid input = case findingBlocks diffPaths input of
             )
     Right findings -> case ReviewLog.raiseFrom cid findings review of
         Left refusal -> Left (Refusing (FoldRefused (Fold.ReviewRefused refusal)))
-        Right raises -> Right (Plan (map (uncurry FindingRaised) raises) (const recorded))
+        Right raises -> Right (Plan (concatMap logged raises) (const recorded))
   where
+    logged (raise, finding) =
+        FindingRaised raise finding
+            : toList (Attempt.kernelDrop flow (ReviewLog.gatheredHunks review) finding)
     diffPaths = Set.fromList (map (.path) (ReviewLog.diffFiles review))
 
 {- | Why a @review_plan.done@ planting these reviewers is refused: its plan
@@ -5074,6 +5080,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     Record (Triaging findings concerns _ _)
         | Just refusal <-
             ReviewLog.triageRefusal
+                state.start.flow
                 (map fst (Requirement.live reviewed))
                 state.review
                 findings
@@ -5255,7 +5262,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     MoveEpic epic move ->
         Right
             (Plan [EpicMoved epic move] (\after _ -> printed (epicMoved after epic move)))
-    RaiseFrom cid findings -> raisedFrom state.review cid findings
+    RaiseFrom cid findings -> raisedFrom state.start.flow state.review cid findings
     Override target why -> Right (Plan [Overridden target why] (const recorded))
     Void n why -> Right (Plan [Voided n why] (const recorded))
     AskOwn kind how text labels -> do

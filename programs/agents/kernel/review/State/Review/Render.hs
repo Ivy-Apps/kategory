@@ -29,6 +29,8 @@ module State.Review.Render (
     Posting (..),
     placement,
     anchored,
+    Place (..),
+    place,
     codeSpan,
     permalink,
     PostedBullet (..),
@@ -417,8 +419,8 @@ placesBlock link (anchor :| members) = case members of
             )
   where
     group = anchor : members
-    listed = withinBytes placesCap (map place (take placesShown group))
-    place kept =
+    listed = withinBytes placesCap (map placeLine (take placesShown group))
+    placeLine kept =
         "- ["
             <> codeSpan (locationText kept.finding.location)
             <> "]("
@@ -571,6 +573,31 @@ anchored hunks current finding = case origin current finding.id of
 
 holds :: Hunk -> Line -> Bool
 holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+
+-- | Whether a location is in the diff ('place').
+data Place = Inside | Outside
+    deriving stock (Eq, Show)
+
+{- | Lines are inside when they share one with a hunk, its context lines
+included, as reviewdog's @-filter-mode diff_context@ has it; a location with
+no line, or in a file not in the diff, is outside. One deviation: anywhere
+in a file of the diff whose hunks hold no line (deleted, binary, or @-diff@
+in @.gitattributes@) is inside, or a PR could silence its own review with
+one attribute line.
+-}
+place :: Hunks -> Location -> Place
+place hunks location = case filter ((> 0) . (.count)) <$> Map.lookup (locationPath location) hunks of
+    Nothing -> Outside
+    Just [] -> Inside
+    Just holding -> case location of
+        InFile _ -> Outside
+        AtLines _ lines'
+            | any (overlaps lines') holding -> Inside
+            | otherwise -> Outside
+  where
+    overlaps lines' hunk =
+        hunk.start <= lineNumber (linesEnd lines')
+            && lineNumber (linesStart lines') < hunk.start + hunk.count
 
 {- | The hunk line nearest the target, the earlier on a tie: the target itself
 when a hunk holds it. Nothing when the hunks hold no line.

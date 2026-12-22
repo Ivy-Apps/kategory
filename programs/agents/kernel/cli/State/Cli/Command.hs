@@ -4569,6 +4569,7 @@ refusalCode =
         TriageRefused inner -> case inner of
             Log.NoLiveRequirement {} -> "no_live_requirement"
             Log.DuplicateNotKept {} -> "duplicate_not_kept"
+            Log.NotInDiff {} -> "not_in_diff"
             Log.NoFileAtHead {} -> "no_file_at_head"
             Log.PastFileEnd {} -> "past_file_end"
         LinkRefused _ _ inner -> case inner of

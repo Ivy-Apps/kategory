@@ -606,6 +606,11 @@ constructorSamples given =
                     (Review.findingId "1.blockers.1")
                 )
            , TriageRefused
+                ( Log.NotInDiff
+                    (Review.findingId "1.blockers.2")
+                    (InFile (Review.path "src/Api.hs"))
+                )
+           , TriageRefused
                 ( Log.NoFileAtHead
                     (OnConcern (Review.concernId "1.blockers.c1"))
                     (Review.path "src/Gone.hs")
