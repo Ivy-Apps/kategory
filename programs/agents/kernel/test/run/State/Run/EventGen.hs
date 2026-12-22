@@ -468,6 +468,7 @@ genRepair :: Gen Repair
 genRepair =
     Gen.choice
         [ PlaceReread <$> genText
+        , PlaceUnread <$> genText
         , ExposureUnread <$> genText
         , VerdictReread <$> genText
         ]
