@@ -440,7 +440,9 @@ readLocation raw = case readPlace null (Text.words raw) of
 data PlaceRead
     = -- | In a form 'citedPlace' takes.
       PlaceAsWritten
-    | -- | Only once its slips were read past ('slippedPlace'), the words as written.
+    | {- | Only once its slips were read past ('slippedPlace'), or its lines were
+      moved from the diff file's to the source's, the words as written.
+      -}
       PlaceSlipped Text
     | -- | As its whole file, though lines were written: none could be read, the words as written.
       LinesUnread Text

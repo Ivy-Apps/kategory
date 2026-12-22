@@ -102,6 +102,7 @@ library review
     State.Review.Cause
     State.Review.Clamp
     State.Review.Conversation
+    State.Review.DiffLines
     State.Review.Fence
     State.Review.Finding
     State.Review.Gather
@@ -483,6 +484,7 @@ library review-testlib
     State.Review.AdrSpec
     State.Review.ClampSpec
     State.Review.ConversationSpec
+    State.Review.DiffLinesSpec
     State.Review.FindingSpec
     State.Review.GatherSpec
     State.Review.NoiseSpec
