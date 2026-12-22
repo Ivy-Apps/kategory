@@ -67,6 +67,7 @@ import State.Review.Finding (
     FindingNo,
     Location (..),
     Path,
+    PlaceRead (..),
     Severity (..),
     Stated (..),
     atLine,
@@ -88,6 +89,7 @@ import State.Review.Finding (
     parseSeverity,
     pathText,
     readLocation,
+    readPlace,
     severityText,
  )
 import State.Review.Verification (
@@ -126,11 +128,12 @@ data ReviewBlock = ReviewBlock
     }
     deriving stock (Eq, Show)
 
-{- | A finding as read, beside what its @Exposure:@ key gave. Built by
+{- | A finding as read, beside how its place read and what its @Exposure:@
+key gave. Built by
 'readFinding' or 'asStated' alone, so the finding's 'Stated' always derives
 from that read: an unread word never sits beside a stated Exposure.
 -}
-data ReadFinding = ReadFinding (Finding FindingNo) ExposureRead
+data ReadFinding = ReadFinding (Finding FindingNo) PlaceRead ExposureRead
     deriving stock (Eq, Show)
 
 -- | What a finding's @Exposure:@ key gave.
@@ -146,8 +149,8 @@ data ExposureRead
     deriving stock (Eq, Show)
 
 -- | The finding, its Exposure set from the read.
-readFinding :: Finding FindingNo -> ExposureRead -> ReadFinding
-readFinding finding read' = ReadFinding finding {exposure = statedOf read'} read'
+readFinding :: Finding FindingNo -> PlaceRead -> ExposureRead -> ReadFinding
+readFinding finding placed read' = ReadFinding finding {exposure = statedOf read'} placed read'
   where
     statedOf = \case
         ExposureAbsent -> Unstated
@@ -156,31 +159,39 @@ readFinding finding read' = ReadFinding finding {exposure = statedOf read'} read
 
 -- | The finding as its Exposure says, read with no repair.
 asStated :: Finding FindingNo -> ReadFinding
-asStated finding = readFinding finding $ case finding.exposure of
+asStated finding = readFinding finding PlaceAsWritten $ case finding.exposure of
     Stated given -> ExposureNamed given
     Unstated -> ExposureAbsent
 
 foundFinding :: ReadFinding -> Finding FindingNo
-foundFinding (ReadFinding finding _) = finding
+foundFinding (ReadFinding finding _ _) = finding
 
 -- | The repairs reading the finding took.
 foundRepairs :: ReadFinding -> [Repair]
-foundRepairs (ReadFinding _ read') = case read' of
-    ExposureAbsent -> []
-    ExposureNamed _ -> []
-    ExposureUnnamed written -> [ExposureUnread written]
+foundRepairs (ReadFinding _ placed read') = placeRepairs <> exposureRepairs
+  where
+    placeRepairs = case placed of
+        PlaceAsWritten -> []
+        PlaceSlipped written -> [PlaceReread written]
+    exposureRepairs = case read' of
+        ExposureAbsent -> []
+        ExposureNamed _ -> []
+        ExposureUnnamed written -> [ExposureUnread written]
 
--- | The read with its finding changed, its Exposure kept from the read.
+-- | The read with its finding changed, its place's read and its Exposure kept.
 onFinding ::
     (Finding FindingNo -> Finding FindingNo) -> ReadFinding -> ReadFinding
-onFinding change (ReadFinding finding read') = readFinding (change finding) read'
+onFinding change (ReadFinding finding placed read') =
+    readFinding (change finding) placed read'
 
 {- | What the kernel changed to read a finding, which the finding keeps:
 unlike a 'BlockError', nothing is left unread. The run logs each
 ("State.Run.Observation"'s @HandbackRepaired@).
 -}
 data Repair
-    = {- | An @Exposure:@ key whose word names no 'Exposure', as written: the
+    = -- | A finding's place whose lines read only past its slips, as written.
+      PlaceReread Text
+    | {- | An @Exposure:@ key whose word names no 'Exposure', as written: the
       finding reads as 'Unstated'.
       -}
       ExposureUnread Text
@@ -189,17 +200,19 @@ data Repair
     deriving stock (Eq, Show)
 
 -- | A repair's case, its fields dropped.
-data RepairCase = ExposureUnreadCase | VerdictRereadCase
+data RepairCase = PlaceRereadCase | ExposureUnreadCase | VerdictRereadCase
     deriving stock (Eq, Show, Enum, Bounded)
 
 repairCase :: Repair -> RepairCase
 repairCase = \case
+    PlaceReread _ -> PlaceRereadCase
     ExposureUnread _ -> ExposureUnreadCase
     VerdictReread _ -> VerdictRereadCase
 
 -- | As the log spells it: a stable, low-cardinality code.
 repairCaseText :: RepairCase -> Text
 repairCaseText = \case
+    PlaceRereadCase -> "place_reread"
     ExposureUnreadCase -> "exposure_unread"
     VerdictRereadCase -> "verdict_reread"
 
@@ -244,8 +257,9 @@ block or kept, as written, in an error. It tolerates what reviewers write:
   @`src/a.ts`@, @src/a.ts:12@.
 * A finding header may be a CommonMark bullet, @- F1@, @* F1@ or @+ F1@, or
   bold, @**F1**@.
-* A finding's place reads leniently ('readLocation'): a line range, a
-  GitHub anchor, backticks, or a path whose lines do not read.
+* A finding's place reads leniently ('readPlace'): a line range, a GitHub
+  anchor, backticks, or a path whose lines do not read. A slipped line,
+  @src/a.ts:12:5@ or @src/a.ts (line 12)@, reads as that line, a 'Repair'.
 * A finding bullet with no severity, title, why or @Fix:@ line is kept
   with a neutral stand-in for each ('findingOf'); with no severity, its
   header is an error too, so triage rates it. One with no path-like place
@@ -443,7 +457,8 @@ indented lines: the why, then the @Fix:@ line, beside what its Exposure
 read gave. A further line goes on with the one above it. Only a header with
 no path-like word reads as no finding: a part left out takes a neutral
 stand-in triage corrects, so no finding is lost. The place is the first
-path-like word ('pathLike'). The severity is the word after it, a name or
+path-like word ('pathLike'), with the words after it that give its line
+('readPlace'). The severity is the word after it, a name or
 a synonym ('severityAfterPlace'), else a severity name before it, else
 Minor, 'Unrated'; the other words make the title, and a missing title is
 the header as written; a missing why or fix says so. The Exposure is the
@@ -455,7 +470,7 @@ findingOf :: Set Path -> Text -> [Text] -> Maybe (ReadFinding, Rating)
 findingOf known header body = do
     let (k, afterK) = word header
     no <- Text.stripPrefix "F" k >>= parseFindingNo
-    (before, location, afterPlace) <- splitAtFirst place (Text.words afterK)
+    (before, (location, placed), afterPlace) <- splitWhere place (Text.words afterK)
     let (inHeader, after) = headerExposure afterPlace
         ((severity, rating), titleWords) = case after of
             rated : rest | Just given <- severityAfterPlace rated -> ((given, Rated), before <> rest)
@@ -481,6 +496,7 @@ findingOf known header body = do
                 , -- 'readFinding' sets it from the read.
                   exposure = Unstated
                 }
+            placed
             exposure
         , rating
         )
@@ -490,10 +506,10 @@ findingOf known header body = do
         Just (above, fixLine, more) -> (above, Just (fixLine : more))
         Nothing -> (unkeyed, Nothing)
     joined = parseNonBlank . Text.strip . Text.unwords
-    place written = do
-        location <- readLocation written
+    place words' = do
+        (location, placed, after) <- readPlace words'
         guard (pathLike known (locationPath location))
-        pure location
+        pure ((location, placed), after)
     severityWord = parseSeverity . bareWord
 
 {- | The Exposure a header names with its key right after the place,
@@ -576,13 +592,20 @@ pathLike known file =
 
 -- | The items before the first that reads, what it reads as, and the items after it.
 splitAtFirst :: (a -> Maybe b) -> [a] -> Maybe ([a], b, [a])
-splitAtFirst readItem = go []
+splitAtFirst readItem = splitWhere $ \case
+    [] -> Nothing
+    item : rest -> (,rest) <$> readItem item
+
+{- | 'splitAtFirst' for a read that may take several items: it is given the
+items from each on, and gives those it leaves.
+-}
+splitWhere :: ([a] -> Maybe (b, [a])) -> [a] -> Maybe ([a], b, [a])
+splitWhere readFront = go []
   where
-    go seen = \case
-        [] -> Nothing
-        item : rest -> case readItem item of
-            Just read' -> Just (reverse seen, read', rest)
-            Nothing -> go (item : seen) rest
+    go seen items = case (readFront items, items) of
+        (Just (read', rest), _) -> Just (reverse seen, read', rest)
+        (Nothing, item : rest) -> go (item : seen) rest
+        (Nothing, []) -> Nothing
 
 {- | The first verdict on each listed id under Requirements, and an error
 for each other line: one that is no verdict, a verdict given again or on an
