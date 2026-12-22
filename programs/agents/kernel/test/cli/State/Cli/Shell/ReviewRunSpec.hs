@@ -1672,6 +1672,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             unchanged `shouldBe` droppedOutside (drop 1 fourIds)
             (again.code, again.err) `shouldBe` (0, [])
 
+        it "can be dropped as fixed in a pr-review when an earlier round posted it" $ \world -> do
+            atPrReviewPlaces [] world
+            editLog
+                world
+                (appendEvent (FindingRaised (Log.At (Log.PostedIn (Review.round' 1))) earlier))
+            ran <-
+                state
+                    world
+                    (["record", "triage.done", "--decide", "1.tests.1=dropped:fixed"] <> verdicts)
+            rows <- logRows world
+
+            (ran.code, ran.err) `shouldBe` (0, [])
+            triagedAs rows `shouldBe` [(Just "1.tests.1", Just "fixed")]
+
         it "can be kept in a review after the lead dropped it as outside_diff" $ \world -> do
             atReviewPlaces ["--child"] (take 1 (drop 1 fourPlaces)) world
             let decide decision =

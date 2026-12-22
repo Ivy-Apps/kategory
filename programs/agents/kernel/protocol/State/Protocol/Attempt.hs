@@ -64,7 +64,7 @@ import State.Review.Handback (
     renderBlockError,
     verdictRepairs,
  )
-import State.Review.Log (DiffFile (..), Raise (..), RaisedIn (..), ReviewLog)
+import State.Review.Log (Raise (..), RaisedIn (..), ReviewLog)
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunks)
 import State.Review.Reviewer (Reviewer (..))
@@ -97,12 +97,12 @@ import State.Step.Fan qualified as Fan
 -- | What settling an attempt of a slot reads besides its hand-back.
 data AttemptCtx = AttemptCtx
     { slot :: Slot
-    , diffFiles :: Set Path
-    -- ^ The diff's files, so a path keeps or loses git's @a/@ @b/@ prefix.
     , flow :: RunFlow
     -- ^ The run's flow, which decides whether a finding outside the diff is dropped ('Log.outsideDiff').
     , hunks :: Maybe Hunks
-    -- ^ The diff's hunks, once gathered ('Log.gatheredHunks').
+    {- ^ The diff's hunks, once gathered ('Log.gatheredHunks'). Their files say
+    whether a path keeps or loses git's @a/@ @b/@ prefix.
+    -}
     , listed :: Set RequirementId
     -- ^ The requirements the slot judges: a group's, none for a lane.
     , freshIds :: [FindingId]
@@ -134,7 +134,6 @@ attemptCtx flow fuel log' work slot by =
     ctxOf placed =
         AttemptCtx
             { slot
-            , diffFiles = Set.fromList (map (.path) (Log.diffFiles log'))
             , flow
             , hunks = Log.gatheredHunks log'
             , listed = case placed.reviewer of
@@ -225,7 +224,10 @@ settleAttempt ctx here agent refusal message =
   where
     said = fromMaybe ReadyWord (lineOneWord message)
     (block, errors) =
-        parseBlock ctx.diffFiles ctx.listed (Text.unlines (proseLines message))
+        parseBlock
+            (foldMap Map.keysSet ctx.hunks)
+            ctx.listed
+            (Text.unlines (proseLines message))
     events = blockEvents ctx agent block
     (told, unread) = case said of
         ReadyWord -> (readWord ctx.handover block.coverage, errors)

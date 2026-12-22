@@ -340,7 +340,6 @@ spec = describe "State.Protocol.Attempt" $ do
         settle
             AttemptCtx
                 { slot = group'
-                , diffFiles = files
                 , flow = theReview
                 , hunks = Just diffHunks
                 , listed = Set.fromList [rid "R1"]
@@ -701,7 +700,6 @@ lane :: Remaining -> AttemptCtx
 lane handover =
     AttemptCtx
         { slot = Slot blockers (Planned api)
-        , diffFiles = files
         , flow = theReview
         , hunks = Just diffHunks
         , listed = Set.empty

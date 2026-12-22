@@ -2213,9 +2213,7 @@ genLinelessHunk = (`Hunk` 0) <$> Gen.integral (Range.linear 0 30)
 
 -- | A line or a range near the lines 'genHoldingHunks' covers.
 genNearLines :: Gen Lines
-genNearLines = Gen.choice [oneLine <$> genNear, spanning <$> genNear <*> genNear]
-  where
-    genNear = line <$> Gen.integral (Range.linear 1 40)
+genNearLines = Gen.choice [oneLine <$> genAnyLine, spanning <$> genAnyLine <*> genAnyLine]
 
 genPlaceIn :: Path -> Gen Location
 genPlaceIn file = Gen.choice [pure (InFile file), AtLines file <$> genNearLines]
