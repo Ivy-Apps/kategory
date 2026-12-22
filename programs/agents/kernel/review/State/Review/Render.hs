@@ -105,6 +105,7 @@ import State.Review.Finding (
     coveragePercent,
     dropReasonCase,
     dropReasonCaseLabel,
+    dropsOutside,
     firstRound,
     judgementVerdict,
     lineFrom,
@@ -322,7 +323,31 @@ reviewParts hunks view =
 
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
-spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks view) view)
+spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks shown) shown)
+  where
+    shown = postable view
+
+{- | The view a review posts: a pr-review's without this round's findings
+and concerns discarded as outside the diff, by the kernel or the lead, so
+the PR neither lists nor counts them. An earlier round's finding stays: the
+PR already shows it.
+-}
+postable :: ReviewView -> ReviewView
+postable view = case view.flow of
+    Review -> view
+    PrReview ->
+        view
+            { findings =
+                [ entry
+                | entry@(finding, decision) <- view.findings
+                , origin view.round finding.id /= ThisRound || not (dropsOutside decision)
+                ]
+            , discardedConcerns =
+                [ entry
+                | entry@(_, discard) <- view.discardedConcerns
+                , not (dropsOutside (Dropped (Discarded discard)))
+                ]
+            }
 
 {- | The comments a kept finding's bullet carries. The Review flow posts one
 per finding. A pr-review posts one per group of repeats ('repeats'), on its
@@ -485,10 +510,12 @@ keptFindings view =
 
 {- | The one point a kept finding meets its verification: its treatment by
 the view's flow ('treatment', 'prTreatment'), and a counted Proven one's
-location moved to its evidence's line, which the verifier quoted, and its
-category 'confirmed'. Every other finding, a pr-review's Proven Potential
-one with no reach among them, keeps the reviewer's location and category.
-The treatment reads triage's category.
+category 'confirmed'. In an engineer's child review that one's location moves
+to its evidence's line, which the verifier quoted. A pr-review keeps the
+reviewer's, the one proven inside the diff ('place'), as the evidence may be
+off it. Every other finding, a pr-review's Proven Potential one with no reach
+among them, keeps the reviewer's location and category. The treatment reads
+triage's category.
 -}
 keptFinding :: ReviewView -> Finding FindingId -> Severity -> Category -> Kept
 keptFinding view finding severity category =
@@ -511,7 +538,11 @@ keptFinding view finding severity category =
                 checked
     (location, shownCategory) = case treated of
         Treatment.Counts _ _ evidence _ ->
-            (atLine evidence.path evidence.line, confirmed category)
+            ( case view.flow of
+                Review -> atLine evidence.path evidence.line
+                PrReview -> finding.location
+            , confirmed category
+            )
         Treatment.CountsPending _ -> (finding.location, category)
         Treatment.CountsUnchecked _ _ -> (finding.location, category)
         Treatment.Flagged _ -> (finding.location, category)
@@ -1380,11 +1411,12 @@ spenderCount spender n = case spender of
     Verifiers -> counted n "verifier" "verifiers"
 
 {- | @This round: 12 raised → 9 kept → 3 proven · 6 unchecked@. Raised:
-this round's findings, whatever the lead decided, and the reviewers'
-concerns it discarded, as the Discarded section lists them; a concern the
-lead raised as a finding counts once, as that finding. Kept: this round's
-kept findings, each in one bucket by its verifier's verdict, so the buckets
-sum to it. Earlier rounds' findings, carried in the view, count nowhere.
+this round's findings, whatever the decision, and the reviewers' concerns the
+lead discarded, as the Discarded section lists them, so none 'postable' hides;
+a concern the lead raised as a finding counts once, as that finding. Kept:
+this round's kept findings, each in one bucket by its verifier's verdict, so
+the buckets sum to it. Earlier rounds' findings, carried in the view, count
+nowhere.
 -}
 funnelLine ::
     Round ->
@@ -1693,7 +1725,8 @@ rest of the why collapsed: all a bullet does not show.
 -}
 commentDetail :: Stage -> Kept -> [Text]
 commentDetail stage kept =
-    [ foldMap (<> "\n") (checkingLabel stage kept.treatment) <> reviewerText impact
+    [ foldMap (<> "\n") (checkingLabel stage kept.finding.location kept.treatment)
+        <> reviewerText impact
     , "**Fix:** " <> reviewerText kept.finding.fix
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
@@ -1742,9 +1775,10 @@ was. Never in the header, so 'parseHeader' reads every header back; reviewer
 text is one line, so a line of its own above the impact never reads as the
 impact.
 -}
-checkingLabel :: Stage -> Treatment -> Maybe Text
-checkingLabel stage = \case
-    Treatment.Counts _ _ evidence proof -> Just (evidenceLine evidence <> proofLine proof)
+checkingLabel :: Stage -> Location -> Treatment -> Maybe Text
+checkingLabel stage shown = \case
+    Treatment.Counts _ _ evidence proof ->
+        Just (evidenceLine shown evidence <> proofLine proof)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1762,12 +1796,18 @@ notVerifiedLabel = \case
     NoVerifierRan -> "*Not verified: no verifier checked it.*"
 
 {- | The line a verifier quoted as its proof, in a code span: never escaped,
-so shown as copied, but 'capped', as one head-file line may be any length.
+so shown as copied, but 'capped', as one head-file line may be any length. Its
+place follows when it is not the one the comment shows: only a pr-review's, as
+'keptFinding' shows an engineer's review at the evidence.
 -}
-evidenceLine :: Evidence -> Text
-evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
+evidenceLine :: Location -> Evidence -> Text
+evidenceLine shown evidence =
+    evidenceTitle
+        <> codeSpan (capped (nonBlankText quoted))
+        <> (if at == shown then "" else " at " <> codeSpan (locationText at))
   where
     Quote quoted = evidence.quote
+    at = atLine evidence.path evidence.line
 
 {- | Where a proven Potential finding's assumption holds: its reach, each
 location in a code span. On the evidence's line, so 'parseInline' reads the

@@ -81,6 +81,7 @@ module State.Review.Finding (
     DiscardReason (..),
     DropReasonCase (..),
     dropReasonCase,
+    dropsOutside,
     discarding,
     dropReasonCaseText,
     dropReasonCaseLabel,
@@ -689,6 +690,12 @@ discardReasonCase = \case
     FalsePositive _ _ -> FalsePositiveCase
     OutsideDiff -> OutsideDiffCase
     Disputed _ -> DisputedCase
+
+-- | Whether a decision drops its finding as outside the diff, whoever decided it.
+dropsOutside :: Decision -> Bool
+dropsOutside = \case
+    Kept _ _ -> False
+    Dropped reason -> dropReasonCase reason == OutsideDiffCase
 
 {- | Whether a drop reason discards a finding raised this round, or a
 concern: a 'Discard''s, as 'discardReasonCase' gives. Fixed and refuted say

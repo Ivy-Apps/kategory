@@ -726,6 +726,23 @@ spec = describe "State.Review.Report" $ do
 
     describe "postPlan" $ do
         it
+            "gives the poster nothing of a pr-review's finding outside the diff, which the report lists"
+            $ do
+                let kept = findingAt "2.blockers.1" inHunk Major
+                    dropped = findingAt "2.blockers.2" outsideHunk Major
+                    reportWith findings =
+                        reportOf
+                            (finished []) {flow = PrReview, findings = (kept, Kept Major Other) : findings}
+                    report = reportWith [(dropped, Dropped outsideDiff)]
+                    read' = decodePostPlan . encodeUtf8 . printed (Json fullSha)
+                read' report `shouldBe` read' (reportWith [])
+                printed (Json fullSha) report
+                    `shouldSatisfy` \json ->
+                        all
+                            (`Text.isInfixOf` json)
+                            ["\"findingId\":\"2.blockers.2\"", "\"discardReason\":\"outside_diff\""]
+                printed PlainText report `shouldSatisfy` Text.isInfixOf "1 kept, 1 dropped"
+        it
             "plans an unfinished run's verifier-proven finding inline, its verdict incomplete"
             $ do
                 let found = findingAt "2.blockers.1" inHunk Major
