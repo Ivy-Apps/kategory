@@ -717,7 +717,7 @@ reviewerBrief steps g state agent slot = do
     -- A pr-review drops a finding placed outside the diff's hunks.
     onDiffLine = \case
         Reviews PrReview _ ->
-            [ "Give each finding a line the diff shows. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
+            [ "Give each finding a line of the new file the diff shows; for a deleted line, the nearest line left in its hunk. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
             ]
         Reviews Review _ -> []
         Leads _ -> []

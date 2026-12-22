@@ -179,8 +179,10 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
 
   - Inside means its lines share one with a hunk, the 3 context lines
     included. Lines elsewhere, no line, or a file not in the diff are
-    outside. When the diff breaks code elsewhere, the reviewer cites the
-    changed line and names the broken place in the why.
+    outside. Lines are the new file's: for a deleted line, the reviewer
+    cites the nearest line left in its hunk. When the diff breaks code
+    elsewhere, the reviewer cites the changed line and names the broken
+    place in the why.
   - This is reviewdog's `-filter-mode diff_context`, with one deviation. A
     changed file whose hunks hold no line (deleted, binary, or `-diff` in
     `.gitattributes`) is inside, with or without a line. Else a pull
@@ -192,6 +194,9 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
     it (`NotInDiff`).
   - The PR neither shows nor counts this round's `outside_diff` drops, the
     kernel's or the lead's. The run log and `state report review` keep them.
+  - A requirement's Not met reason stays on the PR, even when it tells of a
+    dropped finding's defect. It answers whether the PR does what it
+    promises. It is no finding and never sets the verdict.
   - A comment sits on the reviewer's line, the one known to be inside. The
     verifier's quote names its own place when that differs.
 - **A review never asks the user.** The review-lead sits on its own rung,

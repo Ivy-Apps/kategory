@@ -330,7 +330,9 @@ spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks shown)
 {- | The view a review posts: a pr-review's without this round's findings
 and concerns discarded as outside the diff, by the kernel or the lead, so
 the PR neither lists nor counts them. An earlier round's finding stays: the
-PR already shows it.
+PR already shows it. A requirement's Not met reason stays too, even one that
+tells of a dropped finding's defect: it answers whether the PR does what it
+promises, is no finding and never sets a pr-review's verdict.
 -}
 postable :: ReviewView -> ReviewView
 postable view = case view.flow of
@@ -699,7 +701,7 @@ summaryParts commentsOf view =
            , section
                 (Collapsed "Why this verdict")
                 (whyThisVerdict view.flow verdict counts)
-           , section (Collapsed (titled "Outside the diff · Discarded" discards)) discards
+           , section (Collapsed (titled discardsTitle discards)) discards
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
                 (Collapsed "Since last review")
@@ -756,6 +758,10 @@ summaryParts commentsOf view =
     deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
     fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
     discards = discarded view.round view.findings view.discardedConcerns
+    -- 'postable' leaves a pr-review no discard outside the diff.
+    discardsTitle = case view.flow of
+        Review -> "Outside the diff · Discarded"
+        PrReview -> "Discarded"
     requirements = requirementLines view.requirements
     titled title items = title <> " (" <> tshow (length items) <> ")"
 
