@@ -8,6 +8,7 @@ module State.Protocol.Attempt (
     attemptCtx,
     Settled (..),
     settleAttempt,
+    citedPlaces,
     kernelDrop,
     verdictsOf,
     Checked (..),
@@ -18,7 +19,7 @@ module State.Protocol.Attempt (
     cover,
 ) where
 
-import Data.Foldable (toList)
+import Data.Foldable (fold, toList)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -39,6 +40,7 @@ import State.Protocol.Handback (
     tokenPayload,
  )
 import State.Requirement.Id (RequirementId)
+import State.Review.DiffLines (Sections, sourcePlace)
 import State.Review.Finding (
     Decision (Dropped),
     Discard (..),
@@ -58,6 +60,7 @@ import State.Review.Handback (
     VerdictError (..),
     foundFinding,
     foundRepairs,
+    movedTo,
     omission,
     parseBlock,
     parseVerdicts,
@@ -111,6 +114,8 @@ data AttemptCtx = AttemptCtx
     -- ^ The files its attempts left to read, before this one ('Log.remaining').
     , by :: Maybe SpanId
     -- ^ The span of the worker whose hand-back this is: none for one piped in by hand.
+    , sections :: Sections
+    -- ^ The diff file's sections the hand-back's lines may count ('sourcePlace'): none when not read.
     }
     deriving stock (Eq, Show)
 
@@ -127,8 +132,9 @@ attemptCtx ::
     ReviewerWork ->
     Slot ->
     Maybe SpanId ->
+    Sections ->
     Maybe AttemptCtx
-attemptCtx flow fuel log' work slot by =
+attemptCtx flow fuel log' work slot by sections =
     either (const Nothing) (Just . ctxOf) (Work.known Reviewer.kind slot work)
   where
     ctxOf placed =
@@ -144,6 +150,7 @@ attemptCtx flow fuel log' work slot by =
                 Fuel.LeaveUnread -> Log.NeverHandsOver
                 Fuel.HandToSuccessor -> Log.remaining slot log'
             , by
+            , sections
             }
 
 {- | Who reads the files a reviewer's worker handed over unread: none, at
@@ -223,16 +230,32 @@ settleAttempt ctx here agent refusal message =
     )
   where
     said = fromMaybe ReadyWord (lineOneWord message)
-    (block, errors) =
+    (written, errors) =
         parseBlock
             (foldMap Map.keysSet ctx.hunks)
             ctx.listed
             (Text.unlines (proseLines message))
+    block = inSource ctx written
     events = blockEvents ctx agent block
     (told, unread) = case said of
         ReadyWord -> (readWord ctx.handover block.coverage, errors)
         other -> (other, filter (not . omission) errors)
     trailers = either (pure . refusalText) (const []) (parseHandback message)
+
+-- | The block with each finding whose line counts the diff file's lines at its source line ('sourcePlace').
+inSource :: AttemptCtx -> ReviewBlock -> ReviewBlock
+inSource ctx block = block {findings = map sourced block.findings}
+  where
+    located found = (foundFinding found).location
+    source = sourcePlace ctx.sections (fold ctx.hunks) (map located block.findings)
+    sourced found = maybe found (`movedTo` found) (source (located found))
+
+-- | Where a hand-back's findings sit as written, given the diff's hunks.
+citedPlaces :: Hunks -> Text -> [Location]
+citedPlaces hunks message =
+    map ((.location) . foundFinding) block.findings
+  where
+    (block, _) = parseBlock (Map.keysSet hunks) Set.empty (Text.unlines (proseLines message))
 
 {- | The block as events: each file read, each finding under its fresh id in
 its @F<k>@ order, raised by the attempt's span, each followed by the repairs

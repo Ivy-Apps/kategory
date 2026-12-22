@@ -11,6 +11,7 @@ module State.Review.Handback (
     asStated,
     foundFinding,
     foundRepairs,
+    movedTo,
     Repair (..),
     RepairCase (..),
     repairCase,
@@ -180,6 +181,19 @@ foundRepairs (ReadFinding _ placed read') = placeRepairs <> exposureRepairs
         ExposureNamed _ -> []
         ExposureUnnamed written -> [ExposureUnread written]
 
+{- | The read with its finding at the place its lines meant, one more slip of
+its place: a 'Repair' keeps the place as written, or as read when it read
+with no slip.
+-}
+movedTo :: Location -> ReadFinding -> ReadFinding
+movedTo location (ReadFinding finding placed read') =
+    readFinding finding {location} (PlaceSlipped written) read'
+  where
+    written = case placed of
+        PlaceAsWritten -> locationText finding.location
+        PlaceSlipped slipped -> slipped
+        LinesUnread unread -> unread
+
 -- | The read with its finding changed, its place's read and its Exposure kept.
 onFinding ::
     (Finding FindingNo -> Finding FindingNo) -> ReadFinding -> ReadFinding
@@ -191,7 +205,7 @@ unlike a 'BlockError', nothing is left unread. The run logs each
 ("State.Run.Observation"'s @HandbackRepaired@).
 -}
 data Repair
-    = -- | A finding's place that read only past its slips, as written.
+    = -- | A finding's place that read only past its slips, the diff file's line numbers among them, as written.
       PlaceReread Text
     | -- | A finding's place whose lines did not read, as written: the finding takes the whole file.
       PlaceUnread Text
