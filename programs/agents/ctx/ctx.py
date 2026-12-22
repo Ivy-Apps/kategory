@@ -491,7 +491,8 @@ DIFF_CONFIG = (
     "core.bigFileThreshold=512m",
 )
 
-# GIT_DIFF_OPTS beats `-U`, and git reads it as unset when empty.
+# GIT_DIFF_OPTS beats `-U`, and git reads it as unset when empty. The other
+# drops the system's attributes, as `attributes` does.
 DIFF_ENV = {"GIT_DIFF_OPTS": "", "GIT_ATTR_NOSYSTEM": "1"}
 
 # Git's default context, pinned: the PR review drops a finding outside the
