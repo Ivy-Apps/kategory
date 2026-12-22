@@ -37,6 +37,11 @@ let
     # The tool that continues a subagent which handed back, by the name the
     # kernel prints: with it, `state init` offers the run the Continuer op.
     env.STATE_CONTINUER = builtins.head (import ./tools.nix).continueAgent;
+    # No automatic compaction, idle or full; manual /compact stays. The env
+    # var, not autoCompactEnabled: it beats every settings layer, and Remote
+    # Control may set autoCompactEnabled true above this file.
+    idleCompaction = false;
+    env.DISABLE_AUTO_COMPACT = "1";
   };
 
   # Settings that keep a session from accidentally reading the secret files it
