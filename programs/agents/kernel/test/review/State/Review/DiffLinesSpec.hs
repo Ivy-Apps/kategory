@@ -69,16 +69,19 @@ spec = describe "State.Review.DiffLines" $ do
                 `shouldBe` Nothing
 
     describe "a hand-back's places" $ do
-        it "convert once one is past its file's end, a range by both its ends" $
+        it "convert once one in their file is past its end, a range by both its ends" $
             meant
-                [ atLine ledger (line 1483)
+                [ AtLines ledger (spanning (line 1483) (line 1484))
                 , atLine ledger (line 200)
-                , AtLines shell (spanning (line 2042) (line 2043))
                 ]
-                `shouldBe` [ Just (atLine ledger (line 243))
+                `shouldBe` [ Just (AtLines ledger (spanning (line 243) (line 244)))
                            , Nothing
-                           , Just (AtLines shell (spanning (line 802) (line 803)))
                            ]
+
+        it "stay in another file, though one is past its own file's end" $
+            meant
+                [atLine ledger (line 1483), AtLines shell (spanning (line 2042) (line 2043))]
+                `shouldBe` [Just (atLine ledger (line 243)), Nothing]
 
         it
             "stay with none past its file's end, though off every hunk and in its section"
