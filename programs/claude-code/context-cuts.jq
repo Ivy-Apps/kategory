@@ -15,6 +15,9 @@
     ["enableArtifact is not false", .enableArtifact == false],
     ["env CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS is not \"1\"",
       .env.CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS == "1"],
+    # Claude Code never compacts by itself, idle or full.
+    ["idleCompaction is not false", .idleCompaction == false],
+    ["env DISABLE_AUTO_COMPACT is not \"1\"", .env.DISABLE_AUTO_COMPACT == "1"],
     # Each model request's usage, exported to `state listener`.
     ["env CLAUDE_CODE_ENABLE_TELEMETRY is not \"1\"",
       .env.CLAUDE_CODE_ENABLE_TELEMETRY == "1"],

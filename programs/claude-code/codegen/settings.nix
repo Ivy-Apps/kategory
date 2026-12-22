@@ -30,13 +30,21 @@ let
     # Every question is plain text, the turn's last (programs/agents), so the
     # user reads and answers it the same way on any host; a picker call fails.
     permissions.deny = [ "AskUserQuestion" ];
-    # Fork mode, on in an interactive session such as a relayed one, hides a
-    # subagent's run_in_background and sends its every spawn to the
-    # background, where the child dies at the subagent's hand-back.
-    env.CLAUDE_CODE_FORK_SUBAGENT = "0";
-    # The tool that continues a subagent which handed back, by the name the
-    # kernel prints: with it, `state init` offers the run the Continuer op.
-    env.STATE_CONTINUER = builtins.head (import ./tools.nix).continueAgent;
+    # No automatic compaction, idle (here) or full (DISABLE_AUTO_COMPACT in
+    # env); manual /compact stays.
+    idleCompaction = false;
+    env = {
+      # Fork mode, on in an interactive session such as a relayed one, hides a
+      # subagent's run_in_background and sends its every spawn to the
+      # background, where the child dies at the subagent's hand-back.
+      CLAUDE_CODE_FORK_SUBAGENT = "0";
+      # The tool that continues a subagent which handed back, by the name the
+      # kernel prints: with it, `state init` offers the run the Continuer op.
+      STATE_CONTINUER = builtins.head (import ./tools.nix).continueAgent;
+      # The env var, not autoCompactEnabled: it beats every settings layer, and
+      # Remote Control may set autoCompactEnabled true above this file.
+      DISABLE_AUTO_COMPACT = "1";
+    };
   };
 
   # Settings that keep a session from accidentally reading the secret files it

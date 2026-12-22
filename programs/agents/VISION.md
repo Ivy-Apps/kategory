@@ -260,7 +260,8 @@ Kategory is built for this repository and its author first, and usable by anyone
   Our own loop is a huge undertaking, loses what the wrapped harness gives, and leaves subscription plans, which work only through the vendor's harness; API pricing would kill the product.
   Only a strong reason with a financial case reopens this.
 - No compaction.
-  We turn vendor compaction off, or push its threshold to the limit; nothing configures it yet.
+  We turn vendor compaction off, or push its threshold to the limit.
+  Claude Code's automatic compaction is off, and manual `/compact` stays; OpenCode's compaction is not configured yet.
 - No step re-runs.
   Re-running a step with another model is a far-future maybe.
 - No transcripts.
