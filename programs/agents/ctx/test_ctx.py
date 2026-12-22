@@ -223,6 +223,56 @@ def test_a_rename_is_one_row_whatever_the_users_rename_config(
     ]
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("diff.context", "0"),
+        ("diff.context", "1000"),
+        ("diff.interHunkContext", "10"),
+        ("diff.algorithm", "histogram"),
+        ("diff.indentHeuristic", "false"),
+    ],
+)
+def test_the_folder_is_the_same_whatever_the_users_hunk_config(
+    repo: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    value: str,
+) -> None:
+    _ = git(repo, "switch", "--quiet", "main")
+    _ = commit(repo, HUNKS_BEFORE, "before")
+    _ = git(repo, "switch", "--quiet", "--create", "hunks")
+    _ = commit(repo, HUNKS_AFTER, "after")
+    _, plain, _ = run(repo, tmp_path / "plain", capsys, "diff", "main", "HEAD")
+    _ = git(repo, "config", key, value)
+
+    _, configured, _ = run(
+        repo, tmp_path / "configured", capsys, "diff", "main", "HEAD"
+    )
+
+    assert files_in(folder_of(configured)) == files_in(folder_of(plain))
+
+
+# Each file's diff moves with one of git's hunk settings: two edits 9 lines
+# apart with the context ones, `swap.txt` with the algorithm, and a block added
+# between two alike with the indent heuristic.
+HUNKS_BEFORE = {
+    "far.txt": "".join(f"line {n}\n" for n in range(30)),
+    "swap.txt": "c\nb\nc\n",
+    "blocks.txt": "# doc\ndef a\n  1\nend\n\n# doc\ndef c\n  3\nend\n",
+}
+HUNKS_AFTER = {
+    "far.txt": HUNKS_BEFORE["far.txt"]
+    .replace("line 10\n", "ten\n")
+    .replace("line 20\n", "twenty\n"),
+    "swap.txt": "c\nc\nb\n",
+    "blocks.txt": HUNKS_BEFORE["blocks.txt"].replace(
+        "def c\n", "def b\n  2\nend\n\n# doc\ndef c\n"
+    ),
+}
+
+
 def test_delta_on_an_ancestor_diffs_from_prev_without_merge_base(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
