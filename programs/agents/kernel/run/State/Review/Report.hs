@@ -464,10 +464,10 @@ uncoveredJson =
     fmap (map pathText . Set.toAscList) . Map.mapKeysWith Set.union ruleText
 
 {- | A SARIF @result@, by its names; what SARIF has no name for is a property.
-Its @locations@ are where the review shows it: the verifier's, when it
-moved the finding, even to another file. Its fingerprint hashes the
-reviewer's path, so a verifier's move never changes it, and the
-two may name different files.
+Its @locations@ are where the review shows it: in an engineer's child review
+the verifier's, when it moved the finding, even to another file. Its
+fingerprint hashes the reviewer's path, so a verifier's move never changes
+it, and the two may name different files.
 -}
 findingJson :: Finding FindingId -> Reported -> Value
 findingJson finding stated =
@@ -734,7 +734,7 @@ data Shown
 {- | A finding as the report states it. The severity is the one its level
 derives from: a kept one's as its 'Treatment' shows it, so the verifier's
 when it proved another, else the one it was raised or posted at. The
-location is where the review shows it: a kept one's as 'keptFinding' moves
+location is where the review shows it: a kept one's as 'keptFinding' places
 it, else the reviewer's.
 -}
 data Reported = Reported

@@ -120,7 +120,6 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
-    DropReasonCase (OutsideDiffCase),
     FileAt (..),
     Finding (..),
     FindingId (..),
@@ -132,7 +131,7 @@ import State.Review.Finding (
     Round,
     Shortfall (..),
     Undecided (..),
-    dropReasonCase,
+    dropsOutside,
     enoughCoverage,
     findingNoPast,
     findingNosPast,
@@ -898,9 +897,6 @@ triageRefusal flow live log' findings concerns atHead =
     keeps = \case
         Kept _ _ -> True
         Dropped _ -> False
-    dropsOutside = \case
-        Kept _ _ -> False
-        Dropped reason -> dropReasonCase reason == OutsideDiffCase
     missing checked = case checked.file of
         Absent -> Just (NoFileAtHead checked.target checked.path)
         Present ls -> case lineAt checked.line ls of

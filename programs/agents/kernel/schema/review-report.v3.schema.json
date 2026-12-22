@@ -221,7 +221,7 @@
           "properties": { "text": { "type": "string", "minLength": 1 } }
         },
         "locations": {
-          "description": "Where the review shows the finding: the verifier's location when it moved the finding, which may be another file. `partialFingerprints` hashes the reviewer's path, so the two may name different files.",
+          "description": "Where the review shows the finding: the reviewer's location, or in an engineer's child review the verifier's when it moved the finding, which may be another file. `partialFingerprints` hashes the reviewer's path, so the two may name different files.",
           "type": "array",
           "minItems": 1,
           "items": {

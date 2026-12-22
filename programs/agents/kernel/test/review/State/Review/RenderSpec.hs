@@ -1314,6 +1314,89 @@ spec = describe "State.Review.Render" $ do
             map (.path) (rendered limiterHunks prReviewView).inline
                 `shouldBe` [limiter, limiter, apiTest]
         it
+            "shows a finding its verifier proved off the diff at its reviewer's line, the evidence quoted"
+            $ let title = "The rename breaks the caller."
+                  changed = atLine limiter (line 40)
+                  broken = exposedAt "1.regressions.9" changed title
+                  review =
+                    rendered
+                        limiterHunks
+                        (viewWith (round' 1) [(broken, Kept Blocker (Bug Confirmed))])
+                            { flow = PrReview
+                            , verifications =
+                                Map.singleton
+                                    broken.id
+                                    ( Proven
+                                        Blocker
+                                        (quoted "src/caller.ts" 7 "limit(user)")
+                                        (Just (Reach (changed :| [])))
+                                        FixKept
+                                    )
+                            }
+                  bodies = map (markdownText . (.body)) review.inline
+               in ( [(c.path, linesText c.lines) | c <- review.inline]
+                  , map (Text.isInfixOf "**Evidence:** `limit(user)`") bodies
+                  , map (fmap ((.location) . fst) . parseInline) bodies
+                  , [ ("/files#diff-" `Text.isInfixOf` l, "R40)" `Text.isInfixOf` l)
+                    | l <- Text.lines review.summary
+                    , title `Text.isInfixOf` l
+                    ]
+                  , any ("caller.ts" `Text.isInfixOf`) (bodiesOf review)
+                  )
+                    `shouldBe` ([(limiter, "40")], [True], [Just changed], [(True, True)], False)
+        it
+            "law: posts the same review as if no finding or concern outside the diff was raised"
+            . hedgehog
+            $ do
+                (hunks, drawn) <- forAll genHostileView
+                let view = drawn {flow = PrReview}
+                    outside = Discard OutsideDiff <$> Gen.maybe genReviewText
+                    raise k =
+                        (,)
+                            <$> genFinding
+                                (FindingId view.round <$> genReviewerId <*> pure (no k))
+                                (atLine <$> genHostilePath <*> genAnyLine)
+                            <*> (Dropped . Discarded <$> outside)
+                findings <- forAll (traverse raise [101 .. 103])
+                concerns <-
+                    forAll
+                        ( Gen.list
+                            (Range.linear 0 2)
+                            ((,) . Concern . pure . nonBlankText <$> genReviewText <*> outside)
+                        )
+                asFile
+                    ( rendered
+                        hunks
+                        view
+                            { findings = findings <> view.findings
+                            , discardedConcerns = concerns <> view.discardedConcerns
+                            }
+                    )
+                    === asFile (rendered hunks view)
+        it
+            "still lists its other discards, and an earlier round's finding it discarded since"
+            $ let discardedAs why = Dropped (Discarded (Discard why Nothing))
+                  summary =
+                    ( rendered
+                        limiterHunks
+                        ( viewOf
+                            [ (fst (minorAt 31), discardedAs (Disputed (text "it is by design")))
+                            , (fst (minorAt 32), discardedAs OutsideDiff)
+                            , (resets {id = findingId "1.regressions.1"}, discardedAs OutsideDiff)
+                            ]
+                        )
+                            { flow = PrReview
+                            }
+                    ).summary
+               in map
+                    (`Text.isInfixOf` summary)
+                    [ "**Disputed**: The limit resets"
+                    , "src/limiter.ts:32"
+                    , "- Discarded: 1"
+                    , "This round: 1 raised → 0 kept"
+                    ]
+                    `shouldBe` [True, False, True, True]
+        it
             "posts a Proven Potential finding as Confirmed, with the lines its assumption holds at, and reads it back"
             $ let bodies = map (markdownText . (.body)) (rendered limiterHunks prReviewView).inline
                in [ ( Text.takeWhile (/= '\n') body
