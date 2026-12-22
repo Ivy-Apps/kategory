@@ -488,7 +488,7 @@ stateDiagram-v2
 ## PR review
 
 The same review, built for CI on any PR, led by the review-lead. It
-differs from [Review](#review) in three places:
+differs from [Review](#review) in four places:
 
 1. The skeptic forks once, beside `review_plan`, within the call budget
    its brief names (the review-lead's Skeptic calls row). Each regroup
@@ -496,7 +496,10 @@ differs from [Review](#review) in three places:
 2. **Owners** at `owners`: the lead gives each cause a planted lane as
    its owner, or settles it, before the reviewers spawn. The kernel
    refuses `owners.done` while a cause has no owner.
-3. **Verify** at `verifiers`: as triage is done the kernel plants the
+3. The kernel drops each finding outside the PR's diff as it is raised, so
+   the lead decides only the rest at `triage`
+   ([ADR 0025](../adr/0025-review-shards-on-the-work-graph.md)).
+4. **Verify** at `verifiers`: as triage is done the kernel plants the
    kept findings in verifier groups, up to the Fuel cap, and records
    `verify_plan.done` itself. A verifier checks each group. The run
    goes on once every group is settled.
