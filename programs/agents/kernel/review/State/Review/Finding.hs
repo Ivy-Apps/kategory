@@ -644,19 +644,21 @@ thread fixed since or refuted by the author's reply.
 data DropReason = Discarded Discard | Fixed | Refuted
     deriving stock (Eq, Show)
 
-{- | A finding or concern the lead sets aside: a reason from a closed list,
-and a note the lead may add in its own words.
+{- | A finding or concern set aside: a reason from a closed list, and a note
+the lead may add in its own words. The lead sets it aside, or the kernel,
+with no note, a pr-review's finding outside the diff
+('State.Review.Log.outsideDiff').
 -}
 data Discard = Discard {reason :: DiscardReason, note :: Maybe NonBlank}
     deriving stock (Eq, Show)
 
--- | Why the lead discards a finding raised this round, with its evidence.
+-- | Why a finding raised this round is discarded, with its evidence.
 data DiscardReason
     = -- | Another finding, which the lead keeps, says the same.
       Duplicate FindingId
     | -- | This line, at the reviewed head, shows the finding wrong.
       FalsePositive Path Line
-    | -- | The finding is about code the diff does not change.
+    | -- | The finding is about code the diff does not change: the lead's judgement, or the kernel's by its location.
       OutsideDiff
     | -- | A competent engineer would argue it, for this reason.
       Disputed NonBlank

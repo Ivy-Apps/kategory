@@ -53,6 +53,7 @@ module State.Review.Log (
     LineAtHead (..),
     discards,
     falsePositives,
+    outsideDiff,
     triageRefusal,
     reviewedHead,
     triagedDecisions,
@@ -68,6 +69,7 @@ module State.Review.Log (
     diffOf,
     diffFiles,
     hunks,
+    gatheredHunks,
     ShardRef (..),
     shardRefText,
     Shard (..),
@@ -103,7 +105,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Fuel (Fuel)
-import State.FlowName (ReviewedFlow)
+import State.FlowName (ReviewedFlow (..))
 import State.LineCounts (Lines)
 import State.Requirement.Id (RequirementId)
 import State.Review.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
@@ -118,6 +120,7 @@ import State.Review.Finding (
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    DropReasonCase (OutsideDiffCase),
     FileAt (..),
     Finding (..),
     FindingId (..),
@@ -129,6 +132,7 @@ import State.Review.Finding (
     Round,
     Shortfall (..),
     Undecided (..),
+    dropReasonCase,
     enoughCoverage,
     findingNoPast,
     findingNosPast,
@@ -142,6 +146,7 @@ import State.Review.Finding (
  )
 import State.Review.Handback (Concern)
 import State.Review.Render (Hunk, Hunks, ReviewView (..), RunFacts)
+import State.Review.Render qualified as Render (Place (Outside), place)
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
@@ -149,7 +154,7 @@ import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
 import State.Review.TestCode (Code, TestMarks, codeIn)
 import State.Review.Verification (GroupStanding, Verification)
 import State.Run.Id (ShardId, SpanId, seamsShard)
-import State.Step.Artifact (Branch, Judgement, NonBlank, Sha, Url)
+import State.Step.Artifact (Branch, Judgement, NonBlank, RunFlow (..), Sha, Url)
 
 -- | A review run's log of its review: empty before its first review event.
 data ReviewLog = ReviewLog
@@ -229,7 +234,7 @@ data Raise = At RaisedIn | FromConcern FindingNo
 raisedConcern :: FindingId -> FindingNo -> ConcernId
 raisedConcern fid = ConcernId fid.round fid.reviewer
 
--- | The lead's latest call on a finding: a re-triage replaces it.
+-- | The latest call on a finding, the lead's or the kernel's drop ('outsideDiff'): a re-triage replaces it.
 data Triage = Untriaged | Triaged Decision
     deriving stock (Eq, Show)
 
@@ -811,6 +816,8 @@ data TriageRefusal
       NoLiveRequirement Undecided RequirementId
     | -- | A duplicate of this finding, which neither this triage nor an earlier one keeps.
       DuplicateNotKept Undecided FindingId
+    | -- | Any decision but @outside_diff@ on a finding this location puts outside the diff ('outsideDiff').
+      NotInDiff FindingId Location
     | -- | A false positive whose path holds no file at the reviewed head.
       NoFileAtHead Undecided Path
     | -- | A false positive whose line is past the end of its file, this long at the reviewed head.
@@ -833,14 +840,29 @@ falsePositives :: [(Undecided, Discard)] -> [(Undecided, Path, Line)]
 falsePositives given =
     [(target, path, line) | (target, Discard (FalsePositive path line) _) <- given]
 
-{- | The first decision of a triage that does not hold, if any: a keep
-whose requirement is not one of the live ones the review checks, as a
-verdict's must be; a duplicate whose finding the triage's own decisions,
-the last on it winning, or else the log, do not keep; or a false positive
-whose line is not at the reviewed head. As a kept finding is never a
-duplicate, no chain of duplicates cycles.
+{- | Whether the run drops a finding raised now at this location, given the
+hunks its review gathered, if any: a pr-review does outside the diff
+('Render.place'), and never before its diff is logged. A review keeps it
+wherever it is.
+-}
+outsideDiff :: RunFlow -> Maybe Hunks -> Location -> Bool
+outsideDiff flow gathered' location = case (flow, gathered') of
+    (Reviews PrReview _, Just files) -> Render.place files location == Render.Outside
+    (Reviews PrReview _, Nothing) -> False
+    (Reviews Review _, _) -> False
+    (Leads _, _) -> False
+
+{- | The first decision of a triage that does not hold, if any: any but
+@outside_diff@ on this round's finding outside the diff ('outsideDiff'),
+which would bring back one the kernel dropped; a keep whose requirement is
+not one of the live ones the review checks, as a verdict's must be; a
+duplicate whose finding the triage's own decisions, the last on it winning,
+or else the log, do not keep; or a false positive whose line is not at the
+reviewed head. As a kept finding is never a duplicate, no chain of
+duplicates cycles.
 -}
 triageRefusal ::
+    RunFlow ->
     -- | The live requirements the review checks, by id.
     [RequirementId] ->
     ReviewLog ->
@@ -848,12 +870,18 @@ triageRefusal ::
     [(ConcernId, Discard)] ->
     [LineAtHead] ->
     Maybe TriageRefusal
-triageRefusal live log' findings concerns atHead =
+triageRefusal flow live log' findings concerns atHead =
     listToMaybe
-        ( [ NoLiveRequirement (OnFinding fid) rid
-          | (fid, Kept _ (Requirement rid)) <- findings
-          , rid `notElem` live
+        ( [ NotInDiff fid logged.finding.location
+          | (fid, decision) <- findings
+          , not (dropsOutside decision)
+          , Just logged@Logged {place = ThisRound _ _} <- [Map.lookup fid log'.found]
+          , outsideDiff flow (gatheredHunks log') logged.finding.location
           ]
+            <> [ NoLiveRequirement (OnFinding fid) rid
+               | (fid, Kept _ (Requirement rid)) <- findings
+               , rid `notElem` live
+               ]
             <> [ DuplicateNotKept target original
                | (target, Discard (Duplicate original) _) <- discards findings concerns
                , not (kept original)
@@ -870,6 +898,9 @@ triageRefusal live log' findings concerns atHead =
     keeps = \case
         Kept _ _ -> True
         Dropped _ -> False
+    dropsOutside = \case
+        Kept _ _ -> False
+        Dropped reason -> dropReasonCase reason == OutsideDiffCase
     missing checked = case checked.file of
         Absent -> Just (NoFileAtHead checked.target checked.path)
         Present ls -> case lineAt checked.line ls of
@@ -1121,7 +1152,13 @@ uncovered slots log' =
 
 -- | Each file's hunks in the diff the round gathered: none before it has.
 hunks :: ReviewLog -> Hunks
-hunks log' = Map.fromList [(file.path, file.hunks) | file <- diffFiles log']
+hunks = fromMaybe Map.empty . gatheredHunks
+
+-- | 'hunks', apart from a diff with no file: nothing before the round gathered one.
+gatheredHunks :: ReviewLog -> Maybe Hunks
+gatheredHunks log' =
+    (\diff -> Map.fromList [(file.path, file.hunks) | file <- diff.files])
+        <$> diffOf log'
 
 diffFiles :: ReviewLog -> [DiffFile]
 diffFiles = maybe [] (.files) . diffOf

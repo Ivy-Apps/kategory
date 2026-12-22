@@ -127,6 +127,7 @@ unready_research
 research_spent
 no_live_requirement
 duplicate_not_kept
+not_in_diff
 no_file_at_head
 past_file_end
 fix_problem_unpicked
