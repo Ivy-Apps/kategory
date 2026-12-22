@@ -46,6 +46,7 @@ import State.Review.Finding (
     severityText,
  )
 import State.Review.Fixtures qualified as Review
+import State.Review.Gather (DiffFolder (..))
 import State.Review.Log qualified as Log
 import State.Review.Render (Hunk (..))
 import State.Review.Reviewer (Reviewer (Grouped))
@@ -1714,6 +1715,48 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (kept.code, kept.err) `shouldBe` (0, [])
             map (payloadAt "decision") (ofType "triaged" rows)
                 `shouldBe` [Just "dropped", Just "kept"]
+
+    describe "a reviewer's lines that count the diff file's" $ do
+        let sourceLines rows = do
+                map (payloadAt "location") (ofType "finding" rows)
+                    `shouldBe` [Just "src/Api.hs:2", Just "src/Ui.hs:21"]
+                repairedPlaces rows
+                    `shouldBe` [ (Just "1.blockers.1", Just "place_reread", Just "src/Api.hs:6")
+                               , (Just "1.blockers.2", Just "place_reread", Just "src/Ui.hs:12")
+                               ]
+            asWritten rows = do
+                map (payloadAt "location") (ofType "finding" rows)
+                    `shouldBe` [Just "src/Api.hs:6", Just "src/Ui.hs:12"]
+                repairedPlaces rows `shouldBe` []
+
+        it "are logged as the source's in a pr-review, so none is dropped" $ \world -> do
+            atPrReviewCitingDiffFile id world
+            rows <- logRows world
+
+            sourceLines rows
+            triagedAs rows `shouldBe` []
+
+        it "are logged as the source's in a review" $ \world -> do
+            atReviewOf citedDiff [] citingDiffFile world
+            rows <- logRows world
+
+            sourceLines rows
+
+        it "stay as written when the diff's folder does not read" $ \world -> do
+            atPrReviewCitingDiffFile
+                (withFolder citedFolder {index = "src/Api.hs x 6\n"})
+                world
+            rows <- logRows world
+
+            asWritten rows
+            triagedAs rows `shouldBe` droppedOutside ["1.blockers.1", "1.blockers.2"]
+
+        it "stay as written when ctx fails" $ \world -> do
+            atPrReviewCitingDiffFile (\w -> w {ctxDiffs = []}) world
+            rows <- logRows world
+
+            asWritten rows
+            triagedAs rows `shouldBe` droppedOutside ["1.blockers.1", "1.blockers.2"]
 
     describe "a pr-review's verifiers" $ do
         it
@@ -3497,8 +3540,12 @@ atPrReviewWith report world = do
 
 -- | 'atPrReviewPlaces' in a review started with these further init arguments.
 atReviewPlaces :: [Text] -> [Text] -> IORef World -> IO ()
-atReviewPlaces argv findings world = do
-    _ <- atPlanOf placesDiff "balanced" world (argv <> ["--pr", prUrl])
+atReviewPlaces = atReviewOf placesDiff
+
+-- | 'atReviewPlaces' in this changed world, its diff of the files of 'placesDiff'.
+atReviewOf :: (World -> World) -> [Text] -> [Text] -> IORef World -> IO ()
+atReviewOf changes argv findings world = do
+    _ <- atPlanOf changes "balanced" world (argv <> ["--pr", prUrl])
     addRequirements world
     _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
     blockersReport world (placesReport findings)
@@ -3533,6 +3580,69 @@ fourPlaces =
             , "src/Ui.hs Blocker with no line"
             , "src/Wire.hs:3 Blocker in another file"
             ]
+    ]
+
+{- | A pr-review of 'citedDiff' at @triage@: blockers handed back
+'citingDiffFile' in this world, changed since the gather, the others no
+finding.
+-}
+atPrReviewCitingDiffFile :: (World -> World) -> IORef World -> IO ()
+atPrReviewCitingDiffFile sinceGather world = do
+    atOwnersBy citedDiff [] "balanced" world
+    settleOwners world
+    modifyIORef' world sinceGather
+    blockersReport world (placesReport citingDiffFile)
+
+-- | 'citedFolder' as the PR's diff, its head holding a src/Api.hs of 2 lines and a src/Ui.hs of 40.
+citedDiff :: World -> World
+citedDiff w =
+    withFolder
+        citedFolder
+        w
+            { committed =
+                [ ((prHead, "src/Api.hs"), "module Api where\nparse xs = head xs\n")
+                , ((prHead, "src/Ui.hs"), Text.replicate 40 "ui\n")
+                ]
+            }
+
+-- | A diff whose file shows src/Api.hs's line 2 at its line 6, and src/Ui.hs's line 21 at its line 12.
+citedFolder :: DiffFolder
+citedFolder =
+    DiffFolder
+        { index = "src/Api.hs 1 6\nsrc/Ui.hs 7 13\n"
+        , status = "M\tsrc/Api.hs\nM\tsrc/Ui.hs\n"
+        , diff =
+            Text.unlines
+                [ "diff --git a/src/Api.hs b/src/Api.hs"
+                , "--- a/src/Api.hs"
+                , "+++ b/src/Api.hs"
+                , "@@ -1 +1,2 @@"
+                , " module Api where"
+                , "+parse xs = head xs"
+                , "diff --git a/src/Ui.hs b/src/Ui.hs"
+                , "--- a/src/Ui.hs"
+                , "+++ b/src/Ui.hs"
+                , "@@ -20,2 +20,3 @@"
+                , " ui"
+                , "+ui"
+                , " ui"
+                ]
+        , attributes = ""
+        }
+
+-- | Findings at lines of 'citedFolder''s diff file: the first past its source file's end, the second not.
+citingDiffFile :: [Text]
+citingDiffFile =
+    [ "F1 src/Api.hs:6 Major an empty input crashes\n   it breaks\n   Fix: mend it"
+    , "F2 src/Ui.hs:12 Major a label is lost\n   it breaks\n   Fix: mend it"
+    ]
+
+-- | Each hand-back repair logged, as its finding, its case and the place as written.
+repairedPlaces ::
+    [EventRow] -> [(Maybe Aeson.Value, Maybe Aeson.Value, Maybe Aeson.Value)]
+repairedPlaces rows =
+    [ (payloadAt "finding" row, payloadAt "repair" row, payloadAt "place" row)
+    | row <- ofType "handback_repaired" rows
     ]
 
 -- | The ids 'fourPlaces' get.

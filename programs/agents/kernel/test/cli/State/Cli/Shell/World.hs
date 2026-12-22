@@ -29,6 +29,7 @@ module State.Cli.Shell.World (
     atPlanOf,
     atPlanWithDiff,
     withChanges,
+    withFolder,
     putFile,
     putBytes,
     removeFile,
@@ -611,10 +612,12 @@ atPlanWithDiff fuel world files = do
 
 -- | ctx giving a diff of these files, each modified in this one hunk.
 withChanges :: [(Path, Hunk)] -> World -> World
-withChanges files w =
-    w
-        { ctxDiffs = [(pair, diff {folder = changed files}) | (pair, diff) <- w.ctxDiffs]
-        }
+withChanges = withFolder . changed
+
+-- | ctx writing this folder for each diff it gives.
+withFolder :: DiffFolder -> World -> World
+withFolder folder w =
+    w {ctxDiffs = [(pair, diff {folder}) | (pair, diff) <- w.ctxDiffs]}
 
 {- | ctx's folder for a diff of these files, each modified in this one hunk:
 per file an index row over two diff lines, its header and its hunk header.
