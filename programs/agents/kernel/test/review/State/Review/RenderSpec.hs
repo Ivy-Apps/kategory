@@ -60,7 +60,7 @@ import State.Review.Finding (
     parseMarker,
     parsePath,
     pathText,
-    readLocation,
+    readLines,
     renderMarker,
     roundNumber,
     spanning,
@@ -1314,7 +1314,7 @@ spec = describe "State.Review.Render" $ do
             map (.path) (rendered limiterHunks prReviewView).inline
                 `shouldBe` [limiter, limiter, apiTest]
         it
-            "shows a finding its verifier proved off the diff at its reviewer's line, the evidence quoted"
+            "shows a finding its verifier proved off the diff at its reviewer's line, the evidence quoted with its place"
             $ let title = "The rename breaks the caller."
                   changed = atLine limiter (line 40)
                   broken = exposedAt "1.regressions.9" changed title
@@ -1335,13 +1335,13 @@ spec = describe "State.Review.Render" $ do
                             }
                   bodies = map (markdownText . (.body)) review.inline
                in ( [(c.path, linesText c.lines) | c <- review.inline]
-                  , map (Text.isInfixOf "**Evidence:** `limit(user)`") bodies
+                  , map (Text.isInfixOf "**Evidence:** `limit(user)` at `src/caller.ts:7`") bodies
                   , map (fmap ((.location) . fst) . parseInline) bodies
                   , [ ("/files#diff-" `Text.isInfixOf` l, "R40)" `Text.isInfixOf` l)
                     | l <- Text.lines review.summary
                     , title `Text.isInfixOf` l
                     ]
-                  , any ("caller.ts" `Text.isInfixOf`) (bodiesOf review)
+                  , "caller.ts" `Text.isInfixOf` review.summary
                   )
                     `shouldBe` ([(limiter, "40")], [True], [Just changed], [(True, True)], False)
         it
@@ -1630,8 +1630,13 @@ spec = describe "State.Review.Render" $ do
                         "?plain=1"
                         (Text.drop (Text.length ("https://github.com/o/r/blob/" <> sha <> "/")) link)
                 lines' = Text.replace "-L" "-" (Text.drop (Text.length "?plain=1#L") fragment)
-            -- A colon ends the path, so a path holding @#L1@ never reads as lines.
-            readLocation (Text.pack (unEscapeString (Text.unpack encoded)) <> ":" <> lines')
+                file = parsePath (Text.pack (unEscapeString (Text.unpack encoded)))
+            -- Not 'readLocation': a file named @x#L1@ spells the same as line 1 of @x@
+            -- there, while a link's path and lines are apart.
+            ( if Text.null lines'
+                    then InFile <$> file
+                    else AtLines <$> file <*> readLines lines'
+                )
                 === Just location
         it "law: posts the same comments whatever the findings' order" $ hedgehog $ do
             (hunks, view) <- forAll genRepeats

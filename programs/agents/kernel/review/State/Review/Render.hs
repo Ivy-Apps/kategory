@@ -1413,9 +1413,10 @@ spenderCount spender n = case spender of
 {- | @This round: 12 raised → 9 kept → 3 proven · 6 unchecked@. Raised:
 this round's findings, whatever the decision, and the reviewers' concerns the
 lead discarded, as the Discarded section lists them, so none 'postable' hides;
-a concern the lead raised as a finding counts once, as that finding. Kept: this round's
-kept findings, each in one bucket by its verifier's verdict, so the buckets
-sum to it. Earlier rounds' findings, carried in the view, count nowhere.
+a concern the lead raised as a finding counts once, as that finding. Kept:
+this round's kept findings, each in one bucket by its verifier's verdict, so
+the buckets sum to it. Earlier rounds' findings, carried in the view, count
+nowhere.
 -}
 funnelLine ::
     Round ->
@@ -1724,7 +1725,8 @@ rest of the why collapsed: all a bullet does not show.
 -}
 commentDetail :: Stage -> Kept -> [Text]
 commentDetail stage kept =
-    [ foldMap (<> "\n") (checkingLabel stage kept.treatment) <> reviewerText impact
+    [ foldMap (<> "\n") (checkingLabel stage kept.finding.location kept.treatment)
+        <> reviewerText impact
     , "**Fix:** " <> reviewerText kept.finding.fix
     ]
         <> [collapsed whyTitle [reviewerText more] | Just more <- [rest]]
@@ -1773,9 +1775,10 @@ was. Never in the header, so 'parseHeader' reads every header back; reviewer
 text is one line, so a line of its own above the impact never reads as the
 impact.
 -}
-checkingLabel :: Stage -> Treatment -> Maybe Text
-checkingLabel stage = \case
-    Treatment.Counts _ _ evidence proof -> Just (evidenceLine evidence <> proofLine proof)
+checkingLabel :: Stage -> Location -> Treatment -> Maybe Text
+checkingLabel stage shown = \case
+    Treatment.Counts _ _ evidence proof ->
+        Just (evidenceLine shown evidence <> proofLine proof)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
         Verified -> Just (notVerifiedLabel why)
@@ -1793,12 +1796,18 @@ notVerifiedLabel = \case
     NoVerifierRan -> "*Not verified: no verifier checked it.*"
 
 {- | The line a verifier quoted as its proof, in a code span: never escaped,
-so shown as copied, but 'capped', as one head-file line may be any length.
+so shown as copied, but 'capped', as one head-file line may be any length. Its
+place follows when it is not the one the comment shows: only a pr-review's, as
+'keptFinding' shows an engineer's review at the evidence.
 -}
-evidenceLine :: Evidence -> Text
-evidenceLine evidence = evidenceTitle <> codeSpan (capped (nonBlankText quoted))
+evidenceLine :: Location -> Evidence -> Text
+evidenceLine shown evidence =
+    evidenceTitle
+        <> codeSpan (capped (nonBlankText quoted))
+        <> (if at == shown then "" else " at " <> codeSpan (locationText at))
   where
     Quote quoted = evidence.quote
+    at = atLine evidence.path evidence.line
 
 {- | Where a proven Potential finding's assumption holds: its reach, each
 location in a code span. On the evidence's line, so 'parseInline' reads the

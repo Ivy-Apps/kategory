@@ -698,7 +698,7 @@ dropsOutside = \case
     Dropped reason -> dropReasonCase reason == OutsideDiffCase
 
 {- | Whether a drop reason discards a finding raised this round, or a
-concern:a 'Discard''s, as 'discardReasonCase' gives. Fixed and refuted say
+concern: a 'Discard''s, as 'discardReasonCase' gives. Fixed and refuted say
 a thread changed since it was raised, so only an earlier round's finding
 takes them.
 -}
