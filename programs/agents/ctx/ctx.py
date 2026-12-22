@@ -433,7 +433,7 @@ def build(repo: Path, target: Range, noise: NoiseGlobs) -> Files:
     """The folder's files. Every diff is from a commit to a tree, so committed
     heads and work tree snapshots take the same path."""
     start, tree = from_commit(target), target.head.tree
-    patch = git(repo, "diff", *DIFF_FLAGS, start, tree)
+    patch = git(repo, "diff", *DIFF_FLAGS, *HUNK_FLAGS, start, tree)
     names = nul_split(git(repo, "diff", *DIFF_FLAGS, "--name-only", "-z", start, tree))
     files: Files = {
         "index": index_of(patch, names),
@@ -468,7 +468,13 @@ DIFF_FLAGS = (
     "--no-textconv",
     "--src-prefix=a/",
     "--dst-prefix=b/",
+    "--diff-algorithm=default",
+    "--indent-heuristic",
 )
+
+# Git's default context, pinned: the PR review drops a finding outside the
+# hunks. For the patch alone, as `-U` makes `--stat` print the patch too.
+HUNK_FLAGS = ("-U3", "--inter-hunk-context=0")
 
 
 def index_of(patch: bytes, names: list[bytes]) -> bytes:

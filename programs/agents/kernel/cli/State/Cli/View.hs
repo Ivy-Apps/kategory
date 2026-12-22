@@ -63,7 +63,12 @@ import State.Category.Step (
  )
 import State.Cli.Command (briefCommand, noteLines, pathWord, resumeInit)
 import State.Cli.Render qualified as Render
-import State.FlowName (FlowName (..), fixedFuel, namedFlowText)
+import State.FlowName (
+    FlowName (..),
+    ReviewedFlow (..),
+    fixedFuel,
+    namedFlowText,
+ )
 import State.Protocol.Advice (
     Expected (RunsState),
     factLines,
@@ -134,6 +139,7 @@ import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed),
     Repo (..),
+    RunFlow (..),
     RunId,
     RunLabel,
     Shape (..),
@@ -651,10 +657,11 @@ reviewDirLine = \case
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
 spawn and hand-back hooks read, what it reviews, a deep blockers reviewer's
-security references, where it reads the diff, a group's requirements file,
-the duties it carries for lanes the plan left out ('Reviewer.duties'), its
-slot's packet, then the step's where the run is. Whole without the lead's
-prompt. Refused for a reviewer the plan lacks.
+security references, where it reads the diff, in a pr-review which lines a
+finding may name, a group's requirements file, the duties it carries for
+lanes the plan left out ('Reviewer.duties'), its slot's packet, then the
+step's where the run is. Whole without the lead's prompt. Refused for a
+reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
@@ -679,6 +686,7 @@ reviewerBrief steps g state agent slot = do
               ]
                 <> securityLines found.reviewer
                 <> reviewDirLine (Log.diffOf state.review)
+                <> onDiffLine state.start.flow
                 <> requirementsLine slot.reviewer
                 <> map
                     dutyLine
@@ -706,6 +714,13 @@ reviewerBrief steps g state agent slot = do
         Locked Scream -> []
         Locked Tests -> []
         Grouped _ _ -> []
+    -- A pr-review drops a finding placed outside the diff's hunks.
+    onDiffLine = \case
+        Reviews PrReview _ ->
+            [ "Give each finding a line the diff shows. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
+            ]
+        Reviews Review _ -> []
+        Leads _ -> []
     requirementsLine = \case
         GroupId _ ->
             [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
