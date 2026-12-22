@@ -1597,15 +1597,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             owned.code `shouldBe` 0
 
     describe "a finding a reviewer raises outside the PR's diff" $ do
-        it "is dropped by the kernel in a pr-review, and only the rest listed at the triage" $ \world -> do
-            atPrReviewPlaces fourPlaces world
-            rows <- logRows world
-            next <- succeeded =<< state world ["next"]
+        it
+            "is dropped by the kernel in a pr-review, and only the rest listed at the triage"
+            $ \world -> do
+                atPrReviewPlaces fourPlaces world
+                rows <- logRows world
+                next <- succeeded =<< state world ["next"]
 
-            map (payloadAt "finding") (ofType "finding" rows)
-                `shouldBe` map (Just . Aeson.String) fourIds
-            triagedAs rows `shouldBe` droppedOutside (drop 1 fourIds)
-            listedFindings next `shouldBe` ["  1.blockers.1 src/Api.hs:12 Major in a hunk"]
+                map (payloadAt "finding") (ofType "finding" rows)
+                    `shouldBe` map (Just . Aeson.String) fourIds
+                triagedAs rows `shouldBe` droppedOutside (drop 1 fourIds)
+                listedFindings next `shouldBe` ["  1.blockers.1 src/Api.hs:12 Major in a hunk"]
 
         it "waits for the lead in a review, as each finding does" $ \world -> do
             atReviewPlaces [] fourPlaces world
@@ -1630,7 +1632,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
             ofType "verifier_planted" rows <> ofType "verifiers_past_cap" rows `shouldBe` []
-            (lookup "verdict" =<< reportFields json, lookup "shortfalls" =<< reportFields json)
+            ( lookup "verdict" =<< reportFields json
+                , lookup "shortfalls" =<< reportFields json
+                )
                 `shouldBe` (Just "mergeable", Just (Aeson.toJSON ([] :: [Text])))
 
         it "is dropped when the lead raises it from a concern of a pr-review" $ \world -> do
@@ -3476,7 +3480,8 @@ blockersReport world report = do
 
 placesDiff :: World -> World
 placesDiff =
-    withChanges [(Review.path "src/Api.hs", Hunk 10 5), (Review.path "src/Ui.hs", Hunk 1 3)]
+    withChanges
+        [(Review.path "src/Api.hs", Hunk 10 5), (Review.path "src/Ui.hs", Hunk 1 3)]
 
 -- | A finding in a hunk of 'placesDiff', then one off it, one with no line and one in a file it does not change.
 fourPlaces :: [Text]
@@ -3501,7 +3506,8 @@ fourIds = ["1.blockers.1", "1.blockers.2", "1.blockers.3", "1.blockers.4"]
 -- | Each triage logged, as its finding and drop reason.
 triagedAs :: [EventRow] -> [(Maybe Aeson.Value, Maybe Aeson.Value)]
 triagedAs rows =
-    [(payloadAt "finding" row, payloadAt "reason" row) | row <- ofType "triaged" rows]
+    [ (payloadAt "finding" row, payloadAt "reason" row) | row <- ofType "triaged" rows
+    ]
 
 droppedOutside :: [Text] -> [(Maybe Aeson.Value, Maybe Aeson.Value)]
 droppedOutside fids = [(Just (Aeson.String fid), Just "outside_diff") | fid <- fids]

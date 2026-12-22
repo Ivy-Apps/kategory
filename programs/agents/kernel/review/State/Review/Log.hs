@@ -1157,7 +1157,8 @@ hunks = fromMaybe Map.empty . gatheredHunks
 -- | 'hunks', apart from a diff with no file: nothing before the round gathered one.
 gatheredHunks :: ReviewLog -> Maybe Hunks
 gatheredHunks log' =
-    (\diff -> Map.fromList [(file.path, file.hunks) | file <- diff.files]) <$> diffOf log'
+    (\diff -> Map.fromList [(file.path, file.hunks) | file <- diff.files])
+        <$> diffOf log'
 
 diffFiles :: ReviewLog -> [DiffFile]
 diffFiles = maybe [] (.files) . diffOf

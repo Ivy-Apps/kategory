@@ -266,7 +266,8 @@ decides it and no verifier checks it.
 kernelDrop :: RunFlow -> Maybe Hunks -> Finding FindingId -> Maybe Event
 kernelDrop flow hunks finding
     | Log.outsideDiff flow hunks finding.location =
-        Just (FindingTriaged finding.id (Dropped (Discarded (Discard OutsideDiff Nothing))))
+        Just
+            (FindingTriaged finding.id (Dropped (Discarded (Discard OutsideDiff Nothing))))
     | otherwise = Nothing
 
 -- | An event read from an agent's hand-back about a finding, then each repair reading it took.

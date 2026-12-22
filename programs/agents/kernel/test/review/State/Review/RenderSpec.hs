@@ -2100,7 +2100,8 @@ genReview = do
 genHoldingHunks :: Gen [Hunk]
 genHoldingHunks = do
     holding <- genHoldingHunk
-    others <- Gen.list (Range.linear 0 2) (Gen.choice [genHoldingHunk, genLinelessHunk])
+    others <-
+        Gen.list (Range.linear 0 2) (Gen.choice [genHoldingHunk, genLinelessHunk])
     Gen.shuffle (holding : others)
   where
     genHoldingHunk =

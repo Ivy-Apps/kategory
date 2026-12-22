@@ -169,41 +169,44 @@ spec = describe "State.Protocol.Attempt" $ do
                 ReadyWord
                 Nothing
 
-    describe "a finding outside the diff: off its hunks, with no line, or in another file" $ do
-        let raises ctx = case settle ctx taken fourPlaces of
-                Accepted events ReadyWord Nothing -> drop 1 events
-                other -> error (show other)
-            raisedAt fid location title =
-                FindingRaised
-                    (At (ThisRound (Planned api) (Just raiser)))
-                    (raised fid location Major title)
-            inHunk = raisedAt "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) "in a hunk"
-            offHunk = raisedAt "1.blockers.5" (atLine (path "src/Api.hs") (line 40)) "off the hunk"
-            noLine = raisedAt "1.blockers.6" (InFile (path "src/Types.hs")) "no line"
-            offFile = raisedAt "1.blockers.7" (atLine (path "src/Other.hs") (line 3)) "another file"
-            dropped fid =
-                FindingTriaged
-                    (findingId fid)
-                    (Dropped (Discarded (Discard OutsideDiff Nothing)))
+    describe
+        "a finding outside the diff: off its hunks, with no line, or in another file"
+        $ do
+            let raises ctx = case settle ctx taken fourPlaces of
+                    Accepted events ReadyWord Nothing -> drop 1 events
+                    other -> error (show other)
+                raisedAt fid location title =
+                    FindingRaised
+                        (At (ThisRound (Planned api) (Just raiser)))
+                        (raised fid location Major title)
+                inHunk = raisedAt "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) "in a hunk"
+                offHunk = raisedAt "1.blockers.5" (atLine (path "src/Api.hs") (line 40)) "off the hunk"
+                noLine = raisedAt "1.blockers.6" (InFile (path "src/Types.hs")) "no line"
+                offFile =
+                    raisedAt "1.blockers.7" (atLine (path "src/Other.hs") (line 3)) "another file"
+                dropped fid =
+                    FindingTriaged
+                        (findingId fid)
+                        (Dropped (Discarded (Discard OutsideDiff Nothing)))
 
-        it "is raised, then dropped as outside_diff, in a pr-review" $
-            raises (lane NeverHandsOver) {flow = prReview}
-                `shouldBe` [ inHunk
-                           , offHunk
-                           , dropped "1.blockers.5"
-                           , noLine
-                           , dropped "1.blockers.6"
-                           , offFile
-                           , dropped "1.blockers.7"
-                           ]
+            it "is raised, then dropped as outside_diff, in a pr-review" $
+                raises (lane NeverHandsOver) {flow = prReview}
+                    `shouldBe` [ inHunk
+                               , offHunk
+                               , dropped "1.blockers.5"
+                               , noLine
+                               , dropped "1.blockers.6"
+                               , offFile
+                               , dropped "1.blockers.7"
+                               ]
 
-        it "is only raised in a review" $
-            raises (lane NeverHandsOver) {flow = theReview}
-                `shouldBe` [inHunk, offHunk, noLine, offFile]
+            it "is only raised in a review" $
+                raises (lane NeverHandsOver) {flow = theReview}
+                    `shouldBe` [inHunk, offHunk, noLine, offFile]
 
-        it "is only raised in a pr-review that logged no diff" $
-            raises (lane NeverHandsOver) {flow = prReview, hunks = Nothing}
-                `shouldBe` [inHunk, offHunk, noLine, offFile]
+            it "is only raised in a pr-review that logged no diff" $
+                raises (lane NeverHandsOver) {flow = prReview, hunks = Nothing}
+                    `shouldBe` [inHunk, offHunk, noLine, offFile]
 
     it "logs a garbled Exposure word as one repair naming the finding's fresh id" $
         settle
@@ -702,7 +705,8 @@ lane handover =
         , flow = theReview
         , hunks = Just diffHunks
         , listed = Set.empty
-        , freshIds = map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7"]
+        , freshIds =
+            map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7"]
         , handover
         , by = Just raiser
         }
