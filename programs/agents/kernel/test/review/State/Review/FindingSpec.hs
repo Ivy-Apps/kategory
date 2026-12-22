@@ -360,6 +360,9 @@ spec = describe "State.Review.Finding" $ do
                 , "a.ts outline 12"
                 , "a.ts line twelve"
                 , "a.ts 12"
+                , "a.ts L2 cache"
+                , "a.ts: 12 callers"
+                , "app/(group)/[id].tsx"
                 ]
                 `shouldBe` [ Just "v1"
                            , Just "v1"
@@ -371,7 +374,22 @@ spec = describe "State.Review.Finding" $ do
                            , Nothing
                            , Nothing
                            , Nothing
+                           , Nothing
+                           , Just "a.ts"
+                           , Just "app/(group)/[id].tsx"
                            ]
+
+        it "keeps the brackets a path's own name holds" $
+            map
+                (fmap locationText . readLocation)
+                [ "[slug].tsx:12"
+                , "(auth)/a.ts:L12"
+                , "([slug]/a.ts:12)"
+                , "app/[id]/a.ts line 12"
+                ]
+                `shouldBe` map
+                    Just
+                    ["[slug].tsx:12", "(auth)/a.ts:12", "[slug]/a.ts:12", "app/[id]/a.ts:12"]
 
         it "reads any text as nothing, or as a place that reads back" . hedgehog $ do
             written <- forAll genPlaceText
@@ -658,8 +676,34 @@ nearMisses path' a b column =
     , (file <> ":" <> from <> "),", oneLine a)
     , (file <> "#L" <> from <> ":", oneLine a)
     , (file <> ":" <> from <> " and a few words", oneLine a)
+    , (file <> ": " <> from, oneLine a)
+    , (file <> ": " <> from <> "-" <> to, spanning a b)
+    , (file <> " L" <> from, oneLine a)
+    , (file <> " (L" <> from <> ")", oneLine a)
+    , (file <> ":l" <> from, oneLine a)
+    , (file <> " at line " <> from, oneLine a)
+    , (file <> " on line " <> from, oneLine a)
+    , (file <> ":line " <> from, oneLine a)
+    , ("(" <> file <> ":" <> from <> ")", oneLine a)
+    , ("(" <> file <> ":" <> from <> " and more)", oneLine a)
+    , ("[" <> file <> ":" <> from <> "]", oneLine a)
+    , ("(" <> file <> " line " <> from <> ")", oneLine a)
+    , ("<" <> file <> ":" <> from <> ">", oneLine a)
+    , ("\"" <> file <> ":" <> from <> "\"", oneLine a)
+    , ("'" <> file <> "':" <> from, oneLine a)
+    , ("\x201C" <> file <> "\x201D line " <> from, oneLine a)
+    , (file <> ":" <> from <> ".." <> to, spanning a b)
     ]
+        <> rising
   where
+    -- A spaced range reads only where it rises, so a title's count is not its end.
+    rising
+        | a < b =
+            [ (file <> ":" <> from <> " - " <> to, spanning a b)
+            , (file <> ":" <> from <> " to " <> to, spanning a b)
+            , (file <> " (lines " <> from <> " to " <> to <> ")", spanning a b)
+            ]
+        | otherwise = []
     file = pathText path'
     from = lineText a
     to = lineText b

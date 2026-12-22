@@ -41,8 +41,8 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
   hand-back, such as findings, verdicts and Exposure words, still parses
   totally: a format slip never refuses a finding. A place with a slip,
   `path:12:5` or `path (line 12)`, still gives its line, logged as a repair.
-  One whose line stays unreadable is the whole file, which a `pr-review` run
-  drops as outside the diff (ADR 0025).
+  One whose line stays unreadable is the whole file, logged as a repair too,
+  which a `pr-review` run drops as outside the diff (ADR 0025).
 - **Bounded respawn.** A reviewer slot runs 4 attempts (1 + 3 respawns),
   then it is Failed. This holds in every review run. A respawn resumes from
   the earlier attempt's kernel data. In `pr-review` the kernel re-plants

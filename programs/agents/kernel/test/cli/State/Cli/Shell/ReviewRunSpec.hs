@@ -1649,6 +1649,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             triagedAs rows `shouldBe` droppedOutside ["1.blockers.1"]
             (ran.code, ran.err) `shouldBe` (0, [])
 
+        it "stays when the lead raises it in a hunk under git's b/ prefix" $ \world -> do
+            atPrReviewWith (concernReport "blockers") world
+            _ <-
+                succeeded
+                    =<< stateIn
+                        world
+                        (raisedBlockAt "b/src/Api.hs:12")
+                        ["concern", "raise", "1.blockers.c1"]
+            rows <- logRows world
+
+            map (payloadAt "location") (ofType "finding" rows)
+                `shouldBe` [Just (Aeson.String "src/Api.hs:12")]
+            triagedAs rows `shouldBe` []
+
         it "is refused any other decision in a pr-review, the fix dropping it again" $ \world -> do
             atPrReviewPlaces fourPlaces world
             let triage decision =
@@ -3345,10 +3359,14 @@ ofType kind = filter ((== kind) . (.eventType))
 
 -- | A finding block the lead raises from blockers' concern, as a reviewer writes it under @## Findings@.
 raisedBlock :: BS.ByteString
-raisedBlock =
+raisedBlock = raisedBlockAt "src/Api.hs:3"
+
+-- | 'raisedBlock' with its finding at this place.
+raisedBlockAt :: Text -> BS.ByteString
+raisedBlockAt place =
     encodeUtf8
         ( Text.unlines
-            [ "F1 src/Api.hs:3 Major the limiter resets on restart"
+            [ "F1 " <> place <> " Major the limiter resets on restart"
             , "   its count lives in memory"
             , "   Fix: keep the count in the store"
             ]
