@@ -1719,7 +1719,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
     describe "a reviewer's lines that count the diff file's" $ do
         let sourceLines rows = do
                 map (payloadAt "location") (ofType "finding" rows)
-                    `shouldBe` [Just "src/Api.hs:2", Just "src/Ui.hs:21"]
+                    `shouldBe` [Just "src/Api.hs:2", Just "src/Ui.hs:6"]
                 repairedPlaces rows
                     `shouldBe` [ (Just "1.blockers.1", Just "place_reread", Just "src/Api.hs:6")
                                , (Just "1.blockers.2", Just "place_reread", Just "src/Ui.hs:12")
@@ -3593,7 +3593,7 @@ atPrReviewCitingDiffFile sinceGather world = do
     modifyIORef' world sinceGather
     blockersReport world (placesReport citingDiffFile)
 
--- | 'citedFolder' as the PR's diff, its head holding a src/Api.hs of 2 lines and a src/Ui.hs of 40.
+-- | 'citedFolder' as the PR's diff, its head holding a src/Api.hs of 2 lines and a src/Ui.hs of 7.
 citedDiff :: World -> World
 citedDiff w =
     withFolder
@@ -3601,11 +3601,11 @@ citedDiff w =
         w
             { committed =
                 [ ((prHead, "src/Api.hs"), "module Api where\nparse xs = head xs\n")
-                , ((prHead, "src/Ui.hs"), Text.replicate 40 "ui\n")
+                , ((prHead, "src/Ui.hs"), Text.replicate 7 "ui\n")
                 ]
             }
 
--- | A diff whose file shows src/Api.hs's line 2 at its line 6, and src/Ui.hs's line 21 at its line 12.
+-- | A diff whose file shows src/Api.hs's line 2 at its line 6, and src/Ui.hs's line 6 at its line 12.
 citedFolder :: DiffFolder
 citedFolder =
     DiffFolder
@@ -3622,7 +3622,7 @@ citedFolder =
                 , "diff --git a/src/Ui.hs b/src/Ui.hs"
                 , "--- a/src/Ui.hs"
                 , "+++ b/src/Ui.hs"
-                , "@@ -20,2 +20,3 @@"
+                , "@@ -5,2 +5,3 @@"
                 , " ui"
                 , "+ui"
                 , " ui"
@@ -3630,7 +3630,7 @@ citedFolder =
         , attributes = ""
         }
 
--- | Findings at lines of 'citedFolder''s diff file: the first past its source file's end, the second not.
+-- | Findings at lines of 'citedFolder''s diff file, each past its own source file's end.
 citingDiffFile :: [Text]
 citingDiffFile =
     [ "F1 src/Api.hs:6 Major an empty input crashes\n   it breaks\n   Fix: mend it"
