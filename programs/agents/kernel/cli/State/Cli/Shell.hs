@@ -4909,7 +4909,13 @@ raisedFrom flow review cid input = case findingBlocks diffPaths input of
   where
     logged (raise, finding) =
         FindingRaised raise finding
-            : toList (Attempt.kernelDrop flow (ReviewLog.gatheredHunks review) finding)
+            : toList
+                ( Attempt.kernelDrop
+                    flow
+                    (ReviewLog.gatheredHunks review)
+                    finding.id
+                    finding.location
+                )
     diffPaths = Set.fromList (map (.path) (ReviewLog.diffFiles review))
 
 {- | Why a @review_plan.done@ planting these reviewers is refused: its plan

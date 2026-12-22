@@ -96,7 +96,6 @@ import State.Review.Finding (
     Stage (..),
     Stated (..),
     Verdict (..),
-    atLine,
     blocking,
     categoryCase,
     categoryConfidence,
@@ -151,6 +150,7 @@ import State.Review.Verification (
     VerificationCase,
     checking,
     countedSeverity,
+    evidenceLocation,
     prTreatment,
     shownSeverity,
     stageOf,
@@ -539,7 +539,7 @@ keptFinding view finding severity category =
     (location, shownCategory) = case treated of
         Treatment.Counts _ _ evidence _ ->
             ( case view.flow of
-                Review -> atLine evidence.path evidence.line
+                Review -> evidenceLocation evidence
                 PrReview -> finding.location
             , confirmed category
             )
@@ -603,7 +603,7 @@ anchored hunks current finding = case origin current finding.id of
     holdsLines hunk lines' = holds hunk (linesStart lines') && holds hunk (linesEnd lines')
 
 holds :: Hunk -> Line -> Bool
-holds hunk line = hunk.start <= lineNumber line && lineNumber line < hunk.start + hunk.count
+holds hunk line = oneLine line `overlaps` hunk
 
 -- | Whether a location is in the diff ('place').
 data Place = Inside | Outside
@@ -623,12 +623,13 @@ place hunks location = case filter ((> 0) . (.count)) <$> Map.lookup (locationPa
     Just holding -> case location of
         InFile _ -> Outside
         AtLines _ lines'
-            | any (overlaps lines') holding -> Inside
+            | any (lines' `overlaps`) holding -> Inside
             | otherwise -> Outside
-  where
-    overlaps lines' hunk =
-        hunk.start <= lineNumber (linesEnd lines')
-            && lineNumber (linesStart lines') < hunk.start + hunk.count
+
+overlaps :: Lines -> Hunk -> Bool
+overlaps lines' hunk =
+    hunk.start <= lineNumber (linesEnd lines')
+        && lineNumber (linesStart lines') < hunk.start + hunk.count
 
 {- | The hunk line nearest the target, the earlier on a tie: the target itself
 when a hunk holds it. Nothing when the hunks hold no line.
@@ -1807,7 +1808,7 @@ evidenceLine shown evidence =
         <> (if at == shown then "" else " at " <> codeSpan (locationText at))
   where
     Quote quoted = evidence.quote
-    at = atLine evidence.path evidence.line
+    at = evidenceLocation evidence
 
 {- | Where a proven Potential finding's assumption holds: its reach, each
 location in a code span. On the evidence's line, so 'parseInline' reads the

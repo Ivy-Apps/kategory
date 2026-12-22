@@ -13,6 +13,7 @@ module State.Review.Verification (
     fixVerdictCase,
     fixVerdictCaseText,
     Evidence (..),
+    evidenceLocation,
     Quote (..),
     Reason (..),
     Reach (..),
@@ -128,6 +129,9 @@ at head, or at base when the diff deleted it.
 -}
 data Evidence = Evidence {path :: Path, line :: Line, quote :: Quote}
     deriving stock (Eq, Show)
+
+evidenceLocation :: Evidence -> Location
+evidenceLocation evidence = atLine evidence.path evidence.line
 
 -- | Text the verifier copied from the evidence's line: one line, not blank.
 newtype Quote = Quote NonBlank
@@ -283,7 +287,7 @@ prTreatment codeOf stated category reviewed triaged = \case
                     verified
                     stated
                     category
-                    (codeOf <$> reviewed :| [atLine evidence.path evidence.line])
+                    (codeOf <$> reviewed :| [evidenceLocation evidence])
                 )
                 evidence
     Checked (Unproven _) -> Collapsed (DroppedUnproven triaged)
@@ -415,4 +419,4 @@ renderRefusal = \case
             <> " at"
 
 evidenceAt :: Evidence -> Text
-evidenceAt evidence = locationText (atLine evidence.path evidence.line)
+evidenceAt = locationText . evidenceLocation

@@ -839,18 +839,6 @@ falsePositives :: [(Undecided, Discard)] -> [(Undecided, Path, Line)]
 falsePositives given =
     [(target, path, line) | (target, Discard (FalsePositive path line) _) <- given]
 
-{- | Whether the run drops a finding raised now at this location, given the
-hunks its review gathered, if any: a pr-review does outside the diff
-('Render.place'), and never before its diff is logged. A review keeps it
-wherever it is.
--}
-outsideDiff :: RunFlow -> Maybe Hunks -> Location -> Bool
-outsideDiff flow gathered' location = case (flow, gathered') of
-    (Reviews PrReview _, Just files) -> Render.place files location == Render.Outside
-    (Reviews PrReview _, Nothing) -> False
-    (Reviews Review _, _) -> False
-    (Leads _, _) -> False
-
 {- | The first decision of a triage that does not hold, if any: any but
 @outside_diff@ on this round's finding outside the diff ('outsideDiff'),
 which would bring back one the kernel dropped; a keep whose requirement is
@@ -909,6 +897,18 @@ triageRefusal flow live log' findings concerns atHead =
                         checked.line
                         (LineCount (fromIntegral (length ls)))
                     )
+
+{- | Whether the run drops a finding raised now at this location, given the
+hunks its review gathered, if any: a pr-review does outside the diff
+('Render.place'), and never before its diff is logged. A review keeps it
+wherever it is.
+-}
+outsideDiff :: RunFlow -> Maybe Hunks -> Location -> Bool
+outsideDiff flow gathered' location = case (flow, gathered') of
+    (Reviews PrReview _, Just files) -> Render.place files location == Render.Outside
+    (Reviews PrReview _, Nothing) -> False
+    (Reviews Review _, _) -> False
+    (Leads _, _) -> False
 
 -- | The decision triage logged on each finding, by id: none on one not triaged yet.
 triagedDecisions :: ReviewLog -> Map FindingId Decision

@@ -101,6 +101,7 @@ import State.Review.Verification (
     Reason (..),
     Verification (..),
     VerificationCase (..),
+    evidenceLocation,
     fixVerdictCase,
     fixVerdictCaseText,
     verificationCase,
@@ -929,7 +930,7 @@ renderVerdictLine fid verdict =
                 [quoted (reasonText why), atKeyword, evidenceText evidence]
   where
     evidenceText evidence =
-        locationText (atLine evidence.path evidence.line)
+        locationText (evidenceLocation evidence)
             <> " "
             <> quoted (evidenceQuote evidence)
     quoted text' = "\"" <> text' <> "\""

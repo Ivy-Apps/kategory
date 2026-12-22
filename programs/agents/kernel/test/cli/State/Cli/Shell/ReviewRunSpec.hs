@@ -3454,7 +3454,7 @@ postedRound1 w = w {graphql = [(query, prReplyWith [summary]) | (query, _) <- w.
 
 -- | A pr-review at @triage@: blockers handed back these findings of 'placesDiff', the others none.
 atPrReviewPlaces :: [Text] -> IORef World -> IO ()
-atPrReviewPlaces findings = atPrReviewWith (readyReview ["src/Api.hs", "src/Ui.hs"] findings)
+atPrReviewPlaces = atPrReviewWith . placesReport
 
 -- | A pr-review of 'placesDiff' at @triage@: blockers handed back this report, the others no finding.
 atPrReviewWith :: Text -> IORef World -> IO ()
@@ -3469,7 +3469,7 @@ atReviewPlaces argv findings world = do
     _ <- atPlanOf placesDiff "balanced" world (argv <> ["--pr", prUrl])
     addRequirements world
     _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-    blockersReport world (readyReview ["src/Api.hs", "src/Ui.hs"] findings)
+    blockersReport world (placesReport findings)
 
 -- | Every reviewer of 'groupedReviewers' sent and handed back, blockers this report, the others no finding.
 blockersReport :: IORef World -> Text -> IO ()
@@ -3477,6 +3477,10 @@ blockersReport world report = do
     handsBackReady world "a0" "house-rules"
     reviewerHandsBack world "a1" "blockers" report
     handsBackReady world "a2" "G1"
+
+-- | A review of the files of 'placesDiff' with these findings.
+placesReport :: [Text] -> Text
+placesReport = readyReview ["src/Api.hs", "src/Ui.hs"]
 
 placesDiff :: World -> World
 placesDiff =

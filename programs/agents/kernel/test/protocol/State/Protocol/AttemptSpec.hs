@@ -758,31 +758,24 @@ twoFindings line1 =
 
 -- | A review of src/Api.hs with one finding under this header.
 apiFinding :: Text -> Text
-apiFinding header =
-    Text.unlines
-        [ "READY"
-        , "## Coverage"
-        , "src/Api.hs"
-        , "## Findings"
-        , header
-        , "   it breaks"
-        , "   Fix: mend it"
-        ]
+apiFinding header = apiFindings [header]
+
+-- | A review of src/Api.hs with a finding under each of these headers.
+apiFindings :: [Text] -> Text
+apiFindings headers =
+    Text.unlines $
+        ["READY", "## Coverage", "src/Api.hs", "## Findings"]
+            <> concat [[header, "   it breaks", "   Fix: mend it"] | header <- headers]
 
 -- | A review of src/Api.hs with a finding in its hunk, one off it, one with no line and one in a file not in the diff.
 fourPlaces :: Text
 fourPlaces =
-    Text.unlines $
-        ["READY", "## Coverage", "src/Api.hs", "## Findings"]
-            <> concat
-                [ [header, "   it breaks", "   Fix: mend it"]
-                | header <-
-                    [ "F1 src/Api.hs:3 Major in a hunk"
-                    , "F2 src/Api.hs:40 Major off the hunk"
-                    , "F3 src/Types.hs Major no line"
-                    , "F4 src/Other.hs:3 Major another file"
-                    ]
-                ]
+    apiFindings
+        [ "F1 src/Api.hs:3 Major in a hunk"
+        , "F2 src/Api.hs:40 Major off the hunk"
+        , "F3 src/Types.hs Major no line"
+        , "F4 src/Other.hs:3 Major another file"
+        ]
 
 -- | A finding bullet whose place names no file.
 noPath :: Text

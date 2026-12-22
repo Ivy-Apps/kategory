@@ -46,6 +46,7 @@ import State.Review.Finding (
     DropReason (Discarded),
     Finding (..),
     FindingId,
+    Location,
     Path,
     findingIdText,
  )
@@ -250,7 +251,7 @@ blockEvents ctx agent block =
                             fid
                             (foundRepairs found)
                             (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding)
-                            <> toList (kernelDrop ctx.flow ctx.hunks finding)
+                            <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
                 )
                 ctx.freshIds
                 (sortOn ((.id) . foundFinding) block.findings)
@@ -263,11 +264,10 @@ blockEvents ctx agent block =
 the run drops it as outside the diff ('Log.outsideDiff'): so no lead
 decides it and no verifier checks it.
 -}
-kernelDrop :: RunFlow -> Maybe Hunks -> Finding FindingId -> Maybe Event
-kernelDrop flow hunks finding
-    | Log.outsideDiff flow hunks finding.location =
-        Just
-            (FindingTriaged finding.id (Dropped (Discarded (Discard OutsideDiff Nothing))))
+kernelDrop :: RunFlow -> Maybe Hunks -> FindingId -> Location -> Maybe Event
+kernelDrop flow hunks fid location
+    | Log.outsideDiff flow hunks location =
+        Just (FindingTriaged fid (Dropped (Discarded (Discard OutsideDiff Nothing))))
     | otherwise = Nothing
 
 -- | An event read from an agent's hand-back about a finding, then each repair reading it took.
