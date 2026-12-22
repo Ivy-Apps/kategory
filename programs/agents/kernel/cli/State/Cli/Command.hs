@@ -207,6 +207,7 @@ import State.Review.Finding (
     concernIdText,
     findingIdText,
     lineText,
+    locationText,
     parseConcernId,
     pathText,
     undecidedText,
@@ -3062,6 +3063,18 @@ triageRefused at = \case
                     `commented` ( "a duplicate of a kept finding, or another reason; "
                                     <> triageFlagsItHad
                                 )
+                )
+            )
+    Log.NotInDiff fid location ->
+        Failure
+            BadInput
+            (findingIdText fid)
+            ( locationText location
+                <> " is outside the PR's diff, and a pr-review only drops such a finding"
+            )
+            ( pure
+                ( triageAgain at ("--decide " <> findingIdText fid <> "=dropped:outside_diff")
+                    `commented` triageFlagsItHad
                 )
             )
     Log.NoFileAtHead target path ->

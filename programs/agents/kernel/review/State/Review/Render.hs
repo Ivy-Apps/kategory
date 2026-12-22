@@ -1514,7 +1514,7 @@ the item's markers. Part 1 keeps every part that 'Stays'.
 -}
 fitParts :: Int -> [Part] -> NonEmpty [Part]
 fitParts limit parts =
-    NonEmpty.reverse (foldl' place (emptied parts :| []) indexed)
+    NonEmpty.reverse (foldl' placeItem (emptied parts :| []) indexed)
   where
     sections = [part | part@Section {} <- parts]
     indexed =
@@ -1526,7 +1526,7 @@ fitParts limit parts =
     emptied = map $ \case
         Stays text -> Stays text
         Section {fold} -> Section {fold, items = []}
-    place (current :| done) (at, item)
+    placeItem (current :| done) (at, item)
         | fits (grown item) = grown item :| done
         | fits (fresh item) = fresh item :| current : done
         | fits (grown cut) = grown cut :| done

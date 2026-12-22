@@ -46,6 +46,7 @@ import State.Review.Cause qualified as Cause
 import State.Review.Finding (
     ConcernId,
     LineCount (..),
+    Location (InFile),
     Path,
     Undecided (OnConcern, OnFinding),
     pathText,

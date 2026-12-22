@@ -854,11 +854,12 @@ outsideDiff flow gathered' location = case (flow, gathered') of
 
 {- | The first decision of a triage that does not hold, if any: any but
 @outside_diff@ on this round's finding outside the diff ('outsideDiff'),
-which would bring back one the kernel dropped; a keep whose requirement is not one of the live ones the review checks, as a
-verdict's must be; a duplicate whose finding the triage's own decisions,
-the last on it winning, or else the log, do not keep; or a false positive
-whose line is not at the reviewed head. As a kept finding is never a
-duplicate, no chain of duplicates cycles.
+which would bring back one the kernel dropped; a keep whose requirement is
+not one of the live ones the review checks, as a verdict's must be; a
+duplicate whose finding the triage's own decisions, the last on it winning,
+or else the log, do not keep; or a false positive whose line is not at the
+reviewed head. As a kept finding is never a duplicate, no chain of
+duplicates cycles.
 -}
 triageRefusal ::
     RunFlow ->

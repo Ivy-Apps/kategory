@@ -15,6 +15,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (Low), atFuel, unreadFiles)
 import State.Category.Fuel qualified as Fuel
+import State.FlowName (ReviewedFlow (..))
 import State.Protocol.Attempt (
     AttemptCtx (..),
     Checked (..),
@@ -28,6 +29,10 @@ import State.Protocol.Attempt (
     verdictsOf,
  )
 import State.Review.Finding (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
     Finding (..),
     FindingId,
     Location (..),
@@ -73,6 +78,7 @@ import State.Review.Handback (
     renderBlockError,
  )
 import State.Review.Log (Raise (..), RaisedIn (..), Remaining (..))
+import State.Review.Render (Hunk (..), Hunks)
 import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Slot (ShardRef (..), Slot (..))
 import State.Review.Verification (
@@ -88,6 +94,7 @@ import State.Run.Event (
     Event (
         FileReviewed,
         FindingRaised,
+        FindingTriaged,
         FindingVerified,
         Gapped,
         Observed,
@@ -115,7 +122,12 @@ import State.Run.Work (
     Origin (..),
     Revision (..),
  )
-import State.Step.Artifact (Judgement (..))
+import State.Step.Artifact (
+    Branch (..),
+    Judgement (..),
+    ReviewTarget (..),
+    RunFlow (..),
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -156,6 +168,42 @@ spec = describe "State.Protocol.Attempt" $ do
                 ]
                 ReadyWord
                 Nothing
+
+    describe "a finding outside the diff: off its hunks, with no line, or in another file" $ do
+        let raises ctx = case settle ctx taken fourPlaces of
+                Accepted events ReadyWord Nothing -> drop 1 events
+                other -> error (show other)
+            raisedAt fid location title =
+                FindingRaised
+                    (At (ThisRound (Planned api) (Just raiser)))
+                    (raised fid location Major title)
+            inHunk = raisedAt "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) "in a hunk"
+            offHunk = raisedAt "1.blockers.5" (atLine (path "src/Api.hs") (line 40)) "off the hunk"
+            noLine = raisedAt "1.blockers.6" (InFile (path "src/Types.hs")) "no line"
+            offFile = raisedAt "1.blockers.7" (atLine (path "src/Other.hs") (line 3)) "another file"
+            dropped fid =
+                FindingTriaged
+                    (findingId fid)
+                    (Dropped (Discarded (Discard OutsideDiff Nothing)))
+
+        it "is raised, then dropped as outside_diff, in a pr-review" $
+            raises (lane NeverHandsOver) {flow = prReview}
+                `shouldBe` [ inHunk
+                           , offHunk
+                           , dropped "1.blockers.5"
+                           , noLine
+                           , dropped "1.blockers.6"
+                           , offFile
+                           , dropped "1.blockers.7"
+                           ]
+
+        it "is only raised in a review" $
+            raises (lane NeverHandsOver) {flow = theReview}
+                `shouldBe` [inHunk, offHunk, noLine, offFile]
+
+        it "is only raised in a pr-review that logged no diff" $
+            raises (lane NeverHandsOver) {flow = prReview, hunks = Nothing}
+                `shouldBe` [inHunk, offHunk, noLine, offFile]
 
     it "logs a garbled Exposure word as one repair naming the finding's fresh id" $
         settle
@@ -290,6 +338,8 @@ spec = describe "State.Protocol.Attempt" $ do
             AttemptCtx
                 { slot = group'
                 , diffFiles = files
+                , flow = theReview
+                , hunks = Just diffHunks
                 , listed = Set.fromList [rid "R1"]
                 , freshIds = []
                 , handover = NeverHandsOver
@@ -649,8 +699,10 @@ lane handover =
     AttemptCtx
         { slot = Slot blockers (Planned api)
         , diffFiles = files
+        , flow = theReview
+        , hunks = Just diffHunks
         , listed = Set.empty
-        , freshIds = map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6"]
+        , freshIds = map findingId ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7"]
         , handover
         , by = Just raiser
         }
@@ -670,6 +722,14 @@ api = shardId "api"
 
 files :: Set Path
 files = Set.fromList (map path ["src/Api.hs", "src/Types.hs", "src/Ui.hs"])
+
+theReview, prReview :: RunFlow
+theReview = Reviews Review (ReviewsFrom (Branch "main"))
+prReview = Reviews PrReview (ReviewsFrom (Branch "main"))
+
+-- | The hunks of 'files'.
+diffHunks :: Hunks
+diffHunks = Map.fromSet (const [Hunk 1 10]) files
 
 -- | A clean review of src/Api.hs.
 clean :: Text
@@ -704,6 +764,21 @@ apiFinding header =
         , "   it breaks"
         , "   Fix: mend it"
         ]
+
+-- | A review of src/Api.hs with a finding in its hunk, one off it, one with no line and one in a file not in the diff.
+fourPlaces :: Text
+fourPlaces =
+    Text.unlines $
+        ["READY", "## Coverage", "src/Api.hs", "## Findings"]
+            <> concat
+                [ [header, "   it breaks", "   Fix: mend it"]
+                | header <-
+                    [ "F1 src/Api.hs:3 Major in a hunk"
+                    , "F2 src/Api.hs:40 Major off the hunk"
+                    , "F3 src/Types.hs Major no line"
+                    , "F4 src/Other.hs:3 Major another file"
+                    ]
+                ]
 
 -- | A finding bullet whose place names no file.
 noPath :: Text
