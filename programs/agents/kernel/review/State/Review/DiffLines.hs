@@ -30,7 +30,6 @@ import State.Review.Finding (
     lineNumber,
     linesEnd,
     linesStart,
-    locationPath,
     parsePath,
     spanning,
  )
@@ -124,30 +123,29 @@ unplaced hunks cited =
         ]
 
 {- | Where a hand-back that cites these places means one of them, when not
-as written. It counts the diff file's lines when one place starts past its
-source file's end, yet sits in that file's own section of the diff file.
-Then each place outside every hunk is moved to the source lines its own
-file's section shows there, and any other stays.
+as written. It counts a file's lines in the diff file when one place in that
+file starts past the file's end, yet sits in its own section of the diff
+file. Then each place of that file outside every hunk is moved to the source
+lines its section shows there. Any other place stays: a place past one
+file's end tells nothing of another file's.
 -}
 sourcePlace :: Sections -> Hunks -> [Location] -> Location -> Maybe Location
-sourcePlace sections hunks cited
-    | any pastEnd cited = moved
-    | otherwise = const Nothing
+sourcePlace sections hunks cited location = case (place hunks location, location) of
+    (Inside, _) -> Nothing
+    (Outside, InFile _) -> Nothing
+    (Outside, AtLines path lines')
+        | Set.member path counted ->
+            AtLines path
+                <$> (spanning <$> source (linesStart lines') <*> source (linesEnd lines'))
+        | otherwise -> Nothing
+      where
+        source = sourceLine sections path
   where
-    pastEnd = \case
-        InFile _ -> False
-        AtLines path lines' -> case Map.lookup path sections of
-            Nothing -> False
-            Just section ->
-                let start = lineNumber (linesStart lines')
-                 in LineCount start > section.length
-                        && section.opens <= start
-                        && lineNumber (linesEnd lines') <= section.closes
-    moved location = case (place hunks location, location) of
-        (Inside, _) -> Nothing
-        (Outside, InFile _) -> Nothing
-        (Outside, AtLines _ lines') ->
-            let path = locationPath location
-                source = sourceLine sections path
-             in AtLines path
-                    <$> (spanning <$> source (linesStart lines') <*> source (linesEnd lines'))
+    counted = Set.fromList [path | AtLines path lines' <- cited, pastEnd path lines']
+    pastEnd path lines' = case Map.lookup path sections of
+        Nothing -> False
+        Just section ->
+            let start = lineNumber (linesStart lines')
+             in LineCount start > section.length
+                    && section.opens <= start
+                    && lineNumber (linesEnd lines') <= section.closes

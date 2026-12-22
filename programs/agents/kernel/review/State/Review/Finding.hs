@@ -462,10 +462,13 @@ readPlace endsBefore words' = case words' of
         pure (location, howRead first written location, rest)
   where
     howRead first written location = case location of
-        InFile _ | linesWritten first -> LinesUnread written
-        _
-            | citedPlace written == Just location -> PlaceAsWritten
-            | otherwise -> PlaceSlipped written
+        InFile _
+            | linesWritten first -> LinesUnread written
+            | otherwise -> asCited written location
+        AtLines _ _ -> asCited written location
+    asCited written location
+        | citedPlace written == Just location = PlaceAsWritten
+        | otherwise = PlaceSlipped written
     linesWritten first =
         or
             [ Text.any
