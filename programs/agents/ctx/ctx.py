@@ -433,20 +433,12 @@ def build(repo: Path, target: Range, noise: NoiseGlobs) -> Files:
     """The folder's files. Every diff is from a commit to a tree, so committed
     heads and work tree snapshots take the same path."""
     start, tree = from_commit(target), target.head.tree
-    patch = git(repo, "diff", *DIFF_FLAGS, *HUNK_FLAGS, start, tree)
-    names = nul_split(git(repo, "diff", *DIFF_FLAGS, "--name-only", "-z", start, tree))
+    patch = git_diff(repo, start, tree, *HUNK_FLAGS)
+    names = nul_split(git_diff(repo, start, tree, "--name-only", "-z"))
     files: Files = {
         "index": index_of(patch, names),
-        "status": git(repo, "diff", *DIFF_FLAGS, "--name-status", start, tree),
-        "stat": git(
-            repo,
-            "diff",
-            *DIFF_FLAGS,
-            "--stat=200",
-            "--stat-graph-width=40",
-            start,
-            tree,
-        ),
+        "status": git_diff(repo, start, tree, "--name-status"),
+        "stat": git_diff(repo, start, tree, "--stat=200", "--stat-graph-width=40"),
         "log": git(
             repo, "log", "--oneline", "--no-decorate", f"{start}..{target.head.commit}"
         ),
@@ -459,10 +451,26 @@ def build(repo: Path, target: Range, noise: NoiseGlobs) -> Files:
             return files
 
 
+def git_diff(repo: Path, start: str, tree: str, *flags: str) -> bytes:
+    return git(
+        repo,
+        *DIFF_CONFIG,
+        "diff",
+        *DIFF_FLAGS,
+        *flags,
+        start,
+        tree,
+        env={**os.environ, **DIFF_ENV},
+    )
+
+
 # The user's git config must not change what a folder holds. `-M` finds
-# renames at git's default 50% similarity, as GitHub's PR diff does.
+# renames at git's default 50% similarity, as GitHub's PR diff does, and `-l`
+# is git's default limit. `--ignore-submodules=none` also overrides the work
+# tree's .gitmodules, where a PR could hide its own submodule bump.
 DIFF_FLAGS = (
     "-M",
+    "-l1000",
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
@@ -470,7 +478,22 @@ DIFF_FLAGS = (
     "--dst-prefix=b/",
     "--diff-algorithm=default",
     "--indent-heuristic",
+    "--ignore-submodules=none",
+    "--submodule=short",
 )
+
+# Settings no `git diff` flag overrides. The user's global attributes and a
+# low big-file threshold turn a file binary, which leaves it no hunks.
+DIFF_CONFIG = (
+    "-c",
+    "core.attributesFile=/dev/null",
+    "-c",
+    "core.bigFileThreshold=512m",
+)
+
+# GIT_DIFF_OPTS beats `-U`, and git reads it as unset when empty. The other
+# drops the system's attributes, as `attributes` does.
+DIFF_ENV = {"GIT_DIFF_OPTS": "", "GIT_ATTR_NOSYSTEM": "1"}
 
 # Git's default context, pinned: the PR review drops a finding outside the
 # hunks. For the patch alone, as `-U` makes `--stat` print the patch too.
