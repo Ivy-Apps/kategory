@@ -210,7 +210,8 @@ First we make the harness really good and robust: context, replay, handover and 
 - `/engineer` is the recommended entry for one task.
 - Goal: the PR review pipeline (`pr-review` in CI) reviews PRs for human engineers and earns their trust.
   Reliable first, then fast and cheap, then trusted.
-  It never loses a finding: each one that reached triage ends on the PR, inline where it can, whatever GitHub's limits and whether or not the run finished.
+  It never loses a finding inside the PR's diff: each one that reached triage ends on the PR, inline where it can, whatever GitHub's limits and whether or not the run finished.
+  One outside the diff stays in the run log ([ADR 0025](../../docs/adr/0025-review-shards-on-the-work-graph.md)).
   It always halts with a posted verdict, and a run that never reached its terminal state says `Incomplete`.
   Precision over recall: only proven, serious findings post inline or count toward the verdict.
   A fresh verifier checks each against the code.
