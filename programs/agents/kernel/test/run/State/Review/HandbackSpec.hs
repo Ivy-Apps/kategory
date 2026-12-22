@@ -21,6 +21,7 @@ import State.Review.Finding (
     FindingNo,
     Location (..),
     Path,
+    PlaceRead (..),
     Severity (..),
     Stated (..),
     atLine,
@@ -68,6 +69,7 @@ import State.Review.Handback (
     asStated,
     exampleBlock,
     foundFinding,
+    foundRepairs,
     keyLine,
     parseBlock,
     parseVerdicts,
@@ -798,7 +800,8 @@ spec = describe "State.Review.Handback" $ do
                 (parseBlock diff none . handback . (coverage <>) . withBody . (: drop 2 finding))
                 ["   Exposure: public", "   Exposure:"]
                 `shouldBe` map
-                    (\word' -> ok (readAs [readFinding blankName (ExposureUnnamed word')]))
+                    ( \word' -> ok (readAs [readFinding blankName PlaceAsWritten (ExposureUnnamed word')])
+                    )
                     ["public", ""]
 
         it "reads the Exposure line's first word, the rest a gloss" $
@@ -857,10 +860,46 @@ spec = describe "State.Review.Handback" $ do
                 none
                 ( handback
                     ( coverage
-                        <> withHeader "F1 src/a.ts:42:7 Major A blank name no longer falls back"
+                        <> withHeader "F1 src/a.ts:x Major A blank name no longer falls back"
                     )
                 )
                 `shouldBe` ok (clean [blankName {location = InFile (path "src/a.ts")}])
+
+        it
+            "reads the line out of a slipped place, the place as written kept as a repair"
+            $ map
+                ( \place ->
+                    parseBlock diff none . handback $
+                        coverage
+                            <> withHeader ("F1 " <> place <> " Major A blank name no longer falls back")
+                )
+                slippedPlaces
+                `shouldBe` map
+                    ( \place -> ok (readAs [readFinding blankName (PlaceSlipped place) ExposureAbsent])
+                    )
+                    slippedPlaces
+
+        it "reads a slipped place after the severity, the title whole" $
+            parseBlock
+                diff
+                none
+                ( handback
+                    ( coverage
+                        <> withHeader
+                            "F1 Major src/a.ts (line 42): A blank name no longer falls back"
+                    )
+                )
+                `shouldBe` ok
+                    ( readAs
+                        [ readFinding blankName (PlaceSlipped "src/a.ts (line 42):") ExposureAbsent
+                        ]
+                    )
+
+        it
+            "logs a repair for a slipped place and for an unread Exposure, each as written"
+            $ foundRepairs
+                (readFinding blankName (PlaceSlipped "src/a.ts:42:7") (ExposureUnnamed "publik"))
+                `shouldBe` [PlaceReread "src/a.ts:42:7", ExposureUnread "publik"]
 
         it
             "keeps every bullet: one with a path-like place as a finding, the rest an error as written"
@@ -1133,6 +1172,18 @@ finding =
     , "   Fix: Match a blank name again."
     ]
 
+-- | Near-misses of 'blankName''s place, in one word and in more.
+slippedPlaces :: [Text]
+slippedPlaces =
+    [ "src/a.ts:42:7"
+    , "src/a.ts:L42"
+    , "src/a.ts:42,57"
+    , "src/a.ts:42,"
+    , "src/a.ts line 42"
+    , "src/a.ts (line 42)"
+    , "`src/a.ts`, line 42:"
+    ]
+
 -- | 'finding' under another header line.
 withHeader :: Text -> [Text]
 withHeader header = "## Findings" : header : drop 2 finding
@@ -1310,6 +1361,8 @@ genAnyLine =
                 , "src/a.ts"
                 , ":3"
                 , "#L2-L4"
+                , ":12:5"
+                , " (line 12) "
                 , " Major "
                 , "Critical "
                 , "   "
