@@ -2,8 +2,9 @@
 to (#402). An agent's hooks fire in its spawner's directory, and so may its
 shell: a child engineer's @state next@ from its parent's checkout would read
 the parent's run. @state-hook route@ denies such a call, naming the fix, as it
-does a subagent's @state init@ that would start a user's run ('parentlessInit')
-and a @state init@ some later command follows ('initNotLast').
+does a subagent's @state init@ that would start a user's run ('parentlessInit'),
+a subagent's chief command ('chiefOnly') and a @state init@ some later command
+follows ('initNotLast').
 
 The command is read as a shell would only as far as is simple: simple
 commands split at @&&@, @||@, @;@, @|@, @&@ and newlines, quotes and
@@ -23,6 +24,7 @@ module State.Cli.Route (
     stateCommands,
     callsState,
     parentlessInit,
+    chiefOnly,
     initNotLast,
     route,
     takenOver,
@@ -35,7 +37,7 @@ module State.Cli.Route (
 ) where
 
 import Control.Monad (guard)
-import Data.Char (isDigit, isSpace)
+import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
 import Data.List (inits, isInfixOf, tails)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
@@ -161,6 +163,78 @@ parentlessInit steps command =
                     pure
                         "rerun it with --parent <run> from your brief, plus --task <id> under a fan-out; with no parent run, with --child"
                 }
+
+{- | Why a subagent's command is denied: one of its simple commands is
+@chief@ or @state chief@, which only the chief's lead runs. Read by its
+words, not parsed, after any 'shellPrefixes'. It stops mistakes only: what
+this reader leaves be passes, as do @sh -c@, @env chief@, a shell keyword
+before the command (@then chief@) and a script file.
+-}
+chiefOnly :: Text -> Maybe Text
+chiefOnly command =
+    listToMaybe
+        [ denial segment.written
+        | segment <- fromMaybe [] (segments command)
+        , isChiefs (afterPrefixes segment.tokens)
+        ]
+  where
+    isChiefs = \case
+        "chief" : _ -> True
+        "state" : "chief" : _ -> True
+        _ -> False
+    denial written =
+        failureText
+            "chief"
+            ( Failure
+                BadInput
+                ("a subagent may not run " <> written)
+                "chief's commands are its lead's alone"
+                (pure "hand back to your caller what it should run")
+            )
+
+-- | A simple command's words from the program it runs, its leading assignments and 'shellPrefixes' dropped.
+afterPrefixes :: [Text] -> [Text]
+afterPrefixes = \case
+    -- @command -v@ looks its words up and runs none.
+    "command" : rest
+        | any (Text.any (`elem` ['v', 'V'])) (takeWhile isFlag rest) -> []
+    word : rest
+        | isAssignment word -> afterPrefixes rest
+        | Just prefix <- lookup word shellPrefixes ->
+            afterPrefixes (drop prefix.operands (afterFlags prefix.valued rest))
+    program -> program
+  where
+    isFlag = Text.isPrefixOf "-"
+    afterFlags valued = \case
+        "--" : rest -> rest
+        flag : rest
+            | flag `elem` valued -> afterFlags valued (drop 1 rest)
+            | isFlag flag -> afterFlags valued rest
+        rest -> rest
+    isAssignment word = case Text.breakOn "=" word of
+        (name, value) -> not (Text.null value) && isName name
+    -- A shell name (XBD 3.216): ASCII letters, digits and underscores, no digit first.
+    isName name = case Text.uncons name of
+        Just (first, _) ->
+            not (isDigit first)
+                && Text.all (\c -> c == '_' || isAscii c && isAlphaNum c) name
+        Nothing -> False
+
+-- | How a shell prefix's own words end: its flags whose value is the next word, then its count of operands.
+data ShellPrefix = ShellPrefix {valued :: [Text], operands :: Int}
+
+-- | The shell prefixes: programs and keywords that run the command after them.
+shellPrefixes :: [(Text, ShellPrefix)]
+shellPrefixes =
+    [ ("command", ShellPrefix [] 0)
+    , ("nice", ShellPrefix ["-n", "--adjustment"] 0)
+    , ("nohup", ShellPrefix [] 0)
+    , ("stdbuf", ShellPrefix ["-i", "-o", "-e", "--input", "--output", "--error"] 0)
+    , ("time", ShellPrefix [] 0)
+    , -- Its operand is the duration.
+      ("timeout", ShellPrefix ["-k", "-s", "--kill-after", "--signal"] 1)
+    , ("xargs", ShellPrefix [] 0)
+    ]
 
 {- | Why a command is denied when a @state init@, new or @--resume@, is not
 its last command: the bind hook fires only once the whole call succeeds, and
