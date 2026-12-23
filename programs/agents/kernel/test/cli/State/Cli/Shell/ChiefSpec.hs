@@ -64,8 +64,9 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             other <- refusal world "" ["chief", "check"]
 
             let fixes =
-                    [ "/chief  # starts a fleet run"
-                    , "state init --resume \"<run>\"  # run alone, when this session was cleared while it led one"
+                    [ "state init --resume \"<run>\"  # run alone, when this session was cleared while it led one: "
+                        <> "find its id with state sql \"SELECT id, notes_dir, created_at FROM runs WHERE flow = 'fleet' ORDER BY created_at DESC\""
+                    , "/chief  # starts a fleet run"
                     ]
             (none, other)
                 `shouldBe` ( ("state chief: session s1 - it started or took over no fleet run", fixes)
@@ -127,7 +128,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "refuses a run another session took over" $ \world -> do
             run <- chiefOf world
-            takenOverBy "s2" Null world run
+            takenOverBy world "s2" Null run
 
             refused <- refusal world "" ["chief", "check"]
 
@@ -143,7 +144,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
         it "refuses a run a subagent of its session took over" $ \world -> do
             sessionExported world
             run <- startedFleet world
-            takenOverBy "s1" (subagentOf "researcher" "a9") world run
+            takenOverBy world "s1" (subagentOf "researcher" "a9") run
 
             refused <- refusal world "" ["chief", "check"]
 
@@ -208,9 +209,37 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                            , before'
                            )
 
+        it "refuses chief's own session as the launched one, logging nothing" $ \world -> do
+            _ <- chiefOf world
+            before' <- loggedEvents world
+
+            refused <- refusal world "" ownLaunch
+
+            after' <- loggedEvents world
+            (refused, after')
+                `shouldBe` (
+                               ( "state chief: session s1 - it is this session, chief's own, not the launched agent's"
+                               ,
+                                   [ "state chief launched --repo acme/widget --worktree '/wt/a' --branch feat-a "
+                                        <> "--title 'chief'\\''s work' --session \"<id>\"  # the launched agent's session id"
+                                   ]
+                               )
+                           , before'
+                           )
+
+        it "logs the launch as the refusal of chief's own session says to" $ \world -> do
+            _ <- chiefOf world
+            before' <- loggedEvents world
+            (_, fixes) <- refusal world "" ownLaunch
+
+            for_ fixes (ranAsWritten world)
+
+            after' <- loggedEvents world
+            drop (length before') after' `shouldBe` ["launched"]
+
         it "refuses what check refuses, logging nothing" $ \world -> do
             run <- chiefOf world
-            takenOverBy "s2" Null world run
+            takenOverBy world "s2" Null run
             before' <- loggedEvents world
 
             checked <- refusal world "" ["chief", "check"]
@@ -253,15 +282,17 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                                    , before'
                                    )
 
-        it "prints its own usage on a bad call, and state help leaves it out" $ \world -> do
+        it "prints its own usage on a bad call" $ \world -> do
             bad <-
                 traverse (state world) [["chief"], ["chief", "nope"], ["chief", "launched"]]
+
+            [(ran.code, any ("Usage: state chief" `Text.isPrefixOf`) ran.err) | ran <- bad]
+                `shouldBe` replicate 3 (2, True)
+
+        it "is left out of state help" $ \world -> do
             help <- succeeded =<< state world ["help"]
 
-            ( [(ran.code, any ("Usage: state chief" `Text.isPrefixOf`) ran.err) | ran <- bad]
-                , any ("chief " `Text.isInfixOf`) help
-                )
-                `shouldBe` (replicate 3 (2, True), False)
+            filter ("chief " `Text.isInfixOf`) help `shouldBe` []
 
         it "is not routed to the worktree it runs in" $ \_ -> do
             steps <- loadSteps
@@ -285,16 +316,11 @@ chiefOf :: IORef World -> IO Text
 chiefOf world = do
     sessionExported world
     run <- startedFleet world
-    run <$ takenOverBy "s1" Null world run
+    run <$ takenOverBy world "s1" Null run
 
--- | The run taken over by @state init --resume@ in this session, by its lead or this subagent.
-takenOverBy :: Text -> Value -> IORef World -> Text -> IO ()
-takenOverBy session agent world run = do
-    printed <- succeeded =<< state world ["init", "--resume", run]
-    _ <-
-        succeeded
-            =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
-    pure ()
+-- | A launch naming chief's own session, its title one the shell must quote.
+ownLaunch :: [Text]
+ownLaunch = replacing "--session" "s1" (launchOf "chief's work")
 
 launchOf :: Text -> [Text]
 launchOf title =
