@@ -2,7 +2,7 @@
 @events@ row each, read and written through the same mapping
 ("Effects.Log"'s 'decision'), so they fail and read as the real ones do. As
 in the store, a run exists once its start is written, with the @runs@ row
-that start gives, and its children and notes are read from that row alone.
+that start gives, and its parent, children and notes are read from that row alone.
 Events for a run never started that do not start it throw, and so do events
 whose seqs do not follow the log's or whose hook digest the run holds
 already. Blobs are the store's, not a run's: one per key, the first kept.
@@ -33,7 +33,7 @@ import Data.List (minimumBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Ord (Down (..), comparing)
 import Data.Payload.Event (dumpLine)
 import Data.Payload.Upcast (Upcasts)
@@ -138,6 +138,7 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     -- The double opens no file: nothing to migrate.
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
+    Roots -> indexed (\index -> isNothing index.parentRunId) <$> get
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
     LastAt worktree ->

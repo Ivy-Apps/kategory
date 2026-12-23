@@ -255,7 +255,7 @@ eventId envelope = case envelope.source of
     Hook digest -> Hashed digest
 
 newtype SessionId = SessionId Text
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 -- | A harness session's id; an empty one is no session at all.
 parseSessionId :: Text -> Maybe SessionId

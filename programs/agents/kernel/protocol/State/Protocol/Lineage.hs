@@ -1,0 +1,553 @@
+{- | A run with the child runs it holds, read from their logs alone: the PRs
+they hold, and who is at work for them. Whoever lists, merges or ends a
+user's root run asks here, so all of them read one answer.
+
+Nothing here reads the clock or GitHub: a reader that compares two answers
+sees a change only when a log changed.
+-}
+module State.Protocol.Lineage (
+    Lineage (..),
+    Member (..),
+    PrClaim (..),
+    HeldPr (..),
+    heldPrs,
+    heldAcross,
+    lastMoved,
+    AtWork (..),
+    atWork,
+    endedSessions,
+    everyRun,
+    unread,
+) where
+
+import Data.Foldable (find, toList)
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Ord (Down (..))
+import Data.Semigroup (sconcat)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Time (UTCTime)
+import Numeric.Natural (Natural)
+import State.Artifact (UrlKind (Pr), uriText)
+import State.Artifact qualified as Artifact (Artifact (..))
+import State.Protocol.Hook (Claim (..), latestClaim)
+import State.Role (graphOf)
+import State.Run.Ask (principalShape)
+import State.Run.Epic (Epic, epicPr)
+import State.Run.Epic qualified as Epic (Epic (..))
+import State.Run.Event (
+    Child (..),
+    ChildTask (..),
+    Envelope (..),
+    Event (..),
+    Session (..),
+    SessionId,
+    SpanId (..),
+    Start (..),
+    Task (..),
+    TaskRef (..),
+    TaskState (..),
+    artifactsOf,
+ )
+import State.Run.Fold (ChildId (..), Open (..), RunState (..))
+import State.Run.Fold qualified as Fold
+import State.Run.Id (RunId)
+import State.Run.Lifecycle (Effect (..), Standing (..), effectOf)
+import State.Run.Observation (Observation (SessionEnded))
+import State.Run.Trigger (Trigger (..))
+import State.Run.Wake (sinceArmed)
+import State.Run.Work (ChildRun (..))
+import State.Run.Work qualified as Work
+import State.Run.Work.Task (TaskWork)
+import State.Run.Work.Task qualified as Task
+import State.Step.Artifact (
+    PrAddress (..),
+    RepoKey,
+    RunFlow (..),
+    Shape (..),
+    Url (..),
+    prAddress,
+    repoKey,
+    runFlowName,
+ )
+
+-- | A run as its log tells it, and the child runs it holds, oldest first.
+data Lineage = Lineage
+    { logged :: NonEmpty Envelope
+    , state :: RunState
+    , children :: [Member]
+    }
+    deriving stock (Show)
+
+-- | A run read, or one whose log this kernel cannot read: it may hold anything.
+data Member = Read Lineage | Unread RunId
+    deriving stock (Show)
+
+-- | The run and the runs below it that were read, at any depth.
+everyRun :: Lineage -> [Lineage]
+everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
+
+-- | The runs below this one that this kernel cannot read, at any depth.
+unread :: Lineage -> [RunId]
+unread lineage = concatMap below lineage.children
+  where
+    below = \case
+        Read child -> unread child
+        Unread run -> [run]
+
+{- | Where a PR stands as the log claims, never as GitHub says: a merge by
+hand is in no log.
+-}
+data PrClaim
+    = PrWorking
+    | -- | Handed over, for its review or merge.
+      PrReady
+    | -- | Its task was parked or dropped: nobody is to merge it.
+      PrSetAside
+    | PrMerged
+    deriving stock (Bounded, Enum, Eq, Show)
+
+{- | The stronger source is on the left and wins, but for a merge: no later
+round undoes it, so it absorbs from either side.
+-}
+instance Semigroup PrClaim where
+    PrMerged <> _ = PrMerged
+    _ <> PrMerged = PrMerged
+    claim <> _ = claim
+
+{- | A PR, and the run that holds it: the child run with the firmest 'Grip' on
+it, the newest of equals, else the run above that only tracks it. So a 10x's
+PR points at its own engineer, not at the 10x, which is at work for the
+siblings too.
+-}
+data HeldPr = HeldPr {url :: Url, claim :: PrClaim, holder :: RunId}
+    deriving stock (Eq, Show)
+
+{- | The PRs the run and its child runs hold, one per PR whatever the case of
+its URL. The firmest 'Grip' wins. Of equals, a run's own facts outweigh its
+children's, and a newer child's an older one's.
+
+Read 'unread' too: a child run this kernel cannot read may hold more PRs, and
+no answer here says so.
+
+A review run holds none: it only reads its PR. Known gap: an open epic's
+draft PR is missing unless the run registered it, as no event names it before
+the epic is ready.
+-}
+heldPrs :: Lineage -> [HeldPr]
+heldPrs = map (.pr) . Map.elems . held
+
+{- | The 'heldPrs' of these roots, in any order, one per PR: with the root
+whose 'Grip' on it is the firmest. Of equals, the root that moved last
+('lastMoved'), then the greater run id.
+
+The claim need not be that root's. A merge any root logged wins. Else, of the
+roots that hold the PR as firmly, the first by 'Bearing' says, then the one that
+moved last. So a round hides a ready PR until it hands it over or its run is
+over, an abandoned one too: a hidden PR costs a look, one merged mid-round costs
+the round.
+-}
+heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
+heldAcross roots =
+    map
+        settled
+        ( Map.elems
+            ( Map.unionsWith
+                (<>)
+                [NonEmpty.singleton . (root,) <$> held root | root <- lastFirst]
+            )
+        )
+  where
+    lastFirst = sortOn (\root -> Down (lastMoved root.logged, root.state.run)) roots
+    settled holders = (owner, firmest.pr {claim = sconcat claims})
+      where
+        (owner, firmest) = NonEmpty.head (NonEmpty.sortWith (Down . (.grip) . snd) holders)
+        claims = (.pr.claim) . snd <$> NonEmpty.sortWith weight holders
+    weight (root, Gripped grip pr) = (Down grip, bearing root.state pr.claim)
+
+-- | How a root's claim weighs among those of roots that hold the PR as firmly, the strongest first.
+data Bearing
+    = -- | The root goes on and works on the PR.
+      AtIt
+    | -- | It said where the PR stands.
+      Said
+    | -- | It worked on the PR and is over: any other of them knows better.
+      LeftIt
+    deriving stock (Eq, Ord)
+
+bearing :: RunState -> PrClaim -> Bearing
+bearing state = \case
+    PrWorking
+        | Fold.over state -> LeftIt
+        | otherwise -> AtIt
+    PrReady -> Said
+    PrSetAside -> Said
+    PrMerged -> Said
+
+{- | When the run last worked or stopped, which is when a run over got over:
+later lines, as a gap sweep's, change nothing of that.
+-}
+lastMoved :: NonEmpty Envelope -> UTCTime
+lastMoved logged =
+    maybe
+        (NonEmpty.head logged).ts
+        (.ts)
+        (find (moves . effectOf . (.event)) (NonEmpty.reverse logged))
+  where
+    moves = \case
+        Works -> True
+        Stops _ -> True
+        Logs -> False
+        Reopens -> False
+
+-- | A PR's address, whatever the case of its URL.
+type PrKey = (RepoKey, Natural)
+
+-- | How firmly a run names a PR, the weakest first.
+data Grip
+    = -- | A @pr@ artifact names it.
+      Registered
+    | -- | A child's READY names it, or a task since dropped had it.
+      Reported
+    | -- | The run made it, works on it, or has it in a live task or an epic.
+      Claimed
+    deriving stock (Eq, Ord)
+
+data Gripped = Gripped {grip :: Grip, pr :: HeldPr}
+
+held :: Lineage -> Map PrKey Gripped
+held lineage = case lineage.state.start.flow of
+    Reviews _ _ -> Map.empty
+    Leads _ -> Map.unionWith tracks own (Map.unionsWith outweighs below)
+  where
+    own =
+        Map.unionsWith
+            outweighs
+            [ Map.singleton key (Gripped grip (HeldPr url claim lineage.state.run))
+            | (grip, prs) <-
+                [ (Claimed, ownPrs lineage.state)
+                , (Reported, reportedPrs lineage.state)
+                , (Registered, registeredPrs lineage)
+                ]
+            , (url, claim) <- prs
+            , Just key <- [prKey url]
+            ]
+    below =
+        [ reclaimed (underTasks lineage.state child.state.run) <$> held child
+        | Read child <- reverse lineage.children
+        ]
+    tracks above child =
+        let firmest = above `outweighs` child
+         in firmest {pr = firmest.pr {holder = child.pr.holder}}
+
+{- | The firmer one's PR and holder, the left one's of equals, its claim joined
+with the other's.
+-}
+outweighs :: Gripped -> Gripped -> Gripped
+outweighs left right
+    | right.grip > left.grip = right `over` left
+    | otherwise = left `over` right
+  where
+    over strong weak = reclaimed (<> weak.pr.claim) strong
+
+reclaimed :: (PrClaim -> PrClaim) -> Gripped -> Gripped
+reclaimed change held' = held' {pr = held'.pr {claim = change held'.pr.claim}}
+
+prKey :: Url -> Maybe PrKey
+prKey url = (\pr -> (repoKey pr.repo, pr.number)) <$> prAddress url
+
+-- | What the run's tasks make of a claim of this child run.
+underTasks :: RunState -> RunId -> PrClaim -> PrClaim
+underTasks state run =
+    foldr
+        (.)
+        id
+        [ underTask plan sent.child
+        | plan <- plansOf state
+        , sent <- plan.children
+        , sent.child.run == run
+        ]
+
+{- | What the task a child was sent for makes of its claim: a parked one sets
+its ready PR aside, whichever PR the park names, and a dropped one any PR but
+a merged one.
+-}
+underTask :: TaskWork -> Child -> PrClaim -> PrClaim
+underTask plan child claim = case child.task of
+    Untasked -> claim
+    Tasked ref
+        | ref.task `Set.member` plan.dropped -> dropped claim
+        | (taskClaim <$> Work.statusOf plan ref.task) == Just PrSetAside -> parked claim
+        | otherwise -> claim
+
+parked :: PrClaim -> PrClaim
+parked = \case
+    PrReady -> PrSetAside
+    PrWorking -> PrWorking
+    PrSetAside -> PrSetAside
+    PrMerged -> PrMerged
+
+dropped :: PrClaim -> PrClaim
+dropped claim = PrSetAside <> claim
+
+-- | What the run itself recorded of its PRs, the strongest first.
+ownPrs :: RunState -> [(Url, PrClaim)]
+ownPrs state =
+    [(url, handedOver) | url <- roundPr <> toList (Fold.recordedPrUrl state)]
+        <> [ (url, taskClaim status)
+           | plan <- plansOf state
+           , task <- Work.nodesOf Task.kind plan
+           , Just status <- [Work.statusOf plan task.id]
+           , Just url <- [Task.statePr status]
+           ]
+        <> [ (url, claim)
+           | epic <- Map.elems state.epics
+           , Just url <- [epicPr epic]
+           , Just claim <- [epicClaim epic]
+           ]
+  where
+    handedOver = maybe PrWorking (const PrReady) state.published
+    roundPr = case principalShape state.start.principal of
+        OwnPr -> []
+        RoundOn url -> [url]
+
+taskClaim :: TaskState -> PrClaim
+taskClaim = \case
+    InCi _ -> PrWorking
+    Round _ -> PrWorking
+    InReview _ -> PrReady
+    Kept _ -> PrReady
+    Delivered _ -> PrReady
+    Parked _ _ -> PrSetAside
+    Merged _ -> PrMerged
+
+epicClaim :: Epic -> Maybe PrClaim
+epicClaim = \case
+    Epic.Open _ -> Nothing
+    Epic.Ready _ -> Just PrReady
+    Epic.Merged _ -> Just PrMerged
+
+{- | The PRs its children's READYs name, newest child first, then those its
+dropped tasks had.
+-}
+reportedPrs :: RunState -> [(Url, PrClaim)]
+reportedPrs state =
+    [ (url, underTask plan sent.child PrReady)
+    | plan <- plansOf state
+    , sent <- reverse plan.children
+    , url <- Task.finishedPrs plan {Work.children = [sent]}
+    ]
+        <> [ (url, dropped (taskClaim status))
+           | plan <- plansOf state
+           , task <- toList plan.dropped
+           , Just status <- [Work.statusOf plan task]
+           , Just url <- [Task.statePr status]
+           ]
+
+{- | The PRs the run's artifacts name, less the voided ones. The link alone
+says nothing of a hand-over, so only a finished run's is ready.
+-}
+registeredPrs :: Lineage -> [(Url, PrClaim)]
+registeredPrs lineage =
+    [ (Url (uriText uri), claim)
+    | (_, Artifact.Url Pr uri) <- artifactsOf kept
+    ]
+  where
+    (kept, _) = Fold.unvoided (toList lineage.logged)
+    claim = case Fold.standingOf lineage.state of
+        RunFinished -> PrReady
+        RunActive -> PrWorking
+        RunStopped _ -> PrWorking
+
+-- | The plans of the run's fan-outs, each fan-out's newest first: the replaced ones count too.
+plansOf :: RunState -> [TaskWork]
+plansOf state =
+    concat
+        [fan : map Work.asWork (reverse fan.replaced) | fan <- Map.elems state.fans]
+
+-- | One at work for a root run.
+data AtWork
+    = -- | The root's lead, in its turn.
+      Turn
+    | -- | A span or child run open in this run's 'Fold.ledger'.
+      OpenChild RunId Open
+    deriving stock (Eq, Show)
+
+{- | Who works for this root run, in it or in any child run still running.
+Everyone counts, untasked children and fixers too: 'State.Protocol.Hook.atWork'
+and 'State.Protocol.Relay.AtWork' hold only the workers a handover drains.
+
+The log can be wrong either way, so ask the session too. About 1 in 8 turns
+logs nothing: with nobody here, is it idle? One killed with no end logged
+still counts: is it alive?
+
+A session's end takes its agents with it. Only the root has a turn: a child
+run's lead is a subagent, which its parent's 'OpenChild' holds.
+-}
+atWork :: Lineage -> [AtWork]
+atWork root
+    | any ended (latestClaim root.logged) = []
+    | not (Fold.over root.state) && any inTurn (leadLines root.logged) =
+        Turn : openIn root
+    | otherwise = openIn root
+  where
+    ended claim = claim.session `Set.member` endedSessions [root.logged]
+
+{- | The sessions whose newest line over these logs is their end: a line after
+it, in any of them, is a session resumed. Of two logs' newest at one time, an
+end wins.
+-}
+endedSessions :: [NonEmpty Envelope] -> Set SessionId
+endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest logs)))
+  where
+    newest logged =
+        Map.fromList
+            [ (session, (line.ts, (session, line.seq) `elem` sessionEnds logged))
+            | line <- toList logged
+            , Just session <- [line.session]
+            ]
+
+-- | Each end of a session this log holds, and its seq.
+sessionEnds :: NonEmpty Envelope -> [(SessionId, Natural)]
+sessionEnds logged =
+    [ (session, line.seq)
+    | line <- toList logged
+    , Observed (SessionEnded _ _) <- [line.event]
+    , Just session <- [line.session]
+    ]
+
+-- | The run's lines that the session leading it wrote. Nothing when none leads it.
+leadLines :: NonEmpty Envelope -> Maybe [Envelope]
+leadLines logged = linesOf <$> latestClaim logged
+  where
+    linesOf claim = filter ((== Just claim.session) . (.session)) (toList logged)
+
+{- | The session acted since its turn last ended, or never ended one. Only its
+own lines count, as a relay's predecessor ends its turn after its successor
+began.
+-}
+inTurn :: [Envelope] -> Bool
+inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
+
+{- | Whether a line of the lead's session shows it in its turn. One row per
+event, no @_@: a new event gets its row before it builds.
+-}
+acts :: Event -> Bool
+acts = \case
+    Observed _ -> False
+    SessionStarted session -> case session.trigger of
+        ByInit _ -> True
+        ByHarness _ -> False
+    Refused _ -> True
+    FedBack _ _ -> True
+    SelfResumed _ -> True
+    Gapped _ -> True
+    GapMoved _ _ -> True
+    GapSourced _ _ -> True
+    GapSame _ _ -> True
+    UserNeededDone _ _ -> True
+    Voided _ _ -> True
+    Answered {} -> True
+    Noted {} -> True
+    ArtifactLogged {} -> True
+    Retiered _ _ -> True
+    Restarted -> True
+    SpanStarted _ -> True
+    SpanEnded {} -> True
+    SpanBound {} -> True
+    AgentEnded _ -> True
+    Stopped _ -> True
+    Reopened _ -> True
+    Started _ -> True
+    Extended _ -> True
+    Took _ _ -> True
+    Overridden _ _ -> True
+    Asked _ _ -> True
+    RetaggedSecurity _ -> True
+    RuledOn _ _ -> True
+    Forwarded _ _ -> True
+    QuestionParked _ _ -> True
+    Spawning _ -> True
+    Spawned _ -> True
+    Resumed _ _ -> True
+    Gone _ _ -> True
+    HandedBack {} -> True
+    TaskMoved _ _ -> True
+    Held _ _ -> True
+    ActedOn _ _ -> True
+    TaskAdded _ _ -> True
+    TaskChanged _ _ -> True
+    TaskDropped _ -> True
+    WorkerHandedBack _ _ -> True
+    WorktreeMoved _ _ -> True
+    HandedOver _ -> True
+    EpicMoved _ _ -> True
+    TaskHead _ _ -> True
+    TaskBaseChanged {} -> True
+    Instructed _ _ -> True
+    Launched _ -> True
+    UserNeeded _ -> True
+    StopgapSet {} -> True
+    StopgapUnset _ _ -> True
+    SliceAdded _ -> True
+    SliceChanged _ -> True
+    SliceDropped _ -> True
+    SliceMoved _ _ -> True
+    RequirementAdded _ _ -> True
+    RequirementChanged _ _ -> True
+    RequirementDropped _ -> True
+    ReviewerPlanted _ -> True
+    ReviewerDropped _ -> True
+    ReviewerMoved _ _ -> True
+    ReviewGathered _ _ -> True
+    CausesListed _ -> True
+    CauseOwned _ _ -> True
+    ShardPlanned _ -> True
+    ShardDropped _ -> True
+    FileDeferred _ _ -> True
+    FileReviewed {} -> True
+    FindingRaised {} -> True
+    FindingTriaged _ _ -> True
+    FindingVerified _ _ -> True
+    VerifierPlanted _ _ -> True
+    VerifiersPastCap _ -> True
+    ConcernDropped _ _ -> True
+    RequirementJudged {} -> True
+
+-- | The run's open children, in any standing, as an over run may still have a worker, then theirs.
+openIn :: Lineage -> [AtWork]
+openIn lineage =
+    map (OpenChild lineage.state.run) open
+        <> concat
+            [ openIn child
+            | Read child <- lineage.children
+            , RunChild child.state.run `elem` map (.child) open
+            ]
+  where
+    open =
+        filter
+            ((`notElem` lostSpans lineage.logged) . (.child))
+            (Fold.ledger (graphOf (runFlowName lineage.state.start.flow)) lineage.state)
+
+{- | The spans whose agents went with their session: it ended after it started
+them, though it may be resumed since, or it is not the one that leads the run
+now, which bound it later. A @restarted@ line closes most, but none is logged
+when only agents no drain waits on, as a fixer, were open.
+-}
+lostSpans :: NonEmpty Envelope -> [ChildId]
+lostSpans logged =
+    [ SpanChild (SpanId line.seq)
+    | line <- toList logged
+    , SpanStarted _ <- [line.event]
+    , Just session <- [line.session]
+    , any (endsAfter session line.seq) ends
+        || any (takesOver session line.seq) (latestClaim logged)
+    ]
+  where
+    ends = sessionEnds logged
+    endsAfter session started (ended, end) = ended == session && end > started
+    takesOver session started claim = claim.session /= session && claim.seq > started
