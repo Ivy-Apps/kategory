@@ -144,7 +144,7 @@ kind =
         , runsAs =
             AsSpan
                 { respawns = MaxAttempts 4
-                , perPlan = PerFuel {low = 8, balanced = 32, max = 80}
+                , perPlan = PerFuel {low = 8, balanced = 24, max = 80}
                 , inFlight = AtMost 24
                 }
         , key = placedSlot

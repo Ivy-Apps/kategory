@@ -141,7 +141,7 @@ hand back what it names, then stop: run nothing more.
 **Without a run.** With no `state init` line, `--fixes` included, you run
 no run. A `--fixes` prompt is a re-review, below. Otherwise run gather,
 review_plan, review_group and triage as written, with no `state` record:
-`state reviewers --fuel <level> --tier <tier> <facts>` names
+`state reviewers --fuel <level> --tier <tier> <facts> --groups <n>` names
 the locked lanes. Your Output is the report.
 
 ### gather
@@ -493,7 +493,7 @@ In the `review` flow:
 |---|---|---|---|
 | Derisk researchers | the skeptic alone | up to 5 | half the open groups |
 | Regroups | up to 1 | up to 2 | up to 3 |
-| Reviewers per plan | up to 8 | up to 32 | up to 80 |
+| Reviewers per plan | up to 8 | up to 24 | up to 80 |
 | Attempts per reviewer | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) |
 | Reviewers in flight | up to 24 | up to 24 | up to 24 |
 | Files per shard | up to 12 | up to 12 | up to 12 |
@@ -508,7 +508,7 @@ In the `pr-review` flow:
 | Step | Low | Balanced | Max |
 |---|---|---|---|
 | Regroups | up to 1 | up to 2 | up to 3 |
-| Reviewers per plan | up to 8 | up to 32 | up to 80 |
+| Reviewers per plan | up to 8 | up to 24 | up to 80 |
 | Attempts per reviewer | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) | 4 attempts (1 + 3 respawns) |
 | Reviewers in flight | up to 24 | up to 24 | up to 24 |
 | Files per shard | up to 12 | up to 12 | up to 12 |

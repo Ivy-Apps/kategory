@@ -145,7 +145,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawnReviewer world "a0" "house-rules"
                 spawnReviewer world "a1" "blockers"
                 spawnReviewer world "a2" "G1"
-                spawnReviewer world "a3" "regressions"
                 running <- reviewerLines world
                 busy <- succeeded =<< state world ["next"]
                 _ <-
@@ -163,12 +162,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 _ <-
                     succeeded
                         =<< hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "regressions-reviewer" "a3" (cleanReview "regressions"))
                 done <- reviewerLines world
                 awaited <- succeeded =<< state world ["next"]
                 let kept = ["record", "triage.done", "--decide", "1.blockers.1=kept:major:other"]
@@ -177,9 +170,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 _ <- succeeded =<< state world ["record", "handback.done"]
                 ended <- succeeded =<< state world ["next"]
 
-                drop (length planted - 5) planted
+                drop (length planted - 4) planted
                     `shouldBe` [ "reviewer_planted"
-                               , "reviewer_planted"
                                , "reviewer_planted"
                                , "reviewer_planted"
                                , "review_plan.done"
@@ -188,7 +180,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 filter ("SPAWN " `Text.isPrefixOf`) advised
                     `shouldBe` [ "SPAWN house-rules-reviewer --reviewer house-rules background: no"
                                , "SPAWN blockers-reviewer --reviewer blockers background: no"
-                               , "SPAWN regressions-reviewer --reviewer regressions background: no"
                                , "SPAWN requirement-reviewer --reviewer G1 background: no"
                                ]
                 (locked.code, take 1 locked.err)
@@ -200,19 +191,16 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 listed
                     `shouldBe` [ "reviewer house-rules (locked): planned"
                                , "reviewer blockers (locked, standard): planned"
-                               , "reviewer regressions (locked): planned"
                                , "reviewer G1 (group of R1 R2): planned"
                                ]
                 running
                     `shouldBe` [ "reviewer house-rules (locked): running"
                                , "reviewer blockers (locked, standard): running"
-                               , "reviewer regressions (locked): running"
                                , "reviewer G1 (group of R1 R2): running"
                                ]
                 done
                     `shouldBe` [ "reviewer house-rules (locked): done"
                                , "reviewer blockers (locked, standard): done"
-                               , "reviewer regressions (locked): done"
                                , "reviewer G1 (group of R1 R2): done"
                                ]
                 take 1 awaited
@@ -345,7 +333,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 grouped world
                 handsBackReady world "a0" "house-rules"
-                handsBackReady world "a3" "regressions"
                 spawnReviewer world "a1" "blockers"
                 _ <-
                     succeeded
@@ -362,7 +349,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
                 take 3 waiting
                     `shouldBe` [ "RUN wait for each reviewer"
-                               , "  at review_agents: 3 of 4 reviewers done"
+                               , "  at review_agents: 2 of 3 reviewers done"
                                , "  next: the await ends by itself once every reviewer is done"
                                ]
                 drop 3 waiting
@@ -379,7 +366,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 joinFamily world "security-reviewer" "reviewer"
                 grouped world
                 handsBackReady world "a0" "house-rules"
-                handsBackReady world "a3" "regressions"
                 spawnReviewerAs world "security-reviewer" "a1" "blockers"
                 _ <-
                     succeeded
@@ -395,7 +381,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 judging <- succeeded =<< state world ["next"]
 
                 (take 2 waiting, take 1 judging)
-                    `shouldBe` ( ["RUN wait for each reviewer", "  at review_agents: 3 of 4 reviewers done"]
+                    `shouldBe` ( ["RUN wait for each reviewer", "  at review_agents: 2 of 3 reviewers done"]
                                , [triageAdvice]
                                )
 
@@ -678,7 +664,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             listed
                 `shouldBe` [ "reviewer house-rules (locked): done"
                            , "reviewer blockers (locked, standard): done"
-                           , "reviewer regressions (locked): done"
                            , "reviewer G2 (group of R1 R2 R3): planned"
                            ]
 
@@ -686,7 +671,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atPlanWithRequirements world
             _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
             for_ groupedReviewers (uncurry (handsBackReady world))
-            for_ [("a4", "G2"), ("a5", "G3")] $ \(agent, slot) -> do
+            for_ [("a3", "G2"), ("a4", "G3")] $ \(agent, slot) -> do
                 _ <- succeeded =<< state world ["record", "triage.regroup"]
                 _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
                 handsBackJudging world agent slot ["R1", "R2"]
@@ -709,7 +694,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
     describe "a plan of two shards and seams" $ do
         it
-            "plants blockers and regressions on each shard, house-rules on ui and api as a pair, and the requirement group on seams alone"
+            "plants blockers on each shard, house-rules on ui and api as a pair, and the requirement group on seams alone"
             $ \world -> do
                 atShards world
                 _ <- succeeded =<< planShards world
@@ -718,33 +703,40 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 listed
                     `shouldBe` [ "reviewer house-rules@ui (locked): planned"
                                , "reviewer blockers@ui (locked, standard): planned"
-                               , "reviewer regressions@ui (locked): planned"
                                , "reviewer house-rules@seams (locked): planned"
                                , "reviewer blockers@seams (locked, standard): planned"
-                               , "reviewer regressions@seams (locked): planned"
                                , "reviewer G1@seams (group of R1 R2): planned"
                                , "reviewer blockers@api (locked, standard): planned"
-                               , "reviewer regressions@api (locked): planned"
                                ]
 
-        it
-            "plants no blockers or regressions on a --tests shard beside a group, house-rules still reading it"
-            $ \world -> do
-                atShards world
-                _ <- succeeded =<< state world ["shard", "drop", "ui"]
-                _ <- succeeded =<< addTestsShard world "ui" ["src/Ui.hs"]
-                _ <- succeeded =<< planShards world
-                listed <- reviewerLines world
+        it "plants no blockers on a --tests shard, house-rules still reading it" $ \world -> do
+            atShards world
+            _ <- succeeded =<< state world ["shard", "drop", "ui"]
+            _ <-
+                succeeded
+                    =<< state
+                        world
+                        [ "shard"
+                        , "add"
+                        , "ui"
+                        , "--title"
+                        , "the ui"
+                        , "--why"
+                        , "it changes"
+                        , "--assign"
+                        , "src/Ui.hs"
+                        , "--tests"
+                        ]
+            _ <- succeeded =<< planShards world
+            listed <- reviewerLines world
 
-                listed
-                    `shouldBe` [ "reviewer house-rules@ui (locked): planned"
-                               , "reviewer house-rules@seams (locked): planned"
-                               , "reviewer blockers@seams (locked, standard): planned"
-                               , "reviewer regressions@seams (locked): planned"
-                               , "reviewer G1@seams (group of R1 R2): planned"
-                               , "reviewer blockers@api (locked, standard): planned"
-                               , "reviewer regressions@api (locked): planned"
-                               ]
+            listed
+                `shouldBe` [ "reviewer house-rules@ui (locked): planned"
+                           , "reviewer house-rules@seams (locked): planned"
+                           , "reviewer blockers@seams (locked, standard): planned"
+                           , "reviewer G1@seams (group of R1 R2): planned"
+                           , "reviewer blockers@api (locked, standard): planned"
+                           ]
 
         it "advises the seams slots with the first reviewers" $ \world -> do
             atShards world
@@ -754,13 +746,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             first
                 `shouldBe` [ "SPAWN house-rules-reviewer --reviewer house-rules@ui background: no"
                            , "SPAWN blockers-reviewer --reviewer blockers@ui background: no"
-                           , "SPAWN regressions-reviewer --reviewer regressions@ui background: no"
                            , "SPAWN house-rules-reviewer --reviewer house-rules@seams background: no"
                            , "SPAWN blockers-reviewer --reviewer blockers@seams background: no"
-                           , "SPAWN regressions-reviewer --reviewer regressions@seams background: no"
                            , "SPAWN requirement-reviewer --reviewer G1@seams background: no"
                            , "SPAWN blockers-reviewer --reviewer blockers@api background: no"
-                           , "SPAWN regressions-reviewer --reviewer regressions@api background: no"
                            ]
 
         it "names both shards of each reviewer that reads two, and of no other" $ \world -> do
@@ -938,13 +927,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     ["a" <> Text.pack (show n) | n <- [0 :: Int ..]]
                     [ "house-rules@ui"
                     , "blockers@ui"
-                    , "regressions@ui"
                     , "house-rules@api"
                     , "blockers@api"
-                    , "regressions@api"
                     , "house-rules@seams"
                     , "blockers@seams"
-                    , "regressions@seams"
                     , "G1@seams"
                     ]
                 )
@@ -955,7 +941,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             (refused.code, take 1 refused.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, regressions@seams, G1@seams. A shard its reviewers were planted on stays"
+                               [ "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
                                ]
                            )
 
@@ -971,9 +957,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     <$> (succeeded =<< state world ["brief", "reviewer", "--reviewer", reviewer])
 
         it
-            "prints at Low a group's id line, what it reviews, its diff, requirements file and the duties of lanes the plan lacks, its packet, then review_group's task"
+            "prints a group's id line, what it reviews, its diff, requirements file and the duties of lanes the plan lacks, its packet, then review_group's task"
             $ \world -> do
-                groupedLow world
+                grouped world
 
                 brief <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
 
@@ -1002,9 +988,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                )
 
         it
-            "prints at Low a lane's brief with its diff, no requirements file and no duty the first group carries"
+            "prints a lane's brief with its diff, no requirements file and no duty the first group carries"
             $ \world -> do
-                groupedLow world
+                grouped world
 
                 brief <-
                     succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
@@ -1150,7 +1136,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 _ <- hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
                 events <- loggedEvents world
                 handsBackReady world "a0" "house-rules"
-                handsBackReady world "a3" "regressions"
                 undecided <- state world (["record", "triage.done"] <> verdicts)
 
                 filter (`elem` ["file_reviewed", "finding"]) events
@@ -1588,13 +1573,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                ]
                            )
             owned.code `shouldBe` 0
-
-        it "takes regressions as a cause's owner at Balanced with a requirement group" $ \world -> do
-            atOwners "balanced" world
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "regressions"]
-            owned <- state world ["record", "owners.done"]
-
-            (owned.code, owned.err) `shouldBe` (0, [])
 
     describe "a finding a reviewer raises outside the PR's diff" $ do
         it
@@ -2466,11 +2444,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawns <-
                     traverse
                         (\reviewer -> state world ["reviewer", "spawned", reviewer])
-                        ["house-rules", "blockers", "regressions", "G1"]
+                        ["house-rules", "blockers", "G1"]
                 running <- reviewerLines world
                 _ <- leadHandsBack world "house-rules" (cleanReview "house-rules")
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
-                _ <- leadHandsBack world "regressions" (cleanReview "regressions")
                 -- A reviewer's block with no token above it reads as READY, whole: no concern.
                 _ <-
                     leadHandsBack world "G1" (Text.unlines (drop 1 (Text.lines (cleanReview "G1"))))
@@ -2481,23 +2458,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 ended <- succeeded =<< state world ["next"]
                 events <- loggedEvents world
 
-                map (.code) spawns `shouldBe` [0, 0, 0, 0]
+                map (.code) spawns `shouldBe` [0, 0, 0]
                 running
                     `shouldBe` [ "reviewer house-rules (locked): running"
                                , "reviewer blockers (locked, standard): running"
-                               , "reviewer regressions (locked): running"
                                , "reviewer G1 (group of R1 R2): running"
                                ]
                 done
                     `shouldBe` [ "reviewer house-rules (locked): done"
                                , "reviewer blockers (locked, standard): done"
-                               , "reviewer regressions (locked): done"
                                , "reviewer G1 (group of R1 R2): done"
                                ]
                 take 1 awaited
                     `shouldBe` [triageAdvice]
                 filter (`elem` ["reviewer_spawned", "reviewer_handed_back"]) events
-                    `shouldBe` replicate 4 "reviewer_spawned" <> replicate 4 "reviewer_handed_back"
+                    `shouldBe` replicate 3 "reviewer_spawned" <> replicate 3 "reviewer_handed_back"
                 -- A subagent's run hands its result back, where a user's says DONE.
                 take 1 ended `shouldBe` ["HANDBACK READY R1=met R2=not-met findings: none"]
 
@@ -2524,7 +2499,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "log a spawn once, the lead's first: one hand-back each ends the await" $ \world -> do
             groupedLenient world
             handsBackReady world "a0" "house-rules"
-            handsBackReady world "a3" "regressions"
             _ <- succeeded =<< state world ["reviewer", "spawned", "blockers"]
             _ <- succeeded =<< state world ["reviewer", "spawned", "G1"]
             spawnReviewer world "a1" "blockers"
@@ -2881,7 +2855,6 @@ resumeAdvised world = do
                 (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
     handsBackReady world "a2" "house-rules@api"
     handsBackReady world "a3" "G1@api"
-    handsBackReady world "a4" "regressions@api"
     succeeded =<< state world ["next"]
 
 -- | 'atShards' at this Fuel.
@@ -2897,16 +2870,10 @@ atShardsAt fuel world = do
 
 -- | @state shard add@ of this shard, assigning these paths.
 addShard :: IORef World -> Text -> [Text] -> IO Ran
-addShard world shard = state world . shardAdd shard
-
--- | 'addShard' of a shard that holds tests alone.
-addTestsShard :: IORef World -> Text -> [Text] -> IO Ran
-addTestsShard world shard assigned = state world (shardAdd shard assigned <> ["--tests"])
-
-shardAdd :: Text -> [Text] -> [Text]
-shardAdd shard assigned =
-    ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
-        <> concatMap (\path -> ["--assign", path]) assigned
+addShard world shard assigned =
+    state world $
+        ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
+            <> concatMap (\path -> ["--assign", path]) assigned
 
 -- | @review_plan.done@ of a code tier over R1 and R2.
 planShards :: IORef World -> IO Ran
@@ -3113,22 +3080,16 @@ grouped = groupedAt "code"
 keeps the hatches a lead takes when a hook misses.
 -}
 groupedLenient :: IORef World -> IO ()
-groupedLenient = plantedAt "balanced" "code" ["--child"]
+groupedLenient = plantedAt "code" ["--child"]
 
 -- | 'grouped' at this tier: at @sensitive@ the blockers reviewer reviews deep.
 groupedAt :: Text -> IORef World -> IO ()
-groupedAt tier = plantedAt "balanced" tier []
+groupedAt tier = plantedAt tier []
 
-{- | 'grouped' at Low, the one Fuel that plants no regressions beside a code
-tier's group, so the group carries its steps.
--}
-groupedLow :: IORef World -> IO ()
-groupedLow = plantedAt "low" "code" []
-
--- | 'groupedReviewers' planted at this Fuel and tier, in a review started with these further init arguments.
-plantedAt :: Text -> Text -> [Text] -> IORef World -> IO ()
-plantedAt fuel tier argv world = do
-    _ <- atPlanAt fuel world (argv <> ["--pr", prUrl])
+-- | 'groupedReviewers' planted at this tier, in a review started with these further init arguments.
+plantedAt :: Text -> [Text] -> IORef World -> IO ()
+plantedAt tier argv world = do
+    _ <- atPlan world (argv <> ["--pr", prUrl])
     addRequirements world
     _ <- succeeded =<< state world ["record", "review_plan.done", tier, "R1,R2"]
     pure ()
@@ -3137,10 +3098,9 @@ plantedAt fuel tier argv world = do
 securityReferences :: IO [Text]
 securityReferences = Table.securityReferences <$> loadSteps
 
--- | The reviewers 'grouped' plants (Low plants no regressions), each by the agent the tests send: house-rules, blockers, regressions and G1, of R1 and R2.
+-- | The reviewers 'grouped' plants, each by the agent the tests send: house-rules, blockers and G1, of R1 and R2.
 groupedReviewers :: [(Text, Text)]
-groupedReviewers =
-    [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1"), ("a3", "regressions")]
+groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
 
 -- | At @triage@: 'grouped', every reviewer sent and handed back, 'earlier' and 'found' raised.
 atTriage :: IORef World -> IO ()
@@ -3183,7 +3143,6 @@ atConcernIn plant world = do
     plant world
     handsBackReady world "a0" "house-rules"
     handsBackReady world "a2" "G1"
-    handsBackReady world "a3" "regressions"
     spawnReviewer world "a1" "blockers"
     _ <-
         succeeded
@@ -3574,7 +3533,6 @@ blockersReport world report = do
     handsBackReady world "a0" "house-rules"
     reviewerHandsBack world "a1" "blockers" report
     handsBackReady world "a2" "G1"
-    handsBackReady world "a3" "regressions"
 
 -- | A review of the files of 'placesDiff' with these findings.
 placesReport :: [Text] -> Text

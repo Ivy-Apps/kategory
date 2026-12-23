@@ -34,6 +34,7 @@ import State.Review.Reviewer (
     reviewerIdText,
  )
 import State.Review.Seed (
+    GroupCount (..),
     Reach (..),
     Tier (..),
     lockedReviewers,
@@ -302,10 +303,10 @@ spec = describe "State.Run.Work.Reviewer" $ do
                                ]
 
         it
-            "plants past the cap, which is the record's to refuse: 8, 32 and 80 live slots"
+            "plants past the cap, which is the record's to refuse: 8, 24 and 80 live slots"
             $ ( length (Work.nodesOf Reviewer.kind (planted (groupsTo 81)))
               , [ Reviewer.pastCap fuel (plants count) Work.empty
-                | (fuel, cap) <- [(Low, 8), (Balanced, 32), (Max, 80)]
+                | (fuel, cap) <- [(Low, 8), (Balanced, 24), (Max, 80)]
                 , count <- [cap, cap + 1]
                 ]
               )
@@ -314,7 +315,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                                [ Nothing
                                , Just (PastCap 9 8)
                                , Nothing
-                               , Just (PastCap 33 32)
+                               , Just (PastCap 25 24)
                                , Nothing
                                , Just (PastCap 81 80)
                                ]
@@ -994,7 +995,7 @@ forAllDutyPlan = do
         forAll
             ( Gen.shuffle
                 ( [ whole (laneOf lane)
-                  | lane <- toList (lockedReviewers fuel tier facts)
+                  | lane <- toList (lockedReviewers fuel tier facts (GroupCount count))
                   ]
                     <> [Slot (GroupId n) WholeDiff | n <- take (fromIntegral count) [firstGroup ..]]
                 )

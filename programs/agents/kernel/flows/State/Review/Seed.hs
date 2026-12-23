@@ -1,7 +1,7 @@
 {- | The rule that seeds a review run's locked reviewers: from the run's
-Fuel, and the tier and the diff's facts the review-lead records at
-@review_plan@. The one place it lives: the review-lead reads the set off the
-run, never this rule.
+Fuel, the tier and the diff's facts the review-lead records at @review_plan@, and
+how many requirement groups it draws. The one place it lives:
+the review-lead reads the set off the run, never this rule.
 -}
 module State.Review.Seed (
     Tier (..),
@@ -16,6 +16,7 @@ module State.Review.Seed (
     tieredBy,
     noFacts,
     factSwitches,
+    GroupCount (..),
     reviewAgents,
     lockedReviewers,
     lockedNames,
@@ -28,6 +29,7 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (..), PerFuel, always)
 import State.Review.Reviewer (
     Depth (..),
@@ -135,6 +137,10 @@ switchText = \case
     ChangesTests -> "changes-tests"
     HitSweep -> "sweep-hit"
 
+-- | How many requirement groups the review-lead drew.
+newtype GroupCount = GroupCount Natural
+    deriving stock (Eq, Show)
+
 {- | Where the review-lead gets its review agents at each level, as
 'lockedReviewers' seeds them: @state reviewers@, plus one per requirement
 group.
@@ -146,11 +152,12 @@ reviewAgents = always "`state reviewers`, one per group"
 align lane that judges the diff by the repo's rules, then the lanes gated by
 Fuel, tier and facts. Low runs blockers alone on every tier, sensitive and
 docs-only too: Fuel is the user's choice, so no tier buys a lane back.
-Balanced and Max seed regressions on every code or sensitive diff, beside any
-requirement group: a group reads one shard, regressions each of them.
+Balanced's regressions reviewer runs only with no requirement group: the
+first group's reviewer carries it.
 -}
-lockedReviewers :: Fuel -> Tier -> DiffFacts -> NonEmpty LockedReviewer
-lockedReviewers fuel tier facts = HouseRules :| gated
+lockedReviewers ::
+    Fuel -> Tier -> DiffFacts -> GroupCount -> NonEmpty LockedReviewer
+lockedReviewers fuel tier facts (GroupCount groups) = HouseRules :| gated
   where
     gated = case fuel of
         Low -> [Blockers depth]
@@ -164,7 +171,8 @@ lockedReviewers fuel tier facts = HouseRules :| gated
         Code -> codeRow
         Sensitive -> codeRow
     codeRow =
-        [Blockers depth, Regressions]
+        [Blockers depth]
+            <> [Regressions | groups == 0]
             <> changedModel
             <> [Tests | facts.changesTests]
     everyLane = [Blockers depth, Regressions, DataModel, Tests]

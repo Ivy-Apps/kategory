@@ -221,7 +221,11 @@ import State.Review.Finding qualified as Finding
 import State.Review.Handback (Concern)
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (Lane, LockedReviewer, Reviewer (..), laneOf)
-import State.Review.Seed (Tiered (..), lockedReviewers)
+import State.Review.Seed (
+    GroupCount (..),
+    Tiered (..),
+    lockedReviewers,
+ )
 import State.Review.Slot (Placed (..), Slot)
 import State.Review.Verification (VerifierGroup)
 import State.Role qualified as Role
@@ -2387,8 +2391,9 @@ so the reviewers' await it leads to waits on them: at the run's first
 grouping, the locked set by the one seed rule ("State.Review.Seed") at the
 tier it records on each shard, then a reviewer per group in place of the
 groups before. A regroup (the run moved back to @review_plan@) replaces the
-group reviewers alone: the locked set stays as planted, so a shard planned
-since gets no locked reviewer (a known gap).
+group reviewers alone: the locked set stays as planted, so a regroup from no
+group to some keeps a Balanced regressions reviewer the first group would
+carry, and a shard planned since gets no locked reviewer (known gaps).
 Nothing for any other event, or one the fold refuses: a @review_plan.done@'s
 plants are 'Just', none too.
 -}
@@ -2402,7 +2407,7 @@ plantedBy g state n event = case (outcomeOf event, applyEvent g state n event) o
                     , shardsFit =
                         Reviewer.shardsFit
                             (fuelOf state)
-                            (toList (seedAt tiered state))
+                            (toList (seedAt tiered state groups))
                             groups
                     }
         Just StillPartitions -> Nothing
@@ -2764,16 +2769,22 @@ planting tiered state groups =
     Reviewer.planting (Log.shardOrder state.review) seeded groups state.reviewers
   where
     seeded
-        | firstGrouping = toList (seedAt tiered state)
+        | firstGrouping = toList (seedAt tiered state groups)
         | otherwise = []
     -- No reviewer planted before, live or dropped.
     firstGrouping =
         null (Work.nodesOf Reviewer.kind state.reviewers)
             && Set.null state.reviewers.dropped
 
--- | The locked reviewers the seed rule picks at this tier.
-seedAt :: Tiered -> RunState -> NonEmpty LockedReviewer
-seedAt tiered state = lockedReviewers (fuelOf state) tiered.tier tiered.facts
+-- | The locked reviewers the seed rule picks at this tier for these groups.
+seedAt ::
+    Tiered -> RunState -> [NonEmpty RequirementId] -> NonEmpty LockedReviewer
+seedAt tiered state groups =
+    lockedReviewers
+        (fuelOf state)
+        tiered.tier
+        tiered.facts
+        (GroupCount (genericLength groups))
 
 -- | The draft PR a draft names.
 built :: Outcome (s :: BuildStep) l -> Maybe DraftPr

@@ -16,25 +16,21 @@ $ state next --json
 $ state next
 SPAWN house-rules-reviewer --reviewer house-rules by spawn_agents
 SPAWN blockers-reviewer --reviewer blockers by spawn_agents
-SPAWN regressions-reviewer --reviewer regressions by spawn_agents
 SPAWN requirement-reviewer --reviewer G1 by spawn_agents
 $ state next --json
 {"deadline":"2026-11-13T03:00:00Z","spawning":"spawner","strict":true,"version":1}
   {"assignment":{"id":"house-rules","kind":"reviewer"},"brief":"Reviewer: house-rules ...","role":"house-rules-reviewer"}
   {"assignment":{"id":"blockers","kind":"reviewer"},"brief":"Reviewer: blockers ...","role":"blockers-reviewer"}
-  {"assignment":{"id":"regressions","kind":"reviewer"},"brief":"Reviewer: regressions ...","role":"regressions-reviewer"}
   {"assignment":{"id":"G1","kind":"reviewer"},"brief":"Reviewer: G1 ...","role":"requirement-reviewer"}
 
 ## at review_agents, in a run whose harness names neither
 $ state next
 SPAWN house-rules-reviewer --reviewer house-rules background: no
 SPAWN blockers-reviewer --reviewer blockers background: no
-SPAWN regressions-reviewer --reviewer regressions background: no
 SPAWN requirement-reviewer --reviewer G1 background: no
 $ state next --json
 {"deadline":null,"spawning":"lead","strict":true,"version":1}
   {"assignment":{"id":"house-rules","kind":"reviewer"},"brief":"Reviewer: house-rules ...","role":"house-rules-reviewer"}
   {"assignment":{"id":"blockers","kind":"reviewer"},"brief":"Reviewer: blockers ...","role":"blockers-reviewer"}
-  {"assignment":{"id":"regressions","kind":"reviewer"},"brief":"Reviewer: regressions ...","role":"regressions-reviewer"}
   {"assignment":{"id":"G1","kind":"reviewer"},"brief":"Reviewer: G1 ...","role":"requirement-reviewer"}
 

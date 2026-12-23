@@ -5,6 +5,7 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Hedgehog (PropertyT, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (..))
 import State.Review.Reviewer (
     Depth (..),
@@ -15,6 +16,7 @@ import State.Review.Reviewer (
  )
 import State.Review.Seed (
     DiffFacts (..),
+    GroupCount (..),
     Sweep (..),
     Tier (..),
     lockedReviewers,
@@ -29,52 +31,44 @@ spec = describe "lockedReviewers" $ do
     it "seeds house-rules exactly once, at the head, at every Fuel and tier"
         . hedgehog
         $ do
-            (fuel, tier, facts) <- seeding
-            let seeded = toList (lockedReviewers fuel tier facts)
+            (fuel, tier, facts, groups) <- seeding
+            let seeded = toList (lockedReviewers fuel tier facts groups)
             take 1 seeded === [HouseRules]
             length (filter (== HouseRules) seeded) === 1
 
     it "seeds blockers on code and sensitive diffs at every Fuel"
         . hedgehog
         $ do
-            (fuel, tier, facts) <- seeding
-            let seeded = lockedReviewers fuel tier facts
+            (fuel, tier, facts, groups) <- seeding
+            let seeded = lockedReviewers fuel tier facts groups
             case tier of
                 DocsOnly _ -> pure ()
                 Code -> assert (any isBlockers seeded)
                 Sensitive -> assert (any isBlockers seeded)
 
     it "seeds a deep blockers exactly on a sensitive diff" . hedgehog $ do
-        (fuel, tier, facts) <- seeding
-        (Blockers Deep `elem` lockedReviewers fuel tier facts)
+        (fuel, tier, facts, groups) <- seeding
+        (Blockers Deep `elem` lockedReviewers fuel tier facts groups)
             === (tier == Sensitive)
 
     it "seeds all five spawnable lanes at Max on code and sensitive diffs"
         . hedgehog
         $ do
-            (_, _, facts) <- seeding
+            (_, _, facts, groups) <- seeding
             tier <- forAll (Gen.element [Code, Sensitive])
-            fmap laneOf (lockedReviewers Max tier facts)
+            fmap laneOf (lockedReviewers Max tier facts groups)
                 === HouseRulesLane
                     :| [BlockersLane, RegressionsLane, DataModelLane, TestsLane]
 
-    it "seeds regressions at Balanced and Max on every code and sensitive diff"
-        . hedgehog
-        $ do
-            (_, _, facts) <- seeding
-            fuel <- forAll (Gen.element [Balanced, Max])
-            tier <- forAll (Gen.element [Code, Sensitive])
-            assert (Regressions `elem` lockedReviewers fuel tier facts)
-
     it "never seeds a retired lane" . hedgehog $ do
-        (fuel, tier, facts) <- seeding
-        assert (all (spawnable . laneOf) (lockedReviewers fuel tier facts))
+        (fuel, tier, facts, groups) <- seeding
+        assert (all (spawnable . laneOf) (lockedReviewers fuel tier facts groups))
 
-    it "seeds at Low only house-rules and blockers, whatever the facts"
+    it "seeds at Low only house-rules and blockers, whatever the facts and groups"
         . hedgehog
         $ do
-            (_, tier, facts) <- seeding
-            fmap laneOf (lockedReviewers Low tier facts)
+            (_, tier, facts, groups) <- seeding
+            fmap laneOf (lockedReviewers Low tier facts groups)
                 === HouseRulesLane :| [BlockersLane]
 
     describe "at Low" $ do
@@ -83,6 +77,7 @@ spec = describe "lockedReviewers" $ do
                 Low
                 Code
                 noFacts {changesModel = True, changesTests = True}
+                (GroupCount 0)
                 `shouldBe` HouseRules :| [Blockers Standard]
 
         it "seeds house-rules and deep blockers on a sensitive diff" $
@@ -90,49 +85,58 @@ spec = describe "lockedReviewers" $ do
                 Low
                 Sensitive
                 noFacts {changesModel = True}
+                (GroupCount 0)
                 `shouldBe` HouseRules :| [Blockers Deep]
 
     describe "at Balanced" $ do
-        it "seeds house-rules, blockers and regressions alone on code with no facts" $
-            lockedReviewers Balanced Code noFacts
-                `shouldBe` HouseRules :| [Blockers Standard, Regressions]
+        it "seeds regressions on code only with no requirement group" $
+            ( lockedReviewers Balanced Code noFacts (GroupCount 0)
+            , lockedReviewers Balanced Code noFacts (GroupCount 1)
+            )
+                `shouldBe` ( HouseRules :| [Blockers Standard, Regressions]
+                           , HouseRules :| [Blockers Standard]
+                           )
 
         it "seeds the model lanes on a model change and tests on a test change" $
             lockedReviewers
                 Balanced
                 Sensitive
                 noFacts {changesModel = True, changesTests = True}
-                `shouldBe` HouseRules :| [Blockers Deep, Regressions, DataModel, Tests]
+                (GroupCount 2)
+                `shouldBe` HouseRules :| [Blockers Deep, DataModel, Tests]
 
         it
             "seeds on docs-only blockers on a sweep hit, the model lanes on a model change"
-            $ ( lockedReviewers Balanced (DocsOnly SweepClean) noFacts
+            $ ( lockedReviewers Balanced (DocsOnly SweepClean) noFacts (GroupCount 0)
               , lockedReviewers
                     Balanced
                     (DocsOnly SweepHit)
                     noFacts {changesModel = True}
+                    (GroupCount 0)
               )
                 `shouldBe` ( HouseRules :| []
                            , HouseRules :| [Blockers Standard, DataModel]
                            )
 
     it "seeds the model lanes on docs-only at Max, and blockers on a sweep hit" $
-        ( lockedReviewers Max (DocsOnly SweepClean) noFacts
+        ( lockedReviewers Max (DocsOnly SweepClean) noFacts (GroupCount 0)
         , lockedReviewers
             Max
             (DocsOnly SweepHit)
             noFacts
+            (GroupCount 0)
         )
             `shouldBe` ( HouseRules :| [DataModel]
                        , HouseRules :| [Blockers Standard, DataModel]
                        )
 
-seeding :: (Monad m) => PropertyT m (Fuel, Tier, DiffFacts)
+seeding :: (Monad m) => PropertyT m (Fuel, Tier, DiffFacts, GroupCount)
 seeding =
-    (,,)
+    (,,,)
         <$> forAll Gen.enumBounded
         <*> forAll genTier
         <*> forAll genFacts
+        <*> forAll (GroupCount <$> Gen.integral (Range.linear 0 5))
 
 isBlockers :: LockedReviewer -> Bool
 isBlockers = \case

@@ -88,9 +88,9 @@ Fix the parser first.
 
 Round 2 · Fuel Balanced · 0s
 
-5 subagents: 4 reviewers · 1 skeptic
+4 subagents: 3 reviewers · 1 skeptic
 
-Models: 5 on the default model
+Models: 4 on the default model
 
 Read 1 of 1 file
 
