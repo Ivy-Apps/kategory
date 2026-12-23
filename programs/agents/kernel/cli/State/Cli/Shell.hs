@@ -5110,7 +5110,7 @@ unownedAt done state planted =
   where
     -- Descending, as 'ReviewLog.shardOrder' lists the shards.
     sameLane unowned =
-        [ (slot, ReviewLog.slotShards state.review slot)
+        [ (slot, fmap (.id) <$> ReviewLog.slotShards state.review slot)
         | slot <- Set.toDescList planted
         , Just on <- [Cause.laneSlot slot]
         , on.lane `elem` [owner.lane | Cause.NotPlanted _ owner <- toList unowned]

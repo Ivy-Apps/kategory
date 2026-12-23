@@ -466,14 +466,14 @@ slotShards log' slot =
 {- | A slot and the shards it reads ('slotShards'), as in
 @house-rules\@ui (shards ui and api)@: the slot alone on the whole diff.
 -}
-slotReadsText :: Slot -> Maybe (NonEmpty Shard) -> Text
+slotReadsText :: Slot -> Maybe (NonEmpty ShardId) -> Text
 slotReadsText slot reads' =
     slotText slot <> case reads' of
         Nothing -> ""
-        Just (shard :| []) -> " (shard " <> shardIdText shard.id <> ")"
+        Just (shard :| []) -> " (shard " <> shardIdText shard <> ")"
         Just shards@(_ :| _ : _) ->
             " (shards "
-                <> Text.intercalate " and " [shardIdText shard.id | shard <- toList shards]
+                <> Text.intercalate " and " (map shardIdText (toList shards))
                 <> ")"
 
 {- | The laws a plan of shards keeps as its reviewers are planted: every

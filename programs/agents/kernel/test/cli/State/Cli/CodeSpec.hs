@@ -593,7 +593,7 @@ constructorSamples given =
                 )
                 [
                     ( Slot (LaneId BlockersLane) (Planned (shardId "ui"))
-                    , Just (shardOf "ui" ["src/ui.ts"] :| [])
+                    , Just (shardId "ui" :| [])
                     )
                 ]
            , ShardOutsidePlan

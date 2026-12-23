@@ -210,6 +210,11 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             qid <- askedQId world ["--kind", "Pick", "which?"]
             fixedAfter world "may_not_rule" (ruling qid <> ["--raise", "security"])
 
+        it "may_not_rule: a Fact raised to Security sent up, still raised" $ \world -> do
+            _ <- startedRun world
+            qid <- askedQId world ["--kind", "Fact", "what?"]
+            fixedAfter world "may_not_rule" (ruling qid <> ["--raise", "security"])
+
         it "no_basis: the Security ruling given its basis" $ \world -> do
             _ <- tenXAtFanOut world
             qid <- askedQId world ["--kind", "Pick", "which?"]

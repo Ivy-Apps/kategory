@@ -2600,7 +2600,7 @@ data CommandRefusal
       UnownedCauses
         EventName
         (NonEmpty Cause.Unowned)
-        [(Review.Slot, Maybe (NonEmpty Log.Shard))]
+        [(Review.Slot, Maybe (NonEmpty ShardId))]
     | {- | A shard added or dropped, or a path deferred, away from
       @review_plan@: its reviewers are planted as that step ends, so a plan
       changed later has none.
@@ -3422,7 +3422,11 @@ explain g strict fuel at = \case
             refused
                 ("a ruling on " <> kindName kind)
                 ("this run forwards a " <> kindName kind <> " question")
-                ("state forward " <> qidText qid)
+                ( "state forward "
+                    <> qidText qid
+                    -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
+                    <> (if kind == Ask.Security then " --raise security" else "")
+                )
         Ask.MustAnswer qid _ kind ->
             refused
                 ("a forward of " <> kindName kind)

@@ -3,7 +3,6 @@ paths:
   - "programs/**"
   - "modules/**"
   - "shells/**"
-  - "just/**"
   - "Justfile"
   - ".github/**"
   - "docs/adr/0009-*"
