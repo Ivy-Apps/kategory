@@ -86,9 +86,9 @@ webhook, a queue message, a third-party API response. The gain is in brackets.
 
 ### Abuse, races and errors
 
-- No rate limit, size limit or pagination cap on a costly or auth-adjacent
-  endpoint: login, reset, OTP, signup, search, export, upload, LLM calls
-  [brute force, cost or resource exhaustion; CWE-770].
+- A rate, attempt or size limit the diff removes, or a new short-code check
+  (OTP, reset code) with no attempt limit in the code [brute force]. A limit
+  that is merely absent elsewhere is no finding: a gateway may hold it.
 - Check-then-act on balances, coupons, invites, quotas or one-time tokens
   without a transaction, row lock or unique constraint [double spend, reuse
   by racing requests].

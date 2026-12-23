@@ -13,15 +13,16 @@ When you hunt, report a blocker only when you can point at it.
 
 A link you assume makes it the bar's Potential: drop it, never file it lower.
 
-The line is reversibility. A bug that ships and gets fixed next week is a bug. A
-bug that deletes rows, leaks a secret or emails every customer cannot be fixed
-next week, because by then it has already happened.
+The line is reversibility. A bug that ships and gets fixed next week is an
+ordinary bug: report it, as the bar says. A bug that deletes rows, leaks a
+secret or emails every customer cannot be fixed next week, because by then it
+has already happened.
 
-File each one as the bar's **Blocker**. Outside the requirement agents, this
-is the one place where the review is careful rather than fast. Run the sweep
-in full, and verify every hit and every destructive statement against the real
-code, inside the bar's budget. The bar's always-check list still applies on
-top.
+File each hole or damage as the bar's **Blocker**. Outside the requirement
+agents, this is the one place where the review is careful rather than fast.
+Run the sweep in full, and verify every hit and every destructive statement
+against the real code, inside the bar's budget. The bar's always-check list
+still applies on top.
 
 ### Step 1 - the mechanical sweep, before you reason about anything
 

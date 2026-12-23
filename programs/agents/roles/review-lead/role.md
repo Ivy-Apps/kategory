@@ -276,7 +276,7 @@ Only in a pr-review run. `state next` lists the skeptic's causes, `C1`,
   plant. That lane's reviewer files the
   cause as a finding, or says in its coverage why not. Pick the lane whose
   angle the cause is: a leaked secret goes to `blockers`, a stored shape to
-  `data-model`.
+  `data-model`, a bug to `regressions`, else `blockers`.
 - No lane answers for it: `state cause <id> --settled --why "<why>"`.
 
 Then run `state record owners.done`. The kernel refuses it as
