@@ -22,7 +22,7 @@ module State.Protocol.Lineage (
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty, prependList)
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -145,10 +145,11 @@ heldPrs = map (.pr) . Map.elems . held
 whose 'Grip' on it is the firmest. Of equals, the root that moved last
 ('lastMoved'), then the greater run id.
 
-The claim is that root's, but for two: a merge any root logged wins, then the
-work of any root that goes on and holds the PR as firmly. So a round hides a
-ready PR until it hands it over or its run is over, an abandoned one too: a
-hidden PR costs a look, one merged mid-round costs the round.
+The claim need not be that root's. A merge any root logged wins. Else, of the
+roots that hold the PR as firmly, the first by 'Bearing' says, then the one that
+moved last. So a round hides a ready PR until it hands it over or its run is
+over, an abandoned one too: a hidden PR costs a look, one merged mid-round costs
+the round.
 -}
 heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
 heldAcross roots =
@@ -162,18 +163,30 @@ heldAcross roots =
         )
   where
     lastFirst = sortOn (\root -> Down (lastMoved root.logged, root.state.run)) roots
-    settled holders = (owner, firmest.pr {claim = sconcat (working `prependList` claims)})
+    settled holders = (owner, firmest.pr {claim = sconcat claims})
       where
-        firmestFirst = NonEmpty.sortWith (Down . (.grip) . snd) holders
-        (owner, firmest) = NonEmpty.head firmestFirst
-        claims = (.pr.claim) . snd <$> firmestFirst
-        working =
-            [ PrWorking
-            | (root, Gripped grip pr) <- toList holders
-            , grip == firmest.grip
-            , pr.claim == PrWorking
-            , not (Fold.over root.state)
-            ]
+        (owner, firmest) = NonEmpty.head (NonEmpty.sortWith (Down . (.grip) . snd) holders)
+        claims = (.pr.claim) . snd <$> NonEmpty.sortWith weight holders
+    weight (root, Gripped grip pr) = (Down grip, bearing root.state pr.claim)
+
+-- | How a root's claim weighs among those of roots that hold the PR as firmly, the strongest first.
+data Bearing
+    = -- | The root goes on and works on the PR.
+      AtIt
+    | -- | It said where the PR stands.
+      Said
+    | -- | It worked on the PR and is over: any other of them knows better.
+      LeftIt
+    deriving stock (Eq, Ord)
+
+bearing :: RunState -> PrClaim -> Bearing
+bearing state = \case
+    PrWorking
+        | Fold.over state -> LeftIt
+        | otherwise -> AtIt
+    PrReady -> Said
+    PrSetAside -> Said
+    PrMerged -> Said
 
 {- | When the run last worked or stopped, which is when a run over got over:
 later lines, as a gap sweep's, change nothing of that.

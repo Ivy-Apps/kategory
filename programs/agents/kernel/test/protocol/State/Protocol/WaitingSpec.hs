@@ -228,6 +228,12 @@ spec = describe "State.Protocol.Waiting" $ do
             rowsOf [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
                 `shouldBe` [PrRow (Root (runId "r2") EngineerFlow Nothing) Live one]
 
+        it "lists a PR handed over that a round stopped later left" $
+            rowsOf [engineer "r1" (ready one), later 10 (onRound "r2" one [stopped])]
+                `shouldBe` [ PrRow (Root (runId "r2") EngineerFlow Nothing) (Over EndStopped (at 11)) one
+                           , OverRow (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped (at 11)
+                           ]
+
         it "lists no PR another root logged merged, nor one a live round works on" $
             map
                 rowsOf

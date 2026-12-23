@@ -251,6 +251,18 @@ spec = describe "State.Protocol.Lineage" $ do
                     (\claim -> [(run, claim)])
                     [PrWorking, PrReady, PrReady, PrMerged]
 
+        it
+            "claims a PR a stopped round left as another root as firmly on it does, else as working"
+            $ map
+                across
+                [ [engineer "r1" (ready one), left]
+                , [left]
+                , [engineer "r1" registered, left]
+                ]
+                `shouldBe` map
+                    (\claim -> [(runId "r2", claim)])
+                    [PrReady, PrWorking, PrWorking]
+
         it "keeps a PR ready that another live root only names" $
             across [engineer "r1" (ready one), later 10 (engineer "r2" [artifact])]
                 `shouldBe` [(runId "r1", PrReady)]
@@ -275,15 +287,25 @@ spec = describe "State.Protocol.Lineage" $ do
 
             across (map (members !!) order) === across members
 
-        it "claims every PR a live root works on as working" . hedgehog $ do
-            roots <- forAll (Gen.list (Range.constant 0 4) genHolding)
-            let prs = map snd (heldAcross (map rootOf (zipWith holderOf [1 :: Int ..] roots)))
-                claimed claim = Set.fromList [lowerUrl pr.url | pr <- prs, pr.claim == claim]
-                worked = Set.fromList [lowerUrl url | (holds, url, _) <- roots, worksOn holds]
-            cover 10 "a PR worked on" (not (null worked))
-            cover 10 "a PR handed over" (not (null (claimed PrReady)))
+        it
+            "claims as working a PR a live root works on, or a stopped one left and none handed over"
+            . hedgehog
+            $ do
+                roots <- forAll (Gen.list (Range.constant 0 6) genHolding)
+                let prs = map snd (heldAcross (map rootOf (zipWith holderOf [1 :: Int ..] roots)))
+                    claimed claim = Set.fromList [lowerUrl pr.url | pr <- prs, pr.claim == claim]
+                    heldBy which = Set.fromList [lowerUrl url | (holds, url, _) <- roots, which holds]
+                    worked = heldBy worksOn
+                    left' = heldBy (== StoppedRound)
+                    handedOver = heldBy (== AtReady)
+                cover 10 "a PR worked on" (not (null worked))
+                cover 10 "a PR handed over" (not (null (claimed PrReady)))
+                cover
+                    2
+                    "a PR left and handed over"
+                    (not (null (Set.intersection left' handedOver)))
 
-            claimed PrWorking === worked
+                claimed PrWorking === worked <> Set.difference left' handedOver
 
     describe "PrClaim" $ do
         it "is associative" . hedgehog $ do
@@ -378,6 +400,7 @@ spec = describe "State.Protocol.Lineage" $ do
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
     artifact = artifactOf one
     registered = finishedNaming one
+    left = later 10 (onRound "r2" one [stopped])
     a = (leadSession,)
     b = (SessionId "b",)
     armed = Observed (WakeArmed (Quiet 1800))
@@ -397,19 +420,22 @@ lowerUrl :: Event.Url -> Text
 lowerUrl = Text.toLower . urlText
 
 -- | How a root holds its PR.
-data Holds = AtDraft | AtReady | OnRound | Registered
-    deriving stock (Bounded, Enum, Show)
+data Holds = AtDraft | AtReady | OnRound | StoppedRound | Registered
+    deriving stock (Bounded, Enum, Eq, Show)
 
 worksOn :: Holds -> Bool
 worksOn = \case
     AtDraft -> True
     OnRound -> True
     AtReady -> False
+    StoppedRound -> False
     Registered -> False
 
--- | How a root holds which PR, and how much later than the others it began.
+{- | How a root holds which PR, and how much later than the others it began: up
+to longer than any of them takes, so each may move last.
+-}
 genHolding :: Gen (Holds, Event.Url, Int)
-genHolding = (,,) <$> Gen.enumBounded <*> genPr <*> Gen.int (Range.linear 0 3)
+genHolding = (,,) <$> Gen.enumBounded <*> genPr <*> Gen.int (Range.constant 0 9)
 
 -- | The @n@th root, holding its PR so.
 holderOf :: Int -> (Holds, Event.Url, Int) -> Member
@@ -417,6 +443,7 @@ holderOf n (holds, url, wait) = later (fromIntegral wait) $ case holds of
     AtDraft -> engineer name (drafted url)
     AtReady -> engineer name (ready url)
     OnRound -> onRound name url []
+    StoppedRound -> onRound name url [stopped]
     Registered -> engineer name (finishedNaming url)
   where
     name = "r" <> Text.pack (show n)
