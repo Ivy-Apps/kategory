@@ -372,6 +372,16 @@ contract on = do
 
         found `shouldBe` [[top, other], [child], []]
 
+    it "lists the runs with no parent run, in the order they started, and no child" $ do
+        found <- backend [started other, childOf other child, started top] Log.roots
+
+        found `shouldBe` [other, top]
+
+    it "lists a run with no parent run whose log it cannot read" $ do
+        found <- on shipped [started top, started other] [appended unknownRow] Log.roots
+
+        found `shouldBe` [top, other]
+
     it "finds the run placed in a worktree last, not the one started there last" $ do
         let moved run n path = envelope run n (WorktreeMoved (absolutePath path) Nothing)
         found <-

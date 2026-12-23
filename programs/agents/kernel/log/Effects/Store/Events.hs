@@ -20,6 +20,7 @@ module Effects.Store.Events (
     blob,
     misnumbered,
     children,
+    roots,
     inNotes,
     latestReviewOf,
     appendUsage,
@@ -40,6 +41,7 @@ import Database.SQLite.Simple (
     Only (..),
     Query (..),
     query,
+    query_,
     withImmediateTransaction,
  )
 import Effects.Store.Connection (Store (..))
@@ -224,6 +226,15 @@ their starts were written, the rowid's, as two in one millisecond tie on
 children :: Store -> Text -> IO [Text]
 children (Store conn _) =
     ids conn "SELECT id FROM runs WHERE parent_run_id = ? ORDER BY rowid"
+
+{- | The runs started under no other run, oldest first, as 'children' orders
+them. Read from @runs@, not @run_states@, which has no row of a run whose log
+does not read.
+-}
+roots :: Store -> IO [Text]
+roots (Store conn _) =
+    map fromOnly
+        <$> query_ conn "SELECT id FROM runs WHERE parent_run_id IS NULL ORDER BY rowid"
 
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]
