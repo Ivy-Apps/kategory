@@ -81,29 +81,32 @@ spec = stateSpec $ \bin hookBin -> do
             siblingRuled `shouldBe` siblingAsked
             shownSibling `shouldSatisfy` (not . mentions qid)
 
-    it "offers a skeptic's question only the move the engineer's row allows, which it takes" $ \repo -> do
-        _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "engineer"]
-        fact <- askedQid bin repo "Fact" ["--from", "skeptic", "which", "port?"]
-        ruling <- succeeded =<< state bin repo ["next"]
-        _ <-
-            succeeded
-                =<< state
-                    bin
-                    repo
-                    ["rule", Text.unpack fact, "--answer", "80", "--why", "read", "--cost", "none"]
-        design <- askedQid bin repo "Design" ["--from", "skeptic", "which", "store?"]
-        forwarding <- succeeded =<< state bin repo ["next"]
-        _ <- succeeded =<< state bin repo ["forward", Text.unpack design]
+    it
+        "offers a skeptic's question only the move the engineer's row allows, which it takes"
+        $ \repo -> do
+            _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "engineer"]
+            fact <- askedQid bin repo "Fact" ["--from", "skeptic", "which", "port?"]
+            ruling <- succeeded =<< state bin repo ["next"]
+            _ <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        ["rule", Text.unpack fact, "--answer", "80", "--why", "read", "--cost", "none"]
+            design <- askedQid bin repo "Design" ["--from", "skeptic", "which", "store?"]
+            forwarding <- succeeded =<< state bin repo ["next"]
+            _ <- succeeded =<< state bin repo ["forward", Text.unpack design]
 
-        (take 1 ruling, take 1 forwarding)
-            `shouldBe` ( [ "RUN state rule "
-                            <> fact
-                            <> " --answer <answer> --why <why> --cost <cost> - Fact "
-                            <> fact
-                            <> ": which port?"
-                         ]
-                       , ["RUN state forward " <> design <> " - Design " <> design <> ": which store?"]
-                       )
+            (take 1 ruling, take 1 forwarding)
+                `shouldBe` (
+                               [ "RUN state rule "
+                                    <> fact
+                                    <> " --answer <answer> --why <why> --cost <cost> - Fact "
+                                    <> fact
+                                    <> ": which port?"
+                               ]
+                           , ["RUN state forward " <> design <> " - Design " <> design <> ": which store?"]
+                           )
 
     describe "the 10x" $ do
         it
