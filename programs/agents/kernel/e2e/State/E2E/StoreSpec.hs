@@ -5,7 +5,7 @@ module State.E2E.StoreSpec (spec) where
 
 import Concurrently (allAtOnce, bothAtOnce)
 import Control.Monad (replicateM_, void, (<=<))
-import Data.Aeson (Value (Number, String), encode, object, (.=))
+import Data.Aeson (Value (Null, Number, String), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Either (rights)
@@ -17,6 +17,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Text.IO qualified as Text
 import Data.Time (NominalDiffTime)
+import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Effects.Clock (sleepIO)
 import Effects.Store.Connection (busyWait)
@@ -43,26 +44,106 @@ import Test.Hspec (
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
-    it "names a hand-edited bad event and appends nothing after it" $ \repo -> do
-        _ <- drive bin repo []
-        run <- runOf bin repo
-        appendByHand repo run 2 olderEvent
-        before <- storedRows repo run
-        for_ [("next", []), ("show", []), ("record", ["fuel.set", "max"])] $ \(sub, args) -> do
-            bad <- state bin repo (sub : args)
-            (bad.code, bad.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state "
-                                    <> Text.pack sub
-                                    <> ": run "
-                                    <> run
-                                    <> " has an event this state cannot read - seq 2, type fuel (schema_version 2)"
-                               , "fix: upgrade state"
-                               ]
-                           )
-        after <- storedRows repo run
-        after `shouldBe` before
+    for_
+        [ ("a newer version of its type", olderEvent)
+        , ("a type this state does not know", OlderEvent 1 "from_a_newer_state" "{}")
+        ]
+        $ \(what, bad@(OlderEvent version kind _)) ->
+            it
+                ( "names a bad event, "
+                    <> what
+                    <> ", and refuses its run alone, appending nothing"
+                )
+                $ \repo -> do
+                    _ <- drive bin repo []
+                    run <- runOf bin repo
+                    elsewhere <- worktree repo "w1"
+                    let other = elsewhere {notes = repo.root </> "n1"}
+                    otherRun <- startedRun bin other
+                    appendByHand repo run 2 bad
+                    before <- storedRows repo run
+
+                    for_ [("next", []), ("show", []), ("record", ["fuel.set", "max"])] $ \(sub, args) -> do
+                        refused <- state bin repo (sub : args)
+                        (refused.code, refused.err)
+                            `shouldBe` ( 2
+                                       ,
+                                           [ "state "
+                                                <> Text.pack sub
+                                                <> ": run "
+                                                <> run
+                                                <> " has an event this state cannot read - seq 2, type "
+                                                <> kind
+                                                <> " (schema_version "
+                                                <> Text.pack (show version)
+                                                <> ")"
+                                           , "fix: upgrade state"
+                                           ]
+                                       )
+                    worked <- driveOn bin other [Record ["fuel.set", "max"]]
+
+                    storedRows repo run `shouldReturn` before
+                    runOf bin other `shouldReturn` otherRun
+                    worked `shouldSatisfy` any ("fuel.set -> " `Text.isPrefixOf`)
+
+    it "tells chief its run from another worktree" $ \repo -> do
+        run <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        checked <-
+            state bin (exporting "STATE_SESSION" "s1" elsewhere) ["chief", "check"]
+
+        (checked.code, checked.out, checked.err) `shouldBe` (0, [run], [])
+
+    it "refuses a session of no fleet run as chief" $ \repo -> do
+        _ <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        refused <-
+            state bin (exporting "STATE_SESSION" "s2" elsewhere) ["chief", "check"]
+
+        (refused.code, refused.out, take 1 refused.err)
+            `shouldBe` (2, [], ["state chief: session s2 - it started or took over no fleet run"])
+
+    it "logs a launch from another worktree to chief's run" $ \repo -> do
+        run <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        _ <-
+            succeeded
+                =<< state
+                    bin
+                    (exporting "STATE_SESSION" "s1" elsewhere)
+                    ( ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
+                        <> ["--branch", "feat-a", "--title", "main work", "--session", "s9"]
+                    )
+
+        launched <- eventsOf ["launched"] repo run
+        length launched `shouldBe` 1
+
+    it
+        "tells a session cleared of its fleet run the query that finds the live run to resume"
+        $ \repo -> do
+            run <- fleetRun bin hookBin repo
+            other <- worktree repo "w1"
+            _ <- startedRun bin other {notes = repo.root </> "n1"}
+            ended <- worktree repo "w2"
+            _ <- startedIn bin ended ["--notes", repo.root </> "n2", "--flow", "fleet"]
+            _ <-
+                driveOn
+                    bin
+                    ended
+                    [ Record ["fuel.set", "low"]
+                    , Record ["fleet.enough"]
+                    , Record ["fleet/notes.done"]
+                    ]
+
+            refused <- state bin (exporting "STATE_SESSION" "s2" repo) ["chief", "check"]
+            found <-
+                for (mapMaybe sqlLoaded refused.err) $ \query ->
+                    succeeded =<< state bin repo ["sql", Text.unpack query]
+
+            map (map (Text.takeWhile (/= '\t'))) found `shouldBe` [["id", run]]
 
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []
@@ -643,6 +724,11 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                , [1, 1, 2]
                                )
+
+-- | A fleet run of the user's, bound by the session @s1@.
+fleetRun :: FilePath -> FilePath -> Repo -> IO Text
+fleetRun bin hookBin repo =
+    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
 
 {- | How long the racing writers' test holds the write lock: 3 s past one
 'busyWait', so every writer that starts within 3 s outwaits SQLite's own

@@ -117,6 +117,7 @@ spec = describe "State.Cli.Render" $ do
                                    , "Refine"
                                    ]
                                )
+                           , ("fleet", ["Researchers"])
                            ,
                                ( "review"
                                ,
@@ -215,6 +216,7 @@ spec = describe "State.Cli.Render" $ do
                            , ("10x", Printed)
                            , ("architect", Printed)
                            , ("upgrader", Printed)
+                           , ("fleet", Printed)
                            , ("review-lead", Pasted)
                            , ("researcher", Pasted)
                            , ("refactorer", Pasted)

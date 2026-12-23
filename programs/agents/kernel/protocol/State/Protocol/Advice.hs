@@ -1844,6 +1844,7 @@ endOf :: Facts -> RunState -> End
 endOf facts state = case state.start.flow of
     Leads Architect -> notesEnd
     Leads Upgrader -> notesEnd
+    Leads Fleet -> notesEnd
     Leads Engineer -> output
     Leads TenX -> output
     Reviews _ _ -> ReviewEnd state.judgement

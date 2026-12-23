@@ -60,6 +60,7 @@ library flows
     State.Flow.Combinator
     State.Flow.Role.Architect
     State.Flow.Role.Engineer
+    State.Flow.Role.Fleet
     State.Flow.Role.TenX
     State.Flow.Role.Upgrader
     State.LineCounts
@@ -180,6 +181,7 @@ library protocol
     State.Protocol.Advice
     State.Protocol.Attempt
     State.Protocol.Binding
+    State.Protocol.Caller
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Ready
@@ -586,6 +588,7 @@ library protocol-testlib
     State.Protocol.AdviceLintSpec
     State.Protocol.AttemptSpec
     State.Protocol.BindingSpec
+    State.Protocol.CallerSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.ReadySpec
@@ -733,6 +736,7 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec

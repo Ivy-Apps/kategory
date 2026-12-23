@@ -29,7 +29,7 @@ paths:
   `checker`). Its `@tests@` becomes the store path of
   `topics/engineering/tests.md` through `replaceVars`.
 - `topics/fuel.md` holds no rows: the kernel is the only place a Fuel
-  changes a step. A lead's rows (engineer, 10x, architect, upgrader) are
+  changes a step. A lead's rows (engineer, 10x, architect, upgrader, fleet) are
   printed by `state next` and `state resume` at its run's Fuel. A worker's
   (researcher, refactorer, review-lead) are pasted into its role from
   `state render fuel --role`, which prints a table only for these.

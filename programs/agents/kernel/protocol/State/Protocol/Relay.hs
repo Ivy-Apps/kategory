@@ -231,6 +231,7 @@ sessionTitle flow notes repo run restart =
         EngineerFlow -> (undated, Nothing)
         ArchitectFlow -> (undated, Nothing)
         UpgraderFlow -> (undated, Nothing)
+        FleetFlow -> (undated, Nothing)
         ReviewFlow -> (undated, Nothing)
         PrReviewFlow -> (undated, Nothing)
     folder = Text.pack (takeFileName notes)

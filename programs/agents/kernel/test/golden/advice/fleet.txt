@@ -1,0 +1,156 @@
+== fuel
+RUN state record fuel.set low
+  at fuel: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fuel.set low - on to fleet
+  fuel: low
+Fuel: record the Fuel given: your brief's, parent's or request's `Fuel:` line, or the level the request asks for.
+The Fuel given: low. Record it, unless the request names another.
+
+== fleet
+RUN one option below
+  at fleet: a branch you pick
+  next: take one option below, then state next
+  options:
+    state record fleet.enough - on to fleet/researchers
+    state record fleet.research - on to fleet/research, which spawns a researcher in the foreground
+  fuel: low
+  Researchers: 0 of 50 used, 50 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+== fleet/researchers
+RUN end your turn
+  at fleet/researchers: children at work
+  next: each runs on its own; do what each unindented line says, then state next
+  options:
+    end your turn - until the 0 open hand back: each hand-back is recorded, and the last moves the run on
+  fuel: low
+  Researchers: 0 of 50 used, 50 left
+
+== fleet/notes
+RUN state record fleet/notes.done
+  at fleet/notes: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fleet/notes.done - the flow ends
+  fuel: low
+  Researchers: 0 of 50 used, 50 left
+Notes: merge every researcher's hand-back into your notes, each fact once, then run its `done` option.
+
+== fleet/research
+SPAWN researcher background: no
+  at fleet/research: a step a researcher subagent runs
+  next: spawn it with the task below, then state next
+  if a hook missed: after the spawn, if state next does not count it running, run state record fleet/research.spawned once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback researcher, or echo FAILED "<why>" | state handback researcher if it died with none
+  outcomes:
+    spawned - back to fleet, the fleet loop's next round
+  fuel: low
+  Researchers: 0 of 50 used, 50 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+
+== fuel
+RUN state record fuel.set balanced
+  at fuel: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fuel.set balanced - on to fleet
+  fuel: balanced
+Fuel: record the Fuel given: your brief's, parent's or request's `Fuel:` line, or the level the request asks for.
+The Fuel given: balanced. Record it, unless the request names another.
+
+== fleet
+RUN one option below
+  at fleet: a branch you pick
+  next: take one option below, then state next
+  options:
+    state record fleet.enough - on to fleet/researchers
+    state record fleet.research - on to fleet/research, which spawns a researcher in the foreground
+  fuel: balanced
+  Researchers: 0 of 200 used, 200 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+== fleet/researchers
+RUN end your turn
+  at fleet/researchers: children at work
+  next: each runs on its own; do what each unindented line says, then state next
+  options:
+    end your turn - until the 0 open hand back: each hand-back is recorded, and the last moves the run on
+  fuel: balanced
+  Researchers: 0 of 200 used, 200 left
+
+== fleet/notes
+RUN state record fleet/notes.done
+  at fleet/notes: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fleet/notes.done - the flow ends
+  fuel: balanced
+  Researchers: 0 of 200 used, 200 left
+Notes: merge every researcher's hand-back into your notes, each fact once, then run its `done` option.
+
+== fleet/research
+SPAWN researcher background: no
+  at fleet/research: a step a researcher subagent runs
+  next: spawn it with the task below, then state next
+  if a hook missed: after the spawn, if state next does not count it running, run state record fleet/research.spawned once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback researcher, or echo FAILED "<why>" | state handback researcher if it died with none
+  outcomes:
+    spawned - back to fleet, the fleet loop's next round
+  fuel: balanced
+  Researchers: 0 of 200 used, 200 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+
+== fuel
+RUN state record fuel.set max
+  at fuel: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fuel.set max - on to fleet
+  fuel: max
+Fuel: record the Fuel given: your brief's, parent's or request's `Fuel:` line, or the level the request asks for.
+The Fuel given: max. Record it, unless the request names another.
+
+== fleet
+RUN one option below
+  at fleet: a branch you pick
+  next: take one option below, then state next
+  options:
+    state record fleet.enough - on to fleet/researchers
+    state record fleet.research - on to fleet/research, which spawns a researcher in the foreground
+  fuel: max
+  Researchers: 0 of 1000 used, 1000 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+== fleet/researchers
+RUN end your turn
+  at fleet/researchers: children at work
+  next: each runs on its own; do what each unindented line says, then state next
+  options:
+    end your turn - until the 0 open hand back: each hand-back is recorded, and the last moves the run on
+  fuel: max
+  Researchers: 0 of 1000 used, 1000 left
+
+== fleet/notes
+RUN state record fleet/notes.done
+  at fleet/notes: a step you run
+  next: do the task below, run the option that fits its result, then state next
+  options:
+    state record fleet/notes.done - the flow ends
+  fuel: max
+  Researchers: 0 of 1000 used, 1000 left
+Notes: merge every researcher's hand-back into your notes, each fact once, then run its `done` option.
+
+== fleet/research
+SPAWN researcher background: no
+  at fleet/research: a step a researcher subagent runs
+  next: spawn it with the task below, then state next
+  if a hook missed: after the spawn, if state next does not count it running, run state record fleet/research.spawned once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback researcher, or echo FAILED "<why>" | state handback researcher if it died with none
+  outcomes:
+    spawned - back to fleet, the fleet loop's next round
+  fuel: max
+  Researchers: 0 of 1000 used, 1000 left
+Gather: spawn a researcher per open fact group, in the background or not as its SPAWN line says, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task: Research the open fact group your prompt names, as your role says. Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and earlier notes paths.
+
+

@@ -149,6 +149,7 @@ spec = describe "the advice at every state" $ do
         review = everyState steps reviewGraph reviewAt
         architect = ledStates Architect
         upgrader = ledStates Upgrader
+        fleet = ledStates Fleet
         ledStates led =
             [ everyState steps (RunGen.flowGraph (ledFlow led)) (ledAt led fuel)
             | fuel <- [Low, Balanced, Max]
@@ -166,6 +167,8 @@ spec = describe "the advice at every state" $ do
         golden "advice/architect.txt" (Text.unlines (map blocks architect))
     it "of the upgrader, at each Fuel, is as pinned" $
         golden "advice/upgrader.txt" (Text.unlines (map blocks upgrader))
+    it "of the fleet, at each Fuel, is as pinned" $
+        golden "advice/fleet.txt" (Text.unlines (map blocks fleet))
     it "of every flow the goldens pin breaks no advice lint rule" $
         [ (title, violation)
         | Printout title run advice <-
@@ -175,6 +178,7 @@ spec = describe "the advice at every state" $ do
                 <> review
                 <> concat architect
                 <> concat upgrader
+                <> concat fleet
         , violation <- lint run advice (printed run advice)
         ]
             `shouldBe` []

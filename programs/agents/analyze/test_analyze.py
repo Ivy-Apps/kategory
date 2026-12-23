@@ -2706,10 +2706,34 @@ class Kernel:
             worktree, "rule", qid, "--answer", "a", "--why", "w", "--cost", "c"
         )
 
+    def lead(self, worktree: str, run: str, session: str) -> None:
+        """`session` takes `run` over, as its hook binds it off init's output."""
+        printed = self.state(worktree, "init", "--resume", run)
+        event = {
+            "event": "afterTool",
+            "tool": "shell",
+            "call": None,
+            "session": session,
+            "agent": None,
+            "lead_role": None,
+            "harness": "claude-code",
+            "cwd": str(self.root / worktree),
+            "launch_dir": str(self.root / worktree),
+            "transcript_path": None,
+            "input": {"command": f"state init --resume {run}"},
+            "output": {"stdout": printed, "stderr": ""},
+            "context": None,
+        }
+        _ = self._ran(worktree, f"{STATE}-hook", "bind", stdin=json.dumps(event))
+
     def state(self, worktree: str, *argv: str) -> str:
         """`state argv` run in `worktree`; what it printed."""
+        return self._ran(worktree, STATE, *argv)
+
+    def _ran(self, worktree: str, *command: str, stdin: str = "") -> str:
         done = subprocess.run(
-            [STATE, *argv],
+            command,
+            input=stdin,
             cwd=self.root / worktree,
             env={
                 **os.environ,
@@ -2774,6 +2798,30 @@ class TestStateLog:
             "1",
             "0",
             "confirm 1",
+        ]
+
+    def test_a_fleet_run_with_a_launch_reads_its_question_under_fleet(
+        self, home: Home, kernel: Kernel, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Given: the session that started the run takes it over, so it leads it
+        monkeypatch.setenv("STATE_SESSION", "s1")
+        run = kernel.start("f1", "--flow", "fleet")
+        kernel.lead("f1", run, session="s1")
+        _ = kernel.state(
+            "f1",
+            *("chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"),
+            *("--branch", "feat-a", "--title", "main work", "--session", "s9"),
+        )
+        _ = kernel.ask("f1", "Design", "which task first?")
+        # When
+        report = home.report()
+        # Then
+        assert row(report, "state-log", "fleet fuel")[1:] == [
+            "1",
+            "0",
+            "0",
+            "1",
+            "design 1",
         ]
 
     def test_a_child_question_counts_once_at_its_own_step_ruled_by_the_parent(

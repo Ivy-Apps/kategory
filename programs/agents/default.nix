@@ -71,6 +71,7 @@ let
     "10x" = ./skills/custom/10x-engineer/SKILL.md;
     architect = ./skills/custom/architect/SKILL.md;
     upgrader = ./skills/custom/upgrader/SKILL.md;
+    fleet = ./skills/custom/chief/SKILL.md;
     review-lead = ./roles/review-lead/role.md;
     researcher = ./roles/researcher/role.md;
     refactorer = ./roles/refactorer/role.md;

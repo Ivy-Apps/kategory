@@ -110,6 +110,8 @@ Available commands:
   prompt_how.spawn         no arguments
   mode.bootstrap           no arguments
   mode.stop                no arguments
+  fleet.enough             no arguments
+  fleet.research           no arguments
   risk.enough              no arguments
   risk.research            no arguments
   stopgap                  <key> <json> | <key> [--unset] [--task <id>] --reason

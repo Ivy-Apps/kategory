@@ -13,7 +13,7 @@
 # comes from a `spawn:` op); `skills` its runner preloads; `prose` the
 # instruction fragments it reads, by name (programs/agents/default.nix);
 # `ops` what it may call: `ask`, `await`, `notify`, `spawn:<role>`. `flows`
-# names the flows the step is in, `engineer`, `10x`, `architect`, `upgrader` or `review`. A role leads
+# names the flows the step is in, `engineer`, `10x`, `architect`, `upgrader`, `fleet` or `review`. A role leads
 # the flow named after it, the review-lead the `review` flow (the kernel's `State.Role`, and
 # flows/default.nix's `leads`), so the `engineer` flow's inline rows are the engineer role's.
 # `offFlow` is a `role`'s work outside the flows: the
@@ -341,7 +341,10 @@ in
       skills = [ ];
       prose = researcherProse;
       ops = [ ];
-      flows = planningFlows ++ [ "review" ];
+      flows = planningFlows ++ [
+        "review"
+        "fleet"
+      ];
     };
     interview = {
       runner = "inline";
@@ -404,7 +407,7 @@ in
       # Listed, its leadProse would differ from the review rows' prose, and
       # derive refuses a split role whose steps' prose differs. The
       # review-lead already holds the `read` this row needs.
-      flows = planningFlows;
+      flows = planningFlows ++ [ "fleet" ];
     };
     # The upgrader's first step: the lead runs the detector itself, so its
     # report is in the notes before the mode pick.
@@ -741,7 +744,7 @@ in
       skills = [ ];
       prose = leadProse;
       ops = [ ];
-      flows = planningFlows;
+      flows = planningFlows ++ [ "fleet" ];
       task = "Fuel: record the Fuel given: your brief's, parent's or request's `Fuel:` line, or the level the request asks for.";
     };
   }

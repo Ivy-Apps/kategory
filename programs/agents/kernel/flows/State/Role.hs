@@ -71,6 +71,7 @@ import State.Category.Ty (KnownTy (..), NotSum, TyOf (..), TyVal)
 import State.Flow.Block (prReview, reviewRun)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
+import State.Flow.Role.Fleet (fleet)
 import State.Flow.Role.TenX (tenX)
 import State.Flow.Role.Upgrader (upgrader)
 import State.FlowName (FlowName (..), defaultFlow, flowText, ledOf)
@@ -142,6 +143,11 @@ role flowName = case flowName of
         RoleDef
             (AgentRole (flowText flowName))
             (SomeFlow (Handle AskHandler (Handle AwaitHandler upgrader)))
+            Lead
+    FleetFlow ->
+        RoleDef
+            (AgentRole (flowText flowName))
+            (SomeFlow (Handle AskHandler (Handle AwaitHandler fleet)))
             Lead
     ReviewFlow ->
         RoleDef

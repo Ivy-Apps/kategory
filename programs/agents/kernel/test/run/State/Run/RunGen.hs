@@ -4,6 +4,7 @@ module State.Run.RunGen (
     tenXGraph,
     architectGraph,
     upgraderGraph,
+    fleetGraph,
     reviewGraph,
     ticketUrl,
     finalized,
@@ -102,6 +103,7 @@ import State.Flow.Collect (Sing (Collect))
 import State.Flow.Combinator (parallel)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
+import State.Flow.Role.Fleet (fleet)
 import State.Flow.Role.TenX (tenX)
 import State.Flow.Role.Upgrader (upgrader)
 import State.Role (drawnOutcomes)
@@ -196,6 +198,9 @@ architectGraph = either (error . show) id (graph architect)
 upgraderGraph :: OpenGraph
 upgraderGraph = either (error . show) id (graph upgrader)
 
+fleetGraph :: OpenGraph
+fleetGraph = either (error . show) id (graph fleet)
+
 -- | The ticket an architect run writes its design into.
 ticketUrl :: Url
 ticketUrl = Url "https://github.com/o/r/issues/1"
@@ -261,6 +266,7 @@ flowGraph = \case
     TenXFlow -> tenXGraph
     ArchitectFlow -> architectGraph
     UpgraderFlow -> upgraderGraph
+    FleetFlow -> fleetGraph
     ReviewFlow -> reviewGraph
     PrReviewFlow -> prReviewGraph
 
