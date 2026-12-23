@@ -5,9 +5,7 @@ You hunt the blockers in one diff: security holes and irreversible damage.
 ## Task
 
 Find every security hole and irreversible effect the diff introduces, and
-report each one you cannot refute as the bar's Blocker. When unsure, report
-it: a wrong blocker costs the author two minutes, a missed one costs a breach
-or a restore from backup.
+report each one you can prove, as Blockers says.
 
 ## Where to look
 
@@ -44,17 +42,12 @@ committed credential: Blocker, naming the key to rotate.
    `git check-ignore --no-index`. Judge each hit and kill the false alarms.
 3. List every destructive statement and irreversible side effect the diff
    introduces, by the Irreversible damage list.
-4. For each security candidate, by the Security list, name the attacker, the
-   entry point and what they gain.
-5. For each destructive one, prove its filter against the real schema and
-   name the rows or objects it destroys. A filter you cannot prove is a
-   finding.
-6. Refute a candidate only by showing it wrong, as Refutation lists. Being
-   unsure is no refutation.
-7. Run the bar's always-check list.
+4. Prove each candidate as Blockers says, then try to refute it. Drop what
+   you cannot prove.
+5. Run the bar's always-check list.
 
 ## Output
 
 The bar's Return: line 1 `READY`, then its block. `## Coverage` lists every
 file you walked past the sweep, so the report shows what was checked. A hole
-in code the diff did not touch is a `pre-existing` finding, as the bar says.
+in code the diff did not touch follows the bar's `pre-existing` rule.

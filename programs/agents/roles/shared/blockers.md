@@ -1,15 +1,17 @@
 ## Blockers - security and irreversible damage
 
 Two classes of blocker: security holes and irreversible damage. The bar
-applies, except where this text overrides its reluctant default.
+applies.
 
-**Your default is inverted.** The bar's test of an arguable point does not
-hold here: for a blocker the rule when unsure is to **report it**.
-Being wrong costs the author two minutes; being silent costs a breach or a
-restore from backup. A blocker never has to clear the unanimity test. It
-clears it by construction: no senior engineer defends an exploitable hole or
-an unbounded `DELETE`. It is never held back for being inconvenient, small,
-one-line, or "probably fine in practice".
+When you hunt, report a blocker only when you can point at it.
+
+- A hole: the attacker or reader, the way in as a path:line you read, with no
+  check that stops it, and what they newly gain or learn. One who already
+  holds the keys gains nothing.
+- Damage: the input or run that triggers it, and what it destroys, sends,
+  charges or stops.
+
+A link you assume makes it the bar's Potential: drop it, never file it lower.
 
 The line is reversibility. A bug that ships and gets fixed next week is a bug. A
 bug that deletes rows, leaks a secret or emails every customer cannot be fixed
@@ -48,11 +50,11 @@ to be committed.
 
 Judge every hit. Most are false alarms - a variable named `token` holding a
 parse result, a placeholder secret (see Hard-coded credentials below), an
-example in a comment. Kill those. What remains is a blocker.
+example in a comment. Kill those. Prove what remains.
 
-### Security - always report, no exception
+### Security
 
-When the diff introduces or exposes:
+Look for what the diff introduces or exposes:
 
 - **Hard-coded credentials in source.** An API key, password, private key,
   access token, session secret, signing key, webhook secret or connection string
@@ -67,7 +69,8 @@ When the diff introduces or exposes:
   drop it. A placeholder a deployment can run with, such as a default
   password, is a default and stays a blocker. A value in a real provider's
   shape stays a blocker, test-mode keys included (Stripe's `sk_test_...` is a real
-  credential). Unsure which it is? Treat it as real.
+  credential). What proves a value real: a real provider's shape, or a line
+  that uses it.
 - **Injection** - a query, command, path, template or expression assembled from
   input that is not parameterised or escaped. Unescaped SQL is the canonical
   case; the same applies to shell, NoSQL, LDAP and template engines.
@@ -79,7 +82,8 @@ When the diff introduces or exposes:
   bundle, an analytics event or a URL. Also any path that returns one user's or
   one tenant's data to another.
 - **Broken auth** - an authentication or authorisation check removed, weakened,
-  made bypassable, or simply absent on a route that reaches user data.
+  made bypassable, or simply absent on a route that reaches user data. Absent
+  means you read where the route is mounted and found no guard.
 - **Broken crypto** - hand-rolled or obsolete cryptography, predictable
   randomness, or a comparison of secrets that is not constant-time, on anything
   that guards a boundary.
@@ -89,27 +93,23 @@ When the diff introduces or exposes:
   containing real customer data. Check what the diff *adds*, not only what it
   edits, and check whether the path is actually gitignored. Once pushed this is
   irreversible: the secret is burned and must be rotated, and history has to be
-  rewritten. Report it unless it is a placeholder secret, and say which secret
-  needs rotating.
+  rewritten. Report it as the credentials bullet says.
 
 Also in scope: path traversal, SSRF, missing validation at a trust boundary, and
-dependencies added with a known CVE.
+dependencies added with a known CVE. A CVE needs an advisory id you looked up,
+and the line that uses the flawed code.
 
-Name the **attacker**, the **entry point** and **what they gain**. An attacker
-who already holds the keys is not a threat model, and an exploit that assumes
-one is not a finding.
-
-### Irreversible damage - always report, no exception
+### Irreversible damage
 
 Be strict here. These are the bugs that cannot be rolled back, so the review is
 the last place they can be caught.
 
-- **Destructive statements with an unproven filter.** Any `DELETE`, `UPDATE`,
+- **Destructive statements that hit too much.** Any `DELETE`, `UPDATE`,
   `TRUNCATE`, `DROP` or overwrite in a migration, script or job. Read the `WHERE`
-  clause against the actual schema and prove it selects what the author meant.
-  A filter that is missing, that compares a nullable column, that collapses to
-  true when a parameter is null or empty, or that you simply cannot verify, is a
-  finding. "It is probably fine" is not verification.
+  clause against the actual schema and work out what it selects. Look for a
+  filter that is missing, that compares a nullable column, or that collapses to
+  true when a parameter is null or empty. It is a finding when you can name
+  what it hits beyond what the author meant.
 - **Unbounded mutations.** A write with no `LIMIT`, no batch, no bound, or a job
   that fans out across every row, user or tenant.
 - **No way back.** A destructive migration with no down path, no backup taken
@@ -124,18 +124,16 @@ the last place they can be caught.
   called from a migration, a loop or a retry path that is not idempotent.
 
 Enumerate **every** destructive statement and irreversible side effect the diff
-introduces, and prove each filter against the real schema. Name the rows or the
-objects that actually get destroyed. An unverifiable filter is reported, not
-assumed correct.
+introduces, and check each filter against the real schema. Name the rows or the
+objects that actually get destroyed.
 
 ### Refutation, for you
 
-The bar tells you to refute yourself, and that still holds - but a blocker is
-dropped only when you can show it is **wrong**: the input is parameterised after
-all, the route is unreachable, the guard lives upstream, the `WHERE` clause
-provably matches only the intended rows, the file is gitignored, the value is
-a placeholder secret. Never drop one for being merely uncertain, and never for
-being minor. If you cannot refute it, report it.
+The bar tells you to refute yourself. Any of these shows a blocker is **wrong**:
 
-Pre-existing holes in code the diff did not touch are still worth naming, as
-the bar's `pre-existing` findings: reported without blocking the merge.
+- The input is parameterised after all.
+- The route is unreachable, or the guard lives upstream.
+- The `WHERE` clause provably matches only the intended rows.
+- The file is gitignored, or the value is a placeholder secret.
+
+A hole in code the diff did not touch follows the bar's `pre-existing` rule.

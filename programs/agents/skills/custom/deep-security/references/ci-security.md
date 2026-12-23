@@ -3,8 +3,7 @@
 Read at DEEP depth when your brief names this file and its "read when"
 matches the diff, before the Blockers step 1 sweep in your instructions.
 After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
-against every workflow, action, CI-run script and credential path the diff touches. A hit you cannot refute is a
-blocker: name the attacker, the entry point and the gain, as Blockers says.
+against every workflow, action, CI-run script and credential path the diff touches.
 
 Contents: Trigger; Checklist (Triggers, Injection, Permissions and tokens, Secrets, Supply chain, Cache and artifacts, Runners and Nix); Grep, on the diff; Sources.
 

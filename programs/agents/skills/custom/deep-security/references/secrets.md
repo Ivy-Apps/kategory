@@ -5,9 +5,7 @@ matches the diff, before the Blockers step 1 sweep in your instructions.
 The sweep already hunts literal credentials and committed secret files;
 this checklist hunts the paths a secret travels at runtime. After the sweep,
 run the greps at the bottom on `$D/diff`, then walk the checklist against every place
-the diff reads, passes, stores, prints or builds a secret. A hit you cannot
-refute is a blocker: name the attacker, the entry point and the gain, as
-Blockers says.
+the diff reads, passes, stores, prints or builds a secret.
 
 Contents: Trigger; Checklist (Logs, errors, telemetry, URLs and client bundles, Build artefacts and images, Files, permissions, processes, Repository rules and sops, Exposure response); Grep, on the diff; Sources.
 
