@@ -653,7 +653,7 @@ spec = stateSpec $ \bin hookBin -> do
                 relayed <- succeeded =<< state bin tenX relaySuccessor
 
                 let relayDir = Text.pack (relayWorktreeOf repo run)
-                drop 2 relayed
+                drop 3 relayed
                     `shouldBe` [ "relay worktree "
                                     <> relayDir
                                     <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"

@@ -351,7 +351,7 @@ case "$1 ${2-}" in
   "sql "*ready_for_review*) echo header; cat "$t/reviews" "$t/epics" 2>/dev/null || true ;;
   "sql "*in_review*) echo header; cat "$t/reviews" 2>/dev/null || true ;;
   "sql "*) echo header; cat "$t/root" 2>/dev/null || true ;;
-  "relay ended") pwd -P >>"$t/ended" ;;
+  "relay ended") echo "$3" >>"$t/ended" ;;
 esac
 ' "$BASH" "$BATS_TEST_TMPDIR" >"$runtime/state"
   chmod +x "$runtime/state"
@@ -399,21 +399,21 @@ Fuel: Low" ]
   [[ $stderr == *"4 sessions, 3 wakes"* ]]
 }
 
-@test "unhappy ends the predecessor in the run's worktree and starts the successor in the dir the relay recorded, and verifies CI red then green" {
+@test "unhappy ends the predecessor by the recorded run id and starts the successor in the dir the relay recorded, and verifies CI red then green" {
   logged_in
   scripted_sessions
-  wt="$BATS_TEST_TMPDIR/worktree" origin="$BATS_TEST_TMPDIR/origin"
-  mkdir -p "$wt" "$origin"
+  origin="$BATS_TEST_TMPDIR/origin"
+  mkdir -p "$origin"
   plays 1 "$(root_is "active	0	slice	")
 mkdir -p \"\$HARNESS_DRY_RUN_RELAY_DIR\"
-printf '%s\n' r 1 '/engineer resume r' '$wt' '$origin' >\"\$HARNESS_DRY_RUN_RELAY_DIR/r-1\""
+printf '%s\n' r 1 '/engineer resume r' '$origin' >\"\$HARNESS_DRY_RUN_RELAY_DIR/r-1\""
   plays 2 "$(root_is "finished	0	exit	")"
 
   run --separate-stderr harness_dry_run unhappy Low
 
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
   run=$(run_dir)
-  [ "$(cat "$BATS_TEST_TMPDIR/ended")" = "$wt" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ended")" = r ]
   [ "$(cat "$BATS_TEST_TMPDIR/cwd.2")" = "$origin" ]
   [ "$(sed -n '3,4p' "$BATS_TEST_TMPDIR/argv.2")" = "-p
 /engineer resume r" ]
