@@ -31,10 +31,8 @@ module State.Protocol.Waiting (
 ) where
 
 import Data.Char (isAsciiLower, isAsciiUpper, toUpper)
-import Data.Foldable (find, toList)
+import Data.Foldable (toList)
 import Data.List (genericLength, nub, partition, sortOn)
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -49,6 +47,7 @@ import State.Protocol.Lineage (
     Member (..),
     PrClaim (..),
     heldAcross,
+    lastMoved,
     sessionEnded,
     unread,
  )
@@ -65,7 +64,7 @@ import State.Run.Event (
 import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
-import State.Run.Lifecycle (Effect (..), Standing (..), effectOf)
+import State.Run.Lifecycle (Standing (..))
 import State.Run.Stall (lastActivity, stallAfter)
 import State.Show (parsePositive, tshow)
 import State.Step.Artifact (Repo (..), Url, runFlowName, sameRepo)
@@ -165,7 +164,7 @@ data Ending = EndFinished | EndStopped
 
 data Row
     = QuestionRow OpenQuestion
-    | -- | A PR handed over ready, for the newest root that holds it.
+    | -- | A PR handed over ready, for the root 'heldAcross' gives it to.
       PrRow Root Life Url
     | -- | A run over whose session is still open, to archive, and when it got over.
       OverRow Root (Maybe Lead) Ending UTCTime
@@ -229,7 +228,7 @@ overSince = \case
     PrRow root (Over _ since) _ -> Just (root.run, since)
     OverRow root _ _ since -> Just (root.run, since)
 
--- | A PR a later round of another root took up is that root's, and a merge any root logged holds.
+-- | A PR is the root's that moved last of those that hold it, and a merge any root logged holds.
 prRows :: [Lineage] -> [Row]
 prRows roots =
     [ PrRow (rootOf root) (lifeOf root) pr.url
@@ -242,7 +241,7 @@ overRow :: Lineage -> Maybe Row
 overRow lineage = case lifeOf lineage of
     Live -> Nothing
     Over ending since
-        | sessionEnded lineage -> Nothing
+        | sessionEnded lineage.logged -> Nothing
         | otherwise -> Just (OverRow (rootOf lineage) (leadOf lineage) ending since)
 
 isSilent :: UTCTime -> Lineage -> Bool
@@ -300,19 +299,3 @@ lifeOf lineage = case Fold.standingOf lineage.state of
     RunStopped _ -> Over EndStopped since
   where
     since = lastMoved lineage.logged
-
-{- | When the run last worked or stopped, which is when a run over got over:
-later lines, as a gap sweep's, change nothing of that.
--}
-lastMoved :: NonEmpty Envelope -> UTCTime
-lastMoved logged =
-    maybe
-        (NonEmpty.head logged).ts
-        (.ts)
-        (find (moves . effectOf . (.event)) (NonEmpty.reverse logged))
-  where
-    moves = \case
-        Works -> True
-        Stops _ -> True
-        Logs -> False
-        Reopens -> False

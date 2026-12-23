@@ -3416,7 +3416,7 @@ reportWaiting code = do
 memberOf :: (Log :> es) => RunId -> Eff es Member
 memberOf run = do
     whole <- wholeLog run
-    case whole >>= \logged -> uncurry (Lineage logged) <$> replayed run logged of
+    case whole >>= \logged -> Lineage logged . snd <$> replayed run logged of
         Left _ -> pure (Unread run)
         Right holding -> Read . holding <$> (traverse memberOf =<< Log.children run)
 

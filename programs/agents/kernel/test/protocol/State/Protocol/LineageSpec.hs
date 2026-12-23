@@ -16,6 +16,8 @@ import State.FlowName (ReviewedFlow (Review))
 import State.Protocol.Lineage
 import State.Protocol.LineageGen (
     engineer,
+    finished,
+    later,
     led,
     member,
     note,
@@ -45,6 +47,7 @@ import State.Run.EventGen (
     start,
  )
 import State.Run.Fold (ChildId (..), Open (..))
+import State.Run.Fold qualified as Fold (RunState (run))
 import State.Run.Observation (
     Observation (..),
     Quiet (..),
@@ -52,10 +55,9 @@ import State.Run.Observation (
     WakeReason (Silent),
  )
 import State.Run.RunGen (
-    architectGraph,
     childOf,
     childSpawned,
-    flowGraph,
+    leadSpawn,
     plainTask,
     refTo,
     roundTask,
@@ -106,14 +108,26 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [[], [(one, PrReady)], [(one, PrMerged)]]
 
         it
-            "claims what a READY and an artifact only name as ready, a voided artifact not at all"
+            "claims what an artifact only names as working until its run finished, a voided one not at all"
             $ map
-                claims
-                [ tenX [spawned, saidReady one] []
-                , engineer "c1" [artifact]
-                , engineer "c1" [artifact, Voided 1 "wrong PR"]
+                (claims . engineer "c1")
+                [ [artifact]
+                , [artifact, stopped]
+                , registered
+                , [artifact, Voided 1 "wrong PR"]
                 ]
-                `shouldBe` [[(one, PrReady)], [(one, PrReady)], []]
+                `shouldBe` [[(one, PrWorking)], [(one, PrWorking)], [(one, PrReady)], []]
+
+        it "claims what a READY names as ready, whatever its child registered" $
+            map
+                (claims . tenX [spawned, saidReady one])
+                [[], [engineer "c1" [artifact]]]
+                `shouldBe` [[(one, PrReady)], [(one, PrReady)]]
+
+        it "takes a child's own claim over what a newer child only names" $
+            heldPrs
+                (rootOf (tenX [] [engineer "c1" (drafted one), engineer "c2" registered]))
+                `shouldBe` [HeldPr one PrWorking (runId "c1")]
 
         it
             "takes the run's own claim over its child's, and the newest child's over an older's"
@@ -146,15 +160,40 @@ spec = describe "State.Protocol.Lineage" $ do
                 )
                 `shouldBe` [(one, PrReady)]
 
-        it "sets aside the PR of a parked task's child, read or not" $
-            [ claims
-                ( tenX
-                    [spawned, saidReady one, TaskMoved (refTo "t1") (Parked "later" Nothing)]
-                    [child]
-                )
-            | child <- [engineer "c1" (ready one), Unread (runId "c1")]
+        it
+            "sets aside the PR of a parked task's child, read or not, whatever the task names"
+            $ [ claims
+                    ( tenX
+                        [spawned, saidReady one, TaskMoved (refTo "t1") (Parked "later" names)]
+                        [child]
+                    )
+              | names <- [Nothing, Just (Event.Url "12")]
+              , child <- [engineer "c1" (ready one), Unread (runId "c1")]
+              ]
+                `shouldBe` replicate 4 [(one, PrSetAside)]
+
+        it "sets aside the PR of a dropped task and of its child, but one merged" $
+            [ claims (tenX (events <> [TaskDropped (refTo "t1")]) children)
+            | (events, children) <-
+                [ ([spawned, saidReady one], [engineer "c1" (ready one)])
+                , ([spawned, saidReady one], [Unread (runId "c1")])
+                , ([TaskMoved (refTo "t1") (InReview one)], [])
+                , ([TaskMoved (refTo "t1") (Event.Merged one)], [])
+                ]
             ]
-                `shouldBe` [[(one, PrSetAside)], [(one, PrSetAside)]]
+                `shouldBe` [ [(one, PrSetAside)]
+                           , [(one, PrSetAside)]
+                           , [(one, PrSetAside)]
+                           , [(one, PrMerged)]
+                           ]
+
+        it "claims a dropped task's PR as working under another child's round" $
+            claims
+                ( tenX
+                    [TaskMoved (refTo "t1") (InReview one), TaskDropped (refTo "t1")]
+                    [onRound "c2" one []]
+                )
+                `shouldBe` [(one, PrWorking)]
 
         it "holds none for a review run, which only reads its PR" $
             claims (review "c1" one [artifact]) `shouldBe` []
@@ -188,6 +227,31 @@ spec = describe "State.Protocol.Lineage" $ do
             prs === nub prs
             assert (all ((`elem` prs) . Text.toLower . urlText) (tracked : named))
 
+    describe "heldAcross" $ do
+        it
+            "gives a PR to the root that worked or stopped last, not to the newest created"
+            $ map
+                across
+                [ [later 10 (onRound "r1" one []), engineer "r2" (ready one)]
+                , [engineer "r1" (ready one), onRound "r2" one (replicate 5 note)]
+                ]
+                `shouldBe` [[(runId "r1", PrWorking)], [(runId "r1", PrReady)]]
+
+        it "keeps a PR merged that any root logged so" $
+            across
+                [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
+                , later 10 (onRound "r2" one [])
+                ]
+                `shouldBe` [(runId "r2", PrMerged)]
+
+        it "answers the same in any order of the roots" . hedgehog $ do
+            roots <- forAll (Gen.list (Range.linear 0 4) genHolding)
+            let members = zipWith holderOf [1 :: Int ..] roots
+            order <- forAll (Gen.shuffle [0 .. length members - 1])
+            cover 20 "one PR of two roots" (length (across members) < length members)
+
+            across (map (members !!) order) === across members
+
     describe "PrClaim" $ do
         it "is associative" . hedgehog $ do
             (x, y, z) <-
@@ -202,7 +266,7 @@ spec = describe "State.Protocol.Lineage" $ do
         it
             "sees a turn since the lead's last arm, a note alone too, and in a run never armed"
             $ map workingBy [[], [a armed], [a armed, a note]]
-                `shouldBe` [[turn], [], [turn]]
+                `shouldBe` [[Turn], [], [Turn]]
 
         it "sees no turn in another session's line, an observation or a harness restart" $
             map
@@ -211,44 +275,51 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [[], [], []]
 
         it "sees a relay's successor, whose predecessor ends after it began" $
-            workingBy [b bound, a armed, a sessionEnd] `shouldBe` [turn]
+            workingBy [b bound, a armed, a sessionEnd] `shouldBe` [Turn]
 
         it "sees nobody once the session ended, its open spans too, until it is resumed" $
             map
                 workingBy
                 [[a fixer, a sessionEnd], [a fixer, a sessionEnd, a restarted, a armed]]
-                `shouldBe` [[], [AtWork run (span' 2 "fixer")]]
+                `shouldBe` [[], [span' run 2 "fixer"]]
+
+        it
+            "sees no span of a session another one took over from, but its own and a returned one's"
+            $ map
+                workingBy
+                [ [a fixer, b bound, b armed]
+                , [b bound, b fixer, b armed]
+                , [a fixer, b bound, a bound, a armed]
+                ]
+                `shouldBe` [[], [span' run 3 "fixer"], [span' run 2 "fixer"]]
 
         it "sees a 10x lead's fixer between its turns" $
-            working (tenX [fixer] []) `shouldBe` [AtWork run (span' 4 "fixer")]
+            working (tenX [fixer] []) `shouldBe` [span' run 4 "fixer"]
 
         it "sees a child engineer's ci-fixer in the child's run" $
-            working (tenX [spawned] [engineer "c1" [spanOf "ci-fixer"]])
-                `shouldBe` [ AtWork run (OpenChild (Open (RunChild (runId "c1")) (AgentRole "engineer")))
-                           , AtWork (runId "c1") (span' 1 "ci-fixer")
+            working (tenX [spawned] [engineer "c1" [leadSpawn (AgentRole "ci-fixer")]])
+                `shouldBe` [ OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
+                           , span' (runId "c1") 1 "ci-fixer"
                            ]
 
         it "sees nobody in a child run that handed back" $
-            working (tenX [spawned, saidReady one] [engineer "c1" [spanOf "ci-fixer"]])
+            working
+                (tenX [spawned, saidReady one] [engineer "c1" [leadSpawn (AgentRole "ci-fixer")]])
                 `shouldBe` []
 
         it "sees an architect's untasked engineer" $
-            map
-                (.who)
-                ( working
-                    ( member
-                        architectGraph
-                        run
-                        start {Event.flow = Leads Architect}
-                        (fuelSet Balanced : spawnPrompt <> [childSpawned])
-                        []
-                    )
+            working
+                ( member
+                    run
+                    start {Event.flow = Leads Architect}
+                    (fuelSet Balanced : spawnPrompt <> [childSpawned])
+                    []
                 )
-                `shouldBe` [OpenChild (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
+                `shouldBe` [OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
 
         it "sees a span started in a run over already, and no turn there" $
             workingBy [a stopped, a fixer]
-                `shouldBe` [AtWork run (span' 3 "fixer")]
+                `shouldBe` [span' run 3 "fixer"]
 
     describe "unread" $
         it "names each run it cannot read, at any depth, and still counts it at work" $ do
@@ -256,16 +327,17 @@ spec = describe "State.Protocol.Lineage" $ do
                     tenX
                         [spawned]
                         [ Unread (runId "c1")
-                        , member (flowGraph EngineerFlow) (runId "c2") start [] [Unread (runId "c3")]
+                        , member (runId "c2") start [] [Unread (runId "c3")]
                         ]
             unread (rootOf root) `shouldBe` [runId "c1", runId "c3"]
-            map (.run) (working root) `shouldBe` [run]
+            working root
+                `shouldBe` [OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
   where
     claims root = [(pr.url, pr.claim) | pr <- heldPrs (rootOf root)]
+    across roots = [(root.state.run, pr.claim) | (root, pr) <- heldAcross (map rootOf roots)]
     working = atWork . rootOf
     workingBy = working . led run start
-    turn = AtWork run Turn
-    span' n role = OpenChild (Open (SpanChild (SpanId n)) (AgentRole role))
+    span' of' n role = OpenChild of' (Open (SpanChild (SpanId n)) (AgentRole role))
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
     spawned = Spawned (childOf "c1" "t1")
     saidReady url =
@@ -273,20 +345,15 @@ spec = describe "State.Protocol.Lineage" $ do
             (runId "c1")
             (Just (refTo "t1"))
             (Finished (oneLine (urlText url)) Important)
-    artifact =
-        ArtifactLogged
-            (Url Pr (fromMaybe (error "a uri") (parseUri (urlText one))))
-            Nothing
-            Nothing
-            Set.empty
-            Useful
+    artifact = artifactOf one
+    registered = finishedNaming one
     a = (SessionId "a",)
     b = (SessionId "b",)
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
     bound = sessionBy (ByInit Nothing)
     restarted = sessionBy (ByHarness Resumed)
-    fixer = spanOf "fixer"
+    fixer = leadSpawn (AgentRole "fixer")
 
 -- | One of a few PRs, in either case.
 genPr :: Gen Event.Url
@@ -295,29 +362,44 @@ genPr = do
     number <- Gen.element ["1", "2"]
     pure (Event.Url ("https://github.com/" <> owner <> "/api/pull/" <> number))
 
+-- | How a root holds its PR.
+data Holds = AtDraft | AtReady | OnRound | Registered
+    deriving stock (Bounded, Enum, Show)
+
+-- | How a root holds which PR, and how much later than the others it began.
+genHolding :: Gen (Holds, Event.Url, Int)
+genHolding = (,,) <$> Gen.enumBounded <*> genPr <*> Gen.int (Range.linear 0 3)
+
+-- | The @n@th root, holding its PR so.
+holderOf :: Int -> (Holds, Event.Url, Int) -> Member
+holderOf n (holds, url, wait) = later (fromIntegral wait) $ case holds of
+    AtDraft -> engineer name (drafted url)
+    AtReady -> engineer name (ready url)
+    OnRound -> onRound name url []
+    Registered -> engineer name (finishedNaming url)
+  where
+    name = "r" <> Text.pack (show n)
+
+-- | A finished run's events that name the PR in an artifact alone.
+finishedNaming :: Event.Url -> [Event]
+finishedNaming url = [artifactOf url, fuelSet Balanced] <> finished
+
+artifactOf :: Event.Url -> Event
+artifactOf url =
+    ArtifactLogged
+        (Url Pr (fromMaybe (error "a uri") (parseUri (urlText url))))
+        Nothing
+        Nothing
+        Set.empty
+        Useful
+
 review :: Text -> Event.Url -> [Event] -> Member
 review name url events =
     member
-        (flowGraph ReviewFlow)
         (runId name)
         start {Event.flow = Reviews Review (ReviewsPr url)}
         events
         []
-
-spanOf :: Text -> Event
-spanOf role =
-    SpanStarted
-        ( SpanStart
-            (AgentRole role)
-            (AgentRole role)
-            (Harness "claude-code")
-            "Fix."
-            Nothing
-            Nothing
-            Nothing
-            NoRepo
-            Fresh
-        )
 
 drafted :: Event.Url -> [Event]
 drafted url =

@@ -14,6 +14,8 @@ import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     engineer,
     engineerFrom,
+    finished,
+    later,
     leadTranscript,
     note,
     onRound,
@@ -34,7 +36,6 @@ import State.Run.Event qualified as Event (
  )
 import State.Run.EventGen (lineOf, oneLine, run, runId, start)
 import State.Run.RunGen (childLead, refTo)
-import State.Step.Ship (Outcome (GapsDone))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -185,18 +186,18 @@ spec = describe "State.Protocol.Waiting" $ do
             rowsOf [led "r1" start (ready one <> finished <> [sessionEnd])]
                 `shouldBe` [PrRow r1 (Over EndFinished (at 6)) one]
 
-        it "lists a PR several roots hold once, for the newest" $
-            rowsOf [engineer "r1" (ready one), onRound "r2" one (ready one)]
+        it "lists a PR several roots hold once, for the one that moved last" $
+            rowsOf [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
                 `shouldBe` [PrRow (Root (runId "r2") EngineerFlow Nothing) Live one]
 
-        it "lists no PR an older root logged merged, nor one a newer round works on" $
+        it "lists no PR another root logged merged, nor one a later round works on" $
             map
                 rowsOf
                 [
                     [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
                     , onRound "r2" one (ready one)
                     ]
-                , [engineer "r1" (ready one), onRound "r2" one []]
+                , [engineer "r1" (ready one), later 10 (onRound "r2" one [])]
                 ]
                 `shouldBe` [[], []]
 
@@ -267,7 +268,6 @@ spec = describe "State.Protocol.Waiting" $ do
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
     childIn place = engineerFrom childLead {Event.repo = Just place} "c1" []
-    finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
 
 repo :: Repo
 repo = Repo "acme" "kategory"
