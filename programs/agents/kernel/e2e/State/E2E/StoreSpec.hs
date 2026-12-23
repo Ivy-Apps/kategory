@@ -17,6 +17,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Text.IO qualified as Text
 import Data.Time (NominalDiffTime)
+import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Effects.Clock (sleepIO)
 import Effects.Store.Connection (busyWait)
@@ -106,6 +107,21 @@ spec = stateSpec $ \bin hookBin -> do
             (refused.code, refused.out, take 1 refused.err)
                 `shouldBe` (2, [], ["state chief: session s2 - it started or took over no fleet run"])
             length launched `shouldBe` 1
+
+    it
+        "tells a session cleared of its fleet run the query that finds the run to resume"
+        $ \repo -> do
+            run <-
+                initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+            other <- worktree repo "w1"
+            _ <- startedRun bin other {notes = repo.root </> "n1"}
+
+            refused <- state bin (exporting "STATE_SESSION" "s2" repo) ["chief", "check"]
+            found <-
+                for (mapMaybe sqlLoaded refused.err) $ \query ->
+                    succeeded =<< state bin repo ["sql", Text.unpack query]
+
+            map (map (Text.takeWhile (/= '\t'))) found `shouldBe` [["id", run]]
 
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []

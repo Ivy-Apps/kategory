@@ -4227,8 +4227,9 @@ agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 {- | @state chief launched@: the launch logged to the run this session leads
 as chief, found in the store and not by the directory. Whether it still leads
 that run is decided again under the run's lock, as another session may have
-taken it over since. A session is launched once: the same launch again logs
-nothing, other facts for its session are refused.
+taken it over since. Chief launches another session, never its own. A session
+is launched once: the same launch again logs nothing, other facts for its
+session are refused.
 -}
 chiefLaunched ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -4239,6 +4240,7 @@ chiefLaunched launch =
     launched stamp run =
         case leads stamp.session run of
             Left failure -> ([], Left failure)
+            Right _ | stamp.session == Just launch.session -> ([], Left (launchedItself launch))
             Right chief -> case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
                 Just known
                     | known == launch -> ([], Right (saidIn chief))
@@ -4256,6 +4258,26 @@ chiefLaunched launch =
             <> " is in run "
             <> runIdText chief
             <> "\n"
+
+-- | A launch that names chief's own session as the launched agent's.
+launchedItself :: AgentLaunch -> Failure
+launchedItself launch =
+    Failure
+        BadInput
+        ("session " <> sessionText launch.session)
+        "it is this session, chief's own, not the launched agent's"
+        ( pure
+            ( Text.unwords
+                [ "state chief launched"
+                , "--repo " <> Artifact.repoText launch.repo
+                , "--worktree " <> shellWord (pathText launch.worktree)
+                , "--branch " <> shellWord (Artifact.branchText launch.branch)
+                , "--title " <> shellWord (nonBlankText launch.title)
+                , "--session " <> Record.slot Record.IdSlot
+                ]
+                `commented` "the launched agent's session id"
+            )
+        )
 
 -- | A launch of a session the run already logged with another repo, worktree, branch or title.
 launchedOtherwise :: RunId -> SessionId -> Failure
@@ -4315,11 +4337,7 @@ notChief = \case
                                 | (run, flow) <- others
                                 ]
             )
-            ( startOne
-                :| [ ("state init --resume " <> Record.slot Record.RunSlot)
-                        `commented` "run alone, when this session was cleared while it led one"
-                   ]
-            )
+            (resumeCleared :| [startOne])
     Caller.CannotTell unread -> unread
     Caller.NotUsers run ->
         ofRun run "another run or a caller started it, not the user" (pure startOne)
@@ -4351,6 +4369,16 @@ notChief = \case
   where
     refused = Failure BadInput
     ofRun run = refused ("run " <> runIdText run)
+    resumeCleared =
+        ("state init --resume " <> Record.slot Record.RunSlot)
+            `commented` ( "run alone, when this session was cleared while it led one: find its id with "
+                            <> fleetRunsQuery
+                        )
+    -- The log links no cleared session to the one it was, so the query lists every fleet run.
+    fleetRunsQuery =
+        "state sql \"SELECT id, notes_dir, created_at FROM runs WHERE flow = '"
+            <> Codec.flowText (runFlowName (Leads Fleet))
+            <> "' ORDER BY created_at DESC\""
     startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
 
 sessionText :: SessionId -> Text

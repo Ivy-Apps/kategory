@@ -95,6 +95,7 @@ module State.Cli.Shell.World (
     prUrl,
     notes,
     boundRun,
+    takenOverBy,
     sessionExported,
     exported,
     drained,
@@ -1280,6 +1281,14 @@ boundRun world = do
     _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started))
     sessionExported world
     runOf world
+
+-- | The run taken over by @state init --resume@ in this session, by its lead ('Null') or this subagent.
+takenOverBy :: IORef World -> Text -> Value -> Text -> IO ()
+takenOverBy world session agent run' = do
+    printed <- succeeded =<< state world ["init", "--resume", run']
+    void $
+        succeeded
+            =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()
