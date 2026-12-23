@@ -25,6 +25,7 @@ ignore = [
 "programs/agents/hooks/guards/shared/bash_commands.py" = ["S603"]
 "programs/agents/hooks/guards/shared/guard_harness.py" = ["S603"]
 "programs/claude-code/statusline/statusline.py" = ["S603", "S607"]
+"programs/claude-code/hooks/adapter/claude_sessions.py" = ["S603"]
 "programs/mutation/mutation_diff.py" = ["S603", "S607"]
 "programs/agents/ctx/ctx.py" = ["S603", "S607"]
 # The hook contract probe runs the pinned `claude` its package puts on PATH, and

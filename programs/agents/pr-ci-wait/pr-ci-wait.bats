@@ -3,8 +3,8 @@
 # pr-ci-wait, assembled as default.nix splices it, over stubs: `gh` answers
 # the watch from $WATCHES (one exit per try, the last repeating; "none" is
 # gh's "no checks reported"), the PR from $PR_STATE and the buckets from
-# $BUCKETS. `timeout` runs its command, or exits 124 when $TIMES_OUT is 1.
-# `sleep` only records its call.
+# $BUCKETS (one list per watch, the last repeating). `timeout` runs its
+# command, or exits 124 when $TIMES_OUT is 1. `sleep` only records its call.
 
 load ../../shell-check/test_helper
 
@@ -30,7 +30,7 @@ case "$1 $2 $4" in
       *) exit "$answer" ;;
     esac ;;
   "pr checks --json")
-    jq -c "map({bucket: .})" <<<"$BUCKETS" | jq -r "$7" ;;
+    jq -s -c --argjson try "$(cat "$TRIES")" "(.[\$try - 1] // last) | map({bucket: .})" <<<"$BUCKETS" | jq -r "$7" ;;
   "pr view --json")
     [ "$PR_STATE" != error ] || { echo "HTTP 502" >&2; exit 1; }
     read -r state mergeable <<<"$PR_STATE"
@@ -98,6 +98,24 @@ gh pr checks $url --watch --interval 30" ]
 
   [ "$status" -eq 0 ]
   [ "$output" = "ci: green $url" ]
+}
+
+@test "a check pending after a green watch is watched again, and its pass ends green" {
+  BUCKETS='["pass", "pending"] ["pass", "pass"]' wait_ci
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "ci: green $url" ]
+  [ "$(grep -c -- '--watch' "$CALLS")" -eq 2 ]
+  [ "$(grep '^sleep' "$CALLS")" = "sleep 20" ]
+}
+
+@test "a check still pending after 3 green watches ends timeout" {
+  BUCKETS='["pass", "pending"]' wait_ci
+
+  [ "$status" -eq 1 ]
+  [ "$output" = "ci: timeout $url" ]
+  [ "$(grep -c -- '--watch' "$CALLS")" -eq 3 ]
+  [ "$(grep -c '^sleep 20$' "$CALLS")" -eq 2 ]
 }
 
 @test "no checks at first, then a green watch, ends green after one 20 s retry" {

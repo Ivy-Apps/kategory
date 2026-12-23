@@ -6,9 +6,7 @@ instructions.
 The sweep already hunts literal credentials and committed secret files;
 this checklist hunts the paths a secret travels at runtime. After the sweep,
 run the greps at the bottom on `$D/diff`, then walk the checklist against every place
-the diff reads, passes, stores, prints or builds a secret. A hit you cannot
-refute is a blocker: name the attacker, the entry point and the gain, as
-Blockers says.
+the diff reads, passes, stores, prints or builds a secret.
 
 Contents: Trigger; Checklist (Logs, errors, telemetry, URLs and client bundles, Build artefacts and images, Files, permissions, processes, Repository rules and sops, Exposure response); Grep, on the diff; Sources.
 
@@ -73,12 +71,13 @@ The attacker reads something the diff makes readable; the gain is in brackets.
 
 ### Repository rules and sops
 
-- A new secret not routed through the repository's one door (here:
-  `myConfig.secrets`; a hand-written `sops.secrets` is a finding) or with the
-  wrong scope [host gets a secret it should not, or the build breaks].
-- A placeholder or default value added so a build passes on a host without the
-  secret; code that assumes every host has every secret instead of gating on
-  availability [a fake credential ships, or a silent fallback].
+- A new secret not routed through the secrets path the repo's written rules
+  name, or with the wrong scope [host gets a secret it should not, or the build
+  breaks].
+- A literal fallback for a missing secret (`process.env.JWT_SECRET || 'dev'`,
+  `os.environ.get(K, 'dev')`) that feeds signing, sessions, encryption or a
+  login, where production starts with it [anyone who read the repo forges
+  tokens]. Safe: startup throws when it is unset, or a random per-boot value.
 - A plaintext file next to its encrypted twin; a `.sops.yaml` `creation_rules`
   change that drops a recipient or adds an unknown age or PGP key; an
   encrypted file's `sops:` metadata stripped [decryption by the wrong party,
@@ -106,7 +105,7 @@ rg -n -i '^\+.*(log|print|console\.|debug|info|warn|error|dump|Sentry|capture).*
 rg -n '^\+.*(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|PUBLIC_)[A-Z_]*(SECRET|TOKEN|KEY|PASSWORD|PRIVATE)' "$D/diff"
 rg -n '^\+.*(readFile[^;]*(secret|sops|/run/)|sops\.secrets\.|Environment\s*=.*(KEY|TOKEN|SECRET|PASS)|writeText.*(secret|token|key)|mode\s*=\s*"0?[0-7][0-7][4-7]")' "$D/diff"
 rg -n -i '^\+\s*((ENV|ARG)\s+\w*(secret|token|key|pass)|COPY .*(\.env|\.pem|id_rsa|keys\.txt|credentials))' "$D/diff"
-rg -n -i '^\+.*([?&](token|key|api_key|secret|password|access_token)=|--password[= ]|curl .*-u |chmod [0-7]*[4-7]\b.*(key|secret|\.env)|age1[0-9a-z]{58}|AGE-SECRET-KEY-)' "$D/diff"
+rg -n -i '^\+.*([?&](token|key|api_key|secret|password|access_token)=|--password[= ]|curl .*-u |chmod [0-7]*[4-7]\b.*(key|secret|\.env)|age1[0-9a-z]{58}|AGE-SECRET-KEY-|(secret|key|token|passw).*(\|\||\?\?|\bor\b|(getenv|environ\.get|fetch|getOrDefault)\([^)]*,)\s*["'\''][^"'\'']|(getenv|environ\.get|fetch|getOrDefault)\([^)]*(secret|key|token|passw)[^)]*,\s*["'\''][^"'\''])' "$D/diff"
 ```
 
 ## Sources

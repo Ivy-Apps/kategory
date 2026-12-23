@@ -833,7 +833,8 @@ def closing_message(payload: JsonObject, caller: Caller, read: ReadLines) -> str
         case str(said) if said.strip():
             return said
         case None | str():
-            return last_text(transcript(payload.get("transcript_path"), caller, read))
+            own = transcript(payload.get("transcript_path"), caller, read)
+            return last_text(reversed(own))
         case said:
             raise ValueError(f"last_assistant_message {said!r} is not a string")
 
@@ -850,9 +851,10 @@ def lead_waits(
             return ()
 
 
-def last_text(lines: list[ModelLine]) -> str | None:
+def last_text(newest_first: Iterable[ModelLine]) -> str | None:
+    """It takes no line before the one that holds the text."""
     return next(
-        (text for line in reversed(lines) for text in reversed(line.texts)),
+        (text for line in newest_first for text in reversed(line.texts)),
         None,
     )
 

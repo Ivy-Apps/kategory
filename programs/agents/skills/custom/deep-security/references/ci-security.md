@@ -4,8 +4,7 @@ Read at DEEP depth when your brief or instructions list this file and its
 "read when" matches the diff. Read it before the Blockers step 1 sweep in your
 instructions.
 After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
-against every workflow, action, CI-run script and credential path the diff touches. A hit you cannot refute is a
-blocker: name the attacker, the entry point and the gain, as Blockers says.
+against every workflow, action, CI-run script and credential path the diff touches.
 
 Contents: Trigger; Checklist (Triggers, Injection, Permissions and tokens, Secrets, Supply chain, Cache and artifacts, Runners and Nix); Grep, on the diff; Sources.
 
@@ -23,7 +22,11 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
 - `pull_request_target` or `workflow_run` checks out `head.sha`, `head.ref` or
   `github.head_ref`, then runs repo content - install, build, `nix build`,
   `nix run` [secrets, write token, cache write]. Verify what in that tree runs:
-  hooks, wrappers, `flake.nix`.
+  hooks, wrappers, `flake.nix`. Safe: `actions/checkout` v7, or an older major
+  tag with the July 2026 backport, without `allow-unsafe-pr-checkout: true`,
+  and no other fetch of the PR head. Of bare SHAs, that
+  checkout refuses only the event payload's: a head SHA looked up at run time
+  still counts.
 - `issue_comment` commands and label gates: the attacker pushes after approval
   (TOCTOU). Require the approved `head.sha` and gate on the PR's
   `author_association`; `github.actor == 'dependabot[bot]'` and usernames are
@@ -42,6 +45,15 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
   `pull_request.head.{ref,label}`, `github.head_ref`, `inputs.*`, and step
   `outputs` derived from them. Correct form: `env:` plus `"$VAR"` or
   `process.env`.
+- An AI agent step (`claude-code-action`, `codex-action`, `run-gemini-cli`) that
+  a non-collaborator can trigger (`allowed_non_write_users: "*"`,
+  `allowed_bots: "*"`, `allow-users: "*"`, or for Gemini no
+  `author_association` check in the `if:`), reads their issue, PR or comment
+  text and has a shell, web or write tool [prompt injection: the job's token
+  and secrets, as in Cline 2026]. Safe: `codex-action` or `claude-code-action`
+  itself without those fields, or a job with no shell, web or write tool, a
+  read-only token and no secret but the model key. Not Safe by its fields:
+  `claude-code-action/base-action`, which never checks who triggered it.
 - A step handling PR content, artifacts or cache writes `$GITHUB_ENV` or
   `$GITHUB_PATH` [env or PATH hijack of later steps].
   `ACTIONS_ALLOW_UNSECURE_COMMANDS`, `::set-env` and `::set-output` reopen the
@@ -97,11 +109,13 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
 
 ### Cache and artifacts
 
-- A cache (`actions/cache`, a `setup-*` `cache:`, magic-nix-cache) restored in
-  a release or publish job: the default-branch cache is shared with
-  `pull_request_target`, `workflow_run` and `issue_comment` runs [a poisoned
-  entry runs in the release build]. `restore-keys:` prefixes let a planted
-  entry win. Expect no cache in publish jobs.
+- A release or publish job restores a cache (`actions/cache`, a `setup-*`
+  `cache:`, magic-nix-cache) that untrusted code can write [a poisoned entry
+  runs in the release build]. Name the writer: since June 2026
+  github.com gives `pull_request_target`, `issue_comment` and `workflow_run` a
+  read-only default-branch cache, so they count only with `cache-mode: write`
+  or `write-only`. On GitHub Enterprise Server and in caches outside GitHub
+  they still count.
 - `workflow_run` downloads an artifact (`download-artifact`, `gh run
   download`) then executes, sources, installs or unpacks it into the workspace
   [RCE with secrets]. Expect extraction to `/tmp` and validation, such as a
@@ -126,7 +140,7 @@ numbers stay those of `diff`. A hit from the second counts only inside `run:`
 or `script:`.
 
 ```sh
-rg -n '^\+.*(pull_request_target|workflow_run|issue_comment|self-hosted|secrets:\s*inherit)' "$D/diff"
+rg -n '^\+.*(pull_request_target|workflow_run|issue_comment|self-hosted|secrets:\s*inherit|cache-mode:\s*write|allowed_non_write_users|allowed_bots|allow-users|run-gemini-cli)' "$D/diff"
 rg -n '^\+.*\$\{\{[^}]*(github\.event\.(issue|pull_request|comment|review|commits|head_commit|pages)|github\.head_ref|inputs\.|steps\.[^}]*\.outputs)' "$D/diff"
 rg -n '^\+.*uses:\s*\S+@' "$D/diff" | rg -v '@[0-9a-f]{40}'
 rg -n '^\+.*(write-all|(id-token|contents|pull-requests|packages|actions):\s*write|toJSON\(secrets|persist-credentials:\s*true)' "$D/diff"
@@ -143,6 +157,14 @@ rg -n '^\+.*(curl[^|]*\|\s*(bash|zsh|sh)|GITHUB_(ENV|PATH)|set-(output|env)|ACTI
 - https://github.com/ossf/scorecard/blob/main/docs/checks.md
 - https://adnanthekhan.com/2024/05/06/the-monsters-in-your-build-cache-github-actions-cache-poisoning/
 - https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/
+- https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode
+- https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
+- https://github.com/actions/checkout (README, "Checkout v7")
+- https://github.blog/changelog/2026-06-18-safer-pull_request_target-defaults-for-github-actions-checkout
+- https://github.com/anthropics/claude-code-action/blob/main/docs/security.md
+- https://github.com/openai/codex-action/blob/main/docs/security.md
+- https://github.com/google-github-actions/run-gemini-cli
+- https://adnanthekhan.com/posts/clinejection
 - https://unit42.paloaltonetworks.com/github-actions-supply-chain-attack/
 - https://wiz.io/blog/new-github-action-supply-chain-attack-reviewdog-action-setup
 - https://blog.yossarian.net/2024/12/06/zizmor-ultralytics-injection
