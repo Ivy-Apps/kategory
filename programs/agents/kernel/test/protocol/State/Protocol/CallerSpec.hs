@@ -151,22 +151,36 @@ spec = describe "State.Protocol.Caller" $ do
     describe "ownRun" $ do
         it "gives the session's first user's run, past runs it only bound and children" $
             ownRun mine [begun two theirs user, begun three mine child, begun one mine user]
-                `shouldBe` Just one
+                `shouldBe` OwnRun one
 
-        it "gives none when the session started no run of the user's" $
+        it "gives none when every run reads and the user started none in the session" $
             ownRun
                 mine
                 [begun two theirs user, begun three mine child, begun one mine (ByCaller OwnPr)]
-                `shouldBe` Nothing
+                `shouldBe` NoOwnRun
 
-        it "gives none when an earlier run does not read" $
+        it "cannot tell when an earlier run does not read" $
             ownRun mine [begun two theirs user, Left "seq 1", begun one mine user]
-                `shouldBe` Nothing
+                `shouldBe` OwnRunUnread
+
+        it "cannot tell when an earlier run's first event is no start" $
+            ownRun mine [Right (lineOf two 1 (fuelSet Balanced)), begun one mine user]
+                `shouldBe` OwnRunUnread
 
         it "gives the same run whatever runs come later, unread ones too" . hedgehog $ do
             later <- forAll (Gen.list (Range.linear 0 5) genFirst)
             cover 20 "an unread one later" (Left "seq 1" `elem` later)
-            ownRun mine (begun one mine user : later) === Just one
+            ownRun mine (begun one mine user : later) === OwnRun one
+
+        it
+            "cannot tell past an unread run, whatever others' runs come before and any after"
+            . hedgehog
+            $ do
+                others <- forAll (Gen.list (Range.linear 0 5) genOthers)
+                later <- forAll (Gen.list (Range.linear 0 5) genFirst)
+                cover 20 "its own one later" (begun two mine user `elem` later)
+                ownRun mine others === NoOwnRun
+                ownRun mine (others <> [Left "seq 1"] <> later) === OwnRunUnread
 
 -- | A condition a passing run meets.
 data Condition
@@ -283,13 +297,11 @@ genAgent :: Gen AgentId
 genAgent = AgentId <$> Gen.text (Range.linear 1 8) Gen.alphaNum
 
 genFirst :: Gen (Either Text.Text Envelope)
-genFirst =
-    Gen.element
-        [ Left "seq 1"
-        , begun two mine user
-        , begun two theirs user
-        , begun two mine child
-        ]
+genFirst = Gen.choice [Gen.element [Left "seq 1", begun two mine user], genOthers]
+
+-- | A run that reads and is not the session's own.
+genOthers :: Gen (Either Text.Text Envelope)
+genOthers = Gen.element [begun two theirs user, begun two mine child]
 
 mine, theirs :: SessionId
 mine = SessionId "s1"

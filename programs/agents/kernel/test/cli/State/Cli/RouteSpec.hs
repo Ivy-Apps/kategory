@@ -293,6 +293,11 @@ chiefSpec = describe "a subagent's chief command" $ do
         , "stdbuf -oL chief list"
         , "stdbuf -o L chief list"
         , "echo 7 | xargs chief merge"
+        , "echo 7 | xargs -n 1 chief merge"
+        , "echo 7 | xargs -r -I {} -P 4 chief merge {}"
+        , "xargs --arg-file ids --max-args 1 state chief merge"
+        , "echo 7 | xargs -n1 --max-procs=4 chief merge"
+        , "echo 7 | xargs --max-lines chief merge"
         , "X=1 timeout 30 nice -n 5 chief list"
         ]
         $ \command ->
@@ -310,6 +315,8 @@ chiefSpec = describe "a subagent's chief command" $ do
         , "state init --notes chief"
         , "timeout 30 rg chief"
         , "timeout chief"
+        , "ls | xargs -n 1 rg chief"
+        , "ls | xargs -I chief cat chief/SKILL.md"
         , "command -v chief"
         , "X=chief env"
         , "ls # chief list"
@@ -361,6 +368,7 @@ chiefSpec = describe "a subagent's chief command" $ do
         , "time"
         , "stdbuf -oL"
         , "xargs"
+        , "xargs -n 1"
         ]
 
 initSpec :: Spec
