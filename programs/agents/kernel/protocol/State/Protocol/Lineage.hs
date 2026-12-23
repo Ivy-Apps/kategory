@@ -11,9 +11,7 @@ module State.Protocol.Lineage (
     PrClaim (..),
     HeldPr (..),
     heldPrs,
-    PrKey,
-    held,
-    outweighs,
+    heldAcross,
     AtWork (..),
     Who (..),
     atWork,
@@ -25,7 +23,6 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
@@ -76,9 +73,7 @@ data Lineage = Lineage
     }
     deriving stock (Show)
 
-{- | A run read, or one whose log this kernel cannot read: what that one
-holds is unknown, never the same as nothing.
--}
+-- | A run read, or one whose log this kernel cannot read: it may hold anything.
 data Member = Read Lineage | Unread RunId
     deriving stock (Show)
 
@@ -127,10 +122,19 @@ draft PR is missing, as no event names it before the epic is ready.
 heldPrs :: Lineage -> [HeldPr]
 heldPrs = Map.elems . held
 
+{- | The 'heldPrs' of these roots, oldest root first, one per PR: with the
+newest root that holds it, its claim joined with the older ones'.
+-}
+heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
+heldAcross roots =
+    Map.elems
+        (Map.unionsWith newest [(root,) <$> held root | root <- reverse roots])
+  where
+    newest (root, pr) (_, older) = (root, pr `outweighs` older)
+
 -- | A PR's address, case folded as GitHub reads it.
 type PrKey = (Text, Natural)
 
--- | 'heldPrs' by address, to join with another root's.
 held :: Lineage -> Map PrKey HeldPr
 held lineage = case lineage.state.start.flow of
     Reviews _ _ -> Map.empty
@@ -141,9 +145,9 @@ held lineage = case lineage.state.start.flow of
         [childHeld child | Read child <- reverse lineage.children]
             <> [claimed (namedPrs lineage)]
     childHeld child
-        | child.state.run `elem` concatMap parkedChildren (plansOf lineage.state) =
-            setAside <$> held child
+        | child.state.run `elem` parked = setAside <$> held child
         | otherwise = held child
+    parked = concatMap parkedChildren (plansOf lineage.state)
     claimed prs =
         Map.unionsWith
             outweighs
@@ -234,7 +238,7 @@ parkedChildren plan =
     , Just (Parked _ Nothing) <- [Work.statusOf plan ref.task]
     ]
 
--- | Every plan of the run's fan-outs, the ones a later plan replaced after each, newest first.
+-- | The plans of the run's fan-outs, each fan-out's newest first: the replaced ones count too.
 plansOf :: RunState -> [TaskWork]
 plansOf state =
     concat
@@ -252,37 +256,36 @@ data Who = Turn | OpenChild Open
 Everyone counts, untasked children and fixers too: 'State.Protocol.Hook.atWork'
 and 'State.Protocol.Relay.AtWork' hold only the workers a handover drains.
 
-None is a lower bound: about 1 in 8 turns logs nothing. Ask too whether the
-session is idle before you act on it. The other way, a session killed with
-no end logged still counts, so ask too whether it is alive.
+The log can be wrong either way, so ask the session too. About 1 in 8 turns
+logs nothing: with nobody here, is it idle? One killed with no end logged
+still counts: is it alive?
 
 A session's end takes its agents with it. Only the root has a turn: a child
 run's lead is a subagent, which its parent's 'OpenChild' holds.
 -}
 atWork :: Lineage -> [AtWork]
-atWork root = case latestClaim root.logged of
-    Nothing -> openIn root
-    Just claim
-        | sessionEnded root -> []
-        | not (Fold.over root.state) && inTurn (linesOf claim root) ->
-            AtWork root.state.run Turn : openIn root
-        | otherwise -> openIn root
+atWork root
+    | sessionEnded root = []
+    | not (Fold.over root.state) && any inTurn (leadLines root) =
+        AtWork root.state.run Turn : openIn root
+    | otherwise = openIn root
 
--- | The session that leads the run logged its end, and nothing since. False for a run none leads.
+{- | The last line of the session that leads the run is its end: a line after
+it is a session resumed. False for a run none leads.
+-}
 sessionEnded :: Lineage -> Bool
-sessionEnded root =
-    any (\claim -> ended (linesOf claim root)) (latestClaim root.logged)
+sessionEnded = any (ended . reverse) . leadLines
+  where
+    ended = \case
+        Envelope {event = Observed (SessionEnded _ _)} : _ -> True
+        _ -> False
 
--- | The run's lines that the claiming session wrote.
-linesOf :: Claim -> Lineage -> [Envelope]
-linesOf claim root =
-    filter ((== Just claim.session) . (.session)) (toList root.logged)
-
--- | The session's last line is its end: a line after it is a session resumed.
-ended :: [Envelope] -> Bool
-ended leads = case reverse leads of
-    Envelope {event = Observed (SessionEnded _ _)} : _ -> True
-    _ -> False
+-- | The run's lines that the session leading it wrote. Nothing when none leads it.
+leadLines :: Lineage -> Maybe [Envelope]
+leadLines root = linesOf <$> latestClaim root.logged
+  where
+    linesOf claim =
+        filter ((== Just claim.session) . (.session)) (toList root.logged)
 
 {- | The session acted since its turn last ended, or never ended one. Only its
 own lines count, as a relay's predecessor ends its turn after its successor
@@ -302,10 +305,10 @@ inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
 openIn :: Lineage -> [AtWork]
 openIn lineage =
     map (AtWork lineage.state.run . OpenChild) open
-        <> concatMap openIn (mapMaybe readRunning lineage.children)
+        <> concat
+            [ openIn child
+            | Read child <- lineage.children
+            , RunChild child.state.run `elem` map (.child) open
+            ]
   where
     open = Fold.ledger lineage.graph lineage.state
-    readRunning = \case
-        Read child | RunChild child.state.run `elem` map (.child) open -> Just child
-        Read _ -> Nothing
-        Unread _ -> Nothing

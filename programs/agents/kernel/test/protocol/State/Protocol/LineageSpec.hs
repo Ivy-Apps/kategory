@@ -3,7 +3,6 @@ module State.Protocol.LineageSpec (spec) where
 
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -17,13 +16,16 @@ import State.FlowName (ReviewedFlow (Review))
 import State.Protocol.Lineage
 import State.Protocol.LineageGen (
     engineer,
+    led,
     member,
+    note,
     onRound,
     one,
-    readFrom,
     ready,
     rootOf,
     sessionBy,
+    sessionEnd,
+    stopped,
     tenX,
  )
 import State.Run.Ask (Weight (Important))
@@ -36,7 +38,6 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     epicNamed,
     fuelSet,
-    lineOf,
     listedOf,
     oneLine,
     run,
@@ -47,7 +48,6 @@ import State.Run.Fold (ChildId (..), Open (..))
 import State.Run.Observation (
     Observation (..),
     Quiet (..),
-    SessionEndReason (EndedByLogout),
     WakeDecision (Woke),
     WakeReason (Silent),
  )
@@ -201,21 +201,21 @@ spec = describe "State.Protocol.Lineage" $ do
     describe "atWork" $ do
         it
             "sees a turn since the lead's last arm, a note alone too, and in a run never armed"
-            $ map (working . led) [[], [a armed], [a armed, a note]]
+            $ map workingBy [[], [a armed], [a armed, a note]]
                 `shouldBe` [[turn], [], [turn]]
 
         it "sees no turn in another session's line, an observation or a harness restart" $
             map
-                (working . led)
+                workingBy
                 [[a armed, b note], [a armed, a woken], [a armed, a restarted]]
                 `shouldBe` [[], [], []]
 
         it "sees a relay's successor, whose predecessor ends after it began" $
-            working (led [b bound, a armed, a sessionEnd]) `shouldBe` [turn]
+            workingBy [b bound, a armed, a sessionEnd] `shouldBe` [turn]
 
         it "sees nobody once the session ended, its open spans too, until it is resumed" $
             map
-                (working . led)
+                workingBy
                 [[a fixer, a sessionEnd], [a fixer, a sessionEnd, a restarted, a armed]]
                 `shouldBe` [[], [AtWork run (span' 2 "fixer")]]
 
@@ -247,7 +247,7 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [OpenChild (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
 
         it "sees a span started in a run over already, and no turn there" $
-            working (led [a (Stopped (Stop Blocked "enough")), a fixer])
+            workingBy [a stopped, a fixer]
                 `shouldBe` [AtWork run (span' 3 "fixer")]
 
     describe "unread" $
@@ -263,6 +263,7 @@ spec = describe "State.Protocol.Lineage" $ do
   where
     claims root = [(pr.url, pr.claim) | pr <- heldPrs (rootOf root)]
     working = atWork . rootOf
+    workingBy = working . led run start
     turn = AtWork run Turn
     span' n role = OpenChild (Open (SpanChild (SpanId n)) (AgentRole role))
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
@@ -283,9 +284,8 @@ spec = describe "State.Protocol.Lineage" $ do
     b = (SessionId "b",)
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
-    sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
+    bound = sessionBy (ByInit Nothing)
     restarted = sessionBy (ByHarness Resumed)
-    note = Noted "topic" "text" Set.empty Useful
     fixer = spanOf "fixer"
 
 -- | One of a few PRs, in either case.
@@ -303,18 +303,6 @@ review name url events =
         start {Event.flow = Reviews Review (ReviewsPr url)}
         events
         []
-
--- | A root engineer session @a@ bound, then these sessions' lines: the first is at seq 2.
-led :: [(SessionId, Event)] -> Member
-led events =
-    readFrom (flowGraph EngineerFlow) (NonEmpty.zipWith by (0 :| [1 ..]) lines') []
-  where
-    lines' = (first', Started start) :| (first', bound) : events
-    first' = SessionId "a"
-    by n (session, event) = (lineOf run n event) {session = Just session}
-
-bound :: Event
-bound = sessionBy (ByInit Nothing)
 
 spanOf :: Text -> Event
 spanOf role =

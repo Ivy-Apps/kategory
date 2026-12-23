@@ -3414,12 +3414,11 @@ reportWaiting code = do
 'Unread', never left out, and the runs below it are not looked for.
 -}
 memberOf :: (Log :> es) => RunId -> Eff es Member
-memberOf run =
-    wholeLog run >>= \log' -> case log' >>= \logged -> (logged,) <$> replayed run logged of
+memberOf run = do
+    whole <- wholeLog run
+    case whole >>= \logged -> uncurry (Lineage logged) <$> replayed run logged of
         Left _ -> pure (Unread run)
-        Right (logged, (graph, state)) ->
-            Read . Lineage logged graph state
-                <$> (traverse memberOf =<< Log.children run)
+        Right holding -> Read . holding <$> (traverse memberOf =<< Log.children run)
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)

@@ -10,7 +10,6 @@ module State.Protocol.Waiting (
     Code,
     parseCode,
     codeText,
-    codeOf,
 
     -- * Open questions
     OpenQuestion (..),
@@ -36,8 +35,6 @@ import Data.Foldable (find, toList)
 import Data.List (genericLength, nub, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -51,9 +48,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     PrClaim (..),
-    PrKey,
-    held,
-    outweighs,
+    heldAcross,
     sessionEnded,
     unread,
  )
@@ -91,14 +86,6 @@ parseCode raw = case Text.uncons raw of
 
 codeText :: Code -> Text
 codeText code = Text.cons code.letter (tshow code.number)
-
-{- | The code of a question asked in this repo: @X@ with no repo recorded, or
-no letter in its name. The number is never 0, which is the seq of its run's
-start.
--}
-codeOf :: Maybe Repo -> QId -> Code
-codeOf repo (QId _ number) =
-    Code (maybe 'X' toUpper (Text.find asciiLetter . (.name) =<< repo)) number
 
 asciiLetter :: Char -> Bool
 asciiLetter c = isAsciiLower c || isAsciiUpper c
@@ -148,8 +135,14 @@ dueOf = \case
     ForAnswer -> Just DueNow
     ForLater _ -> Just DueLater
 
+{- | The question's code: @X@ with no repo known, or no letter in its name. The
+number is never 0, which is the seq of its run's start.
+-}
 questionCode :: OpenQuestion -> Code
-questionCode open = codeOf open.root.repo open.question.qid
+questionCode open = Code (maybe 'X' toUpper initial) number
+  where
+    initial = Text.find asciiLetter . (.name) =<< open.root.repo
+    QId _ number = open.question.qid
 
 -- | The questions this code names: none, the one, or all that share it.
 named :: Code -> [OpenQuestion] -> [OpenQuestion]
@@ -240,23 +233,17 @@ overSince = \case
 prRows :: [Lineage] -> [Row]
 prRows roots =
     [ PrRow (rootOf root) (lifeOf root) pr.url
-    | (root, pr) <- Map.elems newestFirst
+    | (root, pr) <- heldAcross roots
     , pr.claim == PrReady
     ]
-  where
-    newestFirst :: Map PrKey (Lineage, HeldPr)
-    newestFirst =
-        Map.unionsWith
-            (\(root, pr) (_, older) -> (root, pr `outweighs` older))
-            [(root,) <$> held root | root <- reverse roots]
 
 -- | None for an active run, nor for one whose session ended: nothing is left to archive.
 overRow :: Lineage -> Maybe Row
 overRow lineage = case lifeOf lineage of
+    Live -> Nothing
     Over ending since
-        | not (sessionEnded lineage) ->
-            Just (OverRow (rootOf lineage) (leadOf lineage) ending since)
-    _ -> Nothing
+        | sessionEnded lineage -> Nothing
+        | otherwise -> Just (OverRow (rootOf lineage) (leadOf lineage) ending since)
 
 isSilent :: UTCTime -> Lineage -> Bool
 isSilent now lineage =

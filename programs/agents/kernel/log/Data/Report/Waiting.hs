@@ -14,7 +14,6 @@ module Data.Report.Waiting (
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Tsv (Cell (..), tsvLine)
-import Numeric.Natural (Natural)
 import State.Artifact (absPathText)
 import State.FlowName (flowText)
 import State.Protocol.Waiting (
@@ -46,8 +45,7 @@ printed report = case map row report.rows <> counts of
             [ ("silent", report.silent)
             , ("older", report.older)
             , ("unreadable", report.unreadable)
-            ] ::
-                [(Text, Natural)]
+            ]
         , count > 0
         ]
 

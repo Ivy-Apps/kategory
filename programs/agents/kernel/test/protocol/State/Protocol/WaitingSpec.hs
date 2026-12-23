@@ -2,10 +2,7 @@
 module State.Protocol.WaitingSpec (spec) where
 
 import Data.Char (isAscii)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, nominalDay)
@@ -16,30 +13,27 @@ import Numeric.Natural (Natural)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     engineer,
-    member,
+    engineerFrom,
+    leadTranscript,
+    note,
     onRound,
     one,
-    readFrom,
     ready,
     rootOf,
+    sessionEnd,
+    stopped,
     tenX,
  )
+import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
-    Envelope (..),
     Start (..),
     TaskState (Merged),
  )
-import State.Run.EventGen (absolutePath, lineOf, oneLine, run, runId, start)
-import State.Run.Observation (
-    Observation (SessionEnded),
-    SessionEndReason (EndedByLogout),
- )
-import State.Run.RunGen (childLead, flowGraph, refTo)
-import State.Run.Tier (Tier (Useful))
-import State.Run.Trigger (Trigger (ByInit))
+import State.Run.EventGen (lineOf, oneLine, run, runId, start)
+import State.Run.RunGen (childLead, refTo)
 import State.Step.Ship (Outcome (GapsDone))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -49,7 +43,7 @@ spec = describe "State.Protocol.Waiting" $ do
     describe "a code" $ do
         it "takes the first letter of the repo's name, X when there is none" $
             map
-                (codeText . (`codeOf` QId run 52))
+                (codeText . questionCode . asked (QId run 52))
                 [ Just (Repo "acme" "kategory")
                 , Just (Repo "acme" "10-ivy")
                 , Just (Repo "acme" "42")
@@ -72,15 +66,15 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it "names its question alone, or with every other one that shares it" . hedgehog $ do
             drawn <- forAll (Gen.list (Range.constant 1 7) genQuestion)
-            (letter, asked) <- forAll (Gen.element drawn)
+            (letter, picked) <- forAll (Gen.element drawn)
             let sharing =
                     [ open
                     | (other, open) <- drawn
-                    , (other, numberOf open) == (letter, numberOf asked)
+                    , (other, numberOf open) == (letter, numberOf picked)
                     ]
             cover 20 "shared" (length sharing > 1)
             cover 10 "alone" (length sharing == 1)
-            named (questionCode asked) (map snd drawn) === sharing
+            named (questionCode picked) (map snd drawn) === sharing
 
     describe "openQuestions" $ do
         it "names the root run, its session and transcript, and when it was asked" $
@@ -161,12 +155,10 @@ spec = describe "State.Protocol.Waiting" $ do
                         | n <- [1 .. count]
                         ]
                 child =
-                    member
-                        (flowGraph EngineerFlow)
-                        (runId "c1")
+                    engineerFrom
                         childLead
+                        "c1"
                         (asking (ParentRun (runId "p1")) 10 childAsks)
-                        []
             cover 30 "a child that asks" (childAsks > 0)
             [ open.question.qid
               | QuestionRow open <-
@@ -274,43 +266,19 @@ spec = describe "State.Protocol.Waiting" $ do
     r1 = Root (runId "r1") EngineerFlow Nothing
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
-    childIn place =
-        member
-            (flowGraph EngineerFlow)
-            (runId "c1")
-            childLead {Event.repo = Just place}
-            []
-            []
-    stopped = Stopped (Stop Blocked "enough")
+    childIn place = engineerFrom childLead {Event.repo = Just place} "c1" []
     finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
-    sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
-    note = Noted "topic" "text" Set.empty Useful
 
 repo :: Repo
 repo = Repo "acme" "kategory"
 
 -- | The session 'led' binds.
 leader :: Lead
-leader = Lead (SessionId "a") (Just (absolutePath "/t/a.jsonl"))
+leader = Lead (SessionId "a") (Just leadTranscript)
 
--- | A root engineer its session leads, then these events: the first is at seq 2.
+-- | 'LineageGen.led', every line by the session that leads the run.
 led :: Text -> Start -> [Event] -> Member
-led name from events =
-    readFrom
-        (flowGraph EngineerFlow)
-        (NonEmpty.zipWith by (0 :| [1 ..]) (Started from :| bound : events))
-        []
-  where
-    by n event = (lineOf (runId name) n event) {Event.session = Just leader.session}
-    bound =
-        SessionStarted
-            ( Session
-                (Harness "claude-code")
-                leader.transcript
-                Nothing
-                (ByInit Nothing)
-                Nothing
-            )
+led name from = LineageGen.led (runId name) from . map (leader.session,)
 
 holding :: [Member] -> Member -> Member
 holding children = Read . (\lineage -> lineage {children}) . rootOf
@@ -350,16 +318,18 @@ genQuestion = do
             ]
     asker <- runId <$> Gen.element ["r1", "r2", "r3"]
     number <- Gen.integral (Range.constant 1 3)
-    pure
-        ( letter
-        , OpenQuestion
-            { root = Root asker EngineerFlow place
-            , lead = Nothing
-            , question = questionOf (QId asker number) "Which?"
-            , due = DueNow
-            , askedAt = at number
-            }
-        )
+    pure (letter, asked (QId asker number) place)
+
+-- | An open question with this id, its root run in this repo.
+asked :: QId -> Maybe Repo -> OpenQuestion
+asked qid@(QId asker number) place =
+    OpenQuestion
+        { root = Root asker EngineerFlow place
+        , lead = Nothing
+        , question = questionOf qid "Which?"
+        , due = DueNow
+        , askedAt = at number
+        }
 
 -- | A code, near one or junk.
 genCodeLike :: Gen Text
