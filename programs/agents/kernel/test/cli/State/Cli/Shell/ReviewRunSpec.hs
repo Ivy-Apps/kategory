@@ -3136,25 +3136,22 @@ grouped = groupedAt "code"
 keeps the hatches a lead takes when a hook misses.
 -}
 groupedLenient :: IORef World -> IO ()
-groupedLenient = plantedAt "code" ["--child"]
+groupedLenient = plantedAt "balanced" "code" ["--child"]
 
 -- | 'grouped' at this tier: at @sensitive@ the blockers reviewer reviews deep.
 groupedAt :: Text -> IORef World -> IO ()
-groupedAt tier = plantedAt tier []
+groupedAt tier = plantedAt "balanced" tier []
 
 {- | 'grouped' at Low, the one Fuel that plants no regressions beside a code
 tier's group, so the group carries its steps.
 -}
 groupedLow :: IORef World -> IO ()
-groupedLow world = do
-    _ <- atPlanAt "low" world ["--pr", prUrl]
-    addRequirements world
-    void (succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"])
+groupedLow = plantedAt "low" "code" []
 
--- | 'groupedReviewers' planted at this tier, in a review started with these further init arguments.
-plantedAt :: Text -> [Text] -> IORef World -> IO ()
-plantedAt tier argv world = do
-    _ <- atPlan world (argv <> ["--pr", prUrl])
+-- | 'groupedReviewers' planted at this Fuel and tier, in a review started with these further init arguments.
+plantedAt :: Text -> Text -> [Text] -> IORef World -> IO ()
+plantedAt fuel tier argv world = do
+    _ <- atPlanAt fuel world (argv <> ["--pr", prUrl])
     addRequirements world
     _ <- succeeded =<< state world ["record", "review_plan.done", tier, "R1,R2"]
     pure ()

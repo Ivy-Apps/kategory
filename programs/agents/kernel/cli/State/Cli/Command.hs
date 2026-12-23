@@ -464,8 +464,8 @@ data Command
     | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
       Listen Port
     | {- | The locked reviewers a review at this Fuel spawns on a diff of this
-      tier and facts, with this many requirement groups: the kernel's one
-      rule, for a review-lead that runs no review run.
+      tier and facts: the kernel's one rule, for a review-lead that runs no
+      review run.
       -}
       Reviewers Fuel Tiered
 
