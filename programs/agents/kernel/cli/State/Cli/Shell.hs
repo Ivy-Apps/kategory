@@ -39,6 +39,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Report.Waiting qualified as Waiting (printed, printedQuestion)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -160,6 +161,7 @@ import State.Cli.Command (
     notOpenYet,
     notStarted,
     noteLines,
+    openNamed,
     openQid,
     optparseText,
     outsideRunTree,
@@ -360,6 +362,7 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
+import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.Ready qualified as Ready
 import State.Protocol.Record (
     Option (..),
@@ -378,6 +381,7 @@ import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
+import State.Protocol.Waiting qualified as Waiting
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
 import State.Review.Adr qualified as Adr
@@ -2820,6 +2824,7 @@ execute steps = \case
         at <- Clock.now
         Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
+    ReportWaiting code -> saying $ reportWaiting code
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
@@ -3388,6 +3393,33 @@ reportReview pr format =
                     <> statusName (Review.statusOf report.outcome)
                     <> " - its review is final once the run finishes\n"
                 )
+
+{- | @state report waiting@: what the user's root runs wait on or claim, or
+the one open question this code names. Every root is read whole, its child
+runs too, and nothing is written.
+-}
+reportWaiting ::
+    (Clock :> es, Log :> es) => Maybe Waiting.Code -> Eff es (Either Failure Text)
+reportWaiting code = do
+    members <- traverse memberOf =<< Log.roots
+    case code of
+        Nothing -> do
+            at <- Clock.now
+            pure (Right (Waiting.printed (Waiting.recent at (Waiting.report at members))))
+        Just named ->
+            pure . fmap Waiting.printedQuestion . openNamed named $
+                concat [Waiting.openQuestions root | Read root <- members]
+
+{- | The run and every run below it. One whose log does not read or replay is
+'Unread', never left out, and the runs below it are not looked for.
+-}
+memberOf :: (Log :> es) => RunId -> Eff es Member
+memberOf run =
+    wholeLog run >>= \log' -> case log' >>= \logged -> (logged,) <$> replayed run logged of
+        Left _ -> pure (Unread run)
+        Right (logged, (graph, state)) ->
+            Read . Lineage logged graph state
+                <$> (traverse memberOf =<< Log.children run)
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)

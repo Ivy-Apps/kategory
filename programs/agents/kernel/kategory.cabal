@@ -755,6 +755,7 @@ library cli-testlib
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.VerifySpec
+    State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
@@ -946,6 +947,7 @@ test-suite state-e2e
     State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
+    State.E2E.WaitingSpec
     Upgrader.AdrCheckSpec
     Upgrader.E2ESpec
 

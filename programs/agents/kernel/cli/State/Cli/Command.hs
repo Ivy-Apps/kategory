@@ -55,6 +55,7 @@ module State.Cli.Command (
     unknownEvent,
     anyEvent,
     openQid,
+    openNamed,
     notOpenYet,
     retryOf,
     reopenedAlready,
@@ -78,6 +79,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
+import Data.Time (NominalDiffTime, nominalDay)
 import Data.Version (showVersion)
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
@@ -199,6 +201,7 @@ import State.Protocol.Record (
     usageOf,
  )
 import State.Protocol.Relay (EndWait, endWaitName)
+import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (
@@ -336,6 +339,7 @@ import State.Run.Id (
     sliceIdText,
  )
 import State.Run.Job (BriefPart (..))
+import State.Run.Stall (stallAfter)
 import State.Run.Strictness (
     Hatch (HandSpawn, PipedHandback),
     Strictness (..),
@@ -460,6 +464,8 @@ data Command
       format; its JSON on the head given, when the run stored none.
       -}
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
+    | -- | What the user's root runs wait on or claim, or the one open question this code names.
+      ReportWaiting (Maybe Waiting.Code)
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
     | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
@@ -1289,6 +1295,17 @@ commandInfo steps scope argv =
                                             <|> pure Review.PlainText
                                         )
                                 )
+                            <> Optparse.command
+                                "waiting"
+                                ( Optparse.info
+                                    ( fmap ReportWaiting . traverse waitingCode
+                                        <$> optional (textArgument "<code>")
+                                    )
+                                    ( Optparse.progDesc
+                                        "What waits on the user now, over every run they started; with a question's code, that question alone"
+                                        <> Optparse.footerDoc (Just (vsep (map paragraph waitingFooter)))
+                                    )
+                                )
                         )
                     )
                     ( Optparse.progDesc
@@ -1927,6 +1944,24 @@ commandInfo steps scope argv =
             <> " when it ends."
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
+    waitingFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        , "- question, parked: code, question id, question kind, run, flow, repo, session, transcript, text. A code is the first letter of the repo's name, X with none known, and the question's number. The run goes on without a parked one's answer."
+        , "- pr: run, flow, repo, url. Handed over ready, as the log claims: it may be merged since."
+        , "- finished, stopped: run, flow, repo, session, transcript. The run is over, its session still open."
+        , "- silent: how many active runs with no question logged nothing for "
+            <> tshow (minutes stallAfter)
+            <> " minutes."
+        , "- older: how many runs were over for more than "
+            <> tshow (days Waiting.overRowsKept)
+            <> " days, their rows left out."
+        , "- unreadable: how many runs this kernel cannot read."
+        , "An absent value is \\N, a count of 0 has no line."
+        , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
+        ]
+    minutes, days :: NominalDiffTime -> Integer
+    minutes = round . (/ 60)
+    days = round . (/ nominalDay)
     -- A bullet's lines after its first hang under its text.
     paragraph line =
         hang
@@ -2686,6 +2721,7 @@ hatchOf = \case
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
+    ReportWaiting {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
     Reviewers {} -> Nothing
@@ -4834,3 +4870,33 @@ openQid state raw = case parseQId raw of
     why = case open of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
+
+-- | The code of an open question as typed: no letter and number is refused.
+waitingCode :: Text -> Either Failure Waiting.Code
+waitingCode raw =
+    maybe
+        (Left (unnamed raw "a question's code is a letter and its number, such as K52"))
+        Right
+        (Waiting.parseCode raw)
+
+{- | The one open question this code names: none, or several that share it, is
+refused, each of the several with its id and its root run.
+-}
+openNamed ::
+    Waiting.Code -> [Waiting.OpenQuestion] -> Either Failure Waiting.OpenQuestion
+openNamed code open = case Waiting.named code open of
+    [question] -> Right question
+    [] -> Left (refused "no open question has this code")
+    shared ->
+        Left
+            ( refused
+                ("several open questions share it: " <> Text.intercalate ", " (map inRun shared))
+            )
+  where
+    refused = unnamed (Waiting.codeText code)
+    inRun question =
+        qidText question.question.qid <> " in run " <> runIdText question.root.run
+
+-- | A code that names no one open question, and why.
+unnamed :: Text -> Text -> Failure
+unnamed code why = Failure BadInput ("code " <> code) why (pure "state report waiting")
