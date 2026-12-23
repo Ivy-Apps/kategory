@@ -65,21 +65,31 @@ platform_of() {
 # wrapper saw the first session start in, and inherits the variable for the
 # relay after it.
 start_session() {
-  local dir=$1 tmux_name=$2 platform=$3 name=$4 prompt=$5
-  shift 5
-  local -a scope=() cleared=() mode=()
+  local dir=$1 tmux_name=$2 platform=$3
+  shift 3
+  local -a scope=() cleared=() command=()
   if [ "$platform" = linux-systemd ]; then
     scope=(systemd-run --user --scope --collect --quiet --unit="$tmux_name" --)
   fi
-  if [ -n "${CLAUDE_RELAY_PERMISSION_MODE-}" ]; then
-    mode=(--permission-mode "$CLAUDE_RELAY_PERMISSION_MODE")
-  fi
   session_env
+  session_command "$@"
   # Nobody sits at the tmux terminal: without this a question's push is held
   # for the 60 s after any input.
   env "${cleared[@]}" CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 \
     "${scope[@]}" tmux -L "$tmux_name" new-session -d -s "$tmux_name" -c "$dir" -x 200 -y 50 \
-    "${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt"
+    "${command[@]}"
+}
+
+# session_command <session name> <prompt> [claude flag...]: sets the caller's
+# `command` to the Claude Code command line that starts the session.
+session_command() {
+  local name=$1 prompt=$2
+  shift 2
+  local -a mode=()
+  if [ -n "${CLAUDE_RELAY_PERMISSION_MODE-}" ]; then
+    mode=(--permission-mode "$CLAUDE_RELAY_PERMISSION_MODE")
+  fi
+  command=("${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt")
 }
 
 # Sets the caller's `cleared` to the `env -u` arguments for what names the
