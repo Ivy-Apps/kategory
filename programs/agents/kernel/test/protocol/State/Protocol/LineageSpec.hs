@@ -13,9 +13,19 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import State.Category.Fuel (Fuel (Balanced))
-import State.Category.Graph (OpenGraph)
 import State.FlowName (ReviewedFlow (Review))
 import State.Protocol.Lineage
+import State.Protocol.LineageGen (
+    engineer,
+    member,
+    onRound,
+    one,
+    readFrom,
+    ready,
+    rootOf,
+    sessionBy,
+    tenX,
+ )
 import State.Run.Ask (Weight (Important))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
@@ -33,7 +43,7 @@ import State.Run.EventGen (
     runId,
     start,
  )
-import State.Run.Fold (ChildId (..), Open (..), replay)
+import State.Run.Fold (ChildId (..), Open (..))
 import State.Run.Observation (
     Observation (..),
     Quiet (..),
@@ -50,15 +60,12 @@ import State.Run.RunGen (
     refTo,
     roundTask,
     spawnPrompt,
-    tenXGraph,
-    tenXLog,
  )
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (StartSource (Resumed), Trigger (..))
 import State.Step.Artifact (urlText)
 import State.Step.Build (Outcome (DraftDone))
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
-import State.Step.Ship (Outcome (ReadyDone))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -204,12 +211,12 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [[], [], []]
 
         it "sees a relay's successor, whose predecessor ends after it began" $
-            working (led [b bound, a armed, a sessionEnded]) `shouldBe` [turn]
+            working (led [b bound, a armed, a sessionEnd]) `shouldBe` [turn]
 
         it "sees nobody once the session ended, its open spans too, until it is resumed" $
             map
                 (working . led)
-                [[a fixer, a sessionEnded], [a fixer, a sessionEnded, a restarted, a armed]]
+                [[a fixer, a sessionEnd], [a fixer, a sessionEnd, a restarted, a armed]]
                 `shouldBe` [[], [AtWork run (span' 2 "fixer")]]
 
         it "sees a 10x lead's fixer between its turns" $
@@ -276,13 +283,10 @@ spec = describe "State.Protocol.Lineage" $ do
     b = (SessionId "b",)
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
-    sessionEnded = Observed (SessionEnded EndedByLogout Nothing)
+    sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
     restarted = sessionBy (ByHarness Resumed)
     note = Noted "topic" "text" Set.empty Useful
     fixer = spanOf "fixer"
-
-one :: Event.Url
-one = Event.Url "https://github.com/acme/api/pull/1"
 
 -- | One of a few PRs, in either case.
 genPr :: Gen Event.Url
@@ -290,33 +294,6 @@ genPr = do
     owner <- Gen.element ["acme", "Acme"]
     number <- Gen.element ["1", "2"]
     pure (Event.Url ("https://github.com/" <> owner <> "/api/pull/" <> number))
-
-rootOf :: Member -> Lineage
-rootOf = \case
-    Read lineage -> lineage
-    Unread missing -> error ("not read: " <> show missing)
-
-member :: OpenGraph -> RunId -> Start -> [Event] -> [Member] -> Member
-member graph of' from events =
-    readFrom
-        graph
-        (NonEmpty.zipWith (lineOf of') (0 :| [1 ..]) (Started from :| events))
-
-readFrom :: OpenGraph -> NonEmpty Envelope -> [Member] -> Member
-readFrom graph logged =
-    Read . Lineage logged graph (either (error . show) id (replay graph logged))
-
-engineer :: Text -> [Event] -> Member
-engineer name events = member (flowGraph EngineerFlow) (runId name) start events []
-
-onRound :: Text -> Event.Url -> [Event] -> Member
-onRound name url events =
-    member
-        (flowGraph EngineerFlow)
-        (runId name)
-        start {Event.principal = ByUser (RoundOn url)}
-        events
-        []
 
 review :: Text -> Event.Url -> [Event] -> Member
 review name url events =
@@ -326,11 +303,6 @@ review name url events =
         start {Event.flow = Reviews Review (ReviewsPr url)}
         events
         []
-
--- | A 10x at its fan-out with tasks @t1@ and @t2@, then these events: the first is at seq 4.
-tenX :: [Event] -> [Member] -> Member
-tenX events =
-    readFrom tenXGraph (tenXLog (plainTask "t1" [] :| [plainTask "t2" []]) events)
 
 -- | A root engineer session @a@ bound, then these sessions' lines: the first is at seq 2.
 led :: [(SessionId, Event)] -> Member
@@ -343,10 +315,6 @@ led events =
 
 bound :: Event
 bound = sessionBy (ByInit Nothing)
-
-sessionBy :: Trigger -> Event
-sessionBy trigger =
-    SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing)
 
 spanOf :: Text -> Event
 spanOf role =
@@ -363,14 +331,9 @@ spanOf role =
             Fresh
         )
 
-drafted, ready :: Event.Url -> [Event]
+drafted :: Event.Url -> [Event]
 drafted url =
     [ fuelSet Balanced
     , Overridden (StateName "draft") "a test's draft"
     , stepTook (DraftDone (DraftPr url (Branch "main") (Branch "b")))
-    ]
-ready url =
-    [ fuelSet Balanced
-    , Overridden (StateName "ready") "a test's PR"
-    , stepTook (ReadyDone url)
     ]

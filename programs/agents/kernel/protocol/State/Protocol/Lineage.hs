@@ -11,9 +11,13 @@ module State.Protocol.Lineage (
     PrClaim (..),
     HeldPr (..),
     heldPrs,
+    PrKey,
+    held,
+    outweighs,
     AtWork (..),
     Who (..),
     atWork,
+    sessionEnded,
     unread,
 ) where
 
@@ -126,6 +130,7 @@ heldPrs = Map.elems . held
 -- | A PR's address, case folded as GitHub reads it.
 type PrKey = (Text, Natural)
 
+-- | 'heldPrs' by address, to join with another root's.
 held :: Lineage -> Map PrKey HeldPr
 held lineage = case lineage.state.start.flow of
     Reviews _ _ -> Map.empty
@@ -146,8 +151,11 @@ held lineage = case lineage.state.start.flow of
             | (url, claim) <- prs
             , Just key <- [prKey url]
             ]
-    outweighs strong weak = strong {claim = strong.claim <> weak.claim}
     tracks above child = child {claim = above.claim <> child.claim}
+
+-- | The stronger source's PR and holder, its claim joined with the weaker's.
+outweighs :: HeldPr -> HeldPr -> HeldPr
+outweighs strong weak = strong {claim = strong.claim <> weak.claim}
 
 prKey :: Url -> Maybe PrKey
 prKey url =
@@ -255,12 +263,20 @@ atWork :: Lineage -> [AtWork]
 atWork root = case latestClaim root.logged of
     Nothing -> openIn root
     Just claim
-        | ended leads -> []
-        | not (Fold.over root.state) && inTurn leads ->
+        | sessionEnded root -> []
+        | not (Fold.over root.state) && inTurn (linesOf claim root) ->
             AtWork root.state.run Turn : openIn root
         | otherwise -> openIn root
-      where
-        leads = filter ((== Just claim.session) . (.session)) (toList root.logged)
+
+-- | The session that leads the run logged its end, and nothing since. False for a run none leads.
+sessionEnded :: Lineage -> Bool
+sessionEnded root =
+    any (\claim -> ended (linesOf claim root)) (latestClaim root.logged)
+
+-- | The run's lines that the claiming session wrote.
+linesOf :: Claim -> Lineage -> [Envelope]
+linesOf claim root =
+    filter ((== Just claim.session) . (.session)) (toList root.logged)
 
 -- | The session's last line is its end: a line after it is a session resumed.
 ended :: [Envelope] -> Bool

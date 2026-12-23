@@ -14,6 +14,7 @@ module Data.Tsv (
     Result (..),
     Cell (..),
     tsv,
+    tsvLine,
 ) where
 
 import Data.ByteString (ByteString)
@@ -35,10 +36,11 @@ data Cell = Null | Text Text | Blob ByteString
 -- | The result as COPY text: the header line, then each row's line.
 tsv :: Result -> Text
 tsv result =
-    Text.concat
-        (map line (map (cell . Text) result.header : map (map cell) result.rows))
-  where
-    line cells = Text.intercalate "\t" cells <> "\n"
+    Text.concat (map tsvLine (map Text result.header : result.rows))
+
+-- | One row's line, for a report whose rows share no header.
+tsvLine :: [Cell] -> Text
+tsvLine cells = Text.intercalate "\t" (map cell cells) <> "\n"
 
 cell :: Cell -> Text
 cell = \case

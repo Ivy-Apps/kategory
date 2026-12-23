@@ -188,6 +188,7 @@ library protocol
     State.Protocol.Recorded
     State.Protocol.Relay
     State.Protocol.Usage
+    State.Protocol.Waiting
 
   build-depends:
     , aeson
@@ -250,6 +251,7 @@ library log
     Data.Projection.Views
     Data.Report
     Data.Report.Gaps
+    Data.Report.Waiting
     Data.Table
     Data.Tsv
     Effects.Log
@@ -579,6 +581,7 @@ library protocol-testlib
     ProtocolSpecs
     State.Protocol.ActionGen
     State.Protocol.AdviceLint
+    State.Protocol.LineageGen
     State.Protocol.Printed
     State.Protocol.SlotFill
     State.Protocol.UsageGen
@@ -594,6 +597,7 @@ library protocol-testlib
     State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
     State.Protocol.UsageSpec
+    State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
 
   build-depends:
@@ -663,6 +667,7 @@ library log-testlib
     Data.Payload.SnapshotSpec
     Data.Projection.GapsSpec
     Data.Report.GapsSpec
+    Data.Report.WaitingSpec
     Data.ReportSpec
     Data.TsvSpec
     Effects.LogSpec
