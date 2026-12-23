@@ -127,6 +127,7 @@ import State.Category.Step (
 import State.Cli.Command (
     Block (..),
     BriefPart (..),
+    ChiefStep (..),
     Command (..),
     CommandRefusal (..),
     Exit (..),
@@ -228,6 +229,7 @@ import State.Cli.View (
  )
 import State.Cli.View qualified as View
 import State.FlowName (
+    LedFlow (Fleet),
     ReviewedFlow (Review),
     defaultLed,
     fixedFuel,
@@ -288,6 +290,7 @@ import State.Protocol.Binding (
     stopFile,
     storeRoot,
  )
+import State.Protocol.Caller qualified as Caller
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -373,6 +376,7 @@ import State.Protocol.Record (
     recordGone,
     reviewPlanDone,
  )
+import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
@@ -424,6 +428,7 @@ import State.Run.Codec (
  )
 import State.Run.Codec qualified as Codec
 import State.Run.Event (
+    AgentLaunch (..),
     AgentRole (..),
     Asker (..),
     Asking (..),
@@ -467,6 +472,7 @@ import State.Run.Event (
     Verbatim,
     artifactsOf,
     epochDeadline,
+    launches,
     parseRunId,
     parseSessionId,
     parseVerbatim,
@@ -2792,6 +2798,8 @@ execute steps = \case
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
     AwaitResumes -> awaitResumes steps
+    Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
+    Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4213,6 +4221,138 @@ stillAtWork why prose more =
 
 agentsNamed :: NonEmpty Relay.AtWork -> Text
 agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
+
+{- | @state chief launched@: the launch logged to the run this session leads
+as chief, found in the store and not by the directory. Whether it still leads
+that run is decided again under the run's lock, as another session may have
+taken it over since. A session is launched once: the same launch again logs
+nothing, other facts for its session are refused.
+-}
+chiefLaunched ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    AgentLaunch -> Eff es (Either Failure Text)
+chiefLaunched launch =
+    chiefRunHere >>= either (pure . Left) (onLog launched)
+  where
+    launched stamp run =
+        case leads stamp.session run of
+            Left failure -> ([], Left failure)
+            Right chief -> case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
+                Just known
+                    | known == launch -> ([], Right (saidIn chief))
+                    | otherwise -> ([], Left (launchedOtherwise chief launch.session))
+                Nothing -> case commit stamp run [(Cli, Launched launch)] of
+                    Left refusal -> ([], Left (explainIn run.g run.state refusal))
+                    Right (written, _) -> (map (.envelope) written, Right (saidIn chief))
+    leads session run =
+        Bifunctor.first
+            notChief
+            (Caller.chiefRun session [Caller.replayed run.state run.logged])
+    saidIn chief =
+        "launch of session "
+            <> sessionText launch.session
+            <> " is in run "
+            <> runIdText chief
+            <> "\n"
+
+-- | A launch of a session the run already logged with another repo, worktree, branch or title.
+launchedOtherwise :: RunId -> SessionId -> Failure
+launchedOtherwise run session =
+    Failure
+        BadInput
+        ("session " <> sessionText session)
+        ("run " <> runIdText run <> " logged its launch with other facts")
+        ( pure
+            ( ("state dump " <> runIdText run)
+                `commented` "its launched line: repeat those facts, or name the session launched now"
+            )
+        )
+
+{- | The run this session leads as chief ('Caller.chiefRun'), read without the
+lock. Each run's first event tells its flow, so only a fleet run's log is
+loaded whole, and one whose first event does not read.
+-}
+chiefRunHere ::
+    (Environment :> es, Log :> es) => Eff es (Either Failure RunId)
+chiefRunHere = do
+    session <- stateSession
+    candidates <- traverse candidate =<< maybe (pure []) Log.ofSession session
+    pure (Bifunctor.first notChief (Caller.chiefRun session candidates))
+  where
+    candidate run =
+        startedAs run
+            >>= maybe (fleetRun run) pure . (>>= Caller.otherFlow run . (.flow))
+    fleetRun run =
+        wholeLog run <&> \logged ->
+            either
+                Caller.unreadable
+                (uncurry Caller.replayed)
+                (logged >>= \events -> (,events) . snd <$> replayed run events)
+
+{- | Why this session is not chief, and how it can be. A run is taken over by
+@state init --resume@ run alone: its bind is read off its output.
+-}
+notChief :: Caller.NotChief Failure -> Failure
+notChief = \case
+    Caller.NoSession ->
+        refused
+            "no session"
+            "STATE_SESSION names none, so no run is known to be this session's"
+            (pure "run it from the agent session that leads the fleet run")
+    Caller.NoFleetRun session others ->
+        refused
+            ("session " <> sessionText session)
+            ( "it started or took over no fleet run"
+                <> case others of
+                    [] -> ""
+                    _ : _ ->
+                        ", only "
+                            <> Text.intercalate
+                                ", "
+                                [ runIdText run <> " (" <> Codec.flowText (runFlowName flow) <> ")"
+                                | (run, flow) <- others
+                                ]
+            )
+            ( startOne
+                :| [ ("state init --resume " <> Record.slot Record.RunSlot)
+                        `commented` "run alone, when this session was cleared while it led one"
+                   ]
+            )
+    Caller.CannotTell unread -> unread
+    Caller.NotUsers run ->
+        ofRun run "another run or a caller started it, not the user" (pure startOne)
+    Caller.RunOver run (Caller.Halted stop) ->
+        ofRun
+            run
+            ("it stopped: " <> stopText stop)
+            (pure (reopenInit run (Record.slot Record.WhySlot) `commented` "run alone"))
+    Caller.RunOver run Caller.Finished -> ofRun run "it finished" (pure startOne)
+    Caller.Unbound run ->
+        ofRun
+            run
+            "no session took it over"
+            (pure (resumeInit run `commented` "run alone"))
+    Caller.LedBySession run other ->
+        ofRun
+            run
+            ("session " <> sessionText other <> " leads it")
+            (pure (resumeInit run `commented` "run alone, to take it over from that session"))
+    Caller.LedBySubagent run agent ->
+        ofRun
+            run
+            ("subagent " <> agent.agentIdText <> " of this session took it over")
+            ( pure
+                ( resumeInit run
+                    `commented` "run alone in a new session: in this one it changes nothing"
+                )
+            )
+  where
+    refused = Failure BadInput
+    ofRun run = refused ("run " <> runIdText run)
+    startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
+
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
 
 {- | @state relay successor@: whether a successor session may take the
 worktree's run on ("State.Protocol.Relay"), and the launch or refusal

@@ -115,6 +115,8 @@ stateCalls steps cwd command =
         RelayEnded _ -> False
         RelayAwait _ _ -> True
         Wake _ -> True
+        -- It finds the run its session leads in the store, whatever directory it runs in.
+        Chief _ -> False
         AwaitResumes -> True
         Register {} -> True
         -- It writes nothing, whatever run it reads.
