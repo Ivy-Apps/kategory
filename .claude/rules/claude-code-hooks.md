@@ -107,11 +107,19 @@ gives none. `probe-agents-hooks` pins that there is no line 0 yet at
 `SubagentStart`: a worker binds by its prompt at its next hook.
 
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
-one (only when the agent's last block is text), else the last text of the
-agent's own transcript tail, which Claude may not have flushed yet. The
-kernel ends a subagent's span on it with no hand-back; a real hand-back
-that follows (Claude re-prompts an agent that stopped without one)
+one, else the last text of the agent's own transcript tail, which Claude may
+not have flushed yet. After a `SubagentHandback`, `last_assistant_message` is
+that call's report, else the text the agent ended on: `probe-agents-hooks`
+records both on 2.1.357. The changelog (2.1.353) says so too. Claude's hooks
+docs disagree: they still say it is the closing text, not the report. The
+kernel ends a subagent's span on `final_message` with no hand-back; a real
+hand-back that follows (Claude re-prompts an agent that stopped without one)
 replaces that end.
+
+A hand-back's `SubagentStop` fires before its `PostToolUse` on
+`SubagentHandback`. That order is undocumented: observed on 2.1.357, and the
+reverse on 2.1.348. The kernel takes a hand-back at its `PreToolUse`, before
+both.
 
 The lead's `Stop` carries the `waits` of Claude's retry watchdog in its last
 turn: no hook fires during one. The adapter reads the main transcript back
@@ -208,14 +216,15 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
 
 `SendMessage` continues a subagent that handed back, its context kept
 ([resume subagents](https://code.claude.com/docs/en/sub-agents#resume-subagents)).
-Probed on 2.1.348, `probe-agents-hooks` pins it with a subagent lead that
-resumes its own subagent:
+Probed on 2.1.357: `probe-agents-hooks` pins it with a subagent lead that
+resumes its own subagent. It does not pin a bullet dated 2.1.348:
+that one is unprobed on 2.1.357.
 
-- Only a caller whose tool list holds `SendMessage` may send; else it is
-  refused, with no `PreToolUse`. `STATE_CONTINUER` names the tool.
+- 2.1.348: only a caller whose tool list holds `SendMessage` may send; else it
+  is refused, with no `PreToolUse`. `STATE_CONTINUER` names the tool.
 - The resume fires a second `SubagentStart` with the same `agent_id` and
   the same `session_id`. The kernel opens the continuation span there.
-- The resumed agent runs beside its caller. Its report rides the caller's
+- 2.1.348: the resumed agent runs beside its caller. Its report rides the caller's
   next tool result: no wake turn. A caller that ends its turn orphans it,
   and its report goes to the top session. No timeout ends it, and only the
   top session may `TaskStop` it: `state await` bounds the wait instead.

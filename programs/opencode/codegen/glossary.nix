@@ -21,7 +21,7 @@ pkgs.writeText "opencode-glossary.md" ''
   | `Read`, `Edit`, `Write` | ${name "read"}, ${name "edit"}, ${name "write"} |
   | `WebFetch`, `WebSearch` | ${name "web"} |
   | `Bash` with `run_in_background` | ${name "shell"} in the foreground, with a timeout |
-  | `SubagentHandback` | none: your last reply is your hand-back |
+  | `SubagentHandback` | none: your last reply is your hand-back, so never end your turn while your shell still runs in the background. Keep it out of there: run a long command as `timeout 590 <command>`, with ${name "shell"}'s `timeout` at 600000 |
   | `TaskStop` | none: no agent can stop another |
   | `PushNotification` | none: skip that step |
 

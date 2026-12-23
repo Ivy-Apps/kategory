@@ -444,6 +444,25 @@ def test_a_subagent_start_with_no_whole_line_0_records_none(
     assert shown["line_0"] is None
 
 
+def test_a_subagent_stop_records_what_its_last_assistant_message_says() -> None:
+    stop: Payload = {
+        "hook_event_name": "SubagentStop",
+        "agent_type": "probe",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "last_assistant_message": f"done {HANDBACK_TAG}",
+    }
+
+    assert event(stop, REPO) == {
+        "event": "SubagentStop",
+        "keys": ["agent_type", "cwd", "hook_event_name", "last_assistant_message"],
+        "cwd": ".",
+        "hook_runs_in_cwd": True,
+        "agent_type": "probe",
+        "last_assistant_message": f"done {HANDBACK_TAG}",
+    }
+
+
 def test_a_resume_under_the_same_agent_and_session_records_one_of_each() -> None:
     shown = resumed(resumed_run("a1", "s1"))
 

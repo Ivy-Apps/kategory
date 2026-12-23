@@ -107,7 +107,7 @@ let
     # their calls.
     browser = "deny";
   }
-  # The tools OpenCode 2.5.1 adds that 1.19.6 did not offer, off so the
+  # The tools OpenCode 2.6.7 adds that 1.19.6 did not offer, off so the
   # agents keep the tool set the harness was built on: every tool its binary
   # registers, diffed against 1.19.6's, renames (bash, task, apply_patch) and
   # MCP servers' tools aside. Most sit behind an experimental flag or a
@@ -132,7 +132,6 @@ let
     # Its sessions, worktrees, models, artifacts and MCP events and resources:
     # no tool 1.19.6 offered starts with opencode_.
     "opencode_*"
-    "request_secret"
   ];
 
   renderRoles = import ./codegen/role.nix {
@@ -163,8 +162,7 @@ let
       "$schema" = "https://opencode.ai/config.json";
       model = models.lead;
       # The deepest chain the flows spawn: lead -> engineer -> review-lead ->
-      # reviewer. OpenCode's default, 1, keeps a subagent from spawning. A
-      # project's own `experimental` replaces this one whole.
+      # reviewer. A project's own `experimental` replaces this one whole.
       experimental.subagent_depth = 3;
       # The flows spawn the harness's roles alone. Compaction, title and
       # summary stay: OpenCode runs them itself.
