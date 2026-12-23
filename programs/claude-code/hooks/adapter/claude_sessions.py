@@ -28,9 +28,10 @@ import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from itertools import takewhile
 from pathlib import Path
-from typing import NewType, assert_never
+from typing import NewType
 from uuid import UUID
 
 from agent_hook import Json, JsonObject, SessionId, parse_json
@@ -48,19 +49,13 @@ Pid = NewType("Pid", int)
 StartTime = NewType("StartTime", str)
 
 
-@dataclass(frozen=True, slots=True)
-class Busy:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class Shell:
-    """The turn is over and a background shell still runs."""
-
-
-@dataclass(frozen=True, slots=True)
-class Idle:
-    pass
+class Phase(StrEnum):
+    BUSY = "busy"
+    # The turn is over and a background shell still runs.
+    SHELL = "shell"
+    IDLE = "idle"
+    # Claude's first write of the file names no status yet.
+    STARTING = "starting"
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,12 +65,7 @@ class Waiting:
     reason: str
 
 
-@dataclass(frozen=True, slots=True)
-class Starting:
-    """Claude's first write of the file names no status yet."""
-
-
-type Activity = Busy | Shell | Idle | Waiting | Starting
+type Activity = Phase | Waiting
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,16 +95,11 @@ type Started = Callable[[Pid], StartTime | None | Unjudged]
 
 
 @dataclass(frozen=True, slots=True)
-class Dialog:
-    reason: str
-
-
-@dataclass(frozen=True, slots=True)
 class Question:
     line: str
 
 
-type Wait = Dialog | Question
+type Wait = Waiting | Question
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +189,7 @@ def waits(
                 match wait_of(one, recorded, config):
                     case Unjudged() as doubt:
                         doubts.append(doubt)
-                    case Dialog() | Question() as wait:
+                    case Waiting() | Question() as wait:
                         rows.append(wait_row(one, wait))
                     case None:
                         pass
@@ -217,11 +202,11 @@ def wait_of(
     session: Session, recorded: Collection[str], config: Path
 ) -> Wait | None | Unjudged:
     match session.activity:
-        case Waiting(reason):
-            return Dialog(reason)
-        case Idle() | Shell():
+        case Waiting() as dialog:
+            return dialog
+        case Phase.IDLE | Phase.SHELL:
             return None if session.id in recorded else asked(session.id, config)
-        case Busy() | Starting():
+        case Phase.BUSY | Phase.STARTING:
             return None
 
 
@@ -324,13 +309,9 @@ def parse_session(record: Json, pid: Pid, start: StartTime) -> Session | Dead:
 def parse_activity(record: JsonObject) -> Activity:
     match record.get("status"), record.get("waitingFor"):
         case None, _:
-            return Starting()
-        case "busy", _:
-            return Busy()
-        case "shell", _:
-            return Shell()
-        case "idle", _:
-            return Idle()
+            return Phase.STARTING
+        case "busy" | "shell" | "idle" as status, _:
+            return Phase(status)
         case "waiting", str(reason):
             return Waiting(reason)
         case status, reason:
@@ -339,18 +320,10 @@ def parse_activity(record: JsonObject) -> Activity:
 
 def activity_json(activity: Activity) -> JsonObject:
     match activity:
-        case Busy():
-            return {"kind": "busy"}
-        case Shell():
-            return {"kind": "shell"}
-        case Idle():
-            return {"kind": "idle"}
+        case Phase():
+            return {"kind": activity.value}
         case Waiting(reason):
             return {"kind": "waiting", "for": reason}
-        case Starting():
-            return {"kind": "starting"}
-        case _:
-            assert_never(activity)
 
 
 def wait_row(session: Session, wait: Wait) -> str:
@@ -366,7 +339,7 @@ def wait_row(session: Session, wait: Wait) -> str:
 
 def wait_json(wait: Wait) -> JsonObject:
     match wait:
-        case Dialog(reason):
+        case Waiting(reason):
             return {"kind": "dialog", "for": reason}
         case Question(line):
             return {"kind": "question", "line": line}
