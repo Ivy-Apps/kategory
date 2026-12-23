@@ -21,11 +21,11 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Artifact (Artifact, UrlKind (Pr), uriText)
+import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
 import State.Category.Graph (OpenGraph)
 import State.Protocol.Hook (Claim (..), latestClaim)
@@ -39,6 +39,7 @@ import State.Run.Event (
     Event (..),
     Session (..),
     Start (..),
+    Task (..),
     TaskRef (..),
     TaskState (..),
     artifactsOf,
@@ -49,7 +50,7 @@ import State.Run.Id (RunId)
 import State.Run.Observation (Observation (SessionEnded))
 import State.Run.Trigger (Trigger (..))
 import State.Run.Wake (sinceArmed)
-import State.Run.Work (ChildRun (..), Work (children, replaced))
+import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
@@ -201,10 +202,12 @@ then its artifacts, less the voided ones.
 -}
 namedPrs :: Lineage -> [(Url, PrClaim)]
 namedPrs lineage =
-    [ (url, if child.child.run `elem` parkedChildren plan then PrSetAside else PrReady)
+    [ ( url
+      , if child.child.run `elem` parkedChildren plan then PrSetAside else PrReady
+      )
     | plan <- plansOf lineage.state
     , child <- reverse plan.children
-    , url <- Task.finishedPrs plan {children = [child]}
+    , url <- Task.finishedPrs plan {Work.children = [child]}
     ]
         <> [ (Url (uriText uri), PrReady)
            | (_, Artifact.Url Pr uri) <- artifactsOf kept
@@ -226,7 +229,8 @@ parkedChildren plan =
 -- | Every plan of the run's fan-outs, the ones a later plan replaced after each, newest first.
 plansOf :: RunState -> [TaskWork]
 plansOf state =
-    concat [fan : map Work.asWork (reverse fan.replaced) | fan <- Map.elems state.fans]
+    concat
+        [fan : map Work.asWork (reverse fan.replaced) | fan <- Map.elems state.fans]
 
 -- | One at work, and the run it works in.
 data AtWork = AtWork {run :: RunId, who :: Who}
@@ -264,11 +268,12 @@ ended leads = case reverse leads of
     Envelope {event = Observed (SessionEnded _ _)} : _ -> True
     _ -> False
 
-{- | The session acted since its turn last ended. Only its own lines count,
-as a relay's predecessor ends its turn after its successor began.
+{- | The session acted since its turn last ended, or never ended one. Only its
+own lines count, as a relay's predecessor ends its turn after its successor
+began.
 -}
 inTurn :: [Envelope] -> Bool
-inTurn leads = any (acts . (.event)) (fromMaybe leads (sinceArmed leads))
+inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
   where
     acts = \case
         Observed _ -> False
