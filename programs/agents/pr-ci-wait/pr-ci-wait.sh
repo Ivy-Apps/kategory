@@ -13,6 +13,10 @@
 #   buckets only after a green watch: gh exits 0 on a cancelled or skipped
 #           check, so any `cancel` reads red and all `skipping` no-checks.
 #           A timed-out check is in gh's `fail` bucket: the watch exits 1.
+#           A check still pending, such as a restarted job, repeats all three
+#           steps after $retry_seconds, $tries rounds at most, then timeout.
+#
+# Known gap: a restarted job GitHub does not list yet can still read green.
 
 watch_timeout=60m
 interval_seconds=30
@@ -21,14 +25,19 @@ retry_seconds=20
 
 main() {
   local url=${1:?usage: pr-ci-wait <pr-url>}
-  local watched pr outcome
-  watched=$(watch_checks "$url")
-  pr=$(gh pr view "$url" --json state,mergeable --jq '"\(.state) \(.mergeable)"')
-  outcome=$(decide "$watched" "$pr")
-  case "$outcome" in
-    green) outcome=$(buckets "$url") ;;
-    *) ;;
-  esac
+  local round watched pr outcome
+  for ((round = 1; ; round++)); do
+    watched=$(watch_checks "$url")
+    pr=$(gh pr view "$url" --json state,mergeable --jq '"\(.state) \(.mergeable)"')
+    outcome=$(decide "$watched" "$pr")
+    case "$outcome" in
+      green) outcome=$(buckets "$url") ;;
+      *) ;;
+    esac
+    [ "$outcome" = pending ] || break
+    ((round < tries)) || { outcome=timeout && break; }
+    sleep "$retry_seconds"
+  done
   echo "ci: $outcome $url"
   [ "$outcome" = green ]
 }
@@ -68,10 +77,11 @@ decide() {
   esac
 }
 
-# A green watch's outcome from the head's check buckets.
+# A green watch's outcome from the head's check buckets, or pending: watch again.
 buckets() {
   gh pr checks "$1" --json bucket --jq '
     if any(.[]; .bucket == "cancel") then "red"
+    elif any(.[]; .bucket == "pending") then "pending"
     elif all(.[]; .bucket == "skipping") then "no-checks"
     else "green" end'
 }
