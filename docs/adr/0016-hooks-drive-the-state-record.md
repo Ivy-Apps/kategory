@@ -50,8 +50,9 @@ flowchart LR
     through.
 
   Reads, research and `state` pass. A shell command the simple reader
-  cannot follow passes: the guard is a nudge, not a sandbox. So do
-  `sh -c`, `env chief`, `then chief` and a script file that runs `chief`.
+  cannot follow passes: the guard is a nudge, not a sandbox.
+  [GUARDRAILS](../harness/GUARDRAILS.md) lists what hides a
+  subagent's `chief` from it.
 - **Read GitHub, record into the log.** `state next`, `state show` and
   every state hook read `gh pr view` for the run's PR, then append only the
   event the run waits for (`due`, [ADR 0014](0014-pure-core-event-sourced-flow.md)).

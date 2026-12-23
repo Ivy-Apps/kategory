@@ -60,32 +60,30 @@ spec = describe "State.Protocol.Caller" $ do
             stop <- forAll genStop
             other <- forAll genOtherSession
             agent <- forAll genAgent
-            let (answer, reason) = case broken of
-                    TheSession -> (chiefRun Nothing [fleet passing], NoSession)
+            let (caller, run, reason) = case broken of
+                    TheSession -> (Nothing, passing, NoSession)
                     TheFlow ->
-                        ( chiefRun (Just mine) (mapMaybe (otherFlow passing.run) [Leads Engineer])
+                        ( Just mine
+                        , passing {ofFlow = Leads Engineer}
                         , NoFleetRun mine [(passing.run, Leads Engineer)]
                         )
-                    TheUser ->
-                        ( chiefRun (Just mine) [fleet passing {by = child}]
-                        , NotUsers passing.run
-                        )
+                    TheUser -> (Just mine, passing {by = child}, NotUsers passing.run)
                     TheStop ->
-                        ( chiefRun (Just mine) [fleet passing {after = [Stopped stop]}]
+                        ( Just mine
+                        , passing {after = [Stopped stop]}
                         , RunOver passing.run (Halted stop)
                         )
                     TheEnd ->
-                        ( chiefRun (Just mine) [fleet passing {after = finish}]
-                        , RunOver passing.run Finished
-                        )
-                    TheBind ->
-                        (chiefRun (Just mine) [fleet passing {begins = []}], Unbound passing.run)
+                        (Just mine, passing {after = finish}, RunOver passing.run Finished)
+                    TheBind -> (Just mine, passing {begins = []}, Unbound passing.run)
                     TheLeader ->
-                        ( chiefRun (Just mine) [fleet (thenBound other Nothing passing)]
+                        ( Just mine
+                        , thenBound other Nothing passing
                         , LedBySession passing.run other
                         )
                     TheLead ->
-                        ( chiefRun (Just mine) [fleet (thenBound mine (Just agent) passing)]
+                        ( Just mine
+                        , thenBound mine (Just agent) passing
                         , LedBySubagent passing.run agent
                         )
             cover 2 "no session" (broken == TheSession)
@@ -97,7 +95,7 @@ spec = describe "State.Protocol.Caller" $ do
             cover 2 "another session's" (broken == TheLeader)
             cover 2 "a subagent's" (broken == TheLead)
             chiefRun (Just mine) [fleet passing] === Right passing.run
-            answer === Left reason
+            chiefRun caller [fleet run] === Left reason
 
         it "is decided by the newest bind alone, whatever binds came before" . hedgehog $ do
             passing <- forAll genPassing
@@ -149,10 +147,6 @@ spec = describe "State.Protocol.Caller" $ do
                     [(two, Leads Engineer), (one, Leads Architect), (three, Leads Fleet)]
                 )
                 `shouldBe` Left (NoFleetRun mine [(two, Leads Engineer), (one, Leads Architect)])
-
-        it "reads a replayed run of another flow as that flow's" $
-            chiefRun (Just mine) [fleet (led one) {ofFlow = Leads TenX}]
-                `shouldBe` Left (NoFleetRun mine [(one, Leads TenX)])
 
     describe "ownRun" $ do
         it "gives the session's first user's run, past runs it only bound and children" $

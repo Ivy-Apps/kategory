@@ -198,8 +198,7 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
   [strips those](https://code.claude.com/docs/en/permissions.md) before it
   matches an allow rule: `Bash(chief *)` approves `timeout 30 chief merge`.
-  It misses `sh -c`, `env chief`, `then chief`, a script file and a crashed
-  hook, so it stops mistakes only.
+  It stops mistakes only: `docs/harness/GUARDRAILS.md` lists what passes.
 - **Guard.** Part of `route`, which also runs `PreToolUse` on `Edit`,
   `Write` and `Agent`. A lead bound to no run (a role that leads a flow,
   spawned or the root session's `lead_role` as `claude --agent review-lead`

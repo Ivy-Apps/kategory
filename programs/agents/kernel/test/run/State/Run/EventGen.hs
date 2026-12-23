@@ -92,6 +92,7 @@ module State.Run.EventGen (
     gapText,
     runId,
     sessionBegun,
+    launchIn,
     absolutePath,
     uri,
     replacing,
@@ -1588,6 +1589,17 @@ started = Started start
 sessionBegun :: Trigger -> Event
 sessionBegun trigger =
     SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing)
+
+-- | An agent launched in this session.
+launchIn :: SessionId -> AgentLaunch
+launchIn session =
+    AgentLaunch
+        { repo = Repo "o" "r"
+        , worktree = absolutePath "/work/b"
+        , branch = Branch "fix/login"
+        , title = titled "Fix the login redirect"
+        , session
+        }
 
 -- | A Fuel step's event, as a root's or a request's records it: the run's level from here on.
 fuelSet :: Fuel -> Event

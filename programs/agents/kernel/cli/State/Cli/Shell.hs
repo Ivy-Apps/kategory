@@ -4286,10 +4286,10 @@ chiefRunHere = do
             >>= maybe (fleetRun run) pure . (>>= Caller.otherFlow run . (.flow))
     fleetRun run =
         wholeLog run <&> \logged ->
-            either
-                Caller.unreadable
-                (uncurry Caller.replayed)
-                (logged >>= \events -> (,events) . snd <$> replayed run events)
+            either Caller.unreadable id $ do
+                events <- logged
+                (_, state) <- replayed run events
+                pure (Caller.replayed state events)
 
 {- | Why this session is not chief, and how it can be. A run is taken over by
 @state init --resume@ run alone: its bind is read off its output.
