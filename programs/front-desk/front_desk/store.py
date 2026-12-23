@@ -43,3 +43,31 @@ def rows(cursor: sqlite3.Cursor) -> list[dict[str, object]]:
 
 def where_ids(ids: list[int]) -> str:
     return f"WHERE id IN ({', '.join('?' for _ in ids)})" if ids else ""
+
+
+def take_slot(conn: sqlite3.Connection, shelf: str) -> bool:
+    with conn:
+        taken = conn.execute(
+            "UPDATE shelves SET free = free - 1 WHERE name = ? AND free > 0", (shelf,)
+        )
+    return taken.rowcount == 1
+
+
+def give_slot(conn: sqlite3.Connection, shelf: str) -> None:
+    with conn:
+        _ = conn.execute("UPDATE shelves SET free = free + 1 WHERE name = ?", (shelf,))
+
+
+def place(conn: sqlite3.Connection, parcel_id: int, shelf: str) -> str | None:
+    """Puts a waiting parcel on `shelf` and returns the shelf it left."""
+    with conn:
+        row = conn.execute(
+            "SELECT shelf FROM parcels WHERE id = ? AND status = 'waiting'",
+            (parcel_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        _ = conn.execute(
+            "UPDATE parcels SET shelf = ? WHERE id = ?", (shelf, parcel_id)
+        )
+    return str(row["shelf"])
