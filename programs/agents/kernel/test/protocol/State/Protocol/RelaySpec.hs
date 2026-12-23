@@ -9,12 +9,14 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (Day, fromGregorian)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Flow (AgentRole (..))
+import State.FlowName (FlowName (..), flowText)
 import State.Protocol.Relay
 import State.Run.Event (
     Checkout (..),
@@ -43,6 +45,7 @@ import State.Run.EventGen (
     genVerbatim,
     genWorker,
     line,
+    runId,
     titled,
  )
 import State.Run.Fold (Standing (..))
@@ -57,7 +60,12 @@ import State.Run.SelfResume (
  )
 import State.Run.Trigger (Trigger (..))
 import State.Run.Trigger qualified as Trigger
-import State.Step.Artifact (parseNonBlank)
+import State.Step.Artifact (
+    nonBlankText,
+    parseNonBlank,
+    shellPath,
+    shellPathText,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 import Text.Read (readMaybe)
@@ -113,7 +121,7 @@ spec = describe "State.Protocol.Relay" $ do
             handover <- forAll genHandover
             successor <- forAll genSuccessor
             let handedOver = events <> [handover]
-                logged = relayLogged successor (relay RunActive Drained handedOver) handedOver
+                logged = relayLogged (const successor) (relay RunActive Drained handedOver) handedOver
                 after = handedOver <> map SelfResumed logged
             cover 5 "granted" (any isLaunch logged)
             assert (not (granted (relay RunActive Drained after)))
@@ -124,12 +132,52 @@ spec = describe "State.Protocol.Relay" $ do
             successor <- forAll genSuccessor
             agents <- forAll genAtWork
             let busy = events <> [handover]
-                first = relayLogged successor (relay RunActive (Busy agents) busy) busy
+                first = relayLogged (const successor) (relay RunActive (Busy agents) busy) busy
                 again = busy <> map SelfResumed first
-            relayLogged successor (relay RunActive (Busy agents) again) again === []
+            relayLogged (const successor) (relay RunActive (Busy agents) again) again === []
 
         it "relays nothing before any handover" $
             relay RunActive Drained [] `shouldBe` NothingToRelay
+
+    describe "sessionTitle" $ do
+        for_ titles $ \(what, flow, notes, repoName, title) ->
+            it what $
+                titleOf flow notes repoName 2 `shouldBe` title
+
+        it
+            "titles any notes path in one line that names the restart and reads as no option"
+            . hedgehog
+            $ do
+                flow <- forAll Gen.enumBounded
+                notes <- forAll genNotesPath
+                repoName <- forAll (Gen.maybe genNamePart)
+                restart <- forAll (Gen.integral (Range.linear 1 maxRestarts))
+                let title = titleOf flow notes repoName restart
+                cover 5 "a leading dash" ("/-" `Text.isInfixOf` Text.pack notes)
+                isJust (parseNonBlank title) === True
+                assert (("restart " <> Text.pack (show restart)) `Text.isInfixOf` title)
+                assert (not ("-" `Text.isPrefixOf` title))
+
+        it "titles a notes dir named <flow>-<owner>-<repo>-<slug> by its slug"
+            . hedgehog
+            $ do
+                flow <- forAll (Gen.filter (/= TenXFlow) Gen.enumBounded)
+                repoName <- forAll genNamePart
+                let namesRepo owner = ("-" <> repoName <> "-") `Text.isInfixOf` (owner <> "-" <> repoName)
+                owner <- forAll (Gen.filter (not . namesRepo) genNamePart)
+                slug <- forAll genSlug
+                let notes = "/tmp/" <> Text.intercalate "-" [flowText flow, owner, repoName, slug]
+                titleOf flow (Text.unpack notes) (Just repoName) 3 === slug <> " · restart 3"
+
+        it
+            "titles a 10x folder by its slug, its date last, whichever end the date is at"
+            . hedgehog
+            $ do
+                slug <- forAll genSlug
+                date <- Text.pack . show <$> forAll genDay
+                for_ [slug <> "-" <> date, date <> "-" <> slug] $ \folder ->
+                    titleOf TenXFlow ("/home/u/.10x/" <> Text.unpack folder) Nothing 3
+                        === slug <> " · restart 3 · " <> date
 
     describe "origin" $ do
         it "is first-wins over the log: origin (a <> b) = origin a <|> origin b"
@@ -641,6 +689,126 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
                     <> [() | Observed (WakeArmed _) <- [event]]
                 )
             )
+
+-- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
+titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
+titleOf flow notes repoName =
+    nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")
+
+-- | What a notes dir's name gives: the case, flow, notes, repo name and title.
+titles :: [(String, FlowName, FilePath, Maybe Text, Text)]
+titles =
+    [
+        ( "titles an engineer by its slug"
+        , EngineerFlow
+        , "/tmp/engineer-o-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "titles an architect by its slug"
+        , ArchitectFlow
+        , "/tmp/architect-o-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "puts a 10x's date last"
+        , TenXFlow
+        , "/home/u/.10x/run-state-2026-12-17"
+        , Nothing
+        , "run-state · restart 2 · 2026-12-17"
+        )
+    ,
+        ( "puts an old 10x folder's leading date last"
+        , TenXFlow
+        , "/home/u/.10x/2026-12-17-run-state"
+        , Nothing
+        , "run-state · restart 2 · 2026-12-17"
+        )
+    ,
+        ( "titles a 10x folder with no date by its name"
+        , TenXFlow
+        , "/home/u/.10x/run-state"
+        , Nothing
+        , "run-state · restart 2"
+        )
+    ,
+        ( "keeps a 10x slug that starts with the flow"
+        , TenXFlow
+        , "/home/u/.10x/10x-run-state-2026-12-17"
+        , Nothing
+        , "10x-run-state · restart 2 · 2026-12-17"
+        )
+    ,
+        ( "keeps no date of a 10x folder that ends in none on the calendar"
+        , TenXFlow
+        , "/home/u/.10x/run-state-2026-02-30"
+        , Nothing
+        , "run-state-2026-02-30 · restart 2"
+        )
+    ,
+        ( "keeps a date in an engineer's slug"
+        , EngineerFlow
+        , "/tmp/engineer-o-r-bump-2026-12-17"
+        , Just "r"
+        , "bump-2026-12-17 · restart 2"
+        )
+    ,
+        ( "drops only the flow with no repo"
+        , ArchitectFlow
+        , "/tmp/architect-relay-title"
+        , Nothing
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "drops an owner that is not the repo's"
+        , EngineerFlow
+        , "/tmp/engineer-some-fork-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "falls back to the run id with no slug left"
+        , EngineerFlow
+        , "/tmp/engineer-o-r-"
+        , Just "r"
+        , "0a1b2c3d · restart 2"
+        )
+    ,
+        ( "drops a slug's leading dashes"
+        , EngineerFlow
+        , "/tmp/engineer-o-r---resume"
+        , Just "r"
+        , "resume · restart 2"
+        )
+    ]
+
+-- | A notes path @state init@ accepts.
+genNotesPath :: Gen FilePath
+genNotesPath =
+    Gen.mapMaybe
+        (fmap shellPathText . shellPath . ('/' :))
+        (Gen.string (Range.linear 0 40) (Gen.element ("ab9-._/@+" :: String)))
+
+-- | An owner's or a repo's name.
+genNamePart :: Gen Text
+genNamePart = Text.intercalate "-" <$> Gen.list (Range.linear 1 3) genWord
+
+-- | A slug with no leading dash and no date at an end.
+genSlug :: Gen Text
+genSlug = Text.intercalate "-" <$> Gen.list (Range.linear 1 4) genWord
+
+-- | Letters first, so no word is part of a date.
+genWord :: Gen Text
+genWord = Text.cons <$> Gen.lower <*> Gen.text (Range.linear 0 5) Gen.alphaNum
+
+genDay :: Gen Day
+genDay =
+    fromGregorian
+        <$> Gen.integral (Range.linear 2020 2099)
+        <*> Gen.int (Range.linear 1 12)
+        <*> Gen.int (Range.linear 1 31)
 
 genSuccessor :: Gen Successor
 genSuccessor = Successor <$> nonBlank <*> nonBlank <*> nonBlank

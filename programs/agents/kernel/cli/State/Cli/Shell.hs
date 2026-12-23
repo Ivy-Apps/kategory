@@ -132,6 +132,7 @@ import State.Cli.Command (
     Exit (..),
     Failure (..),
     InitArgs (..),
+    LaunchSite (..),
     Location (..),
     NextFormat (..),
     Origin (..),
@@ -514,7 +515,7 @@ import State.Run.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
     SpawnRefusal,
-    Successor,
+    Successor (..),
  )
 import State.Run.Stall (
     Activity (..),
@@ -538,6 +539,7 @@ import State.Step.Artifact (
     ReviewTarget (..),
     Shape (..),
     epicNameText,
+    nonBlankText,
     prAddress,
     shellPathText,
     shellWord,
@@ -2804,8 +2806,8 @@ execute steps = \case
     Move target -> saying $ inWorktree (`moveRun` target)
     Tasks -> saying tasks
     HandOver handover review -> saying $ handOver steps handover review
-    RelaySuccessor successor -> saying $ relaySuccessor steps successor
-    RelayEnded -> saying relayEnded
+    RelaySuccessor site -> saying $ relaySuccessor steps site
+    RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
     ShowArtifact ref -> saying $ showArtifact ref
     ChangeGap ref change -> saying $ changeGap ref change
@@ -4215,16 +4217,25 @@ agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 {- | @state relay successor@: whether a successor session may take the
 worktree's run on ("State.Protocol.Relay"), and the launch or refusal
 logged. A refusal exits 2, as does a run with no handover left to relay.
-A launch names the directory the successor starts in ('successorDir').
+A launch names the successor's session ('Relay.sessionTitle') and the
+directory it starts in ('successorDir').
 -}
 relaySuccessor ::
-    (Shell es) => Steps -> Successor -> Eff es (Either Failure Text)
-relaySuccessor steps successor = do
+    (Shell es) => Steps -> LaunchSite -> Eff es (Either Failure Text)
+relaySuccessor steps site = do
     ran <-
         onRun
             ( \stamp run ->
                 let events = keptEvents run
                     decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
+                    started = run.state.start
+                    title =
+                        Relay.sessionTitle
+                            (runFlowName started.flow)
+                            started.notes
+                            ((.name) <$> started.repo)
+                            run.state.run
+                    successor restart = Successor (title restart) site.tmux site.platform
                  in case commit
                         stamp
                         run
@@ -4232,8 +4243,8 @@ relaySuccessor steps successor = do
                         Left refusal -> ([], Left (explainIn run.g run.state refusal))
                         Right (written, _) ->
                             ( map (.envelope) written
-                            , (,) (run.state.run, Relay.origin events, worktreeOf run.state.start run.logged)
-                                <$> relayOutcome run.state.run decided
+                            , (,) (run.state.run, Relay.origin events, worktreeOf started run.logged)
+                                <$> relayOutcome run.state.run title decided
                             )
             )
     case orNoRun ran of
@@ -4310,14 +4321,17 @@ relayBase :: Branch
 relayBase = Branch ("origin/" <> Artifact.branchText relayBranch)
 
 -- | What @state relay successor@ prints, or why it refuses.
-relayOutcome :: RunId -> Relay.Relay -> Either Failure Text
-relayOutcome run = \case
+relayOutcome ::
+    RunId -> (Natural -> NonBlank) -> Relay.Relay -> Either Failure Text
+relayOutcome run title = \case
     Relay.Relay n ->
         Right
             ( "relay: restart "
                 <> tshow n
                 <> " of run "
                 <> runIdText run
+                <> "\nsession name: "
+                <> nonBlankText (title n)
                 <> "\nresume with: "
                 <> resumeInit run
                 <> "\n"
@@ -4354,26 +4368,27 @@ relayOutcome run = \case
             , pure ("ask the user: they resume it by hand with " <> resumeInit run)
             )
 
--- | @state relay ended@: the predecessor session ended, logged once per successor launched.
-relayEnded :: (Shell es) => Eff es (Either Failure Text)
-relayEnded =
-    orNoRun
-        <$> onRun
-            ( \stamp run ->
-                case commit
-                    stamp
-                    run
-                    [ (Cli, SelfResumed step)
-                    | step <- Relay.predecessorEnded (keptEvents run)
-                    ] of
-                    Left refusal -> ([], Left (explainIn run.g run.state refusal))
-                    Right ([], _) ->
-                        ( []
-                        , Right
-                            "no successor launched since the last predecessor ended: nothing recorded\n"
-                        )
-                    Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
-            )
+{- | @state relay ended <run>@: the predecessor session ended, logged once per
+successor launched. By the run's id: the predecessor's worktree may be gone
+once it ended.
+-}
+relayEnded :: (Shell es) => RunId -> Eff es (Either Failure Text)
+relayEnded named = orNoSuchRun named <$> onRunLog end named
+  where
+    end stamp run =
+        case commit
+            stamp
+            run
+            [ (Cli, SelfResumed step)
+            | step <- Relay.predecessorEnded (keptEvents run)
+            ] of
+            Left refusal -> ([], Left (explainIn run.g run.state refusal))
+            Right ([], _) ->
+                ( []
+                , Right
+                    "no successor launched since the last predecessor ended: nothing recorded\n"
+                )
+            Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
 
 {- | @state relay await bound|idle --seconds N@: polls the worktree's run
 every 'relayPoll' until what the relay's end step waits for holds
@@ -6888,6 +6903,12 @@ orNoRun = \case
     NoRun -> Left noRun
     Ran result -> result
 
+-- | 'orNoRun' for a run the command names, wherever it runs.
+orNoSuchRun :: RunId -> Ran a -> Either Failure a
+orNoSuchRun run = \case
+    NoRun -> Left (noSuchRun run)
+    Ran result -> result
+
 noRun :: Failure
 noRun =
     Failure
@@ -7368,9 +7389,7 @@ relocated what run reopen top = do
                             Place.Refused refusal -> ([], Left (placeRefused what refusal))
         )
         run
-        <&> \case
-            NoRun -> Left (noSuchRun run)
-            Ran result -> result
+        <&> orNoSuchRun run
 
 {- | The files the run registered under its notes dir, of a kind that keeps
 its bytes, each written from its newest snapshot where the notes dir lacks

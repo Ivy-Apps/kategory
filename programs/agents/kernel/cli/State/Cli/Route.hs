@@ -111,7 +111,8 @@ stateCalls steps cwd command =
         ChangeGap _ _ -> False
         HandOver _ _ -> True
         RelaySuccessor _ -> True
-        RelayEnded -> True
+        -- It names its run, whatever directory it runs in, as a gap move does.
+        RelayEnded _ -> False
         RelayAwait _ _ -> True
         Wake _ -> True
         AwaitResumes -> True

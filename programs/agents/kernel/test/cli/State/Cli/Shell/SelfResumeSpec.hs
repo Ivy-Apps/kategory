@@ -631,6 +631,23 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         filter (`elem` ["drain_finished", "relay_refused", "successor_launched"]) events
             `shouldBe` ["relay_refused", "successor_launched"]
 
+    it "prints the session name it logs, titled by the notes dir's slug" $ \world -> do
+        modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
+        _ <-
+            succeeded =<< state world ["init", "--notes", "/tmp/engineer-o-r-relay-title"]
+        _ <- succeeded =<< state world goal
+        _ <- succeeded =<< state world userHandover
+
+        relayed <- succeeded =<< state world relaySuccessor
+
+        shown <- succeeded =<< state world ["show"]
+        take 1 (drop 1 relayed) `shouldBe` ["session name: relay-title · restart 1"]
+        shown
+            `shouldSatisfy` any
+                ( "successor launched: restart 1, session relay-title · restart 1, tmux run-1, linux"
+                    `Text.isInfixOf`
+                )
+
     it "refuses the relay of a stopped run, telling how the user reopens it" $ \world -> do
         run <- startedRun world
         drained world
@@ -654,6 +671,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
     it "logs each step of a self-resume, which state show lists" $ \world -> do
         _ <- drive world atResearch
+        run <- runOf world
         _ <- succeeded =<< hook world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
         limited world
@@ -666,7 +684,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         _ <- hook world "context" (contextAt 150 250)
         _ <- succeeded =<< state world relaySuccessor
         _ <- hook world "resume" (asSession "s2" sessionStart)
-        _ <- succeeded =<< state world ["relay", "ended"]
+        _ <- succeeded =<< state world ["relay", "ended", run]
 
         events <- loggedEvents world
         shown <- succeeded =<< state world ["show"]
@@ -679,6 +697,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                        , "predecessor_ended"
                        ]
         shown `shouldSatisfy` elem "self-resume:"
+
+    it "logs the predecessor's end from outside the run's worktree" $ \world -> do
+        run <- relayLaunched world
+        cdInto world "/"
+
+        _ <- succeeded =<< state world ["relay", "ended", run]
+
+        events <- loggedEvents world
+        filter (== "predecessor_ended") events `shouldBe` ["predecessor_ended"]
+
+    it "refuses the predecessor's end of a run it does not know" $ \world -> do
+        _ <- relayLaunched world
+
+        refused <- state world ["relay", "ended", "feedc0de"]
+
+        events <- loggedEvents world
+        (refused.code, take 1 refused.err, filter (== "predecessor_ended") events)
+            `shouldBe` (2, ["state relay: run feedc0de - no such run in the run store"], [])
 
     describe
         "start the relay's own worktree of a run launched in a bridge at origin's main"
@@ -713,7 +749,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 run <- bridgeLead world
                 _ <- succeeded =<< state world relaySuccessor
                 _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
-                _ <- succeeded =<< state world ["relay", "ended"]
+                _ <- succeeded =<< state world ["relay", "ended", run]
                 _ <- succeeded =<< state world userHandover
                 -- Gone, so a second fetch would fail and say so.
                 modifyIORef' world (\w -> w {origin = Nothing})
@@ -898,8 +934,6 @@ relaySuccessor :: [Text]
 relaySuccessor =
     [ "relay"
     , "successor"
-    , "--session-name"
-    , "engineer 1"
     , "--tmux-session"
     , "run-1"
     , "--platform"
