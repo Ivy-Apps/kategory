@@ -303,12 +303,7 @@ spec = stateSpec $ \bin hookBin -> do
                 -- One researcher spawned and handed back: where the run is then.
                 burst agent = do
                     _ <- driveOn bin repo [Record ["fleet.research"]]
-                    for_
-                        [ ("spawn", spawnedAs repo Null "researcher" agent)
-                        , ("bind", spawnResult repo Null "researcher" agent)
-                        , ("handback", reportedBy repo (worker agent "researcher") researched)
-                        ]
-                        $ \(name, event) -> succeeded =<< hook hookBin repo name event
+                    _ <- workerAt hookBin repo Null agent
                     onHub <$> (succeeded =<< state bin repo ["next"])
             bursts <- traverse burst ["a1", "a2"]
             handBacks <- length <$> eventsOf ["fleet/research.handed_back"] repo run
@@ -318,20 +313,60 @@ spec = stateSpec $ \bin hookBin -> do
             resumed <- succeeded =<< state bin repo ["next"]
             ended <- driveOn bin repo [Record ["fleet.enough"], Record ["fleet/notes.done"]]
             done <- succeeded =<< state bin repo ["next"]
-            for_ ["fleet/notes.done", "fleet.enough"] $ \event -> do
-                seqs <-
-                    succeeded
-                        =<< state bin repo ["sql", "SELECT seq FROM events WHERE type = '" <> event <> "'"]
-                succeeded =<< state bin repo ["void", Text.unpack (last seqs), "ended in error"]
+            -- Another fleet run of the store, ended too: seqs count per run.
+            other <- worktree repo "w2"
+            _ <- startedIn bin other ["--notes", repo.root </> "n2", "--flow", "fleet"]
+            _ <-
+                driveOn
+                    bin
+                    other
+                    [ Record ["fuel.set", "low"]
+                    , Record ["fleet.enough"]
+                    , Record ["fleet/notes.done"]
+                    ]
+            -- The undo query of the chief skill, then its voids.
+            undo <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        [ "sql"
+                        , "SELECT seq, type FROM events WHERE run_id = '"
+                            <> Text.unpack run
+                            <> "' AND type IN ('fleet.enough', 'fleet/notes.done') ORDER BY seq DESC"
+                        ]
+            for_ (drop 1 undo) $ \row ->
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        ["void", Text.unpack (Text.takeWhile (/= '\t') row), "ended in error"]
             reopened <- succeeded =<< state bin repo ["next"]
+            -- The query of the chief skill that finds the runs to resume.
+            live <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        [ "sql"
+                        , "SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = 'fleet' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC"
+                        ]
             let hubAt used = ["  at fleet: a branch you pick", "  Researchers: " <> used]
-            (bursts, handBacks, onHub resumed, ended, take 1 done, onHub reopened)
+            ( bursts
+                , handBacks
+                , onHub resumed
+                , ended
+                , take 1 done
+                , onHub reopened
+                , drop 1 live
+                )
                 `shouldBe` ( [hubAt "1 of 50 used, 49 left", hubAt "2 of 50 used, 48 left"]
                            , 2
                            , hubAt "2 of 50 used, 48 left"
                            , ["fleet.enough -> fleet/notes", "fleet/notes.done -> out"]
                            , ["DONE " <> Text.pack (repo.notes </> "notes.md")]
                            , hubAt "2 of 50 used, 48 left"
+                           , [run <> "\t" <> Text.pack repo.notes]
                            )
 
     it
