@@ -40,6 +40,8 @@ OTHER = "00000000-0000-4000-8000-000000000002"
 QUESTION = "**Q: Ship it now, or wait for the review?**"
 NOON = "2026-12-04T12:00:00.000Z"
 LATER = "2026-12-04T12:01:00.000Z"
+# A start time as macOS writes it; Linux writes a number.
+MACOS_START = "Fri Dec  4 12:00:00 2026"
 
 
 def record(session: str = SESSION, start: str = "100", **more: str) -> JsonObject:
@@ -58,6 +60,11 @@ def said(config: Path, *lines: JsonObject, session: str = SESSION) -> Path:
     path = config / "projects" / "-work" / f"{session}.jsonl"
     write_transcript(path, list(lines))
     return path
+
+
+def unopenable_transcript(config: Path) -> None:
+    """A directory in its place: the tests may run as root, whom no file mode stops."""
+    (config / "projects" / "-work" / f"{SESSION}.jsonl").mkdir(parents=True)
 
 
 def ask(
@@ -144,6 +151,8 @@ BROKEN: list[JsonObject | str] = [
     {"sessionId": OTHER, "cwd": "/work"},
     record(OTHER, status="pondering"),
     record(OTHER, status="waiting"),
+    record("no-uuid", status="idle"),
+    record(OTHER.replace("-", ""), status="idle"),
 ]
 
 
@@ -157,6 +166,54 @@ def test_a_broken_file_of_a_running_process_leaves_the_answer_open(
 
     assert isinstance(answer, CannotTell)
     assert (len(answer.doubts), answer.out) == (1, ())
+
+
+@pytest.mark.parametrize(
+    ("recorded", "running"),
+    [
+        ("", "100"),
+        ("100.5", "100"),
+        (MACOS_START, "100"),
+        ("100", MACOS_START),
+        ("Fri Dec  4 2026", MACOS_START),
+        ("2026-12-04T12:00:00Z", MACOS_START),
+    ],
+)
+def test_a_start_time_not_as_the_platform_writes_it_leaves_the_answer_open(
+    tmp_path: Path, recorded: str, running: str
+) -> None:
+    register(tmp_path, {7: record(start=recorded, status="idle")})
+
+    answer = ask(tmp_path, "alive", SESSION, running={7: running})
+
+    assert isinstance(answer, CannotTell)
+
+
+@pytest.mark.parametrize(
+    ("running", "answer_type"),
+    [(MACOS_START, Told), ("Fri Dec  4 12:00:01 2026", No)],
+)
+def test_a_macos_start_time_tells_a_live_session_from_a_reused_pid(
+    tmp_path: Path, running: str, answer_type: type[Answer]
+) -> None:
+    register(tmp_path, {7: record(start=MACOS_START, status="idle")})
+
+    answer = ask(tmp_path, "alive", SESSION, running={7: running})
+
+    assert isinstance(answer, answer_type)
+
+
+@pytest.mark.parametrize("name", ["session.json", "0.json", "7.tmp.json"])
+def test_a_registry_file_named_after_no_process_leaves_the_answer_open(
+    tmp_path: Path, name: str
+) -> None:
+    register(tmp_path, {})
+    _ = (tmp_path / "sessions" / name).write_text(json.dumps(record()))
+
+    answer = ask(tmp_path, "alive", SESSION, running={7: "100"})
+
+    assert isinstance(answer, CannotTell)
+    assert name in answer.doubts[0].reason
 
 
 def test_a_broken_file_hides_no_live_match(tmp_path: Path) -> None:
@@ -270,9 +327,7 @@ def test_a_session_with_no_transcript_yet_does_not_wait(tmp_path: Path) -> None:
 def test_waits_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> None:
     dialog = record(OTHER, status="waiting", waitingFor="dialog open")
     register(tmp_path, {7: "", 8: record(status="idle"), 9: dialog})
-    # A directory stands in for a transcript that cannot be opened: the tests
-    # may run as root, whom no file mode stops.
-    (tmp_path / "projects" / "-work" / f"{SESSION}.jsonl").mkdir(parents=True)
+    unopenable_transcript(tmp_path)
 
     answer = ask(tmp_path, "waits", running={7: "100", 8: "100", 9: "100"})
 
@@ -307,6 +362,14 @@ def test_a_session_that_said_nothing_has_no_last_text(tmp_path: Path) -> None:
 
     assert ask(tmp_path, "last-text", SESSION) == No()
     assert ask(tmp_path, "last-text", OTHER) == No()
+
+
+def test_a_transcript_that_cannot_be_opened_is_not_one_without_text(
+    tmp_path: Path,
+) -> None:
+    unopenable_transcript(tmp_path)
+
+    assert isinstance(ask(tmp_path, "last-text", SESSION), CannotTell)
 
 
 def only_the_tail(*newest_first: JsonObject) -> Iterator[bytes]:
@@ -407,6 +470,17 @@ def test_the_built_program_answers_for_a_real_process(tmp_path: Path) -> None:
     assert (alive.returncode, json.loads(alive.stdout)["pid"]) == (0, pid)
     assert (text.returncode, text.stdout) == (0, b"half an emoji ?\n")
     assert built(tmp_path, "alive", OTHER).returncode == 1
+
+
+def test_the_built_program_exits_2_with_the_reason_when_it_cannot_tell(
+    tmp_path: Path,
+) -> None:
+    unopenable_transcript(tmp_path)
+
+    text = built(tmp_path, "last-text", SESSION)
+
+    assert (text.returncode, text.stdout) == (2, b"")
+    assert SESSION.encode() in text.stderr
 
 
 def test_the_built_program_never_calls_its_own_failure_dead(tmp_path: Path) -> None:

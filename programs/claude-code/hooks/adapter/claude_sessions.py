@@ -28,6 +28,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from itertools import takewhile
 from pathlib import Path
@@ -45,7 +46,8 @@ from claude_adapter import (
 
 Pid = NewType("Pid", int)
 
-# When a process began, as Claude records it in `procStart`: compared as text.
+# When a process began, in the platform's words, which Claude records in
+# `procStart`: clock ticks since boot on Linux, `ps -o lstart` on macOS.
 StartTime = NewType("StartTime", str)
 
 
@@ -157,7 +159,7 @@ def run(argv: Sequence[str], config: Path, started: Started) -> Answer:
         case ["alive", text]:
             return alive(parse_session_id(text), registered(config, started))
         case ["last-text", text]:
-            return said_last(transcript_of(config, parse_session_id(text)))
+            return said_last(open_transcript(config, parse_session_id(text)))
         case ["waits", *recorded]:
             return waits(recorded, registered(config, started), config)
         case _:
@@ -196,9 +198,15 @@ def alive(session_id: SessionId, found: Sequence[Session | Unjudged]) -> Answer:
             return No()
 
 
-def said_last(transcript: Path | None) -> Answer:
-    text = None if transcript is None else newest_text(lines_backwards(transcript))
-    return No() if text is None else Told((text,))
+def said_last(transcript: Path | None | Unjudged) -> Answer:
+    match transcript:
+        case Unjudged():
+            return CannotTell((transcript,))
+        case None:
+            return No()
+        case Path():
+            text = newest_text(lines_backwards(transcript))
+            return No() if text is None else Told((text,))
 
 
 def waits(
@@ -238,15 +246,11 @@ def wait_of(
 
 
 def asked(session_id: SessionId, config: Path) -> Question | None | Unjudged:
-    try:
-        transcript = transcript_of(config, session_id)
-        if transcript is None:
-            return None
-        # lines_backwards reads a file it cannot open as an empty one.
-        transcript.open("rb").close()
-    except OSError as error:
-        return Unjudged(f"the transcript of {session_id}: {error}")
-    return open_question(lines_backwards(transcript))
+    match open_transcript(config, session_id):
+        case Path() as transcript:
+            return open_question(lines_backwards(transcript))
+        case nothing:
+            return nothing
 
 
 def open_question(newest_first: Iterable[bytes]) -> Question | None:
@@ -276,6 +280,17 @@ def question_in(text: str) -> Question | None:
     )
 
 
+def open_transcript(config: Path, session_id: SessionId) -> Path | None | Unjudged:
+    """One that opens: lines_backwards reads one that does not as an empty one."""
+    try:
+        transcript = transcript_of(config, session_id)
+        if transcript is not None:
+            transcript.open("rb").close()
+    except OSError as error:
+        return Unjudged(f"the transcript of {session_id}: {error}")
+    return transcript
+
+
 def transcript_of(config: Path, session_id: SessionId) -> Path | None:
     """The newest when a copy sits in two projects."""
     return max(
@@ -289,19 +304,28 @@ def registered(config: Path, started: Started) -> list[Session | Unjudged]:
     """Every session whose process runs, and every file that cannot be judged."""
     return [
         one
-        for path, pid in sorted(registry_files(config), key=lambda file: file[1])
-        if not isinstance(one := judge(path, pid, started(pid)), Dead)
+        # Shorter names first: by pid.
+        for path in sorted(
+            registry_files(config), key=lambda path: (len(path.name), path.name)
+        )
+        if not isinstance(one := judge_file(path, started), Dead)
     ]
 
 
-def registry_files(config: Path) -> Iterator[tuple[Path, Pid]]:
+def registry_files(config: Path) -> Iterator[Path]:
     """Claude keeps `<pid>.<hash>.key` files there too."""
-    for path in (config / "sessions").iterdir():
-        match re.fullmatch(r"([0-9]+)\.json", path.name):
-            case re.Match() as name:
-                yield path, Pid(int(name[1]))
-            case None:
-                pass
+    return (
+        path for path in (config / "sessions").iterdir() if path.name.endswith(".json")
+    )
+
+
+def judge_file(path: Path, started: Started) -> Session | Dead | Unjudged:
+    match re.fullmatch(r"([1-9][0-9]*)\.json", path.name):
+        case re.Match() as name:
+            pid = Pid(int(name[1]))
+            return judge(path, pid, started(pid))
+        case None:
+            return Unjudged(f"{path}: not named after a pid")
 
 
 def judge(
@@ -325,12 +349,31 @@ def judge(
 def parse_session(record: Json, pid: Pid, start: StartTime) -> Session | Dead:
     """What the file says of the process with this pid, which began at `start`."""
     match record:
-        case {"procStart": str(recorded)} if recorded != start:
+        case {"procStart": str(recorded)} if not same_start(recorded, start):
             return Dead()
         case {"procStart": str(), "sessionId": str(session_id), "cwd": str(cwd)}:
-            return Session(SessionId(session_id), pid, cwd, parse_activity(record))
+            return Session(
+                parse_session_id(session_id), pid, cwd, parse_activity(record)
+            )
         case _:
             raise ValueError("no procStart, sessionId or cwd")
+
+
+def same_start(recorded: str, start: StartTime) -> bool:
+    """Raises unless both have one platform's form: only then does a difference
+    prove another process."""
+    match parse_start(recorded), parse_start(start):
+        case (int() as then, int() as now) | (datetime() as then, datetime() as now):
+            return then == now
+        case _:
+            raise ValueError(f"procStart {recorded!r} is not of the form {start!r}")
+
+
+def parse_start(text: str) -> int | datetime:
+    """Linux's ticks or macOS's five words, `Fri Dec  4 12:00:00 2026`."""
+    if re.fullmatch(r"[0-9]+", text):
+        return int(text)
+    return datetime.strptime(text, "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC)
 
 
 def parse_activity(record: JsonObject) -> Activity:
