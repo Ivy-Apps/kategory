@@ -154,7 +154,7 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it "never lists a child run's own question" . hedgehog $ do
             own <- forAll (Gen.int (Range.linear 0 3))
-            childs <- forAll (Gen.int (Range.linear 0 3))
+            childAsks <- forAll (Gen.int (Range.linear 0 3))
             let asking above from count =
                     concat
                         [ forwardedTo above (from + fromIntegral n) "Which?"
@@ -165,9 +165,9 @@ spec = describe "State.Protocol.Waiting" $ do
                         (flowGraph EngineerFlow)
                         (runId "c1")
                         childLead
-                        (asking (ParentRun (runId "p1")) 10 childs)
+                        (asking (ParentRun (runId "p1")) 10 childAsks)
                         []
-            cover 30 "a child that asks" (childs > 0)
+            cover 30 "a child that asks" (childAsks > 0)
             [ open.question.qid
               | QuestionRow open <-
                     (reported [holding [child] (led "r1" start (asking TheUser 0 own)), child]).rows

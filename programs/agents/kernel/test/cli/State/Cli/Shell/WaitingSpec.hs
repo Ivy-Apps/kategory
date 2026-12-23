@@ -1,7 +1,7 @@
 -- | @state report waiting@ over the runs of the double store.
 module State.Cli.Shell.WaitingSpec (spec) where
 
-import Control.Monad (void, (<=<))
+import Control.Monad ((<=<))
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -89,8 +89,8 @@ spec = before newWorld . describe "state report waiting" $ do
                     (\qid -> succeeded =<< state world ["dump", runPart qid])
                     [first, second]
         earlier <- dumps
-        mapM_ (void . waiting world) [[], [codeFor "A" first]]
-        earlier `shouldSatisfy` all (not . null)
+        mapM_ (waiting world) [[], [codeFor "A" first]]
+        earlier `shouldSatisfy` (not . any null)
         dumps >>= (`shouldBe` earlier)
 
 -- | The report's rows, each as its cells.
