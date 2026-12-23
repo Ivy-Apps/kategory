@@ -2593,10 +2593,14 @@ data CommandRefusal
     | {- | The step's end, a review's @review_plan.done@ or a pr-review's
       @owners.done@, that leaves these skeptics' causes with no reviewer
       to answer for them ('Cause.unownedCauses'), and the slots planted on
-      the lanes their owners name ('Log.slotReadsText'). The fold takes it,
-      so a log older than owners still replays.
+      the lanes their owners name, each with the shards it reads
+      ('Log.slotShards'). The fold takes it, so a log older than owners
+      still replays.
       -}
-      UnownedCauses EventName (NonEmpty Cause.Unowned) [Text]
+      UnownedCauses
+        EventName
+        (NonEmpty Cause.Unowned)
+        [(Review.Slot, Maybe (NonEmpty Log.Shard))]
     | {- | A shard added or dropped, or a path deferred, away from
       @review_plan@: its reviewers are planted as that step ends, so a plan
       changed later has none.
@@ -2952,7 +2956,9 @@ explainRefusal g strict fuel at = \case
                 <> Text.intercalate ", " (map unownedText (toList unowned))
                 <> case sameLane of
                     [] -> ""
-                    _ : _ -> "; planted on the same lane: " <> Text.intercalate ", " sameLane
+                    _ : _ ->
+                        "; planted on the same lane: "
+                            <> Text.intercalate ", " (map (uncurry Log.slotReadsText) sameLane)
             )
             ( unowned >>= \cause ->
                 let cid = Cause.causeIdText (unownedId cause)

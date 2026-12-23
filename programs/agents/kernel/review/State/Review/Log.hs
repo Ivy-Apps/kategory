@@ -466,9 +466,9 @@ slotShards log' slot =
 {- | A slot and the shards it reads ('slotShards'), as in
 @house-rules\@ui (shards ui and api)@: the slot alone on the whole diff.
 -}
-slotReadsText :: ReviewLog -> Slot -> Text
-slotReadsText log' slot =
-    slotText slot <> case slotShards log' slot of
+slotReadsText :: Slot -> Maybe (NonEmpty Shard) -> Text
+slotReadsText slot reads' =
+    slotText slot <> case reads' of
         Nothing -> ""
         Just (shard :| []) -> " (shard " <> shardIdText shard.id <> ")"
         Just shards@(_ :| _ : _) ->

@@ -47,6 +47,7 @@ module State.Run.Fold (
     Agreed (..),
     upward,
     forwardRefused,
+    retagged,
     Refusal (..),
     Break (..),
     Barred (..),
@@ -3337,6 +3338,7 @@ heldIn g place node = case (innermost g place, node) of
     (Just _, Out) -> False
     (Just _, Exit) -> False
 
+-- | A question in triage raised to 'Security'.
 retagged :: RunState -> QId -> Either Refusal RunState
 retagged state qid = do
     question <- (.question) <$> forTriage qid state.pending
@@ -3408,7 +3410,10 @@ byRow :: RunState -> Asking -> Triaging
 byRow state asking = case Ask.authority rung kind of
     Ask.Forwards -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry | retrySpent state asking.from -> ForwardsOnly
-    Ask.AnswersIf _ -> ruledOrPassed
+    Ask.AnswersIf Ask.OneRetry -> ruledOrPassed
+    Ask.AnswersIf Ask.RuleTest -> ruledOrPassed
+    Ask.AnswersIf Ask.FitsBreakdown -> ruledOrPassed
+    Ask.AnswersIf Ask.ObviousOrAnswered -> ruledOrPassed
     Ask.Answers -> ruledOrPassed
     Ask.NeverAsked -> ruledOrPassed
   where
