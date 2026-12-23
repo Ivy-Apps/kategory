@@ -2,7 +2,7 @@
 module State.Cli.Shell.WaitingSpec (spec) where
 
 import Control.Monad ((<=<))
-import Data.IORef (IORef, modifyIORef')
+import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (nominalDay)
@@ -152,10 +152,9 @@ askedIn world name = do
 askedInOther :: IORef World -> Text -> IO Text
 askedInOther world name = ofRepo world name >> inOtherRun world (askedToUser world)
 
--- | Runs started from now on are in this repo.
+-- | Runs started from now on are in the repo @o/<name>@.
 ofRepo :: IORef World -> Text -> IO ()
-ofRepo world name =
-    modifyIORef' world (\w -> w {origin = Just ("https://github.com/o/" <> name)})
+ofRepo world name = withOrigin world ("https://github.com/o/" <> name)
 
 askedToUser :: IORef World -> IO Text
 askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]

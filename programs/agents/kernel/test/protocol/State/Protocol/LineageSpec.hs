@@ -18,6 +18,7 @@ import State.Protocol.LineageGen (
     engineer,
     finished,
     later,
+    leadSession,
     led,
     member,
     note,
@@ -209,10 +210,10 @@ spec = describe "State.Protocol.Lineage" $ do
             tracked <- forAll genPr
             status <-
                 forAll (Gen.element [InCi tracked, InReview tracked, Event.Merged tracked])
-            named <- forAll (Gen.list (Range.linear 0 4) genPr)
+            named <- forAll (Gen.list (Range.constant 0 4) genPr)
             let prs =
                     map
-                        (Text.toLower . urlText . fst)
+                        (lowerUrl . fst)
                         ( claims
                             ( tenX
                                 [TaskMoved (refTo "t1") status]
@@ -224,17 +225,35 @@ spec = describe "State.Protocol.Lineage" $ do
             cover 20 "one PR in two spellings" (length (nub (tracked : named)) > length prs)
 
             prs === nub prs
-            assert (all ((`elem` prs) . Text.toLower . urlText) (tracked : named))
+            assert (all ((`elem` prs) . lowerUrl) (tracked : named))
 
     describe "heldAcross" $ do
         it
             "gives a PR to the root that worked or stopped last, not to the newest created"
             $ map
-                across
+                (map fst . across)
                 [ [later 10 (onRound "r1" one []), engineer "r2" (ready one)]
                 , [engineer "r1" (ready one), onRound "r2" one (replicate 5 note)]
                 ]
-                `shouldBe` [[(runId "r1", PrWorking)], [(runId "r1", PrReady)]]
+                `shouldBe` [[runId "r1"], [runId "r1"]]
+
+        it "claims a PR as working under a live root's round, whichever root moved last" $
+            [ across
+                [onRound "r1" one events, later 10 (tenX [TaskMoved (refTo "t1") status] [])]
+            | (events, status) <-
+                [ ([], InReview one)
+                , ([stopped], InReview one)
+                , (ready one, InReview one)
+                , ([], Event.Merged one)
+                ]
+            ]
+                `shouldBe` map
+                    (\claim -> [(run, claim)])
+                    [PrWorking, PrReady, PrReady, PrMerged]
+
+        it "keeps a PR ready that another live root only names" $
+            across [engineer "r1" (ready one), later 10 (engineer "r2" [artifact])]
+                `shouldBe` [(runId "r1", PrReady)]
 
         it
             "gives a PR to the root that works on it, not to one that moved later and only names it"
@@ -249,12 +268,22 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [(runId "r2", PrMerged)]
 
         it "answers the same in any order of the roots" . hedgehog $ do
-            roots <- forAll (Gen.list (Range.linear 0 4) genHolding)
+            roots <- forAll (Gen.list (Range.constant 0 4) genHolding)
             let members = zipWith holderOf [1 :: Int ..] roots
             order <- forAll (Gen.shuffle [0 .. length members - 1])
             cover 20 "one PR of two roots" (length (across members) < length members)
 
             across (map (members !!) order) === across members
+
+        it "claims every PR a live root works on as working" . hedgehog $ do
+            roots <- forAll (Gen.list (Range.constant 0 4) genHolding)
+            let prs = map snd (heldAcross (map rootOf (zipWith holderOf [1 :: Int ..] roots)))
+                claimed claim = Set.fromList [lowerUrl pr.url | pr <- prs, pr.claim == claim]
+                worked = Set.fromList [lowerUrl url | (holds, url, _) <- roots, worksOn holds]
+            cover 10 "a PR worked on" (not (null worked))
+            cover 10 "a PR handed over" (not (null (claimed PrReady)))
+
+            claimed PrWorking === worked
 
     describe "PrClaim" $ do
         it "is associative" . hedgehog $ do
@@ -281,11 +310,15 @@ spec = describe "State.Protocol.Lineage" $ do
         it "sees a relay's successor, whose predecessor ends after it began" $
             workingBy [b bound, a armed, a sessionEnd] `shouldBe` [Turn]
 
-        it "sees nobody once the session ended, its open spans too, until it is resumed" $
-            map
+        it
+            "sees nobody once the session ended, nor a span it left open once it is resumed"
+            $ map
                 workingBy
-                [[a fixer, a sessionEnd], [a fixer, a sessionEnd, a restarted, a armed]]
-                `shouldBe` [[], [span' run 2 "fixer"]]
+                [ [a fixer, a sessionEnd]
+                , [a fixer, a sessionEnd, a restarted, a armed]
+                , [a fixer, a sessionEnd, a restarted, a fixer, a armed]
+                ]
+                `shouldBe` [[], [], [span' run 5 "fixer"]]
 
         it
             "sees no span of a session another one took over from, but its own and a returned one's"
@@ -345,7 +378,7 @@ spec = describe "State.Protocol.Lineage" $ do
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
     artifact = artifactOf one
     registered = finishedNaming one
-    a = (SessionId "a",)
+    a = (leadSession,)
     b = (SessionId "b",)
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
@@ -360,9 +393,19 @@ genPr = do
     number <- Gen.element ["1", "2"]
     pure (Event.Url ("https://github.com/" <> owner <> "/api/pull/" <> number))
 
+lowerUrl :: Event.Url -> Text
+lowerUrl = Text.toLower . urlText
+
 -- | How a root holds its PR.
 data Holds = AtDraft | AtReady | OnRound | Registered
     deriving stock (Bounded, Enum, Show)
+
+worksOn :: Holds -> Bool
+worksOn = \case
+    AtDraft -> True
+    OnRound -> True
+    AtReady -> False
+    Registered -> False
 
 -- | How a root holds which PR, and how much later than the others it began.
 genHolding :: Gen (Holds, Event.Url, Int)

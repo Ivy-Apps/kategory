@@ -3,8 +3,6 @@ it may repeat, with the link that makes it the new gap's root.
 -}
 module State.Cli.Shell.RecordGapSpec (spec) where
 
-import Data.IORef (IORef, modifyIORef')
-import Data.Text (Text)
 import State.Cli.Shell.World
 import State.Cli.SimilarGaps (alike, similarIn)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
@@ -67,7 +65,3 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
   where
     timeout = "ghcid session dies idle timeout"
     idle = ("ghcid session dies idle" <>)
-
--- | Runs started from now on name this remote's repository.
-withOrigin :: IORef World -> Text -> IO ()
-withOrigin world url = modifyIORef' world (\w -> w {origin = Just url})

@@ -32,6 +32,7 @@ import State.Protocol.Waiting (
 import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
 import State.Run.Event (SessionId (..))
 import State.Run.Id (runIdText)
+import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Stall (stallAfter)
 import State.Show (tshow)
 import State.Step.Artifact (Url, repoText, urlText)
@@ -145,9 +146,10 @@ dueText = \case
     DueLater -> "parked"
 
 endingText :: Ending -> Text
-endingText = \case
-    EndFinished -> "finished"
-    EndStopped -> "stopped"
+endingText =
+    statusName . \case
+        EndFinished -> FinishedCase
+        EndStopped -> StoppedCase
 
 every :: (Bounded a, Enum a) => [a]
 every = [minBound ..]

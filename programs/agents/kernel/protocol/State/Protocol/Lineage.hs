@@ -22,11 +22,12 @@ module State.Protocol.Lineage (
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty, prependList)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
+import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
@@ -141,19 +142,38 @@ heldPrs :: Lineage -> [HeldPr]
 heldPrs = map (.pr) . Map.elems . held
 
 {- | The 'heldPrs' of these roots, in any order, one per PR: with the root
-whose 'Grip' on it is the firmest, its claim joined with the others'. Of
-equals, the root that moved last ('lastMoved'), then the greater run id.
+whose 'Grip' on it is the firmest. Of equals, the root that moved last
+('lastMoved'), then the greater run id.
+
+The claim is that root's, but for two: a merge any root logged wins, then the
+work of any root that goes on and holds the PR as firmly. So a round hides a
+ready PR until it hands it over or its run is over, an abandoned one too: a
+hidden PR costs a look, one merged mid-round costs the round.
 -}
 heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
 heldAcross roots =
-    Map.elems
-        ( fmap (.pr)
-            <$> Map.unionsWith firmest [(root,) <$> held root | root <- lastFirst]
+    map
+        settled
+        ( Map.elems
+            ( Map.unionsWith
+                (<>)
+                [NonEmpty.singleton . (root,) <$> held root | root <- lastFirst]
+            )
         )
   where
     lastFirst = sortOn (\root -> Down (lastMoved root.logged, root.state.run)) roots
-    firmest (root, left) (older, right) =
-        (if right.grip > left.grip then older else root, left `outweighs` right)
+    settled holders = (owner, firmest.pr {claim = sconcat (working `prependList` claims)})
+      where
+        firmestFirst = NonEmpty.sortWith (Down . (.grip) . snd) holders
+        (owner, firmest) = NonEmpty.head firmestFirst
+        claims = (.pr.claim) . snd <$> firmestFirst
+        working =
+            [ PrWorking
+            | (root, Gripped grip pr) <- toList holders
+            , grip == firmest.grip
+            , pr.claim == PrWorking
+            , not (Fold.over root.state)
+            ]
 
 {- | When the run last worked or stopped, which is when a run over got over:
 later lines, as a gap sweep's, change nothing of that.
@@ -373,13 +393,19 @@ endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest
   where
     newest logged =
         Map.fromList
-            [ (session, (line.ts, ends line.event))
+            [ (session, (line.ts, (session, line.seq) `elem` sessionEnds logged))
             | line <- toList logged
             , Just session <- [line.session]
             ]
-    ends = \case
-        Observed (SessionEnded _ _) -> True
-        _ -> False
+
+-- | Each end of a session this log holds, and its seq.
+sessionEnds :: NonEmpty Envelope -> [(SessionId, Natural)]
+sessionEnds logged =
+    [ (session, line.seq)
+    | line <- toList logged
+    , Observed (SessionEnded _ _) <- [line.event]
+    , Just session <- [line.session]
+    ]
 
 -- | The run's lines that the session leading it wrote. Nothing when none leads it.
 leadLines :: NonEmpty Envelope -> Maybe [Envelope]
@@ -493,17 +519,21 @@ openIn lineage =
             ((`notElem` lostSpans lineage.logged) . (.child))
             (Fold.ledger (graphOf (runFlowName lineage.state.start.flow)) lineage.state)
 
-{- | The spans another session started before the one that leads the run now
-bound it: their agents went with that session. A @restarted@ line closes most,
-but none is logged when only agents no drain waits on, as a fixer, were open.
+{- | The spans whose agents went with their session: it ended after it started
+them, though it may be resumed since, or it is not the one that leads the run
+now, which bound it later. A @restarted@ line closes most, but none is logged
+when only agents no drain waits on, as a fixer, were open.
 -}
 lostSpans :: NonEmpty Envelope -> [ChildId]
 lostSpans logged =
     [ SpanChild (SpanId line.seq)
-    | Just claim <- [latestClaim logged]
-    , line <- toList logged
-    , line.seq < claim.seq
+    | line <- toList logged
     , SpanStarted _ <- [line.event]
     , Just session <- [line.session]
-    , session /= claim.session
+    , any (endsAfter session line.seq) ends
+        || any (takesOver session line.seq) (latestClaim logged)
     ]
+  where
+    ends = sessionEnds logged
+    endsAfter session started (ended, end) = ended == session && end > started
+    takesOver session started claim = claim.session /= session && claim.seq > started

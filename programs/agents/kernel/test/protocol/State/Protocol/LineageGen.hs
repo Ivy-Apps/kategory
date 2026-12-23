@@ -7,6 +7,7 @@ module State.Protocol.LineageGen (
     onRound,
     tenX,
     led,
+    leadSession,
     leadTranscript,
     sessionBy,
     sessionEnd,
@@ -72,14 +73,19 @@ tenX :: [Event] -> [Member] -> Member
 tenX events =
     readFrom TenXFlow (tenXLog (plainTask "t1" [] :| [plainTask "t2" []]) events)
 
--- | An engineer run that session @a@ bound, then these sessions' lines: the first is at seq 2.
+-- | An engineer run that 'leadSession' bound, then these sessions' lines: the first is at seq 2.
 led :: RunId -> Start -> [(SessionId, Event)] -> Member
 led of' from events =
     readFrom EngineerFlow (NonEmpty.zipWith by (0 :| [1 ..]) logged) []
   where
-    logged = (lead, Started from) :| (lead, sessionBy (ByInit Nothing)) : events
-    lead = SessionId "a"
+    logged =
+        (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))
+            : events
     by n (session, event) = (lineOf of' n event) {session = Just session}
+
+-- | The session that leads a run of 'led'.
+leadSession :: SessionId
+leadSession = SessionId "a"
 
 -- | Where every session of these runs writes its transcript.
 leadTranscript :: AbsPath

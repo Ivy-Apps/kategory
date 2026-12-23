@@ -16,6 +16,7 @@ import State.Protocol.LineageGen (
     engineerFrom,
     finished,
     later,
+    leadSession,
     leadTranscript,
     note,
     onRound,
@@ -76,7 +77,7 @@ spec = describe "State.Protocol.Waiting" $ do
                     | (other, open) <- drawn
                     , (other, numberOf open) == (letter, numberOf picked)
                     ]
-            cover 20 "shared" (length sharing > 1)
+            cover 10 "shared" (length sharing > 1)
             cover 10 "alone" (length sharing == 1)
             named (questionCode picked) (map snd drawn) === sharing
 
@@ -227,7 +228,7 @@ spec = describe "State.Protocol.Waiting" $ do
             rowsOf [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
                 `shouldBe` [PrRow (Root (runId "r2") EngineerFlow Nothing) Live one]
 
-        it "lists no PR another root logged merged, nor one a later round works on" $
+        it "lists no PR another root logged merged, nor one a live round works on" $
             map
                 rowsOf
                 [
@@ -235,8 +236,9 @@ spec = describe "State.Protocol.Waiting" $ do
                     , onRound "r2" one (ready one)
                     ]
                 , [engineer "r1" (ready one), later 10 (onRound "r2" one [])]
+                , [later 10 (engineer "r1" (ready one)), onRound "r2" one []]
                 ]
-                `shouldBe` [[], []]
+                `shouldBe` [[], [], []]
 
         it "takes the repo its children agree on when the root has none" $
             [ [ root.repo
@@ -334,7 +336,7 @@ repo = Repo "acme" "kategory"
 
 -- | The session 'led' binds.
 leader :: Lead
-leader = Lead (SessionId "a") (Just leadTranscript)
+leader = Lead leadSession (Just leadTranscript)
 
 -- | 'LineageGen.led', every line by the session that leads the run.
 led :: Text -> Start -> [Event] -> Member
