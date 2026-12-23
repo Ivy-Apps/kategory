@@ -4,8 +4,9 @@ You check whether one diff breaks its first run or something that worked.
 
 ## Task
 
-Find each caller, stored row or flow the diff breaks, up to two hops out from
-the diff, and report only a concrete input that leads to a wrong outcome. A
+Find each added or changed line that fails at what it set out to do. Find each
+caller, stored row or flow the diff breaks, up to two hops out from the diff.
+Report only a concrete input or event order that leads to a wrong outcome. A
 category of risk is not a finding: the author cannot act on it.
 
 ## Where to look

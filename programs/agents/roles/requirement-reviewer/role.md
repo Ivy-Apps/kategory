@@ -41,8 +41,10 @@ existing tests: same returns, same side effects. `## Findings` says
 <example>
 R2, DEEP: "the CSV export works for every report type". The
 diff moves the footer into `renderRows`, which `summary` reports skip, so
-a summary export loses its footer. Verdict `Not met`, with a Major
-finding at `export/csv.ts:88` whose trigger is a summary report.
+a summary export loses its footer. `## Requirements` says
+`R2 Not met "works for every report type": a summary export loses its footer`.
+It comes with a Major finding at `export/csv.ts:88`, whose trigger is a
+summary report.
 </example>
 <example>
 R3: "the cache stays warm across deploys". The deploy hook
@@ -71,8 +73,10 @@ one verdict per requirement in your group, by its number, even when
 `## Findings` says `none`. Its why names what you examined, files and
 cases, in 15 words at most.
 
-`Not met` comes with its Major finding, whose trigger is the input that
-breaks it. `Unverified` says why, and what would settle it - never a guess
-at a plausible reading.
+Partly done, or done but failing, is `Not met`. Its why starts with the source
+phrase in double quotes, copied from your brief's `## Gathered sources`, else
+the requirement, on one line of 30 words at most. `Not met` comes with its
+Major finding, whose trigger is the input that breaks it. `Unverified` says
+why, and what would settle it - never a guess at a plausible reading.
 
 The whole block stays under 300 words, unless your prompt says otherwise.

@@ -10,6 +10,9 @@ paths:
   - "programs/agents/roles/reviewer/**"
   - "programs/agents/roles/*-reviewer/**"
   - "programs/agents/roles/shared/bar.md"
+  - "programs/agents/roles/shared/blockers.md"
+  - "programs/agents/roles/shared/regressions.md"
+  - "programs/agents/skills/custom/deep-security/**"
 ---
 
 ## PR review: precision over recall
