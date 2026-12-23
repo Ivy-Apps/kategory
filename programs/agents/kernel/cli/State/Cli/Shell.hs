@@ -5095,16 +5095,26 @@ ownersRefusal state = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
 
--- | The causes the step's end @done@ leaves with no owner among @planted@.
+{- | The causes the step's end @done@ leaves with no owner among @planted@,
+and what each planted slot on a lane they name reads.
+-}
 unownedAt :: EventName -> RunState -> Set Review.Slot -> Maybe CommandRefusal
 unownedAt done state planted =
-    UnownedCauses done
+    (\unowned -> UnownedCauses done unowned (sameLane unowned))
         <$> nonEmpty
             ( Cause.unownedCauses
                 (Cause.causes state.review.causes)
                 state.review.owners
                 planted
             )
+  where
+    -- Descending, as 'ReviewLog.shardOrder' lists the shards.
+    sameLane unowned =
+        [ ReviewLog.slotReadsText state.review slot
+        | slot <- Set.toDescList planted
+        , Just on <- [Cause.laneSlot slot]
+        , on.lane `elem` [owner.lane | Cause.NotPlanted _ owner <- toList unowned]
+        ]
 
 -- | A slice's move as @state slice@ spells it, its version after a spawn.
 sliceMoveText :: SliceMove -> Text

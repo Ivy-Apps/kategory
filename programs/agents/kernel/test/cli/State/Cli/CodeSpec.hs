@@ -546,7 +546,7 @@ samplesWith given =
 
 -- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
 ownersVariants :: [CommandRefusal]
-ownersVariants = [UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| [])]
+ownersVariants = [UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []]
 
 -- | The refusals that share a code with a constructor sample: every other hatch a strict run refuses.
 hatchVariants :: [CommandRefusal]
@@ -591,6 +591,7 @@ constructorSamples given =
                             (Cause.LaneSlot BlockersLane (Planned (shardId "api")))
                        ]
                 )
+                ["blockers@ui (shard ui)"]
            , ShardOutsidePlan
            , OwnerOutsidePlan
            , StrictHatch Override

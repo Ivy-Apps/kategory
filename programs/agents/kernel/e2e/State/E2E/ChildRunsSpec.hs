@@ -158,6 +158,35 @@ spec = stateSpec $ \bin _hookBin -> do
                 workers <- eventsOf ["worker_handed_back"] repo parent
                 length workers `shouldBe` 0
 
+        it
+            "takes the READY of a child whose PR merged first, and refuses it under another PR"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                _ <- succeeded =<< state bin repo ["record", "spawning", "t1"]
+                w1 <- worktree repo "w1"
+                c1 <- childRun bin w1 parent "n1" "t1"
+                _ <-
+                    succeeded
+                        =<< state bin repo ["record", "task", "t1", "merged", Text.unpack prUrl]
+                let ready url = Text.unpack (Text.unlines ["READY " <> url, "Run: " <> c1])
+                other <- stateIn bin repo (ready (prUrl <> "0")) ["handback", "engineer"]
+                same <- stateIn bin repo (ready prUrl) ["handback", "engineer"]
+                shown <- succeeded =<< state bin repo ["show"]
+
+                (other.code, same.code, filter ("task t1" `Text.isInfixOf`) shown)
+                    `shouldBe` ( 2
+                               , 0
+                               ,
+                                   [ "task t1: child "
+                                        <> c1
+                                        <> " finished: "
+                                        <> prUrl
+                                        <> ", PR merged "
+                                        <> prUrl
+                                        <> ", tries 1"
+                                   ]
+                               )
+
         -- The reviewer's probe p6: a stack reordered in place.
         it
             "restacks a task onto a later one once its deps change, a cycle refused with no write"

@@ -97,9 +97,6 @@ import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
 import State.Review.Packet (fenced, packet, readerSources, verifierText)
 import State.Review.Reviewer (
-    Depth (..),
-    LockedReviewer (..),
-    Reviewer (..),
     ReviewerId (..),
     originText,
  )
@@ -656,8 +653,7 @@ reviewDirLine = \case
     _ -> []
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, a deep blockers reviewer's
-security references, where it reads the diff, in a pr-review which lines a
+spawn and hand-back hooks read, what it reviews, where it reads the diff, in a pr-review which lines a
 finding may name, a group's requirements file, the duties it carries for
 lanes the plan left out ('Reviewer.duties'), its slot's packet, then the
 step's where the run is. Whole without the lead's prompt. Refused for a
@@ -684,7 +680,6 @@ reviewerBrief steps g state agent slot = do
             ( [ Reviewer.briefPrefix <> " " <> slotText slot
               , "Reviews: " <> originText found.reviewer
               ]
-                <> securityLines found.reviewer
                 <> reviewDirLine (Log.diffOf state.review)
                 <> onDiffLine state.start.flow
                 <> requirementsLine slot.reviewer
@@ -702,18 +697,6 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
-    -- Every reference, as the kernel knows the tier, not which of them the diff touches.
-    securityLines = \case
-        Locked (Blockers Deep) ->
-            "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
-                : securityReferences steps
-        Locked (Blockers Standard) -> []
-        Locked Regressions -> []
-        Locked HouseRules -> []
-        Locked DataModel -> []
-        Locked Scream -> []
-        Locked Tests -> []
-        Grouped _ _ -> []
     -- A pr-review drops a finding placed outside the diff's hunks.
     onDiffLine = \case
         Reviews PrReview _ ->
