@@ -596,6 +596,31 @@
       }
     },
     {
+      "event": "SubagentStop",
+      "keys": [
+        "agent_id",
+        "agent_transcript_path",
+        "agent_type",
+        "background_tasks",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe",
+      "last_assistant_message": "PROBE-HANDBACK HANDBACK-TAG"
+    },
+    {
       "event": "PostToolUse",
       "keys": [
         "agent_id",
@@ -626,29 +651,6 @@
         "message",
         "success"
       ]
-    },
-    {
-      "event": "SubagentStop",
-      "keys": [
-        "agent_id",
-        "agent_transcript_path",
-        "agent_type",
-        "background_tasks",
-        "context_window",
-        "cwd",
-        "effort",
-        "hook_event_name",
-        "model",
-        "permission_mode",
-        "prompt_id",
-        "session_crons",
-        "session_id",
-        "stop_hook_active",
-        "transcript_path"
-      ],
-      "cwd": "sub",
-      "hook_runs_in_cwd": true,
-      "agent_type": "probe"
     },
     {
       "event": "PostToolUse",
@@ -689,6 +691,7 @@
         "harnessSectionHash",
         "harnessTailCount",
         "prompt",
+        "reportPointer",
         "resolvedModel",
         "status",
         "toolStats",
@@ -769,7 +772,7 @@
         "subagent_type": "probe-failing",
         "run_in_background": false
       },
-      "error_first_line": "Agent terminated early due to an API error: API Error: 400 the probe's failing subagent fails every request (error type unknown, HTTP 400, request id <request id>, model sent to the API: claude-opus-5-5)"
+      "error_first_line": "Agent terminated early due to an API error: API Error: 400 the probe's failing subagent fails every request (error type unknown, HTTP 400, request id <request id>, model sent to the API: claude-opus-5-6)"
     },
     {
       "event": "PreToolUse",
@@ -836,6 +839,7 @@
         "harnessSectionHash",
         "harnessTailCount",
         "prompt",
+        "reportPointer",
         "resolvedModel",
         "status",
         "toolStats",
@@ -918,7 +922,8 @@
       ],
       "cwd": ".",
       "hook_runs_in_cwd": true,
-      "agent_type": ""
+      "agent_type": "",
+      "last_assistant_message": "<summary>The probe ran.</summary>"
     },
     {
       "event": "SessionStart",
@@ -1061,6 +1066,7 @@
             "harnessSectionHash",
             "harnessTailCount",
             "prompt",
+            "reportPointer",
             "resolvedModel",
             "status",
             "toolsUsed",
@@ -1234,6 +1240,31 @@
           }
         },
         {
+          "event": "SubagentStop",
+          "keys": [
+            "agent_id",
+            "agent_transcript_path",
+            "agent_type",
+            "background_tasks",
+            "context_window",
+            "cwd",
+            "effort",
+            "hook_event_name",
+            "last_assistant_message",
+            "model",
+            "permission_mode",
+            "prompt_id",
+            "session_crons",
+            "session_id",
+            "stop_hook_active",
+            "transcript_path"
+          ],
+          "cwd": "sub",
+          "hook_runs_in_cwd": true,
+          "agent_type": "probe-sublead",
+          "last_assistant_message": "PROBE-SUBLEAD-HANDBACK HANDBACK-TAG"
+        },
+        {
           "event": "PostToolUse",
           "keys": [
             "agent_id",
@@ -1264,29 +1295,6 @@
             "message",
             "success"
           ]
-        },
-        {
-          "event": "SubagentStop",
-          "keys": [
-            "agent_id",
-            "agent_transcript_path",
-            "agent_type",
-            "background_tasks",
-            "context_window",
-            "cwd",
-            "effort",
-            "hook_event_name",
-            "model",
-            "permission_mode",
-            "prompt_id",
-            "session_crons",
-            "session_id",
-            "stop_hook_active",
-            "transcript_path"
-          ],
-          "cwd": "sub",
-          "hook_runs_in_cwd": true,
-          "agent_type": "probe-sublead"
         }
       ]
     },
@@ -1350,6 +1358,31 @@
           }
         },
         {
+          "event": "SubagentStop",
+          "keys": [
+            "agent_id",
+            "agent_transcript_path",
+            "agent_type",
+            "background_tasks",
+            "context_window",
+            "cwd",
+            "effort",
+            "hook_event_name",
+            "last_assistant_message",
+            "model",
+            "permission_mode",
+            "prompt_id",
+            "session_crons",
+            "session_id",
+            "stop_hook_active",
+            "transcript_path"
+          ],
+          "cwd": "sub",
+          "hook_runs_in_cwd": true,
+          "agent_type": "probe-resumed",
+          "last_assistant_message": "PROBE-FIRST-HANDBACK HANDBACK-TAG"
+        },
+        {
           "event": "PostToolUse",
           "keys": [
             "agent_id",
@@ -1380,29 +1413,6 @@
             "message",
             "success"
           ]
-        },
-        {
-          "event": "SubagentStop",
-          "keys": [
-            "agent_id",
-            "agent_transcript_path",
-            "agent_type",
-            "background_tasks",
-            "context_window",
-            "cwd",
-            "effort",
-            "hook_event_name",
-            "model",
-            "permission_mode",
-            "prompt_id",
-            "session_crons",
-            "session_id",
-            "stop_hook_active",
-            "transcript_path"
-          ],
-          "cwd": "sub",
-          "hook_runs_in_cwd": true,
-          "agent_type": "probe-resumed"
         },
         {
           "event": "SubagentStart",
@@ -1445,7 +1455,8 @@
           ],
           "cwd": "sub",
           "hook_runs_in_cwd": true,
-          "agent_type": "probe-resumed"
+          "agent_type": "probe-resumed",
+          "last_assistant_message": "PROBE-NO-HANDBACK"
         },
         {
           "event": "PreToolUse",
@@ -1472,6 +1483,31 @@
           "input": {
             "message": "PROBE-SECOND-HANDBACK"
           }
+        },
+        {
+          "event": "SubagentStop",
+          "keys": [
+            "agent_id",
+            "agent_transcript_path",
+            "agent_type",
+            "background_tasks",
+            "context_window",
+            "cwd",
+            "effort",
+            "hook_event_name",
+            "last_assistant_message",
+            "model",
+            "permission_mode",
+            "prompt_id",
+            "session_crons",
+            "session_id",
+            "stop_hook_active",
+            "transcript_path"
+          ],
+          "cwd": "sub",
+          "hook_runs_in_cwd": true,
+          "agent_type": "probe-resumed",
+          "last_assistant_message": "PROBE-SECOND-HANDBACK HANDBACK-TAG"
         },
         {
           "event": "PostToolUse",
@@ -1504,29 +1540,6 @@
             "message",
             "success"
           ]
-        },
-        {
-          "event": "SubagentStop",
-          "keys": [
-            "agent_id",
-            "agent_transcript_path",
-            "agent_type",
-            "background_tasks",
-            "context_window",
-            "cwd",
-            "effort",
-            "hook_event_name",
-            "model",
-            "permission_mode",
-            "prompt_id",
-            "session_crons",
-            "session_id",
-            "stop_hook_active",
-            "transcript_path"
-          ],
-          "cwd": "sub",
-          "hook_runs_in_cwd": true,
-          "agent_type": "probe-resumed"
         }
       ]
     }

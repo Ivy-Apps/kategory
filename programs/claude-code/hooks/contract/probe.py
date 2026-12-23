@@ -640,6 +640,9 @@ def event(payload: Payload, repo: Path) -> Json:
             shown["error_first_line"] = re.sub(
                 rf"{REQUEST_ID_PREFIX}\d+", "<request id>", error.partition("\n")[0]
             )
+        # Not a StopFailure's: its error text may vary per run.
+        case {"hook_event_name": "SubagentStop", "last_assistant_message": said}:
+            shown["last_assistant_message"] = said
         case _:
             pass
     return shown

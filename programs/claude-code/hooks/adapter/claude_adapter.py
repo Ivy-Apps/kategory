@@ -823,11 +823,12 @@ def answering_model(lines: list[ModelLine]) -> ModelId | None:
 
 
 def closing_message(payload: JsonObject, caller: Caller, read: ReadLines) -> str | None:
-    """The stopping agent's closing text, None when it left none. Claude sends
-    `last_assistant_message` only when the agent's last block is text, and
-    older clients never: then the last text of its own transcript stands in.
-    That read is lossy: the hook may run before Claude flushed the last line,
-    so an older text, or none, may stand in for it."""
+    """The stopping agent's closing text, None when it left none. Claude's
+    `last_assistant_message` is the report after a hand-back (observed on
+    2.1.357), else the text the agent ended on. With none sent, the last text
+    of its own transcript stands in. That read is lossy: the hook may run
+    before Claude flushed the last line, so an older text, or none, may stand
+    in for it."""
     match payload.get("last_assistant_message"):
         case str(said) if said.strip():
             return said
