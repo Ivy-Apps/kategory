@@ -91,6 +91,7 @@ module State.Run.EventGen (
     oneLine,
     gapText,
     runId,
+    sessionBegun,
     absolutePath,
     uri,
     replacing,
@@ -122,6 +123,7 @@ module State.Run.EventGen (
     genRepo,
     genTime,
     line,
+    inSession,
     lineOf,
     hookLine,
     logOf,
@@ -1582,6 +1584,11 @@ start =
 started :: Event
 started = Started start
 
+-- | A session of Claude Code starting on the run, for this reason.
+sessionBegun :: Trigger -> Event
+sessionBegun trigger =
+    SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing)
+
 -- | A Fuel step's event, as a root's or a request's records it: the run's level from here on.
 fuelSet :: Fuel -> Event
 fuelSet level = Took mempty (outcome (LevelSet level))
@@ -1595,6 +1602,11 @@ lineOf :: RunId -> Natural -> Event -> Envelope
 lineOf ofRun n = Envelope Cli n (addUTCTime (fromIntegral n) epoch) ofRun Nothing Nothing
   where
     epoch = UTCTime (ModifiedJulianDay 61000) 0
+
+-- | The line, written in this harness session.
+inSession :: SessionId -> Envelope -> Envelope
+inSession session (Envelope source n ts ofRun head' _ event) =
+    Envelope source n ts ofRun head' (Just session) event
 
 -- | A hook's line: its id is the digest, whatever its seq.
 hookLine :: Text -> Natural -> Event -> Envelope

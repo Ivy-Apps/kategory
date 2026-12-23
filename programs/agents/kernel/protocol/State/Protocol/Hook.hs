@@ -141,6 +141,7 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime)
 import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPath)
@@ -466,11 +467,17 @@ initSession call model logged = case call.session of
                     }
     _ -> Nothing
 
-{- | A bind of a session to the run ('initSession'): the session, and the
-seq that logged it. A session that only started in the run's worktree,
-unbound, claims nothing.
+{- | A bind of a session to the run ('initSession'): the session, the seq and
+time that logged it, and the subagent that made it, none when the session's
+lead did. A session that only started in the run's worktree, unbound, claims
+nothing.
 -}
-data Claim = Claim {session :: SessionId, seq :: Natural}
+data Claim = Claim
+    { session :: SessionId
+    , seq :: Natural
+    , ts :: UTCTime
+    , agent :: Maybe AgentId
+    }
     deriving stock (Eq, Show)
 
 -- | The run's latest bind: the session that leads the run now, if any did bind.
@@ -478,17 +485,12 @@ latestClaim :: (Foldable t) => t Envelope -> Maybe Claim
 latestClaim logged =
     listToMaybe
         ( reverse
-            [ Claim session envelope.seq
+            [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
             | envelope <- Foldable.toList logged
-            , SessionStarted started <- [envelope.event]
-            , isBind started.trigger
+            , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
             , Just session <- [envelope.session]
             ]
         )
-  where
-    isBind = \case
-        ByInit _ -> True
-        ByHarness _ -> False
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for
