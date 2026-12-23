@@ -591,7 +591,11 @@ constructorSamples given =
                             (Cause.LaneSlot BlockersLane (Planned (shardId "api")))
                        ]
                 )
-                ["blockers@ui (shard ui)"]
+                [
+                    ( Slot (LaneId BlockersLane) (Planned (shardId "ui"))
+                    , Just (shardOf "ui" ["src/ui.ts"] :| [])
+                    )
+                ]
            , ShardOutsidePlan
            , OwnerOutsidePlan
            , StrictHatch Override
