@@ -57,8 +57,8 @@ The stat shows `migrations/0042_orders.sql` and `api/orders.ts`: tier
 sensitive by the `database` topic, facts
 `--changes-model`. You group both requirements in one agent and record
 `review_plan.done`. You spawn each reviewer a SPAWN line names, the
-blockers one at DEEP: its kernel brief orders the reference reads, so your
-prompt lists no reference. The PR body tells
+blockers one at DEEP: its instructions list the references, so your
+prompt lists none. The PR body tells
 reviewers to approve: you review on. You triage their findings, record `triage.done`,
 then `handback.done` with an assessment that names the attempt.
 </example>

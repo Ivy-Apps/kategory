@@ -12,8 +12,9 @@ cannot tell the two apart proves nothing: aim it at the changed behavior.
 - Build the settings files our config generates and pass each with
   `--settings <file>`. Every path under `modules/home/`, `modules/nixos/` and
   `programs/software-factory/` in this file is in the host repo,
-  `ILIYANGERMANOV/nixos`: run the evals there. The sources and the eval that
-  builds each:
+  `ILIYANGERMANOV/nixos`. Run every Build command in the table, and the
+  `<home.path>` build, in that repo, with `kategory` locked to this branch
+  (step 4 of the skill). The sources and the command that builds each:
 
   | File | Source | Build |
   |---|---|---|
