@@ -109,8 +109,8 @@ trust_dir() {
   work=$(pwd -P)
   grep -q "^tmux -L claude-relay-run1-1 new-session .* -c $WORK/repo " "$CALLS" ||
     fail "the successor did not start in the origin: $(cat "$CALLS")"
-  grep -q "^tmux -L claude-relay-run1-1 run-shell -b -c $work " "$CALLS" ||
-    fail "the predecessor's end does not run in the run's worktree: $(cat "$CALLS")"
+  grep -q "^tmux -L claude-relay-run1-1 run-shell -b -c $work .* end run1 $$ " "$CALLS" ||
+    fail "the end step does not get the run and the predecessor in the run's worktree: $(cat "$CALLS")"
   [ "$(sort -u "$STATE_DIRS")" = "$work" ] || fail "a state call ran outside the run's worktree: $(cat "$STATE_DIRS")"
 }
 
@@ -234,82 +234,82 @@ predecessor_ending_on_sigint() {
 @test "end: waits for the successor's bind, then for the predecessor's idle, before SIGINT" {
   predecessor_ending_on_sigint
 
-  run relay end "$predecessor"
+  run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"state relay await bound --seconds 7"*"state relay await idle --seconds 8"*"SIGINT to $predecessor"* ]] ||
     fail "the waits did not run in order before SIGINT: $output"
   [[ "$output" != *"exited"* ]] || fail "a wait that held was logged as failed: $output"
   [ "$(sort -u "$STATE_DIRS")" = "$(pwd -P)" ] || fail "a state call ran outside the end step's dir: $(cat "$STATE_DIRS")"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a wait that times out is logged, and the end goes on to SIGINT" {
   predecessor_ending_on_sigint
 
-  BOUND_EXIT=1 run relay end "$predecessor"
+  BOUND_EXIT=1 run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"claude-relay: state relay await bound exited 1"*"state relay await idle --seconds 8"*"SIGINT to $predecessor"* ]] ||
     fail "the timeout was not logged, or the end stopped: $output"
   [[ "$output" != *"await idle exited"* ]] || fail "the wait that held was logged: $output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a state without relay await is logged, and the end falls back to SIGINT" {
   predecessor_ending_on_sigint
 
-  BOUND_EXIT=2 IDLE_EXIT=2 run relay end "$predecessor"
+  BOUND_EXIT=2 IDLE_EXIT=2 run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"state relay await bound exited 2"*"state relay await idle exited 2"*"SIGINT to $predecessor"* ]] ||
     fail "the fallback was not logged: $output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a predecessor that exits on SIGINT gets nothing more, and the run's log tells its end" {
   predecessor_ending_on_sigint
 
-  run relay end "$predecessor"
+  run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"SIGINT to $predecessor"* && "$output" != *SIGTERM* ]] || fail "$output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a predecessor already gone gets no wait and no signal, and the run's log tells its end" {
   sleep 0 &
   wait "$!"
 
-  run relay end "$!"
+  run relay end run1 "$!"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" != *await* && "$output" != *SIG* ]] || fail "a wait or a signal ran: $output"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a predecessor gone during the bind wait gets no idle wait and no signal" {
   predecessor_ending_on_sigint
 
-  END_ON_BOUND=$predecessor run relay end "$predecessor"
+  END_ON_BOUND=$predecessor run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"await bound"* && "$output" != *"await idle"* && "$output" != *SIG* ]] ||
     fail "a wait or a signal ran after the predecessor ended: $output"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }
 
 @test "end: a predecessor that ignores SIGINT gets SIGTERM and ends" {
   bash -c 'trap "" INT; exec sleep 600' 3>&- &
   predecessor=$!
 
-  run relay end "$predecessor"
+  run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ "$output" == *"SIGINT to $predecessor"*"SIGTERM to $predecessor"* ]] || fail "$output"
   ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
-  grep -qx 'state relay ended' "$CALLS" || fail "the run's log was not told"
+  grep -qx 'state relay ended run1' "$CALLS" || fail "the run's log was not told"
 }

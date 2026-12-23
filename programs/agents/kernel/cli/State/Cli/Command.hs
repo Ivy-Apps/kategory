@@ -413,8 +413,8 @@ data Command
       HandOver Handover Review
     | -- | Whether a successor session, started here by the launcher, may take the worktree's run on after its handover.
       RelaySuccessor LaunchSite
-    | -- | The predecessor session of the worktree's run ended, after its successor started.
-      RelayEnded
+    | -- | The predecessor session of this run ended, after its successor started.
+      RelayEnded RunId
     | -- | The relay's end step waits up to these seconds for what it awaits in the worktree's run.
       RelayAwait EndWait Natural
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
@@ -549,14 +549,13 @@ data Worked
     | WorkedVerifier VerifierGroup
     deriving stock (Eq, Show)
 
-{- | A child's flow, when not named, is its parent's fan-out's; a top run's
-is 'defaultFlow'.
--}
-
 -- | Where a launcher starts a successor: its tmux session and its platform.
 data LaunchSite = LaunchSite {tmux :: NonBlank, platform :: NonBlank}
     deriving stock (Eq, Show)
 
+{- | A child's flow, when not named, is its parent's fan-out's; a top run's
+is 'defaultFlow'.
+-}
 data InitArgs = InitArgs
     { notes :: ShellPath
     , flow :: Maybe RunFlow
@@ -1800,8 +1799,8 @@ commandInfo steps scope argv =
     relayEnded =
         sub
             "ended"
-            "The predecessor session ended, after its successor started"
-            (pure (Right RelayEnded))
+            "The run's predecessor session ended, after its successor started"
+            (fmap RelayEnded . runId <$> textArgument "<run>")
     relayAwait =
         sub
             "await"
@@ -2670,7 +2669,7 @@ hatchOf = \case
     Tasks -> Nothing
     HandOver {} -> Nothing
     RelaySuccessor {} -> Nothing
-    RelayEnded -> Nothing
+    RelayEnded {} -> Nothing
     RelayAwait {} -> Nothing
     Wake {} -> Nothing
     AwaitResumes -> Nothing

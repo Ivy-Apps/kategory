@@ -32,7 +32,7 @@ handed_over() { "$STATE" handover --reason context --summary "where it stands" -
   [ "$(launches)" -eq 1 ]
 }
 
-@test "after a context handover it records the run, restart, prompt, worktree and successor dir" {
+@test "after a context handover it records the run, restart, prompt and successor dir" {
   handed_over
 
   run --separate-stderr relay "$run_id" 1 "/engineer resume $run_id"
@@ -41,7 +41,6 @@ handed_over() { "$STATE" handover --reason context --summary "where it stands" -
   [ "$(cat "$HARNESS_DRY_RUN_RELAY_DIR/$run_id-1")" = "$run_id
 1
 /engineer resume $run_id
-$(pwd -P)
 $(pwd -P)" ]
 }
 

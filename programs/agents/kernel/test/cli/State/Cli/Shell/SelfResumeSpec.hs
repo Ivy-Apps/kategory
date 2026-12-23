@@ -671,6 +671,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
     it "logs each step of a self-resume, which state show lists" $ \world -> do
         _ <- drive world atResearch
+        run <- runOf world
         _ <- succeeded =<< hook world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
         limited world
@@ -683,7 +684,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         _ <- hook world "context" (contextAt 150 250)
         _ <- succeeded =<< state world relaySuccessor
         _ <- hook world "resume" (asSession "s2" sessionStart)
-        _ <- succeeded =<< state world ["relay", "ended"]
+        _ <- succeeded =<< state world ["relay", "ended", run]
 
         events <- loggedEvents world
         shown <- succeeded =<< state world ["show"]
@@ -696,6 +697,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                        , "predecessor_ended"
                        ]
         shown `shouldSatisfy` elem "self-resume:"
+
+    it "logs the predecessor's end from outside the run's worktree" $ \world -> do
+        run <- relayLaunched world
+        cdInto world "/"
+
+        _ <- succeeded =<< state world ["relay", "ended", run]
+
+        events <- loggedEvents world
+        filter (== "predecessor_ended") events `shouldBe` ["predecessor_ended"]
+
+    it "refuses the predecessor's end of a run it does not know" $ \world -> do
+        _ <- relayLaunched world
+
+        refused <- state world ["relay", "ended", "feedc0de"]
+
+        events <- loggedEvents world
+        (refused.code, take 1 refused.err, filter (== "predecessor_ended") events)
+            `shouldBe` (2, ["state relay: run feedc0de - no such run in the run store"], [])
 
     describe
         "start the relay's own worktree of a run launched in a bridge at origin's main"
@@ -730,7 +749,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 run <- bridgeLead world
                 _ <- succeeded =<< state world relaySuccessor
                 _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
-                _ <- succeeded =<< state world ["relay", "ended"]
+                _ <- succeeded =<< state world ["relay", "ended", run]
                 _ <- succeeded =<< state world userHandover
                 -- Gone, so a second fetch would fail and say so.
                 modifyIORef' world (\w -> w {origin = Nothing})

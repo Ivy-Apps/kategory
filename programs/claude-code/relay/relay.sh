@@ -12,10 +12,12 @@
 #           of its own, under a systemd user scope where there is one
 #   end     `state relay await bound`, then `state relay await idle`, each
 #           logged and passed on a timeout; then the predecessor, then
-#           `state relay ended` once it is gone
+#           `state relay ended <run>` once it is gone
 #
-# Two dirs: the run's worktree (pwd), where every `state` call finds the run,
-# and the successor's dir, which the kernel names.
+# Two dirs: the run's worktree (pwd), where the `state` calls find the run,
+# and the successor's dir, which the kernel names. Only `state relay ended`
+# finds the run by its id: a Remote Control server removes the worktree it
+# made for the predecessor once that exits.
 #
 # The successor's tmux socket and session are both claude-relay-<run>-<restart>:
 # a second start of the same restart fails on the duplicate session, the
@@ -69,7 +71,7 @@ relay() {
   # Run by the successor's tmux server, as this session's end ends this script.
   log=$(log_file "$tmux_name")
   tmux -L "$tmux_name" run-shell -b -c "$run_dir" \
-    "$(printf '%q ' "$0" end "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
+    "$(printf '%q ' "$0" end "$run" "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
   echo "claude-relay: started \"$name\" (tmux -L $tmux_name attach); this session ends now"
 }
 
@@ -168,10 +170,11 @@ session_env() {
   done
 }
 
-# end_predecessor <pid>: ends the predecessor so Remote Control archives it and
-# the phone's list drops it. First it waits, up to bind_seconds, for the
-# successor to bind the run, then, up to idle_seconds, for the predecessor's
-# turn to end: a SIGINT mid-turn shows "task stopped" in it. SIGINT: Claude
+# end_predecessor <run> <pid>: ends the predecessor so Remote Control archives
+# it and the phone's list drops it, then logs its end in <run>. First it
+# waits, up to bind_seconds, for the successor to bind the run, then, up to
+# idle_seconds, for the predecessor's turn to end: a SIGINT mid-turn shows
+# "task stopped" in it. SIGINT: Claude
 # Code exits 0 on it, in a terminal and as a Remote Control server's child,
 # whose server archives it only on exit 0. SIGTERM, which archives a terminal
 # session but leaves a server's child listed, only if SIGINT did not end it.
@@ -179,7 +182,7 @@ session_env() {
 # a signal is already ended: the rest is skipped, as its pid may by then name
 # another process.
 end_predecessor() {
-  local pid=$1 signal now
+  local run=$1 pid=$2 signal now
   # shellcheck disable=SC2310 # a predicate
   running "$pid" && await_end bound "$bind_seconds"
   # shellcheck disable=SC2310 # a predicate
@@ -193,7 +196,7 @@ end_predecessor() {
     fi
     # shellcheck disable=SC2310 # a predicate
     if gone "$pid"; then
-      state relay ended
+      state relay ended "$run"
       return
     fi
   done

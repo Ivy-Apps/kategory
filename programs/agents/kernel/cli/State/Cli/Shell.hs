@@ -2807,7 +2807,7 @@ execute steps = \case
     Tasks -> saying tasks
     HandOver handover review -> saying $ handOver steps handover review
     RelaySuccessor site -> saying $ relaySuccessor steps site
-    RelayEnded -> saying relayEnded
+    RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
     ShowArtifact ref -> saying $ showArtifact ref
     ChangeGap ref change -> saying $ changeGap ref change
@@ -4368,26 +4368,30 @@ relayOutcome run title = \case
             , pure ("ask the user: they resume it by hand with " <> resumeInit run)
             )
 
--- | @state relay ended@: the predecessor session ended, logged once per successor launched.
-relayEnded :: (Shell es) => Eff es (Either Failure Text)
-relayEnded =
-    orNoRun
-        <$> onRun
-            ( \stamp run ->
-                case commit
-                    stamp
-                    run
-                    [ (Cli, SelfResumed step)
-                    | step <- Relay.predecessorEnded (keptEvents run)
-                    ] of
-                    Left refusal -> ([], Left (explainIn run.g run.state refusal))
-                    Right ([], _) ->
-                        ( []
-                        , Right
-                            "no successor launched since the last predecessor ended: nothing recorded\n"
-                        )
-                    Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
-            )
+{- | @state relay ended <run>@: the predecessor session ended, logged once per
+successor launched. By the run's id: the predecessor's worktree may be gone
+once it ended.
+-}
+relayEnded :: (Shell es) => RunId -> Eff es (Either Failure Text)
+relayEnded named =
+    onRunLog end named <&> \case
+        NoRun -> Left (noSuchRun named)
+        Ran result -> result
+  where
+    end stamp run =
+        case commit
+            stamp
+            run
+            [ (Cli, SelfResumed step)
+            | step <- Relay.predecessorEnded (keptEvents run)
+            ] of
+            Left refusal -> ([], Left (explainIn run.g run.state refusal))
+            Right ([], _) ->
+                ( []
+                , Right
+                    "no successor launched since the last predecessor ended: nothing recorded\n"
+                )
+            Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
 
 {- | @state relay await bound|idle --seconds N@: polls the worktree's run
 every 'relayPoll' until what the relay's end step waits for holds
