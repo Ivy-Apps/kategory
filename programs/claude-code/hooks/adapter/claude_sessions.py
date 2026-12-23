@@ -103,25 +103,48 @@ type Wait = Waiting | Question
 
 
 @dataclass(frozen=True, slots=True)
-class Answer:
-    out: Sequence[str]
-    exit_code: int
-    doubts: Sequence[Unjudged] = ()
+class Told:
+    """Exit 0. A doubt here is one that cannot change the answer."""
+
+    out: tuple[str, ...]
+    doubts: tuple[Unjudged, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class No:
+    """Exit 1: proven, so it has no doubt to report."""
+
+
+@dataclass(frozen=True, slots=True)
+class CannotTell:
+    """Exit 2, with the lines that hold all the same."""
+
+    doubts: tuple[Unjudged, *tuple[Unjudged, ...]]
+    out: tuple[str, ...] = ()
+
+
+type Answer = Told | No | CannotTell
 
 
 def main() -> None:
     try:
-        answer = run(sys.argv[1:], config_dir(os.environ), started)
+        match run(sys.argv[1:], config_dir(os.environ), started):
+            case Told(out, doubts):
+                exit_code = 0
+            case No():
+                out, doubts, exit_code = (), (), 1
+            case CannotTell(doubts, out):
+                exit_code = 2
         # Bytes: a lone surrogate, which JSON can carry, must not fail the print.
-        out = "".join(line + "\n" for line in answer.out)
-        _ = sys.stdout.buffer.write(out.encode(errors="replace"))
+        text = "".join(line + "\n" for line in out)
+        _ = sys.stdout.buffer.write(text.encode(errors="replace"))
         _ = sys.stdout.flush()
-        for doubt in answer.doubts:
+        for doubt in doubts:
             print(f"claude-sessions: {doubt.reason}", file=sys.stderr)
     except Exception as error:  # noqa: BLE001 - Python's own exit 1 would read as "dead"
         print(f"claude-sessions: {error!r}", file=sys.stderr)
         sys.exit(2)
-    sys.exit(answer.exit_code)
+    sys.exit(exit_code)
 
 
 def config_dir(env: Mapping[str, str]) -> Path:
@@ -153,7 +176,7 @@ def parse_session_id(text: str) -> SessionId:
 
 def alive(session_id: SessionId, found: Sequence[Session | Unjudged]) -> Answer:
     doubts = [one for one in found if isinstance(one, Unjudged)]
-    rows = [
+    rows = tuple(
         json.dumps(
             {
                 "sessionId": one.id,
@@ -163,19 +186,19 @@ def alive(session_id: SessionId, found: Sequence[Session | Unjudged]) -> Answer:
         )
         for one in found
         if isinstance(one, Session) and one.id == session_id
-    ]
+    )
     match rows, doubts:
         case [_, *_], _:
-            return Answer(rows, 0, doubts)
-        case _, [_, *_]:
-            return Answer((), 2, doubts)
+            return Told(rows, tuple(doubts))
+        case _, [first, *rest]:
+            return CannotTell((first, *rest))
         case _:
-            return Answer((), 1)
+            return No()
 
 
 def said_last(transcript: Path | None) -> Answer:
     text = None if transcript is None else newest_text(lines_backwards(transcript))
-    return Answer((), 1) if text is None else Answer((text,), 0)
+    return No() if text is None else Told((text,))
 
 
 def waits(
@@ -195,7 +218,11 @@ def waits(
                         pass
             case Unjudged():
                 doubts.append(one)
-    return Answer(rows, 2 if doubts else 0, doubts)
+    match doubts:
+        case [first, *rest]:
+            return CannotTell((first, *rest), tuple(rows))
+        case _:
+            return Told(tuple(rows))
 
 
 def wait_of(

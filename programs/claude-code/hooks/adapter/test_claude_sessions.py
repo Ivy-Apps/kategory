@@ -11,9 +11,12 @@ import pytest
 from agent_hook import JsonObject
 from claude_sessions import (
     Answer,
+    CannotTell,
+    No,
     Pid,
     Question,
     StartTime,
+    Told,
     Unjudged,
     newest_text,
     open_question,
@@ -72,8 +75,13 @@ def ask(
     return run(argv, config, table)
 
 
-def rows(answer: Answer) -> list[object]:
+def rows(answer: Answer) -> list[JsonObject]:
+    assert not isinstance(answer, No)
     return [json.loads(line) for line in answer.out]
+
+
+def pids(answer: Answer) -> list[object]:
+    return [row["pid"] for row in rows(answer)]
 
 
 @pytest.mark.parametrize(
@@ -96,7 +104,7 @@ def test_a_running_session_is_alive_with_its_pid_and_activity(
 
     answer = ask(tmp_path, "alive", SESSION, running={7: "100"})
 
-    assert answer.exit_code == 0
+    assert isinstance(answer, Told)
     assert rows(answer) == [{"sessionId": SESSION, "pid": 7, "activity": activity}]
 
 
@@ -105,7 +113,7 @@ def test_a_session_open_in_two_processes_is_alive_in_both(tmp_path: Path) -> Non
 
     answer = ask(tmp_path, "alive", SESSION, running={7: "100", 8: "100"})
 
-    assert [json.loads(line)["pid"] for line in answer.out] == [7, 8]
+    assert pids(answer) == [7, 8]
 
 
 @pytest.mark.parametrize(
@@ -120,14 +128,14 @@ def test_a_session_whose_process_ended_is_dead(
 ) -> None:
     register(tmp_path, {7: record(status="busy")})
 
-    assert ask(tmp_path, "alive", SESSION, running=running) == Answer((), 1)
+    assert ask(tmp_path, "alive", SESSION, running=running) == No()
 
 
 def test_only_the_asked_session_counts_as_alive(tmp_path: Path) -> None:
     register(tmp_path, {7: record(OTHER, status="busy")})
     _ = (tmp_path / "sessions" / "7.0a1b.key").write_text("not a session")
 
-    assert ask(tmp_path, "alive", SESSION, running={7: "100"}).exit_code == 1
+    assert ask(tmp_path, "alive", SESSION, running={7: "100"}) == No()
 
 
 BROKEN: list[JsonObject | str] = [
@@ -147,7 +155,8 @@ def test_a_broken_file_of_a_running_process_leaves_the_answer_open(
 
     answer = ask(tmp_path, "alive", SESSION, running={7: "100"})
 
-    assert (answer.exit_code, len(answer.doubts)) == (2, 1)
+    assert isinstance(answer, CannotTell)
+    assert (len(answer.doubts), answer.out) == (1, ())
 
 
 def test_a_broken_file_hides_no_live_match(tmp_path: Path) -> None:
@@ -155,14 +164,15 @@ def test_a_broken_file_hides_no_live_match(tmp_path: Path) -> None:
 
     answer = ask(tmp_path, "alive", SESSION, running={7: "100", 8: "100"})
 
-    assert (answer.exit_code, len(answer.out)) == (0, 1)
+    assert isinstance(answer, Told)
+    assert (pids(answer), len(answer.doubts)) == ([8], 1)
 
 
 def test_a_broken_file_of_an_ended_process_is_skipped(tmp_path: Path) -> None:
     register(tmp_path, {7: ""})
 
-    assert ask(tmp_path, "alive", SESSION).exit_code == 1
-    assert ask(tmp_path, "waits") == Answer([], 0, [])
+    assert ask(tmp_path, "alive", SESSION) == No()
+    assert ask(tmp_path, "waits") == Told(())
 
 
 def test_a_start_time_that_cannot_be_read_leaves_the_answer_open(
@@ -172,7 +182,7 @@ def test_a_start_time_that_cannot_be_read_leaves_the_answer_open(
 
     answer = ask(tmp_path, "alive", SESSION, running={7: Unjudged("denied")})
 
-    assert answer == Answer((), 2, [Unjudged("denied")])
+    assert answer == CannotTell((Unjudged("denied"),))
 
 
 @pytest.mark.parametrize("session", ["", "abc", "{" + SESSION + "}", OTHER + "\n"])
@@ -190,7 +200,7 @@ def test_a_session_at_a_dialog_waits(tmp_path: Path) -> None:
 
     answer = ask(tmp_path, "waits", running={7: "100"})
 
-    assert answer.exit_code == 0
+    assert isinstance(answer, Told)
     assert rows(answer) == [
         {
             "sessionId": SESSION,
@@ -214,7 +224,7 @@ def test_a_session_whose_turn_ended_on_a_question_waits(
 
     answer = ask(tmp_path, "waits", OTHER, running={7: "100"})
 
-    assert answer.exit_code == 0
+    assert isinstance(answer, Told)
     assert rows(answer) == [
         {
             "sessionId": SESSION,
@@ -229,7 +239,7 @@ def test_a_recorded_question_is_not_listed_again(tmp_path: Path) -> None:
     register(tmp_path, {7: record(status="idle")})
     _ = said(tmp_path, reply(NOON, QUESTION))
 
-    assert ask(tmp_path, "waits", SESSION, running={7: "100"}).out == []
+    assert ask(tmp_path, "waits", SESSION, running={7: "100"}) == Told(())
 
 
 @pytest.mark.parametrize(
@@ -248,13 +258,13 @@ def test_a_session_with_no_open_question_does_not_wait(
     register(tmp_path, {7: record(status=status)})
     _ = said(tmp_path, reply(NOON, QUESTION), *after)
 
-    assert ask(tmp_path, "waits", running={7: "100"}) == Answer([], 0, [])
+    assert ask(tmp_path, "waits", running={7: "100"}) == Told(())
 
 
 def test_a_session_with_no_transcript_yet_does_not_wait(tmp_path: Path) -> None:
     register(tmp_path, {7: record(status="idle")})
 
-    assert ask(tmp_path, "waits", running={7: "100"}) == Answer([], 0, [])
+    assert ask(tmp_path, "waits", running={7: "100"}) == Told(())
 
 
 def test_waits_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> None:
@@ -266,8 +276,9 @@ def test_waits_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> N
 
     answer = ask(tmp_path, "waits", running={7: "100", 8: "100", 9: "100"})
 
-    assert (answer.exit_code, len(answer.doubts)) == (2, 2)
-    assert [json.loads(line)["pid"] for line in answer.out] == [9]
+    assert isinstance(answer, CannotTell)
+    assert len(answer.doubts) == 2
+    assert pids(answer) == [9]
 
 
 def test_last_text_is_the_newest_text_whatever_tools_ran_after(tmp_path: Path) -> None:
@@ -279,7 +290,7 @@ def test_last_text_is_the_newest_text_whatever_tools_ran_after(tmp_path: Path) -
         tool_result("toolu_01"),
     )
 
-    assert ask(tmp_path, "last-text", SESSION) == Answer(("New.\nTwo lines.",), 0)
+    assert ask(tmp_path, "last-text", SESSION) == Told(("New.\nTwo lines.",))
 
 
 def test_last_text_reads_the_newer_of_two_transcripts(tmp_path: Path) -> None:
@@ -288,14 +299,14 @@ def test_last_text_reads_the_newer_of_two_transcripts(tmp_path: Path) -> None:
     write_transcript(moved, [reply(NOON, "Moved here.")])
     os.utime(moved, (2, 2))
 
-    assert ask(tmp_path, "last-text", SESSION).out == ("Moved here.",)
+    assert ask(tmp_path, "last-text", SESSION) == Told(("Moved here.",))
 
 
 def test_a_session_that_said_nothing_has_no_last_text(tmp_path: Path) -> None:
     _ = said(tmp_path, prompt(NOON, "hello"))
 
-    assert ask(tmp_path, "last-text", SESSION) == Answer((), 1)
-    assert ask(tmp_path, "last-text", OTHER) == Answer((), 1)
+    assert ask(tmp_path, "last-text", SESSION) == No()
+    assert ask(tmp_path, "last-text", OTHER) == No()
 
 
 def only_the_tail(*newest_first: JsonObject) -> Iterator[bytes]:
@@ -360,7 +371,7 @@ def test_a_session_is_alive_iff_its_pid_runs_with_the_recorded_start(
 
         answer = ask(Path(config), "alive", SESSION, running=running)
 
-    assert (answer.exit_code == 0) == ((7, recorded) in running.items())
+    assert isinstance(answer, Told) == ((7, recorded) in running.items())
 
 
 @given(named=st.lists(st.sampled_from([SESSION, OTHER, "", "no-uuid"])))
@@ -371,7 +382,7 @@ def test_a_recorded_question_never_hides_a_dialog(named: list[str]) -> None:
 
         answer = ask(Path(config), "waits", *named, running={7: "100"})
 
-    assert [json.loads(line)["pid"] for line in answer.out] == [7]
+    assert pids(answer) == [7]
 
 
 def built(config: Path, *argv: str) -> subprocess.CompletedProcess[bytes]:
