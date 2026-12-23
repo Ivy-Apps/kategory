@@ -23,8 +23,6 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
-import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
@@ -57,11 +55,12 @@ import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Step.Artifact (
     PrAddress (..),
+    RepoKey,
     RunFlow (..),
     Shape (..),
     Url (..),
     prAddress,
-    repoText,
+    repoKey,
  )
 
 -- | A run as its log tells it, and the child runs it holds, oldest first.
@@ -132,8 +131,8 @@ heldAcross roots =
   where
     newest (root, pr) (_, older) = (root, pr `outweighs` older)
 
--- | A PR's address, case folded as GitHub reads it.
-type PrKey = (Text, Natural)
+-- | A PR's address, whatever the case of its URL.
+type PrKey = (RepoKey, Natural)
 
 held :: Lineage -> Map PrKey HeldPr
 held lineage = case lineage.state.start.flow of
@@ -162,8 +161,7 @@ outweighs :: HeldPr -> HeldPr -> HeldPr
 outweighs strong weak = strong {claim = strong.claim <> weak.claim}
 
 prKey :: Url -> Maybe PrKey
-prKey url =
-    (\pr -> (Text.toCaseFold (repoText pr.repo), pr.number)) <$> prAddress url
+prKey url = (\pr -> (repoKey pr.repo, pr.number)) <$> prAddress url
 
 setAside :: HeldPr -> HeldPr
 setAside pr = case pr.claim of
