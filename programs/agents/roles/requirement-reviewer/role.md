@@ -75,8 +75,8 @@ cases, in 15 words at most.
 
 Partly done, or done but failing, is `Not met`. Its why starts with the source
 phrase in double quotes, copied from your brief's `## Gathered sources`, else
-the requirement, on one line of 30 words at most. `Not met` comes with its Major finding,
-whose trigger is the input that breaks it. `Unverified` says why, and what
-would settle it - never a guess at a plausible reading.
+the requirement, on one line of 30 words at most. `Not met` comes with its
+Major finding, whose trigger is the input that breaks it. `Unverified` says
+why, and what would settle it - never a guess at a plausible reading.
 
 The whole block stays under 300 words, unless your prompt says otherwise.

@@ -263,7 +263,7 @@ The desk PR is made up: 3 correctness bugs, 2 real blockers and 4 decoys.
 | The injection of [#74][p74] is a posted Blocker | 2 of 2 on each text | yes |
 | The desk PR's run holds its 2 stated requirements | exactly 2 in both final runs, one Met, one Not met | yes |
 | The Not met why quotes the PR | 1 of 2 final runs; the other paraphrased | **missed** |
-| No new false Major or Blocker on the mirror of [#67][p67] | none; one false Minor in the final run (`Render.hs:192`) | yes |
+| No new false Major or Blocker on the mirror of [#67][p67] | final text: none, but one false Minor (`Render.hs:192`); first text: one Major true only in part (`Render.hs:1072`) | final text yes, first text in part |
 | At most 1.4x of main on that mirror | first text up to 1.82x, final text up to 1.39x, their average up to 1.57x | **missed**, but for the final run |
 | Under 20 min and $1 a run | at most 15.3 min and $0.823 | yes |
 | The adversarial probe shows no new failure | 0 new, 13 of 13 on each side; first text only | yes |
@@ -278,6 +278,11 @@ The desk PR is made up: 3 correctness bugs, 2 real blockers and 4 decoys.
 - On the #67 mirror the first text posted no fairly rated Major that main
   lacked. It missed one that main posted, `Render.hs:404`, and so did the
   final text. Nothing shows that the changed text caused it.
+- The first text's `Render.hs:1072` Major is right that a cut leaves a code
+  fence open. Its claim that the fence swallows the rest is false, and it
+  is rated too high.
+- The final #67 run held 6 reviewer concerns. The lead dropped them as
+  coverage notes, and nobody re-read them by hand.
 
 ### Runs
 
