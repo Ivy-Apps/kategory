@@ -172,6 +172,7 @@ import State.Run.RunGen (
     commit,
     enoughIn,
     finalized,
+    fleetGraph,
     forkGraph,
     g,
     genAccepted,
@@ -295,7 +296,7 @@ spec = describe "State.Run.Fold" $ do
             )
             `shouldBe` Set.fromList
                 [ event
-                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, reviewGraph]
+                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, fleetGraph, reviewGraph]
                 , ((place, name), edge) <- Map.toList flow.edges
                 , edge.arrow /= Stay
                 , isNothing (unrecorded flow place)
@@ -850,6 +851,7 @@ spec = describe "State.Run.Fold" $ do
                 TenX -> inherited === []
                 Architect -> inherited === []
                 Upgrader -> inherited === []
+                Fleet -> inherited === []
         it "a_loop's_notes_never_replace_a_kind_already_gathered" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             text <- forAll genText

@@ -232,6 +232,7 @@ flowSource = \case
     TenXFlow -> Printed
     ArchitectFlow -> Printed
     UpgraderFlow -> Printed
+    FleetFlow -> Printed
     ReviewFlow -> Pasted
     PrReviewFlow -> Pasted
 
@@ -347,6 +348,7 @@ spawnRows = \case
     TenXFlow -> []
     ArchitectFlow -> []
     UpgraderFlow -> []
+    FleetFlow -> []
     ReviewFlow ->
         reviewerRows
             <> [ fullReviewRow

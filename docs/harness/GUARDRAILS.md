@@ -44,12 +44,13 @@ A cap is a **meter** on one step: what that step's outcomes spend (each
 ([`Limit`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Meter.hs#L54)).
 The kernel only counts a `one per group` limit; it refuses nothing there.
 
-The thirteen meter rows, and one cap of the whole run:
+The fourteen meter rows, and one cap of the whole run:
 
 | Meter | Step that spends it | Flow | Low | Balanced | Max | At the cap |
 |---|---|---|---|---|---|---|
 | Researchers | `research` (gather) | engineer, 10x | 1 | 10 | one per fact group | Extend |
 | Researchers | `research` (design) | architect | 10 | 60 | 200 | Extend |
+| Researchers | `research` (fleet) | fleet | 50 | 200 | 1000 | Extend |
 | Interview questions | `interview` | engineer, 10x | 15 | 60 | 200 | Extend |
 | Discussion questions | `discuss` | architect | 50 | 200 | 500 | Extend |
 | Reviewers | `review_code` | architect | 2 | 10 | 30 | Extend |
@@ -64,8 +65,9 @@ The thirteen meter rows, and one cap of the whole run:
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
 The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
-[`TenX.hs`](../../programs/agents/kernel/flows/State/Flow/Role/TenX.hs) and
-[`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
+[`TenX.hs`](../../programs/agents/kernel/flows/State/Flow/Role/TenX.hs),
+[`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs) and
+[`Fleet.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Fleet.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
 per step. A role's Fuel rows hold them too: the engineer's per slice,
@@ -117,7 +119,7 @@ A higher Fuel never allows less than a lower one
 - A role's Fuel rows are its steps that vary by Fuel. A cap equal at every
   Fuel, such as CI fixes, is not in them.
 - Each role reads only its own rows. A lead its own run starts (engineer,
-  10x, architect, upgrader) reads them from `state next` and `state resume`,
+  10x, architect, upgrader, fleet) reads them from `state next` and `state resume`,
   at its run's Fuel alone. A worker's file pastes its rows from
   `state render fuel --role <role>`, a column per level: it may run with no
   run of its own. A Nix check fails when a pasted block differs from the

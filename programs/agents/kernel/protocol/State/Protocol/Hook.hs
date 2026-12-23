@@ -958,7 +958,12 @@ Typed here, as no source names them apart: the step table's @skills@ (which
 the kernel does not read) puts them on the leads' inline steps, and a flow's
 name is not its skill's (the @10x@ flow runs under @10x-engineer@).
 -}
-data LeadSkill = EngineerSkill | TenXSkill | ArchitectSkill | UpgraderSkill
+data LeadSkill
+    = EngineerSkill
+    | TenXSkill
+    | ArchitectSkill
+    | UpgraderSkill
+    | ChiefSkill
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | The lead skill a name names; 'Nothing' for any other skill.
@@ -971,6 +976,7 @@ leadSkillName = \case
     TenXSkill -> "10x-engineer"
     ArchitectSkill -> "architect"
     UpgraderSkill -> "upgrader"
+    ChiefSkill -> "chief"
 
 -- | The lead skill a led flow's run begins under: a fresh session resumes the run with it.
 flowSkill :: LedFlow -> LeadSkill
@@ -979,6 +985,7 @@ flowSkill = \case
     TenX -> TenXSkill
     Architect -> ArchitectSkill
     Upgrader -> UpgraderSkill
+    Fleet -> ChiefSkill
 
 {- | What a tool's result binds: a shell command that ran @state init@ binds
 its caller to the run init printed, a rerun (a resume) again; a spawn links

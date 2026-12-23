@@ -461,6 +461,7 @@ initLineRunsIn child repo = case child of
     TenXFlow -> repo
     ArchitectFlow -> repo
     UpgraderFlow -> repo
+    FleetFlow -> repo
 
 -- | The fix a refused command prints, after what it refused and why.
 fixOf :: FilePath -> Repo -> [String] -> IO Text

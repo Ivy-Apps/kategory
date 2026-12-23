@@ -1,0 +1,13 @@
+stateDiagram-v2
+  direction TB
+  state "fleet/researchers" as fleet__researchers
+  state "fleet/notes" as fleet__notes
+  state "fleet/research" as fleet__research
+  [*] --> fuel
+  fuel --> fleet: set
+  fleet --> fleet__researchers: enough
+  fleet --> fleet__research: research
+  fleet__researchers --> fleet__notes: done
+  fleet__researchers --> fleet__researchers: handed_back
+  fleet__notes --> [*]: done
+  fleet__research --> fleet: spawned

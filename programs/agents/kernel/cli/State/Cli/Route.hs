@@ -402,6 +402,7 @@ skillInit conditions skill = case conditions <> place of
         TenXSkill -> (TenXFlow, ["in the run directory Intake or Resume names"])
         ArchitectSkill -> (ArchitectFlow, [])
         UpgraderSkill -> (UpgraderFlow, [])
+        ChiefSkill -> (FleetFlow, [])
 
 -- | A write a run must see, as a denial names it; 'Nothing' for any other call.
 writeOf :: Gate -> Maybe Text

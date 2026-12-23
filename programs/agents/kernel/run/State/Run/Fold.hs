@@ -2515,6 +2515,7 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
     Just Start {flow = Leads TenX} -> ownResearch
     Just Start {flow = Leads Architect} -> ownResearch
     Just Start {flow = Leads Upgrader} -> ownResearch
+    Just Start {flow = Leads Fleet} -> ownResearch
     Just Start {flow = Reviews _ _} -> ownResearch
     Nothing -> ownResearch
   where

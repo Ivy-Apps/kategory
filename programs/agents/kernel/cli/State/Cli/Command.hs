@@ -709,6 +709,7 @@ initLineOf = \case
     TenXFlow -> tenXInitFix
     ArchitectFlow -> notesFlowInit ArchitectFlow
     UpgraderFlow -> notesFlowInit UpgraderFlow
+    FleetFlow -> notesFlowInit FleetFlow
     ReviewFlow -> reviewInitFix Review
     PrReviewFlow -> reviewInitFix PrReview
 
