@@ -56,7 +56,10 @@ setup() {
   [ -z "$output" ]
 }
 
-@test "a missing file fails" {
-  run em-dash-fix missing.md
-  [ "$status" -ne 0 ]
+@test "a missing file fails with grep's status and leaves a dashed file beside it alone" {
+  printf '%s\n' "$em_dash" >dashed.md
+  cp dashed.md before.md
+  run em-dash-fix dashed.md missing.md
+  [ "$status" -eq 2 ]
+  cmp before.md dashed.md
 }
