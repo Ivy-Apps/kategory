@@ -7,7 +7,8 @@
 # silently approves nothing. The rest of ~/.claude-kategory holds secrets and
 # transcripts, so no rule opens the whole dir. The wrapper sets no
 # AGENT_RELAY, so a handover prints the resume line, yet claude-relay stays on
-# its PATH for the opt-in `AGENT_RELAY=claude-relay claude-kategory`.
+# its PATH for the opt-in `AGENT_RELAY=claude-relay claude-kategory`, and so
+# does chief.
 #
 # It also pins the context cuts and telemetry env it shares with
 # claude-factory (../context-cuts.jq), its own SessionStart hook that starts
@@ -29,6 +30,7 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
     exit 1
   fi
   PATH=${claude-kategory.runtimePath} command -v claude-relay
+  PATH=${claude-kategory.runtimePath} command -v chief
   jq -e '.permissions.deny
     | index("Read(~/.claude/.credentials.json)")
       and index("Read(~/.claude-kategory/.credentials.json)")

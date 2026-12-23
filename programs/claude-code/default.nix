@@ -248,6 +248,15 @@ let
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
     };
 
+  # chief for a flavor that starts its sessions with these flags.
+  mkChief =
+    flags:
+    import ./chief {
+      inherit pkgs lib;
+      claude = [ "${claude-code}/bin/claude" ] ++ flags;
+      inherit (claudeHookAdapter) sessions;
+    };
+
   # claude-relay end to end (relay/e2e.sh), its successor a fake Claude Code
   # that records how it started.
   relayE2e =
@@ -364,6 +373,7 @@ rec {
     # The factory's sessions start as its Remote Control servers start them:
     # the unwrapped binary, its files already in ~/.claude.
     relay = mkRelay [ ];
+    chief = mkChief [ ];
     agentFiles = toHomeFiles factoryAgentSources;
     # What the wrapper puts on PATH, for hosts whose sessions run `unwrapped`.
     inherit (factoryProfile) runtime;
@@ -381,7 +391,7 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
     deny = import ./deny.nix;
-    inherit mkRelay telemetryEnv;
+    inherit mkRelay mkChief telemetryEnv;
     withListener = hookSettings.withListener (lib.getExe listener);
   };
 
