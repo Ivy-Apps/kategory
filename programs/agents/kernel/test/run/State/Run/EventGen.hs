@@ -357,6 +357,14 @@ genEvent =
             <*> genNonBlank
             <*> genDepsEdit
         , Instructed <$> genInstruction <*> Gen.maybe genSeq
+        , Launched
+            <$> ( AgentLaunch
+                    <$> genRepo
+                    <*> genAbsPath
+                    <*> (Branch <$> genText)
+                    <*> genNonBlank
+                    <*> Gen.mapMaybe parseSessionId genText
+                )
         , UserNeeded
             <$> ( Need
                     <$> genNonBlank

@@ -43,26 +43,47 @@ import Test.Hspec (
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
-    it "names a hand-edited bad event and appends nothing after it" $ \repo -> do
-        _ <- drive bin repo []
-        run <- runOf bin repo
-        appendByHand repo run 2 olderEvent
-        before <- storedRows repo run
-        for_ [("next", []), ("show", []), ("record", ["fuel.set", "max"])] $ \(sub, args) -> do
-            bad <- state bin repo (sub : args)
-            (bad.code, bad.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state "
-                                    <> Text.pack sub
-                                    <> ": run "
-                                    <> run
-                                    <> " has an event this state cannot read - seq 2, type fuel (schema_version 2)"
-                               , "fix: upgrade state"
-                               ]
-                           )
-        after <- storedRows repo run
-        after `shouldBe` before
+    for_
+        [ ("a newer version of its type", olderEvent)
+        , ("a type this state does not know", OlderEvent 1 "from_a_newer_state" "{}")
+        ]
+        $ \(what, bad@(OlderEvent version kind _)) ->
+            it
+                ( "names a bad event, "
+                    <> what
+                    <> ", and refuses its run alone, appending nothing"
+                )
+                $ \repo -> do
+                    _ <- drive bin repo []
+                    run <- runOf bin repo
+                    elsewhere <- worktree repo "w1"
+                    let other = elsewhere {notes = repo.root </> "n1"}
+                    otherRun <- startedRun bin other
+                    appendByHand repo run 2 bad
+                    before <- storedRows repo run
+
+                    for_ [("next", []), ("show", []), ("record", ["fuel.set", "max"])] $ \(sub, args) -> do
+                        refused <- state bin repo (sub : args)
+                        (refused.code, refused.err)
+                            `shouldBe` ( 2
+                                       ,
+                                           [ "state "
+                                                <> Text.pack sub
+                                                <> ": run "
+                                                <> run
+                                                <> " has an event this state cannot read - seq 2, type "
+                                                <> kind
+                                                <> " (schema_version "
+                                                <> Text.pack (show version)
+                                                <> ")"
+                                           , "fix: upgrade state"
+                                           ]
+                                       )
+                    worked <- driveOn bin other [Record ["fuel.set", "max"]]
+
+                    storedRows repo run `shouldReturn` before
+                    runOf bin other `shouldReturn` otherRun
+                    worked `shouldSatisfy` any ("fuel.set -> " `Text.isPrefixOf`)
 
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []

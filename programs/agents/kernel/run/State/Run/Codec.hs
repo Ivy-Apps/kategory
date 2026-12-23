@@ -152,6 +152,7 @@ eventType = \case
     TaskHead _ _ -> "task_head"
     TaskBaseChanged {} -> "task_base_changed"
     Instructed _ _ -> "instructed"
+    Launched _ -> "launched"
     UserNeeded _ -> "user_needed"
     UserNeededDone _ _ -> "user_needed_done"
     StopgapSet {} -> "stopgap_set"

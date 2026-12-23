@@ -2352,6 +2352,25 @@ spec = describe "State.Run.Fold" $ do
             state <- either (fail . show) pure (replay g logged)
             (Right state.at, append g state hooked {seq = 3})
                 `shouldBe` ((.at) <$> replay g (line 0 started :| []), Right AlreadyLogged)
+        it "reads the agents it launched in log order, a voided launch gone" $ do
+            let launchIn session =
+                    AgentLaunch
+                        { repo = Repo "o" "r"
+                        , worktree = absolutePath "/work/b"
+                        , branch = Branch "fix/login"
+                        , title = titled "Fix the login redirect"
+                        , session = SessionId session
+                        }
+                logged =
+                    logOf
+                        ( started
+                            :| map (Launched . launchIn) ["s1", "s2", "s3"]
+                            <> [Voided 2 "that session never started"]
+                        )
+
+            (.at) <$> replay g logged `shouldBe` (.at) <$> replay g (logOf (started :| []))
+            launches (map (.event) (fst (unvoided (toList logged))))
+                `shouldBe` map launchIn ["s1", "s3"]
 
     {- A stop then a reopen at any point a generated run is live: the
     run is frozen as it stood (law Freeze), and goes on as if never stopped. -}

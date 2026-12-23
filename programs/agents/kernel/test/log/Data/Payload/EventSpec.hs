@@ -124,6 +124,7 @@ import State.Run.Codec (
 import State.Run.Event (
     AgentGone (..),
     AgentId (..),
+    AgentLaunch (..),
     AgentRole (..),
     AnyOutcome,
     Asker (..),
@@ -168,6 +169,7 @@ import State.Run.Event (
     RunFlow (..),
     Said (..),
     Session (..),
+    SessionId (..),
     Sha (..),
     Shape (..),
     Slice (..),
@@ -2186,6 +2188,15 @@ eventGoldens =
                 (Instruction PermissionInstruction (verbatim "you may rebase the epic"))
                 Nothing
            ]
+    , Launched
+        AgentLaunch
+            { repo = Repo "o" "r"
+            , worktree = absolutePath "/work/b"
+            , branch = Branch "fix/login"
+            , title = titled "Fix the login redirect"
+            , session = SessionId "s1"
+            }
+        :| []
     , UserNeeded
         ( Need
             (titled "add the deploy key")

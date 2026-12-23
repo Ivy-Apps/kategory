@@ -5078,6 +5078,7 @@ ownersRefusal state = \case
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing
     Event.Instructed {} -> Nothing
+    Event.Launched {} -> Nothing
     Event.UserNeeded {} -> Nothing
     Event.UserNeededDone {} -> Nothing
     Event.StopgapSet {} -> Nothing
