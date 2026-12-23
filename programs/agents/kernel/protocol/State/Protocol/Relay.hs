@@ -31,6 +31,7 @@ module State.Protocol.Relay (
     endingCommand,
     relayLogged,
     sessionTitle,
+    engineerDir,
     predecessorEnded,
     EndWait (..),
     endWaitName,
@@ -122,7 +123,13 @@ import State.Run.Tier (tierChoice)
 import State.Run.Trigger (Trigger (..))
 import State.Run.Work (Work (..))
 import State.Show (tshow)
-import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.Artifact (
+    Branch,
+    NonBlank,
+    Repo (..),
+    branchSlug,
+    knownNonBlank,
+ )
 import System.FilePath (takeFileName)
 
 -- | What @state relay@ decides: a successor of this restart may start, it may not and why, or nothing waits to be relayed.
@@ -242,6 +249,19 @@ sessionTitle flow notes repo run restart =
     named = case Text.dropWhile (== '-') slug of
         "" -> runIdText run
         kept -> kept
+
+{- | The notes dir of an engineer's run on this branch,
+@/tmp/engineer-<owner>-<repo>-<slug><suffix>/@: the shape 'sessionTitle' reads
+the slug back from. The suffix, such as @-r2@, tells one branch's runs apart.
+-}
+engineerDir :: Text -> Branch -> Repo -> Text
+engineerDir suffix branch repo =
+    "/tmp/"
+        <> Text.intercalate
+            "-"
+            [flowText EngineerFlow, repo.owner, repo.name, branchSlug branch]
+        <> suffix
+        <> "/"
 
 -- | The text after the first @-<repo>-@, or all of it where there is none.
 afterRepo :: Text -> Text -> Text

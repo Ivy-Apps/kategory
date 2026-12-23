@@ -60,6 +60,7 @@ module State.Step.Artifact (
     shortSha,
     urlText,
     branchText,
+    branchSlug,
     repoText,
     sameRepo,
     shellPath,
@@ -481,6 +482,10 @@ shellPathRule = "an absolute path of ASCII letters, digits and ._/@+-"
 -- | A character a shell word holds unquoted, with no meaning to the shell: ASCII letters, digits, @.@, @_@ and @-@.
 slugChar :: Char -> Bool
 slugChar c = isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("._-" :: String)
+
+-- | A branch as one path component a shell reads unquoted: each character but a 'slugChar' a @-@.
+branchSlug :: Branch -> Text
+branchSlug (Branch branch) = Text.map (\c -> if slugChar c then c else '-') branch
 
 {- | Text as one shell word: as it is when all 'slugChar's, else single-quoted
 with each @'@ written @'\\''@ (POSIX XCU 2.2.2), so a printed line runs as it

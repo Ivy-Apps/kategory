@@ -31,6 +31,7 @@ import State.Artifact (absPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Graph (Node (..), OpenGraph (..), Place (..))
 import State.Category.Step (StateName (..), stepName)
+import State.FlowName (LedFlow (TenX))
 import State.Protocol.Advice (Readiness (..))
 import State.Protocol.Binding (
     AgentId (..),
@@ -1003,6 +1004,13 @@ spec = describe "the hooks" $ do
                 , "resume 0a1b2c3d now"
                 ]
                 `shouldBe` replicate 6 (Just Resume)
+
+        it "take a run over under its flow's skill when a resume prompt is typed" $ do
+            resumePrompt TenX (runId "0a1b2c3d") `shouldBe` "/10x-engineer resume 0a1b2c3d"
+            for_ [minBound ..] $ \flow -> do
+                let (skill, args) = Text.breakOn " " (resumePrompt flow (runId "0a1b2c3d"))
+                (leadSkill =<< Text.stripPrefix "/" skill, typedOf args)
+                    `shouldBe` (Just (flowSkill flow), Just Resume)
 
         it "are a goal when resume does not lead them" $
             map typedOf ["fix the resume page", "resumed work"]

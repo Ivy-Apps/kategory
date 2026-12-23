@@ -61,6 +61,8 @@ import State.Run.SelfResume (
 import State.Run.Trigger (Trigger (..))
 import State.Run.Trigger qualified as Trigger
 import State.Step.Artifact (
+    Branch (..),
+    Repo (..),
     nonBlankText,
     parseNonBlank,
     shellPath,
@@ -168,6 +170,17 @@ spec = describe "State.Protocol.Relay" $ do
                 slug <- forAll genSlug
                 let notes = "/tmp/" <> Text.intercalate "-" [flowText flow, owner, repoName, slug]
                 titleOf flow (Text.unpack notes) (Just repoName) 3 === slug <> " · restart 3"
+
+        it "titles the dir engineerDir names by its branch and suffix" . hedgehog $ do
+            owner <- forAll genWord
+            repoName <- forAll genWord
+            parts <- forAll (Gen.list (Range.linear 1 3) genSlug)
+            suffix <- forAll (Gen.element ["", "-r2", "-0a1b2c3d"])
+            let branch = Branch (Text.intercalate "/" parts)
+                dir = engineerDir suffix branch (Repo owner repoName)
+            cover 5 "a slash in the branch" (length parts > 1)
+            titleOf EngineerFlow (dropTrailing dir) (Just repoName) 3
+                === Text.intercalate "-" parts <> suffix <> " · restart 3"
 
         it
             "titles a 10x folder by its slug, its date last, whichever end the date is at"
@@ -690,7 +703,12 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
                 )
             )
 
--- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
+{- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
+| A dir as init logs it, with no slash at its end.
+-}
+dropTrailing :: Text -> FilePath
+dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
+
 titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
 titleOf flow notes repoName =
     nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")

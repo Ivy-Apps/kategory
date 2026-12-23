@@ -85,6 +85,7 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
+import State.Protocol.Relay (engineerDir)
 import State.Review.BodyKind (Reader (Verifier))
 import State.Review.Finding (
     Decision (..),
@@ -201,7 +202,6 @@ import State.Step.Artifact (
     nonBlankText,
     shaText,
     shellPathText,
-    slugChar,
  )
 import State.Step.Catalog (AnyStep (..))
 import State.Step.Fan qualified as Fan
@@ -920,26 +920,14 @@ initLine state flow notesText taskText =
     -- The default flow is left out, so an engineer's line reads as it always has.
     flowFlag = maybe "" (" --flow " <>) (namedFlowText flow)
 
-{- | The notes dir the engineer skill names for a task's run,
-@/tmp/engineer-<owner>-<repo>-<slug>/@, the slug its branch with each
-character but a 'slugChar' a @-@: a @/@, and whatever a shell would read.
+{- | The notes dir the engineer skill names for a task's run ('engineerDir').
 The run of the task's nth round gets @-r<n>@, and a retry, a child beyond one
 per round, @-t<n>@ for the nth child of the task (#429): an earlier run's dir
 is finished. As the task's children only grow, each child's dir is fresh.
 -}
 engineerNotes :: Int -> Int -> Branch -> Repo -> Text
-engineerNotes rounds tried branch repo =
-    "/tmp/engineer-"
-        <> repo.owner
-        <> "-"
-        <> repo.name
-        <> "-"
-        <> Text.map slug (branchText branch)
-        <> roundSuffix
-        <> trySuffix
-        <> "/"
+engineerNotes rounds tried = engineerDir (roundSuffix <> trySuffix)
   where
-    slug c = if slugChar c then c else '-'
     roundSuffix = if rounds > 0 then "-r" <> tshow rounds else ""
     trySuffix = if tried > rounds then "-t" <> tshow (tried + 1) else ""
 

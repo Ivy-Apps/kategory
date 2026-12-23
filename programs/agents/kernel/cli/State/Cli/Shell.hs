@@ -85,7 +85,6 @@ import Effects.Store.Connection (
     OpenRefusal (..),
  )
 import Effects.Store.Migration (applicationId)
-import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import State.Artifact (
@@ -99,6 +98,7 @@ import State.Artifact (
     Sha256,
     Size (..),
     Snapshot (..),
+    Uri,
     absPath,
     absPathText,
     blobsByKey,
@@ -345,6 +345,7 @@ import State.Protocol.Hook (
     parseHookEvent,
     replyOf,
     restartOf,
+    resumePrompt,
     runsNoStep,
     selfResumeSource,
     sessionOf,
@@ -538,7 +539,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (jsonText, tshow)
+import State.Show (hexText, jsonText, tshow)
 import State.Step.Artifact (
     PlanCall (ChildConfirms, ParentDecided),
     PrAddress (..),
@@ -4759,6 +4760,21 @@ whose bytes were not stored exits 3 and a line that is no artifact 4
 -}
 showArtifact :: (Shell es) => EventRef -> Eff es (Either Failure Text)
 showArtifact ref =
+    storedArtifact ref >>= traverse shown
+  where
+    shown = \case
+        StoredUrl uri -> pure (uriText uri <> "\n")
+        StoredFile (Blob bytes) -> Console.outBytes bytes $> ""
+
+-- | What an artifact line's artifact reads as from the store alone.
+data StoredArtifact = StoredUrl Uri | StoredFile Blob
+
+{- | The artifact a line names, read from the store: any run's, from any
+worktree. Refused as 'showArtifact' says.
+-}
+storedArtifact ::
+    (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
+storedArtifact ref =
     storedLine ref
         >>= \case
             Left unread -> pure (Left (unreadRefusal ref.run unread))
@@ -4767,10 +4783,10 @@ showArtifact ref =
             Right (StoredLine line) -> case [artifact | ArtifactLogged artifact _ _ _ _ <- [line.event]] of
                 [] -> pure (Left (noArtifact ("it is a " <> eventType line.event <> " line")))
                 artifact : _ -> case artifact of
-                    Url _ uri -> pure (Right (uriText uri <> "\n"))
+                    Url _ uri -> pure (Right (StoredUrl uri))
                     File file ->
                         Log.blob file.ref.sha256 >>= \case
-                            Just (Blob bytes) -> Console.outBytes bytes $> Right ""
+                            Just blob -> pure (Right (StoredFile blob))
                             Nothing ->
                                 pure
                                     ( Left
@@ -6450,16 +6466,13 @@ relayEnding launcher state place events =
                     (absPathText place)
                     ( Relay.launchLine
                         command
-                        id'
+                        (runIdText state.run)
                         (Relay.restarts events)
-                        (resumePrompt flow)
+                        (resumePrompt flow state.run)
                     )
                 )
-        (Nothing, Ask.TheUser, Just flow) -> Relay.UserResumes (resumePrompt flow)
+        (Nothing, Ask.TheUser, Just flow) -> Relay.UserResumes (resumePrompt flow state.run)
         _ -> Relay.EndsByHand
-  where
-    id' = runIdText state.run
-    resumePrompt flow = "/" <> leadSkillName (flowSkill flow) <> " resume " <> id'
 
 {- | A hand-back line under a parent carries the run, a line per task ruled
 IMPORTANT and its rulings (law Audit), and is delivered.
@@ -7872,13 +7885,7 @@ stateSession = (parseSessionId . Text.pack =<<) <$> lookupEnv "STATE_SESSION"
 -- | Short and random: eight hex digits from the kernel's entropy.
 newRunId :: (Random :> es) => Eff es RunId
 newRunId = do
-    bytes <- randomBytes 4
-    let hex =
-            Text.pack
-                ( concatMap
-                    (\b -> (if b < 16 then ('0' :) else id) (showHex b ""))
-                    (BS.unpack bytes)
-                )
+    hex <- hexText <$> randomBytes 4
     maybe (throwIO (userError "a hex run id did not parse")) pure (parseRunId hex)
 
 {- | A run holding a row this state cannot read, as a newer state wrote it:
