@@ -4,8 +4,7 @@ Read at DEEP depth, first of the references your brief or instructions list
 and before the Blockers step 1 sweep in your instructions. It condenses the OWASP Top
 10:2025 and the 2025 CWE Top 25 to what a diff can show. After the sweep,
 run the greps at the bottom on `$D/diff`, then walk the checklist against every place the diff takes input from outside
-the process. A hit you cannot refute is a blocker: name the attacker, the entry
-point and the gain, as Blockers says.
+the process.
 
 Contents: Trigger; Checklist (Injection and code execution, Browser-side, Server-side requests and files, Supply chain, Crypto and randomness, Abuse, races and errors); Grep, on the diff; Sources.
 
@@ -62,9 +61,9 @@ webhook, a queue message, a third-party API response. The gain is in brackets.
   Zip Slip].
 - File upload: type checked by extension or `Content-Type` only; stored under
   the web root or served inline from the app origin; the client's filename
-  used; no size limit; SVG or HTML accepted [stored XSS, webshell, disk
-  exhaustion]. Expect a generated name, content sniffing, size limits and a
-  separate domain or `Content-Disposition: attachment`.
+  used; SVG or HTML accepted [stored XSS, webshell]. Expect
+  a generated name, content sniffing and a separate domain or
+  `Content-Disposition: attachment`.
 
 ### Supply chain
 
@@ -87,9 +86,9 @@ webhook, a queue message, a third-party API response. The gain is in brackets.
 
 ### Abuse, races and errors
 
-- No rate limit, size limit or pagination cap on a costly or auth-adjacent
-  endpoint: login, reset, OTP, signup, search, export, upload, LLM calls
-  [brute force, cost or resource exhaustion; CWE-770].
+- A rate, attempt or size limit the diff removes, or a new short-code check
+  (OTP, reset code) with no attempt limit in the code [brute force]. A limit
+  that is merely absent elsewhere is no finding: a gateway may hold it.
 - Check-then-act on balances, coupons, invites, quotas or one-time tokens
   without a transaction, row lock or unique constraint [double spend, reuse
   by racing requests].

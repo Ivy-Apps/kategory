@@ -5,7 +5,7 @@ lead's part of that log.
 
 - Record each important fact and decision as it lands, so a fresh agent
   resumes from the log alone: `state note --topic <t> --tier core|useful
-  "<text>"`, and `state requirement add --source <s> "<text>"`.
+  "<text>"`, and `state requirement add --source <s> '<text>'`.
 
 ## Gaps
 

@@ -4,8 +4,7 @@ Read at DEEP depth when your brief or instructions list this file and its
 "read when" matches the diff. Read it before the Blockers step 1 sweep in your
 instructions.
 After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
-against every query, model, schema, policy and migration the diff touches. A hit you cannot refute is a blocker:
-name the attacker, the entry point and the gain, as Blockers says.
+against every query, model, schema, policy and migration the diff touches.
 
 Contents: Trigger; Checklist (Injection, Mass assignment, Tenant and row isolation, Migrations that lock, Data exposure); Grep, on the diff; Sources.
 
