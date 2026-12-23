@@ -653,11 +653,11 @@ reviewDirLine = \case
     _ -> []
 
 {- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff, in a pr-review which lines a
-finding may name, a group's requirements file, the duties it carries for
-lanes the plan left out ('Reviewer.duties'), its slot's packet, then the
-step's where the run is. Whole without the lead's prompt. Refused for a
-reviewer the plan lacks.
+spawn and hand-back hooks read, what it reviews, where it reads the diff, in
+a pr-review which lines a finding may name, a group's requirements file, the
+duties it carries for lanes the plan left out ('Reviewer.duties'), its slot's
+packet, then the step's where the run is. Whole without the lead's prompt.
+Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
