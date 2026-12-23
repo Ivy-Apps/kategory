@@ -2592,10 +2592,11 @@ data CommandRefusal
       ReviewersPastCap Reviewer.PastCap Natural
     | {- | The step's end, a review's @review_plan.done@ or a pr-review's
       @owners.done@, that leaves these skeptics' causes with no reviewer
-      to answer for them ('Cause.unownedCauses'). The fold takes it, so a
-      log older than owners still replays.
+      to answer for them ('Cause.unownedCauses'), and the slots planted on
+      the lanes their owners name ('Log.slotReadsText'). The fold takes it,
+      so a log older than owners still replays.
       -}
-      UnownedCauses EventName (NonEmpty Cause.Unowned)
+      UnownedCauses EventName (NonEmpty Cause.Unowned) [Text]
     | {- | A shard added or dropped, or a path deferred, away from
       @review_plan@: its reviewers are planted as that step ends, so a plan
       changed later has none.
@@ -2943,12 +2944,15 @@ explainRefusal g strict fuel at = \case
                         `commented` "fewer shards, as each takes every lane; then record review_plan.done again"
                    ]
             )
-    UnownedCauses ending unowned ->
+    UnownedCauses ending unowned sameLane ->
         Failure
             BadInput
             (eventText ending)
             ( "each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: "
                 <> Text.intercalate ", " (map unownedText (toList unowned))
+                <> case sameLane of
+                    [] -> ""
+                    _ : _ -> "; planted on the same lane: " <> Text.intercalate ", " sameLane
             )
             ( unowned >>= \cause ->
                 let cid = Cause.causeIdText (unownedId cause)

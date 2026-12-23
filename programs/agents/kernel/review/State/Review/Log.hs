@@ -25,6 +25,7 @@ module State.Review.Log (
     toPlan,
     toCover,
     slotShards,
+    slotReadsText,
     planHolds,
     unassigned,
     covers,
@@ -149,10 +150,16 @@ import State.Review.Render qualified as Render (Place (Outside), place)
 import State.Review.Reviewer (ReviewerId (..))
 import State.Review.Seed (Tiered, reachOf)
 import State.Review.Skip (Filter, Skip (..))
-import State.Review.Slot (ShardRef (..), Slot (..), shardRefText, slotReads)
+import State.Review.Slot (
+    ShardRef (..),
+    Slot (..),
+    shardRefText,
+    slotReads,
+    slotText,
+ )
 import State.Review.TestCode (Code, TestMarks, codeIn)
 import State.Review.Verification (GroupStanding, Verification)
-import State.Run.Id (ShardId, SpanId, seamsShard)
+import State.Run.Id (ShardId, SpanId, seamsShard, shardIdText)
 import State.Step.Artifact (Branch, Judgement, NonBlank, RunFlow (..), Sha, Url)
 
 -- | A review run's log of its review: empty before its first review event.
@@ -455,6 +462,19 @@ slotShards log' slot =
     planned' = \case
         Planned shard -> Map.lookup shard log'.plan
         WholeDiff -> Nothing
+
+{- | A slot and the shards it reads ('slotShards'), as in
+@house-rules\@ui (shards ui and api)@: the slot alone on the whole diff.
+-}
+slotReadsText :: ReviewLog -> Slot -> Text
+slotReadsText log' slot =
+    slotText slot <> case slotShards log' slot of
+        Nothing -> ""
+        Just (shard :| []) -> " (shard " <> shardIdText shard.id <> ")"
+        Just shards@(_ :| _ : _) ->
+            " (shards "
+                <> Text.intercalate " and " [shardIdText shard.id | shard <- toList shards]
+                <> ")"
 
 {- | The laws a plan of shards keeps as its reviewers are planted: every
 file of the diff in some shard, every path assigned covering a file of it,
