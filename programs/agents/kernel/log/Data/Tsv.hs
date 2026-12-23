@@ -14,13 +14,16 @@ module Data.Tsv (
     Result (..),
     Cell (..),
     tsv,
-    tsvLine,
+    terminalLines,
 ) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.Char (isControl)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
+import Data.Word (Word8)
 import Numeric (showHex)
 
 -- | A query's result: its column names, and its rows in order.
@@ -38,7 +41,21 @@ tsv :: Result -> Text
 tsv result =
     Text.concat (map tsvLine (map Text result.header : result.rows))
 
--- | One row's line, for a report whose rows share no header.
+{- | Rows that share no header, for a reader's terminal: each row's line,
+'Nothing' as NULL. A control character COPY text leaves raw prints as the @\\x@
+hex of its UTF-8 bytes, which COPY reads back: text from outside, such as an
+agent's question, must not drive the terminal.
+-}
+terminalLines :: [[Maybe Text]] -> Text
+terminalLines = Text.concatMap visible . Text.concat . map (tsvLine . map (maybe Null Text))
+  where
+    -- A tab or LF still raw here is the line's own: 'escaped' took the cells'.
+    visible c
+        | isControl c && c `notElem` ['\t', '\n'] =
+            Text.concat
+                ["\\x" <> hex byte | byte <- ByteString.unpack (encodeUtf8 (Text.singleton c))]
+        | otherwise = Text.singleton c
+
 tsvLine :: [Cell] -> Text
 tsvLine cells = Text.intercalate "\t" (map cell cells) <> "\n"
 
@@ -46,9 +63,10 @@ cell :: Cell -> Text
 cell = \case
     Null -> "\\N"
     Text text -> Text.concatMap escaped text
-    Blob bytes -> "\\\\x" <> Text.pack (concatMap hex (ByteString.unpack bytes))
-  where
-    hex byte = (if byte < 16 then ('0' :) else id) (showHex byte "")
+    Blob bytes -> "\\\\x" <> Text.concat (map hex (ByteString.unpack bytes))
+
+hex :: Word8 -> Text
+hex byte = Text.pack ((if byte < 16 then ('0' :) else id) (showHex byte ""))
 
 escaped :: Char -> Text
 escaped = \case

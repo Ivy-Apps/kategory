@@ -22,7 +22,9 @@ import State.Protocol.LineageGen (
     one,
     ready,
     rootOf,
+    saidReady,
     sessionEnd,
+    spawned,
     stopped,
     tenX,
  )
@@ -34,8 +36,9 @@ import State.Run.Event qualified as Event (
     Start (..),
     TaskState (Merged),
  )
-import State.Run.EventGen (lineOf, oneLine, run, runId, start)
+import State.Run.EventGen (absolutePath, lineOf, oneLine, run, runId, start)
 import State.Run.RunGen (childLead, refTo)
+import State.Show (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -125,6 +128,20 @@ spec = describe "State.Protocol.Waiting" $ do
             ]
                 `shouldBe` [(runId "r1", QId (runId "c1") 9)]
 
+        it "lists a question voided and asked again under its id once, as asked last" $
+            [ (open.question.text, open.askedAt)
+            | open <-
+                openQuestions
+                    ( rootOf
+                        ( led
+                            "r1"
+                            start
+                            ([asks 2 "Where?", Voided 2 "a typo"] <> forTheUser 2 "Which?")
+                        )
+                    )
+            ]
+                `shouldBe` [(oneLine "Which?", at 4)]
+
         it "lists none of a run over, none to triage and none of a caller's run" $
             map
                 (openQuestions . rootOf)
@@ -186,6 +203,26 @@ spec = describe "State.Protocol.Waiting" $ do
             rowsOf [led "r1" start (ready one <> finished <> [sessionEnd])]
                 `shouldBe` [PrRow r1 (Over EndFinished (at 6)) one]
 
+        it "lists no run over whose session leads a run that goes on" $
+            rowsOf [led "r1" start [stopped], led "r2" start []] `shouldBe` []
+
+        it "still lists one that left a child run of the same session unfinished" $
+            rowsOf [holding [led "c1" childLead []] (led "r1" start [stopped])]
+                `shouldBe` [OverRow r1 (Just leader) EndStopped (at 2)]
+
+        it
+            "lists no run over whose session ended in another run, unless it was resumed since"
+            $ [ [ root.run
+                | OverRow root _ _ _ <-
+                    rowsOf [led "r1" start first, led "r2" start (stopped : next)]
+                ]
+              | (first, next) <-
+                    [ ([stopped], [sessionEnd])
+                    , ([stopped, sessionEnd], [note, note])
+                    ]
+              ]
+                `shouldBe` [[], [runId "r1", runId "r2"]]
+
         it "lists a PR several roots hold once, for the one that moved last" $
             rowsOf [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
                 `shouldBe` [PrRow (Root (runId "r2") EngineerFlow Nothing) Live one]
@@ -212,6 +249,22 @@ spec = describe "State.Protocol.Waiting" $ do
             ]
                 `shouldBe` [[Just repo], [Nothing]]
 
+        it "takes the repo a run is in, not the one of a voided move" $
+            [ root.repo
+            | PrRow root _ _ <-
+                rowsOf
+                    [ led
+                        "r1"
+                        inRepo
+                        ( [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
+                          , Voided 2 "the wrong worktree"
+                          ]
+                            <> ready one
+                        )
+                    ]
+            ]
+                `shouldBe` [Just repo]
+
         it "counts a root silent past 30 minutes, not at them" $
             [ (report (after 1 wait) [led "r1" start []]).silent
             | wait <- [30 * 60, 30 * 60 + 1]
@@ -226,6 +279,13 @@ spec = describe "State.Protocol.Waiting" $ do
                 , (2, led "r1" start [stopped])
                 ]
                 `shouldBe` [0, 0, 0]
+
+        it
+            "counts no root silent whose child still runs and cannot be read, only one handed back"
+            $ [ (report (after last' (30 * 60 + 1)) [tenX events [Unread (runId "c1")]]).silent
+              | (last', events) <- [(4, [spawned]), (5, [spawned, saidReady one])]
+              ]
+                `shouldBe` [0, 1]
 
         it "counts each run it cannot read, a root and a child of one" $
             ( reported
@@ -338,5 +398,6 @@ genCodeLike =
         [ Text.cons
             <$> Gen.element ['k', 'K', 'ß']
             <*> Gen.text (Range.linear 0 3) (Gen.element ['0', '1', '2', '3', '٣', ' '])
+        , Text.cons <$> Gen.alpha <*> (tshow <$> Gen.int (Range.linear 1 999))
         , Gen.text (Range.linear 0 6) Gen.unicode
         ]

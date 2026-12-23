@@ -39,7 +39,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, maybeToList)
-import Data.Report.Waiting qualified as Waiting (printed, printedQuestion)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -202,6 +201,7 @@ import State.Cli.Poster.Step qualified as Step
 import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
+import State.Cli.Render.Waiting qualified as WaitingReport (rows)
 import State.Cli.Rest (ApiPath (..), ListResult (..))
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
 import State.Cli.Resume qualified as Resume
@@ -3395,20 +3395,21 @@ reportReview pr format =
                 )
 
 {- | @state report waiting@: what the user's root runs wait on or claim, or
-the one open question this code names. Every root is read whole, its child
-runs too, and nothing is written.
+the one open question this code names and how many runs do not read. Every
+root is read whole, its child runs too, and nothing is written.
 -}
 reportWaiting ::
     (Clock :> es, Log :> es) => Maybe Waiting.Code -> Eff es (Either Failure Text)
 reportWaiting code = do
     members <- traverse memberOf =<< Log.roots
-    case code of
-        Nothing -> do
-            at <- Clock.now
-            pure (Right (Waiting.printed (Waiting.recent at (Waiting.report at members))))
-        Just named ->
-            pure . fmap Waiting.printedQuestion . openNamed named $
-                concat [Waiting.openQuestions root | Read root <- members]
+    at <- Clock.now
+    let full = Waiting.report at members
+    pure
+        (inLines <$> maybe (Right (Waiting.recent at full)) (`openNamed` full) code)
+  where
+    inLines cut = case WaitingReport.rows cut of
+        [] -> "nothing waits\n"
+        lines' -> Log.terminalLines lines'
 
 {- | The run and every run below it. One whose log does not read or replay is
 'Unread', never left out, and the runs below it are not looked for.

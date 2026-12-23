@@ -251,7 +251,6 @@ library log
     Data.Projection.Views
     Data.Report
     Data.Report.Gaps
-    Data.Report.Waiting
     Data.Table
     Data.Tsv
     Effects.Log
@@ -300,6 +299,7 @@ library cli
     State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume
     State.Cli.Route
@@ -667,7 +667,6 @@ library log-testlib
     Data.Payload.SnapshotSpec
     Data.Projection.GapsSpec
     Data.Report.GapsSpec
-    Data.Report.WaitingSpec
     Data.ReportSpec
     Data.TsvSpec
     Effects.LogSpec
@@ -737,6 +736,7 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec

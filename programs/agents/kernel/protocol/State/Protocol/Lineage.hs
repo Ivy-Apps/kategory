@@ -15,7 +15,8 @@ module State.Protocol.Lineage (
     lastMoved,
     AtWork (..),
     atWork,
-    sessionEnded,
+    endedSessions,
+    everyRun,
     unread,
 ) where
 
@@ -26,6 +27,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
@@ -42,6 +44,7 @@ import State.Run.Event (
     Envelope (..),
     Event (..),
     Session (..),
+    SessionId,
     SpanId (..),
     Start (..),
     Task (..),
@@ -82,6 +85,10 @@ data Lineage = Lineage
 -- | A run read, or one whose log this kernel cannot read: it may hold anything.
 data Member = Read Lineage | Unread RunId
     deriving stock (Show)
+
+-- | The run and the runs below it that were read, at any depth.
+everyRun :: Lineage -> [Lineage]
+everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
 
 -- | The runs below this one that this kernel cannot read, at any depth.
 unread :: Lineage -> [RunId]
@@ -347,19 +354,28 @@ run's lead is a subagent, which its parent's 'OpenChild' holds.
 -}
 atWork :: Lineage -> [AtWork]
 atWork root
-    | sessionEnded root.logged = []
+    | any ended (latestClaim root.logged) = []
     | not (Fold.over root.state) && any inTurn (leadLines root.logged) =
         Turn : openIn root
     | otherwise = openIn root
-
-{- | The last line of the session that leads the run is its end: a line after
-it is a session resumed. False for a run none leads.
--}
-sessionEnded :: NonEmpty Envelope -> Bool
-sessionEnded = any (ended . reverse) . leadLines
   where
-    ended = \case
-        Envelope {event = Observed (SessionEnded _ _)} : _ -> True
+    ended claim = claim.session `Set.member` endedSessions [root.logged]
+
+{- | The sessions whose newest line over these logs is their end: a line after
+it, in any of them, is a session resumed. Of two logs' newest at one time, an
+end wins.
+-}
+endedSessions :: [NonEmpty Envelope] -> Set SessionId
+endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest logs)))
+  where
+    newest logged =
+        Map.fromList
+            [ (session, (line.ts, ends line.event))
+            | line <- toList logged
+            , Just session <- [line.session]
+            ]
+    ends = \case
+        Observed (SessionEnded _ _) -> True
         _ -> False
 
 -- | The run's lines that the session leading it wrote. Nothing when none leads it.

@@ -2,8 +2,9 @@
 module Data.TsvSpec (spec) where
 
 import Data.ByteString qualified as ByteString
+import Data.Char (isControl)
 import Data.Text qualified as Text
-import Data.Tsv (Cell (..), Result (..), tsv)
+import Data.Tsv (Cell (..), Result (..), terminalLines, tsv)
 import Hedgehog (Gen, assert, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -50,6 +51,20 @@ spec = describe "Data.Tsv" $ do
         a <- forAll genValue
         b <- forAll genValue
         if a == b then one a === one b else one a /== one b
+
+    it "prints rows with no header, each its own length, an absent cell as NULL" $
+        terminalLines [[Just "a", Nothing, Just "b\tc"], [Just "d"]]
+            `shouldBe` "a\t\\N\tb\\tc\nd\n"
+
+    it "prints a control character for a terminal as the escapes of its bytes" $
+        terminalLines
+            [[Just "\ESC[2Kpr", Just "\DEL\a", Just "\x9b\&2K", Just "\\x1b é"]]
+            `shouldBe` "\\x1b[2Kpr\t\\x7f\\x07\t\\xc2\\x9b2K\t\\\\x1b é\n"
+
+    it "no_cell_sends_a_raw_control_character_to_a_terminal" . hedgehog $ do
+        cells <- forAll (Gen.list (Range.linear 1 4) (Gen.maybe genText))
+        let printed = terminalLines [cells]
+        Text.filter isControl printed === Text.replicate (length cells - 1) "\t" <> "\n"
   where
     one cell = case Text.lines (tsv (Result ["c"] [[cell]])) of
         [_, printed] -> printed

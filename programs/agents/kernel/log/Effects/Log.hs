@@ -37,6 +37,7 @@ module Effects.Log (
     report,
     reportedGaps,
     gapsReport,
+    terminalLines,
     usageReport,
     sql,
     runLogIO,
@@ -83,7 +84,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Tsv (tsv)
+import Data.Tsv (terminalLines, tsv)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,

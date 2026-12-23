@@ -25,12 +25,13 @@ import State.Protocol.LineageGen (
     one,
     ready,
     rootOf,
+    saidReady,
     sessionBy,
     sessionEnd,
+    spawned,
     stopped,
     tenX,
  )
-import State.Run.Ask (Weight (Important))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
@@ -41,7 +42,6 @@ import State.Run.EventGen (
     epicNamed,
     fuelSet,
     listedOf,
-    oneLine,
     run,
     runId,
     start,
@@ -55,7 +55,6 @@ import State.Run.Observation (
     WakeReason (Silent),
  )
 import State.Run.RunGen (
-    childOf,
     childSpawned,
     leadSpawn,
     plainTask,
@@ -339,12 +338,6 @@ spec = describe "State.Protocol.Lineage" $ do
     workingBy = working . led run start
     span' of' n role = OpenChild of' (Open (SpanChild (SpanId n)) (AgentRole role))
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
-    spawned = Spawned (childOf "c1" "t1")
-    saidReady url =
-        HandedBack
-            (runId "c1")
-            (Just (refTo "t1"))
-            (Finished (oneLine (urlText url)) Important)
     artifact = artifactOf one
     registered = finishedNaming one
     a = (SessionId "a",)

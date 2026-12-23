@@ -33,7 +33,10 @@ module State.Protocol.Waiting (
 import Data.Char (isAsciiLower, isAsciiUpper, toUpper)
 import Data.Foldable (toList)
 import Data.List (genericLength, nub, partition, sortOn)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
@@ -42,13 +45,16 @@ import State.Artifact (AbsPath)
 import State.FlowName (FlowName)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
+    AtWork (OpenChild),
     HeldPr (..),
     Lineage (..),
     Member (..),
     PrClaim (..),
+    atWork,
+    endedSessions,
+    everyRun,
     heldAcross,
     lastMoved,
-    sessionEnded,
     unread,
  )
 import State.Run.Ask (Above (TheUser), QId (..), Question (..), deliver)
@@ -61,7 +67,14 @@ import State.Run.Event (
     Start (..),
     placeOf,
  )
-import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
+import State.Run.Fold (
+    ChildId (RunChild),
+    Open (..),
+    Pending (..),
+    RunState (..),
+    Waits (..),
+    pendingAt,
+ )
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
@@ -106,22 +119,22 @@ data Due
     = DueNow
     | -- | Parked: the run goes on without the answer.
       DueLater
-    deriving stock (Eq, Show)
+    deriving stock (Bounded, Enum, Eq, Show)
 
 {- | The questions this run waits on the user for, oldest first: none once it
 is over, as a stop and an end keep their questions pending, and none it has
-yet to rule on or forward.
+yet to rule on or forward. A question voided and asked again is as asked last.
 -}
 openQuestions :: Lineage -> [OpenQuestion]
 openQuestions lineage
     | usersOwn lineage && not (Fold.over lineage.state) =
         [ OpenQuestion
             (rootOf lineage)
-            (leadOf lineage)
+            (leadOf lineage.logged)
             pending.asking.question
             due
             line.ts
-        | line <- toList lineage.logged
+        | line <- keptLines lineage
         , Asked asking _ <- [line.event]
         , Just pending <- [pendingAt lineage.state asking.question.qid]
         , Just due <- [dueOf pending.waits]
@@ -160,7 +173,7 @@ data Life = Live | Over Ending UTCTime
     deriving stock (Eq, Show)
 
 data Ending = EndFinished | EndStopped
-    deriving stock (Eq, Show)
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data Row
     = QuestionRow OpenQuestion
@@ -175,7 +188,8 @@ data Report = Report
     -- ^ The questions oldest first, then the PRs by address, then the runs over.
     , silent :: Natural
     {- ^ Active roots with no question for the user, whose whole tree logged
-    nothing for longer than 'stallAfter'.
+    nothing for longer than 'stallAfter'. None with a child at work that this
+    kernel cannot read: that one may have logged since.
     -}
     , older :: Natural
     -- ^ The runs whose rows 'recent' left out.
@@ -194,14 +208,15 @@ report now members =
         { rows =
             map QuestionRow (sortOn (.askedAt) (concatMap openQuestions roots))
                 <> prRows roots
-                <> mapMaybe overRow roots
+                <> mapMaybe (overRow (sessionsKept lineages)) roots
         , silent = genericLength (filter (isSilent now) roots)
         , older = 0
         , unreadable =
             genericLength ([run | Unread run <- members] <> concatMap unread roots)
         }
   where
-    roots = [lineage | Read lineage <- members, usersOwn lineage]
+    lineages = [lineage | Read lineage <- members]
+    roots = filter usersOwn lineages
 
 {- | The report without the rows of the runs over for longer than
 'overRowsKept', each such run counted as older.
@@ -228,7 +243,7 @@ overSince = \case
     PrRow root (Over _ since) _ -> Just (root.run, since)
     OverRow root _ _ since -> Just (root.run, since)
 
--- | A PR is the root's that moved last of those that hold it, and a merge any root logged holds.
+-- | One row per PR, for the root 'heldAcross' gives it to: a merge any root logged holds.
 prRows :: [Lineage] -> [Row]
 prRows roots =
     [ PrRow (rootOf root) (lifeOf root) pr.url
@@ -236,27 +251,45 @@ prRows roots =
     , pr.claim == PrReady
     ]
 
--- | None for an active run, nor for one whose session ended: nothing is left to archive.
-overRow :: Lineage -> Maybe Row
-overRow lineage = case lifeOf lineage of
+-- | None for an active run, nor for one led by a session of these, 'sessionsKept'.
+overRow :: Set SessionId -> Lineage -> Maybe Row
+overRow keep lineage = case lifeOf lineage of
     Live -> Nothing
     Over ending since
-        | sessionEnded lineage.logged -> Nothing
-        | otherwise -> Just (OverRow (rootOf lineage) (leadOf lineage) ending since)
+        | any ((`Set.member` keep) . (.session)) lead -> Nothing
+        | otherwise -> Just (OverRow (rootOf lineage) lead ending since)
+  where
+    lead = leadOf lineage.logged
+
+{- | The sessions not to archive: those that lead a run that goes on, whoever
+started it, and those that ended already. A child run its root left unfinished
+goes on no more once that root is over: its lead is the root's own subagent.
+-}
+sessionsKept :: [Lineage] -> Set SessionId
+sessionsKept roots =
+    Set.fromList (map (.session) (mapMaybe (leadOf . (.logged)) live))
+        <> endedSessions (map (.logged) (concatMap everyRun roots))
+  where
+    live = goingOn (concatMap everyRun (goingOn roots))
+    goingOn = filter (not . Fold.over . (.state))
 
 isSilent :: UTCTime -> Lineage -> Bool
 isSilent now lineage =
     not (Fold.over lineage.state)
         && null (openQuestions lineage)
+        && null unreadAtWork
         && diffUTCTime now (treeActivity lineage) > stallAfter
+  where
+    unreadAtWork =
+        [ run
+        | OpenChild _ open <- atWork lineage
+        , RunChild run <- [open.child]
+        , run `elem` unread lineage
+        ]
 
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime
-treeActivity lineage =
-    maximum
-        ( lastActivity lineage.logged
-            : [treeActivity child | Read child <- lineage.children]
-        )
+treeActivity lineage = maximum (map (lastActivity . (.logged)) (everyRun lineage))
 
 -- | A run the user started, so its questions go to the user.
 usersOwn :: Lineage -> Bool
@@ -274,19 +307,23 @@ rootOf lineage =
 on: a root led from outside any repo still works in its children's.
 -}
 repoOf :: Lineage -> Maybe Repo
-repoOf lineage = case snd (placeOf lineage.state.start lineage.logged) of
+repoOf lineage = case snd (placeOf lineage.state.start (keptLines lineage)) of
     Just repo -> Just repo
     Nothing -> case mapMaybe repoOf [child | Read child <- lineage.children] of
         repo : others | all (sameRepo repo) others -> Just repo
         _ -> Nothing
 
-leadOf :: Lineage -> Maybe Lead
-leadOf lineage = lead <$> latestClaim lineage.logged
+-- | The lines a replay keeps: neither a void nor the line it names.
+keptLines :: Lineage -> [Envelope]
+keptLines lineage = fst (Fold.unvoided (toList lineage.logged))
+
+leadOf :: NonEmpty Envelope -> Maybe Lead
+leadOf logged = lead <$> latestClaim logged
   where
     lead claim = Lead claim.session (listToMaybe (transcriptsOf claim))
     transcriptsOf claim =
         [ transcript
-        | line <- toList lineage.logged
+        | line <- toList logged
         , line.seq == claim.seq
         , SessionStarted bind <- [line.event]
         , Just transcript <- [bind.transcript]

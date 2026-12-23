@@ -5,6 +5,7 @@ import Control.Monad ((<=<))
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (nominalDay)
 import State.Cli.Shell.World
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
@@ -51,6 +52,22 @@ spec = before newWorld . describe "state report waiting" $ do
                            )
                        ]
 
+    it "says by a code too how many runs it cannot read, as they may ask it" $ \world -> do
+        first <- askedIn world "alpha"
+        second <- askedInOther world "beta"
+        editLog world newerStart
+        rows <- waiting world [codeFor "B" second]
+        map (take 3) rows
+            `shouldBe` [["question", codeFor "B" second, second], ["unreadable", "1"]]
+        refusal world "" ["report", "waiting", codeFor "A" first]
+            >>= ( `shouldBe`
+                    ( "state report: code "
+                        <> codeFor "A" first
+                        <> " - no open question has this code, but this kernel cannot read 1 run, which may ask it"
+                    , ["state report waiting"]
+                    )
+                )
+
     it "shows a child's question only once its root forwarded it to the user" $ \world -> do
         root <- tenXAtFanOut world
         _ <- childRun world root "/child" "t1"
@@ -80,6 +97,31 @@ spec = before newWorld . describe "state report waiting" $ do
         rows <- waiting world []
         map (take 3) rows
             `shouldBe` [["question", codeFor "X" qid, qid], ["unreadable", "1"]]
+
+    it "counts a child's child whose log does not read" $ \world -> do
+        root <- tenXAtFanOut world
+        child <- childRun world root "/child" "t1"
+        _ <-
+            startedIn
+                world
+                ["--notes", "/review", "--parent", child, "--flow", "review", "--pr", prUrl]
+        atWorktree world "/work"
+        editLogIn world "/review" newerStart
+        waiting world [] >>= (`shouldBe` [["unreadable", "1"]])
+
+    it "leaves out a run over for more than 14 days, and counts it" $ \world -> do
+        _ <- startedRun world
+        _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+        fresh <- waiting world []
+        later world (14 * nominalDay + 1)
+        old <- waiting world []
+        (map (take 1) fresh, old) `shouldBe` ([["stopped"]], [["older", "1"]])
+
+    it "shows a question's escape sequences as text, never raw" $ \world -> do
+        _ <- startedRun world
+        _ <- askedQId world ["--kind", "Design", "--to", "user", "\ESC[2Kwhich?"]
+        rows <- waiting world []
+        map last rows `shouldBe` ["\\x1b[2Kwhich?"]
 
     it "appends no event, with a code or without" $ \world -> do
         first <- askedIn world "alpha"

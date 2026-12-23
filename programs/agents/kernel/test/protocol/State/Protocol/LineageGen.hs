@@ -15,6 +15,8 @@ module State.Protocol.LineageGen (
     stopped,
     note,
     ready,
+    spawned,
+    saidReady,
     one,
 ) where
 
@@ -25,17 +27,19 @@ import Data.Time (NominalDiffTime, addUTCTime)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Run.Ask (Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
-import State.Run.EventGen (absolutePath, fuelSet, lineOf, runId, start)
+import State.Run.EventGen (absolutePath, fuelSet, lineOf, oneLine, runId, start)
 import State.Run.Fold (replay)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByLogout),
  )
-import State.Run.RunGen (flowGraph, plainTask, tenXLog)
+import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
+import State.Step.Artifact (urlText)
 import State.Step.Ship (Outcome (GapsDone, ReadyDone))
 
 rootOf :: Member -> Lineage
@@ -113,6 +117,18 @@ ready url =
     , Overridden (StateName "ready") "a test's PR"
     , stepTook (ReadyDone url)
     ]
+
+-- | The 10x's child run @c1@ spawned for its task @t1@.
+spawned :: Event
+spawned = Spawned (childOf "c1" "t1")
+
+-- | The 'spawned' child's hand-back of its PR.
+saidReady :: Event.Url -> Event
+saidReady url =
+    HandedBack
+        (runId "c1")
+        (Just (refTo "t1"))
+        (Finished (oneLine (urlText url)) Important)
 
 one :: Event.Url
 one = Event.Url "https://github.com/acme/api/pull/1"
