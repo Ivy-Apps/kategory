@@ -6,7 +6,7 @@ default:
 
 # Lint all Nix files
 lint:
-    statix check .
+    statix check -o errfmt .
     deadnix --fail .
 
 # The rules live in deslop/rules/; `deslop explore .` draws the graph into

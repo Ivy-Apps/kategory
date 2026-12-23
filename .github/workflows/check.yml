@@ -48,7 +48,7 @@ jobs:
         run: nix develop .#default --command just check
 
   # The checks of the system the factory runs on: `check` covers aarch64-linux
-  # alone, and `nvim-kotlin` exists only here. In the deploy gate.
+  # alone.
   # See docs/adr/0009-tech-checks.md.
   checks-x86_64:
     runs-on: ubuntu-24.04

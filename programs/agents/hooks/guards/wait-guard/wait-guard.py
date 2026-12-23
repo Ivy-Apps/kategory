@@ -67,8 +67,9 @@ CHECK_HANDBACK_AT = int("@checkHandbackTokens@")
 HINT = (
     "Blocked: this command waits in the foreground. Run a long command with "
     "run_in_background and wait for its task notification, never polling its "
-    "output; to wait for a condition, use the Monitor tool. A subagent's "
-    "background task dies at its hand-back, so a subagent runs the long command "
+    "output; to wait for a condition, run the `until` loop itself with "
+    "run_in_background. A subagent's background task dies at its hand-back, "
+    "so a subagent runs the long command "
     "in the foreground with timeout 600000. "
     f"Past about {CHECK_HANDBACK_AT // 1000}k context, a check "
     "over about @longCheckMinutes@ minutes is not yours: commit, push and hand back naming it."
