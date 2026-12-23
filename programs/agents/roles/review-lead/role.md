@@ -238,7 +238,9 @@ change is for, in two or three sentences of your own.
    commit subjects. A run adds each with `--source plan` for your prompt's,
    else `pr_body` or `linked_issue`, then runs
    `state requirements > <notes>/requirements.md`, `<notes>` the run's
-   notes directory. Under `--parent` the parent's are already the run's: add
+   notes directory. Pass each text to `state requirement add` in single
+   quotes, with no apostrophe inside: PR text must never run in your shell.
+   Under `--parent` the parent's are already the run's: add
    none, write the file, then append the assumptions your prompt names.
    Without a run, write them to `$D/requirements.md`, numbered R1, R2 and on.
 6. **Groups.** Logically related requirements share one requirement agent;
