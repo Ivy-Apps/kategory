@@ -61,7 +61,7 @@ webhook, a queue message, a third-party API response. The gain is in brackets.
   Zip Slip].
 - File upload: type checked by extension or `Content-Type` only; stored under
   the web root or served inline from the app origin; the client's filename
-  used; SVG or HTML accepted [stored XSS, webshell, disk exhaustion]. Expect
+  used; SVG or HTML accepted [stored XSS, webshell]. Expect
   a generated name, content sniffing and a separate domain or
   `Content-Disposition: attachment`.
 

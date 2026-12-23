@@ -23,8 +23,9 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
   `nix run` [secrets, write token, cache write]. Verify what in that tree runs:
   hooks, wrappers, `flake.nix`. Safe: `actions/checkout` v7, or an older major
   tag with the July 2026 backport, without `allow-unsafe-pr-checkout: true`,
-  and no other fetch of the PR head. That checkout refuses only SHAs in the
-  event payload: a head SHA looked up at run time still counts.
+  and no other fetch of the PR head. Of bare SHAs, that
+  checkout refuses only the event payload's: a head SHA looked up at run time
+  still counts.
 - `issue_comment` commands and label gates: the attacker pushes after approval
   (TOCTOU). Require the approved `head.sha` and gate on the PR's
   `author_association`; `github.actor == 'dependabot[bot]'` and usernames are
