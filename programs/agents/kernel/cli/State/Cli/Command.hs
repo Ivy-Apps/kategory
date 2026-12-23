@@ -215,7 +215,6 @@ import State.Review.Finding (
 import State.Review.Log qualified as Log
 import State.Review.Report qualified as Review
 import State.Review.Seed (
-    GroupCount (..),
     TierRefusal (..),
     Tiered (..),
     factSwitches,
@@ -468,7 +467,7 @@ data Command
       tier and facts, with this many requirement groups: the kernel's one
       rule, for a review-lead that runs no review run.
       -}
-      Reviewers Fuel Tiered GroupCount
+      Reviewers Fuel Tiered
 
 {- | The packet as it was after the line of this seq (@--until@): a seq
 counts from 1, as the log's first line is its @started@.
@@ -1133,21 +1132,14 @@ commandInfo steps scope argv =
             , sub
                 "reviewers"
                 "Print the locked reviewers a review spawns, by Fuel, tier and facts"
-                ( ( \fuel tier on groups ->
+                ( ( \fuel tier on ->
                         Reviewers
                             <$> fuelOf fuel
                             <*> tieredNamed (`elem` on) tier
-                            <*> maybe (Right (GroupCount 0)) (fmap GroupCount . groupsOf) groups
                   )
                     <$> textOption "fuel" (choices fuelName) "the review's Fuel"
                     <*> textOption "tier" tierChoices "the diff's tier, as review_plan.done takes it"
                     <*> (concat <$> traverse factSwitch factSwitches)
-                    <*> optional
-                        ( textOption
-                            "groups"
-                            "<number>"
-                            "how many requirement groups it draws (default 0)"
-                        )
                 )
             , sub "handover" "Hand the run over to a fresh agent" $
                 ( \reason summary first' rest review ->
@@ -1884,8 +1876,6 @@ commandInfo steps scope argv =
     fuelOf = named "fuel" parseFuel
     factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
-    groupsOf raw =
-        parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
     secondsOf raw =
         parsedOr
             ("--seconds " <> raw)

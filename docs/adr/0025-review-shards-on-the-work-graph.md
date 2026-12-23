@@ -106,6 +106,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   house-rules and blockers alone, on every tier, sensitive and docs-only
   too (`lockedReviewers` in
   [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  Balanced and Max seed regressions on every code or sensitive diff.
   The kernel's default
   Fuel is Max; the reusable workflow
   [`pr-review.yml`](../../.github/workflows/pr-review.yml) defaults its
@@ -218,7 +219,7 @@ Test paths are under `programs/agents/kernel/` unless named in full.
 | Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/run/State/Run/Work/ReviewerSpec.hs` |
 | In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
-| Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `test/run/State/Review/SeedSpec.hs` |
+| Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier and facts | `test/run/State/Review/SeedSpec.hs` |
 | Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `test/cli/State/Cli/Shell/ReviewRunSpec.hs`, `test/category/State/Category/FuelSpec.hs` `unread_files_is_monotone` |
 | Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `test/log/State/Run/FoldSpec.hs` |
 | No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |

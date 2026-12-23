@@ -216,7 +216,8 @@ stay.
 Each is a `harness` issue.
 
 - U1 [#77][i77]: a regression cause has no legal owner at Balanced with
-  groups, so verified causes are lost.
+  groups, so verified causes are lost. Fixed: Balanced always seeds the
+  regressions lane.
 - U2 [#78][i78]: hard tool-call caps per role. About half the reviewer
   spend.
 - U3 [#79][i79]: run the skeptic beside planning, not before it.
