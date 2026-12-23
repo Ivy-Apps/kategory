@@ -7,10 +7,11 @@ argument-hint: "[feature or task] | resume <run>"
 # Engineer
 
 Begin with `state`: your first command is `state init`, the line in your
-brief, else as the `state` rule below says. `resume <run>` is no task but
-`state init --resume <run>`, taking the run over; no run named: ask
-which. Then loop `state next` and do what it says. Hooks deny edits,
-writes, commits, pushes, PRs and spawns until `state init`. If
+brief, else as the `state` rule below says. Run it alone, with no pipe.
+`resume <run>` is no task but `state init --resume <run>`, taking the run
+over; no run named: ask which. Then loop `state next` and do what it
+says. Hooks deny edits, writes, commits, pushes, PRs and spawns until
+`state init`. If
 `state resume` shows `goal: none`, run the command it prints with the
 user's original request, or ask them; never `resume <run>`.
 

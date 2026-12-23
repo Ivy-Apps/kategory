@@ -47,6 +47,7 @@ module State.Run.Fold (
     Agreed (..),
     upward,
     forwardRefused,
+    retagged,
     Refusal (..),
     Break (..),
     Barred (..),
@@ -227,7 +228,6 @@ import State.Role qualified as Role
 import State.Run.Ask (
     Above,
     Basis (..),
-    Cond (OneRetry),
     Kind (Security),
     OneLine,
     PlanStage (..),
@@ -236,7 +236,6 @@ import State.Run.Ask (
     QId (..),
     Question (..),
     Reply (..),
-    Rule (AnswersIf),
     Ruling,
     deliver,
     oneLineText,
@@ -3328,6 +3327,7 @@ heldIn g place node = case (innermost g place, node) of
     (Just _, Out) -> False
     (Just _, Exit) -> False
 
+-- | A question in triage raised to 'Security'.
 retagged :: RunState -> QId -> Either Refusal RunState
 retagged state qid = do
     question <- (.question) <$> forTriage qid state.pending
@@ -3382,9 +3382,7 @@ knownBasis run seen qid = \case
 data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly
     deriving stock (Eq, Show)
 
-{- | A question in triage the run may rule on or forward, but a Stuck one
-from a child whose task spent its one retry: 'Ask.OneRetry' fails, and the
-run's own tries settle it, not the LLM. That one is only forwarded. Once a
+{- | What the run's row allows of a question in triage ('byRow'). Once a
 forward would stay with the run ('Ask.sendUp'), every question is only ruled.
 -}
 triaging :: RunState -> Asking -> Triaging
@@ -3392,23 +3390,43 @@ triaging state asking = case upward state asking.from of
     Ask.AnswerSelf -> RulesOnly
     Ask.Up _ -> byRow state asking
 
--- | 'triaging' where a forward goes up.
+{- | 'triaging' where a forward goes up: the moves 'Ask.rule' and
+'Ask.passOn' take. A Stuck question from a child whose task spent its one
+retry is only forwarded: 'Ask.OneRetry' fails, and the run's own tries settle
+it, not the LLM.
+-}
 byRow :: RunState -> Asking -> Triaging
-byRow state asking = case asking.from of
-    ChildRun child
-        | Ask.authority (rungOf state) asking.question.kind == AnswersIf OneRetry
-        , Just holder <- childHolder state child
-        , not
-            ( Work.retryLeft
-                Task.kind
-                (fuelOf state)
-                (fanIn state.fans holder.fan)
-                holder.held.id
-            ) ->
-            ForwardsOnly
-    ChildRun _ -> RulesOrForwards
-    Subagent _ -> RulesOrForwards
-    Itself -> RulesOrForwards
+byRow state asking = case Ask.authority rung kind of
+    Ask.Forwards -> ForwardsOnly
+    Ask.AnswersIf Ask.OneRetry | retrySpent state asking.from -> ForwardsOnly
+    Ask.AnswersIf Ask.OneRetry -> ruledOrPassed
+    Ask.AnswersIf Ask.RuleTest -> ruledOrPassed
+    Ask.AnswersIf Ask.FitsBreakdown -> ruledOrPassed
+    Ask.AnswersIf Ask.ObviousOrAnswered -> ruledOrPassed
+    Ask.Answers -> ruledOrPassed
+    Ask.NeverAsked -> ruledOrPassed
+  where
+    rung = rungOf state
+    kind = asking.question.kind
+    ruledOrPassed = case Ask.passOn rung kind asking.question of
+        Left _ -> RulesOnly
+        Right _ -> RulesOrForwards
+
+-- | Whether the asker is a child whose task has no retry left.
+retrySpent :: RunState -> Asker -> Bool
+retrySpent state = \case
+    ChildRun child -> case childHolder state child of
+        Just holder ->
+            not
+                ( Work.retryLeft
+                    Task.kind
+                    (fuelOf state)
+                    (fanIn state.fans holder.fan)
+                    holder.held.id
+                )
+        Nothing -> False
+    Subagent _ -> False
+    Itself -> False
 
 {- | Where a question from this asker goes when the run sends it up: once
 the plan stage it meets is confirmed, one bound for the user stays with the

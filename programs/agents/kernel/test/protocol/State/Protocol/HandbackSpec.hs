@@ -75,6 +75,7 @@ import State.Run.RunGen (
     loadStepsWith,
     plainTask,
     refTo,
+    roundTask,
     runAt,
     sha,
     tenXAt,
@@ -538,6 +539,35 @@ typing = describe "typeHandback" $ do
                         ]
                         Nothing
                     )
+        it "records only the finish of a READY naming the PR its task merged by" $
+            typed (atMerged (plainTask "t1" [])) "engineer" "READY https://pr/1\nRun: c1"
+                `shouldBe` Right
+                    ( Typed
+                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "https://pr/1") Routine)]
+                        Nothing
+                    )
+        it "records only the finish of a round's READY once its PR merged" $
+            typed
+                (atMerged (roundTask "t1" "https://pr/1"))
+                "engineer"
+                "READY https://pr/1\nRun: c1"
+                `shouldBe` Right
+                    ( Typed
+                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "https://pr/1") Routine)]
+                        Nothing
+                    )
+        it
+            "still moves a merged task for a READY naming another PR, which the fold refuses"
+            $ map
+                ( \task ->
+                    [ state
+                    | Right recorded <-
+                        [typed (atMerged task) "engineer" "READY https://pr/2\nRun: c1"]
+                    , TaskMoved _ state <- recorded.events
+                    ]
+                )
+                [plainTask "t1" [], roundTask "t1" "https://pr/1"]
+                `shouldBe` [[InReview (Url "https://pr/2")], [Kept (Url "https://pr/1")]]
         it "records only the finish of a READY that names no PR" $
             fromChild "READY done\nRun: c1"
                 `shouldBe` Right
@@ -697,6 +727,13 @@ typing = describe "typeHandback" $ do
                 <> drawn
                 <> [Took mempty (outcome (PickLoop (Picks Set.empty Map.empty)))]
     atFanOut = tenXAt (plainTask "t1" [] :| []) [Spawned (childOf "c1" "t1")]
+    -- The same fan-out, the task's PR merged before its child hands back.
+    atMerged task =
+        tenXAt
+            (task :| [])
+            [ Spawned (childOf "c1" "t1")
+            , TaskMoved (refTo "t1") (Merged (Url "https://pr/1"))
+            ]
     slicesAwait = StateName "implementers"
     engineers = StateName "engineers"
     isLeft = either (const True) (const False)

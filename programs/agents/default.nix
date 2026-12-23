@@ -259,7 +259,8 @@ let
     inherit pkgs lib;
     skillNames = skills.names;
   };
-  # The deep-security references a brief names, rendered once for the step table.
+  # The deep-security references, rendered once for the step table and the
+  # blockers reviewer's instructions.
   deepSecurity = import ./skills/custom/deep-security/references.nix { inherit lib; };
   flows = import ./flows {
     inherit pkgs lib;
@@ -288,6 +289,18 @@ let
     "shared/blockers.md" = mkFragment {
       layer = "role";
       file = ./roles/shared/blockers.md;
+    };
+    # Rendered from references.nix, the list's one source. When to read each is
+    # step 1 of the role's Steps.
+    "blockers-reviewer/deep-security.md" = mkFragment {
+      layer = "role";
+      file = "${pkgs.writeText "deep-security.md" ''
+        ## Deep-security references
+
+        For DEEP only, each with its "read when":
+
+        ${lib.concatStringsSep "\n" deepSecurity.lines}
+      ''}";
     };
     "shared/data-model.md" = mkFragment {
       layer = "role";
@@ -611,6 +624,34 @@ in
     {
       name = "deep-security-references";
       path = deepSecurity.check;
+    }
+    {
+      # The blockers reviewer's render lists the references, common-attacks
+      # first; no other role's does. A verifier's stand in its brief.
+      name = "deep-security-instructions";
+      path =
+        let
+          files =
+            roles':
+            lib.concatMapStringsSep " " (file: "${file}") (
+              lib.concatMap (role: instructionsLib.renderRole profiles.base.instructions role.instructions) (
+                lib.attrValues roles'
+              )
+            );
+          references = pkgs.writeText "deep-security-lines" (lib.concatLines deepSecurity.lines);
+        in
+        pkgs.runCommand "deep-security-instructions" { } ''
+          ${noneSh}
+          cat ${files { inherit (roles) blockers-reviewer; }} \
+            | grep -E '^- /nix/store/[^ ]+\.md - ' > listed || true
+          diff ${references} listed \
+            || { echo "deep-security: the blockers reviewer's list differs from references.nix" >&2; exit 1; }
+          head -n1 listed | grep -Eq 'common-attacks\.md - always, first$' \
+            || { echo "deep-security: common-attacks is not the first reference" >&2; exit 1; }
+          none "deep-security: another role's instructions list the references above" \
+            grep -hFxf ${references} ${files (removeAttrs roles [ "blockers-reviewer" ])}
+          touch "$out"
+        '';
     }
     {
       name = "vale";

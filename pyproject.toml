@@ -20,14 +20,11 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # The only ones that call subprocess, always with an argv list. The guard's git and
 # the parser's shfmt are substituted at build time; a test runs what the check puts
-# on PATH, disk_plan.py what factory-ctl does, ctx.py the agent session's and
-# analyze.py the person's gh.
+# on PATH, ctx.py the agent session's and analyze.py the person's gh.
 "programs/agents/hooks/guards/read-guard/read-guard.py" = ["S603", "S607"]
 "programs/agents/hooks/guards/shared/bash_commands.py" = ["S603"]
 "programs/agents/hooks/guards/shared/guard_harness.py" = ["S603"]
 "programs/claude-code/statusline/statusline.py" = ["S603", "S607"]
-"programs/software-factory/disk_plan.py" = ["S603", "S607"]
-"just/cache-check/cache_check.py" = ["S603", "S607"]
 "programs/mutation/mutation_diff.py" = ["S603", "S607"]
 "programs/agents/ctx/ctx.py" = ["S603", "S607"]
 # The hook contract probe runs the pinned `claude` its package puts on PATH, and
@@ -51,15 +48,13 @@ ban-relative-imports = "all"
 # A companion test keeps its script's literal name, hyphens included, which only
 # importlib can import. The seed keeps hypothesis the same on every run.
 addopts = "--import-mode=importlib -p no:cacheprovider --hypothesis-seed=0 -q"
-# A test imports what sits beside it: the harness, bash_commands.py, disk_plan.py,
-# cache_check.py. The analyzer's differential test imports both programs.
+# A test imports what sits beside it: the harness, bash_commands.py. The
+# analyzer's differential test imports both programs.
 pythonpath = [
   "programs/agents/hooks/guards/shared",
   "programs/claude-code/statusline",
   "programs/agents/analyze",
   "programs/agents/skills/custom/pr-description/scripts",
-  "programs/software-factory",
-  "just/cache-check",
   "programs/mutation",
   "programs/agents/ctx",
   # The hook contract, and Claude's and OpenCode's adapters, which import it as
@@ -72,7 +67,7 @@ pythonpath = [
   # test_post.py imports post.py.
   "programs/pr-review",
 ]
-testpaths = ["programs", "just"]
+testpaths = ["programs"]
 
 [tool.basedpyright]
 typeCheckingMode = "recommended"
@@ -113,12 +108,6 @@ extraPaths = ["programs/agents/hooks/guards/shared", "programs/agents/hooks"]
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/agents/skills/custom/pr-description/scripts"
-
-[[tool.basedpyright.executionEnvironments]]
-root = "programs/software-factory"
-
-[[tool.basedpyright.executionEnvironments]]
-root = "just/cache-check"
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/mutation"

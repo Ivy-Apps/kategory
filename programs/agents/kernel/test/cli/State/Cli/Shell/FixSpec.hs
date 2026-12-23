@@ -198,9 +198,21 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             qid <- askedQId world ["--kind", "Fact", "what?"]
             fixedAfter world "must_answer" ["forward", qid]
 
+        it "must_answer: the Fact raised to Security goes up instead" $ \world -> do
+            _ <- startedRun world
+            qid <- askedQId world ["--kind", "Fact", "what?"]
+            _ <- refusedWith world "must_answer" ["forward", qid]
+            said <- succeeded =<< state world ["forward", qid, "--raise", "security"]
+            take 1 said `shouldBe` ["forwarded " <> qid]
+
         it "may_not_rule: a Security question sent up" $ \world -> do
             _ <- startedRun world
             qid <- askedQId world ["--kind", "Pick", "which?"]
+            fixedAfter world "may_not_rule" (ruling qid <> ["--raise", "security"])
+
+        it "may_not_rule: a Fact raised to Security sent up, still raised" $ \world -> do
+            _ <- startedRun world
+            qid <- askedQId world ["--kind", "Fact", "what?"]
             fixedAfter world "may_not_rule" (ruling qid <> ["--raise", "security"])
 
         it "no_basis: the Security ruling given its basis" $ \world -> do

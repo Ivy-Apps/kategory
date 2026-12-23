@@ -1,7 +1,8 @@
 # Databases - the DEEP blockers checklist
 
-Read at DEEP depth when your brief names this file and its "read when"
-matches the diff, before the Blockers step 1 sweep in your instructions.
+Read at DEEP depth when your brief or instructions list this file and its
+"read when" matches the diff. Read it before the Blockers step 1 sweep in your
+instructions.
 After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
 against every query, model, schema, policy and migration the diff touches.
 
@@ -9,7 +10,7 @@ Contents: Trigger; Checklist (Injection, Mass assignment, Tenant and row isolati
 
 ## Trigger
 
-The "read when" your brief gives `database.md`. It comes from
+The "read when" your brief or instructions give `database.md`. It comes from
 `references.nix` beside the skill.
 Destructive statements, unbounded writes and missing down paths are the
 Irreversible damage list of Blockers: apply it to every migration, and

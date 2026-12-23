@@ -313,7 +313,8 @@ in
       # executables the suites run are the test build's own. ctx's store goes
       # in the build's dir: a darwin build shares the host's /tmp. A UTF-8
       # locale, as the Haskell builder's checkPhase has: a spec encodes a
-      # non-ASCII FilePath by it. glibc has C.UTF-8 built in.
+      # non-ASCII FilePath by it. glibc has C.UTF-8 built in. A failed check
+      # prints its whole log, so the log holds failed examples only.
       tests = lib.mapAttrs (
         call: suite:
         pkgs.runCommand "${name}-${call}"
@@ -324,7 +325,7 @@ in
           ''
             cp -r ${package.src} src && chmod -R u+w src && cd src
             ${exports (exe: "${testBuild}/bin/${exe}") testEnv}export CTX_STORE=$TMPDIR/ctx
-            ${testBuild}/bin/${lib.escapeShellArg suite} ${lib.escapeShellArgs testFlags}
+            ${testBuild}/bin/${lib.escapeShellArg suite} --no-color --format=failed-examples ${lib.escapeShellArgs testFlags}
             touch "$out"
           ''
       ) testSuites;

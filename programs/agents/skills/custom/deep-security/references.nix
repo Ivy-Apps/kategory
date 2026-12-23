@@ -1,7 +1,8 @@
-# The deep-security references a reviewer reads, in the order a brief lists
-# them, each with when to read it. The kernel's deep blockers brief and every
-# verifier brief name them by store path (the reviewers step's `references`
-# in flows/steps.nix): never a path in the agent's home config, which the
+# The deep-security references a reviewer reads, in the order they are listed,
+# each with when to read it. The blockers reviewer's instructions
+# (`blockers-reviewer/deep-security.md` in programs/agents/default.nix) and
+# every verifier brief (the reviewers step's `references` in flows/steps.nix)
+# name them by store path: never a path in the agent's home config, which the
 # kernel must not print. This file ships in the skill folder, whose build
 # refuses any text naming that home path.
 #

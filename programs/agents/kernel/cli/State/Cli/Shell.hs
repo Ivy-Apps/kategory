@@ -5095,16 +5095,26 @@ ownersRefusal state = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
 
--- | The causes the step's end @done@ leaves with no owner among @planted@.
+{- | The causes the step's end @done@ leaves with no owner among @planted@,
+and each planted slot on a lane they name, with the shards it reads.
+-}
 unownedAt :: EventName -> RunState -> Set Review.Slot -> Maybe CommandRefusal
 unownedAt done state planted =
-    UnownedCauses done
+    (\unowned -> UnownedCauses done unowned (sameLane unowned))
         <$> nonEmpty
             ( Cause.unownedCauses
                 (Cause.causes state.review.causes)
                 state.review.owners
                 planted
             )
+  where
+    -- Descending, as 'ReviewLog.shardOrder' lists the shards.
+    sameLane unowned =
+        [ (slot, fmap (.id) <$> ReviewLog.slotShards state.review slot)
+        | slot <- Set.toDescList planted
+        , Just on <- [Cause.laneSlot slot]
+        , on.lane `elem` [owner.lane | Cause.NotPlanted _ owner <- toList unowned]
+        ]
 
 -- | A slice's move as @state slice@ spells it, its version after a spawn.
 sliceMoveText :: SliceMove -> Text
@@ -5367,7 +5377,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     Retry task retrying why -> unlogged (retryPlan state next task retrying why)
     Forward raw raise ->
         open raw >>= \qid ->
-            forwardable state qid
+            (asRaised raise qid >>= (`forwardable` qid))
                 >> Right
                     ( Plan (raised raise qid <> [Forwarded qid (Ask.deliver state.start.principal)]) $
                         \after _ ->
@@ -5457,6 +5467,10 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
     raised raise qid = case raise of
         AsAsked -> []
         ToSecurity -> [RetaggedSecurity qid]
+    -- The state 'raised' leaves, so a check sees the kind the question goes on as.
+    asRaised raise qid = case raise of
+        AsAsked -> Right state
+        ToSecurity -> Bifunctor.first (Refusing . FoldRefused) (Fold.retagged state qid)
     otherNote after qid =
         Text.unlines
             [ note

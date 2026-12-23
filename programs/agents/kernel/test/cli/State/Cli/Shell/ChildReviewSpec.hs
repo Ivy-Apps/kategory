@@ -8,6 +8,7 @@ module State.Cli.Shell.ChildReviewSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
+import Data.Foldable (for_)
 import Data.Functor ((<&>))
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
@@ -21,6 +22,7 @@ import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Advice (Readiness (..))
 import State.Requirement (Version (..))
+import State.Review.Finding (Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Gather (DiffFolder (..))
 import State.Review.Log qualified as Log
@@ -833,9 +835,40 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             (refused.code, take 1 refused.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted)"
+                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted); planted on the same lane: blockers"
                                ]
                            )
+
+        it
+            "refuses a paired lane's second shard as owner, naming the slot that reads it"
+            $ \world -> do
+                twoCausesAtPlanOver
+                    [(Review.path file, Hunk 1 1) | file <- ["src/Ui.hs", "src/Api.hs"]]
+                    world
+                for_ [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")] $ \(shard, assigned) ->
+                    succeeded
+                        =<< state
+                            world
+                            [ "shard"
+                            , "add"
+                            , shard
+                            , "--title"
+                            , shard
+                            , "--why"
+                            , "it changes"
+                            , "--assign"
+                            , assigned
+                            ]
+                _ <- succeeded =<< state world ["cause", "C1", "--owner", "house-rules@api"]
+                _ <- succeeded =<< state world ["cause", "C2", "--owner", "house-rules@ui"]
+                refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
+
+                (refused.code, take 1 refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (house-rules@api not planted); planted on the same lane: house-rules@ui (shards ui and api), house-rules@seams (shard seams)"
+                                   ]
+                               )
 
         it "takes a cause's latest owner" $ \world -> do
             twoCausesAtPlan world
@@ -991,9 +1024,14 @@ engineerResearchedAtReview world = engineerDeriskedAtReview world "READY it brea
 
 -- | A review at @review_plan@ under an engineer whose skeptic listed causes C1 and C2.
 twoCausesAtPlan :: IORef World -> IO ()
-twoCausesAtPlan world = do
+twoCausesAtPlan = twoCausesAtPlanOver []
+
+-- | 'twoCausesAtPlan', its diff changing these files.
+twoCausesAtPlanOver :: [(Path, Hunk)] -> IORef World -> IO ()
+twoCausesAtPlanOver changes world = do
     engineer <- engineerDeriskedAtReview world twoCauses
     baseReview world engineer
+    modifyIORef' world (withChanges changes)
     _ <- succeeded =<< state world ["next"]
     pure ()
 
