@@ -259,7 +259,8 @@ let
     inherit pkgs lib;
     skillNames = skills.names;
   };
-  # The deep-security references a brief names, rendered once for the step table.
+  # The deep-security references, rendered once for the step table and the
+  # blockers reviewer's instructions.
   deepSecurity = import ./skills/custom/deep-security/references.nix { inherit lib; };
   flows = import ./flows {
     inherit pkgs lib;
@@ -288,6 +289,18 @@ let
     "shared/blockers.md" = mkFragment {
       layer = "role";
       file = ./roles/shared/blockers.md;
+    };
+    # Rendered from references.nix, the list's one source. When to read each is
+    # step 1 of the role's Steps.
+    "blockers-reviewer/deep-security.md" = mkFragment {
+      layer = "role";
+      file = "${pkgs.writeText "deep-security.md" ''
+        ## Deep-security references
+
+        For DEEP only, each with its "read when":
+
+        ${lib.concatStringsSep "\n" deepSecurity.lines}
+      ''}";
     };
     "shared/data-model.md" = mkFragment {
       layer = "role";
