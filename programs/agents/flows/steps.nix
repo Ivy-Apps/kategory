@@ -319,7 +319,7 @@ let
         task = "Review: every verifier group is settled; nothing to record.";
       };
       handback = reviewStep {
-        task = "Review: run `state record handback.done --assessment \"<text>\"` with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.";
+        task = "Review: run `state record handback.done --assessment '<text>'`, single-quoted with no apostrophe inside, with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.";
       };
     };
 in

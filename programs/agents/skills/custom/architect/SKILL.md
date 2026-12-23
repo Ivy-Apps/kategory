@@ -191,7 +191,7 @@ Fill in its init line:
   resume one run: `/tmp/review-<owner>-<repo>-<slug>-<n>/`.
 - **Requirements.** The child judges your run's requirements. Before you
   spawn it, record the talk's concerns it checks, each as
-  `state requirement add --source decision "<concern>"`.
+  `state requirement add --source decision '<concern>'`.
 
 Relay its findings each at its level: a broken law is `[Principles]`, a
 layer breach `[Architecture]`, a bug `[Implementation]`.

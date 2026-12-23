@@ -160,5 +160,5 @@ RUN state record handback.done [--assessment <text>]
   options:
     state record handback.done [--assessment <text>] - the flow ends
   fuel: balanced
-Review: run `state record handback.done --assessment "<text>"` with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.
+Review: run `state record handback.done --assessment '<text>'`, single-quoted with no apostrophe inside, with the one line your role's handback says: the kernel renders the report and derives the verdict from your triage. Then run `state next` once more and hand back as it says, naming your run under `--parent`.
 

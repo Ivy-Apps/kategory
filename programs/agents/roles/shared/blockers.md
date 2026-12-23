@@ -1,7 +1,7 @@
 ## Blockers - security and irreversible damage
 
 Two classes of blocker: security holes and irreversible damage. The bar
-applies.
+applies. When you hunt, this text wins on what counts as proven.
 
 When you hunt, report a blocker only when you can point at it.
 

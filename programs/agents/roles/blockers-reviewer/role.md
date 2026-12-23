@@ -42,9 +42,11 @@ committed credential: Blocker, naming the key to rotate.
    `git check-ignore --no-index`. Judge each hit and kill the false alarms.
 3. List every destructive statement and irreversible side effect the diff
    introduces, by the Irreversible damage list.
-4. Prove each candidate as Blockers says, then try to refute it. Drop what
+4. List each security candidate, by the Security list and, at DEEP, the
+   references' greps and checklists.
+5. Prove each candidate as Blockers says, then try to refute it. Drop what
    you cannot prove.
-5. Run the bar's always-check list.
+6. Run the bar's always-check list.
 
 ## Output
 
