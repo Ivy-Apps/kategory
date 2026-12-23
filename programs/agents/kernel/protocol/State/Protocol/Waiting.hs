@@ -129,7 +129,12 @@ yet to rule on or forward.
 openQuestions :: Lineage -> [OpenQuestion]
 openQuestions lineage
     | usersOwn lineage && not (Fold.over lineage.state) =
-        [ OpenQuestion (rootOf lineage) (leadOf lineage) pending.asking.question due line.ts
+        [ OpenQuestion
+            (rootOf lineage)
+            (leadOf lineage)
+            pending.asking.question
+            due
+            line.ts
         | line <- toList lineage.logged
         , Asked asking _ <- [line.event]
         , Just pending <- [pendingAt lineage.state asking.question.qid]
@@ -263,7 +268,9 @@ isSilent now lineage =
 treeActivity :: Lineage -> UTCTime
 treeActivity lineage =
     maximum
-        (lastActivity lineage.logged : [treeActivity child | Read child <- lineage.children])
+        ( lastActivity lineage.logged
+            : [treeActivity child | Read child <- lineage.children]
+        )
 
 -- | A run the user started, so its questions go to the user.
 usersOwn :: Lineage -> Bool

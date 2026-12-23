@@ -42,11 +42,9 @@ spec = describe "Data.Report.Waiting" $ do
                        ]
 
     it "prints an unknown repo, session and transcript as \\N" $
-        map
-            printed
-            [ none {rows = [OverRow root {repo = Nothing} held EndStopped time]}
-            | held <- [Nothing, Just lead {transcript = Nothing}]
-            ]
+        [ printed none {rows = [OverRow root {repo = Nothing} held EndStopped time]}
+        | held <- [Nothing, Just lead {transcript = Nothing}]
+        ]
             `shouldBe` [ "stopped\tr1\tengineer\t\\N\t\\N\t\\N\n"
                        , "stopped\tr1\tengineer\t\\N\ta\t\\N\n"
                        ]
@@ -59,7 +57,8 @@ spec = describe "Data.Report.Waiting" $ do
         printed none `shouldBe` "nothing waits\n"
 
     it "keeps a tab in a question's text inside its cell" $
-        printedQuestion asked {question = Question (QId (runId "c1") 5) Pick (oneLine "a\tb")}
+        printedQuestion
+            asked {question = Question (QId (runId "c1") 5) Pick (oneLine "a\tb")}
             `shouldBe` "question\tK5\tc1:5\tPick\tr1\tengineer\tacme/kategory\ta\t/t/a.jsonl\ta\\tb\n"
   where
     none = Report {rows = [], silent = 0, older = 0, unreadable = 0}

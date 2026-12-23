@@ -4,6 +4,7 @@ module State.Protocol.WaitingSpec (spec) where
 import Data.Char (isAscii)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -26,9 +27,16 @@ import State.Protocol.LineageGen (
 import State.Protocol.Waiting
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
 import State.Run.Event hiding (Resumed, Url)
-import State.Run.Event qualified as Event (Envelope (..), Start (..), TaskState (Merged))
+import State.Run.Event qualified as Event (
+    Envelope (..),
+    Start (..),
+    TaskState (Merged),
+ )
 import State.Run.EventGen (absolutePath, lineOf, oneLine, run, runId, start)
-import State.Run.Observation (Observation (SessionEnded), SessionEndReason (EndedByLogout))
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedByLogout),
+ )
 import State.Run.RunGen (childLead, flowGraph, refTo)
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (ByInit))
@@ -51,14 +59,16 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it "parses back from its text, in any case" . hedgehog $ do
             code <- questionCode . snd <$> forAll genQuestion
-            map (parseCode . ($ codeText code)) [id, Text.toLower] === [Just code, Just code]
+            map (parseCode . ($ codeText code)) [id, Text.toLower]
+                === [Just code, Just code]
 
         it "parses no text but its own spelling, in any case" . hedgehog $ do
             raw <- forAll genCodeLike
             let parsed = parseCode raw
-            cover 5 "a code" (parsed /= Nothing)
-            cover 20 "no code" (parsed == Nothing)
-            assert (all (\code -> Text.all isAscii raw && codeText code == Text.toUpper raw) parsed)
+            cover 5 "a code" (isJust parsed)
+            cover 20 "no code" (isNothing parsed)
+            assert
+                (all (\code -> Text.all isAscii raw && codeText code == Text.toUpper raw) parsed)
 
         it "names its question alone, or with every other one that shares it" . hedgehog $ do
             drawn <- forAll (Gen.list (Range.constant 1 7) genQuestion)
@@ -159,9 +169,9 @@ spec = describe "State.Protocol.Waiting" $ do
                         []
             cover 30 "a child that asks" (childs > 0)
             [ open.question.qid
-                | QuestionRow open <-
+              | QuestionRow open <-
                     (reported [holding [child] (led "r1" start (asking TheUser 0 own)), child]).rows
-                ]
+              ]
                 === [QId run (fromIntegral n) | n <- [1 .. own]]
 
         it "lists a PR handed over, and a run over whose session is open" $
@@ -190,13 +200,18 @@ spec = describe "State.Protocol.Waiting" $ do
         it "lists no PR an older root logged merged, nor one a newer round works on" $
             map
                 rowsOf
-                [ [tenX [TaskMoved (refTo "t1") (Event.Merged one)] [], onRound "r2" one (ready one)]
+                [
+                    [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
+                    , onRound "r2" one (ready one)
+                    ]
                 , [engineer "r1" (ready one), onRound "r2" one []]
                 ]
                 `shouldBe` [[], []]
 
         it "takes the repo its children agree on when the root has none" $
-            [ [root.repo | PrRow root _ _ <- rowsOf [holding children (led "r1" start (ready one))]]
+            [ [ root.repo
+              | PrRow root _ _ <- rowsOf [holding children (led "r1" start (ready one))]
+              ]
             | children <-
                 [ [childIn repo, childIn (Repo "Acme" "Kategory"), engineer "c3" []]
                 , [childIn repo, childIn (Repo "acme" "ivy")]
@@ -220,20 +235,24 @@ spec = describe "State.Protocol.Waiting" $ do
                 `shouldBe` [0, 0, 0]
 
         it "counts each run it cannot read, a root and a child of one" $
-            (reported [Unread (runId "r1"), holding [Unread (runId "c1")] (led "r2" start [])]).unreadable
+            ( reported
+                [Unread (runId "r1"), holding [Unread (runId "c1")] (led "r2" start [])]
+            ).unreadable
                 `shouldBe` 2
 
         it "says nothing of a run its caller started" $
-            reported [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
+            reported
+                [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
                 `shouldBe` Report [] 0 0 0
 
     describe "recent" $ do
-        it "leaves out the rows of a run over for more than 14 days, not at them, and counts it once" $
-            [ (length shown.rows, shown.older)
-            | wait <- [14 * nominalDay, 14 * nominalDay + 1]
-            , let now = after 6 wait
-            , let shown = recent now (report now [led "r1" start (ready one <> finished)])
-            ]
+        it
+            "leaves out the rows of a run over for more than 14 days, not at them, and counts it once"
+            $ [ (length shown.rows, shown.older)
+              | wait <- [14 * nominalDay, 14 * nominalDay + 1]
+              , let now = after 6 wait
+              , let shown = recent now (report now [led "r1" start (ready one <> finished)])
+              ]
                 `shouldBe` [(2, 0), (0, 1)]
 
         it "counts the days from the stop, not from a later note" $
@@ -242,7 +261,8 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it "keeps an old question, and an old PR of a run that goes on" $
             let now = after 0 (100 * nominalDay)
-                full = report now [led "r1" start (forTheUser 2 "Which?"), led "r2" start (ready one)]
+                full =
+                    report now [led "r1" start (forTheUser 2 "Which?"), led "r2" start (ready one)]
              in recent now full `shouldBe` full
 
         it "is what leaves old rows out: the report alone keeps them" $
@@ -255,7 +275,12 @@ spec = describe "State.Protocol.Waiting" $ do
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
     childIn place =
-        member (flowGraph EngineerFlow) (runId "c1") childLead {Event.repo = Just place} [] []
+        member
+            (flowGraph EngineerFlow)
+            (runId "c1")
+            childLead {Event.repo = Just place}
+            []
+            []
     stopped = Stopped (Stop Blocked "enough")
     finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
     sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
@@ -279,7 +304,13 @@ led name from events =
     by n event = (lineOf (runId name) n event) {Event.session = Just leader.session}
     bound =
         SessionStarted
-            (Session (Harness "claude-code") leader.transcript Nothing (ByInit Nothing) Nothing)
+            ( Session
+                (Harness "claude-code")
+                leader.transcript
+                Nothing
+                (ByInit Nothing)
+                Nothing
+            )
 
 holding :: [Member] -> Member -> Member
 holding children = Read . (\lineage -> lineage {children}) . rootOf
