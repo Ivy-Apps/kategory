@@ -342,15 +342,6 @@ spec = stateSpec $ \bin hookBin -> do
                         repo
                         ["void", Text.unpack (Text.takeWhile (/= '\t') row), "ended in error"]
             reopened <- succeeded =<< state bin repo ["next"]
-            -- The query of the chief skill that finds the runs to resume.
-            live <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "sql"
-                        , "SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = 'fleet' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC"
-                        ]
             let hubAt used = ["  at fleet: a branch you pick", "  Researchers: " <> used]
             ( bursts
                 , handBacks
@@ -358,7 +349,6 @@ spec = stateSpec $ \bin hookBin -> do
                 , ended
                 , take 1 done
                 , onHub reopened
-                , drop 1 live
                 )
                 `shouldBe` ( [hubAt "1 of 50 used, 49 left", hubAt "2 of 50 used, 48 left"]
                            , 2
@@ -366,7 +356,6 @@ spec = stateSpec $ \bin hookBin -> do
                            , ["fleet.enough -> fleet/notes", "fleet/notes.done -> out"]
                            , ["DONE " <> Text.pack (repo.notes </> "notes.md")]
                            , hubAt "2 of 50 used, 48 left"
-                           , [run <> "\t" <> Text.pack repo.notes]
                            )
 
     it

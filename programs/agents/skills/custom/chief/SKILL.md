@@ -14,12 +14,10 @@ The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
 
 `resume <run>` is no request: your first command is
 `state init --resume <run>`. It takes the run over and prints
-`cd <its worktree>`. Run that `cd`, then `state next`. With no run named, list
-the live ones, newest first, and ask the user which when there are several:
-
-```bash
-state sql "SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = 'fleet' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC"
-```
+`cd <its worktree>`. Run that `cd`, then `state next`. With no run named, run
+`state chief check`. It prints the run this session leads, or a refusal whose
+fix holds the query that lists the live ones, newest first. Ask the user which
+when there are several.
 
 ## Rules
 
@@ -57,8 +55,8 @@ state sql "SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WH
   fix line with the user's words in single quotes, then rerun it. Once it is
   recorded, start the successor `state next` names and do nothing more.
 - **After `/clear`** your session leads no run. Run
-  `state init --resume <run>` before anything else. The query at the top
-  finds `<run>`.
+  `state init --resume <run>` before anything else. The refusal of
+  `state chief check` holds the query that finds `<run>`.
 
 ## Fuel rows
 

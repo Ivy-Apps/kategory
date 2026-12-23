@@ -65,7 +65,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
             let fixes =
                     [ "state init --resume \"<run>\"  # run alone, when this session was cleared while it led one: "
-                        <> "find its id with state sql \"SELECT id, notes_dir, created_at FROM runs WHERE flow = 'fleet' ORDER BY created_at DESC\""
+                        <> "find its id with state sql \"SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = 'fleet' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC\""
                     , "/chief  # starts a fleet run"
                     ]
             (none, other)

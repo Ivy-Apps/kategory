@@ -4374,11 +4374,11 @@ notChief = \case
             `commented` ( "run alone, when this session was cleared while it led one: find its id with "
                             <> fleetRunsQuery
                         )
-    -- The log links no cleared session to the one it was, so the query lists every fleet run.
+    -- The log links no cleared session to the one it was, so the query lists every live fleet run.
     fleetRunsQuery =
-        "state sql \"SELECT id, notes_dir, created_at FROM runs WHERE flow = '"
+        "state sql \"SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = '"
             <> Codec.flowText (runFlowName (Leads Fleet))
-            <> "' ORDER BY created_at DESC\""
+            <> "' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC\""
     startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
 
 sessionText :: SessionId -> Text

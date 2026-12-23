@@ -122,12 +122,21 @@ spec = stateSpec $ \bin hookBin -> do
         length launched `shouldBe` 1
 
     it
-        "tells a session cleared of its fleet run the query that finds the run to resume"
+        "tells a session cleared of its fleet run the query that finds the live run to resume"
         $ \repo -> do
-            run <-
-                initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+            run <- fleetRun bin hookBin repo
             other <- worktree repo "w1"
             _ <- startedRun bin other {notes = repo.root </> "n1"}
+            ended <- worktree repo "w2"
+            _ <- startedIn bin ended ["--notes", repo.root </> "n2", "--flow", "fleet"]
+            _ <-
+                driveOn
+                    bin
+                    ended
+                    [ Record ["fuel.set", "low"]
+                    , Record ["fleet.enough"]
+                    , Record ["fleet/notes.done"]
+                    ]
 
             refused <- state bin (exporting "STATE_SESSION" "s2" repo) ["chief", "check"]
             found <-

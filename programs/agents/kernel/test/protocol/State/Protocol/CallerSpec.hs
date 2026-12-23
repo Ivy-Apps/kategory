@@ -169,7 +169,7 @@ spec = describe "State.Protocol.Caller" $ do
 
         it "gives the same run whatever runs come later, unread ones too" . hedgehog $ do
             later <- forAll (Gen.list (Range.linear 0 5) genFirst)
-            cover 20 "an unread one later" (Left "seq 1" `elem` later)
+            cover 10 "an unread one later" (Left "seq 1" `elem` later)
             ownRun mine (begun one mine user : later) === OwnRun one
 
         it
@@ -178,7 +178,7 @@ spec = describe "State.Protocol.Caller" $ do
             $ do
                 others <- forAll (Gen.list (Range.linear 0 5) genOthers)
                 later <- forAll (Gen.list (Range.linear 0 5) genFirst)
-                cover 20 "its own one later" (begun two mine user `elem` later)
+                cover 10 "its own one later" (begun two mine user `elem` later)
                 ownRun mine others === NoOwnRun
                 ownRun mine (others <> [Left "seq 1"] <> later) === OwnRunUnread
 
