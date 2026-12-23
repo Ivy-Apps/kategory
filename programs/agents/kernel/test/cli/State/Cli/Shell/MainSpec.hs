@@ -2541,13 +2541,13 @@ spec = describe "state over the doubles" $ do
 
         describe "reviewers" $ do
             it
-                "prints the locked reviewers of a Fuel, tier, facts and groups, without a run"
+                "prints the locked reviewers of a Fuel, tier and facts, without a run"
                 $ \world -> do
                     ran <-
                         traverse
                             (state world)
                             [ ["reviewers", "--fuel", "balanced", "--tier", "sensitive", "--changes-model"]
-                            , ["reviewers", "--fuel", "balanced", "--tier", "code", "--groups", "1"]
+                            , ["reviewers", "--fuel", "balanced", "--tier", "code"]
                             , ["reviewers", "--fuel", "low", "--tier", "docs-only"]
                             ]
 
@@ -2558,7 +2558,7 @@ spec = describe "state over the doubles" $ do
                                            [ "locked reviewers: house-rules, blockers (deep), regressions, data-model"
                                            ]
                                        )
-                                   , (0, ["locked reviewers: house-rules, blockers"])
+                                   , (0, ["locked reviewers: house-rules, blockers, regressions"])
                                    , (0, ["locked reviewers: house-rules, blockers"])
                                    ]
 

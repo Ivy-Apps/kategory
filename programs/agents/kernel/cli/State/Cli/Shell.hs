@@ -2794,10 +2794,10 @@ execute steps = \case
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
     RenderFuel fuelRole -> saying $ pure (Right (Render.fuelRendered fuelRole))
-    Reviewers fuel tiered groups ->
+    Reviewers fuel tiered ->
         saying . pure . Right $
             "locked reviewers: "
-                <> lockedNames (lockedReviewers fuel tiered.tier tiered.facts groups)
+                <> lockedNames (lockedReviewers fuel tiered.tier tiered.facts)
     Init args ->
         saying $ inWorktree (`initRun` args)
     InitResume run reopen -> saying $ inWorktree (takeOverRun run reopen)
