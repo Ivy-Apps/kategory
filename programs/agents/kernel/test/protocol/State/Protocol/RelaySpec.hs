@@ -24,7 +24,6 @@ import State.Run.Event (
     Event (..),
     Handover (..),
     Harness (..),
-    RunId,
     Session (..),
     SessionId (..),
     SpanId (..),
@@ -143,8 +142,7 @@ spec = describe "State.Protocol.Relay" $ do
     describe "sessionTitle" $ do
         for_ titles $ \(what, flow, notes, repoName, title) ->
             it what $
-                nonBlankText (sessionTitle flow notes repoName titledRun 2)
-                    `shouldBe` title
+                titleOf flow notes repoName 2 `shouldBe` title
 
         it
             "titles any notes path in one line that names the restart and reads as no option"
@@ -154,7 +152,7 @@ spec = describe "State.Protocol.Relay" $ do
                 notes <- forAll genNotesPath
                 repoName <- forAll (Gen.maybe genNamePart)
                 restart <- forAll (Gen.integral (Range.linear 1 maxRestarts))
-                let title = nonBlankText (sessionTitle flow notes repoName titledRun restart)
+                let title = titleOf flow notes repoName restart
                 cover 5 "a leading dash" ("/-" `Text.isInfixOf` Text.pack notes)
                 isJust (parseNonBlank title) === True
                 assert (("restart " <> Text.pack (show restart)) `Text.isInfixOf` title)
@@ -165,18 +163,11 @@ spec = describe "State.Protocol.Relay" $ do
             $ do
                 flow <- forAll (Gen.filter (/= TenXFlow) Gen.enumBounded)
                 repoName <- forAll genNamePart
-                owner <-
-                    forAll
-                        ( Gen.filter
-                            ( \name -> not (("-" <> repoName <> "-") `Text.isInfixOf` (name <> "-" <> repoName))
-                            )
-                            genNamePart
-                        )
+                let namesRepo owner = ("-" <> repoName <> "-") `Text.isInfixOf` (owner <> "-" <> repoName)
+                owner <- forAll (Gen.filter (not . namesRepo) genNamePart)
                 slug <- forAll genSlug
                 let notes = "/tmp/" <> Text.intercalate "-" [flowText flow, owner, repoName, slug]
-                nonBlankText
-                    (sessionTitle flow (Text.unpack notes) (Just repoName) titledRun 3)
-                    === slug <> " · restart 3"
+                titleOf flow (Text.unpack notes) (Just repoName) 3 === slug <> " · restart 3"
 
         it
             "titles a 10x folder by its slug, its date last, whichever end the date is at"
@@ -185,14 +176,7 @@ spec = describe "State.Protocol.Relay" $ do
                 slug <- forAll genSlug
                 date <- Text.pack . show <$> forAll genDay
                 for_ [slug <> "-" <> date, date <> "-" <> slug] $ \folder ->
-                    nonBlankText
-                        ( sessionTitle
-                            TenXFlow
-                            ("/home/u/.10x/" <> Text.unpack folder)
-                            Nothing
-                            titledRun
-                            3
-                        )
+                    titleOf TenXFlow ("/home/u/.10x/" <> Text.unpack folder) Nothing 3
                         === slug <> " · restart 3 · " <> date
 
     describe "origin" $ do
@@ -706,9 +690,10 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
                 )
             )
 
--- | The run a title falls back to.
-titledRun :: RunId
-titledRun = runId "0a1b2c3d"
+-- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
+titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
+titleOf flow notes repoName =
+    nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")
 
 -- | What a notes dir's name gives: the case, flow, notes, repo name and title.
 titles :: [(String, FlowName, FilePath, Maybe Text, Text)]

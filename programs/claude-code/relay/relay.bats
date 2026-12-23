@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs, and a masked failure fails the assertion around it
 # claude-relay, assembled as default.nix splices it, with `state`, tmux and
-# systemctl as stubs that record their calls. The `state` stub names
-# the session $session_name, and $SUCCESSOR_DIR as the successor's dir, else the dir it runs in, and records
-# that dir in $STATE_DIRS. e2e.sh runs it with the real kernel and tmux.
+# systemctl as stubs that record their calls. The `state` stub names the
+# session $session_name, and $SUCCESSOR_DIR as the successor's dir, else the
+# dir it runs in, and records that dir in $STATE_DIRS. e2e.sh runs it with the
+# real kernel and tmux.
 
 load ../../shell-check/test_helper
 

@@ -4243,7 +4243,7 @@ relaySuccessor steps site = do
                         Left refusal -> ([], Left (explainIn run.g run.state refusal))
                         Right (written, _) ->
                             ( map (.envelope) written
-                            , (,) (run.state.run, Relay.origin events, worktreeOf run.state.start run.logged)
+                            , (,) (run.state.run, Relay.origin events, worktreeOf started run.logged)
                                 <$> relayOutcome run.state.run title decided
                             )
             )
@@ -4373,10 +4373,7 @@ successor launched. By the run's id: the predecessor's worktree may be gone
 once it ended.
 -}
 relayEnded :: (Shell es) => RunId -> Eff es (Either Failure Text)
-relayEnded named =
-    onRunLog end named <&> \case
-        NoRun -> Left (noSuchRun named)
-        Ran result -> result
+relayEnded named = orNoSuchRun named <$> onRunLog end named
   where
     end stamp run =
         case commit
@@ -6892,6 +6889,12 @@ orNoRun = \case
     NoRun -> Left noRun
     Ran result -> result
 
+-- | 'orNoRun' for a run the command names, wherever it runs.
+orNoSuchRun :: RunId -> Ran a -> Either Failure a
+orNoSuchRun run = \case
+    NoRun -> Left (noSuchRun run)
+    Ran result -> result
+
 noRun :: Failure
 noRun =
     Failure
@@ -7372,9 +7375,7 @@ relocated what run reopen top = do
                             Place.Refused refusal -> ([], Left (placeRefused what refusal))
         )
         run
-        <&> \case
-            NoRun -> Left (noSuchRun run)
-            Ran result -> result
+        <&> orNoSuchRun run
 
 {- | The files the run registered under its notes dir, of a kind that keeps
 its bytes, each written from its newest snapshot where the notes dir lacks

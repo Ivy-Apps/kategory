@@ -1,9 +1,8 @@
 # shellcheck shell=bash
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
-# the bridge worktree its lead was launched in, a predecessor that exits 0 on SIGINT as
-# Claude Code does, and a fake Claude Code as the successor. Called with the
-# relay to test; `state` ($STATE overrides it), `state-hook`, git, tmux and
-# jq on PATH.
+# a bridge worktree, a predecessor that exits 0 on SIGINT as Claude Code does,
+# and a fake Claude Code as the successor. Called with the relay to test;
+# `state` ($STATE overrides it), `state-hook`, git, tmux and jq on PATH.
 set -euo pipefail
 relay=$1
 STATE=${STATE:-state}

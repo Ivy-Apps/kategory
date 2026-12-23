@@ -75,7 +75,7 @@ import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -223,7 +223,7 @@ sessionTitle flow notes repo run restart =
     knownNonBlank
         ( Text.intercalate
             " · "
-            ([named, "restart " <> tshow restart] <> foldMap (pure . tshow) date)
+            ([named, "restart " <> tshow restart] <> map tshow (maybeToList date))
         )
   where
     (slug, date) = case flow of
@@ -234,12 +234,10 @@ sessionTitle flow notes repo run restart =
         ReviewFlow -> (undated, Nothing)
         PrReviewFlow -> (undated, Nothing)
     folder = Text.pack (takeFileName notes)
-    undated =
-        maybe
-            id
-            afterRepo
-            repo
-            (fromMaybe folder (Text.stripPrefix (flowText flow <> "-") folder))
+    undated = case repo of
+        Nothing -> afterFlow
+        Just name -> afterRepo name afterFlow
+    afterFlow = fromMaybe folder (Text.stripPrefix (flowText flow <> "-") folder)
     named = case Text.dropWhile (== '-') slug of
         "" -> runIdText run
         kept -> kept
@@ -262,7 +260,7 @@ datedSlug name = fromMaybe (name, Nothing) (atEnd <|> atStart)
         dated
             (Text.stripPrefix "-" (Text.drop dateLength name))
             (Text.take dateLength name)
-    dated slug raw = (\kept day -> (kept, Just day)) <$> slug <*> iso8601ParseM (Text.unpack raw)
+    dated slug raw = (,) <$> slug <*> (Just <$> iso8601ParseM (Text.unpack raw))
     -- RFC 3339's full-date, yyyy-mm-dd.
     dateLength = 10
 

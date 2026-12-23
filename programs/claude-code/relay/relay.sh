@@ -174,13 +174,12 @@ session_env() {
 # it and the phone's list drops it, then logs its end in <run>. First it
 # waits, up to bind_seconds, for the successor to bind the run, then, up to
 # idle_seconds, for the predecessor's turn to end: a SIGINT mid-turn shows
-# "task stopped" in it. SIGINT: Claude
-# Code exits 0 on it, in a terminal and as a Remote Control server's child,
-# whose server archives it only on exit 0. SIGTERM, which archives a terminal
-# session but leaves a server's child listed, only if SIGINT did not end it.
-# Never SIGKILL: nothing is archived then. A predecessor gone before a wait or
-# a signal is already ended: the rest is skipped, as its pid may by then name
-# another process.
+# "task stopped" in it. SIGINT: Claude Code exits 0 on it, in a terminal and
+# as a Remote Control server's child, whose server archives it only on exit 0.
+# SIGTERM, which archives a terminal session but leaves a server's child
+# listed, only if SIGINT did not end it. Never SIGKILL: nothing is archived
+# then. A predecessor gone before a wait or a signal is already ended: the
+# rest is skipped, as its pid may by then name another process.
 end_predecessor() {
   local run=$1 pid=$2 signal now
   # shellcheck disable=SC2310 # a predicate
