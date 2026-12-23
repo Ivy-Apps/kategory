@@ -31,7 +31,15 @@ import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Run.Ask (Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
-import State.Run.EventGen (absolutePath, fuelSet, lineOf, oneLine, runId, start)
+import State.Run.EventGen (
+    absolutePath,
+    fuelSet,
+    inSession,
+    lineOf,
+    oneLine,
+    runId,
+    start,
+ )
 import State.Run.Fold (replay)
 import State.Run.Observation (
     Observation (SessionEnded),
@@ -81,7 +89,7 @@ led of' from events =
     logged =
         (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))
             : events
-    by n (session, event) = (lineOf of' n event) {session = Just session}
+    by n (session, event) = inSession session (lineOf of' n event)
 
 -- | The session that leads a run of 'led'.
 leadSession :: SessionId

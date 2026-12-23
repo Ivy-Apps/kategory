@@ -23,6 +23,7 @@ module Effects.Store.Events (
     roots,
     inNotes,
     latestReviewOf,
+    ofSession,
     appendUsage,
 ) where
 
@@ -251,6 +252,19 @@ latestReviewOf (Store conn _) =
             conn
             "SELECT r.id FROM runs r JOIN events e ON e.run_id = r.id AND e.seq = 1 \
             \WHERE json_extract(e.data, '$.review_pr') = ? ORDER BY r.rowid DESC LIMIT 1"
+
+{- | The runs holding a @started@ row of this session or its bind, a
+@session_started@ row from @state init@, oldest first, as 'children' orders
+them.
+-}
+ofSession :: Store -> Text -> IO [Text]
+ofSession (Store conn _) =
+    ids
+        conn
+        "SELECT id FROM runs WHERE id IN \
+        \(SELECT run_id FROM events WHERE session_id = ? AND (type = 'started' \
+        \OR type = 'session_started' AND json_extract(data, '$.source') = 'init')) \
+        \ORDER BY rowid"
 
 ids :: Connection -> Query -> Text -> IO [Text]
 ids conn sql key = map fromOnly <$> query conn sql (Only key)

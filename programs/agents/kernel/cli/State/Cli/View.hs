@@ -733,6 +733,7 @@ untaskedBrief state worktree = \case
     flow@TenXFlow -> requestBrief state flow
     flow@ArchitectFlow -> requestBrief state flow
     flow@UpgraderFlow -> requestBrief state flow
+    flow@FleetFlow -> requestBrief state flow
 
 {- | A child review run's brief: the parent's Fuel, and the line that starts
 its run on the parent's PR, else its diff from the base: it reviews the

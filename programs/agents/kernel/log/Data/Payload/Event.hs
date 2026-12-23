@@ -170,6 +170,7 @@ import State.Run.Codec (
 import State.Run.Event (
     AgentGone (..),
     AgentId (..),
+    AgentLaunch (..),
     AgentRole (..),
     AnyOutcome,
     Asker (..),
@@ -574,6 +575,12 @@ eventData = \case
         "instruction_kind" .= instructionKindText instruction.kind
             <> "text" .= verbatimText instruction.text
             <> foldMap ("replaces" .=) replaces
+    Launched launch ->
+        "repo" .= repoText launch.repo
+            <> "worktree" .= absPathText launch.worktree
+            <> "branch" .= Artifact.branchText launch.branch
+            <> "title" .= Artifact.nonBlankText launch.title
+            <> "session_id" .= Field.encode Field.session launch.session
     UserNeeded need ->
         "text" .= Artifact.nonBlankText need.text
             <> pair "blocks" (list (pairs . taskRefData) (Set.toList need.blocks))
@@ -934,6 +941,18 @@ eventDecoders =
                         <*> (obj .: "text" >>= named "verbatim words" parseVerbatim)
                     )
                 <*> (obj .:? "replaces" >>= traverse ijsonNatural)
+        )
+    ,
+        ( "launched"
+        , \obj ->
+            Launched
+                <$> ( AgentLaunch
+                        <$> (obj .: "repo" >>= named "repo" parseRepo)
+                        <*> (obj .: "worktree" >>= pathOf)
+                        <*> (Branch <$> obj .: "branch")
+                        <*> nonBlankAt "title" obj
+                        <*> (obj .: "session_id" >>= named "session" (Field.decode Field.session))
+                    )
         )
     ,
         ( "user_needed"

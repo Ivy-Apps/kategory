@@ -142,6 +142,7 @@ import State.Run.EventGen (
     genTold,
     genVerdicts,
     hookLine,
+    launchIn,
     line,
     lineOf,
     listedOf,
@@ -172,6 +173,7 @@ import State.Run.RunGen (
     commit,
     enoughIn,
     finalized,
+    fleetGraph,
     forkGraph,
     g,
     genAccepted,
@@ -295,7 +297,7 @@ spec = describe "State.Run.Fold" $ do
             )
             `shouldBe` Set.fromList
                 [ event
-                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, reviewGraph]
+                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, fleetGraph, reviewGraph]
                 , ((place, name), edge) <- Map.toList flow.edges
                 , edge.arrow /= Stay
                 , isNothing (unrecorded flow place)
@@ -850,6 +852,7 @@ spec = describe "State.Run.Fold" $ do
                 TenX -> inherited === []
                 Architect -> inherited === []
                 Upgrader -> inherited === []
+                Fleet -> inherited === []
         it "a_loop's_notes_never_replace_a_kind_already_gathered" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             text <- forAll genText
@@ -2352,6 +2355,17 @@ spec = describe "State.Run.Fold" $ do
             state <- either (fail . show) pure (replay g logged)
             (Right state.at, append g state hooked {seq = 3})
                 `shouldBe` ((.at) <$> replay g (line 0 started :| []), Right AlreadyLogged)
+        it "reads the agents it launched in log order, a voided launch gone" $ do
+            let logged =
+                    logOf
+                        ( started
+                            :| map (Launched . launchIn . SessionId) ["s1", "s2", "s3"]
+                            <> [Voided 2 "that session never started"]
+                        )
+
+            (.at) <$> replay g logged `shouldBe` (.at) <$> replay g (logOf (started :| []))
+            launches (map (.event) (fst (unvoided (toList logged))))
+                `shouldBe` map (launchIn . SessionId) ["s1", "s3"]
 
     {- A stop then a reopen at any point a generated run is live: the
     run is frozen as it stood (law Freeze), and goes on as if never stopped. -}

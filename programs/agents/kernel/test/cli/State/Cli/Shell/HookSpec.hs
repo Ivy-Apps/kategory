@@ -1780,6 +1780,25 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.out `shouldSatisfy` any (Text.isInfixOf "starts a user's run")
 
+            it "denies a subagent's chief command, bound to a run or to none" $ \world -> do
+                let merges = stateCallFrom reviewLead "timeout 30 chief merge 7"
+                unbound <- hook world "route" merges
+                _ <- reviewSpawned world
+                bound <- hook world "route" merges
+
+                map
+                    (any (Text.isInfixOf "chief's commands are its lead's alone") . (.out))
+                    [unbound, bound]
+                    `shouldBe` [True, True]
+
+            it "lets a lead run a chief command" $ \world -> do
+                unbound <- hook world "route" (stateCall "chief merge 7 && state chief list")
+                _ <- startedRun world
+                bound <- hook world "route" (stateCall "chief merge 7")
+
+                map (\said -> (said.code, said.out)) [unbound, bound]
+                    `shouldBe` [(0, []), (0, [])]
+
             it "denies a lead's init with a command after it" $ \world -> do
                 said <- hook world "route" (stateCall "state init --notes /n | tail -3")
 
@@ -1821,7 +1840,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "denies a session's state call once another session took its run over, naming no place to follow it"
                 $ \world -> do
-                    run <- takenOverBy world "s2"
+                    run <- boundThenTakenOver world
 
                     said <- succeeded =<< hook world "route" (stateCall "state next")
 
@@ -1833,7 +1852,7 @@ spec = describe "state-hook over the doubles" $ do
                     said `shouldSatisfy` (not . any (Text.isInfixOf "cd "))
 
             it "lets the session that took a run over call state on it" $ \world -> do
-                _ <- takenOverBy world "s2"
+                _ <- boundThenTakenOver world
 
                 said <-
                     succeeded =<< hook world "route" (asSession "s2" (stateCall "state next"))
@@ -2144,19 +2163,11 @@ engineerAtWork world = do
                 )
     pure child
 
-{- | A run session @s1@'s init bound, then taken over by this session's
-@state init --resume@ and its bind; the run's id.
--}
-takenOverBy :: IORef World -> Text -> IO Text
-takenOverBy world session = do
-    started <- state world ["init", "--notes", "/notes"]
-    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
-    run <- runOf world
-    resumed <- state world ["init", "--resume", run]
-    _ <-
-        succeeded
-            =<< hook world "bind" (asSession session (leadInitRan (Text.unlines resumed.out)))
-    pure run
+-- | A run session @s1@'s init bound, then taken over by session @s2@; the run's id.
+boundThenTakenOver :: IORef World -> IO Text
+boundThenTakenOver world = do
+    run <- boundRun world
+    run <$ takenOverBy world "s2" Null run
 
 -- | A Claude Code request as a hook reports it, by this id: an empty one makes no row.
 request :: Text -> Value

@@ -31,6 +31,7 @@ module Effects.Log (
     lastAt,
     placeOf,
     latestReviewOf,
+    ofSession,
     spanTotals,
     openGaps,
     openRootRead,
@@ -139,6 +140,7 @@ import State.Run.Event (
     EventId (..),
     ModelId (..),
     RunId,
+    SessionId (..),
     Url (..),
     Usage (Usage),
     parseRunId,
@@ -179,6 +181,7 @@ data Log :: Effect where
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    OfSession :: SessionId -> Log m [RunId]
     {- | Each span of the run and its tokens: its requests' sums, else what
     its end reported, as a log from before the usage rows has it.
     -}
@@ -366,6 +369,14 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
 
+{- | The runs this session started, or bound by @state init@, its subagents'
+among them, oldest first. A session that only began in a run's worktree is
+not of it. Read from the rows, so a run whose log this binary cannot read is
+listed too.
+-}
+ofSession :: (Log :> es) => SessionId -> Eff es [RunId]
+ofSession = send . OfSession
+
 -- | Each span of the run and its tokens, as @v_spans@ derives them.
 spanTotals :: (Log :> es) => RunId -> Eff es (Map SpanId Usage)
 spanTotals = send . SpanTotals
@@ -469,6 +480,7 @@ onStore upcasts path op store = case op of
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    OfSession (SessionId session) -> Store.ofSession store session >>= runIds
     SpanTotals run ->
         Map.fromList . map totalsOf
             <$> Sql.readOnly path (Report.spanTotals (runIdText run))

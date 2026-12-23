@@ -19,6 +19,8 @@ module Doubles.Log (
     written,
 ) where
 
+import Data.Aeson (Object, Value (String), decodeStrictText)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow (..))
 import Data.Entity.Event (EventRow (..))
@@ -75,6 +77,7 @@ import State.Run.Event (
     ReviewTarget (ReviewsPr),
     RunFlow (Reviews),
     RunId,
+    SessionId (..),
     Start (flow),
     Usage (..),
     runIdText,
@@ -156,6 +159,12 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , reviewed == pr
                     ]
                 )
+    OfSession (SessionId session) ->
+        get <&> \store ->
+            [ run
+            | (run, rows) <- rowsOf store
+            , any (\row -> row.sessionId == Just session && startsOrBinds row) rows
+            ]
     SpanTotals run -> totalsIn upcasts run <$> get
     OpenGaps ->
         get
@@ -170,6 +179,15 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
+
+-- | Whether the row starts its run or binds a session to it, by the raw row, as the store's query reads it.
+startsOrBinds :: EventRow -> Bool
+startsOrBinds row = case row.eventType of
+    "started" -> True
+    "session_started" ->
+        (KeyMap.lookup "source" =<< decodeStrictText @Object row.payload)
+            == Just (String "init")
+    _ -> False
 
 -- | One decision under the lock, which is a write lock, as the real store's BEGIN IMMEDIATE is.
 lockedIn ::

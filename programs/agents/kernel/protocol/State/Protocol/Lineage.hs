@@ -489,6 +489,7 @@ acts = \case
     TaskHead _ _ -> True
     TaskBaseChanged {} -> True
     Instructed _ _ -> True
+    Launched _ -> True
     UserNeeded _ -> True
     StopgapSet {} -> True
     StopgapUnset _ _ -> True

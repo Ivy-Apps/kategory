@@ -38,7 +38,8 @@ flowchart LR
   deny's reason says what to do instead.
   - `route`: a `state` call aimed at another run than the agent's; one of a
     session whose run another session took over since; a subagent's
-    `state init` that would start a user's run; a lead's write before its
+    `state init` that would start a user's run; a subagent's `chief` or
+    `state chief`, its lead's alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a
     spawn); a spawn its run holds back while it drains for a handover
     (`State.Protocol.Relay`).
@@ -50,6 +51,8 @@ flowchart LR
 
   Reads, research and `state` pass. A shell command the simple reader
   cannot follow passes: the guard is a nudge, not a sandbox.
+  [GUARDRAILS](../harness/GUARDRAILS.md) lists what hides a
+  subagent's `chief` from it.
 - **Read GitHub, record into the log.** `state next`, `state show` and
   every state hook read `gh pr view` for the run's PR, then append only the
   event the run waits for (`due`, [ADR 0014](0014-pure-core-event-sourced-flow.md)).

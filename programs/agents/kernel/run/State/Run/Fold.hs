@@ -957,6 +957,7 @@ runStart = \case
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
     Instructed _ _ -> Nothing
+    Launched _ -> Nothing
     UserNeeded _ -> Nothing
     UserNeededDone _ _ -> Nothing
     StopgapSet {} -> Nothing
@@ -1037,6 +1038,7 @@ outcomeOf = \case
     TaskHead _ _ -> Nothing
     TaskBaseChanged {} -> Nothing
     Instructed _ _ -> Nothing
+    Launched _ -> Nothing
     UserNeeded _ -> Nothing
     UserNeededDone _ _ -> Nothing
     StopgapSet {} -> Nothing
@@ -1265,6 +1267,7 @@ applyArm g state n = \case
     Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
     SessionStarted _ -> going (Right state)
+    Launched _ -> going (Right state)
     SpanBound span' agent -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
     GapMoved target move ->
@@ -2515,6 +2518,7 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
     Just Start {flow = Leads TenX} -> ownResearch
     Just Start {flow = Leads Architect} -> ownResearch
     Just Start {flow = Leads Upgrader} -> ownResearch
+    Just Start {flow = Leads Fleet} -> ownResearch
     Just Start {flow = Reviews _ _} -> ownResearch
     Nothing -> ownResearch
   where
@@ -2956,6 +2960,7 @@ reviewerRefused state = \case
     TaskHead _ _ -> Right ()
     TaskBaseChanged {} -> Right ()
     Instructed _ _ -> Right ()
+    Launched _ -> Right ()
     UserNeeded _ -> Right ()
     UserNeededDone _ _ -> Right ()
     StopgapSet {} -> Right ()

@@ -72,6 +72,7 @@ import State.Run.Event (
     ReviewTarget (..),
     RunFlow (..),
     RunId,
+    SessionId (..),
     Shape (..),
     Source (..),
     Start (..),
@@ -79,11 +80,20 @@ import State.Run.Event (
     Url (..),
     runIdText,
  )
-import State.Run.EventGen (absolutePath, genEnvelope, genStart, genTime, runId)
+import State.Run.EventGen (
+    absolutePath,
+    genEnvelope,
+    genStart,
+    genTime,
+    inSession,
+    runId,
+    sessionBegun,
+ )
 import State.Run.Fold (Append (..), append, replay)
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef (EventRef))
+import State.Run.Id (AgentId (..), EventRef (EventRef))
 import State.Run.RunGen (g)
+import State.Run.Trigger (StartSource (..), Trigger (..))
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory)
@@ -400,6 +410,35 @@ contract on = do
                     (traverse Log.latestReviewOf [Url pr7, Url "https://github.com/o/r/pull/9"])
 
             found `shouldBe` [Just top, Nothing]
+
+    it "lists the runs a session started or bound, oldest first, and no other" $ do
+        let mine = SessionId "s1"
+            theirs = SessionId "s2"
+            unbound = runId "dddd0000"
+        found <-
+            backend
+                [ inSession theirs (started other)
+                , inSession mine (started top)
+                , inSession theirs (started child)
+                , inSession theirs (started unbound)
+                , inSession mine (envelope child 2 (sessionBegun (ByInit (Just (AgentId "a1")))))
+                , inSession mine (envelope top 2 (sessionBegun (ByInit Nothing)))
+                , inSession mine (envelope unbound 2 (sessionBegun (ByHarness Startup)))
+                , inSession mine (followed other 2)
+                ]
+                (traverse Log.ofSession [mine, theirs, SessionId "s3"])
+
+        found `shouldBe` [[top, child], [other, child, unbound], []]
+
+    it "lists a session's run whose log holds a row it cannot read" $ do
+        found <-
+            on
+                shipped
+                [inSession (SessionId "s1") (started top)]
+                [appended unknownRow]
+                (Log.ofSession (SessionId "s1"))
+
+        found `shouldBe` [top]
 
     it "throws on events for a run never started that do not start it" $ do
         failed <-

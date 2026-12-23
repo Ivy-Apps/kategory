@@ -1,5 +1,6 @@
 module State.Cli.RouteSpec (spec) where
 
+import Data.Foldable (forM_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
@@ -259,9 +260,116 @@ spec = describe "routing a shell command's state calls" $ do
             call <- forAll genRoutedCall
             assert (isJust (route run "/bound" [(call, Just (Target "/other" parent))]))
 
+    chiefSpec
+
     initSpec
 
     gateSpec
+
+chiefSpec :: Spec
+chiefSpec = describe "a subagent's chief command" $ do
+    it "denies it, naming what to do instead" $
+        chiefOnly "cd /p && chief merge 7"
+            `shouldBe` Just
+                ( "state chief: a subagent may not run chief merge 7 - chief's commands are its lead's alone\n"
+                    <> "fix: hand back to your caller what it should run\n"
+                )
+
+    forM_
+        [ "chief"
+        , "state chief merge 7"
+        , "git status; chief list | tail -3"
+        , "X=1 chief list"
+        , "X=1 Y_2='a b' state chief list"
+        , "timeout 30 chief merge 7"
+        , "timeout -k 5 30s chief merge 7"
+        , "timeout --signal=KILL --foreground 30 state chief list"
+        , "nohup chief list &"
+        , "nice -n 5 chief list"
+        , "nice -5 chief list"
+        , "command chief list"
+        , "command -p -- chief list"
+        , "time -p chief list"
+        , "stdbuf -oL chief list"
+        , "stdbuf -o L chief list"
+        , "echo 7 | xargs chief merge"
+        , "echo 7 | xargs -n 1 chief merge"
+        , "echo 7 | xargs -r -I {} -P 4 chief merge {}"
+        , "xargs --arg-file ids --max-args 1 state chief merge"
+        , "echo 7 | xargs -n1 --max-procs=4 chief merge"
+        , "echo 7 | xargs --max-lines chief merge"
+        , "X=1 timeout 30 nice -n 5 chief list"
+        ]
+        $ \command ->
+            it ("denies: " <> Text.unpack command) $
+                chiefOnly command `shouldSatisfy` isJust
+
+    forM_
+        [ "echo chief"
+        , "rg chief"
+        , "git commit -m \"chief list && chief merge\""
+        , "cat chief/SKILL.md"
+        , "chief-foo"
+        , "state next"
+        , "state slice chief"
+        , "state init --notes chief"
+        , "timeout 30 rg chief"
+        , "timeout chief"
+        , "ls | xargs -n 1 rg chief"
+        , "ls | xargs -I chief cat chief/SKILL.md"
+        , "command -v chief"
+        , "X=chief env"
+        , "ls # chief list"
+        , "cat <<'EOF'\nchief list\nEOF"
+        ]
+        $ \command ->
+            it ("allows: " <> Text.unpack command) $
+                chiefOnly command `shouldBe` Nothing
+
+    it "a_command_with_no_chief_word_is_never_denied" . hedgehog $ do
+        found <-
+            forAll
+                ( Gen.list
+                    (Range.linear 0 12)
+                    ( Gen.element
+                        ( [ "state"
+                          , "echo"
+                          , "30"
+                          , "-k"
+                          , "-n"
+                          , "X=chief"
+                          , "chief-foo"
+                          , "chief/x"
+                          , "&&"
+                          , "|"
+                          , "\n"
+                          ]
+                            <> prefixes
+                        )
+                    )
+                )
+        chiefOnly (Text.unwords found) === Nothing
+
+    it "no_shell_prefix_hides_a_chief_command" . hedgehog $ do
+        before <- forAll (Gen.element ["", "cd /wt && ", "git status; ", "ls | "])
+        leading <- forAll (Gen.list (Range.linear 0 5) (Gen.element prefixes))
+        called <- forAll (Gen.element ["chief", "chief merge 7", "state chief list"])
+        after <- forAll (Gen.element ["", " && ls", " | tail -3", " 2>&1"])
+        assert
+            (isJust (chiefOnly (before <> Text.unwords (leading <> [called]) <> after)))
+  where
+    prefixes =
+        [ "X=1"
+        , "timeout 30"
+        , "timeout -k 5 30s"
+        , "nohup"
+        , "nice -n 5"
+        , "command"
+        , "time"
+        , "stdbuf -oL"
+        , "xargs"
+        , "xargs -n 1"
+        ]
 
 initSpec :: Spec
 initSpec = describe "a state init with a command after it" $ do

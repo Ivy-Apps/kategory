@@ -10,6 +10,7 @@ module State.Cli.Command (
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
+    ChiefStep (..),
     Until (seq),
     RunCommand (..),
     Retrying (..),
@@ -263,6 +264,7 @@ import State.Run.Codec qualified as Codec
 import State.Run.Epic (EpicMove (..))
 import State.Run.Epic qualified as Epic
 import State.Run.Event (
+    AgentLaunch (AgentLaunch),
     AgentRole (..),
     Asker (..),
     Asking (..),
@@ -307,6 +309,7 @@ import State.Run.Event (
     Verbatim,
     parseRunId,
     parseRunLabel,
+    parseSessionId,
     parseVerbatim,
     roleText,
     runFlowName,
@@ -422,6 +425,8 @@ data Command
       RelayAwait EndWait Natural
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
       Wake WakeStep
+    | -- | What a program run for the user's fleet lead asks of the run its session leads ("State.Protocol.Caller").
+      Chief ChiefStep
     | {- | The lead waits on a resumed reviewer, polling its run, then gets the
       next step. Not under @wake@: a wake is the top lead's sleeper its hooks
       drive between turns, while this blocks inside a subagent's own turn.
@@ -485,6 +490,12 @@ newtype Until = Until {seq :: Natural}
 the lead spawned that ended since, then its check.
 -}
 data WakeStep = Arm | Poll | Check
+    deriving stock (Eq, Show)
+
+{- | @state chief@: which run this session leads as chief, read only, or an
+agent it launched, logged to that run.
+-}
+data ChiefStep = CheckChief | LogLaunch AgentLaunch
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -714,6 +725,7 @@ initLineOf = \case
     TenXFlow -> tenXInitFix
     ArchitectFlow -> notesFlowInit ArchitectFlow
     UpgraderFlow -> notesFlowInit UpgraderFlow
+    FleetFlow -> notesFlowInit FleetFlow
     ReviewFlow -> reviewInitFix Review
     PrReviewFlow -> reviewInitFix PrReview
 
@@ -850,7 +862,10 @@ commandInfo ::
     Steps -> ScopePath -> [Text] -> ParserInfo (Either Failure Command)
 commandInfo steps scope argv =
     Optparse.info
-        ( Optparse.hsubparser commands
+        ( ( Optparse.hsubparser commands
+                -- Programs call it, so the help every session reads leaves it out.
+                <|> Optparse.hsubparser (Optparse.internal <> chief)
+          )
             <**> Optparse.helper
             <**> Optparse.simpleVersioner (showVersion version)
         )
@@ -1629,10 +1644,7 @@ commandInfo steps scope argv =
                     ( \slice worktree -> OnRun (Record (MovesSlice slice (const (WorktreeCut worktree))))
                     )
                         <$> sliceIdOf raw
-                        <*> parsedOr
-                            ("worktree " <> path)
-                            "a worktree is an absolute path, such as /work/p3-parser"
-                            (absPath (Text.unpack path))
+                        <*> absoluteWorktree "worktree" path
               )
                 <$> textArgument "<id>"
                 <*> textArgument "<path>"
@@ -1812,6 +1824,45 @@ commandInfo steps scope argv =
             "check"
             "Check the run, logged: exit 2 wakes the lead, with what to tell it on stderr; exit 0 lets it sleep"
             (pure (Right (Wake Check)))
+    chief =
+        sub
+            "chief"
+            "What the fleet run this session leads as chief is, and what it launched"
+            (Optparse.hsubparser (chiefCheck <> chiefLaunched))
+    chiefCheck =
+        sub
+            "check"
+            "Whether this session is chief, read only: exit 0 prints its run's id alone; any other exit says why it is not"
+            (pure (Right (Chief CheckChief)))
+    chiefLaunched =
+        sub
+            "launched"
+            "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
+            ( ( \repo worktree branch title session ->
+                    first
+                        (\failure -> failure {fixes = pure "state chief launched --help"})
+                        ( Chief . LogLaunch
+                            <$> ( AgentLaunch
+                                    <$> repoOf repo
+                                    <*> absoluteWorktree "--worktree" worktree
+                                    <*> parsedOr
+                                        ("--branch " <> branch)
+                                        "one line, not blank"
+                                        (Branch branch <$ parseNonBlank branch)
+                                    <*> titleOf title
+                                    <*> parsedOr
+                                        "--session"
+                                        "a session's id is not empty"
+                                        (parseSessionId session)
+                                )
+                        )
+              )
+                <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
+                <*> textOption "worktree" "<path>" "its worktree, absolute"
+                <*> textOption "branch" "<b>" "its branch"
+                <*> textOption "title" "<t>" "its session's title, one line"
+                <*> textOption "session" "<id>" "its session's id"
+            )
     relayEnded =
         sub
             "ended"
@@ -2190,6 +2241,14 @@ repoOf raw =
         ("--repo " <> raw)
         "a repo is <owner>/<name>, as gh names it"
         (parseRepo raw)
+
+-- | A worktree's path, its refusal opening with the argument as this command names it.
+absoluteWorktree :: Text -> Text -> Either Failure AbsPath
+absoluteWorktree argument raw =
+    parsedOr
+        (argument <> " " <> raw)
+        "a worktree is an absolute path, such as /work/p3-parser"
+        (absPath (Text.unpack raw))
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
@@ -2700,6 +2759,7 @@ hatchOf = \case
     RelayEnded {} -> Nothing
     RelayAwait {} -> Nothing
     Wake {} -> Nothing
+    Chief {} -> Nothing
     AwaitResumes -> Nothing
     ShowArtifact {} -> Nothing
     Register {} -> Nothing
@@ -2800,6 +2860,7 @@ eventHatch = \case
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing
     Event.Instructed {} -> Nothing
+    Event.Launched {} -> Nothing
     Event.UserNeeded {} -> Nothing
     Event.UserNeededDone {} -> Nothing
     Event.StopgapSet {} -> Nothing

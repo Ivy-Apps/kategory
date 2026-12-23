@@ -40,6 +40,7 @@ let
     "10x" = "10x";
     architect = "architect";
     upgrader = "upgrader";
+    fleet = "fleet";
     review = "review-lead";
     pr-review = "review-lead";
   };

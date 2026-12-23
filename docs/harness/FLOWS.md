@@ -2,8 +2,8 @@
 
 Which skill to run: [README, Where to start](README.md#where-to-start).
 This page draws each flow: [Engineer](#engineer), [10x](#10x),
-[Architect](#architect), [Upgrader](#upgrader), [Review](#review) and
-[PR review](#pr-review).
+[Architect](#architect), [Upgrader](#upgrader), [Fleet](#fleet),
+[Review](#review) and [PR review](#pr-review).
 
 A flow is the path one run walks: a state machine. Its states are steps
 (plan, implement, review, ...); its arrows are the outcomes a step can end
@@ -389,6 +389,32 @@ stateDiagram-v2
 
 ```
 
+## Fleet
+
+One lead that stays open for weeks. `fleet` is its hub: `research` spawns a
+researcher and returns there at once, and each hand-back lands there too.
+`enough` ends the run: it waits for the researchers still out, then merges
+their notes.
+Source: [`Fleet.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Fleet.hs).
+
+```mermaid
+
+stateDiagram-v2
+  direction TB
+  state "fleet/researchers" as fleet__researchers
+  state "fleet/notes" as fleet__notes
+  state "fleet/research" as fleet__research
+  [*] --> fuel
+  fuel --> fleet: set
+  fleet --> fleet__researchers: enough
+  fleet --> fleet__research: research
+  fleet__researchers --> fleet__notes: done
+  fleet__researchers --> fleet__researchers: handed_back
+  fleet__notes --> [*]: done
+  fleet__research --> fleet: spawned
+
+```
+
 ## Review
 
 One review of a PR, or of the diff from a base, led by the review-lead:
@@ -568,7 +594,7 @@ stateDiagram-v2
 | fan-out | `spawn_engineers`, `spawn_delegates`, `spawn_review` | starts one child run per task, or one child review run |
 
 The lead is the agent that ran the flow's skill (`/engineer`,
-`/10x-engineer`, `/architect`, `/upgrader`), or the review-lead that leads a
+`/10x-engineer`, `/architect`, `/upgrader`, `/chief`), or the review-lead that leads a
 review run (the `review-lead` role); every other runner is a subagent
 with a narrow role. Each step's runner is one row of
 [`flows/steps.nix`](../../programs/agents/flows/steps.nix),
@@ -621,7 +647,7 @@ what happens at each cap are in
 
 ## Keeping this page true
 
-The six state diagrams above are checked, not trusted. The Nix check
+The seven state diagrams above are checked, not trusted. The Nix check
 `rendered` ([`kernel/rendered.nix`](../../programs/agents/kernel/rendered.nix), part of
 `checks.<system>.agents`) runs `state render mermaid --flow <flow>` for each
 flow and fails when this page does not hold the output exactly, as a whole

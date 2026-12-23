@@ -42,6 +42,7 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     epicNamed,
     fuelSet,
+    launchIn,
     listedOf,
     run,
     runId,
@@ -319,9 +320,9 @@ spec = describe "State.Protocol.Lineage" $ do
 
     describe "atWork" $ do
         it
-            "sees a turn since the lead's last arm, a note alone too, and in a run never armed"
-            $ map workingBy [[], [a armed], [a armed, a note]]
-                `shouldBe` [[Turn], [], [Turn]]
+            "sees a turn since the lead's last arm, a note or a launch alone too, and in a run never armed"
+            $ map workingBy [[], [a armed], [a armed, a note], [a armed, a launched]]
+                `shouldBe` [[Turn], [], [Turn], [Turn]]
 
         it "sees no turn in another session's line, an observation or a harness restart" $
             map
@@ -407,6 +408,7 @@ spec = describe "State.Protocol.Lineage" $ do
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
     bound = sessionBy (ByInit Nothing)
     restarted = sessionBy (ByHarness Resumed)
+    launched = Launched (launchIn (SessionId "b"))
     fixer = leadSpawn (AgentRole "fixer")
 
 -- | One of a few PRs, in either case.

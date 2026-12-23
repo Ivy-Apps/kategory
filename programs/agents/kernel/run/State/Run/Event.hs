@@ -100,6 +100,8 @@ module State.Run.Event (
     tasksInOrder,
     builtOn,
     Child (..),
+    AgentLaunch (..),
+    launches,
     ChildTask (..),
     Said (..),
     Waiting (..),
@@ -414,6 +416,8 @@ data Event
       logged at this seq, if one is named (@dcterms:replaces@).
       -}
       Instructed Instruction (Maybe Natural)
+    | -- | The run's lead launched an agent in a session of its own.
+      Launched AgentLaunch
     | -- | The user must do something by hand, open until a 'UserNeededDone' names its seq.
       UserNeeded Need
     | -- | The need logged at this seq of the run is done, maybe with a note.
@@ -775,6 +779,19 @@ newtype RefusalCode = RefusalCode {codeText :: Text}
 data Child = Child {run :: RunId, task :: ChildTask TaskRef, worktree :: FilePath}
     deriving stock (Eq, Show)
 
+{- | An agent launched in a session of its own: the repo and worktree it
+works in, its branch, its session's title and id. The id ties it to the runs
+it starts: it may leave its worktree.
+-}
+data AgentLaunch = AgentLaunch
+    { repo :: Repo
+    , worktree :: AbsPath
+    , branch :: Branch
+    , title :: NonBlank
+    , session :: SessionId
+    }
+    deriving stock (Eq, Show)
+
 -- | A child's hand-back, typed: only 'AsksUp' and 'Awaits' leave it running.
 data Said
     = {- | @READY@, its summary, and its weightiest ruling: 'Important' when
@@ -980,6 +997,7 @@ labelsOf = \case
     TaskHead {} -> mempty
     TaskBaseChanged {} -> mempty
     Instructed {} -> mempty
+    Launched {} -> mempty
     UserNeeded {} -> mempty
     UserNeededDone {} -> mempty
     StopgapSet {} -> mempty
@@ -1061,6 +1079,7 @@ isObservation = \case
     TaskHead {} -> False
     TaskBaseChanged {} -> False
     Instructed {} -> False
+    Launched {} -> False
     UserNeeded {} -> False
     UserNeededDone {} -> False
     StopgapSet {} -> False
@@ -1124,6 +1143,10 @@ placeOf start logged =
                 [(top, repo) | line <- toList logged, WorktreeMoved top repo <- [line.event]]
             )
         )
+
+-- | The agents a run launched, in log order: of the events a replay keeps, so a voided launch is none.
+launches :: [Event] -> [AgentLaunch]
+launches kept = [launch | Launched launch <- kept]
 
 -- | The spans these lines start, each with its id.
 spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]

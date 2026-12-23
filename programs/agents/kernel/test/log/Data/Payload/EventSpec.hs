@@ -168,6 +168,7 @@ import State.Run.Event (
     RunFlow (..),
     Said (..),
     Session (..),
+    SessionId (..),
     Sha (..),
     Shape (..),
     Slice (..),
@@ -218,6 +219,7 @@ import State.Run.EventGen (
     genText,
     genTier,
     ijson,
+    launchIn,
     line,
     listedOf,
     oneLine,
@@ -2186,6 +2188,7 @@ eventGoldens =
                 (Instruction PermissionInstruction (verbatim "you may rebase the epic"))
                 Nothing
            ]
+    , Launched (launchIn (SessionId "s1")) :| []
     , UserNeeded
         ( Need
             (titled "add the deploy key")
