@@ -15,11 +15,13 @@ module State.Run.Wake (
     wake,
     quietFor,
     childEnded,
+    sinceArmed,
     usageLimitAt,
     reminder,
 ) where
 
 import Control.Monad (mfilter)
+import Data.Foldable (fold, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isNothing, listToMaybe)
@@ -91,18 +93,25 @@ childEnded :: NonEmpty Envelope -> Maybe SpanId
 childEnded logged =
     listToMaybe
         [ ended
-        | line <- sinceArm
+        | line <- fold (sinceArmed logged)
         , SpanEnded ended _ _ _ <- [line.event]
         , ended `elem` leadSpawned
         ]
   where
-    sinceArm = case break armed (reverse (NonEmpty.toList logged)) of
-        (after, _ : _) -> reverse after
-        (_, []) -> []
+    leadSpawned = [span' | (span', start) <- spansOf logged, isNothing start.parent]
+
+{- | The lines after the newest @wake_armed@, oldest first: what came since a
+lead's turn last ended. Nothing when none was armed, which is not the same
+as an arm nothing followed.
+-}
+sinceArmed :: (Foldable t) => t Envelope -> Maybe [Envelope]
+sinceArmed logged = case break armed (reverse (toList logged)) of
+    (after, _ : _) -> Just (reverse after)
+    (_, []) -> Nothing
+  where
     armed line = case line.event of
         Observed (WakeArmed _) -> True
         _ -> False
-    leadSpawned = [span' | (span', start) <- spansOf logged, isNothing start.parent]
 
 {- | When a usage limit stopped the main agent, if that is the newest such
 stop and the run did nothing since: the lead's turn ended on it.
