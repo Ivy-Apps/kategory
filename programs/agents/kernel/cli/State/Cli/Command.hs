@@ -1628,10 +1628,7 @@ commandInfo steps scope argv =
                     ( \slice worktree -> OnRun (Record (MovesSlice slice (const (WorktreeCut worktree))))
                     )
                         <$> sliceIdOf raw
-                        <*> parsedOr
-                            ("worktree " <> path)
-                            "a worktree is an absolute path, such as /work/p3-parser"
-                            (absPath (Text.unpack path))
+                        <*> absoluteWorktree "worktree" path
               )
                 <$> textArgument "<id>"
                 <*> textArgument "<path>"
@@ -1831,10 +1828,7 @@ commandInfo steps scope argv =
                         ( Chief . LogLaunch
                             <$> ( AgentLaunch
                                     <$> repoOf repo
-                                    <*> parsedOr
-                                        ("--worktree " <> worktree)
-                                        "a worktree is an absolute path, such as /work/p3-parser"
-                                        (absPath (Text.unpack worktree))
+                                    <*> absoluteWorktree "--worktree" worktree
                                     <*> parsedOr
                                         ("--branch " <> branch)
                                         "one line, not blank"
@@ -2224,6 +2218,14 @@ repoOf raw =
         ("--repo " <> raw)
         "a repo is <owner>/<name>, as gh names it"
         (parseRepo raw)
+
+-- | A worktree's path, its refusal opening with the argument as this command names it.
+absoluteWorktree :: Text -> Text -> Either Failure AbsPath
+absoluteWorktree argument raw =
+    parsedOr
+        (argument <> " " <> raw)
+        "a worktree is an absolute path, such as /work/p3-parser"
+        (absPath (Text.unpack raw))
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =

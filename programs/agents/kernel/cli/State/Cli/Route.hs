@@ -233,8 +233,16 @@ shellPrefixes =
     , ("time", ShellPrefix [] 0)
     , -- Its operand is the duration.
       ("timeout", ShellPrefix ["-k", "-s", "--kill-after", "--signal"] 1)
-    , ("xargs", ShellPrefix [] 0)
+    , ("xargs", ShellPrefix xargsValued 0)
     ]
+  where
+    -- GNU's, then BSD's own. Not GNU's @-e@, @-i@, @-l@, @--eof@, @--replace@
+    -- and @--max-lines@: their value is optional, so never the next word.
+    xargsValued =
+        ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"]
+            <> ["--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars"]
+            <> ["--process-slot-var"]
+            <> ["-J", "-R", "-S"]
 
 {- | Why a command is denied when a @state init@, new or @--resume@, is not
 its last command: the bind hook fires only once the whole call succeeds, and

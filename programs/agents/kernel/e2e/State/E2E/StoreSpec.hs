@@ -85,27 +85,40 @@ spec = stateSpec $ \bin hookBin -> do
                     runOf bin other `shouldReturn` otherRun
                     worked `shouldSatisfy` any ("fuel.set -> " `Text.isPrefixOf`)
 
-    it
-        "tells chief its run from another repo and logs a launch there, a session of no fleet run refused"
-        $ \repo -> do
-            run <-
-                initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
-            elsewhere <- worktree repo "w1"
-            let chief = exporting "STATE_SESSION" "s1" elsewhere
-                stranger = exporting "STATE_SESSION" "s2" elsewhere
-                launch =
-                    ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
+    it "tells chief its run from another worktree" $ \repo -> do
+        run <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        checked <-
+            state bin (exporting "STATE_SESSION" "s1" elsewhere) ["chief", "check"]
+
+        (checked.code, checked.out, checked.err) `shouldBe` (0, [run], [])
+
+    it "refuses a session of no fleet run as chief" $ \repo -> do
+        _ <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        refused <-
+            state bin (exporting "STATE_SESSION" "s2" elsewhere) ["chief", "check"]
+
+        (refused.code, refused.out, take 1 refused.err)
+            `shouldBe` (2, [], ["state chief: session s2 - it started or took over no fleet run"])
+
+    it "logs a launch from another worktree to chief's run" $ \repo -> do
+        run <- fleetRun bin hookBin repo
+        elsewhere <- worktree repo "w1"
+
+        _ <-
+            succeeded
+                =<< state
+                    bin
+                    (exporting "STATE_SESSION" "s1" elsewhere)
+                    ( ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
                         <> ["--branch", "feat-a", "--title", "main work", "--session", "s9"]
+                    )
 
-            checked <- state bin chief ["chief", "check"]
-            refused <- state bin stranger ["chief", "check"]
-            _ <- succeeded =<< state bin chief launch
-            launched <- eventsOf ["launched"] repo run
-
-            (checked.code, checked.out, checked.err) `shouldBe` (0, [run], [])
-            (refused.code, refused.out, take 1 refused.err)
-                `shouldBe` (2, [], ["state chief: session s2 - it started or took over no fleet run"])
-            length launched `shouldBe` 1
+        launched <- eventsOf ["launched"] repo run
+        length launched `shouldBe` 1
 
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []
@@ -686,6 +699,11 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                , [1, 1, 2]
                                )
+
+-- | A fleet run of the user's, bound by the session @s1@.
+fleetRun :: FilePath -> FilePath -> Repo -> IO Text
+fleetRun bin hookBin repo =
+    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
 
 {- | How long the racing writers' test holds the write lock: 3 s past one
 'busyWait', so every writer that starts within 3 s outwaits SQLite's own

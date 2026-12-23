@@ -15,6 +15,7 @@ module State.Protocol.Caller (
     NotChief (..),
     Over (..),
     chiefRun,
+    OwnRun (..),
     ownRun,
 ) where
 
@@ -144,20 +145,28 @@ ledBy session fleet
             | otherwise ->
                 maybe (Right fleet.run) (Left . LedBySubagent fleet.run) claim.agent
 
+-- | What a launched session's runs tell of the one it started for itself.
+data OwnRun
+    = OwnRun RunId
+    | -- | Every run it started or bound reads, and none is its own.
+      NoOwnRun
+    | -- | A run that does not read comes before any that is its own: it may be the one.
+      OwnRunUnread
+    deriving stock (Eq, Show)
+
 {- | The run a launched session started for itself, from the first event of
 each run it started or bound, oldest first: the first one the user started in
 that session. A run it only bound, a child run and a later run are never it.
-One that does not read, before any that is, may be it, so then there is none.
 -}
-ownRun :: SessionId -> [Either unread Envelope] -> Maybe RunId
+ownRun :: SessionId -> [Either unread Envelope] -> OwnRun
 ownRun session = \case
     Right Envelope {run, session = by, event = Started start} : later
-        | by == Just session, isUsers start.principal -> Just run
+        | by == Just session, isUsers start.principal -> OwnRun run
         | otherwise -> ownRun session later
     -- No run's first event is another: read as one that does not read.
-    Right _ : _ -> Nothing
-    Left _ : _ -> Nothing
-    [] -> Nothing
+    Right _ : _ -> OwnRunUnread
+    Left _ : _ -> OwnRunUnread
+    [] -> NoOwnRun
 
 isUsers :: Principal -> Bool
 isUsers = \case
