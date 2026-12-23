@@ -233,7 +233,7 @@ that one is unprobed on 2.1.357.
   rather than ending it. The lead calls it again in the foreground.
 - `SubagentStop` fires again on each nudge of an agent that ended without
   a hand-back, so a second one does not mean done. Its `PostToolUse` on
-  `SubagentHandback` does; it fires after that hand-back's own stop.
+  `SubagentHandback` does.
 
 ### The lead's sleeper
 
