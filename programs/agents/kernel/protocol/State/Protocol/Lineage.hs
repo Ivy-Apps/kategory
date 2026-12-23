@@ -140,17 +140,20 @@ the epic is ready.
 heldPrs :: Lineage -> [HeldPr]
 heldPrs = map (.pr) . Map.elems . held
 
-{- | The 'heldPrs' of these roots, in any order, one per PR: with the root that
-moved last ('lastMoved') of those that hold it, its claim joined with the
-others'. Of two that moved at once, the greater run id's.
+{- | The 'heldPrs' of these roots, in any order, one per PR: with the root
+whose 'Grip' on it is the firmest, its claim joined with the others'. Of
+equals, the root that moved last ('lastMoved'), then the greater run id.
 -}
 heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
 heldAcross roots =
     Map.elems
-        (Map.unionsWith latest [(root,) . (.pr) <$> held root | root <- lastFirst])
+        ( fmap (.pr)
+            <$> Map.unionsWith firmest [(root,) <$> held root | root <- lastFirst]
+        )
   where
     lastFirst = sortOn (\root -> Down (lastMoved root.logged, root.state.run)) roots
-    latest (root, pr) (_, older) = (root, pr {claim = pr.claim <> older.claim})
+    firmest (root, left) (older, right) =
+        (if right.grip > left.grip then older else root, left `outweighs` right)
 
 {- | When the run last worked or stopped, which is when a run over got over:
 later lines, as a gap sweep's, change nothing of that.

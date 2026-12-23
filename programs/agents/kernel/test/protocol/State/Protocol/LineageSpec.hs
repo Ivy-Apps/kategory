@@ -236,6 +236,11 @@ spec = describe "State.Protocol.Lineage" $ do
                 ]
                 `shouldBe` [[(runId "r1", PrWorking)], [(runId "r1", PrReady)]]
 
+        it
+            "gives a PR to the root that works on it, not to one that moved later and only names it"
+            $ across [onRound "r1" one [], later 10 (engineer "r2" registered)]
+                `shouldBe` [(runId "r1", PrWorking)]
+
         it "keeps a PR merged that any root logged so" $
             across
                 [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
