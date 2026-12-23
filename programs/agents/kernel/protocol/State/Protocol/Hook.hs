@@ -75,6 +75,7 @@ module State.Protocol.Hook (
     leadSkill,
     leadSkillName,
     flowSkill,
+    resumePrompt,
     Gate (..),
     wants,
     keyOf,
@@ -988,6 +989,10 @@ flowSkill = \case
     Architect -> ArchitectSkill
     Upgrader -> UpgraderSkill
     Fleet -> ChiefSkill
+
+-- | The prompt a fresh session takes the run on with, @/engineer resume <run>@: 'typedOf' reads its words as 'Resume'.
+resumePrompt :: LedFlow -> RunId -> Text
+resumePrompt flow run = "/" <> leadSkillName (flowSkill flow) <> " resume " <> runIdText run
 
 {- | What a tool's result binds: a shell command that ran @state init@ binds
 its caller to the run init printed, a rerun (a resume) again; a spawn links
