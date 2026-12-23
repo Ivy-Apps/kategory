@@ -292,7 +292,8 @@ def open_transcript(config: Path, session_id: SessionId) -> Path | None | Unjudg
 
 
 def transcript_of(config: Path, session_id: SessionId) -> Path | None:
-    """The newest when a copy sits in two projects."""
+    """The newest when a copy sits in two projects. The glob skips a directory
+    it may not read, so a transcript in there counts as none."""
     return max(
         (config / "projects").glob(f"*/{session_id}.jsonl"),
         key=lambda path: path.stat().st_mtime,
