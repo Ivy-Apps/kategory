@@ -2776,6 +2776,30 @@ class TestStateLog:
             "confirm 1",
         ]
 
+    def test_a_fleet_run_with_a_launch_reads_its_question_under_fleet(
+        self, home: Home, kernel: Kernel, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Given: the session that started the run takes it over, so it leads it
+        monkeypatch.setenv("STATE_SESSION", "s1")
+        run = kernel.start("f1", "--flow", "fleet")
+        kernel.bind("f1", run)
+        _ = kernel.state(
+            "f1",
+            *("chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"),
+            *("--branch", "feat-a", "--title", "main work", "--session", "s9"),
+        )
+        _ = kernel.ask("f1", "Design", "which task first?")
+        # When
+        report = home.report()
+        # Then
+        assert row(report, "state-log", "fleet fuel")[1:] == [
+            "1",
+            "0",
+            "0",
+            "1",
+            "design 1",
+        ]
+
     def test_a_child_question_counts_once_at_its_own_step_ruled_by_the_parent(
         self, home: Home, kernel: Kernel
     ) -> None:

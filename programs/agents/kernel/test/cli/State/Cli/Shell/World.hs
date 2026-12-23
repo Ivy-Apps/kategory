@@ -132,6 +132,7 @@ module State.Cli.Shell.World (
     spawnResultOf,
     spawnResultBy,
     initRan,
+    initRanBy,
     leadInitRan,
     leadInitRanIn,
     typedSkill,

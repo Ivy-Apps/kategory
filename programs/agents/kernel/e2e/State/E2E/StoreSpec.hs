@@ -5,7 +5,7 @@ module State.E2E.StoreSpec (spec) where
 
 import Concurrently (allAtOnce, bothAtOnce)
 import Control.Monad (replicateM_, void, (<=<))
-import Data.Aeson (Value (Number, String), encode, object, (.=))
+import Data.Aeson (Value (Null, Number, String), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Either (rights)
@@ -84,6 +84,28 @@ spec = stateSpec $ \bin hookBin -> do
                     storedRows repo run `shouldReturn` before
                     runOf bin other `shouldReturn` otherRun
                     worked `shouldSatisfy` any ("fuel.set -> " `Text.isPrefixOf`)
+
+    it
+        "tells chief its run from another repo and logs a launch there, a session of no fleet run refused"
+        $ \repo -> do
+            run <-
+                initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+            elsewhere <- worktree repo "w1"
+            let chief = exporting "STATE_SESSION" "s1" elsewhere
+                stranger = exporting "STATE_SESSION" "s2" elsewhere
+                launch =
+                    ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
+                        <> ["--branch", "feat-a", "--title", "main work", "--session", "s9"]
+
+            checked <- state bin chief ["chief", "check"]
+            refused <- state bin stranger ["chief", "check"]
+            _ <- succeeded =<< state bin chief launch
+            launched <- eventsOf ["launched"] repo run
+
+            (checked.code, checked.out, checked.err) `shouldBe` (0, [run], [])
+            (refused.code, refused.out, take 1 refused.err)
+                `shouldBe` (2, [], ["state chief: session s2 - it started or took over no fleet run"])
+            length launched `shouldBe` 1
 
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []
