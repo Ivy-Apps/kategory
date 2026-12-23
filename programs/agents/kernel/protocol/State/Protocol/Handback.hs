@@ -146,6 +146,7 @@ import State.Run.Work (Kind (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork, childRef, lookupTask, saidPr)
+import State.Run.Work.Task qualified as Task
 import State.Step.Artifact (nonNone, parseNamesOrNone)
 import State.Step.Build (Outcome (..))
 import State.Step.Build qualified as Build
@@ -689,12 +690,16 @@ fromChild state fan handback = case handback.run of
       where
         said = HandedBack child (childRef fan child)
         -- A round's READY keeps its PR; any other naming its PR first puts the task in review.
+        -- Neither moves a task merged by that PR already, as a merged task moves no more.
         prMoved summary = case childRef fan child >>= \ref -> (ref,) <$> lookupTask fan ref.task of
             Just (ref, task) -> case (task.shape, saidPr summary) of
-                (RoundOn pr, _) -> [TaskMoved ref (Kept pr)]
-                (OwnPr, Just pr) -> [TaskMoved ref (InReview pr)]
+                (RoundOn pr, named) -> movedUnlessMerged ref (fromMaybe pr named) (Kept pr)
+                (OwnPr, Just pr) -> movedUnlessMerged ref pr (InReview pr)
                 (OwnPr, Nothing) -> []
             Nothing -> []
+        movedUnlessMerged ref pr state'
+            | Task.holds ref.task (Merged pr) fan = []
+            | otherwise = [TaskMoved ref state']
         -- Read back as the log reads it, so an out-of-rounds stop stays one.
         ended token = case parseStopLine (tokenLine token) of
             Just stop ->

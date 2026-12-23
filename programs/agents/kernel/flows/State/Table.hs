@@ -313,8 +313,7 @@ row (Steps rows _) s =
 
 {- | The deep-security references, each a reference's path and when to read
 it (skills/custom/deep-security/references.nix): the reviewers step's row
-holds them, and a deep blockers reviewer's and every verifier's brief name
-them.
+holds them, and every verifier's brief names them.
 -}
 securityReferences :: Steps -> [Text]
 securityReferences steps = (row steps ReviewGroup).references

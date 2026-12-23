@@ -1,7 +1,8 @@
 # Authentication and authorization - the DEEP blockers checklist
 
-Read at DEEP depth when your brief names this file and its "read when"
-matches the diff, before the Blockers step 1 sweep in your instructions.
+Read at DEEP depth when your brief or instructions list this file and its
+"read when" matches the diff. Read it before the Blockers step 1 sweep in your
+instructions.
 After the sweep, run the greps at the bottom on `$D/diff`, then walk the checklist
 against every route, handler, middleware, token, session and policy the diff
 touches. A hit you cannot refute is a blocker: name the attacker, the entry point and the gain, as Blockers says.
@@ -10,7 +11,7 @@ Contents: Trigger; Checklist (Missing and broken authorization, Authentication, 
 
 ## Trigger
 
-The "read when" your brief gives `auth.md`. It comes from
+The "read when" your brief or instructions give `auth.md`. It comes from
 `references.nix` beside the skill.
 
 ## Checklist

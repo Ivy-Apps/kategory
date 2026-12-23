@@ -13,7 +13,9 @@ The review texts serve the review-lead and its reviewers, through
 `reviewerProse` and `reviewLeadProse` in `flows/steps.nix`: `shared/bar.md`
 all of them, `shared/blockers.md` and `shared/data-model.md` the review-lead
 and that lane's reviewer, `shared/regressions.md` `regressions-reviewer` and
-`requirement-reviewer`.
+`requirement-reviewer`. `blockers-reviewer/deep-security.md` is
+`blockers-reviewer`'s alone, so it is not under `shared/`: `default.nix`
+renders it from the deep-security skill's `references.nix`.
 
 `shared/common.md` is what every worker needs: asking its caller, the
 hand-back, its context budget. No step row names it: the base profile lists

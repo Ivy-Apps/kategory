@@ -293,6 +293,7 @@
     prose = [
       "shared/bar.md"
       "shared/blockers.md"
+      "blockers-reviewer/deep-security.md"
       "topics/engineering.md"
     ];
   };

@@ -21,7 +21,7 @@
 #
 # `references`, on the reviewers step only, is the deep-security references'
 # rendered lines (skills/custom/deep-security/references.nix): the kernel
-# prints them in a deep blockers reviewer's brief and in every verifier's.
+# prints them in every verifier's brief.
 { securityReferences }:
 let
   # The flows that gather, derisk and plan before they deliver: the planning
@@ -85,12 +85,16 @@ let
   reviewProse = texts: [ "shared/bar.md" ] ++ texts ++ engProse;
 
   # A reviewer's shared text is the one its lane holds with the review-lead
-  # or a requirement group.
+  # or a requirement group. The blockers reviewer alone reads the
+  # deep-security references' list.
   reviewerProse =
     role:
     reviewProse (
       {
-        blockers-reviewer = [ "shared/blockers.md" ];
+        blockers-reviewer = [
+          "shared/blockers.md"
+          "blockers-reviewer/deep-security.md"
+        ];
         data-model-reviewer = [ "shared/data-model.md" ];
         regressions-reviewer = [ "shared/regressions.md" ];
         requirement-reviewer = [ "shared/regressions.md" ];

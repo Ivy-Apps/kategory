@@ -13,8 +13,6 @@ or a restore from backup.
 
 - Your prompt: the review directory `$D` and your hunks in its `diff`,
   and your depth (STANDARD or DEEP).
-- Your brief, at DEEP: it names the deep-security references by path, each
-  with when to read it.
 - Blockers in your instructions: the sweep, the Security and Irreversible
   damage lists, and Refutation.
 
@@ -37,8 +35,9 @@ committed credential: Blocker, naming the key to rotate.
 ## Steps
 
 1. At DEEP, before anything else, Read `common-attacks.md` in full, then
-   Read in full each reference your brief names whose "read when" matches
-   the diff. Follow each in the steps below: its greps, then its checklist.
+   Read in full each reference your instructions list whose "read when"
+   matches the diff. Follow each in the steps below: its greps, then its
+   checklist.
 2. Run the Blockers Step 1 sweep on the added lines: the pattern, the
    high-entropy literals, then every path through
    `git check-ignore --no-index`. Judge each hit and kill the false alarms.

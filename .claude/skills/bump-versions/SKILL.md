@@ -1,6 +1,6 @@
 ---
 name: bump-versions
-description: Bumps every dependency of this repository in one PR, with no regressions - every flake input but OpenCode's, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. OpenCode bumps in its own PR. Reads the whole upstream changelog range and the current docs of each agent harness whose input moves, maps every change to our files, then proves the bump with the cache guards, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
+description: Bumps every dependency of this repository in one PR, with no regressions - every flake input but OpenCode's, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. OpenCode bumps in its own PR. Reads the whole upstream changelog range and the current docs of each agent harness whose input moves, maps every change to our files, then proves the bump with the cache guard, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
 disable-model-invocation: true
 argument-hint: "[inputs or PRs to focus on] [tips]"
 ---
@@ -29,7 +29,7 @@ Read `.claude/rules/dependency-updates.md` first. It holds the facts this
 skill relies on and does not repeat:
 
 - why `nixpkgs` tracks the darwin channel,
-- the cache guards and their denylist,
+- the cache guard,
 - the dependabot groups,
 - the hook probes and the PR-body lines they print.
 
@@ -90,7 +90,8 @@ A change with an effect on us gets a probe in step 4.
 
 ## 4. Prove it
 
-- Run both cache guards.
+- Run the cache guard:
+  `nix build --no-link .#checks.x86_64-linux.cache-guard-substituters`.
 - Evaluate every host. The hosts live in `ILIYANGERMANOV/nixos`, which
   consumes this flake as its `kategory` input. There, lock `kategory` to
   this branch and run the commands in that repo's `CLAUDE.md`, Checks step 3:

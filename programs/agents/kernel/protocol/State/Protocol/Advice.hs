@@ -2806,6 +2806,11 @@ atLine steps g state action more = case state.at of
                                     <> slotName IdSlot
                                     <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
                                ]
+                            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
+                                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
+                               | slot <- Reviewer.liveSlots state.reviewers
+                               , Just shards@(_ :| _ : _) <- [Log.slotShards state.review slot]
+                               ]
                    )
             , Just
                 ( missedHook
