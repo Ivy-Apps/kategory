@@ -70,8 +70,9 @@ The attacker reads something the diff makes readable; the gain is in brackets.
 
 ### Repository rules and sops
 
-- A new secret not routed through the repository's one door, or with the wrong
-  scope [host gets a secret it should not, or the build breaks].
+- A new secret not routed through the secrets path the repo's written rules
+  name, or with the wrong scope [host gets a secret it should not, or the build
+  breaks].
 - A literal fallback for a missing secret (`process.env.JWT_SECRET || 'dev'`,
   `os.environ.get(K, 'dev')`) that feeds signing, sessions, encryption or a
   login, where production starts with it [anyone who read the repo forges

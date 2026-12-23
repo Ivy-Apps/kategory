@@ -23,7 +23,8 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
   `nix run` [secrets, write token, cache write]. Verify what in that tree runs:
   hooks, wrappers, `flake.nix`. Safe: `actions/checkout` v7, or an older major
   tag with the July 2026 backport, without `allow-unsafe-pr-checkout: true`,
-  and no other fetch of the PR head.
+  and no other fetch of the PR head. That checkout refuses only SHAs in the
+  event payload: a head SHA looked up at run time still counts.
 - `issue_comment` commands and label gates: the attacker pushes after approval
   (TOCTOU). Require the approved `head.sha` and gate on the PR's
   `author_association`; `github.actor == 'dependabot[bot]'` and usernames are
@@ -47,9 +48,10 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
   `allowed_bots: "*"`, `allow-users: "*"`, or for Gemini no
   `author_association` check in the `if:`), reads their issue, PR or comment
   text and has a shell, web or write tool [prompt injection: the job's token
-  and secrets, as in Cline 2026]. Safe: Claude or Codex without those fields,
-  or a job with no shell, web or write tool, a read-only token and no secret
-  but the model key.
+  and secrets, as in Cline 2026]. Safe: `codex-action` or `claude-code-action`
+  itself without those fields, or a job with no shell, web or write tool, a
+  read-only token and no secret but the model key. Not Safe by its fields:
+  `claude-code-action/base-action`, which never checks who triggered it.
 - A step handling PR content, artifacts or cache writes `$GITHUB_ENV` or
   `$GITHUB_PATH` [env or PATH hijack of later steps].
   `ACTIONS_ALLOW_UNSECURE_COMMANDS`, `::set-env` and `::set-output` reopen the
@@ -105,8 +107,9 @@ The attacker is a fork PR author unless stated; the gain is in brackets.
 
 ### Cache and artifacts
 
-- A release or publish job restores a cache that untrusted code can write [a
-  poisoned entry runs in the release build]. Name the writer: since June 2026
+- A release or publish job restores a cache (`actions/cache`, a `setup-*`
+  `cache:`, magic-nix-cache) that untrusted code can write [a poisoned entry
+  runs in the release build]. Name the writer: since June 2026
   github.com gives `pull_request_target`, `issue_comment` and `workflow_run` a
   read-only default-branch cache, so they count only with `cache-mode: write`
   or `write-only`. On GitHub Enterprise Server and in caches outside GitHub
