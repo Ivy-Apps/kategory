@@ -389,6 +389,9 @@ rec {
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
+  # claude-sessions, on no PATH: a program that asks about sessions wires it.
+  inherit (claudeHookAdapter) sessions;
+
   # The lead's sleeper every flavor's settings run, and claude-kategory's
   # listener start, for `shell-embedded`.
   inherit wake listener;

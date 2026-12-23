@@ -14,8 +14,7 @@ then each whose "read when" matches the diff, each once. The list lives in
 list: each entry names a file in `references/` and when to read it.
 
 After the sweep, each one runs its greps on `$D/diff`, then walks its
-checklist. A hit you cannot refute is a blocker, as the Blockers text in
-your instructions says.
+checklist. Report a hit as the Blockers text in your instructions says.
 
-`references/api-standards.md` is outside that list and its blocker rule:
-the regressions-reviewer reads it, as its role says.
+`references/api-standards.md` is outside that list: the
+regressions-reviewer reads it, as its role says.

@@ -18,9 +18,29 @@ let
     doCheck = false;
     libraries = [ agentHook ];
   } (builtins.readFile ./claude_adapter.py);
+
+  # claude_adapter.py as a Python library: claude-sessions reads transcripts
+  # with its parser.
+  module = pkgs.python3Packages.toPythonModule (
+    pkgs.runCommand "claude-adapter" { } ''
+      site=$out/${pkgs.python3.sitePackages}
+      install -Dm644 ${./claude_adapter.py} $site/claude_adapter.py
+      # Compiled and unchecked, as agent_hook is (programs/agents/hooks).
+      ${pkgs.python3.interpreter} -m compileall -q --invalidation-mode unchecked-hash $site
+    ''
+  );
+
+  # Which sessions run, wait and what they said last. See claude_sessions.py.
+  sessions = pkgs.writers.writePython3Bin "claude-sessions" {
+    doCheck = false;
+    libraries = [
+      agentHook
+      module
+    ];
+  } (builtins.readFile ./claude_sessions.py);
 in
 {
-  inherit bin toolsFile;
+  inherit bin toolsFile sessions;
 
   # The settings entry running the hooks of `manifest` (agents.hooks.manifest).
   hookFor = manifest: {

@@ -7,7 +7,7 @@ review the code yourself.
 ## Requirements
 
 At confirm, record each requirement, your brief's included:
-`state requirement add --source plan|decision|security "<text>"`. A child
+`state requirement add --source plan|decision|security '<text>'`. A child
 run whose task its parent marked `--plan parent_decided` (`state task add`
 or `state task change`) has no confirm: it records them at draft. They are
 the acceptance criteria plus what must hold where you are least sure of the

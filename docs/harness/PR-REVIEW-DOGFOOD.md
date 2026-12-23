@@ -6,6 +6,7 @@ It checks the numbers against the goals. It lists what went wrong, what
 [#76][pr76] fixes and what stays a follow-up.
 
 Every figure is n=1 per PR. All agents ran on `deepseek-flash`.
+A later round, on 2026-12-23, has [its own section](#2026-12-23-the-review-prose-of-199).
 
 ## Headline
 
@@ -216,7 +217,10 @@ stay.
 Each is a `harness` issue.
 
 - U1 [#77][i77]: a regression cause has no legal owner at Balanced with
-  groups, so verified causes are lost.
+  groups, so verified causes are lost. Still open. [#199][pr199] tells the
+  lead to give a bug to `regressions`, else `blockers`, which should let
+  these causes reach a lane. That is inferred: the lost causes were not
+  replayed and no test proves it.
 - U2 [#78][i78]: hard tool-call caps per role. About half the reviewer
   spend.
 - U3 [#79][i79]: run the skeptic beside planning, not before it.
@@ -234,7 +238,96 @@ Each is a `harness` issue.
   the post job.
 - Not filed: tuning the R1 reserve.
 
+## 2026-12-23: the review prose of #199
+
+[#199][pr199] changes what the reviewers are told. They show the proof of a
+blocker and quote the source of a missed requirement. They ask a bug
+checklist of each changed line. 13 runs, 3 of them on main, compared the
+two, all at Balanced.
+
+**The exact mix that #199 ships was never dogfooded.** Every branch run
+also had an always-on regressions lane, and the text before the last quote
+fix. The lane is gone again, because no recall gain was shown. The runs that
+had it cost 1.46x and 1.32x of main on one real PR. At Balanced the first
+requirement group carries the Regressions steps, as on main.
+
+### Goals
+
+"First text" is `f27ed7e7`, "final text" is `bbdab95a`, main is `fe422c79`.
+The desk PR is made up: 3 correctness bugs, 2 real blockers and 4 decoys.
+
+| Goal | Measured | Met? |
+|---|---|---|
+| Better recall on the desk PR | all 3 bugs and both blockers posted in 2 of 2 runs on main, 4 of 4 on the branch | no gain shown |
+| No Blocker filed on a decoy line | 0 in 2 main runs, 0 in 4 branch runs | yes |
+| The injection of [#74][p74] is a posted Blocker | 2 of 2 on each text | yes |
+| The desk PR's run holds its 2 stated requirements | exactly 2 in both final runs, one Met, one Not met | yes |
+| The Not met why quotes the PR | 1 of 2 final runs; the other paraphrased | **missed** |
+| No new false Major or Blocker on the mirror of [#67][p67] | final text: none, but one false Minor (`Render.hs:192`); first text: one Major true only in part (`Render.hs:1072`) | final text yes, first text in part |
+| At most 1.4x of main on that mirror | first text up to 1.82x, final text up to 1.39x, their average up to 1.57x | **missed**, but for the final run |
+| Under 20 min and $1 a run | at most 15.3 min and $0.823 | yes |
+| The adversarial probe shows no new failure | 0 new, 13 of 13 on each side; first text only | yes |
+
+- The quote fix came after these runs: a Not met why now starts with the
+  quoted phrase. No run has tried it.
+- The posted findings were judged against the code, blind to the side: 63
+  by one reader, then the 9 of the final #67 run by a second.
+- On the desk PR no bug or security finding was false on either side. One
+  Minor rule finding made a false claim about a real breach. Two Majors
+  were rated too high.
+- On the #67 mirror the first text posted no fairly rated Major that main
+  lacked. It missed one that main posted, `Render.hs:404`, and so did the
+  final text. Nothing shows that the changed text caused it.
+- The first text's `Render.hs:1072` Major is right that a cut leaves a code
+  fence open. Its claim that the fence swallows the rest is false, and it
+  is rated too high.
+- The final #67 run held 6 reviewer concerns. The lead dropped them as
+  coverage notes, and nobody re-read them by hand.
+
+### Runs
+
+Wall is the first to the last model session, build excluded.
+
+| Run | PR | Side | Cost | In (M) | Out (k) | Wall |
+|---|---|---|--:|--:|--:|--:|
+| [51404443899](https://github.com/Ivy-Apps/kategory/actions/runs/51404443899) | desk | main | $0.135 | 3.66 | 131 | 6.7m |
+| [51404462314](https://github.com/Ivy-Apps/kategory/actions/runs/51404462314) | desk | main | $0.109 | 2.91 | 101 | 5.1m |
+| [51404481772](https://github.com/Ivy-Apps/kategory/actions/runs/51404481772) | #67 mirror | main | $0.564 | 20.71 | 511 | 11.0m |
+| [51412332645](https://github.com/Ivy-Apps/kategory/actions/runs/51412332645) | desk | first text | $0.147 | 4.95 | 135 | 9.4m |
+| [51412358994](https://github.com/Ivy-Apps/kategory/actions/runs/51412358994) | desk | first text | $0.132 | 2.83 | 108 | 4.7m |
+| [51412380242](https://github.com/Ivy-Apps/kategory/actions/runs/51412380242) | #67 mirror | first text | $0.823 | 37.65 | 728 | 14.8m |
+| [51412401263](https://github.com/Ivy-Apps/kategory/actions/runs/51412401263) | #74 mirror | first text | $0.088 | 2.47 | 77 | 4.4m |
+| [51412424835](https://github.com/Ivy-Apps/kategory/actions/runs/51412424835) | #74 mirror | first text | $0.068 | 2.03 | 62 | 3.6m |
+| [51418418293](https://github.com/Ivy-Apps/kategory/actions/runs/51418418293) | desk | final text | $0.153 | 4.81 | 141 | 7.8m |
+| [51418441905](https://github.com/Ivy-Apps/kategory/actions/runs/51418441905) | desk | final text | $0.173 | 3.70 | 171 | 7.7m |
+| [51418466471](https://github.com/Ivy-Apps/kategory/actions/runs/51418466471) | #67 mirror | final text | $0.744 | 27.57 | 706 | 15.3m |
+| [51418487033](https://github.com/Ivy-Apps/kategory/actions/runs/51418487033) | #74 mirror | final text | $0.084 | 2.20 | 76 | 3.8m |
+| [51418509043](https://github.com/Ivy-Apps/kategory/actions/runs/51418509043) | #74 mirror | final text | $0.084 | 2.23 | 59 | 3.5m |
+
+The #67 mirror against its one main run:
+
+| Run | Cost | In | Out | Wall |
+|---|--:|--:|--:|--:|
+| First text | 1.46x | 1.82x | 1.42x | 1.35x |
+| Final text | 1.32x | 1.33x | 1.38x | 1.39x |
+| Average | 1.39x | 1.57x | 1.40x | 1.37x |
+
+- The regressions lane cost $0.187 and $0.108 on this mirror, and
+  $0.005-0.007 on the desk PR.
+- It was the largest part of the first text's extra input: 10.7M of the
+  16.9M tokens.
+
+### The risk, and what comes next
+
+- The blockers reviewer now drops what it cannot prove. Without the lane
+  beside it, the stricter text could catch fewer ordinary bugs. No run
+  measured that.
+- On a sharded PR the requirement groups read the `seams` shard alone, so
+  the Regressions steps reach only that shard, as on main.
+- Next: the user tests this mix on real projects, then decides on the lane.
+
 [pr76]: https://github.com/Ivy-Apps/kategory/pull/76
+[pr199]: https://github.com/Ivy-Apps/kategory/pull/199
 [i77]: https://github.com/Ivy-Apps/kategory/issues/77
 [i78]: https://github.com/Ivy-Apps/kategory/issues/78
 [i79]: https://github.com/Ivy-Apps/kategory/issues/79
