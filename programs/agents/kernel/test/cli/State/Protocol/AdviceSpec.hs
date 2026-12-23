@@ -1,5 +1,6 @@
 module State.Protocol.AdviceSpec (spec) where
 
+import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -31,6 +32,7 @@ import State.Review.Slot qualified as Slot
 import State.Role (Rung (Lead), skipHere)
 import State.Run.Ask (
     Above (..),
+    Basis (Obvious),
     Kind (..),
     OneLine,
     Proposal (..),
@@ -1476,6 +1478,32 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` [ "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> | state forward r7f2:1 - Design r7f2:1: which store?"
                            , "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id>|obvious:<why> | state forward r7f2:1 - Security r7f2:1: which store?"
                            ]
+
+        it "offers a question in triage exactly the moves the run's log takes" . hedgehog $ do
+            flow <- forAll Gen.enumBounded
+            kind <- forAll Gen.enumBounded
+            from <- forAll (Gen.element [Itself, Subagent (AgentRole "skeptic")])
+            let asked = Question (QId run 1) kind (oneLine "which?")
+                began = start {Event.flow = Leads flow}
+                logged events =
+                    replay
+                        (flowGraph flow)
+                        ( logOf
+                            ( Started began
+                                :| Asked (Asking asked (StateName "gather") from) mempty
+                                : events
+                            )
+                        )
+                based = ruling {basis = Just (Obvious (oneLine "read"))}
+            line <- deliver Map.empty began . next nothingRead <$> evalEither (logged [])
+            let offered command = command `Text.isInfixOf` line
+                taken = isRight . logged . pure
+            cover 10 "ruled only" (offered "state rule" && not (offered "state forward"))
+            cover 10 "forwarded only" (offered "state forward" && not (offered "state rule"))
+            (offered "state rule", offered "state forward")
+                === ( taken (RuledOn asked.qid based)
+                    , taken (Forwarded asked.qid (Ask.deliver began.principal))
+                    )
 
         it "asks the user a forwarded question, or hands it back to a parent run" $
             [deliver Map.empty from (AwaitAnswer which) | from <- [start, child]]

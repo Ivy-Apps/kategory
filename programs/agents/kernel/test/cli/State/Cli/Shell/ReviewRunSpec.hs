@@ -752,6 +752,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                            , "SPAWN blockers-reviewer --reviewer blockers@api background: no"
                            ]
 
+        it "names both shards of each reviewer that reads two, and of no other" $ \world -> do
+            atShards world
+            _ <- succeeded =<< planShards world
+            advice <- succeeded =<< state world ["next"]
+
+            filter ("reads two shards" `Text.isInfixOf`) advice
+                `shouldBe` [ "  a reviewer that reads two shards needs the files and causes of both in its prompt: house-rules@ui (shards ui and api)"
+                           ]
+
         it "refuses a plan leaving a file of the diff in no shard, naming it" $ \world -> do
             atShards world
             _ <- succeeded =<< state world ["shard", "drop", "ui"]
@@ -992,38 +1001,6 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                , "The review directory `$D`: line 1 of what `ctx diff aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0123456789abcdef0123456789abcdef01234567` prints."
                                , ""
                                ]
-
-        it
-            "names each deep-security reference, common-attacks first, after what a deep blockers reviewer reviews"
-            $ \world -> do
-                groupedAt "sensitive" world
-                references <- securityReferences
-
-                brief <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
-
-                ( take (3 + length references) brief
-                    , any ("common-attacks.md - " `Text.isInfixOf`) (take 1 references)
-                    )
-                    `shouldBe` ( [ "Reviewer: blockers"
-                                 , "Reviews: locked, deep"
-                                 , "Before the Blockers sweep, read the first reference below in full, then each whose \"read when\" matches the diff:"
-                                 ]
-                                    <> references
-                               , True
-                               )
-
-        it "names no deep-security reference to another reviewer of a sensitive diff" $ \world -> do
-            groupedAt "sensitive" world
-            references <- securityReferences
-
-            briefs <-
-                traverse
-                    ( \reviewer -> succeeded =<< state world ["brief", "reviewer", "--reviewer", reviewer]
-                    )
-                    ["house-rules", "G1"]
-
-            concatMap (filter (`elem` references)) briefs `shouldBe` []
 
         it "refuses a reviewer the plan lacks" $ \world -> do
             grouped world

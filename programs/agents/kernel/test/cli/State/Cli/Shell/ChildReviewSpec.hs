@@ -6,6 +6,7 @@ child or by the parent's fallback, settles the await on to pick.
 -}
 module State.Cli.Shell.ChildReviewSpec (spec) where
 
+import Data.Foldable (for_)
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
 import Data.Functor ((<&>))
@@ -833,7 +834,25 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             (refused.code, take 1 refused.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted)"
+                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted); planted on the same lane: blockers"
+                               ]
+                           )
+
+        it "refuses a paired lane's second shard as owner, naming the slot that reads it" $ \world -> do
+            twoCausesAtPlan world
+            for_ [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")] $ \(shard, assigned) ->
+                succeeded
+                    =<< state
+                        world
+                        ["shard", "add", shard, "--title", shard, "--why", "it changes", "--assign", assigned]
+            _ <- succeeded =<< state world ["cause", "C1", "--owner", "house-rules@api"]
+            _ <- succeeded =<< state world ["cause", "C2", "--owner", "house-rules@ui"]
+            refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
+
+            (refused.code, take 1 refused.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (house-rules@api not planted); planted on the same lane: house-rules@ui (shards ui and api), house-rules@seams (shard seams)"
                                ]
                            )
 
