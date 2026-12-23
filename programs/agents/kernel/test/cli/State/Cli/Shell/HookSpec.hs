@@ -1780,6 +1780,25 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.out `shouldSatisfy` any (Text.isInfixOf "starts a user's run")
 
+            it "denies a subagent's chief command, bound to a run or to none" $ \world -> do
+                let merges = stateCallFrom reviewLead "timeout 30 chief merge 7"
+                unbound <- hook world "route" merges
+                _ <- reviewSpawned world
+                bound <- hook world "route" merges
+
+                map
+                    (any (Text.isInfixOf "chief's commands are its lead's alone") . (.out))
+                    [unbound, bound]
+                    `shouldBe` [True, True]
+
+            it "lets a lead run a chief command" $ \world -> do
+                unbound <- hook world "route" (stateCall "chief merge 7 && state chief list")
+                _ <- startedRun world
+                bound <- hook world "route" (stateCall "chief merge 7")
+
+                map (\said -> (said.code, said.out)) [unbound, bound]
+                    `shouldBe` [(0, []), (0, [])]
+
             it "denies a lead's init with a command after it" $ \world -> do
                 said <- hook world "route" (stateCall "state init --notes /n | tail -3")
 

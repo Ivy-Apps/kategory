@@ -233,7 +233,7 @@ Seven state hooks, each `state-hook <name>`
 | `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
 | `state-handback` | before a hand-back | records the worker's hand-back. A child run's recorded hand-back settles its parent's await. The child run's lead's own hand-back hook ends the telemetry span its spawn opened. A worker's hand-back whose line 1 opens with no token is **denied** once per agent, telling the worker to call again with a token; its retry goes through | `handbackPlan`, `handbackVerdict` | best effort, denies once |
 | `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when another session bound the run last | `bindOf` | best effort |
-| `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `route`, `gate` | deny |
+| `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `chiefOnly`, `route`, `gate` | deny |
 | `state-begin-*` | an agent starts, a skill is typed or called | binds a starting worker to the open span whose brief is its prompt and tells the agent how its work begins | `beginText` | best effort |
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
@@ -243,6 +243,9 @@ Seven state hooks, each `state-hook <name>`
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;
+- a subagent's `chief` or `state chief`, behind `timeout 30` and the like
+  too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
+  substitution, a script file and a crashed hook let it pass;
 - a `state` call aimed at another run than the agent's own or its child's;
 - a `state` call of a session whose run another session's `state init` took
   over since, with a `fix:` line that says to stop;
