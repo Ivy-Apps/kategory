@@ -60,33 +60,32 @@ spec = describe "State.Protocol.Caller" $ do
             stop <- forAll genStop
             other <- forAll genOtherSession
             agent <- forAll genAgent
-            let judged session runs = chiefRun session runs
-                (answer, reason) = case broken of
-                    TheSession -> (judged Nothing [fleet passing], NoSession)
+            let (answer, reason) = case broken of
+                    TheSession -> (chiefRun Nothing [fleet passing], NoSession)
                     TheFlow ->
-                        ( judged (Just mine) (mapMaybe (otherFlow passing.run) [Leads Engineer])
+                        ( chiefRun (Just mine) (mapMaybe (otherFlow passing.run) [Leads Engineer])
                         , NoFleetRun mine [(passing.run, Leads Engineer)]
                         )
                     TheUser ->
-                        ( judged (Just mine) [fleet passing {by = child}]
+                        ( chiefRun (Just mine) [fleet passing {by = child}]
                         , NotUsers passing.run
                         )
                     TheStop ->
-                        ( judged (Just mine) [fleet passing {after = [Stopped stop]}]
+                        ( chiefRun (Just mine) [fleet passing {after = [Stopped stop]}]
                         , RunOver passing.run (Halted stop)
                         )
                     TheEnd ->
-                        ( judged (Just mine) [fleet passing {after = finish}]
+                        ( chiefRun (Just mine) [fleet passing {after = finish}]
                         , RunOver passing.run Finished
                         )
                     TheBind ->
-                        (judged (Just mine) [fleet passing {begins = []}], Unbound passing.run)
+                        (chiefRun (Just mine) [fleet passing {begins = []}], Unbound passing.run)
                     TheLeader ->
-                        ( judged (Just mine) [fleet (thenBound other Nothing passing)]
+                        ( chiefRun (Just mine) [fleet (thenBound other Nothing passing)]
                         , LedBySession passing.run other
                         )
                     TheLead ->
-                        ( judged (Just mine) [fleet (thenBound mine (Just agent) passing)]
+                        ( chiefRun (Just mine) [fleet (thenBound mine (Just agent) passing)]
                         , LedBySubagent passing.run agent
                         )
             cover 2 "no session" (broken == TheSession)
