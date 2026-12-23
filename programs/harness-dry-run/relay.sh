@@ -21,7 +21,7 @@ dir=${HARNESS_DRY_RUN_RELAY_DIR:?"harness-dry-run-relay: HARNESS_DRY_RUN_RELAY_D
 run=$1 restart=$2 prompt=$3
 
 # A refusal (exit 2) records nothing: there is no successor to start.
-asked=$(state relay successor --session-name "probe-$run-$restart" --tmux-session none --platform linux)
+asked=$(state relay successor --tmux-session none --platform linux)
 printf '%s\n' "$asked"
 successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
 : "${successor_dir:?harness-dry-run-relay: state relay successor named no successor dir}"

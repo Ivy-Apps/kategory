@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
-# a worktree outside its repository, a predecessor that exits 0 on SIGINT as
+# the bridge worktree its lead was launched in, a predecessor that exits 0 on SIGINT as
 # Claude Code does, and a fake Claude Code as the successor. Called with the
 # relay to test; `state` ($STATE overrides it), `state-hook`, git, tmux and
 # jq on PATH.
@@ -17,16 +17,18 @@ fail() {
   exit 1
 }
 
-# Given: a repository the user trusted once, and a run in a worktree outside
-# it, which its lead, launched in the repository, started there.
+# Given: a repository the user trusted once, and an engineer's run in a
+# worktree a Remote Control server made there, its notes dir named as the
+# engineer skill names it, started by a lead launched in the repository.
 git init -q repo
 git -C repo commit -q --allow-empty -m init
-git -C repo worktree add -q ../worktree
+git -C repo remote add origin https://github.com/some-org/some-app.git
+git -C repo worktree add -q --detach .claude/worktrees/bridge-cse_e
 main=$(cd repo && pwd -P)
-work=$(cd worktree && pwd -P)
+work=$main/.claude/worktrees/bridge-cse_e
 jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
 cd "$work"
-printed=$("$STATE" init --notes "$PWD/../notes")
+printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
 [ -n "$run" ] || fail "state init named no run"
 # bind_payload <session> <launch dir> <run dir> <printed>: the hook payload of
@@ -41,7 +43,7 @@ bind_payload() {
 }
 bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
 # The successor, the fake Claude Code, binds with this.
-started=$PWD/../successor
+started=$root/successor
 mkdir -p "$started"
 bind_payload s2 "$main" "$work" "$printed" >"$started/bind.json"
 "$STATE" record instructed goal "build it" >/dev/null
@@ -95,7 +97,7 @@ echo "$out"
 # print it.
 dot=$'\xc2\xb7'
 predecessors_ended 1
-"$STATE" show | grep -q "successor launched: restart 1, session worktree $dot restart 1, tmux claude-relay-$run-1, linux" ||
+"$STATE" show | grep -q "successor launched: restart 1, session relay-title $dot restart 1, tmux claude-relay-$run-1, linux" ||
   fail "no successor_launched in the run's log"
 ! kill -0 "$predecessor" 2>/dev/null || fail "the predecessor still runs"
 # ended_on_time <tmux name>: the end, as the relay's log for <tmux name>
@@ -110,7 +112,7 @@ ended_on_time "claude-relay-$run-1"
 cwd=$(<"$started/cwd")
 args=$(<"$started/args")
 [ "$cwd" = "$main" ] || fail "the successor started in $cwd"
-[[ $args == "--permission-mode plan --remote-control worktree $dot restart 1 /engineer resume $run" ]] ||
+[[ $args == "--permission-mode plan --remote-control relay-title $dot restart 1 /engineer resume $run" ]] ||
   fail "the successor got: $args"
 ! grep -qE '^(CLAUDE_CODE_CHILD_SESSION|CLAUDECODE|STATE_SESSION|CLAUDE_PID)=' "$started/env" ||
   fail "a session variable reached the successor"
@@ -126,7 +128,7 @@ if CLAUDE_PID=$predecessor "$relay" "$run" 1 "/engineer resume $run"; then
 fi
 tmux -L "claude-relay-$run-1" kill-server
 
-# Given: the phone's path. A 10x-style run whose run dir is its own
+# Given: the phone's path. A 10x run whose run dir is its own
 # repository, under ~/.10x, started by a lead that a Remote Control server
 # launched in its own bridge-* worktree of a trusted repository, with an
 # origin to fetch main from.
@@ -147,7 +149,7 @@ git init -q "$run_dir"
 git -C "$run_dir" commit -q --allow-empty -m init
 run_dir=$(cd "$run_dir" && pwd -P)
 cd "$run_dir"
-initialized=$("$STATE" init --notes "$run_dir/notes")
+initialized=$("$STATE" init --notes "$run_dir" --flow 10x)
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$initialized" | head -1)
 [ -n "$run" ] || fail "state init named no run"
 bind_payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
@@ -179,6 +181,7 @@ relayed p0 "$session" "$bridge"
 predecessors_ended 1
 ended_on_time "claude-relay-$run-1"
 ! kill -0 "$session" 2>/dev/null || fail "gen0 still runs"
+[[ $(<"$started/args") == *"--remote-control phone $dot restart 1 $dot 2026-12-17 "* ]] || fail "gen1 got: $(<"$started/args")"
 [ "$(<"$started/cwd")" = "$relay_dir" ] || fail "gen1 started in $(<"$started/cwd"), not $relay_dir"
 
 # When: the Remote Control server removes gen0's bridge worktree, as it does
@@ -194,5 +197,6 @@ relayed p1 "$gen1" "$relay_dir"
 predecessors_ended 2
 ended_on_time "claude-relay-$run-2"
 ! kill -0 "$gen1" 2>/dev/null || fail "gen1 still runs"
+[[ $(<"$started/args") == *"--remote-control phone $dot restart 2 $dot 2026-12-17 "* ]] || fail "gen2 got: $(<"$started/args")"
 [ "$(<"$started/cwd")" = "$relay_dir" ] || fail "gen2 started in $(<"$started/cwd"), not $relay_dir"
 tmux -L "claude-relay-$run-2" kill-server

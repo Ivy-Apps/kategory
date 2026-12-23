@@ -132,6 +132,7 @@ import State.Cli.Command (
     Exit (..),
     Failure (..),
     InitArgs (..),
+    LaunchSite (..),
     Location (..),
     NextFormat (..),
     Origin (..),
@@ -514,7 +515,7 @@ import State.Run.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
     SpawnRefusal,
-    Successor,
+    Successor (..),
  )
 import State.Run.Stall (
     Activity (..),
@@ -538,6 +539,7 @@ import State.Step.Artifact (
     ReviewTarget (..),
     Shape (..),
     epicNameText,
+    nonBlankText,
     prAddress,
     shellPathText,
     shellWord,
@@ -2804,7 +2806,7 @@ execute steps = \case
     Move target -> saying $ inWorktree (`moveRun` target)
     Tasks -> saying tasks
     HandOver handover review -> saying $ handOver steps handover review
-    RelaySuccessor successor -> saying $ relaySuccessor steps successor
+    RelaySuccessor site -> saying $ relaySuccessor steps site
     RelayEnded -> saying relayEnded
     RelayAwait wait seconds -> relayAwait wait seconds
     ShowArtifact ref -> saying $ showArtifact ref
@@ -4215,16 +4217,25 @@ agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 {- | @state relay successor@: whether a successor session may take the
 worktree's run on ("State.Protocol.Relay"), and the launch or refusal
 logged. A refusal exits 2, as does a run with no handover left to relay.
-A launch names the directory the successor starts in ('successorDir').
+A launch names the successor's session ('Relay.sessionTitle') and the
+directory it starts in ('successorDir').
 -}
 relaySuccessor ::
-    (Shell es) => Steps -> Successor -> Eff es (Either Failure Text)
-relaySuccessor steps successor = do
+    (Shell es) => Steps -> LaunchSite -> Eff es (Either Failure Text)
+relaySuccessor steps site = do
     ran <-
         onRun
             ( \stamp run ->
                 let events = keptEvents run
                     decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
+                    started = run.state.start
+                    title =
+                        Relay.sessionTitle
+                            (runFlowName started.flow)
+                            started.notes
+                            ((.name) <$> started.repo)
+                            run.state.run
+                    successor restart = Successor (title restart) site.tmux site.platform
                  in case commit
                         stamp
                         run
@@ -4233,7 +4244,7 @@ relaySuccessor steps successor = do
                         Right (written, _) ->
                             ( map (.envelope) written
                             , (,) (run.state.run, Relay.origin events, worktreeOf run.state.start run.logged)
-                                <$> relayOutcome run.state.run decided
+                                <$> relayOutcome run.state.run title decided
                             )
             )
     case orNoRun ran of
@@ -4310,14 +4321,17 @@ relayBase :: Branch
 relayBase = Branch ("origin/" <> Artifact.branchText relayBranch)
 
 -- | What @state relay successor@ prints, or why it refuses.
-relayOutcome :: RunId -> Relay.Relay -> Either Failure Text
-relayOutcome run = \case
+relayOutcome ::
+    RunId -> (Natural -> NonBlank) -> Relay.Relay -> Either Failure Text
+relayOutcome run title = \case
     Relay.Relay n ->
         Right
             ( "relay: restart "
                 <> tshow n
                 <> " of run "
                 <> runIdText run
+                <> "\nsession name: "
+                <> nonBlankText (title n)
                 <> "\nresume with: "
                 <> resumeInit run
                 <> "\n"

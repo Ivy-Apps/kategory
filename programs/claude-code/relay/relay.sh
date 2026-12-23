@@ -5,7 +5,8 @@
 # so CLAUDE_PID names the predecessor: the Claude Code process it runs under.
 #
 #   ask     `state relay successor`: the kernel's go, logged as successor_launched,
-#           and the successor's dir, where the run's lead was launched
+#           the successor's session name, and its dir, where the run's lead
+#           was launched
 #   trust   the successor's dir, or fail with the line to resume by hand
 #   start   `claude --remote-control <name> <prompt>` there, in a tmux server
 #           of its own, under a systemd user scope where there is one
@@ -39,13 +40,14 @@ relay() {
   local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked main name tmux_name platform log
   : "${CLAUDE_PID:?claude-relay: run it from the Claude Code session that hands over, which sets CLAUDE_PID}"
   run_dir=$(pwd -P)
-  name="${run_dir##*/} · restart $restart"
   tmux_name="claude-relay-$run-$restart"
   platform=$(platform_of)
 
   # Exit 2 with what and why when the kernel refuses, as it prints them.
-  asked=$(state relay successor --session-name "$name" --tmux-session "$tmux_name" --platform "$platform") || exit
+  asked=$(state relay successor --tmux-session "$tmux_name" --platform "$platform") || exit
   printf '%s\n' "$asked"
+  name=$(sed -n 's/^session name: //p' <<<"$asked")
+  : "${name:?claude-relay: state relay successor named no session}"
   successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
   : "${successor_dir:?claude-relay: state relay successor named no successor dir}"
   main=$(main_checkout "$successor_dir")

@@ -20,6 +20,7 @@ module State.Cli.Command (
     Worked (..),
     Review (..),
     InitArgs (..),
+    LaunchSite (..),
     Origin (..),
     defaultFlow,
     Raise (..),
@@ -335,7 +336,6 @@ import State.Run.Id (
     sliceIdText,
  )
 import State.Run.Job (BriefPart (..))
-import State.Run.SelfResume (Successor (..))
 import State.Run.Strictness (
     Hatch (HandSpawn, PipedHandback),
     Strictness (..),
@@ -411,8 +411,8 @@ data Command
       Tasks
     | -- | The worktree's run hands over to a fresh agent, its changed files registered again first.
       HandOver Handover Review
-    | -- | Whether a successor session, as the launcher names it, may take the worktree's run on after its handover.
-      RelaySuccessor Successor
+    | -- | Whether a successor session, started here by the launcher, may take the worktree's run on after its handover.
+      RelaySuccessor LaunchSite
     | -- | The predecessor session of the worktree's run ended, after its successor started.
       RelayEnded
     | -- | The relay's end step waits up to these seconds for what it awaits in the worktree's run.
@@ -552,6 +552,11 @@ data Worked
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
 is 'defaultFlow'.
 -}
+
+-- | Where a launcher starts a successor: its tmux session and its platform.
+data LaunchSite = LaunchSite {tmux :: NonBlank, platform :: NonBlank}
+    deriving stock (Eq, Show)
+
 data InitArgs = InitArgs
     { notes :: ShellPath
     , flow :: Maybe RunFlow
@@ -1772,14 +1777,9 @@ commandInfo steps scope argv =
     relaySuccessor =
         sub
             "successor"
-            "Whether a successor session may start, recorded: exit 0 lets the launcher start it, in the directory its successor dir: line names"
-            ( ( \name tmux platform -> RelaySuccessor <$> (Successor <$> name <*> tmux <*> platform)
-              )
-                <$> launcherField
-                    "session-name"
-                    "<name>"
-                    "the successor's Remote Control session name"
-                <*> launcherField "tmux-session" "<session>" "the tmux session it runs in"
+            "Whether a successor session may start, recorded: exit 0 lets the launcher start it, under the name and in the directory its session name: and successor dir: lines name"
+            ( (\tmux platform -> RelaySuccessor <$> (LaunchSite <$> tmux <*> platform))
+                <$> launcherField "tmux-session" "<session>" "the tmux session it runs in"
                 <*> launcherField "platform" "<platform>" "the platform it starts on"
             )
     wakeArm =

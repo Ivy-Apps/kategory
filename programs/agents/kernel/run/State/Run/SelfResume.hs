@@ -83,7 +83,7 @@ relayRefusalText = \case
     AgentsAtWork -> "agents_at_work"
     RestartCap -> "restart_cap"
 
--- | A successor as the launcher names it: its Remote Control session name, its tmux session, the platform it starts on.
+-- | A successor: its session's name, as the kernel titles it, and its tmux session and the platform it starts on, as the launcher names them.
 data Successor = Successor {name :: NonBlank, tmux :: NonBlank, platform :: NonBlank}
     deriving stock (Eq, Show)
 

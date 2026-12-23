@@ -30,6 +30,7 @@ module State.Protocol.Relay (
     launchLine,
     endingCommand,
     relayLogged,
+    sessionTitle,
     predecessorEnded,
     EndWait (..),
     endWaitName,
@@ -67,6 +68,7 @@ module State.Protocol.Relay (
     contextLine,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Aeson.Types (Parser)
 import Data.List (find, genericLength)
@@ -76,9 +78,13 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (Day)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import State.Artifact (AbsPath)
 import State.Category.Flow (AgentRole (..))
+import State.FlowName (FlowName (..), flowText)
 import State.Protocol.Record (failedCommand, failedHandback, goneCommand)
 import State.Role (leads)
 import State.Run.Event (
@@ -92,12 +98,14 @@ import State.Run.Event (
         SpanStarted,
         Spawning
     ),
+    RunId,
     Session (..),
     SessionId,
     SpanStart (..),
     TaskId,
     TaskRef (..),
     isSpawn,
+    runIdText,
  )
 import State.Run.Fold (RunState (..), Standing (..), Worker)
 import State.Run.Observation (Observation (WakeArmed))
@@ -114,6 +122,8 @@ import State.Run.Tier (tierChoice)
 import State.Run.Trigger (Trigger (..))
 import State.Run.Work (Work (..))
 import State.Show (tshow)
+import State.Step.Artifact (NonBlank, knownNonBlank)
+import System.FilePath (takeFileName)
 
 -- | What @state relay@ decides: a successor of this restart may start, it may not and why, or nothing waits to be relayed.
 data Relay = Relay Natural | Refuse RelayRefusal | NothingToRelay
@@ -140,8 +150,8 @@ data Ending = Launches Text | UserResumes Text | EndsByHand
 
 {- | The line that runs the launcher: @<launcher> <run> <restart> '<prompt>'@,
 the prompt the successor starts with (@/engineer resume <run>@). The
-launcher names the successor after the run and its restart, and asks
-@state relay successor@ before it starts one. The prompt holds no quote.
+launcher asks @state relay successor@ before it starts one, which names its
+session ('sessionTitle'). The prompt holds no quote.
 -}
 launchLine :: Text -> Text -> Natural -> Text -> Text
 launchLine launcher run restart prompt =
@@ -188,9 +198,9 @@ relay standing drain events = case (standing, unrelayed, drain) of
 {- | What a relay logs: the launch it allows, or its refusal, once per
 handover, so a launcher asked again and again logs it once.
 -}
-relayLogged :: Successor -> Relay -> [Event] -> [SelfResume]
-relayLogged successor decided events = case decided of
-    Relay n -> [SuccessorLaunched (Launch successor n)]
+relayLogged :: (Natural -> Successor) -> Relay -> [Event] -> [SelfResume]
+relayLogged successorAt decided events = case decided of
+    Relay n -> [SuccessorLaunched (Launch (successorAt n) n)]
     NothingToRelay -> []
     Refuse why
         | Just why == lastRefusal -> []
@@ -198,6 +208,63 @@ relayLogged successor decided events = case decided of
   where
     lastRefusal =
         listToMaybe [refused | RefusedRelay refused <- sinceHandover (marksOf events)]
+
+{- | The title of the session that takes a run on: @<slug> · restart N@, and
+a 10x's date last. The slug is read from the notes dir's name, as the skills
+name it: @<slug>-<yyyy-mm-dd>@ for a 10x (once @<yyyy-mm-dd>-<slug>@),
+@<flow>-<owner>-<repo>-<slug>@ for every other flow. The owner there is often
+not the repo's, so it is never matched, and a part that is absent is not
+dropped. With no slug left, the run's id stands in. A slug's leading @-@
+goes, so no launcher reads the title as an option.
+-}
+sessionTitle ::
+    FlowName -> FilePath -> Maybe Text -> RunId -> Natural -> NonBlank
+sessionTitle flow notes repo run restart =
+    knownNonBlank
+        ( Text.intercalate
+            " · "
+            ([named, "restart " <> tshow restart] <> foldMap (pure . tshow) date)
+        )
+  where
+    (slug, date) = case flow of
+        TenXFlow -> datedSlug folder
+        EngineerFlow -> (undated, Nothing)
+        ArchitectFlow -> (undated, Nothing)
+        UpgraderFlow -> (undated, Nothing)
+        ReviewFlow -> (undated, Nothing)
+        PrReviewFlow -> (undated, Nothing)
+    folder = Text.pack (takeFileName notes)
+    undated =
+        maybe
+            id
+            afterRepo
+            repo
+            (fromMaybe folder (Text.stripPrefix (flowText flow <> "-") folder))
+    named = case Text.dropWhile (== '-') slug of
+        "" -> runIdText run
+        kept -> kept
+
+-- | The text after the first @-<repo>-@, or all of it where there is none.
+afterRepo :: Text -> Text -> Text
+afterRepo repo name = fromMaybe name (Text.stripPrefix part (snd (Text.breakOn part name)))
+  where
+    part = "-" <> repo <> "-"
+
+-- | A 10x folder's slug and the date at its end, else at its start, if any.
+datedSlug :: Text -> (Text, Maybe Day)
+datedSlug name = fromMaybe (name, Nothing) (atEnd <|> atStart)
+  where
+    atEnd =
+        dated
+            (Text.stripSuffix "-" (Text.dropEnd dateLength name))
+            (Text.takeEnd dateLength name)
+    atStart =
+        dated
+            (Text.stripPrefix "-" (Text.drop dateLength name))
+            (Text.take dateLength name)
+    dated slug raw = (\kept day -> (kept, Just day)) <$> slug <*> iso8601ParseM (Text.unpack raw)
+    -- RFC 3339's full-date, yyyy-mm-dd.
+    dateLength = 10
 
 -- | What @state relay ended@ logs: the predecessor's end, once per successor launched.
 predecessorEnded :: [Event] -> [SelfResume]

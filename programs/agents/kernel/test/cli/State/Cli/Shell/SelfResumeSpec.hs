@@ -631,6 +631,23 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         filter (`elem` ["drain_finished", "relay_refused", "successor_launched"]) events
             `shouldBe` ["relay_refused", "successor_launched"]
 
+    it "prints the session name it logs, titled by the notes dir's slug" $ \world -> do
+        modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
+        _ <-
+            succeeded =<< state world ["init", "--notes", "/tmp/engineer-o-r-relay-title"]
+        _ <- succeeded =<< state world goal
+        _ <- succeeded =<< state world userHandover
+
+        relayed <- succeeded =<< state world relaySuccessor
+
+        shown <- succeeded =<< state world ["show"]
+        take 1 (drop 1 relayed) `shouldBe` ["session name: relay-title · restart 1"]
+        shown
+            `shouldSatisfy` any
+                ( "successor launched: restart 1, session relay-title · restart 1, tmux run-1, linux"
+                    `Text.isInfixOf`
+                )
+
     it "refuses the relay of a stopped run, telling how the user reopens it" $ \world -> do
         run <- startedRun world
         drained world
@@ -898,8 +915,6 @@ relaySuccessor :: [Text]
 relaySuccessor =
     [ "relay"
     , "successor"
-    , "--session-name"
-    , "engineer 1"
     , "--tmux-session"
     , "run-1"
     , "--platform"

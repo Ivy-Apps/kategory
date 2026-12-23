@@ -147,8 +147,6 @@ relaySuccessor :: [String]
 relaySuccessor =
     [ "relay"
     , "successor"
-    , "--session-name"
-    , "engineer 1"
     , "--tmux-session"
     , "r1"
     , "--platform"
