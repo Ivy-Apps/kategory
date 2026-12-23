@@ -19,7 +19,6 @@ import State.Category.Flow (AgentRole (..))
 import State.FlowName (FlowName (..), flowText)
 import State.Protocol.Relay
 import State.Run.Event (
-    Checkout (..),
     Envelope (..),
     Event (..),
     Handover (..),
@@ -28,7 +27,6 @@ import State.Run.Event (
     SessionId (..),
     SpanId (..),
     SpanOrigin (..),
-    SpanStart (..),
     TaskRef (..),
  )
 import State.Run.EventGen (
@@ -50,6 +48,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (Standing (..))
 import State.Run.Observation (Observation (..), Quiet (..))
+import State.Run.RunGen (leadSpan, leadSpawn)
 import State.Run.SelfResume (
     Launch (..),
     RelayRefusal (..),
@@ -571,26 +570,6 @@ genLog = do
                 , (1, pure Restarted)
                 ]
             )
-
--- | The lead's own spawn of this role: its span under no other.
-leadSpawn :: AgentRole -> Event
-leadSpawn = leadSpan Fresh
-
--- | A span of the lead's own, begun this way.
-leadSpan :: SpanOrigin -> AgentRole -> Event
-leadSpan begun role =
-    SpanStarted
-        SpanStart
-            { role
-            , family = role
-            , harness = Harness "claude-code"
-            , brief = "Work."
-            , parent = Nothing
-            , model = Nothing
-            , step = Nothing
-            , checkout = NoRepo
-            , origin = begun
-            }
 
 genHandover :: Gen Event
 genHandover =

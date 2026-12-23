@@ -63,6 +63,8 @@ module State.Step.Artifact (
     branchSlug,
     repoText,
     sameRepo,
+    RepoKey,
+    repoKey,
     shellPath,
     shellPathText,
     shellPathRule,
@@ -425,11 +427,19 @@ parseRepo raw = case Text.splitOn "/" raw of
 repoText :: Repo -> Text
 repoText repo = repo.owner <> "/" <> repo.name
 
--- | Whether two repos are one: GitHub's owner and repo names are case-insensitive.
+-- | Whether two repos are one, by their 'repoKey'.
 sameRepo :: Repo -> Repo -> Bool
-sameRepo left right = folded left == folded right
-  where
-    folded repo = (Text.toCaseFold repo.owner, Text.toCaseFold repo.name)
+sameRepo left right = repoKey left == repoKey right
+
+{- | What tells one repo from another, ordered as its folded 'repoText'. Never
+shown: it has lost the spelling.
+-}
+newtype RepoKey = RepoKey Text
+    deriving stock (Eq, Ord)
+
+-- | GitHub's owner and repo names are case-insensitive, so the key folds both.
+repoKey :: Repo -> RepoKey
+repoKey = RepoKey . Text.toCaseFold . repoText
 
 {- | A pull request's URL as GitHub prints it,
 @https://github.com/OWNER/REPO/pull/N@: a 'parseRepo' repo and a number

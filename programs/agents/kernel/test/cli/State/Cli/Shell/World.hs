@@ -57,6 +57,7 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    withOrigin,
     otherNotes,
     filedGap,
     harnessGap,
@@ -211,11 +212,24 @@ import Doubles.Gh (printedPr, runGhScripted)
 import Doubles.Git (
     Checkouts (..),
     OtherTops (..),
-    Worktree (..),
+    Worktree (
+        Worktree,
+        branch,
+        committed,
+        gitDir,
+        head,
+        history,
+        mergeBases,
+        numstats,
+        onOrigin,
+        originBranches,
+        pullHeads
+    ),
     noCheckouts,
     runGitMissing,
     runGitScripted,
  )
+import Doubles.Git qualified as Git (Worktree (origin))
 import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
@@ -260,7 +274,7 @@ import State.Run.Event (
     Sha (..),
     Source (..),
     SpanOrigin (..),
-    SpanStart (..),
+    SpanStart (SpanStart),
     Start (..),
     Task (..),
     Url (..),
@@ -455,7 +469,7 @@ worktreeOf w =
                   | since <-
                         [OriginBranch (Branch "main"), BaseCommit (headOf 0), NamedRef (Branch "main")]
                   ]
-        , origin = w.origin
+        , Git.origin = w.origin
         , history = map headOf [0 .. w.commits - 1]
         , onOrigin = w.originShas
         , pullHeads = w.originPulls
@@ -940,6 +954,10 @@ inOtherRun world calls = do
     _ <- startedIn world ["--notes", Text.pack otherNotes]
     done <- calls
     done <$ atWorktree world "/work"
+
+-- | Runs started from now on name this remote's repository.
+withOrigin :: IORef World -> Text -> IO ()
+withOrigin world url = modifyIORef' world (\w -> w {origin = Just url})
 
 -- | The notes of the run 'inOtherRun' starts.
 otherNotes :: FilePath

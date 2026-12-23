@@ -25,6 +25,7 @@ module Effects.Log (
     Logged (..),
     Unread (..),
     children,
+    roots,
     inNotes,
     activeAt,
     lastAt,
@@ -37,6 +38,7 @@ module Effects.Log (
     report,
     reportedGaps,
     gapsReport,
+    terminalLines,
     usageReport,
     sql,
     runLogIO,
@@ -83,7 +85,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Tsv (tsv)
+import Data.Tsv (terminalLines, tsv)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -173,6 +175,7 @@ data Log :: Effect where
     -- | The store opened as its interpreter opens it, migrated: nothing read or written.
     Open :: Log m ()
     Children :: RunId -> Log m [RunId]
+    Roots :: Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
     LastAt :: FilePath -> Log m (Maybe RunId)
@@ -327,6 +330,12 @@ open = send Open
 children :: (Log :> es) => RunId -> Eff es [RunId]
 children = send . Children
 
+{- | The runs with no parent run, oldest first. One whose log this binary
+cannot read is still listed, so a caller can name it rather than lose it.
+-}
+roots :: (Log :> es) => Eff es [RunId]
+roots = send Roots
+
 -- | The runs started in this notes dir, oldest first.
 inNotes :: (Log :> es) => FilePath -> Eff es [RunId]
 inNotes = send . InNotes
@@ -465,6 +474,7 @@ onStore upcasts path op store = case op of
     AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
     Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
+    Roots -> Store.roots store >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn

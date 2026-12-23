@@ -133,6 +133,7 @@ stateCalls steps cwd command =
         ReportGaps {} -> False
         ReportUsage {} -> False
         ReportReview _ _ -> False
+        ReportWaiting _ -> False
         Sql _ -> False
         -- It reads no run: its rows belong to none.
         Listen _ -> False

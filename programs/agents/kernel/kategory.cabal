@@ -184,11 +184,13 @@ library protocol
     State.Protocol.Caller
     State.Protocol.Handback
     State.Protocol.Hook
+    State.Protocol.Lineage
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Recorded
     State.Protocol.Relay
     State.Protocol.Usage
+    State.Protocol.Waiting
 
   build-depends:
     , aeson
@@ -299,6 +301,7 @@ library cli
     State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume
     State.Cli.Route
@@ -580,6 +583,7 @@ library protocol-testlib
     ProtocolSpecs
     State.Protocol.ActionGen
     State.Protocol.AdviceLint
+    State.Protocol.LineageGen
     State.Protocol.Printed
     State.Protocol.SlotFill
     State.Protocol.UsageGen
@@ -591,10 +595,12 @@ library protocol-testlib
     State.Protocol.CallerSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
+    State.Protocol.LineageSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
     State.Protocol.UsageSpec
+    State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
 
   build-depends:
@@ -733,6 +739,7 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
@@ -752,6 +759,7 @@ library cli-testlib
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.VerifySpec
+    State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
@@ -943,6 +951,7 @@ test-suite state-e2e
     State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec
     State.E2E.TenXSpec
+    State.E2E.WaitingSpec
     Upgrader.AdrCheckSpec
     Upgrader.E2ESpec
 
