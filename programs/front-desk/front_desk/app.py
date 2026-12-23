@@ -11,8 +11,14 @@ def health(_req: Request) -> Response:
 ROUTES: dict[tuple[str, str], Handler] = {
     ("GET", "/health"): health,
     ("GET", "/parcels"): parcels.list_parcels,
+    ("GET", "/shelves"): parcels.list_shelves,
+    ("GET", "/recipients"): parcels.list_recipients,
+    ("POST", "/parcels/move"): parcels.move_parcel,
     ("GET", "/messages"): messages.list_messages,
+    ("POST", "/messages/delete"): messages.delete_messages,
     ("GET", "/admin/backup"): admin.backup,
+    ("GET", "/admin/sessions"): admin.list_sessions,
+    ("POST", "/admin/query"): admin.run_query,
 }
 
 
