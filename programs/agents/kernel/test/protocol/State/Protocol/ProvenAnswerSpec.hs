@@ -8,14 +8,16 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (led, rootOf)
 import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (Quote (..))
-import State.Run.Ask (Above (TheUser), Kind (..), QId (..), Question (..))
-import State.Run.Event
+import State.Run.Ask (Above (..), Kind (..), QId (..), Question (..))
+import State.Run.Event hiding (Parked, Proof (..))
+import State.Run.Event qualified as Event (Proof (..), SpanStart (..))
 import State.Run.EventGen (
     answeredHere,
     inSession,
@@ -37,13 +39,13 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
         it "holds the user's line, the quote and the opinion" $
             judged proven
                 `shouldBe` Right
-                    (Proven (Proof (runId "f1") (InstructedLine 2) cut 5) "Use tabs in code.")
+                    (Proven (Event.Proof (runId "f1") (InstructedLine 2) cut 5) "Use tabs in code.")
 
         it "holds the first line of the file on main that has the quote" $
             judged proven {searched = onMain (Present ["x", "Use tabs here", "Use tabs"])}
                 `shouldBe` Right
                     ( Proven
-                        (Proof (runId "f1") (RepoFile repo tip file (Review.line 2)) cut 5)
+                        (Event.Proof (runId "f1") (RepoFile repo tip file (Review.line 2)) cut 5)
                         "Use tabs here"
                     )
 
@@ -54,15 +56,33 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 `shouldBe` Right 7
 
     describe "the kind" $ do
-        it "passes exactly Pick, Design and Scope" . hedgehog $ do
+        it "passes exactly Pick, Design and Scope, in a run below too" . hedgehog $ do
             kind <- forAll Gen.enumBounded
-            either Just (const Nothing) (judged proven {root = asked kind []})
+            either Just (const Nothing) (judged proven {root = above [asks kind]})
                 === if kind `elem` [Pick, Design, Scope]
                     then Nothing
-                    else Just (UsersKind (runId "r1") kind)
+                    else Just (UsersKind (runId "c1") kind)
 
-        it "is refused where a run below holds the question as another kind" $
-            judged proven {root = holding [below Security] (asked Pick [])}
+        -- A Fact never waits for the user: the fold refuses its forward.
+        it "is refused where the root itself holds the user's kind" $
+            map
+                (\events -> judged proven {root = rootWith events})
+                [ forwarded Confirm
+                , forwarded Stuck
+                , [asks Pick, RetaggedSecurity qid, Forwarded qid TheUser]
+                ]
+                `shouldBe` map (Left . UsersKind (runId "r1")) [Confirm, Stuck, Security]
+
+        it "is refused where a run below asked it so and closed it" $
+            judged
+                proven
+                    { root =
+                        above
+                            [ asks Security
+                            , Forwarded qid parent
+                            , answeredHere qid (Chose "B") parent
+                            ]
+                    }
                 `shouldBe` Left (UsersKind (runId "c1") Security)
 
         it "is not known while a run below does not read" $
@@ -124,6 +144,29 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 judged (withOpinions (before <> [line <> "\nwhy"] <> after))
                     === Left (NotAgreed (fromIntegral (5 + 2 * at)) line)
 
+        it "still counts as an objection once chief voids it and logs another" $
+            judged
+                proven
+                    { chief =
+                        chiefFrom "a" $
+                            opinionOn briefed
+                                : opinionEnded 4 "UNSURE r1:2"
+                                : Voided 5 "a slip"
+                                : opinionEnded 4 "READY r1:2 A"
+                                : [opinionOn briefed, opinionEnded 8 "READY r1:2 A"]
+                    }
+                `shouldBe` Left (NotAgreed 5 "UNSURE r1:2")
+
+        it "proves nothing once chief voids it" $
+            judged
+                proven
+                    { chief =
+                        chiefFrom
+                            "a"
+                            [opinionOn briefed, opinionEnded 4 "READY r1:2 A", Voided 5 "a slip"]
+                    }
+                `shouldBe` Left NoOpinion
+
     describe "the quote" $ do
         it "is refused where its source does not hold it" . hedgehog $ do
             texts <- forAll (Gen.list (Range.linear 0 6) genLineWithoutQuote)
@@ -156,9 +199,7 @@ chiefWith session = chiefOn session . map (briefed,)
 chiefOn :: Text -> [(Text, Text)] -> Lineage
 chiefOn session said =
     chiefFrom session . concat $
-        [ [ opinionOn brief
-          , SpanEnded (SpanId n) (WithHandback (Told ReadyWord) message) unreported Nothing
-          ]
+        [ [opinionOn brief, opinionEnded n message]
         | (n, (brief, message)) <- zip [4, 6 ..] said
         ]
 
@@ -176,8 +217,13 @@ chiefFrom session events =
 
 opinionOn :: Text -> Event
 opinionOn brief = case leadSpawn (AgentRole "second-opinion") of
-    SpanStarted spawn -> SpanStarted spawn {brief}
+    SpanStarted spawn -> SpanStarted spawn {Event.brief = brief}
     other -> other
+
+-- | The opinion asked at this seq hands this back.
+opinionEnded :: Natural -> Text -> Event
+opinionEnded n message =
+    SpanEnded (SpanId n) (WithHandback (Told ReadyWord) message) unreported Nothing
 
 briefed :: Text
 briefed = "Question r1:2, as asked:\nWhich?\nRead docs/a.md"
@@ -192,9 +238,16 @@ rootWith = rootOf . led (runId "r1") start . map (SessionId "a",)
 holding :: [Member] -> Lineage -> Lineage
 holding children root = root {children}
 
--- | A child run that holds the question as this kind.
-below :: Kind -> Member
-below kind = led (runId "c1") childLead [(SessionId "a", asks kind)]
+-- | The run 'childLead' answers to.
+parent :: Above
+parent = ParentRun (runId "p1")
+
+-- | The root holds the question as a Pick, above a child run of these events.
+above :: [Event] -> Lineage
+above events =
+    holding
+        [led (runId "c1") childLead (map (SessionId "a",) events)]
+        (asked Pick [])
 
 forwarded :: Kind -> [Event]
 forwarded kind = [asks kind, Forwarded qid TheUser]

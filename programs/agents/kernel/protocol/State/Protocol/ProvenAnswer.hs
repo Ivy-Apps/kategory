@@ -22,7 +22,7 @@ module State.Protocol.ProvenAnswer (
     prove,
 ) where
 
-import Data.Foldable (find, for_)
+import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -44,6 +44,7 @@ import State.Run.Event (
     AgentRole (..),
     Asking (..),
     Envelope (..),
+    Event (SpanEnded),
     Instruction (..),
     Proof (..),
     ProofSource (..),
@@ -53,7 +54,6 @@ import State.Run.Event (
     SpanEnding (..),
     SpanStart (..),
     TokenWord (ReadyWord),
-    lastEnd,
     launches,
     spansOf,
     verbatimText,
@@ -137,7 +137,7 @@ prove evidence qid picked quote = do
     for_ (NonEmpty.nonEmpty (unread evidence.root)) (Left . BelowUnread)
     question <- openQuestion evidence.root.state qid
     for_ (usersKind evidence.root qid) (Left . uncurry UsersKind)
-    opinion <- agreedOpinion (keptLines evidence.chief) question picked
+    opinion <- agreedOpinion evidence.chief question picked
     (foundIn, line) <-
         maybe
             (Left QuoteNotFound)
@@ -196,30 +196,44 @@ provable = \case
     Stuck -> False
 
 {- | The seq of the newest opinion on the question, when every one that handed
-back agrees. All must, so chief cannot ask until one does.
+back agrees. All must, so chief cannot ask until one does. An objection counts
+though chief voided its line; a voided agreement proves nothing.
 -}
-agreedOpinion :: [Envelope] -> Question -> Picked -> Either Refusal Natural
-agreedOpinion logged question picked = do
-    for_ (find (not . agrees . snd) opinions) $ \(ended, message) ->
-        Left (NotAgreed ended (Text.takeWhile (/= '\n') message))
-    maybe (Left NoOpinion) (Right . maximum) (NonEmpty.nonEmpty (map fst opinions))
+agreedOpinion :: Lineage -> Question -> Picked -> Either Refusal Natural
+agreedOpinion chief question picked = do
+    for_ (find (not . agrees . snd) (opinionsOn question (toList chief.logged))) $
+        \(ended, message) ->
+            Left (NotAgreed ended (Text.takeWhile (/= '\n') message))
+    maybe
+        (Left NoOpinion)
+        (Right . maximum)
+        (NonEmpty.nonEmpty (map fst (opinionsOn question (keptLines chief))))
   where
-    opinions =
-        [ (ended, message)
-        | (spanId, start) <- spansOf logged
-        , start.role == AgentRole "second-opinion"
-        , asksIt start.brief
-        , Just (ended, WithHandback _ message) <- [lastEnd logged spanId]
-        ]
-    -- The question's own line, so an opinion on reworded options binds nothing.
-    asksIt brief =
-        oneLineText question.text `Text.isInfixOf` brief
-            && qidText question.qid `named` brief
     -- Line 1 as text: a hand-back with no token is stored as ready.
     agrees message = case (lineOneWord message, wholeAnswer <$> tokenPayload message) of
         (Just ReadyWord, Just (Right (TypedAnswer (TypedQId qid) answer))) ->
             qid == question.qid && Text.strip (verbatimText answer) == pickedText picked
         _ -> False
+
+{- | The hand-backs of the second opinions asked on this question, each with the
+seq of its line. Each one, not a span's 'lastEnd': once chief voids a hand-back,
+the span takes another.
+-}
+opinionsOn :: Question -> [Envelope] -> [(Natural, Text)]
+opinionsOn question logged =
+    [ (line.seq, message)
+    | (spanId, start) <- spansOf logged
+    , start.role == AgentRole "second-opinion"
+    , asksIt start.brief
+    , line <- logged
+    , SpanEnded ended (WithHandback _ message) _ _ <- [line.event]
+    , ended == spanId
+    ]
+  where
+    -- The question's own line, so an opinion on reworded options binds nothing.
+    asksIt brief =
+        oneLineText question.text `Text.isInfixOf` brief
+            && qidText question.qid `named` brief
 
 -- | Whether the text holds this question id in full: @r1:5@ is not in @r1:52@.
 named :: Text -> Text -> Bool
