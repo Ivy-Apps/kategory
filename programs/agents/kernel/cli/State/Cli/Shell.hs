@@ -58,7 +58,7 @@ import Data.Text.Encoding (
     encodeUtf8,
  )
 import Data.Text.IO qualified as TextIO
-import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
+import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime, diffUTCTime)
 import Data.Traversable (for)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (
@@ -5520,6 +5520,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     (_, state) <- orStop (replayed asked.run logged)
     revival <- allowed (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
+    at <- Clock.now
     let kept = fst (Fold.unvoided (toList logged))
         (worktree, placedRepo) = placeOf state.start kept
         known = placedRepo <|> (.repo) <$> launched
@@ -5530,6 +5531,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                     state.start.notes
                     ((.name) <$> placedRepo)
                     asked.run
+                    (utctDay at)
                     (Relay.restarts (map (.event) kept))
                 )
                 (Relay.parseTitle . nonBlankText . (.title) =<< launched)
@@ -6118,6 +6120,7 @@ relaySuccessor steps site = do
                                 started.notes
                                 ((.name) <$> started.repo)
                                 run.state.run
+                                (utctDay stamp.ts)
                     successor restart = Successor (title restart) site.tmux site.platform
                  in case commit
                         stamp
