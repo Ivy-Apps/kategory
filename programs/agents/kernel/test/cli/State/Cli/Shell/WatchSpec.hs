@@ -1,12 +1,9 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
 module State.Cli.Shell.WatchSpec (spec) where
 
-import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, addUTCTime, diffUTCTime)
 import Doubles.GitHubPulls (GitHub (..))
@@ -17,6 +14,7 @@ import Effects.Gh (RateLimit (..))
 import Effects.Log (Log (Roots))
 import Effects.Sessions (SessionState (..))
 import State.Cli.Shell qualified as Shell
+import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (
@@ -26,15 +24,12 @@ import State.Protocol.PullGen (
     at,
     check,
     mainSha,
-    pull,
  )
 import State.Run.Event (
     Branch (..),
-    Envelope (run),
     RunId,
     SessionId (..),
     parseRunId,
-    runIdText,
  )
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
@@ -255,68 +250,6 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         refused <- refusal world "" ["chief", "watch", "nope"]
         fst refused
             `shouldBe` "state chief: digest nope - a digest is the 16 hex digits of a snapshot's last line"
-
--- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.
-handedOver :: IORef World -> IO Text
-handedOver world = handedOverThen world [["gaps.done"]]
-
--- | 'handedOver', the run of @s2@ ending with these events after its PR was ready.
-handedOverThen :: IORef World -> [[Text]] -> IO Text
-handedOverThen world events = do
-    sessionExported world
-    chief <- startedIn world ["--flow", "fleet"]
-    takenOverBy world "s1" Null chief
-    inOtherRun world $ do
-        _ <- succeeded =<< state world ["record", "fuel.set", "max"]
-        _ <- succeeded =<< state world ["override", "ready", "to", "hand", "over"]
-        _ <- succeeded =<< state world ["record", "ready.done", prUrl]
-        takenOverBy world "s2" Null . runIdText =<< otherRun world
-        for_ events $ \event -> succeeded =<< state world ("record" : event)
-    exported world "STATE_APPROVER_FILE" approverFile
-    putFile world approverFile "ana\n"
-    modifyIORef' world $ \w ->
-        w
-            { sessions = [(SessionId "s2", Idle)]
-            , github = w.github {pulls = Map.singleton 1 (pull (UpForMerge approvable))}
-            }
-    pure chief
-
--- | The run of session @s2@.
-otherRun :: IORef World -> IO RunId
-otherRun world =
-    maybe (fail "no other run") (pure . (.run)) . listToMaybe
-        =<< loggedIn world otherNotes
-
-approverFile :: FilePath
-approverFile = "/etc/approver"
-
--- | Each line's kind, but for the row that says the run of @s2@ is over.
-kinds :: [Text] -> [Text]
-kinds = filter (/= "finished") . map (Text.takeWhile (/= '\t'))
-
--- | The digest of what a watch prints now.
-digestNow :: IORef World -> IO Text
-digestNow world = do
-    out <- succeeded =<< state world ["chief", "watch"]
-    pure (Text.takeWhileEnd (/= '\t') (Text.concat (take 1 (reverse out))))
-
--- | GitHub changes so, this long from now.
-plan :: IORef World -> [(NominalDiffTime, GitHub -> GitHub)] -> IO ()
-plan world changes = modifyIORef' world $ \w ->
-    w
-        { github =
-            w.github
-                { planned = [(addUTCTime after w.clock, change) | (after, change) <- changes]
-                }
-        }
-
--- | The one PR at another stage.
-onPull :: Stage -> GitHub -> GitHub
-onPull stage hub = hub {pulls = Map.map (\pr -> pr {stage}) hub.pulls}
-
--- | The one PR open, with these facts of 'approvable' changed.
-onOpen :: (OpenFacts -> OpenFacts) -> GitHub -> GitHub
-onOpen change = onPull (UpForMerge (change approvable))
 
 -- | What the calls give, and how long they took on the world's clock.
 timed :: IORef World -> IO a -> IO (a, NominalDiffTime)

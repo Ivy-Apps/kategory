@@ -759,7 +759,9 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
+    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec
