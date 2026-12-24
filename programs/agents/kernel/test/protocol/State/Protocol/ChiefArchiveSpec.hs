@@ -106,7 +106,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it "passes only with nothing open, unread or unsafe, and names all that is"
             . hedgehog
             $ do
-                bads <- forAll (Set.fromList <$> Gen.list (Range.linear 0 4) Gen.enumBounded)
+                bads <- forAll (Set.fromList <$> Gen.list (Range.constant 0 4) Gen.enumBounded)
                 settled <- forAll (Gen.element [PrMerged sha, PrClosed])
                 cover 5 "nothing bad" (Set.null bads)
                 cover 20 "several bad" (Set.size bads > 1)
@@ -129,10 +129,15 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it "tells the wrapper the session, whether a run goes on and who is at work" $ do
             jsonOf (alone (finishedEngineer []))
                 `shouldBe` Map.fromList
-                    [("session", "a"), ("unfinished", Bool False), ("refuse_if_live", Null)]
+                    [ ("session", "a")
+                    , ("transcript", "/t/a.jsonl")
+                    , ("unfinished", Bool False)
+                    , ("refuse_if_live", Null)
+                    ]
             jsonOf (alone (architect (atWorkBy (Just InTurn))))
                 `shouldBe` Map.fromList
                     [ ("session", "a")
+                    , ("transcript", "/t/a.jsonl")
                     , ("unfinished", Bool True)
                     ,
                         ( "refuse_if_live"
@@ -156,12 +161,27 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     }
                 `shouldSatisfy` isRight
 
-        it "allows no remote only for a 10x root's own run directory" $
+        it "allows no remote only for a 10x root's own run directory, a main checkout" $
+            [ either
+                toList
+                (const [])
+                (gateOf (alone root) {work = const (NoRemote checkout)})
+            | root <- [finishedTenX [] [], finishedEngineer []]
+            , checkout <- [MainCheckout, LinkedWorktree]
+            ]
+                `shouldBe` ([] : replicate 3 [UnsafePlace workDir NowhereToPush])
+
+        it "names the session's transcript as its runs last name it" $
             map
-                ( either toList (const []) . gateOf . \root -> (alone root) {work = const NoRemote}
-                )
-                [finishedTenX [] [], finishedEngineer []]
-                `shouldBe` [[], [UnsafePlace workDir NowhereToPush]]
+                (Map.lookup "transcript" . jsonOf . alone . finishedEngineer)
+                [[], [begunIn "/work"], [transcribedTo "/t/b.jsonl", begunIn "/work"]]
+                `shouldBe` map Just ["/t/a.jsonl", "/t/a.jsonl", "/t/b.jsonl"]
+
+        it "has no transcript of a session none names" $
+            Map.lookup
+                "transcript"
+                (jsonOf (alone (inLead (engineer "e1" (fuelSet Balanced : finished)))))
+                `shouldBe` Just Null
 
     describe "worded" $ do
         it "says what is refused, why, and what to do next" $ do
@@ -182,9 +202,12 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it "has a question in triage forwarded before it is answered" $
             map
-                (length . (.fixes) . worded . asksIn RunActive)
+                ((.fixes) . worded . asksIn RunActive)
                 [ForTriage, ForAnswer, ForLater (oneLine "later")]
-                `shouldBe` [2, 1, 1]
+                `shouldBe` [ "state forward r7f2:2  # in session a, then" :| [answered]
+                           , answered :| []
+                           , answered :| []
+                           ]
 
         it
             "has a stopped run reopened before it forwards, and a finished one ended by hand"
@@ -193,7 +216,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 [RunStopped (Stop Blocked "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
                                 :| [ "state forward r7f2:2  # in session a, then"
-                                   , "state answer r7f2:2 \"<answer>\"  # in session a, with the user's answer"
+                                   , answered
                                    ]
                            , "ask the user to end the session by hand" :| []
                            ]
@@ -249,16 +272,16 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it "unlocks only chief's lock on a safe worktree nobody else uses" . hedgehog $ do
             held <- forAll genLocalWork
             lock <- forAll genLock
-            life <- forAll (Gen.maybe genLife)
+            users <- forAll (Set.fromList <$> Gen.list (Range.linear 0 2) Gen.enumBounded)
             let done =
                     unlocks
-                        (sharedWith [() | isJust life])
+                        shared
                         (Map.singleton workDir held)
-                        (Map.singleton workDir lock)
-                        (maybe Map.empty (Map.singleton other) life)
+                        (Map.singleton workDir (Use lock (concatMap goingOnOf users)))
+                        (Set.fromList [other | LaunchedOnly `Set.notMember` users])
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)
-                        && life `elem` [Nothing, Just OwnRunOver]
+                        && users `Set.isSubsetOf` Set.singleton ItsOwn
                 silent = lock == NotLocked || held == LeftOut
             cover 3 "unlocked" free
             cover 10 "kept" (not (free || silent))
@@ -266,20 +289,22 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             map fst done.kept === [workDir | not (free || silent)]
 
         it "names who still uses it, and keeps a lock it was told nothing of" $ do
-            let keptBy locks =
-                    (.kept) . unlocks (sharedWith [()]) (Map.singleton workDir NoLocalWork) locks
-                chiefs = Map.singleton workDir LockedByChief
-            keptBy chiefs (Map.singleton other (OwnRunGoesOn (runId "e2")))
-                `shouldBe` [(workDir, UsedBy other (Just (runId "e2")))]
-            keptBy chiefs Map.empty `shouldBe` [(workDir, UsedBy other Nothing)]
-            keptBy Map.empty Map.empty `shouldBe` [(workDir, LockUnknown "it was not read")]
+            let keptBy uses =
+                    (.kept) . unlocks shared (Map.singleton workDir NoLocalWork) uses . Set.fromList
+                chiefsWith = Map.singleton workDir . Use LockedByChief . goingOnOf
+            keptBy (chiefsWith Another) [other]
+                `shouldBe` [(workDir, UsedBy (runId "e2") (Just other))]
+            keptBy (chiefsWith UnreadRun) [other]
+                `shouldBe` [(workDir, UsedBy (runId "u1") Nothing)]
+            keptBy (chiefsWith LaunchedOnly) [] `shouldBe` [(workDir, LaunchedThere other)]
+            keptBy Map.empty [other] `shouldBe` [(workDir, LockUnknown "it was not read")]
 
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
             said EndedByInterrupt [] `shouldBe` "archived e1: session a ended"
             said WasGone [] `shouldBe` "archived e1: session a was already gone"
             said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
-                `shouldBe` "archived e1: session a ended; the phone may still list it; worktree /work stays locked: it holds work that is nowhere else: 1 file"
+                `shouldBe` "archived e1: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
 
         it "is one line, whatever git said" . hedgehog $ do
             text <- forAll genText
@@ -291,12 +316,13 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     (said EndedByInterrupt [(workDir, UnlockFailed (text <> broken <> text))])
                 )
   where
+    answered = "state answer r7f2:2 \"<answer>\"  # in session a, with the user's answer"
     refusedTarget = either Just (const Nothing) . target chief . rootOf
     said = outputLine (scopeIn (alone (finishedEngineer [])))
-    sharedWith others =
+    shared =
         scopeIn
             (alone (finishedEngineer []))
-                { launched = [(launchIn other) {AgentLaunch.worktree = workDir} | () <- others]
+                { launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
                 }
 
 -- | The facts of an archive of the named run.
@@ -342,13 +368,17 @@ data Bad
     | HasUnreadRoot
     | HasUnreadChild
     | HasRootGoingOn
+    | -- | In a run the session started and never bound, as the next.
+      HasUnboundGoingOn
+    | AsksInUnbound
     | HasLocalWork
     | HasNoRemote
     | HasUncheckedPlace
     deriving stock (Bounded, Enum, Eq, Ord, Show)
 
 {- | A finished engineer with a PR beside a finished 10x whose child was left
-unfinished and has a PR too: it passes but for these.
+unfinished and has a PR too, and a finished run its session never bound: it
+passes but for these.
 -}
 worldOf :: PrState -> Set Bad -> World
 worldOf settled bads =
@@ -358,6 +388,16 @@ worldOf settled bads =
             [root, finishedTenX [spawned, saidReady two] (child : unreadChild)]
                 <> [Unread (runId "u1") | has HasUnreadRoot]
                 <> [inLead (engineer "e2" [bind]) | has HasRootGoingOn]
+                <> [inLead (engineer "e3" []) | has HasUnboundGoingOn]
+                <> [ inLead
+                        ( engineer
+                            "e4"
+                            ( [asks (runId "e4") 1 | has AsksInUnbound]
+                                <> [fuelSet Balanced]
+                                <> finished
+                            )
+                        )
+                   ]
         , launched = [launchIn leadSession]
         , prs = prAt
         , work = workAt
@@ -370,7 +410,7 @@ worldOf settled bads =
         | otherwise = settled
     workAt path
         | path == engineerDir, has HasLocalWork = Holds "1 file"
-        | path == childDir, has HasNoRemote = NoRemote
+        | path == childDir, has HasNoRemote = NoRemote LinkedWorktree
         | path == absolutePath "/work/b", has HasUncheckedPlace = Unreadable "offline"
         | otherwise = NoLocalWork
     root =
@@ -402,12 +442,15 @@ badOf = \case
     Asks asker _ _ _ _
         | asker == runId "e1" -> Just AsksInOverRoot
         | asker == runId "c1" -> Just AsksInChild
+        | asker == runId "e4" -> Just AsksInUnbound
     OpenPr _ -> Just HasOpenPr
     UnknownPr _ _ -> Just HasUnknownPr
     CannotRead unread
         | unread == runId "u1" -> Just HasUnreadRoot
         | unread == runId "c2" -> Just HasUnreadChild
-    GoesOn going _ | going == runId "e2" -> Just HasRootGoingOn
+    GoesOn going _
+        | going == runId "e2" -> Just HasRootGoingOn
+        | going == runId "e3" -> Just HasUnboundGoingOn
     UnsafePlace _ (HoldsWork _) -> Just HasLocalWork
     UnsafePlace _ NowhereToPush -> Just HasNoRemote
     UnsafePlace _ (CannotCheck _) -> Just HasUncheckedPlace
@@ -465,6 +508,18 @@ begunIn dir =
             Nothing
         )
 
+-- | The session writes its transcript to this file from now on.
+transcribedTo :: FilePath -> Event
+transcribedTo file =
+    SessionStarted
+        ( Session
+            (Harness "claude-code")
+            (Just (absolutePath file))
+            Nothing
+            (ByInit Nothing)
+            Nothing
+        )
+
 -- | The lead ends its turn.
 armed :: Event
 armed = Observed (WakeArmed (Quiet 1800))
@@ -500,7 +555,7 @@ genLocalWork =
     Gen.frequency
         [ (3, pure NoLocalWork)
         , (1, Holds <$> genText)
-        , (1, pure NoRemote)
+        , (1, NoRemote <$> Gen.enumBounded)
         , (1, Unreadable <$> genText)
         , (1, pure LeftOut)
         ]
@@ -514,5 +569,20 @@ genLock =
         , (1, LockUnreadable <$> genText)
         ]
 
-genLife :: Gen OwnRunLife
-genLife = Gen.element [OwnRunOver, OwnRunGoesOn (runId "e2"), OwnRunUnknown]
+-- | Who else a worktree may have.
+data User
+    = -- | A run of the archived session's own.
+      ItsOwn
+    | Another
+    | UnreadRun
+    | -- | Another session, launched there and with no run.
+      LaunchedOnly
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+-- | The runs of this user that go on in the worktree.
+goingOnOf :: User -> [Member]
+goingOnOf = \case
+    ItsOwn -> [inLead (engineer "e3" [])]
+    Another -> [inSessionOf other (engineer "e2" [bind])]
+    UnreadRun -> [Unread (runId "u1")]
+    LaunchedOnly -> []

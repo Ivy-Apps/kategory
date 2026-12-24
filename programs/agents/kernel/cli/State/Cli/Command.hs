@@ -183,6 +183,7 @@ import State.Protocol.Record (
     Recordable (..),
     Recording (..),
     Slot (..),
+    answerCommand,
     capFixes,
     causeOwnerCommand,
     causeSettledCommand,
@@ -3559,7 +3560,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it was forwarded: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     NotForwarded qid ->
         choose
             (qidText qid)
@@ -3569,7 +3570,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it is parked: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     AnsweredOtherwise qid earlier ->
         refused
             ("another answer to " <> qidText qid)
@@ -3606,7 +3607,7 @@ explain g strict fuel at = \case
         refused
             "the answer"
             "only whoever started the run answers it"
-            (answer qid `commented` "with no --by: whoever started the run answers")
+            (answerCommand qid `commented` "with no --by: whoever started the run answers")
     UnknownBasis qid event ->
         refused
             "unknown_basis"
@@ -4188,7 +4189,6 @@ explain g strict fuel at = \case
                             `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
                    ]
             )
-    answer qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
     rule qid =
         Text.unwords
             [ "state rule"

@@ -4366,18 +4366,22 @@ afterEnd scope work how = do
             (Just session)
             (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
             >>= Console.err
-    locks <- Map.fromList <$> traverse (\path -> (path,) <$> lockOn path) standing
-    lives <-
-        Map.fromList
-            <$> traverse
-                (\launch -> (launch.session,) <$> ownRunLife launch.session)
-                (ChiefArchive.sharers scope)
-    let decided = ChiefArchive.unlocks scope work locks lives
+    uses <- Map.fromList <$> traverse (\path -> (path,) <$> useOf path) standing
+    started <-
+        Set.fromList
+            <$> Monad.filterM
+                (fmap (not . null) . Log.ofSession)
+                (map (.session) (ChiefArchive.sharers scope))
+    let decided = ChiefArchive.unlocks scope work uses started
     failed <- catMaybes <$> traverse unlocked decided.unlock
     pure (ChiefArchive.outputLine scope how (decided.kept <> failed))
   where
     session = ChiefArchive.sessionOf scope
     standing = [path | (path, found) <- Map.toList work, found /= ChiefArchive.LeftOut]
+    useOf path =
+        ChiefArchive.Use
+            <$> lockOn path
+            <*> (traverse memberOf =<< Log.activeAt (absPathText path))
     lockOn path =
         gitIn path (Git.lockAt (absPathText path)) <&> \case
             Left why -> ChiefArchive.LockUnreadable why
@@ -4422,21 +4426,28 @@ localWorkAt merged place =
     looked = case place.check of
         ChiefArchive.IfThere -> held
         ChiefArchive.IfLinked ->
-            isLinked >>= \case
-                True -> held
-                False -> pure ChiefArchive.LeftOut
-    -- A main checkout's own git dir is the repo's common one.
-    isLinked =
-        (\top common -> maybe False (/= (fromRight "" top </> ".git")) common)
-            <$> Git.toplevel
-            <*> Git.commonDir
+            checkout >>= \case
+                Just ChiefArchive.LinkedWorktree -> held
+                Just ChiefArchive.MainCheckout -> pure ChiefArchive.LeftOut
+                Nothing -> pure ChiefArchive.LeftOut
+    -- A main checkout's own git dir is the repo's common one. None outside a repo.
+    checkout = do
+        top <- Git.toplevel
+        fmap
+            ( \common ->
+                if common == fromRight "" top </> ".git"
+                    then ChiefArchive.MainCheckout
+                    else ChiefArchive.LinkedWorktree
+            )
+            <$> Git.commonDir
     held = do
         here <- Monad.filterM (fmap isRight . fetched) merged
-        Git.localWork (map fst here) <&> \case
-            Git.NoLocalWork -> ChiefArchive.NoLocalWork
-            Git.Holds what -> ChiefArchive.Holds what
-            Git.NoRemote -> ChiefArchive.NoRemote
-            Git.Unreadable why -> ChiefArchive.Unreadable why
+        Git.localWork (map fst here) >>= \case
+            Git.NoLocalWork -> pure ChiefArchive.NoLocalWork
+            Git.Holds what -> pure (ChiefArchive.Holds what)
+            Git.NoRemote ->
+                ChiefArchive.NoRemote . fromMaybe ChiefArchive.LinkedWorktree <$> checkout
+            Git.Unreadable why -> pure (ChiefArchive.Unreadable why)
     fetched (sha, number) = Git.fetchCommit sha (Git.PullHead number)
 
 -- | What git answers in this worktree, or why it could not be entered or git not run.
@@ -4446,20 +4457,6 @@ gitIn ::
 gitIn path ask =
     try (FileSystem.inDirectory (absPathText path) ask)
         <&> either (\(e :: IOException) -> Left (tshow e)) id
-
--- | How the run a launched session started for itself goes.
-ownRunLife :: (Log :> es) => SessionId -> Eff es ChiefArchive.OwnRunLife
-ownRunLife session = do
-    firsts <- traverse Log.firstEvent =<< Log.ofSession session
-    case Caller.ownRun session (catMaybes firsts) of
-        Caller.NoOwnRun -> pure ChiefArchive.OwnRunUnknown
-        Caller.OwnRunUnread -> pure ChiefArchive.OwnRunUnknown
-        Caller.OwnRun run ->
-            replayedRun run <&> \case
-                Left _ -> ChiefArchive.OwnRunUnknown
-                Right state
-                    | Fold.over state -> ChiefArchive.OwnRunOver
-                    | otherwise -> ChiefArchive.OwnRunGoesOn run
 
 -- | Every reason chief may not end the session, the first one's as the failure's own.
 archiveRefused :: NonEmpty ChiefArchive.Refusal -> Failure

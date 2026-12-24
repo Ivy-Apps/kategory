@@ -30,7 +30,7 @@ import State.Protocol.Waiting (
     questionCode,
  )
 import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
-import State.Run.Event (SessionId (..))
+import State.Run.Event (sessionText)
 import State.Run.Id (runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Stall (stallAfter)
@@ -105,8 +105,6 @@ leadColumns =
     [ Column "session" (fmap (sessionText . (.session)))
     , Column "transcript" (fmap (Text.pack . absPathText) . (>>= (.transcript)))
     ]
-  where
-    sessionText (SessionId session) = session
 
 -- | The column, of a row that holds what it reads.
 of' :: (row -> part) -> Column part -> Column row
