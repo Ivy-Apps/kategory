@@ -167,7 +167,7 @@ import State.FlowName (
     reviewedFlow,
  )
 import State.Protocol.ChiefStart (
-    NewAgent (..),
+    NewAgent (NewAgent),
     leadOf,
     parseTitle,
     roleName,
@@ -1896,7 +1896,12 @@ commandInfo steps scope argv =
                 (parseByName roleName roleRaw)
         fuel <-
             traverse
-                (\raw -> parsedOr ("--fuel " <> raw) ("Fuel is one of " <> choices fuelName) (parseFuel raw))
+                ( \raw ->
+                    parsedOr
+                        ("--fuel " <> raw)
+                        ("Fuel is one of " <> choices fuelName)
+                        (parseFuel raw)
+                )
                 fuelRaw
         first
             ( \fixed ->

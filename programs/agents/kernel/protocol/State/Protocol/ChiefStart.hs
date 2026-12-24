@@ -184,7 +184,10 @@ data Placing
     deriving stock (Eq, Show)
 
 data NewRefusal
-    = BranchTaken BranchFound
+    = -- | The branch exists, here or on origin, in no worktree.
+      BranchTaken
+    | -- | The branch is checked out in the worktree at this path.
+      BranchHeld AbsPath
     | PathTaken
     | -- | The worktree is an earlier start's, and this run started there.
       RunStartedThere RunId
@@ -208,8 +211,8 @@ placeNew path found occupied placed earlier = case (found, occupied) of
     (NoBranch, False) -> Right CutsBranch
     (NoBranch, True) -> Left PathTaken
     (CheckedOutAt at, True) | at == path -> leftover
-    (CheckedOutAt _, _) -> Left (BranchTaken found)
-    (BranchExists, _) -> Left (BranchTaken found)
+    (CheckedOutAt at, _) -> Left (BranchHeld at)
+    (BranchExists, _) -> Left BranchTaken
   where
     leftover = case (maybeToList placed <> started, unread) of
         (run : _, _) -> Left (RunStartedThere run)

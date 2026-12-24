@@ -301,12 +301,6 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 ["state chief check", Text.unwords ("state" : launchOf "t")]
                 `shouldBe` []
 
--- | These arguments with this option's value replaced.
-replacing :: Text -> Text -> [Text] -> [Text]
-replacing option value argv = case break (== option) argv of
-    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
-    _ -> argv
-
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text
 startedFleet world = startedIn world ["--flow", "fleet"]
