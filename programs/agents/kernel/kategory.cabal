@@ -608,6 +608,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.LineageGen
     State.Protocol.Printed
+    State.Protocol.Pull.OpenPrsReply
     State.Protocol.PullGen
     State.Protocol.PullReply
     State.Protocol.SlotFill
@@ -798,6 +799,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OpenSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec

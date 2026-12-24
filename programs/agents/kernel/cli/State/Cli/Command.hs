@@ -163,6 +163,7 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Open qualified as Open (help)
 import State.Cli.Render.Snapshot qualified as Snapshot (
     Digest,
     help,
@@ -551,7 +552,8 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start; the wait
+agent it launched, logged to that run; an agent's session to start; what is
+open, with the PRs of these repositories too; the wait
 for a line of the snapshot it has not seen; the merge of a PR the snapshot
 shows as approved; an issue to
 close on GitHub; or a run whose session may end, or which one did and how.
@@ -559,6 +561,7 @@ close on GitHub; or a run whose session may end, or which one did and how.
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | OpenChief [Repo]
     | WatchChief (Maybe Snapshot.Digest)
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
@@ -1915,6 +1918,7 @@ commandInfo steps scope argv =
                 ( chiefCheck
                     <> chiefStart
                     <> chiefLaunched
+                    <> chiefOpen
                     <> chiefWatch
                     <> chiefMerge
                     <> chiefCloseIssue
@@ -2066,6 +2070,18 @@ commandInfo steps scope argv =
                 <*> textOption "session" "<id>" "its session's id"
             )
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
+    chiefOpen =
+        Optparse.command
+            "open"
+            ( Optparse.info
+                ( fmap (Chief . OpenChief) . traverse repoOf
+                    <$> many (textArgument "<owner/name>...")
+                )
+                ( Optparse.progDesc
+                    "What is open now, read only: the questions that wait, the agents that run and the PRs not merged, of these repositories and of each one a run handed a PR over in"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph openFooter)))
+                )
+            )
     chiefWatch =
         Optparse.command
             "watch"
@@ -2328,6 +2344,14 @@ commandInfo steps scope argv =
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
         , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. The same call again is safe."
         ]
+    openFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        ]
+            <> map ("- " <>) Open.help
+            <> [ "An absent value is \\N, a count of 0 has no line."
+               , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
+               , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
+               ]
     watchFooter =
         [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
         ]

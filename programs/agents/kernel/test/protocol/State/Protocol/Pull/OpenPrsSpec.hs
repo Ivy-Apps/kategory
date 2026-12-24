@@ -1,6 +1,4 @@
-{- | The query for the open PRs of many repositories, and its reply read back.
-The replies have the shape GitHub gave on 2026-12-24, with invented names.
--}
+-- | The query for the open PRs of many repositories, and its reply read back.
 module State.Protocol.Pull.OpenPrsSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -17,9 +15,9 @@ import Hedgehog.Range qualified as Range
 import State.GraphQl (GraphQl (..), Variable (..))
 import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs
-import State.Protocol.PullReply (notFound, selectedBy)
+import State.Protocol.Pull.OpenPrsReply
 import State.Run.EventGen (genJson, genRepo, genText)
-import State.Step.Artifact (PrAddress (..), Repo (..), prUrl, urlText)
+import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -131,57 +129,23 @@ spec = describe "State.Protocol.Pull.OpenPrs" $ do
 
 -- * GitHub
 
--- | What GitHub has for a repository asked for.
-data Answer
-    = Shown Int [Value]
-    | -- | A failure of this kind, this far below the repository.
-      Fails Text [Text]
-    deriving stock (Show)
-
-{- | What is read of GitHub's reply to the query for these repositories. Only
-the fields the query asks for are in it.
--}
+-- | What is read of GitHub's reply to the query for these repositories.
 answersTo :: NonEmpty (Repo, Answer) -> Either String [Either NoPrs OpenPrs]
 answersTo asked =
-    map snd . toList <$> parseOpenPrs repos (object (("data" .= shown) : errors))
+    map snd . toList
+        <$> parseOpenPrs repos (openPrsReply (openPrsQuery repos) (snd <$> toList asked))
   where
     repos = fst <$> asked
-    aliased = zip (aliasesIn document) (map snd (toList asked))
-    document = (openPrsQuery repos).document
-    shown =
-        selectedBy
-            document
-            (object [Key.fromText alias .= dataOf answer | (alias, answer) <- aliased])
-    dataOf = \case
-        Shown total nodes ->
-            object ["pullRequests" .= object ["totalCount" .= total, "nodes" .= nodes]]
-        Fails _ _ -> Null
-    errors =
-        [ "errors" .= failures
-        | let failures = [failure kind (alias : below) | (alias, Fails kind below) <- aliased]
-        , not (null failures)
-        ]
-    failure "NOT_FOUND" path = notFound path
-    failure kind path = object ["type" .= kind, "path" .= path, "message" .= t "No."]
 
 -- | A reply that gives the two repositories asked for these values.
 repositoriesOf :: Value -> Value -> Value
 repositoriesOf one other =
     object
         [ "data"
-            .= object (zipWith (.=) (Key.fromText <$> aliasesIn document) [one, other])
+            .= object (zipWith (.=) (Key.fromText <$> aliasesIn query) [one, other])
         ]
   where
-    document = (openPrsQuery (api :| [web])).document
-
--- | The aliases the document gives its repositories, in order.
-aliasesIn :: Text -> [Text]
-aliasesIn document =
-    [ Text.strip alias
-    | line <- Text.lines document
-    , (alias, rest) <- [Text.breakOn ": repository(" line]
-    , not (Text.null rest)
-    ]
+    query = openPrsQuery (api :| [web])
 
 -- | The one PR of a repository that has this node alone.
 onePr :: Value -> Either String OpenPr
@@ -195,30 +159,6 @@ prNode :: [Pair] -> Value
 prNode fields = case (object fields, nodeOf pr) of
     (Object given, Object own) -> Object (given <> own)
     (_, own) -> own
-
-nodeOf :: OpenPr -> Value
-nodeOf open =
-    object
-        [ "url" .= urlText (prUrl open.address)
-        , "title" .= open.title
-        , "isDraft" .= open.draft
-        , "author" .= case open.author of
-            Dependabot -> user "Bot" "dependabot"
-            SomeoneElse -> user "User" "bob"
-        , "statusCheckRollup" .= rollupIn (stateOf <$> open.checks)
-        ]
-  where
-    stateOf = \case
-        Passed -> "SUCCESS"
-        Unfinished -> "PENDING"
-        Failed -> "FAILURE"
-        Cancelled -> "ERROR"
-
-user :: Text -> Text -> Value
-user kind login = object ["__typename" .= kind, "login" .= login]
-
-rollupIn :: Maybe Text -> Value
-rollupIn = maybe Null (\state -> object ["state" .= state])
 
 -- * Samples
 
