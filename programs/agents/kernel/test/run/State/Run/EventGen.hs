@@ -13,6 +13,8 @@ module State.Run.EventGen (
     answeredHere,
     provenBy,
     ruleAbout,
+    asksWhich,
+    yesOn,
     genStopgapEvent,
     genStopgapAt,
     genStopgapKeyText,
@@ -192,11 +194,13 @@ import State.Run.Ask (
     Above (..),
     Basis (..),
     Decision (..),
+    Kind,
     OneLine,
     Proposal (..),
     QId (..),
     Question (..),
     Reading (..),
+    Weight (Routine),
     parseOneLine,
  )
 import State.Run.Event
@@ -572,6 +576,17 @@ provenBy quote foundIn = ByProof (Proof (runId "f1") foundIn (Quote (titled quot
 ruleAbout :: QId -> Reply -> Text -> Instruction
 ruleAbout qid reply said =
     Instruction RuleInstruction (verbatim said) (Just (About qid reply))
+
+-- | The question "Which?" of this kind, asked by this asker.
+asksWhich :: QId -> Kind -> Asker -> Event
+asksWhich qid kind from =
+    Asked
+        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") from)
+        mempty
+
+-- | A routine ruling "yes", resting on this basis.
+yesOn :: Maybe Basis -> Proposal
+yesOn basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
 
 -- | Who decided an answer: every case, a proof of either source.
 genDecider :: Gen Decider

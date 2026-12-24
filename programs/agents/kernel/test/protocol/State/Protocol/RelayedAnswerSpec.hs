@@ -20,13 +20,12 @@ import State.Run.Ask (
     Kind (Design, Pick),
     Proposal (..),
     QId (..),
-    Question (..),
-    Weight (Routine),
     replyWords,
  )
 import State.Run.Event
 import State.Run.EventGen (
     answeredHere,
+    asksWhich,
     fuelSet,
     line,
     logOf,
@@ -37,6 +36,7 @@ import State.Run.EventGen (
     runId,
     start,
     verbatim,
+    yesOn,
  )
 import State.Run.Fold (
     Append (..),
@@ -112,7 +112,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
         it "are logged when the run ruled on the question itself" $
             newEvents
                 (UserSays b)
-                (ran start [asks asked Pick, RuledOn asked (proposal Nothing)])
+                (ran start [asksWhich asked Pick Itself, RuledOn asked (yesOn Nothing)])
                 `shouldBe` Right [beside b Nothing]
 
         it "are news again once another instruction retired them" $
@@ -314,14 +314,16 @@ taking act ran' = case act of
     Park -> commit ran' [QuestionParked asked (oneLine "later")]
     RuleOnAnswer -> commit ran' (map ruledOn answers)
     RuleOnWords -> commit ran' (map ruledOn (Map.keys ran'.state.instructions))
-    VoidRuling -> commit ran' [Voided e.seq "undone" | e <- kept, RuledOn _ _ <- [e.event]]
+    VoidRuling ->
+        commit
+            ran'
+            [Voided e.seq "undone" | e <- keptLines ran', RuledOn _ _ <- [e.event]]
     VoidProof -> commit ran' [Voided n "undone" | Just n <- [heldProof ran']]
     StopRun -> commit ran' [stop]
   where
     relayed reply = logWith (commit ran') . toLog ran'.state ran'.logged asked reply
-    ruledOn n = RuledOn other (proposal (Just (AnsweredBy (eventId (line n (Voided 0 ""))))))
-    kept = fst (Fold.unvoided (toList ran'.logged))
-    answers = [e.seq | e <- kept, Answered {} <- [e.event]]
+    ruledOn n = RuledOn other (yesOn (Just (basisOn n)))
+    answers = [e.seq | e <- keptLines ran', Answered {} <- [e.event]]
     stop = Stopped (Stop Blocked "enough")
 
 -- | All of the events or none, each a CLI line.
@@ -332,12 +334,20 @@ commit = foldM $ \before event -> do
         Appended state -> Right (Ran state (before.logged <> pure envelope))
         AlreadyLogged -> Right before
 
+-- | The run's lines no void undid, oldest first.
+keptLines :: Ran -> [Envelope]
+keptLines ran' = fst (Fold.unvoided (toList ran'.logged))
+
+-- | A ruling's basis on the line at this seq.
+basisOn :: Natural -> Basis
+basisOn n = AnsweredBy (eventId (line n (Voided 0 "")))
+
 -- | The seq of chief's own answer the run holds, if it holds one.
 heldProof :: Ran -> Maybe Natural
 heldProof ran' =
     listToMaybe
         [ e.seq
-        | e <- fst (Fold.unvoided (toList ran'.logged))
+        | e <- keptLines ran'
         , Answered _ _ _ decider <- [e.event]
         , byChief decider
         ]
@@ -350,8 +360,8 @@ wordsInForce ran' = [one | one <- Map.elems ran'.state.instructions, isJust one.
 ruledOnWords :: Ran -> Bool
 ruledOnWords ran' =
     or
-        [ basis == AnsweredBy (eventId (line n (Voided 0 "")))
-        | e <- fst (Fold.unvoided (toList ran'.logged))
+        [ basis == basisOn n
+        | e <- keptLines ran'
         , RuledOn _ Proposal {basis = Just basis} <- [e.event]
         , n <- Map.keys ran'.state.instructions
         ]
@@ -363,7 +373,7 @@ reopened ran' =
         commit
             ran'
             [ Voided e.seq "undone"
-            | e <- fst (Fold.unvoided (toList ran'.logged))
+            | e <- keptLines ran'
             , Answered {} <- [e.event]
             ]
 
@@ -449,18 +459,13 @@ asked, other :: QId
 asked = QId run 2
 other = QId run 3
 
-asks :: QId -> Kind -> Event
-asks qid kind =
-    Asked
-        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") Itself)
-        mempty
-
 -- | Both questions asked, and the first sent up: the next line is at seq 5.
 forwardedTo :: Above -> [Event]
-forwardedTo above = [asks asked Design, asks other Pick, Forwarded asked above]
-
-proposal :: Maybe Basis -> Proposal
-proposal basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
+forwardedTo above =
+    [ asksWhich asked Design Itself
+    , asksWhich other Pick Itself
+    , Forwarded asked above
+    ]
 
 wordsFor :: Reply -> Text
 wordsFor reply = "K2 " <> replyWords reply

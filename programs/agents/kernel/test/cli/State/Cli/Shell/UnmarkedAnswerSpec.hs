@@ -8,7 +8,6 @@ import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import State.Cli.Shell.World
-import State.Run.Event (Envelope (..), runIdText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -93,11 +92,3 @@ answeredInOther world bind = inOtherRun world $ do
     answered <- state world ["answer", qid, "postgres"]
     events <- loggedEventsIn world otherNotes
     pure (answered.code, last events)
-
--- | A question asked in the run 'inOtherRun' starts: the run's id and the question's.
-askedHere :: IORef World -> IO (Text, Text)
-askedHere world = do
-    qid <- askedToUser world
-    loggedIn world otherNotes >>= \case
-        first : _ -> pure (runIdText first.run, qid)
-        [] -> fail "no run logged"

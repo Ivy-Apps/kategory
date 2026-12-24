@@ -18,24 +18,22 @@ import State.Review.Fixtures qualified as Review
 import State.Run.Ask (
     Above (..),
     Kind (..),
-    Proposal (..),
     QId (..),
-    Question (..),
-    Weight (Routine),
     replyWords,
  )
 import State.Run.Event
 import State.Run.EventGen (
     answeredHere,
+    asksWhich,
     fuelSet,
     logOf,
-    oneLine,
     provenBy,
     ruleAbout,
     run,
     runId,
     start,
     verbatim,
+    yesOn,
  )
 import State.Run.RunGen (childLead, g, happyPath, loadSteps, runUnder)
 import State.Step.Artifact (breaksLine)
@@ -229,7 +227,7 @@ spec = describe "an answer chief relayed" $ do
     replacedBy = replacedAt 4
     replacedAt = replacedOn asked
     replacedOn qid n reply from =
-        [ asksOn qid Design from
+        [ asksWhich qid Design from
         , Forwarded qid TheUser
         , Answered qid a TheUser (proven (InstructedLine 3))
         , Voided n "the user answered it"
@@ -238,9 +236,7 @@ spec = describe "an answer chief relayed" $ do
     beside = besideWith b "K52 B"
     ruledThenSaid =
         [ asksOf Pick Itself
-        , RuledOn
-            asked
-            (Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") Nothing Routine)
+        , RuledOn asked (yesOn Nothing)
         , beside
         ]
     -- Chief's answer undone by hand, after the user's words came beside it.
@@ -296,13 +292,7 @@ asks :: Asker -> Event
 asks = asksOf Design
 
 asksOf :: Kind -> Asker -> Event
-asksOf = asksOn asked
-
-asksOn :: QId -> Kind -> Asker -> Event
-asksOn qid kind from =
-    Asked
-        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") from)
-        mempty
+asksOf = asksWhich asked
 
 -- | The question asked and sent up to the user: the next line is at seq 4.
 forwarded :: Asker -> [Event]

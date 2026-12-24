@@ -17,6 +17,7 @@ module State.Cli.Shell.World (
     sectionOf,
     askedQId,
     askedToUser,
+    askedHere,
     codeFor,
     askedWithAdvice,
     fixesOf,
@@ -532,6 +533,14 @@ askedQId world = fmap fst . askedWithAdvice world
 -- | The id of a Design question this run asks the user.
 askedToUser :: IORef World -> IO Text
 askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+
+-- | A question asked in the run 'inOtherRun' starts: the run's id and the question's.
+askedHere :: IORef World -> IO (Text, Text)
+askedHere world = do
+    qid <- askedToUser world
+    loggedIn world otherNotes >>= \case
+        first : _ -> pure (runIdText first.run, qid)
+        [] -> fail "no run logged"
 
 -- | The code of the question with this id, in a repo whose name starts with this letter.
 codeFor :: Text -> Text -> Text

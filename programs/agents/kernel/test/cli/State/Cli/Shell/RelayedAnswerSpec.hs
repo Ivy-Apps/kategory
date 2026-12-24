@@ -24,7 +24,6 @@ import State.Run.Event (
     parseRunId,
     parseVerbatim,
     runFlowName,
-    runIdText,
  )
 import State.Run.EventGen (provenBy)
 import State.Run.Fold (replay, runStart)
@@ -268,7 +267,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         chiefElsewhere world
         _ <- startedIn world ["--child"]
         qid <- askedToUser world
-        exported world "STATE_SESSION" "s1"
+        sessionExported world
         refusesAll
             world
             "the questions of its run go to whoever started it, not to the user"
@@ -335,7 +334,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             parent <- tenXAtFanOut world
             _ <- childRun world parent "/child" "t1"
             qid <- askedQId world ["--kind", "Design", "which", "store?"]
-            exported world "STATE_SESSION" "s1"
+            sessionExported world
             before' <- rowsOfBoth world
 
             (why, _) <- refusal world "" ["answer", qid <> " A", "--said", "A"]
@@ -415,7 +414,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "tells a refusal below with what the child holds, naming no fix" $ \world -> do
         ((_, _, grand), qid) <- askedFromBelow threeLevels world
         _ <- succeeded =<< state world ["answer", qid, "A"]
-        stoppedAt world "/grand-work"
+        stoppedAt world grandWorktree
         before' <- loggedEventsIn world grandNotes
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
@@ -430,7 +429,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "goes on below a child that refused it" $ \world -> do
         (_, qid) <- askedFromBelow threeLevels world
         _ <- succeeded =<< state world ["answer", qid, "A"]
-        stoppedAt world "/mid-work"
+        stoppedAt world midWorktree
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
@@ -465,10 +464,8 @@ asked world = do
     _ <- chiefOf world
     fleet <- askedToUser world
     other <- inOtherRun world $ do
-        qid <- askedToUser world
-        started <- take 1 <$> loggedIn world otherNotes
-        for_ started $ \line -> takenOverBy world "s2" Null (runIdText line.run)
-        pure qid
+        (run, qid) <- askedHere world
+        qid <$ takenOverBy world "s2" Null run
     pure (fleet, other)
 
 -- | The other run's own agent runs this in its session.
@@ -477,7 +474,7 @@ byOthersAgent world argv = do
     atWorktree world "/other"
     exported world "STATE_SESSION" "s2"
     out <- succeeded =<< state world argv
-    exported world "STATE_SESSION" "s1"
+    sessionExported world
     out <$ atWorktree world "/work"
 
 {- | The other run's question open again, its agent's answer voided, with words
@@ -547,7 +544,7 @@ askedFromBelow levels world = do
     chiefElsewhere world
     runs <- levels world
     qid <- climbed world
-    exported world "STATE_SESSION" "s1"
+    sessionExported world
     pure (runs, qid)
 
 -- | 'askedFromBelow', chief's own answer A written into each run.
