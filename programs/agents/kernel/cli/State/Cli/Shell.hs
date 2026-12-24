@@ -5228,7 +5228,9 @@ toEnd launched aim = do
         , Just pr <- [prAddress url]
         ]
 
--- | The session's end logged, unless it is, and its worktrees unlocked but these, which stay locked.
+{- | The session's end logged, unless it is, and its worktrees unlocked: but for
+these, each with why it stays locked or the work it holds.
+-}
 afterEnd ::
     (Shell es) =>
     ChiefArchive.Scope ->
@@ -5664,8 +5666,9 @@ chiefStartsRound asked = runErrorNoCallStack $ do
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
 chief closed is reopened first, unless another live run is at its worktree by
-now. Nothing else is logged: the new session's own @state init --resume@ takes
-the run over.
+now. One that goes on is logged as placed where it is: that act keeps
+@chief archive --dead@ off it until the new session's own @state init --resume@
+takes the run over. Nothing else is logged.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
@@ -5718,7 +5721,11 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     -- After every refusal above, as it opens the run and its questions again. A launch
     -- that fails after it leaves a run that merely goes on, which a revive again takes.
     case revival.from of
-        ChiefStart.FromActive -> pure ()
+        ChiefStart.FromActive ->
+            orStop
+                =<< onLog
+                    (\stamp run -> loggedOnRun stamp run (WorktreeMoved worktree placedRepo))
+                    asked.run
         ChiefStart.FromClosed ->
             Monad.void
                 (orStop =<< relocated what asked.run (Just "chief revived it") worktree)

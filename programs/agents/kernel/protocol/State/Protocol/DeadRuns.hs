@@ -1,4 +1,4 @@
-{- | The user's root runs whose session is gone while the run was not closed.
+{- | The user's root runs whose sessions are gone while the run was not closed.
 Every doubt counts a run as not dead.
 -}
 module State.Protocol.DeadRuns (
@@ -13,6 +13,7 @@ module State.Protocol.DeadRuns (
     outcomeLine,
 ) where
 
+import Data.Foldable (toList)
 import Data.List (isPrefixOf, partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Set qualified as Set
@@ -22,6 +23,7 @@ import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import State.Artifact (AbsPath, absPathText)
 import State.FlowName (LedFlow (Fleet))
 import State.Protocol.ChiefArchive (Kept, PrState (..), Target (..), keptLine)
+import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     Lineage (..),
     Member (Read),
@@ -41,12 +43,12 @@ import State.Protocol.Waiting (
     usersRoots,
  )
 import State.Run.Ask (Question (qid))
-import State.Run.Event (Envelope, Start (..))
+import State.Run.Event (Envelope (..), Event (SessionStarted), Start (..))
 import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
 import State.Run.Stall (lastActivity)
-import State.Show (onOneLine, tshow)
+import State.Show (onOneLine, timeText, tshow)
 import State.Step.Artifact (RunFlow (Leads), Url, urlText)
 import System.FilePath (splitDirectories)
 
@@ -79,16 +81,29 @@ deadRuns now live members = DeadRuns {closable, young}
             | root <- usersRoots members
             , root.state.start.flow /= Leads Fleet
             , Just lead <- [leadOf root.logged]
-            , isGone live lead
+            , isGone live root.logged lead
             , not (Fold.over root.state && lead.session `Set.member` ended)
             ]
     ended = endedIn [root | Read root <- members]
 
--- | Whether these sessions prove that this one does not run.
-isGone :: LiveSessions -> Lead -> Bool
-isGone live lead =
+{- | Whether these sessions prove that none runs which this lead bound the log's
+run by, or which started in the run since: a @/clear@ gives the lead a new
+session, which binds nothing.
+-}
+isGone :: LiveSessions -> NonEmpty Envelope -> Lead -> Bool
+isGone live logged lead =
     maybe False (`isBelow` live.root) lead.transcript
-        && lead.session `notElem` map (.id) live.sessions
+        && not (any ((`elem` startedSince) . (.id)) live.sessions)
+  where
+    -- The bind is itself such a start.
+    startedSince =
+        [ session
+        | Just claim <- [latestClaim logged]
+        , line <- toList logged
+        , line.seq >= claim.seq
+        , SessionStarted _ <- [line.event]
+        , Just session <- [line.session]
+        ]
 
 {- | By their names alone: a path that reaches the directory through a symlink
 is not below it here.
@@ -111,7 +126,7 @@ asJudged judged logged =
 closeWhy :: Target -> Text
 closeWhy judged =
     "chief closed it: its session was gone, and it was quiet since "
-        <> tshow (treeActivity judged.named)
+        <> timeText (treeActivity judged.named)
 
 -- | What the sweep did with a run it judged dead.
 data Outcome

@@ -31,7 +31,7 @@ import State.Protocol.LiveSessions (
  )
 import State.Run.Event (
     Envelope (..),
-    Event (SessionStarted, Stopped),
+    Event (SessionStarted, Stopped, WorktreeMoved),
     Harness (..),
     Session (Session),
     SessionId (..),
@@ -43,7 +43,7 @@ import State.Run.EventGen (absolutePath, inSession, lineOf, runId, start)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (RunId, runIdText)
 import State.Run.RunGen (childLead)
-import State.Run.Trigger (Trigger (ByInit))
+import State.Run.Trigger (StartSource (Clear), Trigger (ByHarness, ByInit))
 import State.Show (tshow)
 import State.Step.Artifact (RunFlow (Leads), runFlowName)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -85,12 +85,18 @@ spec = describe "State.Protocol.DeadRuns" $ do
         ]
             `shouldBe` [([runId "r0"], []), ([], [])]
 
+    it "leaves a run while the session its lead went on in after /clear runs" $
+        [ named (deadRuns now (running [SessionId session]) [cleared])
+        | session <- ["before", "second", "after", "other"]
+        ]
+            `shouldBe` [([runId "r0"], []), ([], []), ([], []), ([runId "r0"], [])]
+
     it "leaves a run whose transcript it cannot place below the directory" $
         closes [quietDay {transcript} | transcript <- outside]
             `shouldBe` ((False, False) <$ outside)
 
     it
-        "takes a run for changed once it is resumed or worked in, not once its session ended"
+        "takes a run for changed once it is resumed, revived or worked in, not once its session ended"
         $ [ asJudged judged (rootOf (logging session event (Read judged.named))).logged
           | judged <- (sweep [quietDay] (membersOf [quietDay])).closable
           , (session, event) <-
@@ -98,9 +104,15 @@ spec = describe "State.Protocol.DeadRuns" $ do
                 , (judged.session, bindAt (Just inside))
                 , (SessionId "other", bindAt (Just inside))
                 , (judged.session, note)
+                , (SessionId "chief", WorktreeMoved (absolutePath "/w") Nothing)
                 ]
           ]
-            `shouldBe` [True, False, False, False]
+            `shouldBe` [True, False, False, False, False]
+
+    it "says since when a run it closes was quiet, in RFC 3339" $
+        map closeWhy (sweep [quietDay] (membersOf [quietDay])).closable
+            `shouldBe` [ "chief closed it: its session was gone, and it was quiet since 2025-11-22T23:00:02.000Z"
+                       ]
 
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog
@@ -138,6 +150,16 @@ spec = describe "State.Protocol.DeadRuns" $ do
             start
             [ (SessionId "first", bindAt (Just inside))
             , (SessionId "second", bindAt (Just inside))
+            ]
+    -- Session "before" was there ahead of the latest bind, and "after" came by /clear.
+    cleared =
+        led
+            (runId "r0")
+            start
+            [ (SessionId "first", bindAt (Just inside))
+            , (SessionId "before", startedBy (ByHarness Clear) (Just inside))
+            , (SessionId "second", bindAt (Just inside))
+            , (SessionId "after", startedBy (ByHarness Clear) (Just inside))
             ]
     outside =
         [ Nothing
@@ -255,13 +277,16 @@ boundBy session name events =
     led (runId name) start (map (session,) (bindAt (Just inside) : events))
 
 bindAt :: Maybe FilePath -> Event
-bindAt transcript =
+bindAt = startedBy (ByInit Nothing)
+
+startedBy :: Trigger -> Maybe FilePath -> Event
+startedBy trigger transcript =
     SessionStarted
         ( Session
             (Harness "claude-code")
             (absolutePath <$> transcript)
             Nothing
-            (ByInit Nothing)
+            trigger
             Nothing
         )
 
