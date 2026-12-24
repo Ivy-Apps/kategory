@@ -17,14 +17,14 @@
    state sql "SELECT run_id, substr(data, 1, 300) AS words FROM events WHERE type IN ('instructed', 'ticket.written', 'task_added') AND (data GLOB '*#<n>[^0-9]*' OR data GLOB '*issues/<n>[^0-9]*')"
    ```
 
-   Only a run that `state report runs` shows as `active` counts, not your own,
-   and only when it means this repo.
+   Only a run with an `agent` row in `chief open` counts, its step not `finished`
+   or `stopped`, and only when it means this repo.
 4. Settle each issue. An `ask` row wins over a `close` row:
 
 | Issue | Do |
 |---|---|
 | about security or data loss | ask |
-| an open PR or an active run names it | ask |
+| an open PR or such a run names it | ask |
 | you are unsure | ask |
 | P0 or P1 | close only when fixed on main, else ask |
 | fixed on main | close, `--reason completed` |

@@ -26,7 +26,9 @@ and waits for the user when chief is unsure.**
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Merge a PR | the approver approved it, its required checks pass, no run holds it | a change made after the approval |
-| End a session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| End a live session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
+| Revive a run | its session is dead; a stopped run was closed by chief | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
 
 - **Only chief acts.** Every command first checks that its session leads a
@@ -40,9 +42,15 @@ and waits for the user when chief is unsure.**
 - **The user can check.** At a plan confirm chief lists its own answers in
   that run beside the plan.
 - **A finished session is ended by default** once its PR is merged. A run
-  that stopped early is shown to the user instead.
+  that stopped early, its session still open, is shown to the user instead.
+- **A dead run is closed without asking**, open questions included, so it never
+  comes back to a list. Closing deletes nothing. Its line names each question,
+  unused answer, open PR and unsaved worktree left behind.
+- **Chief reopens only what chief closed.** The log says when chief did. The
+  run's questions are then open again. Any other stopped run is the user's to
+  reopen.
 - **Chief never closes alone** an issue about security or data loss, or one
-  that an open PR or an active run names. A P0 or P1 closes only when it is
+  that an open PR or an agent at work names. A P0 or P1 closes only when it is
   fixed on main.
 - **A red main** goes to a 10x already at work in that repository. With none, a
   new engineer starts without asking. Merges there wait.
@@ -83,7 +91,8 @@ setting and never dismisses a review.
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
 - A session the user still wanted may end. Its transcript stays, so it can be
-  resumed while Claude Code keeps it.
+  resumed while Claude Code keeps it. A dead run still wanted may be closed
+  after a day: a revive brings it back.
 - Every act can be read later: in the log of the run that asked, in chief's
   run or on GitHub.
 

@@ -67,16 +67,9 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    `<urls> merged to main. Bring main in when it suits you, by rebase or merge,
    as you see fit. Your step does not change. Then state next.` Leave out agents
    that are idle with a clean PR.
-   No row shows an agent at work, so look each time, also when an archive was
-   refused. `state report runs` lists the `active` runs. This query gives their
-   sessions and folders:
-
-   ```bash
-   state sql "SELECT run_id, session_id, json_extract(data, '$.launch_dir') AS folder, max(time) AS started FROM events WHERE type = 'session_started' GROUP BY run_id ORDER BY started DESC LIMIT 50"
-   ```
-
-   Take the active ones whose folder is in that repo, but not your own run. Then
-   Reaching an owner, for a live session only: never revive one for this news.
+   They are the `agent` rows of that repo in `chief open`, busy or idle, whose
+   step is not `finished` or `stopped`. Look each time, also when an archive was
+   refused.
 
 ## Archive
 
