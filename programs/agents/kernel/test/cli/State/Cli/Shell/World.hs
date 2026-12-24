@@ -739,7 +739,7 @@ besideChief world beside = modifyIORef' world $ \w ->
     w
         { live =
             Right . LiveSessions (absolutePath "/home/u/.claude") $
-                LiveSession (SessionId "s1") (absolutePath "/work") Resting Nothing : beside
+                LiveSession (SessionId "s1") Resting Nothing : beside
         }
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.

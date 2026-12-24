@@ -137,7 +137,6 @@ liveSession :: Value -> Parser LiveSession
 liveSession = withObject "session" $ \o ->
     LiveSession
         <$> (o .: "sessionId" >>= maybe (fail "an empty session id") pure . parseSessionId)
-        <*> (o .: "cwd" >>= path)
         <*> (o .:? "question" >>= \asked -> o .: "activity" >>= activityOf asked)
         <*> o .:? "title"
 

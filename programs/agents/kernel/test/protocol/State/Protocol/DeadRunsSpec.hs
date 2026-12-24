@@ -241,7 +241,7 @@ running :: [SessionId] -> LiveSessions
 running ids =
     LiveSessions
         (absolutePath "/config")
-        [LiveSession session (absolutePath "/w") Resting Nothing | session <- ids]
+        [LiveSession session Resting Nothing | session <- ids]
 
 named :: DeadRuns -> ([RunId], [RunId])
 named dead = (map runOf dead.closable, map runOf dead.young)

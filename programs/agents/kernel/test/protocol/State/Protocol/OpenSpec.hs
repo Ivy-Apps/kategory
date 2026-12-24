@@ -302,7 +302,6 @@ live :: Text -> Activity -> LiveSession
 live name activity =
     LiveSession
         { id = SessionId name
-        , cwd = absolutePath "/w"
         , activity
         , title = Nothing
         }

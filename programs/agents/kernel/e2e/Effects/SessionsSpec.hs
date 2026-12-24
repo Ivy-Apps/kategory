@@ -127,6 +127,20 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
 
         told === Right sessions
 
+    it "reads a live session whose working directory is no absolute path" $ \dir -> do
+        program <-
+            stub dir . answering $
+                Answer
+                    0
+                    [ "{\"root\":\"/c\",\"sessions\":["
+                        <> "{\"sessionId\":\"s1\",\"cwd\":\"\",\"activity\":{\"kind\":\"idle\"}}]}"
+                    ]
+                    False
+
+        told <- askLive [("CHIEF_SESSIONS", program)]
+
+        map (.id) . (.sessions) <$> told `shouldBe` Right [SessionId "s1"]
+
     for_
         [ ("no JSON", "oops")
         , ("nothing", "")
@@ -180,7 +194,6 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
     doing activity =
         LiveSession
             { id = SessionId "00000000-0000-4000-8000-000000000001"
-            , cwd = absolutePath "/work"
             , activity
             , title = Nothing
             }
@@ -193,7 +206,6 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.linear 0 4) sessi
     session =
         LiveSession . SessionId
             <$> Gen.text (Range.linear 1 8) Gen.alphaNum
-            <*> genPath
             <*> activity
             <*> Gen.maybe line
     activity =
@@ -214,7 +226,7 @@ liveJson live =
   where
     session one =
         object $
-            ["sessionId" .= sid, "cwd" .= absPathText one.cwd]
+            ["sessionId" .= sid]
                 <> activity one.activity
                 <> ["title" .= title | Just title <- [one.title]]
       where

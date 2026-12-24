@@ -23,7 +23,6 @@ data LiveSessions = LiveSessions
 
 data LiveSession = LiveSession
     { id :: SessionId
-    , cwd :: AbsPath
     , activity :: Activity
     , title :: Maybe Text
     }
