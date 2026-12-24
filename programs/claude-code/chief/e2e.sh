@@ -202,8 +202,9 @@ STATE_SESSION=22222222-2222-4222-8222-222222222222 chief_starts "${new[@]}" --br
 after=$(everything_made)
 [ "$out$after" = "$before" ] || fail "a caller that is not chief made something: $out $after"
 
-# Given: the pull request's branch in a worktree chief did not make.
-pr_worktree=$main/.claude/worktrees/quotes
+# Given: the pull request's branch in a worktree chief did not make, its name a
+# command to tmux. A shell builtin, as tmux kills a slower one before it writes.
+pr_worktree="$main/.claude/worktrees/quotes#(echo >tmux-ran-it)"
 git -C "$main" worktree add -q -b "$pr_branch" "$pr_worktree"
 git -C "$pr_worktree" push -q origin "$pr_branch"
 
@@ -217,6 +218,8 @@ chief_starts "${round[@]}"
 third=${BASH_REMATCH[1]}
 worktree_is "$pr_worktree" "$pr_branch"
 [ "$(<"$STARTED/$third/cwd")" = "$pr_worktree" ] || fail "the round started in $(<"$STARTED/$third/cwd")"
+ran=$(find "$root" -name tmux-ran-it)
+[ -z "$ran" ] || fail "tmux ran the command in the worktree's name: $ran"
 jq -se --arg session "$third" 'any(.[]; .type == "launched" and any(.data[]; . == $session))' \
   "$STARTED/$third/chief-log" >/dev/null || fail "the round started before its launch was logged"
 

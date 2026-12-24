@@ -39,7 +39,7 @@ relay() {
     echo "usage: claude-relay <run> <restart> <prompt>" >&2
     exit 2
   fi
-  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked name tmux_name platform log
+  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked name tmux_name platform log command
   : "${CLAUDE_PID:?claude-relay: run it from the Claude Code session that hands over, which sets CLAUDE_PID}"
   run_dir=$(pwd -P)
   tmux_name="claude-relay-$run-$restart"
@@ -66,8 +66,9 @@ relay() {
   fi
   # Run by the successor's tmux server, as this session's end ends this script.
   log=$(log_file "$tmux_name")
-  tmux -L "$tmux_name" run-shell -b -c "$run_dir" \
-    "$(printf '%q ' "$0" end "$run" "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
+  command="$(printf '%q ' "$0" end "$run" "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
+  command=$(tmux_literal "$command")
+  tmux -L "$tmux_name" run-shell -b -c "$run_dir" "$command"
   echo "claude-relay: started \"$name\" (tmux -L $tmux_name attach); this session ends now"
 }
 

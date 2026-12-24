@@ -11,7 +11,9 @@ source "$2"
 STATE=${STATE:-state}
 
 root=$PWD
-export HOME=$PWD/home XDG_STATE_HOME=$PWD/state CLAUDE_CONFIG_DIR=$PWD/config TMUX_TMPDIR=$PWD/tmux
+# #S is a tmux format, and one printf %q leaves whole: a log path tmux expands
+# is another path.
+export HOME=$PWD/home XDG_STATE_HOME="$PWD/state#S" CLAUDE_CONFIG_DIR=$PWD/config TMUX_TMPDIR=$PWD/tmux
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$CLAUDE_CONFIG_DIR" "$TMUX_TMPDIR"
 fail() {
@@ -123,14 +125,15 @@ tmux -L "claude-relay-$run-1" kill-server
 # Given: the phone's path. A 10x run whose run dir is its own
 # repository, under ~/.10x, started by a lead that a Remote Control server
 # launched in its own bridge-* worktree of a trusted repository, with an
-# origin to fetch main from.
+# origin to fetch main from. The repository's name holds a tmux format.
 unset STATE_SESSION
 git init -q --bare origin.git
-git init -q -b main phone
-git -C phone commit -q --allow-empty -m init
-git -C phone remote add origin "$root/origin.git"
-git -C phone push -q origin main
-phone=$(cd phone && pwd -P)
+phone="$root/phone#{pid}"
+git init -q -b main "$phone"
+git -C "$phone" commit -q --allow-empty -m init
+git -C "$phone" remote add origin "$root/origin.git"
+git -C "$phone" push -q origin main
+phone=$(cd "$phone" && pwd -P)
 git -C "$phone" worktree add -q --detach .claude/worktrees/bridge-cse_x
 bridge=$phone/.claude/worktrees/bridge-cse_x
 jq --arg phone "$phone" '.projects[$phone].hasTrustDialogAccepted = true' "$CLAUDE_CONFIG_DIR/.claude.json" >trusted.json

@@ -83,6 +83,7 @@ start_session() {
   local dir=$1 tmux_name=$2 platform=$3
   shift 3
   local -a scope=() cleared=() command=()
+  dir=$(tmux_literal "$dir")
   if [ "$platform" = linux-systemd ]; then
     # Its own expansion would put a variable's value in a prompt that names it.
     scope=(systemd-run --user --scope --collect --quiet --expand-environment=no
@@ -95,6 +96,15 @@ start_session() {
   env "${cleared[@]}" CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 \
     "${scope[@]}" tmux -L "$tmux_name" new-session -d -s "$tmux_name" -c "$dir" -x 200 -y 50 \
     "${command[@]}"
+}
+
+# tmux_literal <text>: <text> for an argument tmux expands as a format, where a
+# folder named d#(cmd) would run cmd and be another folder. Such are the -c and
+# -s of new-session and the command of run-shell; -L, -t and run-shell's -c are
+# not, and our tmux names are made of ids, with no # in them. Not covered: tmux
+# keeps a # before a [ as it is, so doubled there it stays two.
+tmux_literal() {
+  printf '%s\n' "${1//\#/\#\#}"
 }
 
 # tmux_runs <tmux name>: whether the session start_session gave that name is open.
