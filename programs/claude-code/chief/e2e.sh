@@ -1,13 +1,15 @@
 # shellcheck shell=bash
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
-# launch, a revive, a round and four refusals, with a fake Claude Code as the
-# agent and a fake gh that knows one pull request. Called with the chief to
-# test and ../test-support/bind.sh; `state`, `state-hook`, claude-sessions,
+# launch, a revive, a round and four refusals, then the admin session opened and
+# closed, with a fake Claude Code as the agent and a fake gh that knows one pull
+# request. Called with the chief to test, ../test-support/bind.sh and the folder
+# that chief opens its admin session in; `state`, `state-hook`, claude-sessions,
 # run-id, git, tmux and jq on PATH.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
 source "$2"
+admin_folder=$3
 
 root=$PWD
 export HOME=$root/home XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/xdg-config XDG_CACHE_HOME=$root/xdg-cache
@@ -269,3 +271,92 @@ after=$(everything_made)
 
 tmux -L "chief-${third:0:8}" kill-server
 tmux -L "chief-$run" kill-server
+
+# admin <args>: runs `chief admin`, setting `out` and `code`.
+admin() {
+  code=0
+  out=$("$chief" admin "$@" 2>"$root/stderr") || code=$?
+}
+# admin_notes: how many notes on the admin session chief's log holds.
+admin_notes() {
+  state dump "$CHIEF_RUN" | grep -c '"admin-session"' || true
+}
+# instructed <words> [flag...]: the seq of a line of the user in chief's log.
+instructed() {
+  local words=$1
+  shift
+  state record instructed permission "$words" "$@" >/dev/null
+  state dump "$CHIEF_RUN" | jq -s 'map(select(.type == "instructed")) | last | .seq'
+}
+
+# Given: the user trusts the admin folder, asked for a deploy, then said it
+# anew in other words.
+jq --arg dir "$admin_folder" '.projects[$dir].hasTrustDialogAccepted = true' "$CLAUDE_CONFIG_DIR/.claude.json" >trusting
+mv trusting "$CLAUDE_CONFIG_DIR/.claude.json"
+stale=$(instructed "deploy it tomorrow")
+order=$(instructed "deploy it now; \"all\" of it" --replaces "$stale")
+
+# When: chief opens the admin session on the line that no longer holds.
+before=$(everything_made)
+admin --order "$stale" "/deploy all"
+
+# Then: it is refused, and nothing is logged or started.
+[ "$code" = 2 ] || fail "an admin session on a replaced line exited $code"
+grep -qF "no instruction in force" "$root/stderr" || fail "a replaced line gave another reason"
+after=$(everything_made)
+notes=$(admin_notes)
+[ "$out$after$notes" = "${before}0" ] || fail "a replaced line made something: $out $after, $notes notes"
+
+# When: on the one that holds.
+admin --order "$order" "/deploy all"
+
+# Then: the session runs in the admin folder, chief's prompt first and the
+# user's words in it, and chief's log named it before it started.
+[ "$code" = 0 ] || fail "chief admin exited $code"
+[[ $out =~ ^'chief: opened the admin session '([0-9a-f-]{36})" in $admin_folder"$ ]] || fail "chief admin printed: $out"
+admin_session=${BASH_REMATCH[1]}
+claude-sessions alive "$admin_session" >/dev/null || fail "the admin session does not run"
+[ "$(<"$STARTED/$admin_session/cwd")" = "$admin_folder" ] || fail "the admin session started in $(<"$STARTED/$admin_session/cwd")"
+[[ $(<"$STARTED/$admin_session/args") == *$'--remote-control\nadmin\n/deploy all \n'*'deploy it now; "all" of it'* ]] ||
+  fail "the admin session got: $(<"$STARTED/$admin_session/args")"
+grep '"admin-session"' "$STARTED/$admin_session/chief-log" | grep -qF "$admin_session" ||
+  fail "the admin session started before it was logged"
+
+# When: chief opens a second one.
+before=$(everything_made)
+admin --order "$order" "/deploy all"
+
+# Then: it is refused, and nothing is logged or started.
+[ "$code" = 2 ] || fail "a second admin session exited $code"
+grep -qF "still open in tmux: chief-admin" "$root/stderr" || fail "a second admin session gave another reason"
+after=$(everything_made)
+notes=$(admin_notes)
+[ "$out$after$notes" = "${before}1" ] || fail "a second admin session made something: $out $after, $notes notes"
+
+# When: chief closes it in its turn.
+admin --close
+
+# Then: it is refused, and the session runs on.
+[ "$code$out" = 2 ] || fail "a close of a busy admin session exited $code: $out"
+grep -qF "is not idle but busy" "$root/stderr" || fail "a close of a busy admin session gave another reason"
+claude-sessions alive "$admin_session" >/dev/null || fail "a refused close ended the admin session"
+
+# When: its turn is over, and chief closes it.
+registered=$(grep -lF "$admin_session" "$CLAUDE_CONFIG_DIR/sessions"/*.json)
+jq '.status = "idle"' "$registered" >idle
+mv idle "$registered"
+admin --close
+
+# Then: it is over, and its close logged.
+[ "$code" = 0 ] || fail "chief admin --close exited $code"
+[ "$out" = "chief: closed the admin session $admin_session" ] || fail "chief admin --close printed: $out"
+# shellcheck disable=SC2310 # a predicate
+dead "$admin_session" || fail "the closed admin session still runs"
+notes=$(admin_notes)
+[ "$notes" = 2 ] || fail "$notes notes after an open and a close"
+
+# When: chief closes it again. Then: none is open, and nothing more is logged.
+admin --close
+[ "$code$out" = "0chief: no admin session is open" ] || fail "a close with none open exited $code: $out"
+notes=$(admin_notes)
+[ "$notes" = 2 ] || fail "a close with none open was logged"
