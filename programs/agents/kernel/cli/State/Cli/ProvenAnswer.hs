@@ -21,6 +21,7 @@ import State.Protocol.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
     NotOpen (..),
+    PlanUnread (..),
     Refusal (..),
  )
 import State.Protocol.Record (commented)
@@ -72,18 +73,25 @@ refused qid held claim =
                 <> case claim.from of
                     UsersOwnLine -> " among the user's own words in chief's run"
                     FileOnMain path -> " in " <> pathText path <> " on origin's main"
+        NoPermission ->
+            "no line of a permission of the user's in force holds the quote "
+                <> quoted (quoteText claim.quote)
+        FileForPlan ->
+            "a plan's confirm takes no --file, only a line of a permission of the user's"
+        PlanNotRead NotRegistered -> "its run registered no plan"
+        PlanNotRead (Unreadable path) -> "its plan file cannot be read: " <> pathShown path
 
 noRepo :: QId -> Failure
 noRepo qid = no qid "its run names no repo, so no file can prove it"
 
 worktreeGone :: QId -> AbsPath -> Failure
-worktreeGone qid top = no qid ("its run's worktree is gone: " <> topText top)
+worktreeGone qid top = no qid ("its run's worktree is gone: " <> pathShown top)
 
 otherRepo :: QId -> AbsPath -> Repo -> Failure
 otherRepo qid top repo =
     no
         qid
-        ("the origin of " <> topText top <> " is not its run's repo, " <> repoText repo)
+        ("the origin of " <> pathShown top <> " is not its run's repo, " <> repoText repo)
 
 -- | An outage: the same command may pass once git reaches origin.
 notFetched :: QId -> Text -> Failure
@@ -94,8 +102,8 @@ notFetched qid why =
         ("origin's main could not be read: " <> why)
         (pure "run the same state answer again once git reaches origin")
 
-topText :: AbsPath -> Text
-topText = Text.pack . absPathText
+pathShown :: AbsPath -> Text
+pathShown = Text.pack . absPathText
 
 no :: QId -> Text -> Failure
 no qid why =

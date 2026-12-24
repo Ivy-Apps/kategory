@@ -588,7 +588,7 @@ asksWhich qid kind from =
 yesOn :: Maybe Basis -> Proposal
 yesOn basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
 
--- | Who decided an answer: every case, a proof of either source.
+-- | Who decided an answer: every case, a proof of every source.
 genDecider :: Gen Decider
 genDecider =
     Gen.choice
@@ -602,6 +602,7 @@ genProofSource :: Gen ProofSource
 genProofSource =
     Gen.choice
         [ InstructedLine <$> genSeq
+        , PermittedPlan <$> genSeq <*> (sha256Of <$> Gen.bytes (Range.linear 0 32))
         , RepoFile <$> genRepo <*> genSha <*> Review.genPath <*> Review.genLine
         ]
 

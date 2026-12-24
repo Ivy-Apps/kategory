@@ -126,6 +126,7 @@ import State.Artifact (
     pathText,
     register,
     resnapshot,
+    sha256Of,
     snapshotted,
     uriText,
     urlKindText,
@@ -4962,9 +4963,14 @@ provenFor chief claim picked relay = do
             | otherwise -> do
                 startedThere <-
                     maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
+                plan <-
+                    maybe
+                        (pure (Left ProvenAnswer.NotRegistered))
+                        planNow
+                        (ProvenAnswer.planPath root)
                 let judged searched =
                         ProvenAnswer.prove
-                            Evidence {chief = own, root, startedThere, searched}
+                            Evidence {chief = own, root, startedThere, searched, plan}
                             qid
                             picked
                             claim.quote
@@ -4974,14 +4980,17 @@ provenFor chief claim picked relay = do
                             (\proven -> (proven.proof, Just proven.line))
                 (>>= said . judged) <$> case claim.from of
                     ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
-                    -- 'prove' looks for the quote last: any other refusal needs no fetch.
+                    -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
                     ProvenAnswer.FileOnMain path
-                        | Left refusal <- judged ProvenAnswer.InstructedLines
-                        , refusal /= ProvenAnswer.QuoteNotFound ->
-                            pure (Right ProvenAnswer.InstructedLines)
-                        | otherwise -> fileOnMain qid root path
+                        | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
+                            fileOnMain qid root path
+                        | otherwise -> pure (Right ProvenAnswer.FileUnread)
   where
     qid = relay.question.qid
+    planNow path =
+        FileSystem.readContents path <&> \case
+            Readable bytes -> Right (sha256Of bytes)
+            Unreadable -> Left (ProvenAnswer.Unreadable path)
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not

@@ -1123,7 +1123,7 @@ commandInfo steps scope argv =
                         ( textOption
                             "quote"
                             "<line>"
-                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed"
+                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. An engineer's confirm of its plan takes only a line of a permission of the user's"
                         )
                     <*> optional
                         ( textOption
