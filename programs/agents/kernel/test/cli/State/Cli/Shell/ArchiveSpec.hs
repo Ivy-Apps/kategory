@@ -834,6 +834,23 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 `shouldSatisfy` Text.isPrefixOf ("closed " <> agent <> ": worktree /agent stays locked: ")
             locksOf world >>= (`shouldBe` [agentWorktree]) . Map.keys
 
+        it "names the work a closed run's child holds, and the child's worktree" $ \world -> do
+            agent <- agentOf world []
+            addWorktree world childWorktree
+            _ <- asAgent world (untaskedChild world agent)
+            putFile world "/child-work/new.txt" "x"
+            quietFor 25 world
+
+            swept <- succeeded =<< state world sweep
+
+            swept
+                `shouldBe` [ "closed "
+                                <> agent
+                                <> ": worktree /child-work: it holds work that is nowhere else: it holds files: ?? /child-work/new.txt"
+                           , reviveFix
+                           ]
+            locksOf world >>= (`shouldBe` Map.empty)
+
         for_
             [ ("nobody", unlocked, [])
             ,
