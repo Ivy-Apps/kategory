@@ -76,7 +76,7 @@ import State.Run.Id (RunId)
 import State.Run.Lifecycle (Effect (..), Standing (..), effectOf)
 import State.Run.Observation (
     Observation (SessionEnded),
-    SessionEndReason (EndedByChiefsClose),
+    SessionEndReason (..),
  )
 import State.Run.Trigger (Trigger (..))
 import State.Run.Wake (sinceArmed)
@@ -525,7 +525,13 @@ endClosedIn logged session =
 -- | The end of a session as chief closes its dead run.
 isClosing :: Envelope -> Bool
 isClosing line = case line.event of
-    Observed (SessionEnded reason _) -> reason == EndedByChiefsClose
+    Observed (SessionEnded reason _) -> case reason of
+        EndedByChiefsClose -> True
+        EndedByClear -> False
+        EndedByResume -> False
+        EndedByLogout -> False
+        EndedByExit -> False
+        EndedOtherwise -> False
     _ -> False
 
 -- | Each end of a session this log holds, and its seq.
