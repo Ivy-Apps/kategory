@@ -29,7 +29,6 @@ import State.Protocol.PullGen (
     at,
     headSha,
     mainSha,
-    someone,
  )
 import State.Protocol.PullGen qualified as PullGen
 import State.Protocol.PullReply
@@ -40,9 +39,9 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Protocol.Pull.Query" $ do
     describe "the query" $ do
-        it "asks for each PR by its number, 50 at most in one request" $ do
+        it "asks for each PR by its number, 20 at most in one request" $ do
             let queries = pullsQueries (Repo "acme" "api") (1 :| [2 .. 120])
-            fmap (length . (.numbers)) queries `shouldBe` 50 :| [50, 20]
+            fmap (length . (.numbers)) queries `shouldBe` 20 :| [20, 20, 20, 20, 20]
             foldMap (NonEmpty.toList . (.numbers)) queries `shouldBe` [1 .. 120]
             for_ queries $ \query ->
                 Text.count ": pullRequest(number: " query.request.document
@@ -69,7 +68,7 @@ spec = describe "State.Protocol.Pull.Query" $ do
                     ( UpForMerge
                         OpenFacts
                             { branch = Branch "fix/a"
-                            , mergeability = Mergeable
+                            , mergeability = Barred ByRule
                             , checks =
                                 [ ciRun Passed
                                 , Reported "deploy" CommitStatus (Just (at 60)) Unfinished
@@ -85,19 +84,20 @@ spec = describe "State.Protocol.Pull.Query" $ do
                                 , Said Nothing (at 40) (Just (at 45)) ["Hello"]
                                 ]
                             , saidSince = Nothing
-                            , cutReviews = []
                             , pushes = [(agent, at 50)]
                             , baseChanged = Just (at 30)
                             }
                     )
         it "reads a merged PR though its mergeability is unknown" $
             stageOf
-                (with ["state" .= t "MERGED", "mergedAt" .= at 300, "mergeable" .= t "UNKNOWN"])
+                ( with
+                    ["state" .= t "MERGED", "mergedAt" .= at 300, "mergeStateStatus" .= t "UNKNOWN"]
+                )
                 `shouldBe` Right (MergedAt (at 300))
         it
             "reads a closed PR, a draft and one on another base, though nobody knows if they merge"
             $ map
-                (stageOf . with . (("mergeable" .= t "UNKNOWN") :))
+                (stageOf . with . (("mergeStateStatus" .= t "UNKNOWN") :))
                 [["state" .= t "CLOSED"], ["isDraft" .= True], ["baseRefName" .= t "epic/x"]]
                 `shouldBe` [Right ClosedUnmerged, Right InDraft, Right (BasedOn (Branch "epic/x"))]
         it "reads a PR on another base as that, merged, closed or a draft" $
@@ -122,8 +122,17 @@ spec = describe "State.Protocol.Pull.Query" $ do
                     (with ["statusCheckRollup" .= rollup [runNode "COMPLETED" (Just "FAILURE") scan]])
                 )
                 `shouldBe` Right (Just [scan])
-        it "refuses an open PR whose mergeability GitHub has not computed" $
-            stageOf (with ["mergeable" .= t "UNKNOWN"]) `shouldSatisfy` isLeft
+        it
+            "maps every merge state GitHub gives an open PR, and refuses one not computed or new"
+            $ do
+                let mergeabilityOf state =
+                        either (const Nothing) (fmap (.mergeability) . openOf) $
+                            stageOf (with ["mergeStateStatus" .= t state])
+                map mergeabilityOf ["CLEAN", "UNSTABLE", "HAS_HOOKS"]
+                    `shouldBe` replicate 3 (Just Mergeable)
+                map mergeabilityOf ["DIRTY", "BEHIND", "BLOCKED"]
+                    `shouldBe` map Just [Conflicted, Barred BehindMain, Barred ByRule]
+                map mergeabilityOf ["UNKNOWN", "NEW"] `shouldBe` [Nothing, Nothing]
         it "reads a commit nothing ran on as one with no checks" $
             fmap checksOf (stageOf (with ["statusCheckRollup" .= Null]))
                 `shouldBe` Right (Just [])
@@ -153,43 +162,18 @@ spec = describe "State.Protocol.Pull.Query" $ do
                     )
                 )
                 `shouldBe` Right (Just (at 85))
-        it "names the author of each review left out, as far as GitHub names them" $ do
-            let cutTo total authors =
-                    cutOf <$> stageOf (with (reviewsCut total authors [approvalWords]))
-            cutTo 1 [approver] `shouldBe` Right (Just [])
-            cutTo 3 [someone, Login "eve", approver]
-                `shouldBe` Right (Just [Just someone, Just (Login "eve")])
-            cutTo 3 [someone] `shouldBe` Right (Just [Just someone, Nothing])
-        it "names the author of a review with more inline comments than a page" $
-            fmap
-                cutOf
-                ( stageOf
-                    ( with
-                        ( reviews
-                            [reviewNode (Just approver) (at 100) "" (cut "hasNextPage") [(Nothing, "Hm.")]]
-                        )
-                    )
-                )
-                `shouldBe` Right (Just [Just approver])
-        it "blocks an approved PR when a review of the approver was left out" $ do
-            let withOlder who =
-                    stateOf
-                        (with (reviewsCut 3 [who, approver, agent] [approvalWords, agentReply]))
-            withOlder approver `shouldBe` Right (Commented (at 100))
-            withOlder someone `shouldBe` Right ChecksRunning
         it "blocks a PR whose approver edited an inline comment after the approval" $ do
             let editedAt seconds =
                     with
-                        ( reviews
+                        [ reviews
                             [ reviewNode
                                 (Just approver)
                                 (at 100)
                                 ""
-                                page
                                 [(Just (at seconds), "Do not merge.")]
                             , agentReply
                             ]
-                        )
+                        ]
             stateOf (editedAt 120) `shouldBe` Right (Commented (at 120))
             stateOf (editedAt 105) `shouldBe` Right ChecksRunning
         it "blocks an approved PR when a left out comment may be edited since" $ do
@@ -201,9 +185,9 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 saidOf
                 ( stageOf
                     ( with
-                        ( reviews [reviewNode (Just approver) (at 100) "" page []]
-                            <> ["comments" .= page []]
-                        )
+                        [ reviews [reviewNode (Just approver) (at 100) "" []]
+                        , "comments" .= page []
+                        ]
                     )
                 )
                 `shouldBe` Right (Just [])
@@ -304,9 +288,6 @@ stateOf node = do
 sinceOf :: Stage -> Maybe UTCTime
 sinceOf = openOf >=> (.saidSince)
 
-cutOf :: Stage -> Maybe [Maybe Login]
-cutOf = fmap (.cutReviews) . openOf
-
 opinionsOf :: Stage -> Maybe [Opinion]
 opinionsOf = fmap (.opinions) . openOf
 
@@ -373,20 +354,20 @@ with changed = object (fields <> changed)
         , "baseRefName" .= t "main"
         , "headRefName" .= t "fix/a"
         , "headRefOid" .= shaText headSha
-        , "mergeable" .= t "MERGEABLE"
+        , "mergeStateStatus" .= t "BLOCKED"
         , "mergedAt" .= Null
         , "statusCheckRollup" .= rollup [ciNode, statusNode "PENDING" deploy]
         , "latestOpinionatedReviews" .= page [opinionNode "APPROVED" PullGen.approval]
         , "comments" .= page [commentNode (ghostSaid 40 45)]
         , basesChanged [at 30]
         , suites [(Just agent, at 50), (Nothing, at 51)]
+        , reviews [approvalWords, agentReply]
         ]
-            <> reviews [approvalWords, agentReply]
 
 -- | The approval again, as the list of reviews has it, and the agents' reply in its thread.
 approvalWords, agentReply :: Value
-approvalWords = reviewNode (Just approver) (at 100) "Nice." page [(Nothing, "Rename this?")]
-agentReply = reviewNode (Just agent) (at 110) "" page [(Nothing, "Done.")]
+approvalWords = reviewNode (Just approver) (at 100) "Nice." [(Nothing, "Rename this?")]
+agentReply = reviewNode (Just agent) (at 110) "" [(Nothing, "Done.")]
 
 -- | A comment of an account since deleted, written and edited then.
 ghostSaid :: Integer -> Integer -> Said

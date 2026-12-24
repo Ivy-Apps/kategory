@@ -3,7 +3,7 @@ module State.Protocol.PullSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
-import Hedgehog (annotate, assert, cover, forAll, (===))
+import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Protocol.Pull
@@ -32,36 +32,46 @@ spec = describe "State.Protocol.Pull" $ do
             [ownedBy (OnHold hold) (pull (UpForMerge approvable)) | hold <- [minBound ..]]
                 `shouldBe` map Held [SomeoneAtWork, RunUnreadable, SessionUnreadable]
 
+        it "is approved while a check runs or failed that nobody requires" $
+            [ isApproved
+                ( settled
+                    NobodyAtWork
+                    (Approver approver)
+                    repo {required = []}
+                    (pull (UpForMerge approvable {checks = [check "check" outcome]}))
+                )
+            | outcome <- [Unfinished, Cancelled, Failed]
+            ]
+                `shouldBe` [True, True, True]
+
     describe "checks" $ do
-        it "are red when a required one failed or was cancelled" $ do
-            open approvable {checks = [check "ci-ok" Failed]} `shouldBe` Red ("ci-ok" :| [])
-            open approvable {checks = [check "ci-ok" Cancelled]}
-                `shouldBe` Red ("ci-ok" :| [])
-        it "are not red for a failed one nobody requires" $
-            isApproved
-                (open approvable {checks = [check "ci-ok" Passed, check "lint" Failed]})
-                `shouldBe` True
-        it "all count when none is required" $ do
+        it "are red when a required one failed or was cancelled" $
+            [ open (blocked [check "ci-ok" outcome, check "lint" Failed] approvable)
+            | outcome <- [Failed, Cancelled]
+            ]
+                `shouldBe` replicate 2 (Red ("ci-ok" :| []))
+        it "all count when none is required, until the approval" $ do
             let bare facts =
                     settled
                         NobodyAtWork
                         (Approver approver)
                         repo {required = []}
                         (pull (UpForMerge facts))
-            bare approvable {checks = [check "lint" Failed, check "docs" Cancelled]}
-                `shouldBe` Red ("docs" :| ["lint"])
-            bare approvable {checks = [check "lint" Unfinished]} `shouldBe` ChecksRunning
-            bare approvable {checks = []} `shouldBe` NoRequiredCheck
+                failed = blocked [check "lint" Failed, check "docs" Cancelled] approvable
+            bare failed {opinions = []} `shouldBe` Red ("docs" :| ["lint"])
+            bare approvable {opinions = [], checks = [check "lint" Unfinished]}
+                `shouldBe` ChecksRunning
+            bare failed `shouldBe` Blocked ByRule
         it "run while a required one is unfinished, or is missing beside one that runs" $ do
-            open approvable {checks = [check "ci-ok" Unfinished]} `shouldBe` ChecksRunning
-            open approvable {checks = [check "lint" Unfinished]} `shouldBe` ChecksRunning
+            open (blocked [check "ci-ok" Unfinished] approvable) `shouldBe` ChecksRunning
+            open (blocked [check "lint" Unfinished] approvable) `shouldBe` ChecksRunning
         it "miss a required one when nothing runs" $
-            open approvable {checks = [check "lint" Passed]}
+            open (blocked [check "lint" Passed] approvable)
                 `shouldBe` CheckMissing ("ci-ok" :| [])
         it "take a required one from its app alone, when it names one" $ do
             let status = Reported "ci-ok" CommitStatus (Just (at 60)) Passed
                 stranger = Reported "ci-ok" (CheckRun (Just 1) Nothing Nothing) (Just (at 60)) Passed
-            open approvable {checks = [status, stranger]}
+            open (blocked [status, stranger] approvable)
                 `shouldBe` CheckMissing ("ci-ok" :| [])
             gating [Required "ci-ok" Nothing] [status, stranger]
                 `shouldBe` [("ci-ok", Outcome Passed)]
@@ -97,17 +107,19 @@ spec = describe "State.Protocol.Pull" $ do
                 `shouldBe` map
                     (\outcome -> [("ci-ok", Outcome outcome)])
                     [Passed, Failed, Failed, Failed]
-        it
-            "of the default branch hold back an approved PR once failed, not while pending or cancelled"
-            $ do
-                let onMain outcome =
-                        settled
-                            NobodyAtWork
-                            (Approver approver)
-                            repo {mainChecks = [check "ci-ok" outcome]}
-                            (pull (UpForMerge approvable))
-                onMain Failed `shouldBe` MainRed
-                map (isApproved . onMain) [Unfinished, Cancelled] `shouldBe` [True, True]
+        it "make the default branch red once failed, not while pending or cancelled" $
+            [ mainRed repo {required, mainChecks = [check "ci-ok" outcome]}
+            | required <- [[ciOk], []]
+            , outcome <- [Failed, Unfinished, Cancelled]
+            ]
+                `shouldBe` [True, False, False, True, False, False]
+
+    describe "a merge GitHub refuses" $ do
+        it "is blocked, and says why, when no required check explains it" $
+            [open approvable {mergeability = Barred block} | block <- [minBound ..]]
+                `shouldBe` map Blocked [BehindMain, ByRule]
+        it "is no news before the approval" $
+            open approvable {mergeability = Barred ByRule, opinions = []} `shouldBe` Ready
 
     describe "an approval" $ do
         it "is missing until the approver gives one that names a commit" $ do
@@ -164,10 +176,15 @@ spec = describe "State.Protocol.Pull" $ do
         it "take the head as pushed when a suite first saw it" $
             open wanting {pushes = [(agent, at 50), (agent, at 101)]}
                 `shouldBe` ChangesRequested (at 100)
-        it "are a comment to answer, with or without an approval" $ do
-            open approvable {said = [says approver 100]} `shouldBe` Commented (at 100)
+        it "are a comment to answer, after an approval or without one" $ do
+            open approvable {said = [says approver 101]} `shouldBe` Commented (at 101)
+            open (blocked [check "ci-ok" Failed] approvable) {said = [says approver 101]}
+                `shouldBe` Commented (at 101)
             open approvable {opinions = [], said = [says approver 70]}
                 `shouldBe` Commented (at 70)
+        it "go with the approved state when written in the approval itself" $
+            open approvable {said = [says approver 100]}
+                `shouldBe` Approved (Approval approvedSha (at 100)) [says approver 100]
         it "count from their last edit" $
             open approvable {said = [(says approver 10) {edited = Just (at 101)}]}
                 `shouldBe` Commented (at 101)
@@ -181,12 +198,8 @@ spec = describe "State.Protocol.Pull" $ do
             open approvable {said = [says approver 99, says approver 100, says agent 101]}
                 `shouldBe` Approved (Approval approvedSha (at 100)) [says approver 100]
         it "are a comment to answer when GitHub left out some since the approval" $
-            [open approvable {saidSince = Just (at time)} | time <- [99, 100]]
-                `shouldBe` [open approvable, Commented (at 100)]
-        it "are a comment as of the last known one when a review of theirs was cut" $ do
-            let cut said = open approvable {said, cutReviews = [Just approver]}
-            cut [] `shouldBe` Commented (at 100)
-            cut [says approver 200, says agent 201] `shouldBe` Commented (at 200)
+            [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
+                `shouldBe` [open approvable, Commented (at 101)]
 
     describe "approved" $ do
         it "needs every gate: weaken any one and it is gone" . hedgehog $ do
@@ -204,6 +217,48 @@ spec = describe "State.Protocol.Pull" $ do
                 let (owner, who, facts', stage) = weaken facts green
                 assert (not (isApproved (settled owner who facts' (pull stage))))
 
+        it "is every PR approved that GitHub merges, and no other" . hedgehog $ do
+            (facts, green) <- forAll genApprovable
+            mergeability <- forAll genMergeability
+            checks <- forAll genChecks
+            let state = settledBy facts green {mergeability, checks}
+            cover 20 "merged by GitHub" (mergeability == Mergeable)
+            isApproved state === (mergeability == Mergeable)
+
+        it "does not turn on a check nobody requires" . hedgehog $ do
+            (facts, green) <- forAll genApprovable
+            mergeability <- forAll genMergeability
+            ci <- forAll Gen.enumBounded
+            let withOthers = do
+                    others <- filter ((/= "ci-ok") . (.name)) <$> forAll genChecks
+                    pure . settledBy facts {required = [ciOk]} $
+                        green {mergeability, checks = check "ci-ok" ci : others}
+            one <- withOthers
+            other <- withOthers
+            one === other
+
+        it "is never reached, nor held, without an approval that counts" . hedgehog $ do
+            (facts, green) <- forAll genApprovable
+            mergeability <- forAll genMergeability
+            checks <- forAll genChecks
+            opinions <-
+                forAll . Gen.element $
+                    [ []
+                    , [approval {verdict = WantsChanges}]
+                    , [Opinion (Just someone) Approves (at 100) (Just approvedSha)]
+                    , [Opinion (Just approver) Approves (at 100) Nothing]
+                    ]
+            owner <-
+                forAll (Gen.element (NobodyAtWork : map OnHold [minBound ..]))
+            let state =
+                    settled owner (Approver approver) facts . pull . UpForMerge $
+                        green {mergeability, checks, opinions}
+            annotateShow state
+            assert $ case state of
+                Approved {} -> False
+                Held _ -> False
+                _ -> True
+
         it "never survives later words of the approver without a later answer"
             . hedgehog
             $ do
@@ -217,6 +272,19 @@ spec = describe "State.Protocol.Pull" $ do
                             (pull (UpForMerge green {said = more <> green.said}))
                 with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
+
+settledBy :: RepoFacts -> OpenFacts -> PullState
+settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
+
+genMergeability :: Gen Mergeability
+genMergeability =
+    Gen.element [Mergeable, Conflicted, Barred BehindMain, Barred ByRule]
+
+genChecks :: Gen [Reported]
+genChecks =
+    Gen.list
+        (Range.linear 0 4)
+        (check <$> Gen.element ["ci-ok", "lint", "docs"] <*> Gen.enumBounded)
 
 type World = (OwnerAtWork, Approver, RepoFacts, Stage)
 
@@ -240,12 +308,6 @@ weakened =
         , \facts green ->
             (NobodyAtWork, Approver approver, facts {viewer = approver}, UpForMerge green)
         )
-    , ("no required check", inRepo (\facts -> facts {required = []}))
-    ,
-        ( "one more required check"
-        , inRepo (\facts -> facts {required = Required "e2e" Nothing : facts.required})
-        )
-    , ("main red", inRepo (\facts -> facts {mainChecks = [check "ci-ok" Failed]}))
     ,
         ( "merged"
         , \facts _ -> (NobodyAtWork, Approver approver, facts, MergedAt (at 0))
@@ -256,22 +318,9 @@ weakened =
         , \facts _ -> (NobodyAtWork, Approver approver, facts, BasedOn (Branch "epic/x"))
         )
     , ("draft", \facts _ -> (NobodyAtWork, Approver approver, facts, InDraft))
+    , ("behind main", onPull (\green -> green {mergeability = Barred BehindMain}))
+    , ("a rule", onPull (\green -> green {mergeability = Barred ByRule}))
     , ("conflict", onPull (\green -> green {mergeability = Conflicted}))
-    , ("no check", onPull (\green -> green {checks = []}))
-    ,
-        ( "check failed again"
-        , onPull
-            ( \green ->
-                green {checks = (check "ci-ok" Failed) {started = Just (at 61)} : green.checks}
-            )
-        )
-    ,
-        ( "check runs again"
-        , onPull
-            ( \green ->
-                green {checks = (check "ci-ok" Unfinished) {started = Nothing} : green.checks}
-            )
-        )
     , ("no opinion", onPull (\green -> green {opinions = []}))
     ,
         ( "changes wanted"
@@ -284,18 +333,9 @@ weakened =
             (\green -> green {opinions = [Opinion (Just approver) Approves (at 100) Nothing]})
         )
     , ("base changed", onPull (\green -> green {baseChanged = Just (at 100)}))
-    , ("words left out", onPull (\green -> green {saidSince = Just (at 100)}))
-    ,
-        ( "a review of the approver left out"
-        , onPull (\green -> green {cutReviews = Just (Login "Ana") : green.cutReviews})
-        )
-    ,
-        ( "a review of nobody knows whom left out"
-        , onPull (\green -> green {cutReviews = Nothing : green.cutReviews})
-        )
+    , ("words left out", onPull (\green -> green {saidSince = Just (at 101)}))
     ]
   where
-    inRepo change facts green = (NobodyAtWork, Approver approver, change facts, UpForMerge green)
     onPull change facts green = (NobodyAtWork, Approver approver, facts, UpForMerge (change green))
 
 open :: OpenFacts -> PullState
