@@ -16,7 +16,6 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
@@ -818,11 +817,9 @@ sweptAsResumed world agent asked = do
 -- | The process killed as git is asked for the lock of this worktree.
 killedAtLockOf :: (Git :> es) => FilePath -> Eff es ExitCode -> Eff es ExitCode
 killedAtLockOf place program =
-    interpose
-        ( \env -> \case
-            LockAt path | path == place -> throwIO ThreadKilled
-            other -> passthrough env other
-        )
+    asGitIsAsked
+        (\case LockAt path -> path == place; _ -> False)
+        (throwIO ThreadKilled)
         program
         `catch` \(_ :: AsyncException) -> pure (ExitFailure 143)
 
