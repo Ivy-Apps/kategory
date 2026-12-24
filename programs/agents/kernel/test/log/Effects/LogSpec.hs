@@ -76,6 +76,8 @@ import State.Run.Event (
     Shape (..),
     Source (..),
     Start (..),
+    Stop (..),
+    StopReason (..),
     TaskId (..),
     Url (..),
     runIdText,
@@ -399,6 +401,13 @@ contract on = do
                 pure (before == still, before < after)
 
             (none, moved) `shouldBe` (Nothing, (True, True))
+
+    it "lists the active runs with no parent run: no stopped one and no child" $ do
+        let stop = envelope top 2 (Stopped (Stop Blocked "done"))
+        found <-
+            backend [started other, childOf other child, started top, stop] Log.activeRoots
+
+        found `shouldBe` [other]
 
     it "lists a run with no parent run whose log it cannot read" $ do
         found <- on shipped [started top, started other] [appended unknownRow] Log.roots

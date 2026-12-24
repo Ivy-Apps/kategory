@@ -1,29 +1,344 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs, and a masked failure fails the assertion around it
-# chief close-issue, watch, merge and what every command shares, assembled as
-# default.nix splices it. `state` is a double that prints its arguments.
-# archive.bats covers chief archive.
+# chief, assembled as default.nix splices it. Doubles for what is outside it:
+# `state` answers `chief start` with the file $PLANNED and close-issue with its
+# arguments, tmux keeps each session as a file in $TMUX_SESSIONS, and
+# claude-sessions reads a session's exit code from $ALIVE/<id>, 1 when there is
+# none. The first two record their calls. archive.bats covers chief archive.
 
 load ../../shell-check/test_helper
 
+new_id=11111111-aaaa-4aaa-8aaa-111111111111
+old_id=22222222-bbbb-4bbb-8bbb-222222222222
+# Of several lines, with what a shell reads as its own.
+prompt="/engineer
+state init --goal 'the \$HOME of \"it\"'
+read the brief"
+
 setup() {
   export WORK="$BATS_TEST_TMPDIR"
-  export HOME="$WORK/home" XDG_STATE_HOME="$WORK/state-home"
-  mkdir -p "$HOME"
-  stub state 'echo "kernel: $*"
-[ ! -e /dev/fd/9 ] || echo "state holds the lock"'
+  export HOME="$WORK/home" CALLS="$WORK/calls" PLANNED="$WORK/planned.json"
+  export ALIVE="$WORK/alive" TMUX_SESSIONS="$WORK/tmux" XDG_STATE_HOME="$WORK/state-home"
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  unset CLAUDE_CONFIG_DIR CLAUDE_RELAY_PERMISSION_MODE
+  mkdir -p "$HOME" "$ALIVE" "$TMUX_SESSIONS"
+  : >"$CALLS"
+  config="$HOME/.claude.json"
+
+  stub state 'echo "state $*" >>"$CALLS"
+case "$1 $2" in
+  "chief start") cat "$PLANNED" ;;
+  "chief launched") echo "logged: launched"; exit "${LAUNCHED_EXIT:-0}" ;;
+  "chief close-issue")
+    echo "kernel: $*"
+    [ ! -e /dev/fd/9 ] || echo "state holds the lock" ;;
+esac'
+  # A new session runs Claude Code, so it shows as running, unless $CLAUDE says
+  # otherwise: `exits` at once, `waits` on a dialog, or is `slow` to show.
+  stub tmux 'name=$2
+case "$3" in
+  has-session) [ -e "$TMUX_SESSIONS/$name" ] ;;
+  new-session)
+    echo "tmux $*" >>"$CALLS"
+    if [ -e "$TMUX_SESSIONS/$name" ]; then echo "duplicate session: $name" >&2; exit 1; fi
+    [ ! -e /dev/fd/9 ] || echo "tmux holds the lock" >>"$CALLS"
+    if [ "${CLAUDE-}" != exits ]; then : >"$TMUX_SESSIONS/$name"; fi
+    while [ "$1" != --session-id ]; do shift; done
+    case "${CLAUDE-}" in
+      exits | waits) ;;
+      slow) printf "1\n2\n1\n0\n" >"$ALIVE/$2" ;;
+      *) echo 0 >"$ALIVE/$2" ;;
+    esac ;;
+esac'
+  # Each ask takes the next code of a file with more than one.
+  stub claude-sessions '[ -e "$ALIVE/$2" ] || exit 1
+code=$(head -n 1 "$ALIVE/$2")
+[ "$(wc -l <"$ALIVE/$2")" -eq 1 ] || sed -i 1d "$ALIVE/$2"
+exit "$code"'
+  stub systemctl 'exit 1'
+  stub uname 'echo "${OS_NAME:-Linux}"'
+
+  git init -q "$WORK/repo"
+  git -C "$WORK/repo" commit -q --allow-empty -m init
+  git -C "$WORK/repo" worktree add -q "$WORK/worktree"
+  jq -n --arg dir "$WORK/repo" '{projects: {($dir): {hasTrustDialogAccepted: true}}}' >"$config"
+  plan .
 }
+
+teardown() {
+  stop_background
+}
+
+# plan <jq filter>: what the kernel answers: a launch, changed by the filter.
+plan() {
+  jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
+    session: $session, title: "fix the parser", worktree: $worktree,
+    prompt: $prompt, dead: [], tmux_gone: [],
+    case: {kind: "launch", repo: "Owner/name", branch: "b"}
+  } | '"$1" >"$PLANNED"
+}
+
+revive='.case = {kind: "revive", run: "abc123"}'
 
 # The assembled script, its settings as default.nix's toShellVars writes them.
 chief() {
   {
     echo "sessions_program=/store/claude-sessions"
-    echo "lock_seconds=${lock_seconds:-5}"
+    echo "claude=(claude --flavor-flag) end_seconds=1 lock_seconds=${lock_seconds:-5} confirm_seconds=${confirm_seconds:-20}"
+    echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
+    echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
     echo "source '$BATS_TEST_DIRNAME/archive.sh'"
     echo "source '$BATS_TEST_DIRNAME/chief.sh'"
     echo 'main "$@"'
   } >"$WORK/chief"
   timeout 30 bash -euo pipefail "$WORK/chief" "$@"
+}
+
+# refused <words>: exit 2 with the words and a fix, and nothing recorded or started.
+refused() {
+  [ "$status" -eq 2 ] || fail "exit $status: $output $stderr"
+  [ -z "$output" ] || fail "stdout: $output"
+  [[ "$stderr" == *"$1"*"fix: "* ]] || fail "no reason or no fix: $stderr"
+  ! grep -qE '^(state chief launched|tmux)' "$CALLS" || fail_showing "$CALLS" "it went on"
+}
+
+@test "a launch is recorded, then starts with the picked id, title and prompt, and prints one line" {
+  run --separate-stderr chief start new --repo /r --goal "two  words"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$output" = "chief: started \"fix the parser\", session $new_id, in $WORK/worktree" ] || fail "$output"
+  local tmux=chief-11111111
+  diff - "$CALLS" <<END || fail "not these calls in this order"
+state chief start new --repo /r --goal two  words
+state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id
+tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 claude --flavor-flag --session-id $new_id --name fix the parser --remote-control fix the parser $prompt
+END
+}
+
+@test "a revive starts in a tmux session named after its run, and records no launch" {
+  plan "$revive"
+
+  run --separate-stderr chief start revive abc123
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ -e "$TMUX_SESSIONS/chief-abc123" ] || fail_showing "$CALLS" "no session of that name"
+  ! grep -q '^state chief launched' "$CALLS" || fail_showing "$CALLS" "a launch was recorded"
+}
+
+@test "the worktree is trusted when its repository is" {
+  chief start new
+
+  jq -e --arg dir "$WORK/worktree" '.projects[$dir].hasTrustDialogAccepted' "$config" >/dev/null ||
+    fail_showing "$config" "the worktree was not trusted"
+}
+
+@test "an untrusted repository is refused, and named to trust" {
+  echo '{}' >"$config"
+
+  run --separate-stderr chief start new
+
+  refused "is not trusted"
+  [[ "$stderr" == *"start Claude Code once in $WORK/repo and trust it"* ]] || fail "$stderr"
+}
+
+@test "the kernel's refusal ends the start with its exit and words" {
+  stub state 'echo "not chief" >&2; exit 2'
+
+  run --separate-stderr chief start new
+
+  [ "$status" -eq 2 ] || fail "exit $status"
+  [ "$stderr" = "not chief" ] || fail "$stderr"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "it went on"
+}
+
+@test "an answer without a field, or of an unknown kind, starts nothing" {
+  local broken
+  for broken in 'del(.dead)' '.prompt = null' '.case.kind = "move"' 'del(.case.branch)' '.dead = ["a b"]'; do
+    plan "$broken"
+    run --separate-stderr chief start new
+    [ "$status" -eq 1 ] || fail "$broken: exit $status: $stderr"
+    [[ "$stderr" == *"no start this chief can read"* ]] || fail "$broken: $stderr"
+  done
+  ! grep -qE '^(state chief launched|tmux)' "$CALLS" || fail_showing "$CALLS" "it went on"
+}
+
+@test "a session that still runs is refused, whichever of the listed ones it is" {
+  plan "$revive | .dead = [\"33333333-c\", \"$old_id\"]"
+  echo 0 >"$ALIVE/$old_id"
+
+  run --separate-stderr chief start revive abc123
+
+  refused "session $old_id still works on this"
+}
+
+@test "a session nobody can tell about is refused, to be tried again" {
+  plan ".dead = [\"$old_id\"]"
+  echo 2 >"$ALIVE/$old_id"
+
+  run --separate-stderr chief start new
+
+  refused "cannot tell whether session $old_id"
+  [[ "$stderr" == *"run the same command again"* ]] || fail "$stderr"
+}
+
+@test "an earlier launch still open in tmux is refused though it never showed as running" {
+  plan ".dead = [\"$old_id\"]"
+  : >"$TMUX_SESSIONS/chief-22222222"
+
+  run --separate-stderr chief start round
+
+  refused "chief-22222222"
+}
+
+@test "a tmux session the kernel wants gone is refused while it is open" {
+  plan "$revive | .tmux_gone = [\"claude-relay-abc123-1\"]"
+  : >"$TMUX_SESSIONS/claude-relay-abc123-1"
+
+  run --separate-stderr chief start revive abc123
+
+  refused "claude-relay-abc123-1"
+}
+
+@test "a start goes on when each session and tmux session listed is gone" {
+  plan "$revive | .dead = [\"$old_id\"] | .tmux_gone = [\"claude-relay-abc123-1\"]"
+
+  run --separate-stderr chief start revive abc123
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+}
+
+@test "a second revive of a run is refused while the first one's tmux session is open" {
+  plan "$revive"
+  : >"$TMUX_SESSIONS/chief-abc123"
+
+  run --separate-stderr chief start revive abc123
+
+  [ "$status" -eq 2 ] || fail "exit $status: $stderr"
+  [ -z "$output" ] || fail "stdout: $output"
+  [[ "$stderr" == *"tmux -L chief-abc123 attach"* ]] || fail "$stderr"
+}
+
+@test "a launch the kernel does not record starts nothing" {
+  LAUNCHED_EXIT=2 run --separate-stderr chief start new
+
+  [ "$status" -eq 2 ] || fail "exit $status: $stderr"
+  ! grep -q '^tmux' "$CALLS" || fail_showing "$CALLS" "a session started"
+}
+
+@test "a session slow to show as running is waited for" {
+  CLAUDE=slow run --separate-stderr chief start new
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(cat "$ALIVE/$new_id")" = 0 ] || fail_showing "$ALIVE/$new_id" "it did not wait for these answers"
+  [[ "$output" == "chief: started "* ]] || fail "$output"
+}
+
+@test "a session that exits at once fails the start, though tmux started" {
+  CLAUDE=exits run --separate-stderr chief start new
+
+  [ "$status" -eq 1 ] || fail "exit $status: $stderr"
+  [ -z "$output" ] || fail "stdout: $output"
+  [[ "$stderr" == *"exited at once, and its tmux session chief-11111111 is gone"* ]] || fail "$stderr"
+}
+
+@test "a session that never shows as running fails the start, and its open tmux session is named" {
+  confirm_seconds=0 CLAUDE=waits run --separate-stderr chief start new
+
+  [ "$status" -eq 1 ] || fail "exit $status: $stderr"
+  [ -z "$output" ] || fail "stdout: $output"
+  [[ "$stderr" == *"its tmux session chief-11111111 still runs"*"tmux -L chief-11111111 attach"* ]] || fail "$stderr"
+}
+
+# A process waits for the lock, as the kernel lists it. In a pid namespace it
+# lists none whose holder has exited, so the test's holder is a live flock.
+lock_awaited() {
+  grep -q -- "-> FLOCK .*:$(stat -c %i "$XDG_STATE_HOME/chief/start.lock") " /proc/locks
+}
+
+@test "a start waits for the one before it, then starts" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  in_background flock "$XDG_STATE_HOME/chief/start.lock" \
+    bash -c ': >"$WORK/held"; wait_for "$WORK/released"'
+  wait_for "$WORK/held"
+
+  lock_seconds=30 in_background chief start new
+  local starting=$!
+  wait_until lock_awaited
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "it did not wait"
+  : >"$WORK/released"
+
+  wait "$starting" || fail_showing "$CALLS" "exit $?"
+  grep -q '^tmux .* new-session ' "$CALLS" || fail_showing "$CALLS" "no session started"
+}
+
+@test "a start is refused when another start keeps the lock" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  exec 8>"$XDG_STATE_HOME/chief/start.lock"
+  flock 8
+
+  lock_seconds=0 run --separate-stderr chief start new 8>&-
+
+  refused "another chief command still runs"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
+}
+
+@test "the lock is held until the session is confirmed, and the tmux server does not keep it" {
+  stub claude-sessions 'flock -n "$XDG_STATE_HOME/chief/start.lock" true && echo "the lock was free" >>"$CALLS"
+exit 0'
+
+  chief start new
+
+  ! grep -qE 'the lock was free|tmux holds the lock' "$CALLS" || fail_showing "$CALLS" "the lock"
+}
+
+@test "on macOS it records the launch, starts nothing and prints one command that starts the session" {
+  export OS_NAME=Darwin CLAUDE_CONFIG_DIR="$HOME/its config"
+  mkdir "$CLAUDE_CONFIG_DIR"
+  mv "$config" "$CLAUDE_CONFIG_DIR/.claude.json"
+  stub claude 'pwd -P; echo "$CLAUDE_CONFIG_DIR"; printf "<%s>\n" "$@"'
+
+  run --separate-stderr chief start new
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(wc -l <<<"$output")" -eq 1 ] || fail "not one line: $output"
+  grep -q '^state chief launched' "$CALLS" || fail_showing "$CALLS" "no launch was recorded"
+  ! grep -q '^tmux' "$CALLS" || fail_showing "$CALLS" "a session started"
+  # Pasted in a terminal that knows nothing of this one but the system's tools.
+  env -i PATH="$(dirname "$(type -P env)")" "$BASH" -c "$output" | diff - <(
+    cat <<END
+$WORK/worktree
+$HOME/its config
+<--flavor-flag>
+<--session-id>
+<$new_id>
+<--name>
+<fix the parser>
+<--remote-control>
+<fix the parser>
+<$prompt>
+END
+  ) || fail "the command starts another session: $output"
+  [[ "$stderr" != *"newest command"* ]] || fail "a launch warned as a revive: $stderr"
+}
+
+@test "on macOS a revive warns to paste only the newest command" {
+  plan "$revive"
+
+  OS_NAME=Darwin run --separate-stderr chief start revive abc123
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(wc -l <<<"$output")" -eq 1 ] || fail "not one line: $output"
+  [[ "$stderr" == *"paste only the newest command"* ]] || fail "no warning: $stderr"
+}
+
+@test "chief start --help prints the kernel's list of flags, and starts nothing" {
+  stub state 'echo "help: $*"'
+
+  run --separate-stderr chief start --help
+  [ "$status $output" = "0 help: chief start --help" ] || fail "$status $output $stderr"
+
+  run --separate-stderr chief start new --help
+  [ "$status $output" = "0 help: chief start new --help" ] || fail "$status $output $stderr"
 }
 
 @test "close-issue passes its flags to the kernel as they are, without the lock's descriptor" {
@@ -57,7 +372,7 @@ chief() {
   lock_seconds=0 run --separate-stderr chief close-issue a/b#1 8>&-
 
   [ "$status$output" = 2 ] || fail "$status $output $stderr"
-  [[ "$stderr" == *"another chief start still runs"*"fix: "* ]] || fail "$stderr"
+  [[ "$stderr" == *"another chief command still runs"*"fix: "* ]] || fail "$stderr"
 }
 
 @test "close-issue --help prints the kernel's, without the lock" {
@@ -117,7 +432,6 @@ stub_told() {
   [[ "$stderr" == "usage: chief "* ]] || fail "$stderr"
 
   run --separate-stderr chief stop
-  [ "$status" -eq 2 ] || fail "exit $status"
-  [ -z "$output" ] || fail "stdout: $output"
-  [[ "$stderr" == "usage: chief "* ]] || fail "$stderr"
+  [ "$status$output" = 2 ] || fail "$status $output"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief watch "*"chief merge "* ]] || fail "$stderr"
 }

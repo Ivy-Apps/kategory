@@ -146,6 +146,13 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         get <&> \store -> case sum (map (length . snd) (rowsOf store)) of
             0 -> Nothing
             n -> Just (Position (fromIntegral n))
+    ActiveRoots ->
+        get <&> \(Runs _ kept _ _) ->
+            [ run
+            | (run, Kept {index, placed = Just at}) <- kept
+            , isNothing index.parentRunId
+            , at.status == statusName ActiveCase
+            ]
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
     LastAt worktree ->

@@ -262,11 +262,20 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 , "--worktree wt/a - a worktree is an absolute path, such as /work/p3-parser"
                 )
             , ("--branch", " ", "--branch   - one line, not blank")
-            , ("--title", "a\nb", "title a\nb - a title is one line, not blank")
+            ,
+                ( "--title"
+                , "a\nb"
+                , "--title a\nb - a title is one line, not blank, with no - at its start and no ; at its end"
+                )
+            ,
+                ( "--title"
+                , "fix it;"
+                , "--title fix it; - a title is one line, not blank, with no - at its start and no ; at its end"
+                )
             , ("--session", "", "--session - a session's id is not empty")
             ]
             $ \(option, bad, said) ->
-                it ("refuses a bad " <> Text.unpack option <> ", logging nothing") $ \world -> do
+                it ("refuses " <> Text.unpack option <> " " <> show bad <> ", logging nothing") $ \world -> do
                     _ <- chiefOf world
                     before' <- loggedEvents world
 
@@ -298,12 +307,6 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 ["state chief check", Text.unwords ("state" : launchOf "t")]
                 `shouldBe` []
 
--- | These arguments with this option's value replaced.
-replacing :: Text -> Text -> [Text] -> [Text]
-replacing option value argv = case break (== option) argv of
-    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
-    _ -> argv
-
 closeCall :: [Text]
 closeCall =
     [ "chief"
@@ -318,16 +321,3 @@ closeCall =
 -- | A launch naming chief's own session, its title one the shell must quote.
 ownLaunch :: [Text]
 ownLaunch = replacing "--session" "s1" (launchOf "chief's work")
-
-launchOf :: Text -> [Text]
-launchOf title =
-    [ "chief"
-    , "launched"
-    , "--repo"
-    , "acme/widget"
-    , "--worktree"
-    , "/wt/a"
-    , "--branch"
-    , "feat-a"
-    ]
-        <> ["--title", title, "--session", "s9"]

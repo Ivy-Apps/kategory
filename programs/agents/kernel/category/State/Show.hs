@@ -2,6 +2,7 @@
 module State.Show (
     tshow,
     counted,
+    hexText,
     parsePositive,
     firstLine,
     timeText,
@@ -12,10 +13,12 @@ module State.Show (
 ) where
 
 import Data.Aeson (Value, encode)
+import Data.ByteString (ByteString)
+import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
+import Data.Text.Encoding (decodeLatin1, decodeUtf8)
 import Data.Text.Read (decimal)
 import Data.Time (UTCTime, defaultTimeLocale, formatTime, parseTimeM)
 import Numeric.Natural (Natural)
@@ -26,6 +29,10 @@ tshow = Text.pack . show
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
 counted :: Int -> Text -> Text -> Text
 counted n one many = tshow n <> " " <> if n == 1 then one else many
+
+-- | Bytes as lowercase hex, two digits a byte.
+hexText :: ByteString -> Text
+hexText = decodeLatin1 . Lazy.toStrict . toLazyByteString . byteStringHex
 
 -- | A decimal from 1 as 'tshow' prints it, with no leading zero: one number has one spelling.
 parsePositive :: Text -> Maybe Natural

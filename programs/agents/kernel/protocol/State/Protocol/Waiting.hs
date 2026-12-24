@@ -51,6 +51,7 @@ module State.Protocol.Waiting (
     readyPrs,
     rootOf,
     leadOf,
+    repoOf,
 ) where
 
 import Control.Applicative ((<|>))
