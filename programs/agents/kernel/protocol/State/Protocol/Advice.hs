@@ -237,8 +237,8 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask
 import State.Run.Codec (
+    causeText,
     handoverReasonText,
-    reasonText,
     stopText,
     stopToken,
     taskIdText,

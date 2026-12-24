@@ -117,6 +117,7 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     Stop,
+    StopCause (Gave),
     StopReason (Replan),
     Task (..),
     TaskState (..),

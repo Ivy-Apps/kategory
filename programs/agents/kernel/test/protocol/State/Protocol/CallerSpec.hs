@@ -21,6 +21,7 @@ import State.Run.Event (
     Shape (OwnPr),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (Blocked),
  )
 import State.Run.EventGen (

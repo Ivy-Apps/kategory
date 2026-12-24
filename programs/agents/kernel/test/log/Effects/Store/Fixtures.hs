@@ -96,6 +96,7 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (..),
     Stop (..),
+    StopCause (..),
     StopReason (..),
     TaskId (..),
     TaskRef (..),

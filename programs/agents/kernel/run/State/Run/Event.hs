@@ -62,6 +62,7 @@ module State.Run.Event (
     AgentRole (..),
     roleText,
     Stop (..),
+    StopCause (..),
     StopReason (..),
     Note (..),
     RefusalCode (..),

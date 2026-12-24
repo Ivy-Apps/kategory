@@ -26,6 +26,7 @@ import State.Run.Event (
     RunId,
     Said (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (Blocked),
  )
 import State.Run.EventGen (genAbsPath, oneLine, runId)

@@ -12,7 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (AbsPath, absPath, absPathText)
 import State.Run.Ask (Link (..), Parent (..), Principal (..))
-import State.Run.Event (RunId, Stop (..), StopReason (..))
+import State.Run.Event (RunId, Stop (..), StopCause (Gave), StopReason (..))
 import State.Run.EventGen (
     absolutePath,
     genAbsPath,

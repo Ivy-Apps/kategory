@@ -85,6 +85,7 @@ import State.Run.Event (
     SpanStart (..),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     unreported,
  )

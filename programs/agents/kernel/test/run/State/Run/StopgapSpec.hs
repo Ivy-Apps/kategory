@@ -12,6 +12,7 @@ import State.Run.Event (
     Note (..),
     RefusalCode (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
  )
 import State.Run.EventGen (

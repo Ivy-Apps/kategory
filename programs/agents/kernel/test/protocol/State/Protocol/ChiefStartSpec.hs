@@ -360,12 +360,12 @@ spec = describe "State.Protocol.ChiefStart" $ do
             let root = rootOf (engineer "r1" [])
                 started = (\line -> line {Envelope.session = Just (SessionId "s7")}) <$> root.logged
             revivable (runId "chief") root.state started
-                `shouldBe` Right (Revival Engineer (SessionId "s7") [])
+                `shouldBe` Right (Revival Engineer (SessionId "s7") [] FromActive)
 
         it "names the successors launched since the latest bind alone" $ do
             let bind = sessionBy (ByInit Nothing)
             revives (inSession "b" start [successor 1, bind, successor 2])
-                `shouldBe` Right (Revival Engineer (SessionId "b") [tmuxOf 2])
+                `shouldBe` Right (Revival Engineer (SessionId "b") [tmuxOf 2] FromActive)
 
         it "refuses_every_run_that_is_over_or_a_child_and_else_names_its_latest_bind"
             . hedgehog

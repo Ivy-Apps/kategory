@@ -70,6 +70,7 @@ import State.Run.Event (
     Said (..),
     Sha,
     Stop (..),
+    StopCause (..),
     StopReason (..),
     Task (..),
     TaskId,

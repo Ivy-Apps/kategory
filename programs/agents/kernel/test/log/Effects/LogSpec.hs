@@ -77,6 +77,7 @@ import State.Run.Event (
     Source (..),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     TaskId (..),
     Url (..),

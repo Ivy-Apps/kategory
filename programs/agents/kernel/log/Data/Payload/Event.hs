@@ -152,13 +152,13 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Codec (
+    causeText,
     eventType,
     handoverReasonText,
     ijsonNatural,
     instructionKindText,
     modelData,
     modelOf,
-    reasonText,
     responseData,
     responseOf,
     sliceEndingText,

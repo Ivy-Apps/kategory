@@ -70,6 +70,7 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     Url (..),
     Usage (..),

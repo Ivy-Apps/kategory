@@ -11,7 +11,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Artifact (Uri)
 import State.Category.Flow (AgentRole (..))
-import State.Run.Event (Event (..), Stop (..), StopReason (..))
+import State.Run.Event (Event (..), Stop (..), StopCause (Gave), StopReason (..))
 import State.Run.EventGen (
     bareGap,
     gapText,

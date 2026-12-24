@@ -842,7 +842,8 @@ genSaid =
         [ Finished <$> genOneLine <*> Gen.enumBounded
         , AsksUp <$> genQId
         , Awaits <$> Gen.enumBounded <*> genOneLine
-        , Ended <$> (Stop <$> Gen.enumBounded <*> genText)
+        , -- No agent hands back chief's close.
+          Ended <$> (Stop . Gave <$> Gen.enumBounded <*> genText)
         ]
 
 genTaskState :: Gen TaskState

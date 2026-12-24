@@ -5552,7 +5552,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     case revival.from of
         ChiefStart.FromActive -> pure ()
         ChiefStart.FromClosed ->
-            void (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
+            Monad.void (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
     session <- newSession
     pure
         ( startText
