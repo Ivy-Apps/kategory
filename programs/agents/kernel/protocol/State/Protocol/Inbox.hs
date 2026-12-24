@@ -11,6 +11,7 @@ module State.Protocol.Inbox (
     Presence (..),
     Item (..),
     itemsOf,
+    itemsToldTwice,
 
     -- * What to do about it
     Kind (..),
@@ -239,8 +240,13 @@ itemsOf now facts =
         EndStopped ->
             not (closedByChief root)
                 && (isThere seen || not (past stoppedFor (lastMove root.logged).ts))
-    -- A PR counts as open until a log or GitHub says it is not.
-    isOpen pr = maybe True (`Set.notMember` settledPrs) (prKey pr.url)
+    -- One handed over counts as open until a log or GitHub says it is not. GitHub
+    -- is asked for no other, so one never handed over, or set aside, holds nothing.
+    isOpen pr = case pr.claim of
+        PrReady -> maybe True (`Set.notMember` settledPrs) (prKey pr.url)
+        PrWorking -> False
+        PrSetAside -> False
+        PrMerged -> False
     settledPrs =
         Set.fromList . mapMaybe prKey $
             [pr.url | (_, pr) <- usersPrs facts.members, pr.claim == PrMerged]
@@ -290,6 +296,33 @@ itemsOf now facts =
                 ChecksOpen -> False
                 StillOpen -> False
     isSlow pushed state = phaseOf state == ChecksOpen && any (past slowAfter) pushed
+
+{- | The items now, those GitHub tells of only if it told of them the time before
+too: a check that registers late then wakes nobody.
+-}
+itemsToldTwice :: UTCTime -> Facts -> GitHub -> [Item]
+itemsToldTwice now facts before =
+    [ item
+    | item <- itemsOf now facts
+    , not (fromGitHub item) || keyOf item `Set.member` toldBefore
+    ]
+  where
+    toldBefore = Set.fromList (map keyOf (itemsOf now facts {github = before}))
+    fromGitHub = \case
+        PullItem _ _ -> True
+        SlowCheck _ _ -> True
+        MainRed _ _ -> True
+        PrNotFound _ -> True
+        QuestionItem _ -> False
+        AgentItem _ _ -> False
+        UnmovedItem _ -> False
+        LostLead {} -> False
+        QuietLead _ _ -> False
+        OverItem {} -> False
+        ErroredItem {} -> False
+        ApproverMissing _ -> False
+        SessionsUnread _ _ -> False
+        GitHubUnread _ _ -> False
 
 lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
 lostAfter = 5 * 60
@@ -498,7 +531,7 @@ described = \case
 todoText :: Todo -> Text
 todoText = \case
     AnswerOrShow -> "answer it if it is small and you have proof, else show the user"
-    ShowUser -> "show the user, then chief seen"
+    ShowUser -> "show the user"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
     ArchiveDead -> "chief archive --dead"

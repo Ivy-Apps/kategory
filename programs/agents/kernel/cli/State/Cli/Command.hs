@@ -162,13 +162,8 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Inbox qualified as Inbox (help)
 import State.Cli.Render.Open qualified as Open (help)
-import State.Cli.Render.Snapshot qualified as Snapshot (
-    Digest,
-    digestRule,
-    help,
-    parseDigest,
- )
 import State.FlowName (
     ReviewedFlow (..),
     flowKind,
@@ -247,7 +242,6 @@ import State.Protocol.Relay (
     titleRule,
     titleText,
  )
-import State.Protocol.Snapshot (watchLengthText)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -562,7 +556,7 @@ data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | OpenChief [Repo]
-    | WatchChief (Maybe Snapshot.Digest)
+    | WatchChief
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
@@ -2100,11 +2094,11 @@ commandInfo steps scope argv =
         Optparse.command
             "watch"
             ( Optparse.info
-                ( fmap (Chief . WatchChief) . traverse seenDigest
-                    <$> optional (textArgument "<digest>")
+                ( maybe (Right (Chief WatchChief)) noDigest
+                    <$> optional (textArgument "")
                 )
                 ( Optparse.progDesc
-                    "Wait for a new line of what waits on the user or on chief, one this digest does not hold, and print the new ones alone; with no digest, print every line now"
+                    "Wait until there is something for chief to act on, then print it with all it needs and what to do"
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
@@ -2138,11 +2132,15 @@ commandInfo steps scope argv =
         Judged
             <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
             <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
-    seenDigest raw =
-        parsedOr
-            ("digest " <> raw)
-            Snapshot.digestRule
-            (Snapshot.parseDigest raw)
+    -- A chief that started before the digest went still passes one.
+    noDigest raw =
+        Left
+            ( Failure
+                BadInput
+                ("chief watch " <> raw)
+                "a watch takes no digest any more: it prints what is open, until chief acted on it"
+                (pure "chief watch")
+            )
     chiefCloseIssue =
         sub
             "close-issue"
@@ -2350,7 +2348,7 @@ commandInfo steps scope argv =
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
     mergeFooter =
-        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
+        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
         , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
         ]
@@ -2362,15 +2360,13 @@ commandInfo steps scope argv =
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
     watchFooter =
-        rowsFooter Snapshot.help
-            <> [ "An absent value is \\N."
-               , "A line that leaves ends no watch. One that comes back is new again."
-               , "With no new line it ends with `watch: time`, exit 0, after "
-                    <> watchLengthText
-                    <> "."
-               , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
-               , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
-               ]
+        "What is open, and what to do about it:"
+            : map ("- " <>) Inbox.help
+                <> [ "An item is printed again by each watch until chief acted on it. The third time it is for the user."
+                   , "A question shows within 30 seconds. What GitHub tells shows once two reads a minute apart agree."
+                   , "It waits without an end. While GitHub gives no answer it goes on with the rest."
+                   , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
+                   ]
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
             : map ("- " <>) kinds

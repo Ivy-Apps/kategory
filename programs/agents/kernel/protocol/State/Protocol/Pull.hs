@@ -101,6 +101,10 @@ data OpenFacts = OpenFacts
     -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
     , pushes :: [(Login, UTCTime)]
     -- ^ Who pushed the head, and when a check suite first saw it.
+    , pushed :: Maybe UTCTime
+    {- ^ When its head was pushed, as near as GitHub tells: when its first check
+    suite saw it, else when it was committed.
+    -}
     , baseChanged :: Maybe UTCTime
     }
     deriving stock (Eq, Show)

@@ -86,6 +86,7 @@ spec = describe "State.Protocol.Pull.Query" $ do
                             , saidSince = Nothing
                             , pushes = [(agent, at 50)]
                             , baseChanged = Just (at 30)
+                            , pushed = Just (at 50)
                             }
                     )
         it "reads a merged PR though its mergeability is unknown" $

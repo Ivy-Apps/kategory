@@ -14,6 +14,7 @@ module State.Protocol.Pull.Query (
     nodesOf,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (when, (>=>))
 import Data.Aeson (Key, Object, Value (String))
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
@@ -106,7 +107,7 @@ pullsDocument numbers =
                , "    author { login } createdAt updatedAt lastEditedAt body } }"
                , "  timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {"
                , "    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } } }"
-               , "  commits(last: 1) { nodes { commit { checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
+               , "  commits(last: 1) { nodes { commit { committedDate checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
                , "}"
                , "fragment Rollup on StatusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {"
                , "  __typename"
@@ -205,6 +206,7 @@ openFacts pull = do
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
     suites <- concat <$> traverse suitesOf commits
+    committed <- catMaybes <$> traverse (.:? "committedDate") commits
     pure
         OpenFacts
             { branch
@@ -213,7 +215,9 @@ openFacts pull = do
             , opinions
             , said = filter (not . null . (.texts)) reviews <> comments
             , saidSince
-            , pushes = catMaybes suites
+            , pushes = [(who, at) | (at, Just who) <- suites]
+            , pushed =
+                minimum <$> (NonEmpty.nonEmpty (map fst suites) <|> NonEmpty.nonEmpty committed)
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
@@ -230,7 +234,7 @@ openFacts pull = do
     push suite = do
         at <- suite .: "createdAt"
         pusher <- optionalIn "push" "pusher" suite
-        for pusher (\who -> (,at) . Login <$> who .: "login")
+        (at,) <$> for pusher (\who -> Login <$> who .: "login")
 
 -- | An opinion: none when it was dismissed.
 opinion :: Object -> Parser (Maybe Opinion)

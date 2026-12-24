@@ -78,6 +78,7 @@ approvable =
         , saidSince = Nothing
         , pushes = [(agent, at 50)]
         , baseChanged = Nothing
+        , pushed = Nothing
         }
 
 -- | GitHub refuses the merge by a rule, as while a required one of these has not passed.
@@ -148,5 +149,6 @@ genApprovable = do
             , said
             , saidSince = at <$> since
             , baseChanged = at <$> changed
+            , pushed = Nothing
             }
         )

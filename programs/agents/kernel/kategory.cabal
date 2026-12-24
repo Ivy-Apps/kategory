@@ -324,6 +324,7 @@ library cli
     State.Cli.ProvenAnswer
     State.Cli.RelayedAnswer
     State.Cli.Render
+    State.Cli.Render.Inbox
     State.Cli.Render.Mermaid
     State.Cli.Render.Open
     State.Cli.Render.Snapshot
@@ -643,7 +644,6 @@ library protocol-testlib
     State.Protocol.RecordedSpec
     State.Protocol.RelayedAnswerSpec
     State.Protocol.RelaySpec
-    State.Protocol.SnapshotSpec
     State.Protocol.UsageSpec
     State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
@@ -789,7 +789,6 @@ library cli-testlib
     State.Cli.Render.HelpColumns
     State.Cli.Render.MermaidSpec
     State.Cli.Render.OpenSpec
-    State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
