@@ -289,6 +289,7 @@ instructed bin asked argv = do
     maximum . (\rows -> [n | (n, _, "instructed", _, _, _, _, _) <- rows])
         <$> storedRows asked.chief asked.chiefRun
 
+-- | 'onSqlite' is refused for its quote.
 refusesSqlite :: FilePath -> Asked -> IO ()
 refusesSqlite bin asked =
     refusesAlone asked "in docs/rules.md on origin's main" (onSqlite bin asked)

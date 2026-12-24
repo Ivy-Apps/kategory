@@ -466,15 +466,21 @@ askingUnlaunched world kind = do
 
 -- | 'askingUnlaunched', in a repo of the origin the world has by now, if any.
 askingFromOther :: IORef World -> Text -> IO Text
-askingFromOther world kind = do
+askingFromOther world = askingAfter world (pure ())
+
+-- | 'askingFromOther', once the asking run did this.
+askingAfter :: IORef World -> IO () -> Text -> IO Text
+askingAfter world prepared kind = do
     chiefSaysRule world
     exported world "STATE_SESSION" "s2"
-    qid <-
-        inOtherRun world $
-            askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
+    qid <- inOtherRun world $ do
+        prepared
+        askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
     qid <$ sessionExported world
 
--- | 'launchedAsking', the question the confirm of a plan its run registered. Chief logged the user's permission.
+{- | 'launchedAsking', the question the confirm of a plan its run registered.
+Chief logged the user's permission.
+-}
 confirmingPlan :: IORef World -> IO Text
 confirmingPlan world = confirmingAfter world $ do
     putFile world planFile "the plan"
@@ -491,17 +497,14 @@ confirmingAfter :: IORef World -> IO () -> IO Text
 confirmingAfter world planned = do
     withOrigin world widgetUrl
     mainHolds world rulesOnMain
-    chiefSaysRule world
+    qid <- askingAfter world (planned >> atConfirm) "Confirm"
     _ <-
         succeeded =<< state world ["record", "instructed", "permission", userPermission]
-    exported world "STATE_SESSION" "s2"
-    qid <- inOtherRun world $ do
-        planned
-        _ <-
-            succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"]
-        askedQId world ["--kind", "Confirm", "--to", "user", "which", "store?"]
-    sessionExported world
     qid <$ launched world
+  where
+    atConfirm =
+        void
+            (succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"])
 
 planFile :: FilePath
 planFile = "/other/plan.md"

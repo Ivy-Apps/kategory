@@ -14,7 +14,8 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Artifact (AbsPath, absPathText)
+import State.Artifact (AbsPath)
+import State.Artifact qualified as Artifact (pathText)
 import State.Cli.Command (Exit (..), Failure (..), relayForm)
 import State.Cli.View (proofSourceText, quoted)
 import State.Protocol.ProvenAnswer (
@@ -79,19 +80,23 @@ refused qid held claim =
         FileForPlan ->
             "a plan's confirm takes no --file, only a line of a permission of the user's"
         PlanNotRead NotRegistered -> "its run registered no plan"
-        PlanNotRead (Unreadable path) -> "its plan file cannot be read: " <> pathShown path
+        PlanNotRead (Unreadable path) -> "its plan file cannot be read: " <> Artifact.pathText path
 
 noRepo :: QId -> Failure
 noRepo qid = no qid "its run names no repo, so no file can prove it"
 
 worktreeGone :: QId -> AbsPath -> Failure
-worktreeGone qid top = no qid ("its run's worktree is gone: " <> pathShown top)
+worktreeGone qid top = no qid ("its run's worktree is gone: " <> Artifact.pathText top)
 
 otherRepo :: QId -> AbsPath -> Repo -> Failure
 otherRepo qid top repo =
     no
         qid
-        ("the origin of " <> pathShown top <> " is not its run's repo, " <> repoText repo)
+        ( "the origin of "
+            <> Artifact.pathText top
+            <> " is not its run's repo, "
+            <> repoText repo
+        )
 
 -- | An outage: the same command may pass once git reaches origin.
 notFetched :: QId -> Text -> Failure
@@ -101,9 +106,6 @@ notFetched qid why =
         ("question " <> qidText qid)
         ("origin's main could not be read: " <> why)
         (pure "run the same state answer again once git reaches origin")
-
-pathShown :: AbsPath -> Text
-pathShown = Text.pack . absPathText
 
 no :: QId -> Text -> Failure
 no qid why =
