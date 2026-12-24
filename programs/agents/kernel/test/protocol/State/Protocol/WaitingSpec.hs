@@ -6,12 +6,11 @@ import Data.Foldable (toList)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime, addUTCTime, nominalDay)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     at,
     engineer,
@@ -23,11 +22,11 @@ import State.Protocol.LineageGen (
     note,
     onRound,
     one,
+    openQuestion,
     ready,
     rootOf,
     saidReady,
     sessionEnd,
-    spawned,
     stopped,
     tenX,
  )
@@ -51,6 +50,7 @@ import State.Run.EventGen (
     start,
     verbatim,
  )
+import State.Run.Fold (RunState (..))
 import State.Run.Observation (Observation (WakeArmed), Quiet (..))
 import State.Run.RunGen (childLead, leadSpawn, refTo)
 import State.Run.Trigger (StartSource (Resumed), Trigger (..))
@@ -64,7 +64,7 @@ spec = describe "State.Protocol.Waiting" $ do
     describe "a code" $ do
         it "takes the first letter of the repo's name, X when there is none" $
             map
-                (codeText . codeOf . asked (QId run 52))
+                (codeText . codeOf . openQuestion (QId run 52))
                 [ Just (Repo "acme" "kategory")
                 , Just (Repo "acme" "10-ivy")
                 , Just (Repo "acme" "42")
@@ -169,18 +169,6 @@ spec = describe "State.Protocol.Waiting" $ do
                 ]
                 `shouldBe` [[], [], [], []]
 
-    describe "report" $ do
-        it "lists the questions of every root, oldest first" $
-            [ open.question.qid
-            | QuestionRow open <-
-                ( reported
-                    [ led "r1" start (note : forTheUser 5 "Later?")
-                    , led "r2" start (forTheUser 4 "First?")
-                    ]
-                ).rows
-            ]
-                `shouldBe` [QId run 4, QId run 5]
-
         it "never lists a child run's own question" . hedgehog $ do
             own <- forAll (Gen.int (Range.linear 0 3))
             childAsks <- forAll (Gen.int (Range.linear 0 3))
@@ -196,63 +184,71 @@ spec = describe "State.Protocol.Waiting" $ do
                         (asking (ParentRun (runId "p1")) 10 childAsks)
             cover 30 "a child that asks" (childAsks > 0)
             [ open.question.qid
-              | QuestionRow open <-
-                    (reported [holding [child] (led "r1" start (asking TheUser 0 own)), child]).rows
+              | root <-
+                    usersRoots [holding [child] (led "r1" start (asking TheUser 0 own)), child]
+              , open <- openQuestions root
               ]
                 === [QId run (fromIntegral n) | n <- [1 .. own]]
 
-        it "lists a PR handed over, and a run over whose session is open" $
+    describe "overRuns" $ do
+        it "lists a run over whose session is open, and how it ended" $
             map
-                (rowsOf . pure)
-                [ led "r1" start (ready one)
-                , led "r1" start (ready one <> finished)
-                , led "r1" start [stopped]
-                ]
-                `shouldBe` [ [PrRow r1 Live one]
-                           ,
-                               [ PrRow r1 (Over EndFinished (at 6)) one
-                               , OverRow r1 (Just leader) EndFinished (at 6)
-                               ]
-                           , [OverRow r1 (Just leader) EndStopped (at 2)]
+                (overRuns . pure . led "r1" start)
+                [finished, [stopped], [], finished <> [sessionEnd]]
+                `shouldBe` [ [OverRun r1 (Just leader.session) EndFinished]
+                           , [OverRun r1 (Just leader.session) EndStopped]
+                           , []
+                           , []
                            ]
 
-        it "keeps only the PR of a finished run whose session ended" $
-            rowsOf [led "r1" start (ready one <> finished <> [sessionEnd])]
-                `shouldBe` [PrRow r1 (Over EndFinished (at 6)) one]
+        it "lists one that no session leads" $
+            overRuns [onRound "r2" one [stopped]]
+                `shouldBe` [OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped]
 
-        it "lists no run over whose session leads a run that goes on" $
-            rowsOf [led "r1" start [stopped], led "r2" start []] `shouldBe` []
+        it "lists none whose session leads a run that goes on" $
+            overRuns [led "r1" start [stopped], led "r2" start []] `shouldBe` []
 
         it "still lists one that left a child run of the same session unfinished" $
-            rowsOf [holding [led "c1" childLead []] (led "r1" start [stopped])]
-                `shouldBe` [OverRow r1 (Just leader) EndStopped (at 2)]
+            overRuns [holding [led "c1" childLead []] (led "r1" start [stopped])]
+                `shouldBe` [OverRun r1 (Just leader.session) EndStopped]
 
-        it
-            "lists no run over whose session ended in another run, unless it was resumed since"
-            $ [ [ root.run
-                | OverRow root _ _ _ <-
-                    rowsOf [led "r1" start first, led "r2" start (stopped : next)]
-                ]
-              | (first, next) <-
-                    [ ([stopped], [sessionEnd])
-                    , ([stopped, sessionEnd], [note, note])
-                    ]
+        it "lists none whose session ended in another run, unless it was resumed since" $
+            [ [ over.root.run
+              | over <- overRuns [led "r1" start first, led "r2" start (stopped : next)]
               ]
+            | (first, next) <-
+                [ ([stopped], [sessionEnd])
+                , ([stopped, sessionEnd], [note, note])
+                ]
+            ]
                 `shouldBe` [[], [runId "r1", runId "r2"]]
 
+    describe "readyPrs" $ do
+        it "lists a PR handed over, also once its run is over and its session ended" $
+            map
+                (readyIn . pure . led "r1" start)
+                [ ready one
+                , ready one <> finished
+                , ready one <> finished <> [sessionEnd]
+                , [stopped]
+                ]
+                `shouldBe` [ [(runId "r1", one)]
+                           , [(runId "r1", one)]
+                           , [(runId "r1", one)]
+                           , []
+                           ]
+
         it "lists a PR several roots hold once, for the one that moved last" $
-            rowsOf [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
-                `shouldBe` [PrRow (Root (runId "r2") EngineerFlow Nothing) Live one]
+            readyIn [engineer "r1" (ready one), later 1 (onRound "r2" one (ready one))]
+                `shouldBe` [(runId "r2", one)]
 
         it "lists a PR handed over that a round stopped later left" $
-            rowsOf [engineer "r1" (ready one), later 10 (onRound "r2" one [stopped])]
-                `shouldBe` [ PrRow (Root (runId "r2") EngineerFlow Nothing) (Over EndStopped (at 11)) one
-                           , OverRow (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped (at 11)
-                           ]
+            readyIn [engineer "r1" (ready one), later 10 (onRound "r2" one [stopped])]
+                `shouldBe` [(runId "r2", one)]
 
         it "lists no PR another root logged merged, nor one a live round works on" $
             map
-                rowsOf
+                readyIn
                 [
                     [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
                     , onRound "r2" one (ready one)
@@ -262,99 +258,81 @@ spec = describe "State.Protocol.Waiting" $ do
                 ]
                 `shouldBe` [[], [], []]
 
-        it "takes the repo its children agree on when the root has none" $
-            [ [ root.repo
-              | PrRow root _ _ <- rowsOf [holding children (led "r1" start (ready one))]
-              ]
+    describe "repoOf" $ do
+        it "takes the repo the children agree on when the root has none" $
+            [ repoOf (rootOf (holding children (led "r1" start [])))
             | children <-
                 [ [childIn repo, childIn (Repo "Acme" "Kategory"), engineer "c3" []]
                 , [childIn repo, childIn (Repo "acme" "ivy")]
                 ]
             ]
-                `shouldBe` [[Just repo], [Nothing]]
+                `shouldBe` [Just repo, Nothing]
 
         it "takes the repo a run is in, not the one of a voided move" $
-            [ root.repo
-            | PrRow root _ _ <-
-                rowsOf
-                    [ led
+            repoOf
+                ( rootOf
+                    ( led
                         "r1"
                         inRepo
-                        ( [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
-                          , Voided 2 "the wrong worktree"
-                          ]
-                            <> ready one
-                        )
-                    ]
+                        [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
+                        , Voided 2 "the wrong worktree"
+                        ]
+                    )
+                )
+                `shouldBe` Just repo
+
+    it "unreadRuns names each run it cannot read, a root and any below one" $
+        unreadRuns
+            [ Unread (runId "r1")
+            , holding
+                [Unread (runId "c1"), holding [Unread (runId "c3")] (engineer "c2" [])]
+                (led "r2" start [])
             ]
-                `shouldBe` [Just repo]
+            `shouldBe` map runId ["r1", "c1", "c3"]
 
-        it "counts a root silent past 30 minutes, not at them" $
-            [ (report (after 1 wait) [led "r1" start []]).silent
-            | wait <- [30 * 60, 30 * 60 + 1]
-            ]
-                `shouldBe` [0, 1]
-
-        it "counts no root silent whose child works, that waits on the user or is over" $
-            map
-                (\(last', root) -> (report (after last' (30 * 60 + 1)) [root]).silent)
-                [ (1, holding [engineer "c1" [note, note]] (led "r1" start []))
-                , (3, led "r1" start (forTheUser 2 "Which?"))
-                , (2, led "r1" start [stopped])
-                ]
-                `shouldBe` [0, 0, 0]
-
-        it
-            "counts no root silent whose child still runs and cannot be read, only one handed back"
-            $ [ (report (after last' (30 * 60 + 1)) [tenX events [Unread (runId "c1")]]).silent
-              | (last', events) <- [(4, [spawned]), (5, [spawned, saidReady one])]
-              ]
-                `shouldBe` [0, 1]
-
-        it "counts each run it cannot read, a root and a child of one" $
-            ( reported
-                [Unread (runId "r1"), holding [Unread (runId "c1")] (led "r2" start [])]
-            ).unreadable
-                `shouldBe` 2
-
-        it "says nothing of a run its caller started" $
-            reported
+    it "tells nothing of a run its caller started" $ do
+        let members =
                 [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
-                `shouldBe` Report [] 0 0 0
+        overRuns members `shouldBe` []
+        readyIn members `shouldBe` []
+        unreadRuns members `shouldBe` []
 
     describe "an answer through chief" $ do
-        it "is a row of the root run, by who decided it, a child's question too" $
-            map
-                (rowsOf . pure)
+        it
+            "is the root run's, a child's question too, but not one its agent took itself"
+            $ map
+                (unmoved . rootOf)
                 [ answered (QId run 2) byUser
                 , answered (QId run 2) byChief
                 , answered (QId (runId "c1") 9) byUser
                 , answered (QId run 2) InAgentSession
                 ]
-                `shouldBe` [ [UnmovedRow (relayed (QId run 2) ByTheUser 4)]
-                           , [UnmovedRow (relayed (QId run 2) ByChief 4)]
-                           , [UnmovedRow (relayed (QId (runId "c1") 9) ByTheUser 4)]
+                `shouldBe` [ [relayed (QId run 2) 4]
+                           , [relayed (QId run 2) 4]
+                           , [relayed (QId (runId "c1") 9) 4]
                            , []
                            ]
 
-        it "is one row per question, by its newest decision" $
-            rowsOf
-                [ led
-                    "r1"
-                    inRepo
-                    ( forTheUser 2 "Which?"
-                        <> [ answerOf (QId run 2) byChief
-                           , Voided 4 "the user answered it"
-                           , answerOf (QId run 2) byUser
-                           , about
-                           ]
+        it "is one per question, by its newest decision" $
+            unmoved
+                ( rootOf
+                    ( led
+                        "r1"
+                        inRepo
+                        ( forTheUser 2 "Which?"
+                            <> [ answerOf (QId run 2) byChief
+                               , Voided 4 "the user answered it"
+                               , answerOf (QId run 2) byUser
+                               , about
+                               ]
+                        )
                     )
-                ]
-                `shouldBe` [UnmovedRow (relayed (QId run 2) ByTheUser 7)]
+                )
+                `shouldBe` [relayed (QId run 2) 7]
 
-        it "is no row of a run over, nor of a caller's" $
+        it "is none of a run over, nor of a caller's" $
             map
-                (\root -> [row | row@(UnmovedRow _) <- rowsOf [root]])
+                (unmoved . rootOf)
                 [ led "r1" start (forTheUser 2 "Which?" <> [answerOf (QId run 2) byUser, stopped])
                 , led
                     "r1"
@@ -367,8 +345,8 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it
             "comes back as a question alone once its answer is voided, words of the user's or not"
-            $ [ ( length [() | QuestionRow _ <- shown]
-                , length shown
+            $ [ ( map (.question.qid) (openQuestions root)
+                , unmoved root
                 , map (.question.qid) (askable root)
                 )
               | words' <- [[], [about]]
@@ -382,34 +360,21 @@ spec = describe "State.Protocol.Waiting" $ do
                                     <> words'
                                 )
                             )
-              , let shown = rowsOf [Read root]
               ]
-                `shouldBe` replicate 2 (1, 1, [QId run 2])
+                `shouldBe` replicate 2 ([QId run 2], [], [QId run 2])
 
-        it "keeps its row on a line that does not show its agent at work" $
+        it "stays on a line that does not show its agent at work" $
             [ (name, stillThere (line' (answered (QId run 2) byUser)))
             | (name, line') <- idle
             ]
                 `shouldBe` [(name, True) | (name, _) <- idle]
 
-        it "loses its row once its agent works, a voided act too, but stays askable" $
+        it "goes once its agent works, a voided act too, but its question stays askable" $
             [ (name, stillThere root, map (.question.qid) (askable (rootOf root)))
             | (name, line') <- working
             , let root = line' (answered (QId run 2) byUser)
             ]
                 `shouldBe` [(name, False, [QId run 2]) | (name, _) <- working]
-
-        it "keeps the same rows however late it is" . hedgehog $ do
-            wait <- forAll (Gen.integral (Range.linear 0 (100 * 86400)))
-            let root = answered (QId run 2) byUser
-                shown =
-                    recent (after 4 (fromInteger wait)) (report (after 4 (fromInteger wait)) [root])
-            cover 20 "past the silent limit" (wait > 30 * 60)
-            (shown.rows, shown.silent) === (rowsOf [root], 0)
-
-        it "counts its run silent again once its agent worked and stopped logging" $
-            (report (after 5 (30 * 60 + 1)) [by' Cli note (answered (QId run 2) byUser)]).silent
-                `shouldBe` 1
 
     describe "splitAnswers" $ do
         it "gives each question its own answer, by a code or a full id" $
@@ -444,33 +409,8 @@ spec = describe "State.Protocol.Waiting" $ do
                     (Text.intercalate ", " [to <> " " <> said | (to, said) <- toList typed])
                 )
                 === Right (toList typed)
-
-    describe "recent" $ do
-        it
-            "leaves out the rows of a run over for more than 14 days, not at them, and counts it once"
-            $ [ (length shown.rows, shown.older)
-              | wait <- [14 * nominalDay, 14 * nominalDay + 1]
-              , let now = after 6 wait
-              , let shown = recent now (report now [led "r1" start (ready one <> finished)])
-              ]
-                `shouldBe` [(2, 0), (0, 1)]
-
-        it "counts the days from the stop, not from a later note" $
-            let now = after 2 (14 * nominalDay + 1)
-             in (recent now (report now [led "r1" start [stopped, note]])).older `shouldBe` 1
-
-        it "keeps an old question, and an old PR of a run that goes on" $
-            let now = after 0 (100 * nominalDay)
-                full =
-                    report now [led "r1" start (forTheUser 2 "Which?"), led "r2" start (ready one)]
-             in recent now full `shouldBe` full
-
-        it "is what leaves old rows out: the report alone keeps them" $
-            length (report (after 0 (100 * nominalDay)) [led "r1" start [stopped]]).rows
-                `shouldBe` 1
   where
-    reported = report (at 10)
-    rowsOf = (.rows) . reported
+    readyIn members = [(root.state.run, pr.url) | (root, pr) <- readyPrs members]
     r1 = Root (runId "r1") EngineerFlow Nothing
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
@@ -483,16 +423,15 @@ spec = describe "State.Protocol.Waiting" $ do
             , Forwarded qid TheUser
             , answerOf qid decider
             ]
-    relayed qid by n =
+    relayed qid n =
         Relayed
             (Root (runId "r1") EngineerFlow (Just repo))
             (Just leader)
             (questionOf qid "Which?")
-            by
             n
             (at n)
     about = Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing
-    stillThere root = QId run 2 `elem` [unread.question.qid | UnmovedRow unread <- rowsOf [root]]
+    stillThere root = QId run 2 `elem` map (.question.qid) (unmoved (rootOf root))
     hook = Hook (Digest "d")
     outcome = stepTook GapsDone
     span' = leadSpawn (AgentRole "fixer")
@@ -541,9 +480,6 @@ led name from = LineageGen.led (runId name) from . map (leader.session,)
 
 holding :: [Member] -> Member -> Member
 holding children = Read . (\lineage -> lineage {children}) . rootOf
-
-after :: Natural -> NominalDiffTime -> UTCTime
-after n wait = addUTCTime wait (at n)
 
 questionOf :: QId -> Text -> Question
 questionOf qid = Question qid Pick . oneLine
@@ -613,18 +549,7 @@ genQuestion = do
             ]
     asker <- runId <$> Gen.element ["r1", "r2", "r3"]
     number <- Gen.integral (Range.constant 1 3)
-    pure (letter, asked (QId asker number) place)
-
--- | An open question with this id, its root run in this repo.
-asked :: QId -> Maybe Repo -> OpenQuestion
-asked qid@(QId asker number) place =
-    OpenQuestion
-        { root = Root asker EngineerFlow place
-        , lead = Nothing
-        , question = questionOf qid "Which?"
-        , due = DueNow
-        , askedAt = at number
-        }
+    pure (letter, openQuestion (QId asker number) place)
 
 -- | A code, near one or junk.
 genCodeLike :: Gen Text

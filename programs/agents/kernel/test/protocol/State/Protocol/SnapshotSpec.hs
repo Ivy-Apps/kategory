@@ -36,9 +36,9 @@ import State.Protocol.PullGen (approvedSha, headSha)
 import State.Protocol.Snapshot
 import State.Protocol.Waiting (
     Ending (..),
-    Lead (..),
+    OpenQuestion (..),
+    OverRun (..),
     Root (..),
-    Row (..),
  )
 import State.Run.Ask (
     Above (TheUser),
@@ -110,17 +110,19 @@ spec = describe "State.Protocol.Snapshot" $ do
             let shown = seen NotFound in (shown.pulls, shown.notFound) `shouldBe` ([], 1)
 
         it
-            "keeps the runs over, not their PRs or transcripts"
-            $ (mergedAt (at 0) (at 0) [owner (ready one <> finished)]).waiting
-                `shouldBe` [ OverRow
+            "keeps the runs over whose session is open"
+            $ (mergedAt (at 0) (at 0) [owner (ready one <> finished)]).over
+                `shouldBe` [ OverRun
                                 (Root (runId "r1") EngineerFlow Nothing)
-                                (Just (Lead leadSession Nothing))
+                                (Just leadSession)
                                 EndFinished
-                                (at 6)
                            ]
 
-        it "keeps no answer that its agent has not taken up: chief itself gave it" $
-            (mergedAt (at 0) (at 0) [owner relayedAnswer]).waiting `shouldBe` []
+        it "keeps a question until it is answered, its agent back at work or not" $
+            [ map (.question.qid) (mergedAt (at 0) (at 0) [owner events]).questions
+            | events <- [take 2 relayedAnswer, relayedAnswer]
+            ]
+                `shouldBe` [[question.qid], []]
 
     describe "a merged PR" $ do
         it "shows from the chief's start on, not when merged before it" $
@@ -186,7 +188,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                 `shouldBe` [([15, 60], Nothing), ([15, 15], Nothing), ([15, 60, 15], Nothing)]
 
         it "prints a line that stands though others change, and leaves those unseen" $
-            run' [got "abc", got "abd"] `shouldBe` ([15], Just (prints "b" "ab"))
+            run' [got "abc", got "abx"] `shouldBe` ([15], Just (prints "b" "ab"))
 
         it "prints a line that left and came back" $
             run' [got "", got "a", got "a"] `shouldBe` ([60, 15], Just (prints "a" "a"))

@@ -811,7 +811,6 @@ library cli-testlib
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec
-    State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
     State.Cli.Shell.WatchSpec
     State.Cli.ShellSpec

@@ -38,11 +38,12 @@ import State.Protocol.Pull.OpenPrs (
  )
 import State.Protocol.Pull.Reads (UnreadRoot (run), ledNow)
 import State.Protocol.Waiting (
-    Ending (..),
+    Ending,
     Lead (..),
     OpenQuestion (..),
     Relayed (..),
     Root,
+    endingOf,
     leadOf,
     openQuestions,
     readyPrs,
@@ -52,9 +53,8 @@ import State.Protocol.Waiting (
     usersRoots,
  )
 import State.Run.Event (SessionId)
-import State.Run.Fold (RunState (..), askedAt, standingOf)
+import State.Run.Fold (RunState (..), askedAt)
 import State.Run.Id (RunId)
-import State.Run.Lifecycle (Standing (..))
 import State.Step.Artifact (PrAddress (..), Repo, prAddress, prUrl, sameRepo)
 
 -- | The repositories to ask GitHub about, once each: those named, then those of the PRs handed over.
@@ -198,10 +198,7 @@ runLedBy members unreadRoots session =
         Ended _ -> False
 
 stepOf :: RunState -> Step
-stepOf state = case standingOf state of
-    RunActive -> AtStep (askedAt state)
-    RunFinished -> Ended EndFinished
-    RunStopped _ -> Ended EndStopped
+stepOf state = maybe (AtStep (askedAt state)) Ended (endingOf state)
 
 {- | A repository nobody named is known from a run's PR alone. When GitHub does
 not show it, it has no row: a repository deleted long ago would else fail every

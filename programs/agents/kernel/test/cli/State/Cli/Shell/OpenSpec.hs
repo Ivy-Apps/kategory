@@ -19,7 +19,7 @@ import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
 import State.Protocol.PullGen (approvable, at, pull)
 import State.Run.Event (Branch (..), SessionId (..), runIdText)
 import State.Run.EventGen (absolutePath)
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
 spec = describe "state chief open over the doubles" $ before newWorld $ do
@@ -62,6 +62,56 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
         (opened.code, take 2 (map (take 3) (cells opened.out)))
             `shouldBe` (0, [["question", codeFor "R" qid, qid], ["dead", "1", "0"]])
+
+    it "shows the questions of two roots, each with the code of its repository" $ \world -> do
+        _ <- chiefOf world
+        running world []
+        first <- askedIn world "alpha"
+        second <- askedIn world "beta"
+
+        questions world
+            >>= ( `shouldBe`
+                    [ ["question", codeFor "A" first, first]
+                    , ["question", codeFor "B" second, second]
+                    ]
+                )
+
+    it "shows a child's question only once its root forwarded it to the user" $ \world -> do
+        (root, qid) <- childAsking world
+
+        unforwarded <- questions world
+        atWorktree world "/work"
+        _ <- succeeded =<< state world ["forward", qid]
+        forwarded <- questions world
+
+        root `shouldSatisfy` (/= Text.takeWhile (/= ':') qid)
+        (unforwarded, forwarded) `shouldBe` ([], [["question", codeFor "X" qid, qid]])
+
+    it "shows the other questions when a root's log does not read" $ \world -> do
+        _ <- chiefOf world
+        running world []
+        _ <- askedIn world "alpha"
+        second <- askedIn world "beta"
+        editLogIn world "/alpha-notes" newerStart
+
+        questions world >>= (`shouldBe` [["question", codeFor "B" second, second]])
+
+    it "shows a root's question when its child's log does not read" $ \world -> do
+        _ <- childAsking world
+        atWorktree world "/work"
+        qid <- askedToUser world
+        editLogIn world "/child" newerStart
+
+        questions world >>= (`shouldBe` [["question", codeFor "X" qid, qid]])
+
+    it "shows a question's escape sequences as text, never raw" $ \world -> do
+        _ <- chiefOf world
+        running world []
+        _ <- askedQId world ["--kind", "Design", "--to", "user", "\ESC[2Kwhich?"]
+
+        opened <- state world ["chief", "open"]
+
+        map last (take 1 (cells opened.out)) `shouldBe` ["\\x1b[2Kwhich?"]
 
     describe "a part that cannot be read is an error row, and exit 1" $ do
         it "GitHub, with the questions and the agents still there" $ \world -> do
@@ -174,6 +224,35 @@ working world = do
     pure (run, qid)
   where
     dependabots = approvable {Pull.branch = Branch "dependabot/npm/left-pad"}
+
+-- | A root run in the repository @o/<name>@ asks the user: its question's id.
+askedIn :: IORef World -> Text -> IO Text
+askedIn world name = do
+    withOrigin world ("https://github.com/o/" <> name)
+    addWorktree world dir
+    atWorktree world dir
+    _ <- startedIn world ["--notes", "/" <> name <> "-notes"]
+    qid <- askedToUser world
+    qid <$ atWorktree world "/work"
+  where
+    dir = "/" <> Text.unpack name
+
+-- | Chief elsewhere, and a child of a run at @/work@ that asks its root: the ids of the root and the question.
+childAsking :: IORef World -> IO (Text, Text)
+childAsking world = do
+    chiefElsewhere world
+    running world []
+    root <- tenXAtFanOut world
+    _ <- childRun world root "/child" "t1"
+    qid <- askedQId world ["--kind", "Design", "which", "store?"]
+    sessionExported world
+    pure (root, qid)
+
+-- | The questions @chief open@ shows: each one's kind, code and id.
+questions :: IORef World -> IO [[Text]]
+questions world =
+    map (take 3) . filter ((== ["question"]) . take 1) . cells . (.out)
+        <$> state world ["chief", "open"]
 
 -- | These sessions run beside chief's.
 running :: IORef World -> [LiveSession] -> IO ()

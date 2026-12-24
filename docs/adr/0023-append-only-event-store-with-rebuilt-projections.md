@@ -154,11 +154,8 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     kernel never reads. So dump never fails on a row.
   - `state sql "<select>"` and `state report` read on a second,
     read-only connection that can neither write nor attach a database.
-    `state report review` and `state report waiting` are the exceptions:
-    a verdict and what waits are a fold's answers, so both replay logs.
-    `review` replays one review run and fails when it cannot read it.
-    `waiting` replays every root run with its child runs and counts those it
-    cannot read.
+    `state report review` is the exception: a verdict is a fold's answer, so
+    it replays the log of one review run and fails when it cannot read it.
   - The self-improve analyzer opens the store read-only.
 
 The log laws and their tests:

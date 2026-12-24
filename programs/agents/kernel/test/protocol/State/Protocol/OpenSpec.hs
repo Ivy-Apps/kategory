@@ -31,15 +31,31 @@ import State.Protocol.Pull.OpenPrs (
  )
 import State.Protocol.Pull.OpenPrs qualified as OpenPrs (NoPrs (Unread))
 import State.Protocol.Pull.Reads (UnreadRoot, unreadRoot)
-import State.Protocol.Waiting (Ending (..), Root (..))
-import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..), Question (..))
+import State.Protocol.Waiting (
+    Ending (..),
+    OpenQuestion (..),
+    Relayed (..),
+    Root (..),
+ )
+import State.Run.Ask (
+    Above (TheUser),
+    Kind (Pick),
+    QId (..),
+    Question (..),
+    Reply (Chose),
+ )
 import State.Run.Event (
+    Decider (UserSaid),
     Event (Asked, Forwarded),
     SessionId (..),
     StateName (..),
  )
-import State.Run.Event qualified as Event (Asker (Itself), Asking (..))
-import State.Run.EventGen (absolutePath, oneLine, run, runId, start)
+import State.Run.Event qualified as Event (
+    Asker (Itself),
+    Asking (..),
+    Event (Answered),
+ )
+import State.Run.EventGen (absolutePath, oneLine, run, runId, start, verbatim)
 import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -92,6 +108,26 @@ spec = describe "State.Protocol.Open" $ do
             , agent <- agentsOf [ledRun "r1" events] [] [live "a" (Asking "Which?")]
             ]
                 `shouldBe` [Resting, Asking "Which?"]
+
+    it "shows the questions of every root oldest first, then the unmoved answers so" $
+        [ shown
+        | row <-
+            rowsAt
+                0
+                [ ledRun "r1" (note : note : asked)
+                , ledRun "r2" (note : asked)
+                , ledRun "r3" (note : asked <> [answer])
+                , ledRun "r4" (asked <> [answer])
+                ]
+                (Right (running []))
+                NoRepo
+        , Just shown <- [asking row]
+        ]
+            `shouldBe` [ ("question", runId "r2")
+                       , ("question", runId "r1")
+                       , ("unmoved", runId "r4")
+                       , ("unmoved", runId "r3")
+                       ]
 
     it "shows a question and counts the run when its session is gone" $
         kinds
@@ -160,6 +196,10 @@ spec = describe "State.Protocol.Open" $ do
                 [engineer "r1" (ready one), engineer "r2" [note]]
                 `shouldBe` [web, api]
   where
+    asking = \case
+        QuestionRow open -> Just ("question" :: Text, open.root.run)
+        UnmovedRow relayed -> Just ("unmoved", relayed.root.run)
+        _ -> Nothing
     told = \case
         PrRow _ _ -> 1
         DependabotRow _ numbers -> length numbers
@@ -245,6 +285,10 @@ asked =
     ]
   where
     qid = QId run 2
+
+-- | The answer to 'asked', given through chief.
+answer :: Event
+answer = Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A"))
 
 distinct :: [Text] -> [Text]
 distinct ids = filter (`elem` ids) ["a", "b", "c", "chief"]

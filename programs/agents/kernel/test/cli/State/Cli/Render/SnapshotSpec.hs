@@ -8,18 +8,21 @@ import Effects.Log (terminalLines)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Cli.Render.Snapshot hiding (printed)
 import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
+import State.Protocol.LineageGen (openQuestion)
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvedSha, approver, at, headSha, says)
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (
     Ending (..),
-    Lead (..),
+    OpenQuestion,
+    OverRun (..),
     Root (..),
-    Row (..),
  )
+import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (runId)
 import State.Show (tshow)
@@ -35,18 +38,24 @@ spec = describe "State.Cli.Render.Snapshot" $ do
             ( printed
                 quiet
                     { approver = NoApprover IsTheAgent
-                    , waiting = [over "r1"]
+                    , questions = [question 2]
+                    , over =
+                        [ finishedRun "r1"
+                        , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
+                        ]
                     , pulls = [pullRow Ready, pullRow MainRed]
                     , redMains = [Repo "acme" "api"]
                     , notFound = 3
                     }
             )
             `shouldBe` [ "approver\tnone\tis the agents' own account\n"
-                       , "finished\tr1\tengineer\tacme/api\ta\t\\N\n"
+                       , "finished\tr1\tengineer\tacme/api\ta\n"
                        , "main_red\tacme/api\n"
                        , "main_red\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
                        , "not_found\n"
+                       , "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?\n"
                        , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
+                       , "stopped\tr2\tengineer\t\\N\t\\N\n"
                        ]
 
     -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of `not_found`.
@@ -104,12 +113,18 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         ]
             `shouldBe` []
 
+    it "names in its help the columns of a run over" $
+        [ Text.takeWhile (/= '.') said | said <- help, "finished, " `Text.isPrefixOf` said
+        ]
+            `shouldBe` ["finished, stopped: run, flow, repo, session"]
+
     it "gives the same rows, in any order, the same lines" . hedgehog $ do
         snapshot <- forAll genSnapshot
         pulls <- forAll (Gen.shuffle snapshot.pulls)
         redMains <- forAll (Gen.shuffle snapshot.redMains)
-        waiting <- forAll (Gen.shuffle snapshot.waiting)
-        printed snapshot {pulls, redMains, waiting} === printed snapshot
+        questions <- forAll (Gen.shuffle snapshot.questions)
+        over <- forAll (Gen.shuffle snapshot.over)
+        printed snapshot {pulls, redMains, questions, over} === printed snapshot
 
     it "adds to the digest for one row more, and keeps what it held" . hedgehog $ do
         snapshot <- forAll genSnapshot
@@ -136,7 +151,8 @@ quiet :: Snapshot
 quiet =
     Snapshot
         { approver = Approver approver
-        , waiting = []
+        , questions = []
+        , over = []
         , pulls = []
         , redMains = []
         , notFound = 0
@@ -173,8 +189,11 @@ pullRow state =
 root :: Text -> Root
 root name = Root (runId name) EngineerFlow (Just (Repo "acme" "api"))
 
-over :: Text -> Row
-over name = OverRow (root name) (Just (Lead (SessionId "a") Nothing)) EndFinished (at 0)
+finishedRun :: Text -> OverRun
+finishedRun name = OverRun (root name) (Just (SessionId "a")) EndFinished
+
+question :: Natural -> OpenQuestion
+question number = openQuestion (QId (runId "r1") number) (Just (Repo "acme" "api"))
 
 genPullRow :: Gen PullRow
 genPullRow = do
@@ -182,9 +201,13 @@ genPullRow = do
     number <- Gen.int (Range.linear 1 5)
     pure row {url = Url ("https://github.com/acme/api/pull/" <> tshow number)}
 
+-- | One in ten has no row: independent lists are seldom all empty at once.
 genSnapshot :: Gen Snapshot
-genSnapshot = do
-    pulls <- Gen.list (Range.linear 0 5) genPullRow
-    redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
-    waiting <- Gen.subsequence (map over ["r1", "r2", "r3"])
-    pure quiet {pulls, redMains, waiting}
+genSnapshot = Gen.frequency [(1, pure quiet), (9, genRows)]
+  where
+    genRows = do
+        pulls <- Gen.list (Range.linear 0 5) genPullRow
+        redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
+        questions <- Gen.subsequence (map question [2, 3])
+        over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
+        pure quiet {pulls, redMains, questions, over}

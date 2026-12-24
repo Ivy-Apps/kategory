@@ -1,5 +1,5 @@
 {- | What @state chief open@ prints: one line per row, its first cell the row's
-kind, as "State.Cli.Render.Waiting" prints. An error, and no repository to ask
+kind ("State.Cli.Render.Waiting"). An error, and no repository to ask
 about, come with a line that says what to do.
 -}
 module State.Cli.Render.Open (
@@ -19,11 +19,10 @@ import State.Cli.Render.Waiting (
     Column (..),
     cellsOf,
     described,
-    dueText,
     endingText,
-    namingColumns,
     of',
-    rootColumns,
+    questionHelp,
+    questionRow,
     sessionColumn,
  )
 import State.FlowName (flowText)
@@ -39,11 +38,10 @@ import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (NoPrs (..), OpenPr (..))
 import State.Protocol.Waiting (
     Lead (..),
-    OpenQuestion (..),
     Relayed (..),
     Root (..),
  )
-import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
+import State.Run.Ask (Question (..), qidText)
 import State.Run.Id (RunId, runIdText)
 import State.Show (tshow)
 import State.Step.Artifact (Repo, prUrl, repoText, urlText)
@@ -51,7 +49,7 @@ import State.Step.Artifact (Repo, prUrl, repoText, urlText)
 -- | A line's cells.
 row :: Row -> [Maybe Text]
 row = \case
-    QuestionRow open -> Just (dueText open.due) : cellsOf questionColumns open
+    QuestionRow open -> questionRow open
     UnmovedRow relayed -> Just unmovedKind : cellsOf unmovedColumns relayed
     AgentRow agent -> Just agentKind : cellsOf agentColumns agent
     DeadRow closable young -> Just deadKind : cellsOf deadColumns (closable, young)
@@ -88,8 +86,7 @@ fixes = nub . concatMap fix
 -- | Each kind of line: its columns in order, and what it says.
 help :: [Text]
 help =
-    [ described (map dueText [minBound ..]) questionColumns
-        <> " A code is the first letter of the repo's name, X with none known, and the question's number. The run goes on without a parked one's answer."
+    [ questionHelp
     , described [unmovedKind] unmovedColumns
         <> " An answer given through chief. The run logged no work of its own since."
     , described [agentKind] agentColumns
@@ -103,15 +100,6 @@ help =
     , described [errorKind] errorColumns
         <> " What could not be read: agents, prs, or the PRs of one repo. The other rows hold."
     ]
-
-questionColumns :: [Column OpenQuestion]
-questionColumns =
-    map (of' (\open -> (open.root, open.question.qid))) namingColumns
-        <> [Column "question kind" (Just . kindName . (.question.kind))]
-        <> map (of' (.root)) rootColumns
-        <> [ of' (fmap (.session) . (.lead)) sessionColumn
-           , Column "text" (Just . oneLineText . (.question.text))
-           ]
 
 unmovedColumns :: [Column Relayed]
 unmovedColumns =

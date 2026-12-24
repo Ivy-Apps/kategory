@@ -32,6 +32,7 @@ module State.Cli.Shell.World (
     startedIn,
     startedFleet,
     chiefOf,
+    chiefElsewhere,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -716,6 +717,14 @@ chiefOf world = do
     sessionExported world
     fleet <- startedFleet world
     fleet <$ takenOverBy world "s1" Null fleet
+
+-- | Chief's fleet run in a worktree of its own, so another run can start at @/work@.
+chiefElsewhere :: IORef World -> IO ()
+chiefElsewhere world = do
+    atWorktree world "/other"
+    fleet <- startedIn world ["--flow", "fleet", "--notes", Text.pack otherNotes]
+    takenOverBy world "s1" Null fleet
+    atWorktree world "/work"
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()

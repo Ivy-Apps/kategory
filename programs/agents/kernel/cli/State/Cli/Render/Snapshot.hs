@@ -1,6 +1,5 @@
 {- | What @state chief watch@ prints: one line per row, its first cell the
-row's kind, as "State.Cli.Render.Waiting" prints the rows the two share. The
-lines are sorted, so the same rows always print the same.
+row's kind ("State.Cli.Render.Waiting"). The lines are sorted, so the same rows always print the same.
 -}
 module State.Cli.Render.Snapshot (
     Line (..),
@@ -29,11 +28,13 @@ import State.Cli.Render.Waiting (
     Column (..),
     cellsOf,
     described,
+    endingText,
     of',
+    questionHelp,
+    questionRow,
     rootColumns,
     sessionColumn,
  )
-import State.Cli.Render.Waiting qualified as Waiting (row)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -43,6 +44,7 @@ import State.Protocol.Pull (
     lastTouched,
  )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
+import State.Protocol.Waiting (OverRun (..))
 import State.Show (timeText)
 import State.Step.Artifact (repoText, shortSha, urlText)
 
@@ -99,7 +101,8 @@ noLines = "none"
 rows :: Snapshot -> [[Maybe Text]]
 rows snapshot =
     noApprover
-        <> map Waiting.row snapshot.waiting
+        <> map questionRow snapshot.questions
+        <> [Just (endingText run.ending) : cellsOf overColumns run | run <- snapshot.over]
         <> [Just (stateName row.state) : cellsOf pullColumns row | row <- snapshot.pulls]
         <> [[Just mainRedKind, Just (repoText repo)] | repo <- snapshot.redMains]
         <> [[Just "not_found"] | snapshot.notFound > 0]
@@ -107,6 +110,9 @@ rows snapshot =
     noApprover = case snapshot.approver of
         Approver _ -> []
         NoApprover why -> [[Just "approver", Just "none", Just (whyText why)]]
+
+overColumns :: [Column OverRun]
+overColumns = map (of' (.root)) rootColumns <> [of' (.session) sessionColumn]
 
 pullColumns :: [Column PullRow]
 pullColumns =
@@ -120,7 +126,9 @@ pullColumns =
 -- | Each kind of line: its columns in order, and what it says.
 help :: [Text]
 help =
-    [ "question, parked, finished, stopped: as `state report waiting` prints them, with no transcript."
+    [ questionHelp
+    , described (map endingText [minBound ..]) overColumns
+        <> " The run is over, its session still open and leading no other run that goes on."
     , described
         [ mergedKind
         , conflictingKind
