@@ -57,6 +57,7 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     openNamed,
+    relayForm,
     notOpenYet,
     retryOf,
     reopenedAlready,
@@ -69,6 +70,7 @@ module State.Cli.Command (
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
+import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List (nub)
 import Data.List qualified as List
@@ -448,6 +450,10 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
+    | {- | The user's answers, relayed by chief: the user's words, and the reply
+      to each question named, whichever root run asked it.
+      -}
+      RelayAnswers Verbatim (NonEmpty (Waiting.Typed, Reply))
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
       ConcernRaise ConcernId
     | {- | The slice's branch merged into the PR branch at this commit, its
@@ -1034,7 +1040,7 @@ commandInfo steps scope argv =
                     <*> optional raiseOption
             , freeText "answer" "Record the answer to a question, or park it" $
                 answerOf
-                    <$> textArgument "<qid>"
+                    <$> textArgument "<qid>|<code>"
                     <*> ( Optparse.flag'
                             AsOther
                             ( Optparse.long "other"
@@ -1047,9 +1053,15 @@ commandInfo steps scope argv =
                                 )
                             <|> pure AsChosen
                         )
-                    <*> sentence "<answer>"
+                    <*> many (textArgument "<answer>")
                     <*> optional
                         (textOption "by" "user|<run>" "who answered, when not whoever started the run")
+                    <*> optional
+                        ( textOption
+                            "said"
+                            "<words>"
+                            "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                        )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
                     (\r -> OnRun (StopRun (Stop r why)))
@@ -2051,12 +2063,43 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode words' by = case (mode, by) of
+    answerOf qid mode given by userWords = case (userWords, Waiting.typedQuestion firstWord) of
+        (Just raw, _) -> relayed (Just raw)
+        (Nothing, Just (Waiting.TypedCode _)) -> relayed Nothing
+        (Nothing, _) -> case given of
+            [] -> Left (usage ("question " <> qid) "it needs its answer after it")
+            _ : _ -> plainAnswer qid mode (Text.unwords given) by
+      where
+        whole = Text.unwords (qid : given)
+        firstWord = Text.takeWhile (not . isSpace) (Text.stripStart qid)
+        relayed = relayedAnswers whole mode by
+    plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
         (AsOther, _) -> OnRun . Answer qid (Other words') <$> traverse above by
         (AsPark, Nothing) -> OnRun . Park qid <$> oneLine words'
         (AsPark, Just _) ->
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
+    relayedAnswers whole mode by userWords = do
+        answers <- case (mode, by) of
+            (_, Just _) -> Left (relayUsage "--by" "an answer through chief is the user's: --said gives its words")
+            (AsPark, Nothing) -> Left (relayUsage "--park" "only the run that asked parks its question")
+            (AsChosen, Nothing) -> fmap (replying Chose) <$> first unsplit (Waiting.splitAnswers whole)
+            (AsOther, Nothing) -> pure . replying Other <$> first unsplit (Waiting.wholeAnswer whole)
+        verbatim <-
+            maybe
+                (Left (relayUsage "no --said" "an answer by code is relayed by chief, and carries the user's own words"))
+                Right
+                (parseVerbatim =<< userWords)
+        Right (RelayAnswers verbatim answers)
+    replying reply answer = (answer.to, reply answer.words)
+    unsplit = \case
+        Waiting.NoQuestion word ->
+            relayUsage ("answer " <> word) "it starts with no question's code, such as K52, or full qid"
+        Waiting.NoAnswer to -> relayUsage ("question " <> typedText to) "it has no answer after it"
+    typedText = \case
+        Waiting.TypedCode code -> Waiting.codeText code
+        Waiting.TypedQId qid -> qidText qid
+    relayUsage what why = Failure BadInput what why (pure (relayForm ("<qid>")))
     oneWordEach qid = \case
         [] -> Right qid
         _ : _ ->
@@ -2744,6 +2787,7 @@ hatchOf = \case
         NoteOn {} -> Nothing
         MoveEpic {} -> Nothing
         RaiseFrom {} -> Nothing
+    RelayAnswers {} -> Nothing
     Init {} -> Nothing
     InitResume {} -> Nothing
     Next _ -> Nothing
@@ -4959,6 +5003,15 @@ openNamed code report = case Waiting.named code open of
                 <> ", which may ask it"
     inRun question =
         qidText question.question.qid <> " in run " <> runIdText question.root.run
+
+-- | An answer through chief to the question named so, as a fix line shows it.
+relayForm :: Text -> Text
+relayForm question =
+    "state answer \""
+        <> question
+        <> " "
+        <> slotName AnswerSlot
+        <> "\" --said \"<the user's words>\""
 
 -- | A code that names no one open question, and why.
 unnamed :: Text -> Text -> Failure

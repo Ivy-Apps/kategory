@@ -169,6 +169,7 @@ import State.Cli.Command (
     parseHook,
     pathWord,
     refusalCode,
+    relayForm,
     refusedNote,
     reopenInit,
     reopenedAlready,
@@ -200,6 +201,7 @@ import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
 import State.Cli.Query (boundsAt)
+import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Waiting qualified as WaitingReport (rows)
@@ -385,6 +387,7 @@ import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
+import State.Protocol.RelayedAnswer (logWith, toLog)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
@@ -440,7 +443,7 @@ import State.Run.Event (
     Branch (..),
     Checkout (..),
     Child (..),
-    Decider (InAgentSession),
+    Decider (InAgentSession, UserSaid),
     DraftPr (..),
     Envelope (..),
     EpicMove (..),
@@ -663,6 +666,10 @@ data Told
       exit 3: why, on stderr. A gate tells it from an error, exit 1.
       -}
       Unfinished Text Text
+    | {- | Answers relayed, some of them not recorded: those that were, on
+      stdout, and why each other was not, on stderr.
+      -}
+      Partly Exit Text Text
 
 -- | A command's text, said.
 saying :: (Functor f) => f (Either Failure Text) -> f (Either Failure Told)
@@ -685,6 +692,7 @@ main argv =
                         Right (Woken reminder) -> Console.err reminder $> ExitFailure 2
                         Right (Unwatched why) -> Console.err why $> ExitFailure 1
                         Right (Unfinished out why) -> Console.out out *> Console.err why $> ExitFailure 3
+                        Right (Partly exit out why) -> Console.out out *> Console.err why $> exitOf exit
                         Left failure -> failed sub failure
   where
     failed sub failure = Console.err (failureText sub failure) $> exitOf failure.exit
@@ -866,7 +874,7 @@ jobReply steps name input call job = case job of
     Routes (RunsShell command)
         | Just why <-
             (call.agent *> Route.parentlessInit steps command)
-                <|> (call.agent *> Route.chiefOnly command)
+                <|> (call.agent *> Route.chiefOnly steps command)
                 <|> Route.initNotLast command ->
             pure (Deny why)
     Routes gate ->
@@ -2920,6 +2928,7 @@ execute steps = \case
                 Left failure -> pure (Left failure)
                 Right () -> onRunCommand command
     OnRun command -> saying $ onRunCommand command
+    RelayAnswers said answers -> relayAnswers said answers
   where
     onRunCommand command =
         -- Read before the lock, as GitHub is: the requirements a review run under a parent reviews.
@@ -4308,6 +4317,45 @@ chiefLaunched launch =
             <> " is in run "
             <> runIdText chief
             <> "\n"
+
+{- | @state answer@ by chief: the user's words written into the root run that
+asked each question. Every question is resolved before the first write, and
+judged again under its run's lock. No transaction spans runs, so a refusal or
+an outage of one stops no other, and the same command again adds only what is
+missing. Nothing is logged of a refusal: the run's agent did not make it.
+-}
+relayAnswers ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Verbatim -> NonEmpty (Waiting.Typed, Ask.Reply) -> Eff es (Either Failure Told)
+relayAnswers said answers =
+    chiefRunHere >>= \case
+        Left failure -> pure (Left failure)
+        Right _ -> do
+            members <- traverse memberOf =<< Log.roots
+            case RelayedAnswer.resolve members answers of
+                Left failure -> pure (Left failure)
+                Right relays -> Right . told . toList <$> traverse written relays
+  where
+    written relay =
+        either (Left . RelayedAnswer.notRecorded relay Nothing) id
+            <$> outageAware (refusalAware (onLog (write relay) relay.root))
+    write relay stamp run =
+        either (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state)) id $ do
+            question <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
+            (new, after) <-
+                Bifunctor.first (explainIn run.g run.state) $
+                    logWith
+                        (commit stamp run . map (Cli,))
+                        (toLog run.state run.logged question.qid relay.reply (UserSaid said))
+            let lines' = map (.envelope) new
+            Right (lines', Right (Right (RelayedAnswer.recordedLine relay after.state (map (.event) lines'))))
+    told results = case partitionEithers results of
+        ([], landed) -> Said (Text.concat landed)
+        (failures, landed) ->
+            Partly
+                (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
+                (Text.concat landed)
+                (foldMap (failureText "answer") failures)
 
 -- | A launch that names chief's own session as the launched agent's.
 launchedItself :: AgentLaunch -> Failure
@@ -6713,14 +6761,7 @@ unmarked answerer raw stamp run = case answerer of
                     <> " leads it, and a plain answer or park by chief would be taken as the user's own there"
                 )
                 ( pure
-                    ( ( "state answer \""
-                            <> qidText qid
-                            <> " "
-                            <> Record.slotName Record.AnswerSlot
-                            <> "\" --said \"<the user's words>\""
-                      )
-                        `commented` "once the user answered it"
-                    )
+                    (relayForm (qidText qid) `commented` "once the user answered it")
                 )
             )
 

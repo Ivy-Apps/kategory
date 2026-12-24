@@ -16,6 +16,8 @@ module State.Protocol.Waiting (
     TypedAnswer (..),
     SplitFault (..),
     splitAnswers,
+    wholeAnswer,
+    typedQuestion,
 
     -- * Open questions
     OpenQuestion (..),
@@ -29,6 +31,7 @@ module State.Protocol.Waiting (
     RelayedBy (..),
     Askable (..),
     askable,
+    unreadRuns,
 
     -- * The report
     Root (..),
@@ -151,15 +154,24 @@ splitAnswers raw =
   where
     answers =
         NonEmpty.groupBy (\_ piece -> isNothing (named' piece)) (Text.splitOn "," raw)
-    named' = typed . fst . firstWord
-    answerOf pieces = case (typed word, Text.strip rest) of
-        (Nothing, _) -> Left (NoQuestion word)
-        (Just to, "") -> Left (NoAnswer to)
-        (Just to, answer) -> Right (TypedAnswer to answer)
-      where
-        (word, rest) = firstWord (Text.intercalate "," (toList pieces))
-    firstWord = Text.break isSpace . Text.stripStart
-    typed word = TypedCode <$> parseCode word <|> TypedQId <$> parseQId word
+    named' = typedQuestion . fst . firstWord
+    answerOf = wholeAnswer . Text.intercalate "," . toList
+
+-- | One answer, never split: the question its first word names, then its words.
+wholeAnswer :: Text -> Either SplitFault TypedAnswer
+wholeAnswer raw = case (typedQuestion word, Text.strip rest) of
+    (Nothing, _) -> Left (NoQuestion word)
+    (Just to, "") -> Left (NoAnswer to)
+    (Just to, answer) -> Right (TypedAnswer to answer)
+  where
+    (word, rest) = firstWord raw
+
+firstWord :: Text -> (Text, Text)
+firstWord = Text.break isSpace . Text.stripStart
+
+-- | The question a word names.
+typedQuestion :: Text -> Maybe Typed
+typedQuestion word = TypedCode <$> parseCode word <|> TypedQId <$> parseQId word
 
 {- | A question the user is to answer. Its 'QId' may name a child run, whose
 question the root forwarded: the answer goes to the root.
@@ -340,11 +352,17 @@ report now members =
         , silent = genericLength (filter (isSilent now) roots)
         , older = 0
         , unreadable =
-            genericLength ([run | Unread run <- members] <> concatMap unread roots)
+            genericLength (unreadRuns members)
         }
   where
     lineages = [lineage | Read lineage <- members]
     roots = filter usersOwn lineages
+
+-- | The roots, and the runs below a user's root, that this kernel cannot read.
+unreadRuns :: [Member] -> [RunId]
+unreadRuns members =
+    [run | Unread run <- members]
+        <> concat [unread root | Read root <- members, usersOwn root]
 
 {- | The report without the rows of the runs over for longer than
 'overRowsKept', each such run counted as older.

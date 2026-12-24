@@ -14,6 +14,7 @@ import State.Protocol.Hook (Agent (..), Caller (..), Gate (..), LeadSkill (..))
 import State.Run.Event (AgentRole (..))
 import State.Run.EventGen (genRunId, runId)
 import State.Run.RunGen (loadSteps)
+import State.Table (Steps)
 import State.Step.Artifact (shellWord)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -260,16 +261,16 @@ spec = describe "routing a shell command's state calls" $ do
             call <- forAll genRoutedCall
             assert (isJust (route run "/bound" [(call, Just (Target "/other" parent))]))
 
-    chiefSpec
+    chiefSpec steps
 
     initSpec
 
     gateSpec
 
-chiefSpec :: Spec
-chiefSpec = describe "a subagent's chief command" $ do
+chiefSpec :: Steps -> Spec
+chiefSpec steps = describe "a subagent's chief command" $ do
     it "denies it, naming what to do instead" $
-        chiefOnly "cd /p && chief merge 7"
+        chiefOnly steps "cd /p && chief merge 7"
             `shouldBe` Just
                 ( "state chief: a subagent may not run chief merge 7 - chief's commands are its lead's alone\n"
                     <> "fix: hand back to your caller what it should run\n"
@@ -299,13 +300,16 @@ chiefSpec = describe "a subagent's chief command" $ do
         , "echo 7 | xargs -n1 --max-procs=4 chief merge"
         , "echo 7 | xargs --max-lines chief merge"
         , "X=1 timeout 30 nice -n 5 chief list"
+        , "state answer \"K52 A, N7 3\" --said 'K52 A, N7 3'"
+        , "timeout 30 state answer r1:1 A --said A"
         ]
         $ \command ->
             it ("denies: " <> Text.unpack command) $
-                chiefOnly command `shouldSatisfy` isJust
+                chiefOnly steps command `shouldSatisfy` isJust
 
     forM_
         [ "echo chief"
+        , "state answer r1:1 A"
         , "rg chief"
         , "git commit -m \"chief list && chief merge\""
         , "cat chief/SKILL.md"
@@ -324,7 +328,7 @@ chiefSpec = describe "a subagent's chief command" $ do
         ]
         $ \command ->
             it ("allows: " <> Text.unpack command) $
-                chiefOnly command `shouldBe` Nothing
+                chiefOnly steps command `shouldBe` Nothing
 
     it "a_command_with_no_chief_word_is_never_denied" . hedgehog $ do
         found <-
@@ -348,7 +352,7 @@ chiefSpec = describe "a subagent's chief command" $ do
                         )
                     )
                 )
-        chiefOnly (Text.unwords found) === Nothing
+        chiefOnly steps (Text.unwords found) === Nothing
 
     it "no_shell_prefix_hides_a_chief_command" . hedgehog $ do
         before <- forAll (Gen.element ["", "cd /wt && ", "git status; ", "ls | "])
@@ -356,7 +360,7 @@ chiefSpec = describe "a subagent's chief command" $ do
         called <- forAll (Gen.element ["chief", "chief merge 7", "state chief list"])
         after <- forAll (Gen.element ["", " && ls", " | tail -3", " 2>&1"])
         assert
-            (isJust (chiefOnly (before <> Text.unwords (leading <> [called]) <> after)))
+            (isJust (chiefOnly steps (before <> Text.unwords (leading <> [called]) <> after)))
   where
     prefixes =
         [ "X=1"

@@ -300,6 +300,7 @@ library cli
     State.Cli.Poster.Ledger
     State.Cli.Poster.Step
     State.Cli.Poster.Wait
+    State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
     State.Cli.Render.Waiting
@@ -756,6 +757,7 @@ library cli-testlib
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
     State.Cli.Shell.RecordGapSpec
+    State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
