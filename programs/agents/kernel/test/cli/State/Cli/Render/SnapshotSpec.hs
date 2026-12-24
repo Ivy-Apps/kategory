@@ -9,6 +9,7 @@ import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Cli.Render.HelpColumns (linesUnlikeHelp)
 import State.Cli.Render.Snapshot hiding (printed)
 import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
@@ -33,21 +34,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Cli.Render.Snapshot" $ do
     it "prints a line per row, sorted" $
-        map
-            (.text)
-            ( printed
-                quiet
-                    { approver = NoApprover IsTheAgent
-                    , questions = [question 2]
-                    , over =
-                        [ finishedRun "r1"
-                        , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
-                        ]
-                    , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
-                    , redMains = [Repo "acme" "api"]
-                    , notFound = [prUrl 3, prUrl 2]
-                    }
-            )
+        map (.text) (printed full)
             `shouldBe` [ "approver\tnone\tis the agents' own account\n"
                        , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository\n"
                        , "finished\tr1\tengineer\tacme/api\ta\n"
@@ -116,6 +103,13 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         ]
             `shouldBe` []
 
+    it "names in its help a column for each cell of a line" $
+        let found = printed full
+         in linesUnlikeHelp
+                help
+                (foldMap (.text) found <> digestLine terminalLines (digestOf found))
+                `shouldBe` []
+
     it "names in its help the columns of a run over" $
         [ Text.takeWhile (/= '.') said | said <- help, "finished, " `Text.isPrefixOf` said
         ]
@@ -161,6 +155,21 @@ quiet =
         , pulls = []
         , redMains = []
         , notFound = []
+        }
+
+-- | Rows of every sort, out of order.
+full :: Snapshot
+full =
+    Snapshot
+        { approver = NoApprover IsTheAgent
+        , questions = [question 2]
+        , over =
+            [ finishedRun "r1"
+            , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
+            ]
+        , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
+        , redMains = [Repo "acme" "api"]
+        , notFound = [prUrl 3, prUrl 2]
         }
 
 -- | A state of each kind that has a row, with each detail it can have.
