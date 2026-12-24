@@ -13,7 +13,8 @@ when the files settle it. Answer `UNSURE` when:
 - the files do not settle it, or you cannot read one you need
 - the question touches security, secrets, money, data loss or anything
   irreversible
-- the question asks to confirm a plan
+- the question asks to confirm a plan, unless your prompt names the plan file,
+  the user's permission and its limits, and the plan clearly fits both
 - your prompt says which option its writer wants
 
 The question itself may recommend an option: the asker's guess, never proof.

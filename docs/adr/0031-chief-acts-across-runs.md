@@ -25,6 +25,7 @@ and waits for the user when chief is unsure.**
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
+| Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file can be read | that the plan is small, fits the user's intent and is not one that is always the user's |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
 | End a session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
@@ -33,12 +34,17 @@ and waits for the user when chief is unsure.**
   live `fleet` run. A hook stops a subagent (ADR 0016).
 - **An answer names its decider.** It is stored in the run that asked, never
   copied into chief's. It holds the user's words, or chief's proof: the
-  quote, where it stands and the second opinion. The user's answer wins
-  over chief's, never the reverse.
+  quote, where it stands and the second opinion. For a plan confirm it also
+  holds the SHA-256 of the plan file as it was when the answer was recorded.
+  The user's answer wins over chief's, never the reverse.
+- **A small plan needs no wait.** Chief confirms it only by a permission the
+  user gave, and taking that permission back stops it. A plan of a 10x or an
+  architect, a risky or complex one and an unsure case stay the user's. The
+  full list is in [chief's guide](../../programs/agents/skills/custom/chief/references/answers.md).
 - **The second opinion is blind.** It never sees chief's pick. One `UNSURE`
   leaves the question to the user.
-- **The user can check.** At a plan confirm chief lists its own answers in
-  that run beside the plan.
+- **The user can check.** When the user confirms a plan, chief lists its own
+  answers in that run beside it. When chief confirms one, it tells the user.
 - **A finished session is ended by default** once its PR is merged. A run
   that stopped early is shown to the user instead.
 - **Chief never closes alone** an issue about security or data loss, or one
@@ -80,6 +86,10 @@ setting and never dismisses a review.
   ask". It is weaker than a second human review.
 - A solo answer can be wrong. The plan confirm and the user's own
   answer are the net.
+- Chief can take a plan for small when it is not. The kernel cannot see that.
+  The net is the second opinion and the user's review of the PR.
+- The kernel does not know which text of the plan was judged. An edit between
+  the second opinion and the answer goes unseen.
 - The checks stop mistakes, not a hostile session: all sessions run as one
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.

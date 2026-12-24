@@ -73,7 +73,8 @@ When `state show` there says `tell run <child>`, its lead tells the child.
 Answer alone only when all of this holds. Else the user answers.
 
 - You launched the agent. The kernel refuses any other.
-- The kind is `Pick`, `Design` or `Scope`, and the question is not parked.
+- The kind is `Pick`, `Design` or `Scope`, and the question is not parked. A
+  small plan's `Confirm` has its own rules: A plan confirm.
 - An exact quote settles this very question: a line of the user in your
   `instructed` log, or a line of a file on the repo's `origin/main`. A
   principle that only leans is not enough. The brief you wrote is no source.
@@ -85,7 +86,7 @@ Then:
 1. Spawn one `second-opinion`, with no `state record` before it. Write its
    prompt by hand, never with `state brief second-opinion`:
    - the full qid, and the question's stored line word for word
-   - its options
+   - its options, copied exactly
    - the files to read, by absolute path: it can only read, not search. For an
      `instructed` line, copy it word for word to a new file,
      `<notes>/<qid>.txt`. A file already there may be another run's.
@@ -106,7 +107,71 @@ The user's answer replaces yours at any time.
 
 ## A plan confirm
 
-It is always the user's. List your own answers in that run beside the plan, so
+The user lets you confirm a small plan, so its agent does not wait. Confirm it
+yourself only when all of this holds. Else, or when you are unsure, the user
+does.
+
+- What "Your own answer" asks for holds, but for the kind and the quote.
+- The plan is of an `engineer` you launched, a round's included. A plan of a
+  `10x-engineer` or an `architect` is the user's.
+- The question asks about this plan and nothing more.
+- A `permission` line of the user in force allows it. A `goal` or a `rule` does
+  not count, even in clearer words.
+- The plan is small, fits the user's intent and holds nothing of the list below.
+
+**Always the user's:**
+
+- the kernel, hooks, permissions, the auto-mode policy, CI and secrets
+- more complex code or configuration
+- each new or changed rule, permission or job text in chief's own skill or
+  guide. Wording and glossary fixes there count as small
+- a plan with a security topic or an open choice: after the confirm its agent
+  decides alone
+
+**A PR the user already approved:** a small fix on it counts as a small plan,
+code included, when it fits what they approved. The list still wins. Check the
+approval first. This prints each review that decides, newest last:
+
+```bash
+gh api --paginate repos/<owner>/<name>/pulls/<n>/reviews --jq '.[] | select(.state != "COMMENTED") | [.user.login, .state, .commit_id] | @tsv'
+```
+
+The approver's last line must say `APPROVED`. Their login is in
+`/etc/kategory/approver`.
+
+Then:
+
+1. Read the plan file yourself, never only the question or the agent's summary.
+   This prints its path:
+
+   ```bash
+   state sql "SELECT data ->> '$.location.path' AS plan FROM events WHERE run_id = '<run>' AND type = 'artifact' AND data ->> '$.artifact_kind' = 'plan' AND seq NOT IN (SELECT data ->> '$.seq' FROM events WHERE run_id = '<run>' AND type = 'voided') ORDER BY seq DESC LIMIT 1"
+   ```
+
+2. Write `<notes>/<qid>.txt`. It holds, word for word, the permission line and
+   each `instructed` line in force that limits it. On an approved PR add its
+   link, the `APPROVED` line and what the user approved.
+3. Spawn the `second-opinion` as "Your own answer" says. Its files are the plan,
+   the agent's brief, that `.txt` and this guide, for the list.
+4. `READY` with your pick: record it with `--quote` from the permission line,
+   never with `--file`. The log keeps the sha256 of the plan file as it was when
+   the answer was recorded.
+5. Tell the agent, with the text for your own answer. Tell the user which plan
+   you confirmed.
+
+`UNSURE`, another option or a refusal: the user confirms it. Never put a
+standing permission in `--said`, not even then: the log would say the user
+confirmed this plan.
+
+**The user overrules you:** store their words with `--said`, by the full qid. They
+replace your confirm. Then tell the agent, also when the line says `told the
+agent:`.
+
+**The user takes the permission back:** log their words with `--replaces <seq>`,
+the seq of the permission itself. A new line beside it leaves it in force. A
+confirm you already recorded stands until the user overrules it.
+
+**The user confirms it:** list your own answers in that run beside the plan, so
 the user can correct them:
 
 ```bash
