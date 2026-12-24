@@ -501,7 +501,7 @@ arms =
         (AgentId "a5")
         (placedSlot (wholeDiff (Locked HouseRules)))
         (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
-    , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop (Gave Blocked) "no access")
+    , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop Blocked "no access")
     , TriageHandback (AgentRole "implementer") (oneLine "FAILED tests red")
     , AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode)
     , AwaitChildren (TaskId "t1" :| [TaskId "t2"])

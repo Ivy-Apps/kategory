@@ -454,6 +454,7 @@ library category-testlib
     State.ArchitectureSpec
     State.Category.CompactSpec
     State.Category.FuelSpec
+    State.ShowSpec
 
   build-depends:
     , bytestring

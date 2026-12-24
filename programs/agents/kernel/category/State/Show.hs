@@ -45,9 +45,15 @@ parsePositive raw = case decimal raw of
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
 
--- | A text whole on one line: each run of blanks and line breaks is one space.
+{- | A text whole on one line: each run of blanks and line breaks is one
+space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,
+which some renderers still break on.
+-}
 onOneLine :: Text -> Text
-onOneLine = Text.unwords . Text.words
+onOneLine =
+    Text.unwords
+        . Text.words
+        . Text.map (\c -> if c `elem` ['\x85', '\x2028', '\x2029'] then ' ' else c)
 
 {- | A time in the store's RFC 3339 s5.6 profile: UTC, uppercase @T@ and
 @Z@, exactly 3 fraction digits, so 24 characters and text order is time

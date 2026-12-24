@@ -464,7 +464,7 @@ tokenLine = \case
     needing = spaced (tokenWordText NeedsDecisionWord)
 
 -- | The hand-back line a run stopped under a parent sends it.
-stopLine :: Stop -> Text
+stopLine :: Stop StopCause -> Text
 stopLine = uncurry spaced . stopWire
 
 planWrong :: Text -> Text

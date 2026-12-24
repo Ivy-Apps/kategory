@@ -152,7 +152,7 @@ spec = describe "State.Run.Work.Task" $ do
             let fan =
                     applied
                         [ spawned 2 [] (childFor "c1" t1)
-                        , handedBack (runId "c1") (Ended (Stop (Gave Blocked) "no access"))
+                        , handedBack (runId "c1") (Ended (Stop Blocked "no access"))
                         ]
             map (.id) . spawnable [] <$> fan `shouldBe` Right []
             (fan >>= spawning 3 [] t1)
@@ -170,7 +170,7 @@ spec = describe "State.Run.Work.Task" $ do
                 triaged (runId "c1")
                     <$> applied
                         [ spawned 2 [] (childFor "c1" t1)
-                        , handedBack (runId "c1") (Ended (Stop (Gave Blocked) "no access"))
+                        , handedBack (runId "c1") (Ended (Stop Blocked "no access"))
                         ]
             asking = [runId "c1"]
         map (.id) . spawnable asking <$> fan `shouldBe` Right []
@@ -182,7 +182,7 @@ spec = describe "State.Run.Work.Task" $ do
     it "refuses a child's init on a task whose last stop is not triaged" $
         applied
             [ spawned 2 [] (childFor "c1" t1)
-            , handedBack (runId "c1") (Ended (Stop (Gave Blocked) "no access"))
+            , handedBack (runId "c1") (Ended (Stop Blocked "no access"))
             , spawned 3 [] (childFor "c2" t1)
             ]
             `shouldBe` Left (WorkRefused (StopUntriaged (runId "c1")))
@@ -244,7 +244,7 @@ spec = describe "State.Run.Work.Task" $ do
     describe "a stopped child reopened" $ do
         let stopped =
                 [ spawned 2 [] (childFor "c1" t1)
-                , handedBack (runId "c1") (Ended (Stop (Gave Replan) "the lead died"))
+                , handedBack (runId "c1") (Ended (Stop Replan "the lead died"))
                 ]
             reopened = stopped <> [Right . triaged (runId "c1"), resumed 3 (runId "c1")]
         it "runs again under its id, waiting on the lead, its stop no longer to triage" $
@@ -262,7 +262,7 @@ spec = describe "State.Run.Work.Task" $ do
         it "is refused a second time: its retry is spent" $
             applied
                 ( reopened
-                    <> [ handedBack (runId "c1") (Ended (Stop (Gave Blocked) "no access"))
+                    <> [ handedBack (runId "c1") (Ended (Stop Blocked "no access"))
                        , Right . triaged (runId "c1")
                        , resumed 4 (runId "c1")
                        ]
@@ -334,7 +334,7 @@ spec = describe "State.Run.Work.Task" $ do
             ( fmap (`tries` t1)
                 . applied
                 . ( [ spawned 2 [] (childFor "c1" t1)
-                    , handedBack (runId "c1") (Ended (Stop (Gave Blocked) "no access"))
+                    , handedBack (runId "c1") (Ended (Stop Blocked "no access"))
                     , moved 3 t1 (Parked "later" Nothing)
                     ]
                         <>
@@ -934,11 +934,15 @@ paired n (fan, kids) step = case step of
             , spawned n [] (childFor ("c" <> tshow n) t1) fan
             , Right (fan, kids <> [(run, RunActive)])
             )
-    ChildStops i -> on i (\run -> handedBack run (Ended stop) fan) (transition (Stops stop))
+    ChildStops i ->
+        on
+            i
+            (\run -> handedBack run (Ended stop) fan)
+            (transition (Stops (Gave <$> stop)))
     LeadTriages i -> on i (\run -> Right (triaged run fan)) Right
     LeadReopens i -> on i (\run -> resumed n run fan) (transition Reopens)
   where
-    stop = Stop (Gave Replan) "the lead died"
+    stop = Stop Replan "the lead died"
     on i lead child = case drop (i `mod` max 1 (length kids)) kids of
         (run, standing) : _ ->
             ( step
@@ -1006,7 +1010,7 @@ listedTasks = Work.nodesOf kind
 tries :: TaskWork -> TaskId -> Int
 tries = Work.tries kind
 
-untriaged :: TaskWork -> [(Child, Stop)]
+untriaged :: TaskWork -> [(Child, Stop StopReason)]
 untriaged = Work.untriaged kind
 
 waiting :: TaskWork -> [ChildRun]

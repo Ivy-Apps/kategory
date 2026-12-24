@@ -70,7 +70,6 @@ import State.Run.Event (
     Said (..),
     Sha,
     Stop (..),
-    StopCause (..),
     StopReason (..),
     Task (..),
     TaskId,
@@ -302,11 +301,10 @@ tokenOf said = case reverse said of
     Heard (AsksUp _) : _ -> Just NeedsDecisionWord
     Heard (Awaits _ _) : _ -> Just AwaitWord
     Heard (Ended stop) : _ -> case stop.reason of
-        Gave Blocked -> Just BlockedWord
-        Gave Failed -> Just FailedWord
-        Gave Replan -> Nothing
-        Gave OutOfRounds -> Nothing
-        ClosedByChief -> Nothing
+        Blocked -> Just BlockedWord
+        Failed -> Just FailedWord
+        Replan -> Nothing
+        OutOfRounds -> Nothing
 
 {- | A wake held for a task, by the seq of its @held@: open while the last
 state holding its breakdown still holds it, else acted on.

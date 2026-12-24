@@ -161,7 +161,7 @@ spec = describe "State.Protocol.Handback" $ do
             why <- forAll genOneLine
             parseStopLine (stopLine (Event.Stop Event.ClosedByChief (oneLineText why)))
                 === Just
-                    (Event.Stop (Event.Gave Event.Blocked) ("closed by chief: " <> oneLineText why))
+                    (Event.Stop Event.Blocked ("closed by chief: " <> oneLineText why))
 
     it "reads the Brief: line's version, and refuses one that is no v<n>" $
         map
@@ -645,7 +645,7 @@ typing = describe "typeHandback" $ do
                                     [ HandedBack
                                         c1
                                         (Just (refTo "t1"))
-                                        (Ended (Event.Stop (Event.Gave Event.Blocked) "no access"))
+                                        (Ended (Event.Stop Event.Blocked "no access"))
                                     ]
                                     (Just (oneLine "BLOCKED no access"))
                                 )
@@ -654,7 +654,7 @@ typing = describe "typeHandback" $ do
                                     [ HandedBack
                                         c1
                                         (Just (refTo "t1"))
-                                        (Ended (Event.Stop (Event.Gave Event.Replan) "no such table"))
+                                        (Ended (Event.Stop Event.Replan "no such table"))
                                     ]
                                     (Just (oneLine "NEEDS_DECISION plan wrong: no such table"))
                                 )
@@ -666,7 +666,7 @@ typing = describe "typeHandback" $ do
                         [ HandedBack
                             c1
                             (Just (refTo "t1"))
-                            (Ended (Event.Stop (Event.Gave Event.OutOfRounds) "three rounds"))
+                            (Ended (Event.Stop Event.OutOfRounds "three rounds"))
                         ]
                         (Just (oneLine "BLOCKED out of rounds: three rounds"))
                     )
