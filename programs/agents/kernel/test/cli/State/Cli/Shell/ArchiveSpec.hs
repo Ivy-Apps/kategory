@@ -575,6 +575,57 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
             loggedIn world agentNotes >>= (`shouldBe` before')
 
+        it "finishes a sweep cut short once the session's end was logged" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+            editLogIn
+                world
+                agentNotes
+                (appendEvent (Observed (SessionEnded EndedOtherwise Nothing)))
+            before' <- loggedIn world agentNotes
+            done <- succeeded =<< state world sweep
+            done `shouldBe` ["closed " <> agent, reviveFix]
+            locksOf world >>= (`shouldBe` Map.empty)
+            written <- drop (length before') <$> loggedIn world agentNotes
+            map (.event) written `shouldSatisfy` \case
+                [Stopped stop] -> stop.reason == ClosedByChief
+                _ -> False
+
+        it "closes the others when one fails, and says which" $ \world -> do
+            failing <- agentOf world []
+            addWorktree world "/two"
+            other <-
+                inSession
+                    world
+                    "s7"
+                    (atWorktree world "/two" *> boundHere world "s7" "/two-notes")
+            quietFor 25 world
+            storeDownFor world agentNotes
+            swept <- state world sweep
+            (swept.code, swept.out) `shouldBe` (1, ["closed " <> other, reviveFix])
+            swept.err `shouldSatisfy` \case
+                [failed, fix] ->
+                    ("failed " <> failing <> ": ") `Text.isPrefixOf` failed
+                        && fix == "fix: run chief archive --dead again: it closes those left"
+                _ -> False
+
+        it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
+            agent <- agentOf world []
+            asked <- asAgent world (readied world *> askedToUser world)
+            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            gitHubSays world "OPEN" (headOf 0)
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            done
+                `shouldBe` [ "closed "
+                                <> agent
+                                <> ": answer to "
+                                <> codeFor "R" asked
+                                <> " not used yet; open PR "
+                                <> prUrl
+                           , reviveFix
+                           ]
+
         it "closes a finished run by its session's end alone" $ \world -> do
             agent <- finishedAgent world
             quietFor 25 world
