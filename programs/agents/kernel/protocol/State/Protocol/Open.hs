@@ -13,7 +13,6 @@ module State.Protocol.Open (
     Step (..),
 ) where
 
-import Data.Foldable (toList)
 import Data.List (genericLength, nubBy, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -182,7 +181,7 @@ runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> AgentRun
 runLedBy members unreadRoots session =
     maybe NoRun fst (listToMaybe (goingOn <> others))
   where
-    (goingOn, others) = partition snd (mapMaybe ledRun (reverse members))
+    (goingOn, others) = partition snd (reverse (mapMaybe ledRun members))
     ledRun = \case
         Read root
             | fmap (.session) (leadOf root.logged) == Just session ->
@@ -206,7 +205,7 @@ pullRows :: [Member] -> Pulls -> [Row]
 pullRows members = \case
     NoRepo -> [NoRepoRow]
     NoAnswer why -> [ErrorRow (GitHubFault why)]
-    Answered answers -> concatMap (uncurry ofRepo) (toList answers)
+    Answered answers -> concatMap (uncurry ofRepo) answers
   where
     ofRepo repo = either (pure . ErrorRow . RepoFault repo) (openIn repo)
     openIn repo open =

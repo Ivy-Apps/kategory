@@ -8,6 +8,7 @@ module State.Cli.Render.Open (
     help,
 ) where
 
+import Control.Monad ((<=<))
 import Data.Foldable (toList)
 import Data.List (nub)
 import Data.Text (Text)
@@ -134,7 +135,7 @@ agentRunColumns =
         UnreadableRun run -> Just (runIdText run)
         InRun root _ -> Just (runIdText root.run)
     , Column "flow" (fmap (flowText . (.flow)) . rootRead)
-    , Column "repo" (fmap repoText . ((.repo) =<<) . rootRead)
+    , Column "repo" (fmap repoText . ((.repo) <=< rootRead))
     , Column "step" stepText
     ]
   where
