@@ -7,7 +7,9 @@
 Read only, from Claude's own files under ${CLAUDE_CONFIG_DIR:-~/.claude}.
 
 `alive` prints a JSON line per live process of the session and exits 0, or 1
-when none is. `last-text` prints the session's last text, or exits 1 when it
+when none is. Its `address` is what SendMessage takes as `to`: a session id is
+not. The key is absent when Claude recorded no socket, which never means dead.
+`last-text` prints the session's last text, or exits 1 when it
 has none. `waits` prints a JSON line per session that waits for a person: one
 at a dialog, or one whose last turn ended on a question in its text. Naming a
 session as one with a recorded question drops only that second kind.
@@ -50,6 +52,9 @@ Pid = NewType("Pid", int)
 # `procStart`: clock ticks since boot on Linux, `ps -o lstart` on macOS.
 StartTime = NewType("StartTime", str)
 
+# What Claude's SendMessage takes as `to`: `uds:<socket path>`.
+Address = NewType("Address", str)
+
 
 class Phase(StrEnum):
     BUSY = "busy"
@@ -78,6 +83,7 @@ class Session:
     pid: Pid
     cwd: str
     activity: Activity
+    address: Address | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,13 +185,7 @@ def parse_session_id(text: str) -> SessionId:
 def alive(session_id: SessionId, found: Sequence[Session | Unjudged]) -> Answer:
     doubts = [one for one in found if isinstance(one, Unjudged)]
     rows = tuple(
-        json.dumps(
-            {
-                "sessionId": one.id,
-                "pid": one.pid,
-                "activity": activity_json(one.activity),
-            }
-        )
+        alive_row(one)
         for one in found
         if isinstance(one, Session) and one.id == session_id
     )
@@ -196,6 +196,18 @@ def alive(session_id: SessionId, found: Sequence[Session | Unjudged]) -> Answer:
             return CannotTell((first, *rest))
         case _:
             return No()
+
+
+def alive_row(session: Session) -> str:
+    address = {} if session.address is None else {"address": session.address}
+    return json.dumps(
+        {
+            "sessionId": session.id,
+            "pid": session.pid,
+            "activity": activity_json(session.activity),
+            **address,
+        }
+    )
 
 
 def said_last(transcript: Path | None | Unjudged) -> Answer:
@@ -354,7 +366,11 @@ def parse_session(record: Json, pid: Pid, start: StartTime) -> Session | Dead:
             return Dead()
         case {"procStart": str(), "sessionId": str(session_id), "cwd": str(cwd)}:
             return Session(
-                parse_session_id(session_id), pid, cwd, parse_activity(record)
+                parse_session_id(session_id),
+                pid,
+                cwd,
+                parse_activity(record),
+                parse_address(record),
             )
         case _:
             raise ValueError("no procStart, sessionId or cwd")
@@ -387,6 +403,16 @@ def parse_activity(record: JsonObject) -> Activity:
             return Waiting(reason)
         case status, reason:
             raise ValueError(f"unknown status {status!r}, waitingFor {reason!r}")
+
+
+def parse_address(record: JsonObject) -> Address | None:
+    match record.get("messagingSocketPath"):
+        case None:
+            return None
+        case str(path) if path:
+            return Address(f"uds:{path}")
+        case path:
+            raise ValueError(f"unknown messagingSocketPath {path!r}")
 
 
 def activity_json(activity: Activity) -> JsonObject:

@@ -25,5 +25,6 @@ deleted.
 - [A review's shards are reviewer slots on the work graph](0025-review-shards-on-the-work-graph.md) - one review core; shards are reviewer slots, and the review lead answers every question
 - [A review run a user starts is strict](0026-strict-review-runs.md) - strictness derives from the start: no hatches, no dead ends, bounded respawn
 - [Host modules get their own layer](0030-modules-layer.md) - `modules/<name>` holds a Home Manager module, reached through an adapter and exported as `homeModules.<name>`
+- [Chief acts for the user across runs](0031-chief-acts-across-runs.md) - `/chief` answers, merges, ends sessions and closes issues under checks in code; an approval outlives small changes
 
-Next number: 0031. Numbers are never reused.
+Next number: 0032. Numbers are never reused.

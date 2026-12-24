@@ -124,6 +124,15 @@ def test_a_running_session_is_alive_with_its_pid_and_activity(
     assert rows(answer) == [{"sessionId": SESSION, "pid": 7, "activity": activity}]
 
 
+def test_a_session_with_a_socket_is_alive_with_its_address(tmp_path: Path) -> None:
+    socket = "/run/user/1000/cc-socks/7.sock"
+    register(tmp_path, {7: record(status="idle", messagingSocketPath=socket)})
+
+    answer = ask(tmp_path, "alive", SESSION, running={7: "100"})
+
+    assert [row["address"] for row in rows(answer)] == [f"uds:{socket}"]
+
+
 def test_a_session_open_in_two_processes_is_alive_in_both(tmp_path: Path) -> None:
     register(tmp_path, {7: record(status="idle"), 8: record(status="busy")})
 
@@ -160,6 +169,8 @@ BROKEN: list[JsonObject | str] = [
     {"sessionId": OTHER, "cwd": "/work"},
     record(OTHER, status="pondering"),
     record(OTHER, status="waiting"),
+    record(OTHER, status="idle", messagingSocketPath=""),
+    {**record(OTHER, status="idle"), "messagingSocketPath": 7},
     record("no-uuid", status="idle"),
     record(OTHER.replace("-", ""), status="idle"),
 ]

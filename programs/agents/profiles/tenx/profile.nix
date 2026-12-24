@@ -1,5 +1,8 @@
-# /10x-engineer, for every flavor that runs engineers: kept out of base so the
-# review flavor does not install it.
+# /10x-engineer and /chief, for every flavor that runs engineers: kept out of
+# base so the review flavor does not install them.
 _: {
-  skills = [ "10x-engineer" ];
+  skills = [
+    "10x-engineer"
+    "chief"
+  ];
 }

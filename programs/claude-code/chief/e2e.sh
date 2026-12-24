@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
-# launch, a revive, a round and three refusals, with a fake Claude Code as the
+# launch, a revive, a round and four refusals, with a fake Claude Code as the
 # agent and a fake gh that knows one pull request. Called with the chief to
 # test and ../test-support/bind.sh; `state`, `state-hook`, claude-sessions,
 # run-id, git, tmux and jq on PATH.
@@ -60,8 +60,8 @@ everything_made() {
   ls "$STARTED"
 }
 
-# Given: a clone the user trusted once, of a GitHub origin that a fake ssh
-# serves from a local bare repository.
+# Given: a clone the user has not trusted yet, of a GitHub origin that a fake
+# ssh serves from a local bare repository.
 mkdir -p github/some-org
 git init -q --bare -b main github/some-org/some-app.git
 cat >ssh <<SSH
@@ -75,7 +75,6 @@ git -C repo commit -q --allow-empty -m init
 git -C repo remote add origin git@github.com:some-org/some-app.git
 git -C repo push -q origin main
 main=$(cd repo && pwd -P)
-jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
 
 # Given: a gh that shows one open pull request, by its URL alone: a branch's
 # own lookup finds none, so no other run here holds it.
@@ -128,14 +127,36 @@ goal="don't drop the user's quotes; keep the parser small;"
 new=(new --repo "$main" --base main --role engineer --title "Fix the parser" --brief "$brief" --goal "$goal" --fuel low)
 chief_starts "${new[@]}" --branch fix/parser
 
-# Then: one line on stdout names the session, which runs under the id chief
-# picked, in a locked worktree on the new branch, where no dialog holds it.
-[ "$code" = 0 ] || fail "chief start new exited $code"
+# Then: it is refused with the clone to trust. The branch and its locked
+# worktree are there, but no launch and no session.
 worktree=$main/.claude/worktrees/chief-fix-parser
+[ "$code" = 2 ] || fail "a start in an untrusted repo exited $code"
+grep -qF "start Claude Code once in $main and trust it" "$root/stderr" || fail "a start in an untrusted repo gave another reason"
+worktree_is "$worktree" fix/parser
+made=$(
+  launches
+  ls "$STARTED"
+)
+[ "$out$made" = 0 ] || fail "a start in an untrusted repo launched something: $out $made"
+
+# When: the user trusts the clone, and chief runs the same command again. A
+# worktree made anew would lose the file.
+jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
+touch "$worktree/from-the-refused-start"
+chief_starts "${new[@]}" --branch fix/parser
+
+# Then: one line on stdout names the session, which runs under the id chief
+# picked, in the same locked worktree and branch, where no dialog holds it.
+[ "$code" = 0 ] || fail "chief start new exited $code"
 [[ $out =~ ^'chief: started "Fix the parser", session '([0-9a-f-]{36})", in $worktree"$ ]] || fail "chief start new printed: $out"
 first=${BASH_REMATCH[1]}
 claude-sessions alive "$first" >/dev/null || fail "session $first does not run"
+address=$("$chief" sessions alive "$first" | jq -r .address) || fail "chief sessions alive $first failed"
+[[ $address =~ ^uds:/run/[0-9]+\.sock$ ]] || fail "session $first has the address $address"
 worktree_is "$worktree" fix/parser
+[ -e "$worktree/from-the-refused-start" ] || fail "the worktree was made anew"
+launched=$(launches)
+[ "$launched" = 1 ] || fail "$launched launches after a refused start and its rerun"
 [ "$(<"$STARTED/$first/cwd")" = "$worktree" ] || fail "the agent started in $(<"$STARTED/$first/cwd")"
 [[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer Base: main\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"
 jq -e '.remoteDialogSeen and .hasSeenAutoModeOutsideReadPrompt' "$CLAUDE_CONFIG_DIR/.claude.json" >/dev/null ||
