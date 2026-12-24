@@ -32,7 +32,8 @@ spec = before newWorld . describe "chief's acts" $ do
         handle <- printed world
 
         seen <- state world ["chief", "seen", handle]
-        again <- ranFor 60 world (Shell.main ["chief", "watch"])
+        -- Past the two reads a minute apart that an item of GitHub's needs to show.
+        again <- ranFor 300 world (Shell.main ["chief", "watch"])
 
         (seen.code, seen.out) `shouldBe` (0, ["seen " <> handle])
         again.out `shouldBe` []
