@@ -28,6 +28,9 @@ module State.Protocol.Inbox (
 
     -- * What an act names
     answerKeys,
+    pullKeys,
+    runKeys,
+    revivedKeys,
     Unresolved (..),
     resolved,
 ) where
@@ -278,7 +281,7 @@ itemsOf now facts =
         | run <- runs
         , isNothing (endingOf run.named.state)
         , past lostAfter (NonEmpty.last run.named.logged).ts
-        , Just line <- [newestTenure run.named.logged]
+        , Just line <- [newestTenure (NonEmpty.toList run.named.logged)]
         ]
 
     ofPull pull = case pull.read.found of
@@ -290,13 +293,7 @@ itemsOf now facts =
           where
             owner = pull.read.owner
             seen = presence owner
-            row =
-                PullRow
-                    state
-                    (rootOf owner)
-                    ((.session) <$> leadOf owner.logged)
-                    pull.read.url
-                    head'
+            row = rowOf pull.read head' state
             -- A merge is for an owner that still waits for it.
             isTold phase = case phase of
                 MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
@@ -331,6 +328,16 @@ itemsToldTwice now facts before =
         ApproverMissing _ -> False
         SessionsUnread _ _ -> False
         GitHubUnread _ _ -> False
+
+rowOf :: PullRead -> Sha -> PullState -> PullRow
+rowOf pull head' state =
+    PullRow
+        { state
+        , root = rootOf pull.owner
+        , session = (.session) <$> leadOf pull.owner.logged
+        , url = pull.url
+        , head = head'
+        }
 
 lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
 lostAfter = 5 * 60
@@ -396,12 +403,12 @@ closedByChief root =
             RunFinished -> False
 
 -- | The seq of the newest claim or handover: another one is another cause.
-newestTenure :: NonEmpty Envelope -> Maybe Natural
+newestTenure :: [Envelope] -> Maybe Natural
 newestTenure logged =
     maximum
         <$> NonEmpty.nonEmpty
             ( foldMap (pure . (.seq)) (latestClaim logged)
-                <> [line.seq | line <- NonEmpty.toList logged, HandedOver _ <- [line.event]]
+                <> [line.seq | line <- logged, HandedOver _ <- [line.event]]
             )
 
 {- | Known gap: a later turn that went well but logged nothing does not show, so
@@ -622,6 +629,36 @@ answerKeys qid root =
     , [ keyOf (UnmovedItem answer) | answer <- unmoved root, answer.question.qid == qid
       ]
     )
+
+-- | The item of a PR as read.
+pullKeys :: PullRead -> [ItemKey]
+pullKeys pull =
+    [ keyOf (PullItem (rowOf pull head' state) NotSeen)
+    | Found head' state <- [pull.found]
+    ]
+
+-- | The items a root run may have by its log alone: how it got over, else its lost session and its failed turn.
+runKeys :: Lineage -> [ItemKey]
+runKeys root = map keyOf $ case endingOf root.state of
+    Just ending ->
+        [ OverItem
+            (OverRun (rootOf root) Nothing ending)
+            (lastMove root.logged).seq
+            NotSeen
+        ]
+    Nothing -> lostIn root (NonEmpty.toList root.logged) <> errored root
+
+{- | The item of the lost session this new one was started for. The new one may
+have claimed the run by now, which makes another cause: its lines are left out.
+-}
+revivedKeys :: SessionId -> Lineage -> [ItemKey]
+revivedKeys session root =
+    map keyOf . lostIn root $
+        NonEmpty.filter ((/= Just session) . (.session)) root.logged
+
+lostIn :: Lineage -> [Envelope] -> [Item]
+lostIn root logged =
+    [LostLead (rootOf root) line False | Just line <- [newestTenure logged]]
 
 -- | Why a handle names no one item: the items it may mean.
 data Unresolved

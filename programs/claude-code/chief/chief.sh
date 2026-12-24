@@ -7,7 +7,8 @@
 #            locks the worktree, and prints the start as one JSON object
 #   guard    no session that may still hold the run or the branch is running
 #   trust    the worktree, or fail with what the user has to trust
-#   record   `state chief launched`, for a launch: a revive is the run's own
+#   record   `state chief launched`, for a launch, before its start; `state chief
+#            revived`, for a revive, once it is confirmed
 #   start    the session, with the id the kernel picked
 #   confirm  until claude-sessions sees it: tmux starts even when Claude Code
 #            exits at once
@@ -33,8 +34,13 @@
 # time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
+# chief seen <handle>...: these items the watch printed wake chief no more.
+# chief take <handle>: this session works on the item, so it hides for 30 min.
+# chief tell <run> [--item <handle>] "<text>": where the run's session takes
+# messages, and the text to send. Exit 2: that session is gone.
+# chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
 #
-# These three are the kernel's: its output, words and exit codes are chief's.
+# These seven are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -57,9 +63,8 @@ main() {
       shift
       admin "$@"
       ;;
-    open) in_kernel "$@" ;;
+    open | merge | seen | take | tell | answer) in_kernel "$@" ;;
     watch) watch "$@" ;;
-    merge) in_kernel "$@" ;;
     sessions)
       shift
       sessions "$@"
@@ -80,6 +85,10 @@ usage() {
   echo "       chief open [<owner/name>...]"
   echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief seen <handle>..."
+  echo "       chief take <handle>"
+  echo "       chief tell <run> [--item <handle>] \"<text>\""
+  echo "       chief answer \"<code> <answer>\" --said \"<words>\" | --quote \"<line>\" [--file <path>]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
@@ -183,7 +192,7 @@ start() {
   planned=$(state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt kind repo branch tmux_name platform
+  local session title worktree prompt kind run repo branch tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
@@ -196,7 +205,8 @@ start() {
   case "$kind" in
     revive)
       # Named after the run, so tmux itself refuses a second revive of it.
-      tmux_name="chief-$(jq -r .case.run <<<"$planned")"
+      run=$(jq -r .case.run <<<"$planned")
+      tmux_name="chief-$run"
       ;;
     launch)
       repo=$(jq -r .case.repo <<<"$planned")
@@ -220,6 +230,9 @@ start() {
   else
     start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
     confirm "$session" "$tmux_name"
+    if [ "$kind" = revive ]; then
+      record_revive "$run" "$session"
+    fi
     printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
   fi
 }
@@ -315,6 +328,13 @@ launch_name() {
 record_launch() {
   state chief launched --repo "$1" --worktree "$2" --branch "$3" \
     --title "$4" --session "$5" >&2
+}
+
+# record_revive <run> <session id>: the session runs, so a record that fails is
+# told and fails nothing: the watch then shows the item again.
+record_revive() {
+  state chief revived "$1" --session "$2" >&2 9>&- ||
+    echo "chief: the revive is not in chief's log, so chief watch may show the run again" >&2
 }
 
 # print_command <dir> <title> <prompt> <session id>: one line that starts the

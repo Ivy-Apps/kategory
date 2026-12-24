@@ -2905,6 +2905,7 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Command.Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Command.Chief (LogRevive run session) -> saying $ chiefRevived run session
     Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
     Command.Chief WatchChief -> Right <$> chiefWatch
     Command.Chief (SeeItems handles) -> saying $ chiefActs ChiefEvent.Seen handles
@@ -4412,6 +4413,15 @@ chiefLaunched launch =
             <> runIdText chief
             <> "\n"
 
+{- | @state chief revived@: the item of the run's lost session, told as revived.
+Called once the new session runs, so a start that fails consumes nothing.
+-}
+chiefRevived :: (Shell es) => RunId -> SessionId -> Eff es (Either Failure Text)
+chiefRevived run session = runErrorNoCallStack $ do
+    _ <- orStop =<< chiefHere
+    root <- orStop =<< lineageOf run
+    "" <$ noteActed ChiefEvent.Revived (Inbox.revivedKeys session root)
+
 {- | On the log of the run this session leads as chief, found without the lock
 and decided again under it.
 -}
@@ -4457,20 +4467,22 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine head')
             ChiefMerge.MayMerge mergeable -> do
                 change <- changeOf runs now'.mainHeads mergeable.commits
+                let merging = mergeNow runs held mergeable (approvedIn now')
                 case ChiefMerge.going judged change of
-                    ChiefMerge.MergeNow -> mergeNow runs held mergeable
+                    ChiefMerge.MergeNow -> merging
                     ChiefMerge.NoteThenMerge why ->
                         (noteJudged pr mergeable.commits why >>= orStop)
-                            *> mergeNow runs held mergeable
+                            *> merging
                     ChiefMerge.AskJudged unjudged ->
                         askJudged pr mergeable unjudged >>= throwError
-    mergeNow runs held mergeable = do
+    mergeNow runs held mergeable approved = do
         let head' = mergeable.commits.head
         gh <- Gh.prMerge (snd held).url head'
         after' <- readPull runs held
         case ChiefMerge.landed head' (foundIn after') of
             ChiefMerge.Landed ->
-                pure (wordsText mergeable.words <> mergedLine head')
+                (wordsText mergeable.words <> mergedLine head')
+                    <$ noteActed ChiefEvent.Merged approved
             ChiefMerge.LandedOther other ->
                 throwError
                     (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
@@ -4490,6 +4502,8 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             >>= orStop
                 . Bifunctor.first
                     (mergeFailed url . ("GitHub did not tell where it stands: " <>))
+    -- As the watch showed it: once merged, GitHub tells another state.
+    approvedIn pulls = concatMap (Inbox.pullKeys . (.read)) pulls.pulls
     foundIn pulls = maybe NotFound (.read.found) (listToMaybe pulls.pulls)
     mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
     changeOf runs mains commits =
@@ -5052,13 +5066,11 @@ chiefAnswer relayed = runErrorNoCallStack $ do
             run = runIdText relay.root
         case reach of
             Reach.ReachedAt address -> do
-                noteActed
-                    ( [(ChiefEvent.Answered, key) | key <- asked]
-                        <> [(ChiefEvent.Told, key) | key <- untold]
-                    )
+                noteActed ChiefEvent.Answered asked
+                noteActed ChiefEvent.Told untold
                 pure (messageText address (answerMessage qid))
             Reach.Gone -> do
-                noteActed [(ChiefEvent.Answered, key) | key <- asked]
+                noteActed ChiefEvent.Answered asked
                 fix' <- reviveFixOf root
                 pure
                     ( "the session of run "
@@ -5068,7 +5080,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                         <> "\n"
                     )
             Reach.Unreached why -> do
-                noteActed [(ChiefEvent.Answered, key) | key <- asked]
+                noteActed ChiefEvent.Answered asked
                 pure
                     ( "the answer is stored, but where run "
                         <> run
@@ -5179,15 +5191,15 @@ actedOn act handles = onChiefLog $ \stamp run _ ->
                 )
             )
 
-{- | Acts that are done, logged in chief's run. One not logged undoes nothing: it
+{- | An act that is done, logged in chief's run. One not logged undoes nothing: it
 is told on stderr, and the item shows again if its cause still holds.
 -}
-noteActed :: (Shell es) => [(Act, ItemKey)] -> Eff es ()
-noteActed acts = for_ acts $ \(act, key) ->
+noteActed :: (Shell es) => Act -> [ItemKey] -> Eff es ()
+noteActed act keys = for_ (nonEmpty keys) $ \some' ->
     outageAware
         ( refusalAware
             ( onChiefLog
-                (\stamp run _ -> loggedOnRun stamp run (Event.Chief (Acted act (pure key))))
+                (\stamp run _ -> loggedOnRun stamp run (Event.Chief (Acted act some')))
             )
         )
         >>= either (Console.err . failureText "chief") pure
@@ -5330,7 +5342,8 @@ chiefArchive ::
     (Shell es) => RunId -> Maybe ChiefArchive.Ended -> Eff es (Either Failure Text)
 chiefArchive run ended = runErrorNoCallStack $ do
     (session, launched) <- orStop =<< chiefHere
-    aim <- orStop . refusedOn targetOf session =<< orStop =<< lineageOf run
+    root <- orStop =<< lineageOf run
+    aim <- orStop (refusedOn targetOf session root)
     bound <- traverse memberOf =<< Log.ofSession (ChiefArchive.leadingSession aim)
     let scope = ChiefArchive.scopeOf aim bound launched
     (prs, work) <- toEnd scope
@@ -5345,6 +5358,7 @@ chiefArchive run ended = runErrorNoCallStack $ do
         Just gone -> do
             kept <- unlockedOf scope work
             endObserved scope
+            noteActed ChiefEvent.Archived (Inbox.runKeys root)
             pure (ChiefArchive.outputLine scope gone.how kept <> "\n")
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
@@ -5372,7 +5386,11 @@ chiefArchiveDead = runErrorNoCallStack $ do
             Left failure -> pure (Left (notClosed aim.named.state.run failure))
             Right (done, line) ->
                 Right (DeadRuns.canRevive aim.named.state.start.flow done)
-                    <$ Console.out (line <> "\n")
+                    <$ (Console.out (line <> "\n") *> consumed aim.named done)
+    consumed root = \case
+        DeadRuns.StoppedNow -> noteActed ChiefEvent.Archived (Inbox.runKeys root)
+        DeadRuns.WasOver -> noteActed ChiefEvent.Archived (Inbox.runKeys root)
+        DeadRuns.WentOn -> pure ()
     cannotJudge why =
         Failure
             BadInput

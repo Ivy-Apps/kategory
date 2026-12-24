@@ -1,16 +1,24 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module State.Cli.Shell.ActSpec (spec) where
 
+import Data.Aeson (Value (Null))
+import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (addUTCTime)
 import Effects.Sessions (SessionState (Dead))
+import State.Cli.Render.Inbox (handleText)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld
-import State.Cli.Shell.WatchSpec (asksIn)
 import State.Cli.Shell.World
-import State.Run.ChiefEvent (Act (Answered, Taken, Told), ChiefEvent (Acted))
-import State.Run.ChiefEvent qualified as ChiefEvent (Act)
+import State.Protocol.Pull (Stage (InDraft))
+import State.Protocol.PullGen (approvedSha)
+import State.Run.ChiefEvent (
+    Act (Answered, Archived, Revived, Taken, Told),
+    ChiefEvent (Acted),
+ )
+import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (Envelope (..), Event (Chief), SessionId (..), runIdText)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain)
 
@@ -89,11 +97,52 @@ spec = before newWorld . describe "chief's acts" $ do
         answered.code `shouldBe` 0
         Text.unlines answered.out `contains` "chief start revive "
         acts world >>= (`shouldBe` [Answered])
+    it "consumes the approved PR it merged, as the watch showed it" $ \world -> do
+        handle <- printed world
+
+        merged <- state world ["chief", "merge", prUrl]
+
+        (merged.code, merged.err) `shouldBe` (0, [])
+        consumed world >>= (`shouldBe` [(ChiefEvent.Merged, [handle])])
+
+    it "consumes nothing when the merge is refused" $ \world -> do
+        _ <- printed world
+        change world (onPull InDraft)
+
+        refused' <- state world ["chief", "merge", prUrl]
+
+        refused'.code `shouldBe` 2
+        acts world >>= (`shouldBe` [])
+
+    it "consumes the lost session of a revive, though the new one took the run over" $ \world -> do
+        handle <- lostAfter 360 world
+        run' <- runIdText <$> otherRun world
+        takenOverBy world "s7" Null run'
+
+        revived <- state world ["chief", "revived", run', "--session", "s7"]
+
+        revived.code `shouldBe` 0
+        consumed world >>= (`shouldBe` [(Revived, [handle])])
+
+    it "consumes each dead run it closed" $ \world -> do
+        handle <- lostAfter 90000 world
+
+        swept <- state world ["chief", "archive", "--dead"]
+
+        (swept.code, swept.err) `shouldBe` (0, [])
+        consumed world >>= (`shouldBe` [(Archived, [handle])])
   where
+    -- The handle of the lost lead a watch printed, its log this many seconds old.
+    lostAfter seconds world = do
+        _ <- handedOverThen world []
+        besideChief world []
+        modifyIORef' world $ \w -> w {clock = addUTCTime seconds w.clock}
+        firstAfter "item " =<< state world ["chief", "watch"]
     contains text part = Text.isInfixOf part text `shouldBe` True
     -- The handle of the approved PR a watch printed.
     printed world = do
         _ <- handedOver world
+        change world (onHead approvedSha)
         firstAfter "item " =<< state world ["chief", "watch"]
     -- The code of the question a watch printed.
     asking' world = do
@@ -113,6 +162,14 @@ firstAfter start' ran =
 
 gone :: IORef World -> IO ()
 gone world = modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
+
+-- | Each act logged, with the handles of its items.
+consumed :: IORef World -> IO [(ChiefEvent.Act, [Text])]
+consumed world =
+    ( \events -> [(act, map handleText (toList keys)) | Chief (Acted act keys) <- events]
+    )
+        . map (.event)
+        <$> logged world
 
 -- | How chief acted, one for each act logged.
 acts :: IORef World -> IO [ChiefEvent.Act]

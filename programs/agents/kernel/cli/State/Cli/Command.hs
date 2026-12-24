@@ -557,6 +557,8 @@ end, or which one did and how.
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | -- | The run, and the session started for it.
+      LogRevive RunId Event.SessionId
     | OpenChief [Repo]
     | WatchChief
     | -- | By the handles a watch printed, as typed: chief's log tells which items they name.
@@ -1876,6 +1878,7 @@ commandInfo steps scope argv =
                     <> chiefStart
                     <> chiefAdmin
                     <> chiefLaunched
+                    <> chiefRevived
                     <> chiefOpen
                     <> chiefWatch
                     <> chiefSeen
@@ -2053,6 +2056,14 @@ commandInfo steps scope argv =
                 <*> textOption "branch" "<b>" "its branch"
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
+            )
+    chiefRevived =
+        sub
+            "revived"
+            "Log in chief's run that a session started for a run whose own was gone, once it runs"
+            ( (\run session -> fmap Chief (LogRevive <$> runId run <*> sessionIdOf session))
+                <$> textArgument "<run>"
+                <*> textOption "session" "<id>" "the new session's id"
             )
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
     chiefOpen =

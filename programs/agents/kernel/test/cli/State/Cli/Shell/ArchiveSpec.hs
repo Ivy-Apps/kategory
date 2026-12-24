@@ -23,9 +23,10 @@ import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
+import State.Run.ChiefEvent (Act (Archived), ChiefEvent (Acted))
 import State.Run.Event (
     Envelope (..),
-    Event (Observed, SelfResumed, SessionStarted, Stopped),
+    Event (Chief, Observed, SelfResumed, SessionStarted, Stopped),
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -357,6 +358,19 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     )
 
     describe "--ended" $ do
+        it "consumes the item of the run it archived, and none of one it refused" $ \world -> do
+            agent <- finishedAgent world
+            let acts =
+                    (\events -> [act | Chief (Acted act _) <- events]) . map (.event)
+                        <$> logged world
+
+            _ <- state world (endedAs "s7" "gone" agent)
+            refused <- acts
+            _ <- succeeded =<< state world (ended agent)
+            archived <- acts
+
+            (refused, archived) `shouldBe` ([], [Archived])
+
         it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]
             asAgent world (takenOverBy world "s7" Null agent)

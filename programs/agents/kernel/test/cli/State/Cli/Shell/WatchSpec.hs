@@ -1,5 +1,5 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
-module State.Cli.Shell.WatchSpec (spec, asksIn) where
+module State.Cli.Shell.WatchSpec (spec) where
 
 import Control.Monad (replicateM, (<=<))
 import Control.Monad qualified as Monad (when)
@@ -60,7 +60,6 @@ import State.Run.Event (
     Event (Chief, Forwarded, Started),
     SessionId (..),
     Shape (OwnPr),
-    Source (Cli),
  )
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
@@ -68,7 +67,15 @@ import State.Run.EventGen qualified as EventGen (start)
 import State.Run.Id (RunId, parseRunId)
 import State.Run.Trigger (Trigger (ByInit))
 import System.Exit (ExitCode)
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Expectation,
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -83,9 +90,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (watched, took) <- timed world (state world ["chief", "watch"])
 
             (watched.code, took) `shouldBe` (0, 0)
-            take 1 watched.out
-                `shouldBe` [ "an agent asks a question: answer it if it is small and you have proof, else show the user"
-                           ]
+            watched.out `startsWith` toAnswer
             filter (qid `Text.isInfixOf`) watched.out `shouldSatisfy` (not . null)
 
     it
@@ -99,7 +104,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             case prints of
                 [first', second, third] -> do
                     second `shouldBe` first'
-                    take 1 third `shouldBe` ["an agent asks a question: show the user"]
+                    third `startsWith` toShow
                 _ -> fail "not three prints"
 
     it "counts what GitHub tells once a second read, a minute later, tells it too" $ \world -> do
@@ -220,10 +225,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             third <- watchedAWhile world
 
             killed.out `shouldBe` []
-            take 1 next.out
-                `shouldBe` [ "an agent asks a question: answer it if it is small and you have proof, else show the user"
-                           ]
-            take 1 third.out `shouldBe` ["an agent asks a question: show the user"]
+            next.out `startsWith` toAnswer
+            third.out `startsWith` toShow
 
     describe "once another session took chief over" $ do
         it "ends as not chief at the next tick" $ \world -> do
@@ -437,6 +440,16 @@ brokenStore = interpose $ \env -> \case
     Roots -> throwIO (userError "disk I/O error")
     other -> passthrough env other
 
+-- | The first line printed starts so.
+startsWith :: [Text] -> Text -> Expectation
+startsWith out start' = map (Text.take (Text.length start')) (take 1 out) `shouldBe` [start']
+
+-- | An open question, for chief to answer, then for the user. A golden holds the rest.
+toAnswer, toShow :: Text
+toAnswer =
+    "an agent asks a question: if it is small and you have proof: chief answer \""
+toShow = "an agent asks a question: show the user, then chief seen "
+
 -- | What each item printed is.
 headings :: [Text] -> [Text]
 headings out =
@@ -500,27 +513,12 @@ unheard = interpose $ \env -> \case
     Out _ -> pure ()
     other -> passthrough env other
 
-asksIn, answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
-asksIn asker = appendsIn asker $ \line ->
-    let qid = QId asker line in [asksWhich qid Pick Itself, Forwarded qid TheUser]
+answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
 answersIn asker = appendsIn asker $ \line ->
     [answeredA (QId asker (line - 2))]
 
 answeredA :: QId -> Event
 answeredA qid = Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
-
--- | The run logs these now, the first at the seq given.
-appendsIn ::
-    (Clock :> es, Log :> es) => RunId -> (Natural -> [Event]) -> Eff es ()
-appendsIn run' events = do
-    ts <- now
-    RunLog.locked run' $ \before' ->
-        ( [ lastOne {seq = at', ts, event, source = Cli}
-          | lastOne <- take 1 (reverse (foldMap (.events) before'))
-          , (at', event) <- zip [lastOne.seq + 1 ..] (events (lastOne.seq + 1))
-          ]
-        , ()
-        )
 
 {- | At this tick, the root run of this name, or its child run of this one, logs
 something. A run that is not there yet begins then, a child's root before it.

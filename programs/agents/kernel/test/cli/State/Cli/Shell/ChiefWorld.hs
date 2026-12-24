@@ -15,12 +15,24 @@ import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Effects.Clock (Clock, now)
 import Effects.Log (Log (LastPosition))
+import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState (..))
+import Numeric.Natural (Natural)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
-import State.Run.Event (Envelope (run), RunId, SessionId (..), runIdText)
+import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..))
+import State.Run.Event (
+    Asker (Itself),
+    Envelope (..),
+    Event (Forwarded),
+    RunId,
+    SessionId (..),
+    Source (Cli),
+    runIdText,
+ )
+import State.Run.EventGen (asksWhich)
 import State.Step.Artifact (Sha)
 import System.Exit (ExitCode)
 
@@ -89,6 +101,24 @@ ranFor wait world watch = do
                 then throwIO (userError "disk I/O error")
                 else passthrough env LastPosition
         other -> passthrough env other
+
+-- | The run asks the user a question now.
+asksIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
+asksIn asker = appendsIn asker $ \line ->
+    let qid = QId asker line in [asksWhich qid Pick Itself, Forwarded qid TheUser]
+
+-- | The run logs these now, the first at the seq given.
+appendsIn ::
+    (Clock :> es, Log :> es) => RunId -> (Natural -> [Event]) -> Eff es ()
+appendsIn run' events = do
+    ts <- now
+    RunLog.locked run' $ \before' ->
+        ( [ lastOne {seq = at', ts, event, source = Cli}
+          | lastOne <- take 1 (reverse (foldMap (.events) before'))
+          , (at', event) <- zip [lastOne.seq + 1 ..] (events (lastOne.seq + 1))
+          ]
+        , ()
+        )
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()

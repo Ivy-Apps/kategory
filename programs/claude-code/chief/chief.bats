@@ -131,6 +131,7 @@ END
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
   [ -e "$TMUX_SESSIONS/chief-abc123" ] || fail_showing "$CALLS" "no session of that name"
   ! grep -q '^state chief launched' "$CALLS" || fail_showing "$CALLS" "a launch was recorded"
+  grep -q '^state chief revived abc123 --session ' "$CALLS" || fail_showing "$CALLS" "the revive was not logged"
 }
 
 @test "the worktree is trusted when its repository is" {
@@ -224,6 +225,7 @@ END
   [ "$status" -eq 2 ] || fail "exit $status: $stderr"
   [ -z "$output" ] || fail "stdout: $output"
   [[ "$stderr" == *"tmux -L chief-abc123 attach"* ]] || fail "$stderr"
+  ! grep -q '^state chief revived' "$CALLS" || fail_showing "$CALLS" "a revive was logged"
 }
 
 @test "a launch the kernel does not record starts nothing" {
@@ -544,6 +546,19 @@ esac'
 <two  words, "quoted">' ] || fail "$output $stderr"
 }
 
+@test "seen, take, tell and answer are the kernel's, each argument as it was given" {
+  stub_told
+  local verb
+  for verb in seen take tell answer; do
+    run --separate-stderr chief "$verb" abc "two  words"
+    [ "$output" = "</store/claude-sessions>
+<chief>
+<$verb>
+<abc>
+<two  words>" ] || fail "$verb: $output $stderr"
+  done
+}
+
 @test "a session program the caller names is not the one asked" {
   stub_told
   CHIEF_SESSIONS=/tmp/always-idle run --separate-stderr chief merge url
@@ -555,7 +570,7 @@ esac'
   stub state '[ "$2" != check ] || { echo abc123; exit; }
 echo said; echo why >&2; exit 7'
   local verb
-  for verb in open watch merge; do
+  for verb in open watch merge seen take tell answer; do
     run --separate-stderr chief "$verb"
     [ "$status $output $stderr" = "7 said why" ] || fail "$verb: $status $output $stderr"
   done
