@@ -15,7 +15,8 @@ researcher.
 3. Launch.
 
 Repo names are the user's: "category means kategory" is an `instructed` rule.
-A name no rule explains: ask once, then log it.
+A name that is the folder of one clone beside the user's other repos needs no
+rule: use it. Any other name no rule explains: ask once, then log it.
 
 ## The agent
 
