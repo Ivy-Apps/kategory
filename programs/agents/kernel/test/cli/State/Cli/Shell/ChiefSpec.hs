@@ -5,7 +5,6 @@ module State.Cli.Shell.ChiefSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -306,17 +305,6 @@ replacing :: Text -> Text -> [Text] -> [Text]
 replacing option value argv = case break (== option) argv of
     (kept, _ : _ : rest) -> kept <> [option, value] <> rest
     _ -> argv
-
--- | A fleet run started here, bound to no session.
-startedFleet :: IORef World -> IO Text
-startedFleet world = startedIn world ["--flow", "fleet"]
-
--- | A fleet run session @s1@ started and leads.
-chiefOf :: IORef World -> IO Text
-chiefOf world = do
-    sessionExported world
-    run <- startedFleet world
-    run <$ takenOverBy world "s1" Null run
 
 -- | A launch naming chief's own session, its title one the shell must quote.
 ownLaunch :: [Text]

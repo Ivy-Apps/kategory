@@ -2930,6 +2930,7 @@ execute steps = \case
             >>= \case
                 Left failure -> pure (Left failure)
                 Right (reviewing, judged, atHead) -> do
+                    answerer <- answererHere command
                     -- And the file the command names, and the run's files.
                     file <- traverse readAt (fileOf command)
                     unknown <- Monad.filterM unstored (evidenceOf command)
@@ -2939,7 +2940,7 @@ execute steps = \case
                     again <- rereadable
                     handingBack
                         steps
-                        ( \stamp run -> case heldFor command stamp run of
+                        ( \stamp run -> case heldFor answerer command stamp run of
                             Just failure -> (eventsOnly [], Left failure)
                             Nothing ->
                                 let (owed, asked) = dueBefore command stamp run
@@ -3063,6 +3064,22 @@ childJudgedHere = \case
             Nothing -> pure (Right Nothing)
             Just run -> childJudgement run
     _ -> pure (Right Nothing)
+
+-- | Whether the session that answers or parks a question is proven to be chief.
+data Answerer = ByChief | NotKnownChief
+
+{- | Who answers or parks a question, read without the lock as 'reviewingHere'
+reads; for any other command, no run is read. A fleet run that does not read
+proves nothing, so it never keeps an agent from answering.
+-}
+answererHere ::
+    (Environment :> es, Log :> es) => RunCommand -> Eff es Answerer
+answererHere = \case
+    Answer {} -> answerer
+    Park _ _ -> answerer
+    _ -> pure NotKnownChief
+  where
+    answerer = either (const NotKnownChief) (const ByChief) <$> chiefRunHere
 
 {- | For a triage, each false positive's line beside its file at the
 reviewed head, read with git before the lock, the run read without it as
@@ -6648,12 +6665,13 @@ heldInHandover strict mode event = case (mode, event) of
     (Relay.HandsOver _, _) -> Right ()
     (Relay.Leads, _) -> Right ()
 
-{- | Why the command waits for the caller to take the run over ('untaken'):
-a @state record@ moves the run on as its lead. Every other command, a read
-or the run's own question, goes on.
+{- | Why the caller may not run the command here. A @state record@ moves the
+run on as its lead, so it waits for the caller to take the run over
+('untaken'). An answer or a park by chief must say whose it is
+('unmarked'). Every other command, a read or the run's own question, goes on.
 -}
-heldFor :: RunCommand -> Stamp -> Loaded -> Maybe Failure
-heldFor command stamp run = case command of
+heldFor :: Answerer -> RunCommand -> Stamp -> Loaded -> Maybe Failure
+heldFor answerer command stamp run = case command of
     Record _ -> untaken stamp run
     RecordUnknown _ -> Nothing
     Brief _ _ -> Nothing
@@ -6665,14 +6683,45 @@ heldFor command stamp run = case command of
     RuleOn {} -> Nothing
     Forward _ _ -> Nothing
     Retry {} -> Nothing
-    Answer {} -> Nothing
-    Park _ _ -> Nothing
+    Answer raw _ _ -> unmarked answerer raw stamp run
+    Park raw _ -> unmarked answerer raw stamp run
     StopRun _ -> Nothing
     Pending -> Nothing
     ListRequirements -> Nothing
     NoteOn {} -> Nothing
     MoveEpic _ _ -> Nothing
     RaiseFrom _ _ -> untaken stamp run
+
+{- | Chief's plain answer or park in a run another session leads: the log
+would tell it as the user's own, given in that session. A question the run
+does not hold is left to the command's own refusal. Nothing is logged.
+-}
+unmarked :: Answerer -> Text -> Stamp -> Loaded -> Maybe Failure
+unmarked answerer raw stamp run = case answerer of
+    NotKnownChief -> Nothing
+    ByChief -> do
+        claim <- latestClaim (keptLines run)
+        Monad.guard (Just claim.session /= stamp.session)
+        qid <- either (const Nothing) Just (answeredQid run.state raw)
+        Just
+            ( Failure
+                BadInput
+                ("run " <> runIdText run.state.run)
+                ( "session "
+                    <> sessionText claim.session
+                    <> " leads it, and a plain answer or park by chief would be taken as the user's own there"
+                )
+                ( pure
+                    ( ( "state answer \""
+                            <> qidText qid
+                            <> " "
+                            <> Record.slotName Record.AnswerSlot
+                            <> "\" --said \"<the user's words>\""
+                      )
+                        `commented` "once the user answered it"
+                    )
+                )
+            )
 
 {- | A session that never took the run over, after its lead handed it over
 ('Hook.awaitsTakeOver'), neither advances nor records it: its @state init

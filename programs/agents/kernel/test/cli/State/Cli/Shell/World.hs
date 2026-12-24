@@ -97,6 +97,8 @@ module State.Cli.Shell.World (
     notes,
     boundRun,
     takenOverBy,
+    startedFleet,
+    chiefOf,
     sessionExported,
     exported,
     drained,
@@ -1306,6 +1308,17 @@ takenOverBy world session agent run' = do
     void $
         succeeded
             =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+
+-- | A fleet run started here, bound to no session.
+startedFleet :: IORef World -> IO Text
+startedFleet world = startedIn world ["--flow", "fleet"]
+
+-- | A fleet run session @s1@ started and leads.
+chiefOf :: IORef World -> IO Text
+chiefOf world = do
+    sessionExported world
+    fleet <- startedFleet world
+    fleet <$ takenOverBy world "s1" Null fleet
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()
