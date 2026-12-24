@@ -32,6 +32,9 @@ and session.
 
 ```bash
 chief merge <url>
+```
+
+```bash
 chief merge <url> --judged <full head sha> "<why it may land, one line>"
 ```
 
