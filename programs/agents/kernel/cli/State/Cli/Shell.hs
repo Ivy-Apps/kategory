@@ -7456,15 +7456,16 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                     (forward <> [QuestionParked qid why])
                     ( \after _ -> printed ("parked " <> qidText qid <> "\n") <> writtenDown state after qid
                     )
-    StopRun stop ->
-        Right
-            ( Plan
-                [Event.Stopped stop]
-                ( \after _ ->
-                    printed "stopped\n"
-                        <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
+    StopRun given ->
+        let stop = Event.Gave <$> given
+         in Right
+                ( Plan
+                    [Event.Stopped stop]
+                    ( \after _ ->
+                        printed "stopped\n"
+                            <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
+                    )
                 )
-            )
     ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state logged)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
     ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))

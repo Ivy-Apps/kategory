@@ -347,7 +347,6 @@ import State.Run.Event (
     Start (flow),
     StateName (..),
     Stop (..),
-    StopCause (Gave),
     StopReason,
     Task (..),
     TaskId (..),
@@ -603,7 +602,7 @@ data RunCommand
       Answer Text Reply (Maybe Above)
     | -- | A pending question left open for a later answer, and why.
       Park Text OneLine
-    | StopRun (Stop StopCause)
+    | StopRun (Stop StopReason)
     | Pending
     | -- | The run's live requirements (a review child: its parent's).
       ListRequirements
@@ -1135,7 +1134,7 @@ commandInfo steps scope argv =
                         )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
-                    (\r -> OnRun (StopRun (Stop (Gave r) why)))
+                    (\r -> OnRun (StopRun (Stop r why)))
                         <$> named "stop reason" (parseByName reasonText) reason
                 )
                     <$> textArgument (choices reasonText)

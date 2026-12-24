@@ -104,7 +104,6 @@ import State.Run.Event (
     SpanId (..),
     StateName (..),
     Stop (..),
-    StopCause (Gave),
     StopReason (..),
     TaskId (..),
     TaskRef (..),
@@ -1223,7 +1222,7 @@ spec = describe "State.Cli.Command" $ do
 
         it "takes a stop's reason and the rest as why" $
             case parse ["stop", "blocked", "no", "access"] of
-                Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop (Gave Blocked) "no access"
+                Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop Blocked "no access"
                 _ -> expectationFailure "not a stop"
 
         it "refuses chief's close as a stop's reason, which no agent gives" $
