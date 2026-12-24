@@ -813,6 +813,7 @@ data AgentLaunch = AgentLaunch
     , worktree :: AbsPath
     , branch :: Branch
     , title :: NonBlank
+    -- ^ As logged: an older one may be no title a launcher can pass on.
     , session :: SessionId
     }
     deriving stock (Eq, Show)

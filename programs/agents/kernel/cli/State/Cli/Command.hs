@@ -173,9 +173,7 @@ import State.Protocol.ChiefStart (
     Round (Round),
     leadOf,
     parseRoundPr,
-    parseTitle,
     roleName,
-    titleRule,
  )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
@@ -212,7 +210,13 @@ import State.Protocol.Record (
     triageDone,
     usageOf,
  )
-import State.Protocol.Relay (EndWait, endWaitName)
+import State.Protocol.Relay (
+    EndWait,
+    endWaitName,
+    parseTitle,
+    titleRule,
+    titleText,
+ )
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -1919,7 +1923,7 @@ commandInfo steps scope argv =
         ( \dir title brief goal ->
             Ask
                 <$> repoDir dir
-                <*> parsedOr ("--title " <> title) titleRule (parseTitle title)
+                <*> sessionTitleOf title
                 <*> parsedOr
                     ("--brief " <> brief)
                     "a brief is an artifact, <run>:<seq>, as state artifact printed it"
@@ -1962,6 +1966,7 @@ commandInfo steps scope argv =
                     ("its Fuel is always " <> fuelName fixed <> ": leave --fuel out")
             )
             (leadOf role fuel)
+    sessionTitleOf raw = parsedOr ("--title " <> raw) titleRule (parseTitle raw)
     chiefLaunched =
         sub
             "launched"
@@ -1977,7 +1982,7 @@ commandInfo steps scope argv =
                                         ("--branch " <> branch)
                                         "one line, not blank"
                                         (Branch branch <$ parseNonBlank branch)
-                                    <*> titleOf title
+                                    <*> (titleText <$> sessionTitleOf title)
                                     <*> parsedOr
                                         "--session"
                                         "a session's id is not empty"

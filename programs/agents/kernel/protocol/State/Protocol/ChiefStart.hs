@@ -10,14 +10,12 @@ module State.Protocol.ChiefStart (
     Ask (..),
     NewAgent (..),
     Round (..),
-    RoundPr (..),
+    RoundPr (url, address),
     parseRoundPr,
     Role (..),
     roleName,
     Lead,
     leadOf,
-    parseTitle,
-    titleRule,
     chiefWorktree,
     BranchFound (..),
     Launched (..),
@@ -54,7 +52,6 @@ module State.Protocol.ChiefStart (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
@@ -78,9 +75,14 @@ import State.Protocol.Hook (
  )
 import State.Protocol.Lineage (HeldPr (..), Lineage (..), everyRun, heldAcross)
 import State.Protocol.Lineage qualified as Lineage (unread)
-import State.Protocol.Relay (engineerDir)
+import State.Protocol.Relay (Title, engineerDir, titleText)
 import State.Protocol.Waiting (repoOf)
-import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
+import State.Review.Gather (
+    GraphQl (..),
+    Variable (..),
+    repoNamed,
+    repoVariables,
+ )
 import State.Run.Ask (Parent (..), Principal (..))
 import State.Run.Epic (OpenEpic (..))
 import State.Run.Epic qualified as Epic (Epic (..))
@@ -100,6 +102,7 @@ import State.Run.Event (
 import State.Run.Fold (RunState (..), Standing (..), standingOf)
 import State.Run.Fold qualified as Fold
 import State.Run.Id (EventRef, eventRefText, runIdText)
+import State.Run.Place (claudeWorktreeIn)
 import State.Run.SelfResume qualified as SelfResume
 import State.Step.Artifact (
     Branch (..),
@@ -111,22 +114,19 @@ import State.Step.Artifact (
     branchText,
     named,
     nonBlankText,
-    parseNonBlank,
     parsePrUrl,
-    parseRepo,
     prAddress,
     repoText,
     sameRepo,
     shellWord,
     urlText,
  )
-import System.FilePath ((</>))
 
 -- | A session the launcher may start, its worktree placed and locked.
 data Starting = Starting
     { session :: SessionId
     -- ^ The id the session gets.
-    , title :: NonBlank
+    , title :: Title
     , worktree :: AbsPath
     , prompt :: Prompt
     , dead :: [SessionId]
@@ -151,7 +151,7 @@ startingJson :: Starting -> Value
 startingJson start =
     object
         [ "session" .= sessionRaw start.session
-        , "title" .= nonBlankText start.title
+        , "title" .= nonBlankText (titleText start.title)
         , "worktree" .= absPathText start.worktree
         , "prompt" .= promptText start.prompt
         , "dead" .= map sessionRaw start.dead
@@ -178,7 +178,7 @@ startingJson start =
 data Ask = Ask
     { dir :: AbsPath
     -- ^ A directory of the repository it works in.
-    , title :: NonBlank
+    , title :: Title
     , brief :: EventRef
     , goal :: Verbatim
     }
@@ -225,25 +225,10 @@ leadOf role fuel = case (fuel, fixedFuel (ledFlow (roleFlow role))) of
     (Just _, Just fixed) -> Left fixed
     _ -> Right (Lead role fuel)
 
-{- | A session's title: one line the launcher can pass on. A leading @-@ would
-read as an option, and tmux drops a last @;@.
--}
-parseTitle :: Text -> Maybe NonBlank
-parseTitle raw = do
-    guard (not ("-" `Text.isPrefixOf` raw || ";" `Text.isSuffixOf` raw))
-    parseNonBlank raw
-
--- | What 'parseTitle' accepts, as a refusal names it.
-titleRule :: Text
-titleRule = "a title is one line, not blank, with no - at its start and no ; at its end"
-
 -- | Where a branch's worktree goes, under the repository's main checkout.
 chiefWorktree :: FilePath -> Branch -> FilePath
 chiefWorktree mainCheckout branch =
-    mainCheckout
-        </> ".claude"
-        </> "worktrees"
-        </> Text.unpack ("chief-" <> branchSlug branch)
+    claudeWorktreeIn mainCheckout (Text.unpack ("chief-" <> branchSlug branch))
 
 -- | Where git finds a branch.
 data BranchFound
@@ -381,9 +366,9 @@ parsePullRequest = parseEither . withObject "reply" $ \reply -> do
             <$> (pr .: "state" >>= named "pull request state" prState)
             <*> (Branch <$> pr .: "headRefName")
             <*> (Branch <$> pr .: "baseRefName")
-            <*> (pr .:? "headRepository" >>= traverse repository')
-    repository' = withObject "repository" $ \repo ->
-        repo .: "nameWithOwner" >>= named "repo" parseRepo
+            <*> ( pr .:? "headRepository"
+                    >>= traverse (withObject "repository" repoNamed)
+                )
     prState = \case
         "OPEN" -> Just OpenPr
         "CLOSED" -> Just ClosedPr

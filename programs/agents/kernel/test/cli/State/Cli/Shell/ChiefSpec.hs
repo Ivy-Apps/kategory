@@ -265,11 +265,20 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 , "--worktree wt/a - a worktree is an absolute path, such as /work/p3-parser"
                 )
             , ("--branch", " ", "--branch   - one line, not blank")
-            , ("--title", "a\nb", "title a\nb - a title is one line, not blank")
+            ,
+                ( "--title"
+                , "a\nb"
+                , "--title a\nb - a title is one line, not blank, with no - at its start and no ; at its end"
+                )
+            ,
+                ( "--title"
+                , "fix it;"
+                , "--title fix it; - a title is one line, not blank, with no - at its start and no ; at its end"
+                )
             , ("--session", "", "--session - a session's id is not empty")
             ]
             $ \(option, bad, said) ->
-                it ("refuses a bad " <> Text.unpack option <> ", logging nothing") $ \world -> do
+                it ("refuses " <> Text.unpack option <> " " <> show bad <> ", logging nothing") $ \world -> do
                     _ <- chiefOf world
                     before' <- loggedEvents world
 

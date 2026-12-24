@@ -298,7 +298,7 @@ import State.Protocol.ChiefStart (
     NewAgent (..),
     Revive (..),
     Round (..),
-    RoundPr (..),
+    RoundPr (address, url),
  )
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.Handback (
@@ -4483,7 +4483,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         (worktree, placedRepo) = placeOf state.start kept
         known = placedRepo <|> (.repo) <$> launched
         title =
-            maybe
+            fromMaybe
                 ( Relay.sessionTitle
                     (runFlowName state.start.flow)
                     state.start.notes
@@ -4491,8 +4491,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                     asked.run
                     (Relay.restarts (map (.event) kept))
                 )
-                (.title)
-                launched
+                (Relay.parseTitle . nonBlankText . (.title) =<< launched)
     named' <- traverse (orRefuse <=< repositoryAt asking) asked.dir
     isWorktree worktree >>= \case
         True -> FileSystem.inDirectory (absPathText worktree) $ do
@@ -4722,7 +4721,7 @@ byChief = Git.LockReason "chief"
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
 launchText ::
     SessionId ->
-    NonBlank ->
+    Relay.Title ->
     Repo ->
     AbsPath ->
     ChiefStart.Prompt ->
@@ -5012,11 +5011,12 @@ relaySuccessor steps site = do
                     decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
                     started = run.state.start
                     title =
-                        Relay.sessionTitle
-                            (runFlowName started.flow)
-                            started.notes
-                            ((.name) <$> started.repo)
-                            run.state.run
+                        Relay.titleText
+                            . Relay.sessionTitle
+                                (runFlowName started.flow)
+                                started.notes
+                                ((.name) <$> started.repo)
+                                run.state.run
                     successor restart = Successor (title restart) site.tmux site.platform
                  in case commit
                         stamp

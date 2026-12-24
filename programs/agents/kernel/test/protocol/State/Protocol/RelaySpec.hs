@@ -140,6 +140,18 @@ spec = describe "State.Protocol.Relay" $ do
         it "relays nothing before any handover" $
             relay RunActive Drained [] `shouldBe` NothingToRelay
 
+    describe "parseTitle"
+        $ for_
+            [ ("fix - the; parser", True)
+            , ("-p", False)
+            , ("fix it;", False)
+            , (" ", False)
+            , ("a\nb", False)
+            ]
+        $ \(raw, taken) ->
+            it ((if taken then "takes " else "refuses ") <> show raw) $
+                isJust (parseTitle raw) `shouldBe` taken
+
     describe "sessionTitle" $ do
         for_ titles $ \(what, flow, notes, repoName, title) ->
             it what $
@@ -155,9 +167,8 @@ spec = describe "State.Protocol.Relay" $ do
                 restart <- forAll (Gen.integral (Range.linear 1 maxRestarts))
                 let title = titleOf flow notes repoName restart
                 cover 5 "a leading dash" ("/-" `Text.isInfixOf` Text.pack notes)
-                isJust (parseNonBlank title) === True
+                isJust (parseTitle title) === True
                 assert (("restart " <> Text.pack (show restart)) `Text.isInfixOf` title)
-                assert (not ("-" `Text.isPrefixOf` title))
 
         it "titles a notes dir named <flow>-<owner>-<repo>-<slug> by its slug"
             . hedgehog
@@ -689,7 +700,7 @@ dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
 -- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
 titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
 titleOf flow notes repoName =
-    nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")
+    nonBlankText . titleText . sessionTitle flow notes repoName (runId "0a1b2c3d")
 
 -- | What a notes dir's name gives: the case, flow, notes, repo name and title.
 titles :: [(String, FlowName, FilePath, Maybe Text, Text)]

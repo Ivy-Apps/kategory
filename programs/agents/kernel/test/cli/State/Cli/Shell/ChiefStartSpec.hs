@@ -15,6 +15,7 @@ import Data.Aeson (
     (.=),
  )
 import Data.Aeson.Types (parseMaybe)
+import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
@@ -30,15 +31,26 @@ import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell.World
 import State.Protocol.ChiefStart (
     Role (EngineerRole),
-    RoundPr (..),
+    RoundPr (address),
     leadOf,
     newPrompt,
     parseRoundPr,
     prQuery,
     promptText,
  )
-import State.Run.Event (Branch (..), SessionId (..), Sha (..), parseVerbatim)
-import State.Run.EventGen (genEventRef)
+import State.Run.Event (
+    Branch (..),
+    Event (SelfResumed),
+    SessionId (..),
+    Sha (..),
+    parseVerbatim,
+ )
+import State.Run.EventGen (genEventRef, titled)
+import State.Run.SelfResume (
+    Launch (..),
+    SelfResume (SuccessorLaunched),
+    Successor (..),
+ )
 import State.Step.Artifact (Repo (..))
 import Test.Hspec (
     Spec,
@@ -176,18 +188,8 @@ spec = describe "state chief start over the doubles" $ do
 
             it "refuses a brief that is no stored artifact" $ \world -> do
                 brief <- briefed world
-                before' <- made world
-                let started = Text.takeWhile (/= ':') brief <> ":1"
 
-                shown <- state world ["artifact", "show", started]
-                refused <- state world (newOf started)
-
-                after' <- made world
-                ( refused.code
-                    , map (Text.replace "state chief" "state artifact") refused.err
-                    , after'
-                    )
-                    `shouldBe` (shown.code, shown.err, before')
+                refusesNoArtifact world brief newOf
 
             for_
                 [
@@ -535,6 +537,12 @@ spec = describe "state chief start over the doubles" $ do
                 refusesMakingNothing world (roundOf brief)
                     =<< refusal world "" ["chief", "check"]
 
+            it "refuses a brief that is no stored artifact" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+
+                refusesNoArtifact world brief roundOf
+
             for_
                 [
                     ( "a merged PR"
@@ -729,16 +737,49 @@ spec = describe "state chief start over the doubles" $ do
                                        ]
                                    )
 
-            it "refuses a gone worktree without --repo, or with something else at its path" $ \world -> do
+            it "names the tmux session of a successor launched since its last bind" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                cdInto world "/other"
+                takenOverBy world "s8" Null run
+                cdInto world "/work"
+                editLogIn world "/theirs" (appendEvent successorLaunched)
+
+                ran <- state world ["chief", "start", "revive", run]
+
+                (printed "dead" ran, printed "tmux_gone" ran)
+                    `shouldBe` (Just ["s8" :: Text], Just ["theirs-1" :: Text])
+
+            it "titles one by its run where tmux would refuse its launch's title" $ \world -> do
+                _ <- briefed world
+                launchedBy world "s7"
+                -- As a kernel before the title rule logged it.
+                editLog world . map $ \row ->
+                    row {payload = Text.replace "\"fix it\"" "\"fix it;\"" row.payload}
+                run <- deadAtOther world
+
+                ran <- state world ["chief", "start", "revive", run]
+
+                (ran.code, printed "title" ran)
+                    `shouldBe` (0, Just ("theirs · restart 0" :: Text))
+
+            it "refuses a gone worktree without --repo" $ \world -> do
                 _ <- briefed world
                 run <- deadAtOther world
                 deleteWorktreeDir world "/other"
+
                 refusesRevive
                     world
                     [run]
                     run
                     "its worktree is gone: name a directory of its repository with --repo"
+
+            it "refuses a gone worktree with something else at its path" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                deleteWorktreeDir world "/other"
                 putFile world "/other/mine" "mine"
+
                 refusesRevive
                     world
                     [run, "--repo", "/work"]
@@ -749,38 +790,63 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- deadAtOther world
                 withOrigin world "https://github.com/acme/api.git"
+
                 refusesRevive
                     world
                     [run, "--repo", "/work"]
                     run
                     "it is of acme/widget, not of --repo's repository: name a directory of its own"
 
-            it
-                "refuses a launch's branch that is nowhere, or in another worktree that stands"
-                $ \world -> do
-                    _ <- briefed world
-                    launchedBy world "s7"
-                    run <- deadAtOther world
-                    removeWorktree world "/other"
-                    refusesRevive
-                        world
-                        [run, "--repo", "/work"]
-                        run
-                        "its worktree is gone, and its branch fix/a is neither here nor on origin: restore it, as its work may be lost"
-                    addWorktree world "/third"
-                    onBranchAt world "/third" "fix/a"
-                    refusesRevive
-                        world
-                        [run, "--repo", "/work"]
-                        run
-                        "its worktree is gone, and its branch fix/a is checked out in the worktree /third: switch that to another branch"
+            it "refuses a --repo of another repository once the worktree is gone" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                deleteWorktreeDir world "/other"
+                withOrigin world "https://github.com/acme/api.git"
 
-            it "refuses chief's own run and one that is not there" $ \world -> do
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
+                    "it is of acme/widget, not of --repo's repository: name a directory of its own"
+
+            it "refuses a launch's branch that is nowhere" $ \world -> do
+                _ <- briefed world
+                launchedBy world "s7"
+                run <- deadAtOther world
+                removeWorktree world "/other"
+
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
+                    "its worktree is gone, and its branch fix/a is neither here nor on origin: restore it, as its work may be lost"
+
+            it "refuses a launch's branch in another worktree that stands" $ \world -> do
+                _ <- briefed world
+                launchedBy world "s7"
+                run <- deadAtOther world
+                removeWorktree world "/other"
+                addWorktree world "/third"
+                onBranchAt world "/third" "fix/a"
+
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
+                    "its worktree is gone, and its branch fix/a is checked out in the worktree /third: switch that to another branch"
+
+            it "refuses chief's own run" $ \world -> do
                 brief <- briefed world
                 let own = Text.takeWhile (/= ':') brief
+
                 refusesRevive world [own] own "it is this session's own"
+
+            it "refuses a run that is not there" $ \world -> do
+                _ <- briefed world
                 before' <- made world
+
                 ran <- state world ["chief", "start", "revive", "ffffffff"]
+
                 ran.code `shouldBe` 2
                 made world `shouldReturn` before'
 
@@ -909,6 +975,24 @@ refusesMakingNothing world argv why = do
     refusal world "" argv `shouldReturn` why
     made world `shouldReturn` before'
 
+{- | The start this names for a brief refused as @state artifact show@ refuses
+one that is an event of the good brief's run but no artifact, making nothing.
+-}
+refusesNoArtifact :: IORef World -> Text -> (Text -> [Text]) -> IO ()
+refusesNoArtifact world brief startOf = do
+    before' <- made world
+    let started = Text.takeWhile (/= ':') brief <> ":1"
+
+    shown <- state world ["artifact", "show", started]
+    refused <- state world (startOf started)
+
+    after' <- made world
+    ( refused.code
+        , map (Text.replace "state chief" "state artifact") refused.err
+        , after'
+        )
+        `shouldBe` (shown.code, shown.err, before')
+
 -- | A new agent refused with these words, that git made nothing for.
 refusesNew :: IORef World -> [Text] -> Text -> IO ()
 refusesNew world argv said =
@@ -998,6 +1082,17 @@ deadAtOther world = do
     exported world "STATE_SESSION" "s1"
     cdInto world "/work"
     run <$ modifyIORef' world (\w -> w {entropy = cycle [0 .. 255]})
+
+-- | A successor's launch in tmux session @theirs-1@, as a relay logs it.
+successorLaunched :: Event
+successorLaunched =
+    SelfResumed
+        ( SuccessorLaunched
+            ( Launch
+                (Successor (titled "theirs · restart 1") (titled "theirs-1") (titled "linux"))
+                1
+            )
+        )
 
 -- | 'deadAtOther', its run driven through these acts before its session died.
 drivenAtOther :: IORef World -> [Act] -> IO Text
