@@ -202,6 +202,7 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (..),
     Stop (..),
+    StopCause (..),
     StopReason (..),
     Task (..),
     TaskId (..),
@@ -332,6 +333,26 @@ spec = describe "Effects.Store.Projection" $ do
             made `shouldReturn` shipped'
             map fst shipped' `shouldBe` ["notes_run_id_topic_idx", "v_steps"]
             rowsIn dir `shouldReturn` before
+
+    it "takes chief's close in a store made before its CHECK allowed one" $
+        withSystemTempDirectory "state-store" $ \dir -> do
+            let current = ddlOf "run_states"
+                older = Text.replace ", 'closed')" ")" current
+            older `shouldSatisfy` (/= current)
+            opened
+                dir
+                shippedProjections
+                (`appendedAll` numbered (started :| [fuelSet Balanced]))
+            raw dir $ \c ->
+                mapM_ (execute_ c) ["DROP TABLE run_states", SQLite.Query older]
+
+            opened dir shippedProjections $ \store ->
+                appended
+                    store
+                    (line 3 (Event.Stopped (Stop ClosedByChief "its session is gone")))
+
+            raw dir (`query_` "SELECT status, stop_reason, stop_detail FROM run_states")
+                `shouldReturn` [("stopped", "closed", "its session is gone") :: (Text, Text, Text)]
 
     it "rebuilds every projection at an open whose version differs, up or down" $
         withRun $ \dir before ->
@@ -1825,7 +1846,10 @@ tenXRun =
                 (Cli,)
                 [ Held (TaskRef (TaskId "t1") 5) (Url "u1")
                 , Held (TaskRef (TaskId "t1") 5) (Url "u2")
-                , HandedBack c1 (Just (TaskRef (TaskId "t1") 5)) (Ended (Stop Replan "re-plan"))
+                , HandedBack
+                    c1
+                    (Just (TaskRef (TaskId "t1") 5))
+                    (Ended (Stop (Gave Replan) "re-plan"))
                 , ActedOn (TaskRef (TaskId "t1") 5) (Url "u1")
                 , asked 11 Pick Itself
                 , RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest)))))
@@ -1847,7 +1871,7 @@ tenXRun =
                 , Forwarded (q 22) TheUser
                 , QuestionParked (q 22) (oneLine "after the release")
                 , asked 25 Confirm Itself
-                , Event.Stopped (Stop Blocked "out of options")
+                , Event.Stopped (Stop (Gave Blocked) "out of options")
                 ]
         )
   where

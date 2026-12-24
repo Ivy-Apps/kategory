@@ -63,6 +63,8 @@ import State.Run.Event (
     Event (Answered, Voided),
     RunId,
     Start (..),
+    Stop (..),
+    StopCause (..),
     runIdText,
  )
 import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
@@ -247,11 +249,17 @@ notRecorded relay run failure =
         { what = "the answer to " <> qidText relay.question.qid <> " is NOT recorded"
         , why = failure.what <> ": " <> failure.why
         , fixes = case Fold.standingOf <$> run of
-            Just (RunStopped _) ->
-                pure
-                    ( reopenInit relay.root (slot WhySlot)
-                        `commented` "in its agent's own session, run alone; then run the same state answer again"
-                    )
+            Just (RunStopped stop) -> case stop.reason of
+                Gave _ ->
+                    pure
+                        ( reopenInit relay.root (slot WhySlot)
+                            `commented` "in its agent's own session, run alone; then run the same state answer again"
+                        )
+                ClosedByChief ->
+                    pure
+                        ( ("chief start revive " <> runIdText relay.root)
+                            `commented` "it opens the run again; then run the same state answer again"
+                        )
             Just RunActive -> failure.fixes
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes

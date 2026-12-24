@@ -190,7 +190,7 @@ CREATE TABLE run_states (
   step        TEXT NOT NULL,
   -- Why the run stopped. Set only when stopped.
   stop_reason TEXT
-              CONSTRAINT run_states_stop_reason_enum CHECK (stop_reason IN ('blocked', 'failed', 'replan', 'rounds')),
+              CONSTRAINT run_states_stop_reason_enum CHECK (stop_reason IN ('blocked', 'failed', 'replan', 'rounds', 'closed')),
   -- The stop's own words. Set only when stopped.
   stop_detail TEXT,
   -- The run's Fuel: how many tokens and how much time it may spend. max until a fuel.set event.

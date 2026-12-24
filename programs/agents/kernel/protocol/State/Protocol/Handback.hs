@@ -117,6 +117,7 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     Stop,
+    StopCause (Gave),
     StopReason (Replan),
     Task (..),
     TaskState (..),
@@ -467,7 +468,7 @@ stopLine :: Stop -> Text
 stopLine = uncurry spaced . stopWire
 
 planWrong :: Text -> Text
-planWrong finding = snd (stopToken Replan) <> finding
+planWrong finding = snd (stopToken (Gave Replan)) <> finding
 
 -- | What an @AWAIT@ of a handover names: no 'Waiting', as no parent waits on it.
 handoverWord :: Text

@@ -21,6 +21,7 @@ import State.Run.Event (
     Shape (OwnPr),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (Blocked),
  )
 import State.Run.EventGen (
@@ -278,7 +279,7 @@ genRefused = do
                 , run {by = child}
                 , run {begins = []}
                 , run {after = finish}
-                , run {after = [Stopped (Stop Blocked "why")]}
+                , run {after = [Stopped (Stop (Gave Blocked) "why")]}
                 , thenBound theirs Nothing run
                 , thenBound mine (Just (AgentId "a1")) run
                 ]

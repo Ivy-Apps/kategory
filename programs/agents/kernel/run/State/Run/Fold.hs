@@ -286,6 +286,7 @@ import State.Run.Event (
     Start (..),
     StateName (..),
     Stop,
+    StopCause (Gave),
     StopReason (Failed),
     Task,
     TaskId,
@@ -1585,7 +1586,10 @@ agentEndedIn state child agent =
         child
         Nothing
         ( Ended
-            (Event.Stop Failed ("agent " <> agent.agentIdText <> " ended with no hand-back"))
+            ( Event.Stop
+                (Gave Failed)
+                ("agent " <> agent.agentIdText <> " ended with no hand-back")
+            )
         )
         <$ untaskedFan state child
 

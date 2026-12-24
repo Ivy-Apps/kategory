@@ -347,6 +347,7 @@ import State.Run.Event (
     Start (flow),
     StateName (..),
     Stop (..),
+    StopCause (Gave),
     Task (..),
     TaskId (..),
     TaskState (Kept),
@@ -1133,7 +1134,7 @@ commandInfo steps scope argv =
                         )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
-                    (\r -> OnRun (StopRun (Stop r why)))
+                    (\r -> OnRun (StopRun (Stop (Gave r) why)))
                         <$> named "stop reason" (parseByName reasonText) reason
                 )
                     <$> textArgument (choices reasonText)

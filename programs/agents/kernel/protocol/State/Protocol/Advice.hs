@@ -237,8 +237,8 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask
 import State.Run.Codec (
+    causeText,
     handoverReasonText,
-    reasonText,
     stopText,
     stopToken,
     taskIdText,
@@ -2047,7 +2047,7 @@ taskLine fan open task =
             | otherwise -> "waits to resume"
         Awaits Ci ref -> "awaits CI on " <> oneLineText ref
         Awaits Merge refs -> "awaits the merge of " <> oneLineText refs
-        Ended stop -> "stopped " <> reasonText stop.reason <> ": " <> stop.why
+        Ended stop -> "stopped " <> causeText stop.reason <> ": " <> stop.why
     movedText moved =
         "PR " <> taskStateName moved <> case moved of
             InCi url -> " " <> urlText url

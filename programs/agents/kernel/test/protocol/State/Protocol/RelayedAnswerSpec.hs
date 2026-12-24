@@ -131,7 +131,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
 
         it "are refused, not lost in silence, when a run over cannot hold them beside" $
             newEvents (UserSays b) (after [UserSays a, StopRun])
-                `shouldBe` Left (Barred run (Fold.AfterStop (Stop Blocked "enough")))
+                `shouldBe` Left (Barred run (Fold.AfterStop (Stop (Gave Blocked) "enough")))
 
         it "answer a child's question as its parent run does" $
             newEvents
@@ -324,7 +324,7 @@ taking act ran' = case act of
     relayed reply = logWith (commit ran') . toLog ran'.state ran'.logged asked reply
     ruledOn n = RuledOn other (yesOn (Just (basisOn n)))
     answers = [e.seq | e <- keptLines ran', Answered {} <- [e.event]]
-    stop = Stopped (Stop Blocked "enough")
+    stop = Stopped (Stop (Gave Blocked) "enough")
 
 -- | All of the events or none, each a CLI line.
 commit :: Ran -> [Event] -> Either Refusal Ran

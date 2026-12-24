@@ -152,13 +152,13 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Codec (
+    causeText,
     eventType,
     handoverReasonText,
     ijsonNatural,
     instructionKindText,
     modelData,
     modelOf,
-    reasonText,
     responseData,
     responseOf,
     sliceEndingText,
@@ -1585,12 +1585,12 @@ selfResumeData = \case
 
 -- | A stop, and a child's hand-back that ended so: its reason and its detail.
 stopData :: Stop -> Series
-stopData stop = "reason" .= reasonText stop.reason <> "detail" .= stop.why
+stopData stop = "reason" .= causeText stop.reason <> "detail" .= stop.why
 
 stopOf :: Object -> Parser Stop
 stopOf obj =
     Stop
-        <$> (obj .: "reason" >>= named "stop reason" (parseByName reasonText))
+        <$> (obj .: "reason" >>= named "stop reason" (parseByName causeText))
         <*> obj .: "detail"
 
 childOf :: Object -> Parser RunId

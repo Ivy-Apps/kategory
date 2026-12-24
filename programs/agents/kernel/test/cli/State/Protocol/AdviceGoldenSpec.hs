@@ -85,6 +85,7 @@ import State.Run.Event (
     SpanStart (..),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     unreported,
  )
@@ -500,7 +501,7 @@ arms =
         (AgentId "a5")
         (placedSlot (wholeDiff (Locked HouseRules)))
         (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
-    , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop Blocked "no access")
+    , TriageStop (runId "c1") (Just (TaskId "t1")) (Stop (Gave Blocked) "no access")
     , TriageHandback (AgentRole "implementer") (oneLine "FAILED tests red")
     , AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode)
     , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
@@ -511,7 +512,7 @@ arms =
         ( commandOption "state record gather.enough" "on to plan"
             :| [commandOption "state record gather.research" "spawns a researcher"]
         )
-    , Advice.Stopped (Stop OutOfRounds "review")
+    , Advice.Stopped (Stop (Gave OutOfRounds) "review")
     , Done (OutputEnd (Just (Url "https://pr/1")))
     ]
   where

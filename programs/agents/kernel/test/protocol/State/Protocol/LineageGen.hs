@@ -122,7 +122,7 @@ finished :: [Event]
 finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
 
 stopped :: Event
-stopped = Stopped (Stop Blocked "enough")
+stopped = Stopped (Stop (Gave Blocked) "enough")
 
 note :: Event
 note = Noted "topic" "text" mempty Useful

@@ -97,6 +97,7 @@ module State.Cli.Shell.World (
     prHead,
     editLog,
     editLogIn,
+    closedByChiefIn,
     appendUnread,
     appendSpan,
     appendEvent,
@@ -320,6 +321,8 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (SpanStart),
     Start (..),
+    Stop (..),
+    StopCause (ClosedByChief),
     Task (..),
     Url (..),
     runIdText,
@@ -1349,6 +1352,14 @@ appendSpan role =
 -- | The rows and this event after them, as a hook or an older kernel logs it.
 appendEvent :: Event -> [EventRow] -> [EventRow]
 appendEvent = appendEventAfter 0
+
+-- | The run of these notes closed by chief, as a sweep of its dead runs logs it.
+closedByChiefIn :: IORef World -> FilePath -> IO ()
+closedByChiefIn world dir =
+    editLogIn
+        world
+        dir
+        (appendEvent (Stopped (Stop ClosedByChief "its session is gone")))
 
 -- | 'appendEvent', this long after the last row.
 appendEventAfter :: NominalDiffTime -> Event -> [EventRow] -> [EventRow]

@@ -104,6 +104,7 @@ import State.Run.Event (
     SpanId (..),
     StateName (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     TaskId (..),
     TaskRef (..),
@@ -1222,8 +1223,13 @@ spec = describe "State.Cli.Command" $ do
 
         it "takes a stop's reason and the rest as why" $
             case parse ["stop", "blocked", "no", "access"] of
-                Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop Blocked "no access"
+                Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop (Gave Blocked) "no access"
                 _ -> expectationFailure "not a stop"
+
+        it "refuses chief's close as a stop's reason, which no agent gives" $
+            case parse ["stop", "closed", "no", "session"] of
+                Left refused -> refused `shouldBe` "no stop reason closed"
+                Right _ -> expectationFailure "a stop took closed"
 
         it "takes a void's seq and the rest as why" $
             case (parse ["void", "4", "spawned", "-in", "error"], parse ["void", "four", "why"]) of

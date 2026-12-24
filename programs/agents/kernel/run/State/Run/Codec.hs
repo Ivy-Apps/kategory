@@ -8,6 +8,7 @@ module State.Run.Codec (
     linkingType,
     areaText,
     stopText,
+    causeText,
     reasonText,
     handoverReasonText,
     sliceEndingText,
@@ -65,6 +66,7 @@ import State.Run.Event (
     SliceEnding (..),
     SliceMove (..),
     Stop (..),
+    StopCause (..),
     StopReason (..),
     TaskState (..),
     TokenWord (..),
@@ -236,14 +238,16 @@ sliceEndingText = \case
 
 {- | A stop on the wire (#360): its hand-back token, and the prefix its why
 takes there: the hand-back's spelling of a stop. The log's is
-"Data.Payload.Event"'s @reason@ and @detail@.
+"Data.Payload.Event"'s @reason@ and @detail@. Chief closes only runs that no
+other run waits on, so nobody is handed its close: it reads there as blocked.
 -}
-stopToken :: StopReason -> (TokenWord, Text)
+stopToken :: StopCause -> (TokenWord, Text)
 stopToken = \case
-    Blocked -> (BlockedWord, "")
-    Failed -> (FailedWord, "")
-    Replan -> (NeedsDecisionWord, "plan wrong: ")
-    OutOfRounds -> (BlockedWord, "out of rounds: ")
+    Gave Blocked -> (BlockedWord, "")
+    Gave Failed -> (FailedWord, "")
+    Gave Replan -> (NeedsDecisionWord, "plan wrong: ")
+    Gave OutOfRounds -> (BlockedWord, "out of rounds: ")
+    ClosedByChief -> (BlockedWord, "closed by chief: ")
 
 -- | A stop's hand-back token and its payload.
 stopWire :: Stop -> (Text, Text)
@@ -259,13 +263,14 @@ parseStopLine line = parseStop word (Text.drop 1 payload)
 
 {- | The prefixed reasons are tried first, so @BLOCKED out of rounds: x@ reads as
 'OutOfRounds', as the wire cannot tell it from a 'Blocked' whose why says so.
+Only what an agent may give is read: chief's close never comes on the wire.
 -}
 parseStop :: Text -> Text -> Maybe Stop
 parseStop token payload =
     listToMaybe
-        [ Stop reason why
-        | reason <- sortOn (Text.null . snd . stopToken) [minBound .. maxBound]
-        , let (word, prefix) = stopToken reason
+        [ Stop cause why
+        | cause <- sortOn (Text.null . snd . stopToken) (map Gave [minBound .. maxBound])
+        , let (word, prefix) = stopToken cause
         , tokenWordText word == token
         , Just why <- [Text.stripPrefix prefix payload]
         ]
@@ -326,8 +331,15 @@ waitingText = \case
 
 -- | A stop as a person reads it: its reason, then why.
 stopText :: Stop -> Text
-stopText stop = reasonText stop.reason <> " " <> stop.why
+stopText stop = causeText stop.reason <> " " <> stop.why
 
+-- | What ended a run, as the log and the store spell it: a reason given keeps its own spelling.
+causeText :: StopCause -> Text
+causeText = \case
+    Gave reason -> reasonText reason
+    ClosedByChief -> "closed"
+
+-- | A reason an agent gives, as @state stop@ takes it.
 reasonText :: StopReason -> Text
 reasonText = \case
     Blocked -> "blocked"

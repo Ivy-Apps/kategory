@@ -62,6 +62,7 @@ module State.Run.Event (
     AgentRole (..),
     roleText,
     Stop (..),
+    StopCause (..),
     StopReason (..),
     Note (..),
     RefusalCode (..),
@@ -794,10 +795,32 @@ data Asking = Asking {question :: Question, step :: StateName, from :: Asker}
 data Asker = Itself | Subagent AgentRole | ChildRun RunId
     deriving stock (Eq, Show)
 
-data Stop = Stop {reason :: StopReason, why :: Text}
+data Stop = Stop {reason :: StopCause, why :: Text}
     deriving stock (Eq, Show)
 
--- | @replan@ ends this run; a new run starts at @Ctx@.
+{- | What ended a run: a reason an agent gave, or chief's close of a run whose
+session was gone. No command and no hand-back says the second, so chief can
+tell the runs it may bring back from those that stopped.
+-}
+data StopCause = Gave StopReason | ClosedByChief
+    deriving stock (Eq, Show)
+
+instance Bounded StopCause where
+    minBound = Gave minBound
+    maxBound = ClosedByChief
+
+instance Enum StopCause where
+    fromEnum = \case
+        Gave reason -> fromEnum reason
+        ClosedByChief -> 1 + fromEnum (maxBound :: StopReason)
+    toEnum n
+        | n == fromEnum ClosedByChief = ClosedByChief
+        | otherwise = Gave (toEnum n)
+
+    -- The default runs past 'maxBound': it counts up 'Int's.
+    enumFrom from = enumFromTo from maxBound
+
+-- | What an agent may give as its reason. @replan@ ends this run; a new run starts at @Ctx@.
 data StopReason = Blocked | Failed | Replan | OutOfRounds
     deriving stock (Eq, Show, Enum, Bounded)
 

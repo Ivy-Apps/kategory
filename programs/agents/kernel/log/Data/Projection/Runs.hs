@@ -46,7 +46,7 @@ import State.Artifact (absPathText)
 import State.Category.Flow (Name, nameText)
 import State.Category.Fuel (Fuel, fuelName)
 import State.Category.Step (stateNameText)
-import State.Run.Codec (branchText, reasonText, repoText, urlText)
+import State.Run.Codec (branchText, causeText, repoText, urlText)
 import State.Run.Event (
     Check (..),
     DraftPr (..),
@@ -237,7 +237,7 @@ runStateInsert row =
         ( ("run_id", runIdValue row.runId)
             :| [ ("status", SqlText (statusName (statusCase row.status)))
                , ("step", SqlText row.step)
-               , ("stop_reason", nullable (SqlText . reasonText . (.reason)) stop)
+               , ("stop_reason", nullable (SqlText . causeText . (.reason)) stop)
                , ("stop_detail", nullable (SqlText . (.why)) stop)
                , ("fuel", SqlText (fuelName row.fuel))
                , ("goal", nullable SqlText row.goal)
@@ -308,7 +308,7 @@ runStates =
         , "  -- Why the run stopped. Set only when stopped."
         , "  stop_reason TEXT"
         , "              CONSTRAINT run_states_stop_reason_enum CHECK (stop_reason IN "
-            <> spellings reasonText
+            <> spellings causeText
             <> "),"
         , "  -- The stop's own words. Set only when stopped."
         , "  stop_detail TEXT,"
