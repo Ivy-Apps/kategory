@@ -211,7 +211,11 @@ pullJson pull =
                 , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
                 , "comments" .= page (map commentNode open.said)
                 , basesChanged (toList open.baseChanged)
-                , suites [(Just who, at) | (who, at) <- open.pushes]
+                , headCommit
+                    open.committed
+                    ( [(Just who, at) | (who, at) <- open.pushes]
+                        <> map (Nothing,) open.otherSuites
+                    )
                 , -- As GitHub, each opinion is in the list of reviews too.
                   reviews
                     [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]

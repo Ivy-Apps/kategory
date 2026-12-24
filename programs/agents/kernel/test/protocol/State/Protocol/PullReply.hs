@@ -14,7 +14,7 @@ module State.Protocol.PullReply (
     opinionNode,
     commentNode,
     basesChanged,
-    suites,
+    headCommit,
 
     -- * Checks
     rollup,
@@ -139,14 +139,19 @@ basesChanged times =
     "timelineItems"
         .= object ["nodes" .= [object ["createdAt" .= at] | at <- times]]
 
--- | The check suites of the head, each with who pushed it, if a push made it.
-suites :: [(Maybe Login, UTCTime)] -> Pair
-suites pushes =
+-- | When the head was committed, and its check suites, each with who pushed it, if a push made it.
+headCommit :: Maybe UTCTime -> [(Maybe Login, UTCTime)] -> Pair
+headCommit committed suites =
     "commits"
         .= object
             [ "nodes"
                 .= [ object
-                        ["commit" .= object ["checkSuites" .= object ["nodes" .= map suite pushes]]]
+                        [ "commit"
+                            .= object
+                                [ "committedDate" .= committed
+                                , "checkSuites" .= object ["nodes" .= map suite suites]
+                                ]
+                        ]
                    ]
             ]
   where

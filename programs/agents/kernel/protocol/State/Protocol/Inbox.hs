@@ -168,8 +168,8 @@ data GitHub = GitHub
     -- ^ Since when it gives no answer, and why.
     }
 
--- | A PR as read, and when its head was pushed, if GitHub told: else its checks are never called slow.
-data PullNow = PullNow {read :: PullRead, pushed :: Maybe UTCTime}
+-- | A PR as read, and since when its checks are awaited, if GitHub told: else they are never called slow.
+data PullNow = PullNow {read :: PullRead, awaited :: Maybe UTCTime}
 
 -- | The sessions that lead a run now, as far as the listing tells.
 data Presence
@@ -198,7 +198,7 @@ data Item
     | -- | An active run whose whole tree made no progress since then, and what its sessions show.
       QuietItem Root Silence UTCTime Presence
     | PullItem PullRow Presence
-    | -- | A required check that runs, or did not report, long after the push.
+    | -- | A required check that runs, or did not report, for long.
       SlowCheck PullRow Presence
     | MainRed Repo Sha
     | PrNotFound Url
@@ -345,7 +345,7 @@ itemsOf now facts = exact <> concatMap quiet leads
     ofPull pull = case pull.read.found of
         NotFound -> [PrNotFound pull.read.url]
         Found head' state
-            | isSlow pull.pushed state -> [SlowCheck row seen]
+            | isSlow pull.awaited state -> [SlowCheck row seen]
             | isTold (phaseOf state) -> []
             | otherwise -> [PullItem row seen]
           where
@@ -358,7 +358,7 @@ itemsOf now facts = exact <> concatMap quiet leads
                 ClosedPhase -> False
                 ChecksOpen -> False
                 StillOpen -> False
-    isSlow pushed state = phaseOf state == ChecksOpen && any (past slowAfter) pushed
+    isSlow awaited state = phaseOf state == ChecksOpen && any (past slowAfter) awaited
 
 {- | The items now, those GitHub tells of only if it told of them the time before
 too: a check that registers late then wakes nobody.

@@ -395,9 +395,9 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [(r1, Just leadSession, one, headSha)]
 
-        it "calls a check slow an hour after the push, never when that is not known" $
-            [ kinds now' [] [] [(pull ChecksRunning) {pushed}]
-            | (now', pushed) <-
+        it "calls a check slow once awaited for an hour, never when that is not known" $
+            [ kinds now' [] [] [(pull ChecksRunning) {awaited}]
+            | (now', awaited) <-
                 [(hours 1, Just (at 0)), (at 3599, Just (at 0)), (hours 9, Nothing)]
             ]
                 `shouldBe` [[PrCheckSlow], [PrWaiting], [PrWaiting]]

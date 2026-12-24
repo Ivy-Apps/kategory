@@ -4901,7 +4901,7 @@ settledBy atWork ((owner, pr), stands) = case stands of
     Just found ->
         PullNow
             (PullRead owner pr.url (Found found.head (state found.gated)))
-            found.pushed
+            found.awaited
   where
     state = \case
         Settled known -> known
