@@ -4367,16 +4367,14 @@ afterEnd scope work how = do
             (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
             >>= Console.err
     uses <- Map.fromList <$> traverse (\path -> (path,) <$> useOf path) standing
-    theirs <-
-        Map.fromList
-            <$> traverse
-                (\sharer -> (sharer,) <$> (traverse memberOf =<< Log.ofSession sharer))
-                (map (.session) (ChiefArchive.sharers scope))
+    theirs <- Map.fromList <$> traverse runsOf (ChiefArchive.sharers scope)
     let decided = ChiefArchive.unlocks scope work uses theirs
     failed <- catMaybes <$> traverse unlocked decided.unlock
     pure (ChiefArchive.outputLine scope how (decided.kept <> failed))
   where
     session = ChiefArchive.sessionOf scope
+    runsOf sharer =
+        (sharer.session,) <$> (traverse memberOf =<< Log.ofSession sharer.session)
     standing = [path | (path, found) <- Map.toList work, found /= ChiefArchive.LeftOut]
     useOf path =
         ChiefArchive.Use
