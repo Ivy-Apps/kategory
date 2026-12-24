@@ -25,6 +25,7 @@ import State.Category.Meter (someMeterName)
 import State.Category.Path (unrecorded)
 import State.Category.Step (SomeStep (..), eventText)
 import State.Cli.Command (
+    Relayed (..),
     BriefPart (..),
     Command (..),
     Exit (..),
@@ -1086,7 +1087,7 @@ spec = describe "State.Cli.Command" $ do
         it
             "takes answers by code or qid, with the user's words, as chief's relayed ones"
             $ [ case parse argv of
-                    Right (RelayAnswers said answers) ->
+                    Right (RelayAnswers (InTheirWords said answers)) ->
                         Just
                             (verbatimText said, [(typedText to, reply) | (to, reply) <- toList answers])
                     _ -> Nothing

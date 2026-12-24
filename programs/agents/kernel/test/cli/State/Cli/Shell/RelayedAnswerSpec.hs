@@ -405,7 +405,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (ran.code, ran.err) `shouldBe` (0, [])
         drop 1 ran.out `shouldSatisfy` \case
             [why, fix] ->
-                ("child " <> mid <> ": the user's answer is NOT recorded there: ")
+                ("child " <> mid <> ": the answer is NOT recorded there: ")
                     `Text.isPrefixOf` why
                     && "run the same state answer again" `Text.isInfixOf` fix
             _ -> False

@@ -1,4 +1,4 @@
-{- | The answers chief relays from the user, before and after they are written:
+{- | The answers chief writes into other runs, before and after they are written:
 which root run each goes to, which child asked it there, and what chief is told
 of it. What a run logs for one is "State.Protocol.RelayedAnswer"'s.
 -}
@@ -233,7 +233,7 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
             <> runIdText relay.root
 
 {- | The failure of one answer among several: it names its question, and says
-the user's words are lost unless relayed again.
+the answer is lost unless given again.
 -}
 notRecorded :: Relay -> Maybe RunState -> Failure -> Failure
 notRecorded relay run failure =
@@ -244,14 +244,14 @@ notRecorded relay run failure =
             Just (RunStopped _) ->
                 pure
                     ( reopenInit relay.root (slot WhySlot)
-                        `commented` "in its agent's own session, run alone; then relay the words again"
+                        `commented` "in its agent's own session, run alone; then run the same state answer again"
                     )
             Just RunActive -> failure.fixes
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes
         }
 
--- | A child whose log never held the question takes no words on it.
+-- | A child whose log never held the question takes no answer to it.
 heldBelow :: NonEmpty Envelope -> QId -> Either Text ()
 heldBelow logged qid =
     maybe
@@ -265,9 +265,9 @@ even for one with other answers: it adds only what is missing.
 unwrittenBelow :: RunId -> Failure -> Text
 unwrittenBelow child failure =
     below child (failure.what <> " - " <> failure.why)
-        <> "fix: once that is mended, run the same state answer again, with the same --said\n"
+        <> "fix: once that is mended, run the same state answer again\n"
 
-{- | A child whose run refused the user's words. No command is named: the same
+{- | A child whose run refused the answer. No command is named: the same
 one is refused again, and a plain answer by chief is too.
 -}
 refusedBelow :: QId -> RunState -> Text -> Text
@@ -286,7 +286,7 @@ below :: RunId -> Text -> Text
 below child why =
     "child "
         <> runIdText child
-        <> ": the user's answer is NOT recorded there: "
+        <> ": the answer is NOT recorded there: "
         <> why
         <> "\n"
 
