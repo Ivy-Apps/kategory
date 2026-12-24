@@ -404,8 +404,8 @@ atWork root
     ended claim = claim.session `Set.member` endedSessions [root.logged]
 
 {- | Who of the root's 'atWork' works on this PR: the run that holds it, those
-below that run, and any fixer of the root, as its log does not say which PR
-one is sent for. So a sibling task's engineer never holds a PR up.
+below that run, and any fixer of a run from the root down to it, as no log says
+which PR one is sent for. So a sibling task's engineer never holds a PR up.
 -}
 atWorkOn :: (Lineage, HeldPr) -> [AtWork]
 atWorkOn (root, pr) = filter onIt (atWork root)
@@ -415,7 +415,12 @@ atWorkOn (root, pr) = filter onIt (atWork root)
         OpenChild parent open ->
             open.child == RunChild pr.holder
                 || parent `elem` map (.state.run) (foldMap everyRun (holderOf root pr))
-                || (parent == root.state.run && open.family `elem` [fixer, ciFixer])
+                || (parent `elem` downToHolder && open.family `elem` [fixer, ciFixer])
+    downToHolder =
+        [ run.state.run
+        | run <- everyRun root
+        , pr.holder `elem` map (.state.run) (everyRun run)
+        ]
 
 -- | The runs below the PR's holder that this kernel cannot read: any may be at work on it.
 unreadOn :: (Lineage, HeldPr) -> [RunId]

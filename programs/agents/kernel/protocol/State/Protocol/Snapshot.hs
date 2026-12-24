@@ -122,7 +122,7 @@ trimmed full = full {rows = mapMaybe trim full.rows}
 -- | Whether a PR in this state asks for anyone, a merged one if its merge is news.
 hasRow :: (UTCTime -> Bool) -> PullState -> Bool
 hasRow news = \case
-    Merged at _ -> news at
+    Merged at -> news at
     Closed -> False
     OtherBase -> False
     Draft -> False
@@ -132,7 +132,7 @@ hasRow news = \case
     ChangesRequested _ -> True
     Commented _ -> True
     CheckMissing _ -> True
-    Ready _ -> True
+    Ready -> True
     NoRequiredCheck -> True
     MainRed -> True
     Held _ -> True

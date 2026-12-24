@@ -12,6 +12,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
+    at,
     engineer,
     engineerFrom,
     finished,
@@ -37,7 +38,7 @@ import State.Run.Event qualified as Event (
     Start (..),
     TaskState (Merged),
  )
-import State.Run.EventGen (absolutePath, lineOf, oneLine, run, runId, start)
+import State.Run.EventGen (absolutePath, oneLine, run, runId, start)
 import State.Run.RunGen (childLead, refTo)
 import State.Show (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -350,10 +351,6 @@ led name from = LineageGen.led (runId name) from . map (leader.session,)
 
 holding :: [Member] -> Member -> Member
 holding children = Read . (\lineage -> lineage {children}) . rootOf
-
--- | When the line at this seq was logged.
-at :: Natural -> UTCTime
-at n = (lineOf run n (Started start)).ts
 
 after :: Natural -> NominalDiffTime -> UTCTime
 after n wait = addUTCTime wait (at n)

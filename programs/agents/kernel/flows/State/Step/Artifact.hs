@@ -47,6 +47,8 @@ module State.Step.Artifact (
     parsePrUrl,
     PrAddress (..),
     prAddress,
+    parsePrAddress,
+    prUrl,
     prUrlRule,
     ShellPath,
     Topic (..),
@@ -164,7 +166,7 @@ import State.Requirement.Id (
     parseRequirementId,
     requirementIdText,
  )
-import State.Show (parsePositive)
+import State.Show (parsePositive, tshow)
 import System.FilePath (isAbsolute)
 
 -- | The draft PR, synced from GitHub.
@@ -456,6 +458,11 @@ holds every URL a step reports, not PR URLs alone.
 -}
 prAddress :: Url -> Maybe PrAddress
 prAddress (Url raw) = parsePrAddress raw
+
+-- | The URL that names it, the one spelling 'parsePrUrl' reads back.
+prUrl :: PrAddress -> Url
+prUrl pr =
+    Url ("https://github.com/" <> repoText pr.repo <> "/pull/" <> tshow pr.number)
 
 parsePrAddress :: Text -> Maybe PrAddress
 parsePrAddress raw = case Text.splitOn "/" <$> Text.stripPrefix "https://github.com/" raw of

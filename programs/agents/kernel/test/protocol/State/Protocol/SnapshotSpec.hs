@@ -7,10 +7,10 @@ import Data.Time (UTCTime, addUTCTime)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
 import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
 import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen (
+    at,
     finished,
     later,
     leadSession,
@@ -38,9 +38,8 @@ import State.Protocol.Waiting (
     Root (..),
     Row (..),
  )
-import State.Run.Event (Envelope (..), Event (Started))
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (lineOf, run, runId, start)
+import State.Run.EventGen (runId, start)
 import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -60,7 +59,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                 , ChangesRequested (at 20)
                 , Commented (at 20)
                 , CheckMissing ("ci-ok" :| [])
-                , Ready headSha
+                , Ready
                 , NoRequiredCheck
                 , MainRed
                 , Held SomeoneAtWork
@@ -73,7 +72,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                            , ChangesRequested (at 20)
                            , Commented (at 20)
                            , CheckMissing ("ci-ok" :| [])
-                           , Ready headSha
+                           , Ready
                            , NoRequiredCheck
                            , MainRed
                            , Held SomeoneAtWork
@@ -208,7 +207,7 @@ spec = describe "State.Protocol.Snapshot" $ do
   where
     by10x = start {Event.flow = Leads TenX}
     approver = NoApprover NotNamed
-    approved = Approved (Approval approvedSha (at 10)) headSha []
+    approved = Approved (Approval approvedSha (at 10)) []
     owner = led (runId "r1") start . map (leadSession,)
     seen found =
         snapshot
@@ -226,7 +225,7 @@ mergedAt merge chiefStarted members =
         (NoApprover NotNamed)
         members
         []
-        [ PullRead lineage one (Found headSha (Merged merge headSha))
+        [ PullRead lineage one (Found headSha (Merged merge))
         | lineage <- take 1 (mapMaybe read' members)
         ]
   where
@@ -255,7 +254,3 @@ genAttempt =
         , (1, pure ReadFailed)
         , (1, pure (LimitedUntil (at 100)))
         ]
-
--- | When a run's line at this seq was logged: this many seconds from the first.
-at :: Natural -> UTCTime
-at n = (lineOf run n (Started start)).ts

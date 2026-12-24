@@ -369,6 +369,7 @@ import State.Step.Artifact (
     EpicName,
     NonBlank,
     PlanCall (..),
+    PrAddress,
     ReviewTarget (..),
     Shape (..),
     ShellPath,
@@ -378,6 +379,7 @@ import State.Step.Artifact (
     parseEpicName,
     parseNamesOrNone,
     parseNonBlank,
+    parsePrAddress,
     parsePrUrl,
     parseRepo,
     parseSha,
@@ -506,7 +508,7 @@ data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | WatchChief (Maybe Snapshot.Digest)
-    | MergeChief Artifact.Url (Maybe Judged)
+    | MergeChief PrAddress (Maybe Judged)
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1908,7 +1910,10 @@ commandInfo steps scope argv =
                 )
             )
     handedOver raw =
-        parsedOr ("pull request " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
+        parsedOr
+            ("pull request " <> raw)
+            ("the PR is " <> prUrlRule)
+            (parsePrAddress raw)
     judgedBy (sha, why) =
         Judged
             <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)

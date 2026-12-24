@@ -35,7 +35,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                 quiet
                     { approver = NoApprover IsTheAgent
                     , waiting = quiet.waiting {rows = [over "r1"], unreadable = 2}
-                    , pulls = [pullRow (Ready headSha), pullRow MainRed]
+                    , pulls = [pullRow Ready, pullRow MainRed]
                     , redMains = [Repo "acme" "api"]
                     , notFound = 3
                     }
@@ -126,18 +126,18 @@ quiet =
 -- | A state of each kind that has a row, with each detail it can have.
 shownStates :: [PullState]
 shownStates =
-    [ Merged (at 0) headSha
+    [ Merged (at 0)
     , Conflicting
     , Red ("lint" :| ["ci-ok"])
     , ChangesRequested (at 1)
     , Commented (at 2)
     , CheckMissing ("ci-ok" :| [])
-    , Ready headSha
+    , Ready
     , NoRequiredCheck
     , MainRed
     ]
         <> map Held [minBound ..]
-        <> [ Approved (Approval approvedSha (at 0)) headSha words'
+        <> [ Approved (Approval approvedSha (at 0)) words'
            | words' <- [[], [says approver 1]]
            ]
 

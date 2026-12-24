@@ -223,7 +223,7 @@ independentOf viewer = \case
 -- * The state
 
 data PullState
-    = Merged UTCTime Sha
+    = Merged UTCTime
     | Closed
     | OtherBase
     | Draft
@@ -235,12 +235,12 @@ data PullState
       Commented UTCTime
     | ChecksRunning
     | CheckMissing (NonEmpty Text)
-    | Ready Sha
+    | Ready
     | NoRequiredCheck
     | MainRed
     | Held Hold
-    | -- | With the head, and what the approver wrote at the approval or later.
-      Approved Approval Sha [Said]
+    | -- | With what the approver wrote at the approval or later.
+      Approved Approval [Said]
     deriving stock (Eq, Show)
 
 data Approval = Approval {commit :: Sha, at :: UTCTime}
@@ -252,22 +252,18 @@ is out of reach until 'settle' is told.
 data Gated = Settled PullState | NeedsOwner Approvable
     deriving stock (Eq, Show)
 
-data Approvable = Approvable
-    { approval :: Approval
-    , head :: Sha
-    , words :: [Said]
-    }
+data Approvable = Approvable {approval :: Approval, words :: [Said]}
     deriving stock (Eq, Show)
 
 -- | Each gate in order: the first that does not hold is the state.
 gates :: Approver -> RepoFacts -> PullFacts -> Gated
 gates named repo pull = case pull.stage of
-    MergedAt at -> Settled (Merged at pull.head)
+    MergedAt at -> Settled (Merged at)
     ClosedUnmerged -> Settled Closed
     BasedOn _ -> Settled OtherBase
     InDraft -> Settled Draft
     UpForMerge open ->
-        maybe (approvalGates repo pull.head approver open) Settled $
+        maybe (approvalGates repo approver open) Settled $
             asum
                 [ Conflicting <$ guard (open.mergeability == Conflicted)
                 , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
@@ -289,15 +285,15 @@ gates named repo pull = case pull.stage of
         NoApprover _ -> Nothing
         Approver login -> Just login
 
-approvalGates :: RepoFacts -> Sha -> Maybe Login -> OpenFacts -> Gated
-approvalGates repo head' approver open = case countedApproval approver open of
-    Nothing -> Settled (Ready head')
+approvalGates :: RepoFacts -> Maybe Login -> OpenFacts -> Gated
+approvalGates repo approver open = case countedApproval approver open of
+    Nothing -> Settled Ready
     Just approval
         | null repo.required -> Settled NoRequiredCheck
         | mainRed repo -> Settled MainRed
         | otherwise ->
             NeedsOwner
-                (Approvable approval head' (filter (since approval.at) (wordsOf approver open)))
+                (Approvable approval (filter (since approval.at) (wordsOf approver open)))
   where
     since at words' = lastTouched words' >= at
 
@@ -371,4 +367,4 @@ data Hold
 settle :: Approvable -> OwnerAtWork -> PullState
 settle approvable = \case
     OnHold hold -> Held hold
-    NobodyAtWork -> Approved approvable.approval approvable.head approvable.words
+    NobodyAtWork -> Approved approvable.approval approvable.words

@@ -49,6 +49,7 @@ import State.Step.Artifact (
     Repo,
     RunFlow (Leads),
     Sha,
+    Url,
     prAddress,
     repoKey,
  )
@@ -146,7 +147,7 @@ kept answer =
         ( Map.fromList
             [ (key, (head', state))
             | pull <- answer.pulls
-            , Found head' state@(Merged _ _) <- [pull.found]
+            , Found head' state@(Merged _) <- [pull.found]
             , Just key <- [prKey pull.url]
             ]
         )
@@ -161,10 +162,10 @@ holdInLogs held
 {- | Who leads each root run that holds this PR, Nothing for one no session
 took over. A 10x's lead is left out: it serves the sibling tasks too.
 -}
-leadsOf :: [Member] -> HeldPr -> [Maybe Lead]
-leadsOf members pr =
+leadsOf :: [Member] -> Url -> [Maybe Lead]
+leadsOf members url =
     [ leadOf root.logged
     | Read root <- members
     , root.state.start.flow /= Leads TenX
-    , prKey pr.url `elem` map (prKey . (.url)) (heldPrs root)
+    , prKey url `elem` map (prKey . (.url)) (heldPrs root)
     ]

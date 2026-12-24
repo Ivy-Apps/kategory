@@ -12,6 +12,7 @@ module State.Cli.Shell.World (
     state,
     stateIn,
     inWorld,
+    ranProgram,
     hook,
     succeeded,
     askedQId,
@@ -440,6 +441,11 @@ run world input program = atomicModifyIORef' world $ \w ->
 inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
+
+-- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
+ranProgram ::
+    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+ranProgram world = run world ""
 
 withDoubles ::
     ByteString ->

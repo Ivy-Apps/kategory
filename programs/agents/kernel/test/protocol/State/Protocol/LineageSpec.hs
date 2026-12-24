@@ -404,6 +404,17 @@ spec = describe "State.Protocol.Lineage" $ do
                 ["ci-fixer", "fixer", "researcher"]
                 `shouldBe` [[[span' run 6 "ci-fixer"]], [[span' run 6 "fixer"]], [[]]]
 
+        it
+            "counts a fixer of each run between the root and the holder, not of one beside them"
+            $ workingOn
+                ( tenX
+                    [spawned, sibling]
+                    [ below [engineer "c3" (ready one)] (engineer "c1" [fixer])
+                    , engineer "c2" [fixer]
+                    ]
+                )
+                `shouldBe` [[span' (runId "c1") 1 "fixer"]]
+
         it "counts the turn of a root that holds the PR itself" $
             workingOn (led run start (map a (ready one))) `shouldBe` [[Turn]]
 
