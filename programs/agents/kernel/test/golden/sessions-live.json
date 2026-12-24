@@ -16,7 +16,7 @@
   "idle": {
     "exit": 0,
     "out": [
-      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"idle\"}}]}"
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"idle\"}, \"since\": \"2026-12-04T12:00:00.250+00:00\"}]}"
     ],
     "doubt": false
   },

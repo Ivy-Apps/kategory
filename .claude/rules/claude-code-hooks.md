@@ -149,7 +149,9 @@ observed on 2.1.357, `procStart` is the process's start time (field 22 of
 `/proc/<pid>/stat`), and `status` is `busy`, `shell`, `idle`, `waiting` (with
 `waitingFor`) or not there yet. `messagingSocketPath`, when there, is the socket
 SendMessage reaches the session by: `alive` prints it as `address`,
-`uds:<path>`. `name`, when there, is the session's title. A session is alive only when its pid runs with
+`uds:<path>`. `name`, when there, is the session's title. `statusUpdatedAt` is
+when `status` last changed, in epoch milliseconds: `live` prints it as `since`,
+in RFC 3339. A session is alive only when its pid runs with
 that start time. Exit 1 is a proven no; an unknown shape or any failure exits
 2, "cannot tell", so a Claude Code update that changes the format never reads
 as "dead". Recheck the format on an update.

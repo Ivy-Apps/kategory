@@ -3,20 +3,24 @@ module Effects.SessionsSpec (spec) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Aeson qualified as Aeson
-import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime)
+import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
 import Data.Traversable (for)
 import Doubles.Environment (runEnvironmentGiven)
 import Effectful (runEff)
 import Effects.FileSystem (runFileSystemIO)
 import Effects.Sessions (
+    Address (..),
+    Reach (..),
     SessionState (..),
     liveSessions,
     runSessionsIO,
+    sessionReach,
     sessionState,
  )
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
@@ -26,6 +30,7 @@ import State.E2E.Harness (liveJson, writeExecutable)
 import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession (..),
     LiveSessions (..),
  )
@@ -80,7 +85,32 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                 , ("dead", Dead)
                 , ("cannot tell", CannotTell "exit 2: why")
                 , ("idle, and in a process it cannot read", CannotTell "why")
+                , ("idle, and has an address", Idle)
                 ]
+
+    it
+        "reads where a session takes messages in each answer the harness's program gives"
+        $ \dir -> do
+            answers <-
+                either fail pure
+                    =<< Aeson.eitherDecodeFileStrict "test/golden/sessions-alive.json"
+            reaches <- for answers $ \answer -> do
+                program <- stub dir (answering answer)
+                askReach [("CHIEF_SESSIONS", program)]
+            reaches
+                `shouldBe` Map.fromList
+                    [ ("idle" :: Text, noAddress)
+                    , ("busy", noAddress)
+                    , ("at a dialog", noAddress)
+                    , ("dead", Gone)
+                    , ("cannot tell", Unreached "exit 2: why")
+                    , ("idle, and in a process it cannot read", noAddress)
+                    , ("idle, and has an address", ReachedAt (Address "uds:/run/s.sock"))
+                    ]
+
+    it "reaches a session by the first of its processes that has an address" $ \dir -> do
+        program <- stub dir (process "idle" <> addressed "a" <> addressed "b")
+        askReach [("CHIEF_SESSIONS", program)] `shouldReturn` ReachedAt (Address "a")
 
     it "reads every live session the harness's program gives" $ \dir -> do
         answers <-
@@ -91,13 +121,16 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             askLive [("CHIEF_SESSIONS", program)]
         told
             `shouldBe` Map.fromList
-                [ ("none runs" :: Text, Right (running "/config" []))
-                , ("busy", Right (running "/config" [doing (Working "busy")]))
-                , ("idle", Right (running "/config" [doing Resting]))
-                , ("at a dialog", Right (running "/config" [doing (AtDialog "input needed")]))
+                [ ("none runs" :: Text, Whole (running "/config" []))
+                , ("busy", Whole (running "/config" [doing (Working "busy")]))
+                ,
+                    ( "idle"
+                    , Whole (running "/config" [(doing Resting) {since = Just (at' 1796385600.25)}])
+                    )
+                , ("at a dialog", Whole (running "/config" [doing (AtDialog "input needed")]))
                 ,
                     ( "asks, and has a title"
-                    , Right
+                    , Whole
                         ( running
                             "/config"
                             [ (doing (Asking "**Q: Ship it now, or wait for the review?**"))
@@ -106,7 +139,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                             ]
                         )
                     )
-                , ("cannot tell of one", Left "exit 2: why")
+                , ("cannot tell of one", Partial "exit 2: why" [doing (Working "busy")])
                 ]
 
     it "reads back whatever the live sessions are, in their order" $ \dir -> hedgehog $ do
@@ -117,6 +150,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             20
             "one that asks"
             (or [True | Asking _ <- map (.activity) sessions.sessions])
+        cover 20 "one with a since" (any (isJust . (.since)) sessions.sessions)
         cover 20 "one with a title" (any (isJust . (.title)) sessions.sessions)
 
         told <- evalIO $ do
@@ -124,7 +158,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             program <- stub dir ("cat '" <> file <> "'\n")
             askLive [("CHIEF_SESSIONS", program)]
 
-        told === Right sessions
+        told === Whole sessions
 
     it "reads a live session whose working directory is no absolute path" $ \dir -> do
         program <-
@@ -138,7 +172,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
 
         told <- askLive [("CHIEF_SESSIONS", program)]
 
-        map (.id) . (.sessions) <$> told `shouldBe` Right [SessionId "s1"]
+        told `shouldBe` Whole (running "/c" [live "s1" Resting])
 
     for_
         [ ("no JSON", "oops")
@@ -155,7 +189,14 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             it ("knows of no live session from " <> name) $ \dir -> do
                 program <- stub dir (answering (Answer 0 [out] False))
                 told <- askLive [("CHIEF_SESSIONS", program)]
-                told `shouldSatisfy` isLeft
+                told
+                    `shouldSatisfy` \case
+                        Partial why [] -> not (Text.null why)
+                        _ -> False
+
+    it "knows of no live session, and why, when the program fails outright" $ \dir -> do
+        program <- stub dir (answering (Answer 2 [] True))
+        askLive [("CHIEF_SESSIONS", program)] `shouldReturn` Partial "exit 2: why" []
 
     it "asks for all live sessions with no more words" $ \dir -> do
         program <-
@@ -183,6 +224,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                 `shouldSatisfy` all (\case CannotTell why -> not (Text.null why); _ -> False)
   where
     ask env = asking env (sessionState (SessionId "s1"))
+    askReach env = asking env (sessionReach (SessionId "s1"))
     askLive env = asking env liveSessions
     asking env =
         runEff
@@ -190,6 +232,9 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             . runEnvironmentGiven (Map.fromList env)
             . runSessionsIO
     doing = live "00000000-0000-4000-8000-000000000001"
+    noAddress = Unreached "the session program named no address of it"
+    addressed name =
+        "echo '{\"activity\":{\"kind\":\"busy\"},\"address\":\"" <> name <> "\"}'\n"
     process kind = "echo '{\"pid\":7,\"activity\":{\"kind\":\"" <> kind <> "\"}}'\n"
 
 -- | ASCII, as the program escapes the rest.
@@ -201,6 +246,8 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.constant 0 4) ses
             <$> Gen.text (Range.linear 1 8) Gen.alphaNum
             <*> activity
             <*> Gen.maybe line
+            <*> Gen.maybe (at' . (/ 1000) . fromIntegral <$> milliseconds)
+    milliseconds = Gen.int (Range.linear 0 4102444800000)
     activity =
         Gen.frequency
             [ (1, pure Resting)
@@ -210,6 +257,10 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.constant 0 4) ses
             ]
     line = Gen.text (Range.linear 0 12) Gen.ascii
     genPath = absolutePath . ("/work/" <>) <$> Gen.string (Range.linear 1 8) Gen.alphaNum
+
+-- | This many seconds after 1970 began.
+at' :: POSIXTime -> UTCTime
+at' = posixSecondsToUTCTime
 
 data Answer = Answer {exit :: Int, out :: [String], doubt :: Bool}
 

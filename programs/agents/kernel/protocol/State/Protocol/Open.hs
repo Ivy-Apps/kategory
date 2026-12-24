@@ -27,6 +27,7 @@ import State.Protocol.DeadRuns (DeadRuns (..), deadRuns)
 import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..), prKey)
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession (..),
     LiveSessions (..),
  )
@@ -119,8 +120,8 @@ data Step = AtStep StateName | Ended Ending
 
 {- | All rows, for the chief of this session, who named these repositories. The
 root runs come oldest first, and those of them that do not read again as their
-rows. 'Left' says why the sessions are not known: with it no run can be called
-dead.
+rows. Of a partial list of the sessions, those told have their rows, but no run
+can be called dead.
 -}
 openRows ::
     UTCTime ->
@@ -128,23 +129,23 @@ openRows ::
     [Repo] ->
     [Member] ->
     [UnreadRoot] ->
-    Either Text LiveSessions ->
+    Listing ->
     Pulls ->
     [Row]
-openRows now chief named members unreadRoots live pulls =
+openRows now chief named members unreadRoots listing pulls =
     map QuestionRow questions
         <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
-        <> either (pure . ErrorRow . SessionsFault) ofSessions live
+        <> sessionRows
         <> pullRows named members pulls
   where
     roots = usersRoots members
     questions = sortOn (.askedAt) (concatMap openQuestions roots)
     asking = [lead.session | OpenQuestion {due = DueNow, lead = Just lead} <- questions]
-    ofSessions sessions =
-        map
-            (AgentRow . agentOf members unreadRoots asking)
-            (oncePerSession chief sessions.sessions)
-            <> deadRow (deadRuns now sessions members)
+    sessionRows = case listing of
+        Whole live -> agentRows live.sessions <> deadRow (deadRuns now live members)
+        Partial why told -> agentRows told <> [ErrorRow (SessionsFault why)]
+    agentRows =
+        map (AgentRow . agentOf members unreadRoots asking) . oncePerSession chief
 
 deadRow :: DeadRuns -> [Row]
 deadRow dead =
