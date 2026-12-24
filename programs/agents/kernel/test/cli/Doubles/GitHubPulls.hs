@@ -14,7 +14,7 @@ import Data.Aeson.Key qualified as Key
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -176,7 +176,12 @@ pullJson pull =
                 , "statusCheckRollup" .= rollup open.checks
                 , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
                 , -- As GitHub, each opinion is in the list of reviews too.
-                  "reviews" .= page (map wordlessJson open.opinions)
+                  "reviews"
+                    .= object
+                        [ "totalCount" .= length open.opinions
+                        , "nodes" .= map wordlessJson open.opinions
+                        ]
+                , "reviewers" .= object ["nodes" .= ([] :: [Value])]
                 , "comments" .= page (map saidJson open.said)
                 , "timelineItems"
                     .= object ["nodes" .= [object ["createdAt" .= at] | Just at <- [open.baseChanged]]]
@@ -208,12 +213,13 @@ pullJson pull =
             [ "author" .= fmap loginJson opinion.author
             , "submittedAt" .= opinion.at
             , "body" .= ("" :: Text)
-            , "comments" .= object ["totalCount" .= (0 :: Int), "nodes" .= ([] :: [Value])]
+            , "comments" .= page []
             ]
     saidJson said =
         object
             [ "author" .= fmap loginJson said.author
             , "createdAt" .= said.at
+            , "updatedAt" .= fromMaybe said.at said.edited
             , "lastEditedAt" .= said.edited
             , "body" .= Text.unlines said.texts
             ]
@@ -254,7 +260,7 @@ rollup checks = object ["contexts" .= page (map checkJson checks)]
                     ]
             ]
 
--- | A whole list, nothing cut from either end: 'saidSince' is not played.
+-- | A whole list, nothing cut from either end: 'saidSince' and 'cutReviews' are not played.
 page :: [Value] -> Value
 page nodes =
     object

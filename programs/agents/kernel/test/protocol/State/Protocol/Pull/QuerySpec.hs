@@ -27,6 +27,7 @@ import State.Protocol.PullGen (
     at,
     headSha,
     mainSha,
+    someone,
  )
 import State.Protocol.PullGen qualified as PullGen
 import State.Step.Artifact (Branch (..), Repo (..), Sha (..))
@@ -75,11 +76,12 @@ spec = describe "State.Protocol.Pull.Query" $ do
                                     (Just approver)
                                     (at 100)
                                     Nothing
-                                    ["Nice.", "Rename this?", "1 more inline comments, not read"]
+                                    ["Nice.", "Rename this?"]
                                 , Said (Just agent) (at 110) Nothing ["Done."]
                                 , Said Nothing (at 40) (Just (at 45)) ["Hello"]
                                 ]
                             , saidSince = Nothing
+                            , cutReviews = []
                             , pushes = [(agent, at 50)]
                             , baseChanged = Just (at 30)
                             }
@@ -109,21 +111,50 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 (7 :| [])
                 (reply (repository (cut "hasNextPage" []) [("p7", openPull)]))
                 `shouldSatisfy` isLeft
-        it "says from when it knows the words when older ones were left out" $
+        it "says up to when the comments left out were touched" $
             fmap
                 sinceOf
                 (stageOf (with ["comments" .= cut "hasPreviousPage" [comment 90, comment 80]]))
-                `shouldBe` Right (Just (at 80))
-        it "does not know an approver's words when their review was left out" $
+                `shouldBe` Right (Just (at 85))
+        it "names the author of each review left out, as far as GitHub names them" $ do
+            let cutTo total authors =
+                    cutOf <$> stageOf (with (reviewsCut total authors [approvalWords]))
+            cutTo 1 ["ana"] `shouldBe` Right (Just [])
+            cutTo 3 ["bob", "eve", "ana"]
+                `shouldBe` Right (Just [Just someone, Just (Login "eve")])
+            cutTo 3 ["bob"] `shouldBe` Right (Just [Just someone, Nothing])
+        it "names the author of a review with more inline comments than a page" $
             fmap
-                sinceOf
-                (stageOf (with ["reviews" .= cut "hasPreviousPage" [review "bob" 90 "Hm." 0 []]]))
-                `shouldBe` Right (Just (at 100))
+                cutOf
+                ( stageOf
+                    ( with
+                        (reviews [reviewNode "ana" 100 "" (cut "hasNextPage" [inlineAt 100 "Hm."])])
+                    )
+                )
+                `shouldBe` Right (Just [Just approver])
+        it "blocks an approved PR when a review of the approver was left out" $ do
+            let withOlder who =
+                    stateOf
+                        (with (reviewsCut 3 [who, "ana", "acme-agent"] [approvalWords, agentReply]))
+            withOlder "ana" `shouldBe` Right Commented
+            withOlder "bob" `shouldBe` Right ChecksRunning
+        it "blocks a PR whose approver edited an inline comment after the approval" $ do
+            let editedAt seconds =
+                    with
+                        ( reviews
+                            [reviewNode "ana" 100 "" (page [inlineAt seconds "Do not merge."]), agentReply]
+                        )
+            stateOf (editedAt 120) `shouldBe` Right Commented
+            stateOf (editedAt 105) `shouldBe` Right ChecksRunning
+        it "blocks an approved PR when a left out comment may be edited since" $ do
+            let oldest = editedComment 10 120
+            stateOf (with ["comments" .= cut "hasPreviousPage" [oldest]])
+                `shouldBe` Right Commented
         it "takes a bare approval as no words" $
             fmap
                 saidOf
                 ( stageOf
-                    (with ["reviews" .= page [review "ana" 100 "" 0 []], "comments" .= page []])
+                    (with (reviews [review "ana" 100 "" []] <> ["comments" .= page []]))
                 )
                 `shouldBe` Right (Just [])
         it "maps every value GitHub documents for a check, and refuses another" $ do
@@ -216,9 +247,23 @@ pullsOf = \case
     RepoNotFound -> []
     PullsRead _ pulls -> [(toInteger number, isJust found) | (number, found) <- pulls]
 
+-- | Where the PR stands with nobody at work on it.
+stateOf :: Value -> Either String PullState
+stateOf node = do
+    (facts, _) <- readOne node
+    stage <- stageOf node
+    pure $ case gates (Approver approver) facts (PullGen.pull stage) of
+        Settled state -> state
+        NeedsOwner green -> settle green NobodyAtWork
+
 sinceOf :: Stage -> Maybe UTCTime
 sinceOf = \case
     UpForMerge facts -> facts.saidSince
+    _ -> Nothing
+
+cutOf :: Stage -> Maybe [Maybe Login]
+cutOf = \case
+    UpForMerge facts -> Just facts.cutReviews
     _ -> Nothing
 
 saidOf :: Stage -> Maybe [Said]
@@ -305,7 +350,6 @@ with changed = object (fields <> changed)
         , "mergedAt" .= Null
         , "statusCheckRollup" .= object ["contexts" .= page [ciNode, status "PENDING"]]
         , "latestOpinionatedReviews" .= page [approval]
-        , "reviews" .= page [approvalWords, agentReply]
         , "comments" .= page [comment 40]
         , "timelineItems" .= object ["nodes" .= [object ["createdAt" .= at 30]]]
         , "commits"
@@ -316,6 +360,7 @@ with changed = object (fields <> changed)
                        ]
                 ]
         ]
+            <> reviews [approvalWords, agentReply]
     suite =
         object ["createdAt" .= at 50, "push" .= object ["pusher" .= login "acme-agent"]]
     unpushed = object ["createdAt" .= at 51, "push" .= Null]
@@ -331,30 +376,54 @@ approval =
 
 -- | The approval again, as the list of reviews has it, and the agents' reply in its thread.
 approvalWords, agentReply :: Value
-approvalWords = review "ana" 100 "Nice." 2 ["Rename this?"]
-agentReply = review "acme-agent" 110 "" 1 ["Done."]
+approvalWords = review "ana" 100 "Nice." ["Rename this?"]
+agentReply = review "acme-agent" 110 "" ["Done."]
 
-review :: Text -> Integer -> Text -> Int -> [Text] -> Value
-review who seconds body total inline =
+-- | The PR's reviews, all of them.
+reviews :: [Value] -> [Pair]
+reviews nodes = reviewsCut (length nodes) [] nodes
+
+-- | The newest of this many reviews, and the authors GitHub names from the oldest on.
+reviewsCut :: Int -> [Text] -> [Value] -> [Pair]
+reviewsCut total authors newest =
+    [ "reviews" .= object ["totalCount" .= total, "nodes" .= newest]
+    , "reviewers"
+        .= object ["nodes" .= [object ["author" .= login who] | who <- authors]]
+    ]
+
+review :: Text -> Integer -> Text -> [Text] -> Value
+review who seconds body inline =
+    reviewNode
+        who
+        seconds
+        body
+        (page [object ["body" .= words', "lastEditedAt" .= Null] | words' <- inline])
+
+-- | An inline comment, edited then.
+inlineAt :: Integer -> Text -> Value
+inlineAt seconds body = object ["body" .= body, "lastEditedAt" .= at seconds]
+
+reviewNode :: Text -> Integer -> Text -> Value -> Value
+reviewNode who seconds body inline =
     object
         [ "author" .= login who
         , "submittedAt" .= at seconds
         , "lastEditedAt" .= Null
         , "body" .= body
-        , "comments"
-            .= object
-                [ "totalCount" .= total
-                , "nodes" .= [object ["body" .= words'] | words' <- inline]
-                ]
+        , "comments" .= inline
         ]
 
 -- | A comment of an account since deleted, edited once.
 comment :: Integer -> Value
-comment seconds =
+comment seconds = editedComment seconds (seconds + 5)
+
+editedComment :: Integer -> Integer -> Value
+editedComment seconds edited =
     object
         [ "author" .= Null
         , "createdAt" .= at seconds
-        , "lastEditedAt" .= at (seconds + 5)
+        , "updatedAt" .= at edited
+        , "lastEditedAt" .= at edited
         , "body" .= t "Hello"
         ]
 

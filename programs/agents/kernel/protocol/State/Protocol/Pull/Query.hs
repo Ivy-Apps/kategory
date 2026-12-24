@@ -60,7 +60,10 @@ pullsQueries repo (first :| rest) =
     (now, later) = splitAt 49 rest
 
 {- | One alias per PR. A page that GitHub cuts short says so: 'parsePulls'
-refuses it, or marks from when the words are known.
+refuses it, or marks which words are not known. An edit can come at any time,
+so comments are listed by their last one. Reviews have no such order, and an
+edit of an inline comment does not touch its review: a review past the page
+is known by its author alone.
 -}
 pullsDocument :: NonEmpty Natural -> Text
 pullsDocument numbers =
@@ -89,9 +92,12 @@ pullsDocument numbers =
                , "  state isDraft baseRefName headRefOid mergeable mergedAt"
                , "  statusCheckRollup { ...Rollup }"
                , "  latestOpinionatedReviews(first: 50, writersOnly: true) { pageInfo { hasNextPage } nodes { author { login } state submittedAt commit { oid } } }"
-               , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { pageInfo { hasPreviousPage } nodes {"
-               , "    author { login } submittedAt lastEditedAt body comments(first: 20) { totalCount nodes { body } } } }"
-               , "  comments(last: 50) { pageInfo { hasPreviousPage } nodes { author { login } createdAt lastEditedAt body } }"
+               , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { totalCount nodes {"
+               , "    author { login } submittedAt lastEditedAt body"
+               , "    comments(first: 100) { pageInfo { hasNextPage } nodes { lastEditedAt body } } } }"
+               , "  reviewers: reviews(first: 100, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { nodes { author { login } } }"
+               , "  comments(last: 50, orderBy: {field: UPDATED_AT, direction: ASC}) { pageInfo { hasPreviousPage } nodes {"
+               , "    author { login } createdAt updatedAt lastEditedAt body } }"
                , "  timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {"
                , "    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } } }"
                , "  commits(last: 1) { nodes { commit { checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
@@ -188,8 +194,8 @@ openFacts pull = do
     checks <- rollup pull
     opinions <-
         catMaybes <$> (pull .: "latestOpinionatedReviews" >>= wholePage opinion)
-    (reviewsSince, reviews) <- pull .: "reviews" >>= lastPage written
-    (commentsSince, comments) <- pull .: "comments" >>= lastPage comment
+    (cutReviews, reviews) <- reviewsOf pull
+    (saidSince, comments) <- pull .: "comments" >>= commentsPage
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
     suites <- concat <$> traverse suitesOf commits
@@ -199,25 +205,17 @@ openFacts pull = do
             , checks
             , opinions
             , said = filter (not . null . (.texts)) reviews <> comments
-            , saidSince =
-                maximum (reviewsSince : commentsSince : map Just (wordsUnread opinions reviews))
+            , saidSince
+            , cutReviews
             , pushes = catMaybes suites
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
-    -- Its words are in the page of reviews, unless that was cut before it.
-    wordsUnread opinions reviews = filter (`notElem` map (.at) reviews) (map (.at) opinions)
     mergeabilityOf = \case
         "MERGEABLE" -> pure Mergeable
         "CONFLICTING" -> pure Conflicted
         "UNKNOWN" -> fail "GitHub has not computed yet whether the PR merges"
         other -> unknownCase "mergeability" other
-    comment o =
-        Said
-            <$> authorOf o
-            <*> o .: "createdAt"
-            <*> o .:? "lastEditedAt"
-            <*> (pure <$> o .: "body")
     suitesOf commit = commit .:? "checkSuites" >>= maybe (pure []) (nodesOf push)
     push suite = do
         at <- suite .: "createdAt"
@@ -237,29 +235,59 @@ opinion review = do
         "DISMISSED" -> pure Nothing
         other -> unknownCase "review state" other
 
-{- | A review's words: its body, then its inline comments. A single inline
-comment, or a reply in a thread, is a review with no body.
+{- | The newest reviews, after the author of each that is older than these or
+has more inline comments than a page.
 -}
-written :: Object -> Parser Said
+reviewsOf :: Object -> Parser ([Maybe Login], [Said])
+reviewsOf pull = do
+    newest <- pull .: "reviews"
+    total <- newest .: "totalCount"
+    reviews <- nodesOf written newest
+    authors <- pull .: "reviewers" >>= nodesOf authorOf
+    let older = take (total - length reviews) (authors <> repeat Nothing)
+    pure (older <> [said.author | (True, said) <- reviews], map snd reviews)
+
+{- | A review's words, its body, then its inline comments, after whether some
+of these are left out. A single inline comment, or a reply in a thread, is a
+review with no body.
+-}
+written :: Object -> Parser (Bool, Said)
 written review = do
     body <- review .: "body"
     comments <- review .: "comments"
-    inline <- nodesOf (.: "body") comments
-    total <- comments .: "totalCount"
-    let left = total - length inline
+    more <- hasMore "hasNextPage" comments
+    inline <- nodesOf (\o -> (,) <$> o .:? "lastEditedAt" <*> o .: "body") comments
     author <- authorOf review
     at <- review .: "submittedAt"
     edited <- review .:? "lastEditedAt"
     pure
-        Said
+        ( more
+        , Said
             { author
             , at
-            , edited
-            , texts =
-                [body | not (Text.null (Text.strip body))]
-                    <> inline
-                    <> [tshow left <> " more inline comments, not read" | left > 0]
+            , edited = maximum (edited : map fst inline)
+            , texts = [body | not (Text.null (Text.strip body))] <> map snd inline
             }
+        )
+
+{- | The comments touched last, after the time the first of them was when
+others were left out: those were not touched since.
+-}
+commentsPage :: Object -> Parser (Maybe UTCTime, [Said])
+commentsPage connection = do
+    older <- hasMore "hasPreviousPage" connection
+    comments <- nodesOf (\o -> (,) <$> o .: "updatedAt" <*> comment o) connection
+    case (older, NonEmpty.nonEmpty (map fst comments)) of
+        (False, _) -> pure (Nothing, map snd comments)
+        (True, Just times) -> pure (Just (minimum times), map snd comments)
+        (True, Nothing) -> fail "a page with no comments says there are others"
+  where
+    comment o =
+        Said
+            <$> authorOf o
+            <*> o .: "createdAt"
+            <*> o .:? "lastEditedAt"
+            <*> (pure <$> o .: "body")
 
 shaAt :: Key -> Object -> Parser Sha
 shaAt key o = o .: key >>= named "commit sha" parseSha
@@ -330,18 +358,10 @@ nodesOf node connection = connection .: "nodes" >>= traverse node
 -- | Every node of a connection that must fit in one page.
 wholePage :: (Object -> Parser a) -> Object -> Parser [a]
 wholePage node connection = do
-    more <- objectAt ["pageInfo"] connection >>= (.: "hasNextPage")
+    more <- hasMore "hasNextPage" connection
     when more (fail "a list is longer than one page")
     nodesOf node connection
 
-{- | The newest words of a list, after the time of the oldest of them when older
-ones were left out.
--}
-lastPage :: (Object -> Parser Said) -> Object -> Parser (Maybe UTCTime, [Said])
-lastPage node connection = do
-    older <- objectAt ["pageInfo"] connection >>= (.: "hasPreviousPage")
-    said <- nodesOf node connection
-    case (older, NonEmpty.nonEmpty (map (.at) said)) of
-        (False, _) -> pure (Nothing, said)
-        (True, Just times) -> pure (Just (minimum times), said)
-        (True, Nothing) -> fail "a page with no words says there are older ones"
+-- | Whether the list goes on past this side of the page.
+hasMore :: Key -> Object -> Parser Bool
+hasMore side connection = objectAt ["pageInfo"] connection >>= (.: side)

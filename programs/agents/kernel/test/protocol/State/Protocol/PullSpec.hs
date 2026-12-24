@@ -260,6 +260,14 @@ weakened =
         )
     , ("base changed", onPull (\green -> green {baseChanged = Just (at 100)}))
     , ("words left out", onPull (\green -> green {saidSince = Just (at 100)}))
+    ,
+        ( "a review of the approver left out"
+        , onPull (\green -> green {cutReviews = Just (Login "Ana") : green.cutReviews})
+        )
+    ,
+        ( "a review of nobody knows whom left out"
+        , onPull (\green -> green {cutReviews = Nothing : green.cutReviews})
+        )
     ]
   where
     inRepo change facts green = (NobodyAtWork, Approver approver, change facts, UpForMerge green)

@@ -100,7 +100,11 @@ data OpenFacts = OpenFacts
     -- ^ The newest of each account with write access.
     , said :: [Said]
     , saidSince :: Maybe UTCTime
-    -- ^ GitHub left out words up to this time. Nothing: it gave them all.
+    -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
+    , cutReviews :: [Maybe Login]
+    {- ^ Who wrote each review it did not give whole, so whose words may be new
+    unseen. Nothing: it does not say whose.
+    -}
     , pushes :: [(Login, UTCTime)]
     -- ^ Who pushed the head, and when a check suite first saw it.
     , baseChanged :: Maybe UTCTime
@@ -319,6 +323,7 @@ unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approve
     Nothing -> any (unanswered viewer open) newest
     Just approved ->
         any (>= approved) open.saidSince
+            || any (maybe True ((== approver) . Just)) open.cutReviews
             || any (\at -> at >= approved && unanswered viewer open at) newest
   where
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))

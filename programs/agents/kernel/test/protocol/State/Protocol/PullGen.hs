@@ -66,6 +66,7 @@ approvable =
         , opinions = [approval]
         , said = []
         , saidSince = Nothing
+        , cutReviews = []
         , pushes = [(agent, at 50)]
         , baseChanged = Nothing
         }
@@ -105,6 +106,7 @@ genApprovable = do
     reply <- says agent <$> Gen.integral (Range.linear 201 300)
     changed <- Gen.maybe (Gen.integral (Range.linear 0 99))
     since <- Gen.maybe (Gen.integral (Range.linear 0 99))
+    cutReviews <- Gen.list (Range.linear 0 2) (pure (Just someone))
     outsider <- Gen.element [Approves, WantsChanges]
     opinions <-
         Gen.shuffle [approval, Opinion (Just someone) outsider (at 150) (Just headSha)]
@@ -117,6 +119,7 @@ genApprovable = do
             , opinions
             , said
             , saidSince = at <$> since
+            , cutReviews
             , baseChanged = at <$> changed
             }
         )
