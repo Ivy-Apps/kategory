@@ -88,12 +88,12 @@ import State.Run.Id (
     EventId,
     RunId,
     TaskId,
-    breaksLine,
     eventIdText,
     numberedText,
     parseNumbered,
     runIdText,
  )
+import State.Show (breaksLine)
 import State.Step.Artifact (PlanCall (..), Shape)
 
 {- | What a question is about, which decides who may answer it. 'Security' is

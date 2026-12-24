@@ -15,7 +15,15 @@ import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
 import State.Protocol.LineageGen (openQuestion)
 import State.Protocol.Pull
-import State.Protocol.PullGen (approvedSha, approver, at, headSha, says)
+import State.Protocol.PullGen (
+    api,
+    approvedSha,
+    approver,
+    at,
+    headSha,
+    says,
+    web,
+ )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (
     Ending (..),
@@ -27,7 +35,7 @@ import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (runId)
 import State.Show (tshow)
-import State.Step.Artifact (Repo (..), Url (..))
+import State.Step.Artifact (Url (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -50,7 +58,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
     it "names each line in the digest by 8 hex digits of its hash, in order" $
         digestLine
             terminalLines
-            (digestOf (printed quiet {redMains = [Repo "acme" "api"], notFound = [prUrl 3]}))
+            (digestOf (printed quiet {redMains = [api], notFound = [prUrl 3]}))
             `shouldBe` "snapshot\t0011dfa2e2513e2c\n"
 
     it "prints for a PR not shown a line that no other PR changes" $
@@ -168,7 +176,7 @@ full =
             , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
             ]
         , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
-        , redMains = [Repo "acme" "api"]
+        , redMains = [api]
         , notFound = [prUrl 3, prUrl 2]
         }
 
@@ -203,13 +211,13 @@ prUrl :: Int -> Url
 prUrl number = Url ("https://github.com/acme/api/pull/" <> tshow number)
 
 root :: Text -> Root
-root name = Root (runId name) EngineerFlow (Just (Repo "acme" "api"))
+root name = Root (runId name) EngineerFlow (Just api)
 
 finishedRun :: Text -> OverRun
 finishedRun name = OverRun (root name) (Just (SessionId "a")) EndFinished
 
 question :: Natural -> OpenQuestion
-question number = openQuestion (QId (runId "r1") number) (Just (Repo "acme" "api"))
+question number = openQuestion (QId (runId "r1") number) (Just api)
 
 genPullRow :: Gen PullRow
 genPullRow = do
@@ -223,7 +231,7 @@ genSnapshot = Gen.frequency [(1, pure quiet), (9, genRows)]
   where
     genRows = do
         pulls <- Gen.list (Range.linear 0 5) genPullRow
-        redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
+        redMains <- Gen.subsequence [api, web]
         questions <- Gen.subsequence (map question [2, 3])
         over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
         notFound <- Gen.subsequence (map prUrl [6 .. 8])

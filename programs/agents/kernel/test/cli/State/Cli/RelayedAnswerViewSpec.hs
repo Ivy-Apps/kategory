@@ -36,7 +36,7 @@ import State.Run.EventGen (
     yesOn,
  )
 import State.Run.RunGen (childLead, g, happyPath, loadSteps, runUnder)
-import State.Step.Artifact (breaksLine)
+import State.Show (breaksLine)
 import State.Table (Steps)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
