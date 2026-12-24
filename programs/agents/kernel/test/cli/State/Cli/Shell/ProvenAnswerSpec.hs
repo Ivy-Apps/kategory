@@ -153,7 +153,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         editLogIn world otherNotes (heardAsPick (asQId qid))
         _ <- byOthersAgent world ["forward", qid]
         _ <-
-            byChildsAgent world $
+            asChildAgent world $
                 succeeded =<< state world ["forward", qid, "--raise", "security"]
         editLogIn
             world
@@ -463,12 +463,12 @@ inChild world calls = do
         maybe (fail "no launched run") (pure . (.runId) . NonEmpty.head) . nonEmpty
             =<< logRowsIn world otherNotes
     addWorktree world midWorktree
-    byChildsAgent world $
+    asChildAgent world $
         startedIn world ["--notes", Text.pack midNotes, "--parent", root] >> calls
 
 -- | These calls in the child run 'inChild' started, by the launched run's session.
-byChildsAgent :: IORef World -> IO a -> IO a
-byChildsAgent world = byOthersSession world midWorktree
+asChildAgent :: IORef World -> IO a -> IO a
+asChildAgent world = byOthersSession world midWorktree
 
 -- | A second opinion on the question agrees with the pick these tests give, A.
 agreedOn :: IORef World -> Text -> IO ()
