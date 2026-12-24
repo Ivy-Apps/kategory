@@ -52,6 +52,7 @@ import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Protocol.ProvenAnswer (Claim (..), ClaimedSource (..), pickedText)
 import State.Protocol.Record (
     Recordable (..),
     Recording (..),
@@ -71,6 +72,7 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..))
+import State.Review.Verification (Quote (..))
 import State.Role (drawnDecoders)
 import State.Run.Ask (
     Above (..),
@@ -1145,6 +1147,64 @@ spec = describe "State.Cli.Command" $ do
                                  ]
                              )
                            | before' <- ["K52", "N7"]
+                           ]
+
+        it "takes chief's own answer to one question, on a quote and where it stands" $
+            [ case parse argv of
+                Right (RelayAnswers (OnProof claim to picked)) ->
+                    Just (claim, typedText to, pickedText picked)
+                _ -> Nothing
+            | argv <-
+                [ ["answer", "K52 A", "--quote", "We use sqlite"]
+                , ["answer", "0e0e0e0e:4", "A", "--quote", "sqlite", "--file", "docs/rules.md"]
+                ]
+            ]
+                `shouldBe` [ Just (Claim (Quote (knownNonBlank "We use sqlite")) UsersOwnLine, "K52", "A")
+                           , Just
+                                ( Claim
+                                    (Quote (knownNonBlank "sqlite"))
+                                    (FileOnMain (Review.path "docs/rules.md"))
+                                , "0e0e0e0e:4"
+                                , "A"
+                                )
+                           ]
+
+        it "refuses an answer on proof it cannot take, showing the form" $
+            [ (failure.exit, failure.what, toList failure.fixes)
+            | argv <-
+                [ ["K52 A", "--quote", "x", "--said", "A"]
+                , ["K52", "--other", "both", "--quote", "x"]
+                , ["K52", "--park", "later", "--quote", "x"]
+                , ["K52 A", "--quote", "x", "--by", "user"]
+                , ["K52 A, N7 B", "--quote", "x"]
+                , ["K52 A", "--quote", " "]
+                , ["K52 A", "--quote", "a\nb"]
+                , ["K52 A", "--file", "docs/rules.md"]
+                , ["K52 A", "--file", "docs/rules.md", "--said", "A"]
+                , ["K52 A", "--quote", "x", "--file", "/etc/passwd"]
+                , ["K52 A", "--quote", "x", "--file", "docs/../../rules.md"]
+                ]
+            , Right (_, Left failure) <- [parseCommand steps ("answer" : argv)]
+            ]
+                `shouldBe` [ ( BadInput
+                             , what
+                             ,
+                                 [ "state answer \"<qid> <option>\" --quote \"<line>\"  # with --file <path> when the line is in a file of the asking run's repo"
+                                 ]
+                             )
+                           | what <-
+                                [ "--said"
+                                , "--other"
+                                , "--park"
+                                , "--by"
+                                , "several answers"
+                                , "--quote"
+                                , "--quote"
+                                , "--file"
+                                , "--file"
+                                , "--file /etc/passwd"
+                                , "--file docs/../../rules.md"
+                                ]
                            ]
 
         it "still tells a plain answer with no words what is missing" $

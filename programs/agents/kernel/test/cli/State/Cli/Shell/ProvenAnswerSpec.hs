@@ -1,6 +1,7 @@
 -- | @state answer --quote@ by chief over the doubles: its own answer, on proof.
 module State.Cli.Shell.ProvenAnswerSpec (spec) where
 
+import Control.Monad (void)
 import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -285,7 +286,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         ,
             ( "the user answered"
             , "it waits for no answer: its run holds \"B\""
-            , \world qid -> () <$ (succeeded =<< state world ["answer", qid <> " B", "--said", "B"])
+            , \world qid -> void (succeeded =<< state world ["answer", qid <> " B", "--said", "B"])
             )
         ]
 
