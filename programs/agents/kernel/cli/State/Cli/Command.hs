@@ -169,6 +169,7 @@ import State.FlowName (
 import State.Protocol.ChiefStart (
     Ask (Ask),
     NewAgent (NewAgent),
+    Revive (Revive),
     Round (Round),
     leadOf,
     parseRoundPr,
@@ -510,6 +511,7 @@ data ChiefStep
     | LogLaunch AgentLaunch
     | StartNew NewAgent
     | StartRound Round
+    | StartRevive Revive
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1852,7 +1854,7 @@ commandInfo steps scope argv =
         sub
             "start"
             "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser (chiefStartNew <> chiefStartRound))
+            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
     chiefStartNew =
         sub
             "new"
@@ -1889,15 +1891,34 @@ commandInfo steps scope argv =
                 <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
                 <*> runFuel
             )
+    chiefStartRevive =
+        sub
+            "revive"
+            "A new session for a run whose own is dead, in the run's worktree"
+            ( ( \run dir ->
+                    helpedBy
+                        "chief start revive --help"
+                        (Chief . StartRevive <$> (Revive <$> runId run <*> traverse repoDir dir))
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( textOption
+                        "repo"
+                        "<dir>"
+                        "a directory of the run's repository, absolute: needed when its worktree is gone"
+                    )
+            )
+    repoDir dir =
+        parsedOr
+            ("--repo " <> dir)
+            "it is the absolute path of a directory in the repository"
+            (absPath (Text.unpack dir))
     helpedBy asking = first (\failure -> failure {fixes = pure asking})
     -- What every start of an agent for work names.
     askOptions =
         ( \dir title brief goal ->
             Ask
-                <$> parsedOr
-                    ("--repo " <> dir)
-                    "it is the absolute path of a directory in the repository"
-                    (absPath (Text.unpack dir))
+                <$> repoDir dir
                 <*> parsedOr ("--title " <> title) titleRule (parseTitle title)
                 <*> parsedOr
                     ("--brief " <> brief)

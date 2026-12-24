@@ -1,4 +1,4 @@
-{- | @state chief start new@ and @round@ over the doubles: the JSON it prints and the
+{- | @state chief start new@, @round@ and @revive@ over the doubles: the JSON it prints and the
 worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
@@ -14,7 +14,7 @@ import Data.Aeson (
     (.=),
  )
 import Data.Aeson.Types (parseMaybe)
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
@@ -348,7 +348,7 @@ spec = describe "state chief start over the doubles" $ do
             it "reuses the standing worktree of the head, naming the session launched there" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                headAt world "/other"
+                onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
                 _ <- succeeded =<< state world (launchOf "s7")
 
@@ -361,7 +361,7 @@ spec = describe "state chief start over the doubles" $ do
             it "makes a gone worktree of the head anew, its record dropped" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                headAt world "/other"
+                onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
                 modifyIORef' world $ \w ->
                     let disk = w.disk
@@ -498,9 +498,252 @@ spec = describe "state chief start over the doubles" $ do
                 (ran.code, take 1 ran.err)
                     `shouldBe` (1, [onPr "gh api graphql: HTTP 502: Bad Gateway"])
 
+        describe "state chief start revive" $ do
+            it "starts in the standing worktree on another branch, locked, and logs nothing" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                onBranchAt world "/other" "else"
+                rows <- logRowsIn world "/theirs"
+                chiefRows <- logRowsIn world "/n"
+
+                ran <- state world ["chief", "start", "revive", run]
+
+                (ran.code, decodeStrict ran.stdout, ran.err)
+                    `shouldBe` ( 0
+                               , Just
+                                    ( object
+                                        [ "session" .= firstSession
+                                        , "title" .= ("theirs · restart 0" :: Text)
+                                        , "repo" .= ("acme/widget" :: Text)
+                                        , "worktree" .= ("/other" :: Text)
+                                        , "prompt" .= ("/engineer resume " <> run)
+                                        , "dead" .= ["s7" :: Text]
+                                        , "tmux_gone" .= ([] :: [Text])
+                                        , "case" .= object ["kind" .= ("revive" :: Text), "run" .= run]
+                                        ]
+                                    )
+                               , []
+                               )
+                (_, checkouts) <- made world
+                (checkouts.heads, checkouts.locks)
+                    `shouldBe` ( Map.singleton "/other" (OnBranch (Branch "else"))
+                               , Map.singleton "/other" (LockReason "chief")
+                               )
+                logRowsIn world "/theirs" `shouldReturn` rows
+                logRowsIn world "/n" `shouldReturn` chiefRows
+
+            it
+                "makes one git no longer records anew on its launch's branch, by the launch's title"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- deadAtOther world
+                    onOrigin world ["fix/a"]
+                    removeWorktree world "/other"
+
+                    (ran, on) <- revived world run
+
+                    (printed "title" ran, printed "worktree" ran, on)
+                        `shouldBe` ( Just ("fix it" :: Text)
+                                   , Just ("/other" :: Text)
+                                   , (["/other"], Just (OnBranch (Branch "fix/a")), Just (LockReason "chief"))
+                                   )
+
+            it
+                "makes one git no longer records anew on its drafted PR's branch, not its launch's"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- drivenAtOther world (Record ["fuel.set", "balanced"] : toSliceStep)
+                    onOrigin world ["fix/a", "feat"]
+                    -- The main checkout leaves the PR's branch free.
+                    modifyIORef' world (\w -> w {branch = Just (Branch "main")})
+                    removeWorktree world "/other"
+
+                    (_, on) <- revived world run
+
+                    on
+                        `shouldBe` (["/other"], Just (OnBranch (Branch "feat")), Just (LockReason "chief"))
+
+            it "makes a gone one anew on the branch git records there, not its launch's" $ \world -> do
+                _ <- briefed world
+                _ <- succeeded =<< state world (launchOf "s7")
+                run <- deadAtOther world
+                onOrigin world ["fix/a"]
+                onBranchAt world "/other" "else"
+                deleteWorktreeDir world "/other"
+
+                (_, on) <- revived world run
+
+                on
+                    `shouldBe` (["/other"], Just (OnBranch (Branch "else")), Just (LockReason "chief"))
+
+            it
+                "makes a gone one anew at the detached HEAD git records there, not on its launch's branch"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- deadAtOther world
+                    onOrigin world ["fix/a"]
+                    -- Behind the tip, so not where origin's branches are.
+                    modifyIORef' world (\w -> w {commits = 1})
+                    headAt world "/other" (Detached (headOf 0))
+                    deleteWorktreeDir world "/other"
+
+                    (_, on) <- revived world run
+
+                    on
+                        `shouldBe` (["/other"], Just (Detached (headOf 0)), Just (LockReason "chief"))
+
+            it "makes one git no longer records anew at origin's default branch" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                removeWorktree world "/other"
+
+                (_, (tops, on, _)) <- revived world run
+
+                (tops, [() | Just (Detached _) <- [on]]) `shouldBe` (["/other"], [()])
+
+            it "leaves the first session its own run, and the one that took it over none" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                traverse_ (\by -> succeeded =<< state world (launchOf by)) ["s7", "s8"]
+                run <- deadAtOther world
+                cdInto world "/other"
+                takenOverBy world "s8" Null run
+                cdInto world "/work"
+
+                ran <- state world (roundOf brief)
+
+                printed "dead" ran `shouldBe` Just ["s8" :: Text]
+
+            it "refuses a gone worktree without --repo, or with something else at its path" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                deleteWorktreeDir world "/other"
+                refusesRevive
+                    world
+                    [run]
+                    run
+                    "its worktree is gone: name a directory of its repository with --repo"
+                putFile world "/other/mine" "mine"
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
+                    "something that is no worktree is at its worktree's path: move it away"
+
+            it "refuses a --repo of another repository" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                withOrigin world "https://github.com/acme/api.git"
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
+                    "it is of acme/widget, not of --repo's repository: name a directory of its own"
+
+            it
+                "refuses a launch's branch that is nowhere, or in another worktree that stands"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- deadAtOther world
+                    removeWorktree world "/other"
+                    refusesRevive
+                        world
+                        [run, "--repo", "/work"]
+                        run
+                        "its worktree is gone, and its branch fix/a is neither here nor on origin: restore it, as its work may be lost"
+                    addWorktree world "/third"
+                    onBranchAt world "/third" "fix/a"
+                    refusesRevive
+                        world
+                        [run, "--repo", "/work"]
+                        run
+                        "its worktree is gone, and its branch fix/a is checked out in the worktree /third: switch that to another branch"
+
+            it "refuses chief's own run and one that is not there" $ \world -> do
+                brief <- briefed world
+                let own = Text.takeWhile (/= ':') brief
+                refusesRevive world [own] own "it is this session's own"
+                before' <- made world
+                ran <- state world ["chief", "start", "revive", "ffffffff"]
+                ran.code `shouldBe` 2
+                made world `shouldReturn` before'
+
+            it "refuses a stopped run, which only the user reopens" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                cdInto world "/other"
+                _ <- succeeded =<< state world ["stop", "failed", "no access"]
+                cdInto world "/work"
+
+                (said, fixes) <- refusal world "" ["chief", "start", "revive", run]
+
+                (Text.isInfixOf "it stopped: " said, fixes)
+                    `shouldBe` ( True
+                               ,
+                                   [ "state init --resume "
+                                        <> run
+                                        <> " --reopen \"<why>\"  # only the user reopens it: ask first"
+                                   ]
+                               )
+
+            it "refuses a finished run" $ \world -> do
+                _ <- briefed world
+                run <- drivenAtOther world [Override "gaps", Record ["gaps.done"]]
+
+                refusesRevive world [run] run "it finished: start a new agent"
+
+            it "refuses a run whose log does not read, making nothing" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                editLogIn world "/theirs" newerStart
+                before' <- made world
+
+                refused <- refusal world "" ["chief", "start", "revive", run]
+
+                refused
+                    `shouldBe` ( "state chief: run "
+                                    <> run
+                                    <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
+                               , ["upgrade state"]
+                               )
+                made world `shouldReturn` before'
+
+            it "refuses a child run, naming its root" $ \world -> do
+                _ <- briefed world
+                root <- deadAtOther world
+                cdInto world "/other"
+                -- Past the bytes that made the root's id.
+                modifyIORef' world (\w -> w {entropy = drop 32 w.entropy})
+                child <-
+                    startedIn
+                        world
+                        ["--notes", "/review", "--parent", root, "--flow", "review", "--pr", roundUrl]
+                cdInto world "/work"
+
+                (_, fixes) <- refusal world "" ["chief", "start", "revive", child]
+
+                fixes `shouldBe` ["chief start revive " <> root]
+
+            it "refuses a caller that is not chief as check does" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                exported world "STATE_SESSION" "s2"
+
+                checked <- refusal world "" ["chief", "check"]
+
+                refusal world "" ["chief", "start", "revive", run] `shouldReturn` checked
+
         describe "its help"
             $ for_
-                [["start", "--help"], ["start", "new", "--help"], ["start", "round", "--help"]]
+                [ ["start", "--help"]
+                , ["start", "new", "--help"]
+                , ["start", "round", "--help"]
+                , ["start", "revive", "--help"]
+                ]
             $ \asked ->
                 it ("prints on stdout, exit 0: " <> Text.unpack (Text.unwords asked)) $ \world -> do
                     ran <- state world ("chief" : asked)
@@ -636,6 +879,61 @@ startedAtOther world argv = do
     modifyIORef' world (\w -> w {entropy = drop 16 w.entropy})
     startedIn world (["--notes", "/theirs"] <> argv)
 
+-- | A run session @s7@ started in @/other@; calls run at @/work@ as chief's again.
+deadAtOther :: IORef World -> IO Text
+deadAtOther world = do
+    exported world "STATE_SESSION" "s7"
+    run <- startedAtOther world []
+    exported world "STATE_SESSION" "s1"
+    cdInto world "/work"
+    run <$ modifyIORef' world (\w -> w {entropy = cycle [0 .. 255]})
+
+-- | 'deadAtOther', its run driven through these acts before its session died.
+drivenAtOther :: IORef World -> [Act] -> IO Text
+drivenAtOther world acts = do
+    run <- deadAtOther world
+    cdInto world "/other"
+    _ <- driveOn world acts
+    run <$ cdInto world "/work"
+
+-- | The worktree at this top is on this branch, which this repository has.
+onBranchAt :: IORef World -> FilePath -> Text -> IO ()
+onBranchAt world top name = do
+    headAt world top (OnBranch (Branch name))
+    modifyIORef' world $ \w ->
+        w {checkouts = w.checkouts {branches = Branch name : w.checkouts.branches}}
+
+-- | The worktree at this top is on this.
+headAt :: IORef World -> FilePath -> HeadAt -> IO ()
+headAt world top at = modifyIORef' world $ \w ->
+    w {checkouts = w.checkouts {heads = Map.insert top at w.checkouts.heads}}
+
+-- | Origin has these branches too.
+onOrigin :: IORef World -> [Text] -> IO ()
+onOrigin world names = modifyIORef' world $ \w ->
+    w {originBranches = w.originBranches <> map Branch names}
+
+-- | The run revived from @/work@: what it printed, git's worktrees, and what @/other@ is on and locked by.
+revived ::
+    IORef World -> Text -> IO (Ran, ([FilePath], Maybe HeadAt, Maybe LockReason))
+revived world run = do
+    ran <- state world ["chief", "start", "revive", run, "--repo", "/work"]
+    _ <- succeeded ran
+    (tops, checkouts) <- made world
+    pure
+        ( ran
+        , (tops, Map.lookup "/other" checkouts.heads, Map.lookup "/other" checkouts.locks)
+        )
+
+-- | A revive refused with these words about this run, that git made nothing for.
+refusesRevive :: IORef World -> [Text] -> Text -> Text -> IO ()
+refusesRevive world argv run why = do
+    before' <- made world
+    refused <- refusal world "" (["chief", "start", "revive"] <> argv)
+    refused
+        `shouldBe` ("state chief: run " <> run <> " - " <> why, ["chief start revive --help"])
+    made world `shouldReturn` before'
+
 -- | GitHub shows 'roundUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
 showsRoundPr world standing from = modifyIORef' world $ \w ->
@@ -653,17 +951,6 @@ showsRoundPr world standing from = modifyIORef' world $ \w ->
             , "baseRefName" .= ("main" :: Text)
             , "headRepository" .= object ["nameWithOwner" .= from]
             ]
-
--- | The worktree at this top is on @fix/a@.
-headAt :: IORef World -> FilePath -> IO ()
-headAt world top = modifyIORef' world $ \w ->
-    w
-        { checkouts =
-            w.checkouts
-                { heads = Map.singleton top (OnBranch (Branch "fix/a"))
-                , branches = [Branch "fix/a"]
-                }
-        }
 
 -- | What 'made' reads once these worktrees are git's and this one is on @fix/a@, locked by chief.
 onHead :: [FilePath] -> FilePath -> ([FilePath], Checkouts)

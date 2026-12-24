@@ -2,6 +2,7 @@ module State.Protocol.ChiefStartSpec (spec) where
 
 import Control.Monad (void)
 import Data.Aeson (Value (Null), object, (.=))
+import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
@@ -9,35 +10,52 @@ import Data.Text qualified as Text
 import Hedgehog (assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPath)
 import State.Category.Fuel (Fuel (..))
+import State.FlowName (LedFlow (Engineer))
 import State.Protocol.Caller (OwnRun (..))
 import State.Protocol.ChiefStart
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     engineer,
     finished,
+    leadSession,
+    led,
     onRound,
     one,
     rootOf,
+    sessionBy,
     stopped,
     tenX,
  )
+import State.Run.Ask (
+    Link (Direct),
+    Parent (..),
+    Principal (..),
+ )
 import State.Run.Event (
     AgentLaunch (..),
-    Event (WorktreeMoved),
+    Event (SelfResumed, WorktreeMoved),
     SessionId (..),
     Verbatim,
     parseVerbatim,
  )
-import State.Run.EventGen (absolutePath, runId)
+import State.Run.Event qualified as Envelope (Envelope (..))
+import State.Run.Event qualified as Event (Start (..))
+import State.Run.EventGen (absolutePath, runId, start)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
+import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
+import State.Run.SelfResume qualified as SelfResume
+import State.Run.Trigger (Trigger (..))
 import State.Step.Artifact (
     Branch (..),
     NonBlank,
+    PlanCall (ChildConfirms),
     PrAddress (..),
     Repo (..),
+    Shape (OwnPr),
     parseNonBlank,
  )
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -285,8 +303,115 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 )
             ]
         $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
+
+    describe "a revive's JSON"
+        $ it
+            "names its run, its lead's session and the successors that never took it over"
+        $ startingJson
+            Starting
+                { session
+                , title
+                , repo
+                , worktree = here
+                , prompt = revivePrompt Engineer run
+                , dead = [SessionId "s7"]
+                , kind = TakesOver run [tmuxOf 2]
+                }
+            `shouldBe` object
+                [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
+                , "title" .= ("fix it" :: Text)
+                , "repo" .= ("acme/widget" :: Text)
+                , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
+                , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
+                , "dead" .= ["s7" :: Text]
+                , "tmux_gone" .= ["relay-2" :: Text]
+                , "case" .= object ["kind" .= ("revive" :: Text), "run" .= ("0a1b2c3d" :: Text)]
+                ]
+
+    describe "revivable" $ do
+        let revives root = revivable (runId "chief") root.state root.logged
+            r1 = runId "r1"
+            inSession by from events = rootOf (led r1 from (map (SessionId by,) events))
+        it "refuses the caller's own run" $
+            revivable
+                r1
+                (rootOf (engineer "r1" [])).state
+                (rootOf (engineer "r1" [])).logged
+                `shouldBe` Left IsCallers
+
+        it "refuses a run whose log names no session" $
+            revives (rootOf (engineer "r1" [])) `shouldBe` Left LedByNone
+
+        it "takes the session that started a run no session bound" $ do
+            let root = rootOf (engineer "r1" [])
+                started = (\line -> line {Envelope.session = Just (SessionId "s7")}) <$> root.logged
+            revivable (runId "chief") root.state started
+                `shouldBe` Right (Revival Engineer (SessionId "s7") [])
+
+        it "names the successors launched since the latest bind alone" $ do
+            let bind = sessionBy (ByInit Nothing)
+            revives (inSession "b" start [successor 1, bind, successor 2])
+                `shouldBe` Right (Revival Engineer (SessionId "b") [tmuxOf 2])
+
+        it "refuses_every_run_that_is_over_or_a_child_and_else_names_its_latest_bind"
+            . hedgehog
+            $ do
+                binds <-
+                    forAll (Gen.list (Range.linear 0 5) (Gen.element ["b", "c", "d" :: Text]))
+                ending <- forAll (Gen.element [Nothing, Just [stopped], Just finished])
+                child <- forAll Gen.bool
+                let from
+                        | child = start {Event.principal = byParent}
+                        | otherwise = start
+                    root =
+                        rootOf . led r1 from $
+                            [(SessionId by, sessionBy (ByInit Nothing)) | by <- binds]
+                                <> map (leadSession,) (concat ending)
+                    latest = foldl' (\_ by -> SessionId by) leadSession binds
+                case (child, ending) of
+                    (False, Nothing) -> fmap (.leader) (revives root) === Right latest
+                    (True, _) -> revives root === Left (IsChildOf (runId "p1"))
+                    (False, Just _) -> assert (isLeft (revives root))
+
+    describe "reviveRepo" $ do
+        it "takes the run's repository, whatever its case" $
+            reviveRepo (Just repo) (Repo "Acme" "Widget") `shouldBe` Right repo
+        it "refuses another one, and any for a run of none" $ do
+            reviveRepo (Just repo) (Repo "acme" "api") `shouldBe` Left (RunElsewhere repo)
+            reviveRepo Nothing repo `shouldBe` Left RepoUnknown
+
+    describe "dropsHolder"
+        $ for_
+            [ ("drops nothing for a branch in no worktree", InNoWorktree, Right Nothing)
+            , ("drops the gone worktree that holds it", GoneAt there, Right (Just there))
+            , ("refuses a standing one", StandingAt there, Left (BranchHeldAt branch there))
+            ,
+                ( "refuses the main checkout"
+                , InMainCheckout there
+                , Left (BranchHeldAt branch there)
+                )
+            , ("refuses a branch that is nowhere", HeadNowhere, Left (BranchLost branch))
+            ]
+        $ \(name, found, dropped) -> it name $ dropsHolder branch found `shouldBe` dropped
   where
     run = runId "0a1b2c3d"
+
+-- | The launch of a run's successor, as its relay logs it.
+successor :: Natural -> Event
+successor n =
+    SelfResumed
+        ( SuccessorLaunched
+            ( SelfResume.Launch
+                (Successor title (tmuxOf n) (fromJust (parseNonBlank "linux")))
+                n
+            )
+        )
+
+tmuxOf :: Natural -> NonBlank
+tmuxOf n = fromJust (parseNonBlank ("relay-" <> Text.pack (show n)))
+
+byParent :: Principal
+byParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
 
 starting :: Prompt -> Starting
 starting prompt =
