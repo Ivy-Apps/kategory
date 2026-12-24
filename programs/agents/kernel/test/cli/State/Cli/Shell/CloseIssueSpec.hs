@@ -112,12 +112,15 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
             , ("a missing number", \t -> t {entries = Map.empty}, "it does not exist")
             ,
                 ( "a renamed repository"
-                , \t -> t {repo = Repo "acme" "gadget"}
+                , \t ->
+                    entry
+                        (openIssue gadget)
+                        t {repo = gadget, formerly = [widget]}
                 , "GitHub shows this account no repository of that name, or it was renamed"
                 )
             ,
                 ( "an issue that moved"
-                , entry (AnIssue open {home = Repo "acme" "gadget"})
+                , entry (AnIssue open {home = gadget})
                 , "it moved to acme/gadget"
                 )
             ,
@@ -217,7 +220,7 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
                 )
             ,
                 ( closing "acme/widget#12" ["--reason", "done"]
-                , "--reason done - one of completed, not_planned"
+                , "--reason done - one of completed|not_planned"
                 )
             ,
                 ( closing "acme/widget#12" ["--duplicate-of", "x"]
@@ -250,6 +253,9 @@ trackedWorld = do
 
 widget :: Repo
 widget = Repo "acme" "widget"
+
+gadget :: Repo
+gadget = Repo "acme" "gadget"
 
 open :: Tracked
 open = Tracked {closedAs = Nothing, mayClose = True, home = widget, comments = []}

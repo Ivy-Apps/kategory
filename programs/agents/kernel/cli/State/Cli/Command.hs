@@ -169,10 +169,10 @@ import State.FlowName (
 import State.Protocol.ChiefArchive (Ended (..), Ending (..))
 import State.Protocol.CloseIssue (
     Closing,
-    Reason (DuplicateOf),
+    Reason (DuplicateOf, Targetless),
     closing,
     parseIssueRef,
-    parseReason,
+    targetlessName,
  )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
@@ -1896,9 +1896,13 @@ commandInfo steps scope argv =
               )
                 <$> textArgument "<owner/name>#<number>"
                 <*> ( ( \raw ->
-                            parsedOr ("--reason " <> raw) "one of completed, not_planned" (parseReason raw)
+                            Targetless
+                                <$> parsedOr
+                                    ("--reason " <> raw)
+                                    ("one of " <> choices targetlessName)
+                                    (parseByName targetlessName raw)
                       )
-                        <$> textOption "reason" "completed|not_planned" "why GitHub records it closed"
+                        <$> textOption "reason" (choices targetlessName) "why GitHub records it closed"
                         <|> ( \raw ->
                                 DuplicateOf
                                     <$> parsedOr

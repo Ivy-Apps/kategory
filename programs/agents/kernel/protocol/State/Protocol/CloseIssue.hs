@@ -10,7 +10,8 @@ module State.Protocol.CloseIssue (
     Closing (issue, reason, why),
     closing,
     Reason (..),
-    parseReason,
+    TargetlessReason (..),
+    targetlessName,
     IssueRef (..),
     parseIssueRef,
     issueRefText,
@@ -72,15 +73,18 @@ closing issue reason why =
     Closing {issue, reason, why} <$ guard (issue.number `notElem` reason)
 
 -- | GitHub's reasons for a closed issue. A duplicate always has its target.
-data Reason target = Completed | NotPlanned | DuplicateOf target
+data Reason target = Targetless TargetlessReason | DuplicateOf target
     deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
--- | A reason with no target, as GitHub's REST API spells its @state_reason@.
-parseReason :: Text -> Maybe (Reason target)
-parseReason = \case
-    "completed" -> Just Completed
-    "not_planned" -> Just NotPlanned
-    _ -> Nothing
+-- | A reason with no target.
+data TargetlessReason = Completed | NotPlanned
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | As GitHub's REST API spells its @state_reason@.
+targetlessName :: TargetlessReason -> Text
+targetlessName = \case
+    Completed -> "completed"
+    NotPlanned -> "not_planned"
 
 data IssueRef = IssueRef {repo :: Repo, number :: Natural}
     deriving stock (Eq, Show)
@@ -225,8 +229,8 @@ closeMutation (IssueId issue) reason =
         }
   where
     spelled = case reason of
-        Completed -> "COMPLETED"
-        NotPlanned -> "NOT_PLANNED"
+        Targetless Completed -> "COMPLETED"
+        Targetless NotPlanned -> "NOT_PLANNED"
         DuplicateOf _ -> "DUPLICATE"
 
 data CloseReply
