@@ -29,6 +29,7 @@ import State.Protocol.Pull.OpenPrs (
     OpenPr (..),
     OpenPrs (..),
  )
+import State.Protocol.Pull.OpenPrs qualified as OpenPrs (NoPrs (Unread))
 import State.Protocol.Pull.Reads (UnreadRoot, unreadRoot)
 import State.Protocol.Waiting (Ending (..), Root (..))
 import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..), Question (..))
@@ -108,7 +109,8 @@ spec = describe "State.Protocol.Open" $ do
     describe "the PRs" $ do
         it
             "each has a row with its run, Dependabot's share one, and those past the list a count"
-            $ rowsAt
+            $ rowsNaming
+                [web]
                 0
                 [engineer "r1" (ready one)]
                 (Right (running []))
@@ -122,6 +124,23 @@ spec = describe "State.Protocol.Open" $ do
                            , DependabotRow api (3 :| [4])
                            , MoreRow api 5
                            , ErrorRow (RepoFault web RepoNotShown)
+                           ]
+
+        it
+            "have no error for a repository not shown that only a run named, but one it failed on has"
+            $ [ rowsNaming
+                    named
+                    0
+                    [engineer "r1" (ready one)]
+                    (Right (running []))
+                    (Answered (pure (api, Left why)))
+              | named <- [[], [Repo "Acme" "API"]]
+              , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
+              ]
+                `shouldBe` [ []
+                           , [ErrorRow (RepoFault api (OpenPrs.Unread "GitHub failed"))]
+                           , [ErrorRow (RepoFault api RepoNotShown)]
+                           , [ErrorRow (RepoFault api (OpenPrs.Unread "GitHub failed"))]
                            ]
 
         it "are all told, each in a row or a count" . hedgehog $ do
@@ -163,6 +182,7 @@ agentsOf members unread sessions =
         openRows
             (at 0)
             (SessionId "chief")
+            []
             members
             unread
             (Right (running sessions))
@@ -171,7 +191,18 @@ agentsOf members unread sessions =
 
 rowsAt ::
     NominalDiffTime -> [Member] -> Either Text LiveSessions -> Pulls -> [Row]
-rowsAt since members = openRows (addUTCTime since start') (SessionId "chief") members []
+rowsAt = rowsNaming []
+
+-- | With these repositories named.
+rowsNaming ::
+    [Repo] ->
+    NominalDiffTime ->
+    [Member] ->
+    Either Text LiveSessions ->
+    Pulls ->
+    [Row]
+rowsNaming named since members =
+    openRows (addUTCTime since start') (SessionId "chief") named members []
   where
     start' = at 3 :: UTCTime
 

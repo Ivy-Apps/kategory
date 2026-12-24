@@ -2350,6 +2350,7 @@ commandInfo steps scope argv =
             <> map ("- " <>) Open.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
+               , "A repository you did not name and GitHub does not show has no row: chief watch prints its PR as not_found."
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
     watchFooter =

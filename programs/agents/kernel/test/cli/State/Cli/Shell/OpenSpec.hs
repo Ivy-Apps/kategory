@@ -33,7 +33,17 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
             `shouldBe` ( 0
                        , []
                        ,
-                           [ ["question", codeFor "R" qid, qid, "Design", run, "engineer", "o/r", "s2", "which store?"]
+                           [
+                               [ "question"
+                               , codeFor "R" qid
+                               , qid
+                               , "Design"
+                               , run
+                               , "engineer"
+                               , "o/r"
+                               , "s2"
+                               , "which store?"
+                               ]
                            , ["agent", run, "engineer", "o/r", "gaps", "busy", "s2", "Fix it"]
                            , ["agent", "\\N", "\\N", "\\N", "\\N", "waits: permission", "s7", "\\N"]
                            , ["pr", prUrl <> "0", "draft", "none", "\\N", "PR 10"]
@@ -139,8 +149,16 @@ working world = do
         pure (run, asked)
     running
         world
-        [ LiveSession (SessionId "s2") (absolutePath "/other") (Working "busy") (Just "Fix it")
-        , LiveSession (SessionId "s7") (absolutePath "/work") (AtDialog "permission") Nothing
+        [ LiveSession
+            (SessionId "s2")
+            (absolutePath "/other")
+            (Working "busy")
+            (Just "Fix it")
+        , LiveSession
+            (SessionId "s7")
+            (absolutePath "/work")
+            (AtDialog "permission")
+            Nothing
         ]
     change world $ \hub ->
         hub

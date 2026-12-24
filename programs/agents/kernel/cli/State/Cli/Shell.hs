@@ -4723,7 +4723,8 @@ chiefOpen named = runErrorNoCallStack $ do
             openPulls
             (nonEmpty (Open.reposAsked named runs.members))
     at <- Clock.now
-    pure (told (Open.openRows at session runs.members runs.unreadRoots live pulls))
+    pure
+        (told (Open.openRows at session named runs.members runs.unreadRoots live pulls))
   where
     told rows
         | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)

@@ -78,7 +78,8 @@ runGitHubPulls ::
 runGitHubPulls = interpose $ \env -> \case
     GraphQlQuery query
         | "query Pulls(" `Text.isPrefixOf` query.document -> answered (answer query)
-        | "query OpenPrs(" `Text.isPrefixOf` query.document -> answered (openAnswer query)
+        | "query OpenPrs(" `Text.isPrefixOf` query.document ->
+            answered (openAnswer query)
     PrMerge url headSha -> do
         at <- upToNow
         state (merged at (prAddress url) headSha)

@@ -32,7 +32,7 @@ import State.Protocol.LiveSessions (
  )
 import State.Protocol.Pull.OpenPrs (
     Author (..),
-    NoPrs,
+    NoPrs (RepoNotShown),
     OpenPr (..),
     OpenPrs (..),
  )
@@ -116,23 +116,25 @@ data AgentRun
 data Step = AtStep StateName | Ended Ending
     deriving stock (Eq, Show)
 
-{- | All rows, for the chief of this session. The root runs come oldest first,
-and those of them that do not read again as their rows. 'Left' says why the
-sessions are not known: with it no run can be called dead.
+{- | All rows, for the chief of this session, who named these repositories. The
+root runs come oldest first, and those of them that do not read again as their
+rows. 'Left' says why the sessions are not known: with it no run can be called
+dead.
 -}
 openRows ::
     UTCTime ->
     SessionId ->
+    [Repo] ->
     [Member] ->
     [UnreadRoot] ->
     Either Text LiveSessions ->
     Pulls ->
     [Row]
-openRows now chief members unreadRoots live pulls =
+openRows now chief named members unreadRoots live pulls =
     map QuestionRow questions
         <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
         <> either (pure . ErrorRow . SessionsFault) ofSessions live
-        <> pullRows members pulls
+        <> pullRows named members pulls
   where
     roots = usersRoots members
     questions = sortOn (.askedAt) (concatMap openQuestions roots)
@@ -201,13 +203,20 @@ stepOf state = case standingOf state of
     RunFinished -> Ended EndFinished
     RunStopped _ -> Ended EndStopped
 
-pullRows :: [Member] -> Pulls -> [Row]
-pullRows members = \case
+{- | A repository nobody named is known from a run's PR alone. When GitHub does
+not show it, it has no row: a repository deleted long ago would else fail every
+call from then on, and the watch's @not_found@ row tells of the PR already.
+-}
+pullRows :: [Repo] -> [Member] -> Pulls -> [Row]
+pullRows named members = \case
     NoRepo -> [NoRepoRow]
     NoAnswer why -> [ErrorRow (GitHubFault why)]
     Answered answers -> concatMap (uncurry ofRepo) answers
   where
-    ofRepo repo = either (pure . ErrorRow . RepoFault repo) (openIn repo)
+    ofRepo repo = \case
+        Right open -> openIn repo open
+        Left RepoNotShown | not (any (sameRepo repo) named) -> []
+        Left why -> [ErrorRow (RepoFault repo why)]
     openIn repo open =
         [PrRow pr (holder pr) | pr <- others]
             <> [ DependabotRow repo numbers
