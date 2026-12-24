@@ -87,7 +87,8 @@ Then:
    - the full qid, and the question's stored line word for word
    - its options
    - the files to read, by absolute path: it can only read, not search. For an
-     `instructed` line, copy it word for word to a file in `<notes>/`.
+     `instructed` line, copy it word for word to a new file,
+     `<notes>/<qid>.txt`. A file already there may be another run's.
    - never your pick, or a hint of it
 2. Line 1 is `READY <qid> <option>` with your pick: record it.
 
