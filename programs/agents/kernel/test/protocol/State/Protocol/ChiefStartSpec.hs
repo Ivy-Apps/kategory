@@ -46,7 +46,7 @@ import State.Run.Event (
     AgentLaunch (..),
     Asker (Itself),
     Asking (..),
-    Event (Asked, EpicMoved, Reopened, SelfResumed, Stopped, WorktreeMoved),
+    Event (Asked, EpicMoved, Forwarded, Reopened, SelfResumed, Stopped, WorktreeMoved),
     RunId,
     SessionId (..),
     Sha (..),
@@ -397,7 +397,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     | qid <- qids
                     ]
                 answered = [answeredHere qid (Chose "A") TheUser | (qid, True) <- zip qids answers]
-                live = asks <> answered
+                live = asks <> [Forwarded qid TheUser | qid <- qids] <> answered
                 closed = live <> [closedByChief why]
                 ledBy = inSession "a" start
                 pendingOf root = root.state.pending

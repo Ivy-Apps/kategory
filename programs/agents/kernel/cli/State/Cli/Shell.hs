@@ -5528,6 +5528,13 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 )
                 (Relay.parseTitle . nonBlankText . (.title) =<< launched)
     named' <- traverse (orStop <=< repositoryAt asking) asked.dir
+    -- Before git locks or makes anything, as a refusal must leave nothing behind. The
+    -- reopen judges it again under the store's lock.
+    case revival.from of
+        ChiefStart.FromActive -> pure ()
+        ChiefStart.FromClosed -> do
+            live <- heldAt (absPathText worktree)
+            for_ (Place.heldBy asked.run live) $ throwError . placeRefused what . Place.HeldBy
     isWorktree worktree >>= \case
         True -> FileSystem.inDirectory (absPathText worktree) $ do
             -- It stands, so no repository has to be known: a 10x's run directory has none.
@@ -8775,7 +8782,11 @@ runHere = worktreeHere >>= either (const (pure Nothing)) runAt
 
 -- | The live run the store places at this worktree's top ('heldIn'), read without the lock.
 liveAt :: (Log :> es) => FilePath -> Eff es (Maybe RunId)
-liveAt top = fmap (.run) . listToMaybe . heldIn <$> (logsOf =<< Log.activeAt top)
+liveAt top = fmap (.run) . listToMaybe <$> heldAt top
+
+-- | The live runs the store places at this worktree's top, read without the lock.
+heldAt :: (Log :> es) => FilePath -> Eff es [Place.Held]
+heldAt top = heldIn <$> (logsOf =<< Log.activeAt top)
 
 -- | Each run's log, read without the lock.
 logsOf ::

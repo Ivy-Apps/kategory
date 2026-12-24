@@ -258,7 +258,7 @@ notRecorded relay run failure =
                 ClosedByChief ->
                     pure
                         ( ("chief start revive " <> runIdText relay.root)
-                            `commented` "it opens the question again; then run the same state answer again"
+                            `commented` "it opens the run again; then run the same state answer again"
                         )
             Just RunActive -> failure.fixes
             Just RunFinished -> failure.fixes

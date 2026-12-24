@@ -471,7 +471,7 @@ spec = describe "Data.Payload.Event" $ do
             it (Text.unpack spelled) $
                 let row =
                         (eventRow refused)
-                            { Row.eventType = "stopped"
+                            { Row.eventType = "stop"
                             , Row.payload = "{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"
                             }
                  in (.event) <$> known (decodeRow shipped row)

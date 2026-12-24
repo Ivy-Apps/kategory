@@ -1228,7 +1228,7 @@ spec = describe "State.Cli.Command" $ do
 
         it "refuses chief's close as a stop's reason, which no agent gives" $
             case parse ["stop", "closed", "no", "session"] of
-                Left refused -> refused `shouldBe` "stop reason closed"
+                Left refused -> refused `shouldBe` "no stop reason closed"
                 Right _ -> expectationFailure "a stop took closed"
 
         it "takes a void's seq and the rest as why" $
