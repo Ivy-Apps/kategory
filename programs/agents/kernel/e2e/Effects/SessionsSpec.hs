@@ -102,7 +102,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                         ( under
                             "/config"
                             [ (doing (Asking "**Q: Ship it now, or wait for the review?**"))
-                                { title = Just "Caf\233\twatch"
+                                { title = Just "\1046\twatch"
                                 }
                             ]
                         )

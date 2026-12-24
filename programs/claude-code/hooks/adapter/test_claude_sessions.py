@@ -616,7 +616,7 @@ def test_the_built_program_answers_live_as_the_kernel_reads_it(tmp_path: Path) -
             pid: record(start=start, status="waiting", waitingFor="input needed")
         },
         "asks, and has a title": {
-            pid: record(start=start, status="idle", name="Caf\u00e9\twatch")
+            pid: record(start=start, status="idle", name="\u0416\twatch")
         },
         # The parent is a process that surely runs too.
         "cannot tell of one": {pid: busy, os.getppid(): ""},
