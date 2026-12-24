@@ -1,11 +1,14 @@
 {- | What @state chief watch@ prints: one line per row, its first cell the
 row's kind, as "State.Cli.Render.Waiting" prints the rows the two share. The
-lines are sorted, so the same rows always print and digest the same.
+lines are sorted, so the same rows always print the same.
 -}
 module State.Cli.Render.Snapshot (
-    Printed (..),
+    Line (..),
+    LineHash,
     printed,
     Digest,
+    digestOf,
+    digestLine,
     parseDigest,
     stateName,
     stateDetail,
@@ -16,6 +19,8 @@ import Data.Char (isDigit)
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -28,7 +33,7 @@ import State.Cli.Render.Waiting (
     rootColumns,
     sessionColumn,
  )
-import State.Cli.Render.Waiting qualified as Waiting (rows)
+import State.Cli.Render.Waiting qualified as Waiting (row)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -41,38 +46,60 @@ import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Show (timeText, tshow)
 import State.Step.Artifact (repoText, shortSha, urlText)
 
--- | A snapshot's text, its last line @snapshot \<digest\>@, and that digest.
-data Printed = Printed {digest :: Digest, text :: Text}
+-- | One line of a snapshot, its newline included.
+data Line = Line {hash :: LineHash, text :: Text}
     deriving stock (Eq, Show)
 
--- | Names a snapshot: the first 16 hex digits of the SHA-256 of its lines.
-newtype Digest = Digest Text
-    deriving stock (Eq, Show)
+-- | Names a line: the first 8 hex digits of its SHA-256.
+newtype LineHash = LineHash Text
+    deriving stock (Eq, Ord, Show)
 
-parseDigest :: Text -> Maybe Digest
-parseDigest raw
-    | Text.length raw == digestLength && Text.all hex raw = Just (Digest raw)
-    | otherwise = Nothing
-  where
-    hex c = isDigit c || (c >= 'a' && c <= 'f')
+-- | The lines a chief has seen.
+type Digest = Set LineHash
 
-{- | The snapshot in this encoding of lines, 'Effects.Log.terminalLines': passed
+{- | The snapshot's lines in this encoding, 'Effects.Log.terminalLines': passed
 in, since only the shell may name an effect's module.
 -}
-printed :: ([[Maybe Text]] -> Text) -> Snapshot -> Printed
-printed encoded snapshot =
-    Printed (Digest digest) (body <> encoded [[Just "snapshot", Just digest]])
+printed :: ([[Maybe Text]] -> Text) -> Snapshot -> [Line]
+printed encoded = map (line . encoded . pure) . sort . rows
   where
-    body = encoded (sort (rows snapshot))
-    digest = Text.take digestLength (sha256Text (sha256Of (encodeUtf8 body)))
+    line text = Line {hash = hashOf text, text}
+    hashOf = LineHash . Text.take hashLength . sha256Text . sha256Of . encodeUtf8
 
-digestLength :: Int
-digestLength = 16
+digestOf :: [Line] -> Digest
+digestOf = Set.fromList . map (.hash)
+
+-- | The line that ends what a watch prints, in the same encoding: @snapshot \<digest\>@.
+digestLine :: ([[Maybe Text]] -> Text) -> Digest -> Text
+digestLine encoded digest = encoded [[Just "snapshot", Just shown]]
+  where
+    shown
+        | Set.null digest = noLines
+        | otherwise = Text.concat [hash | LineHash hash <- Set.toAscList digest]
+
+-- | Reads back the digest of a 'digestLine'.
+parseDigest :: Text -> Maybe Digest
+parseDigest raw
+    | raw == noLines = Just Set.empty
+    | Text.null raw = Nothing
+    | otherwise = Set.fromList <$> traverse lineHash (Text.chunksOf hashLength raw)
+  where
+    lineHash chunk
+        | Text.length chunk == hashLength && Text.all hex chunk = Just (LineHash chunk)
+        | otherwise = Nothing
+    hex c = isDigit c || (c >= 'a' && c <= 'f')
+
+hashLength :: Int
+hashLength = 8
+
+-- | The digest of no line. A word, since an empty argument would read as no digest.
+noLines :: Text
+noLines = "none"
 
 rows :: Snapshot -> [[Maybe Text]]
 rows snapshot =
     noApprover
-        <> Waiting.rows snapshot.waiting
+        <> map Waiting.row snapshot.waiting
         <> [Just (stateName row.state) : cellsOf pullColumns row | row <- snapshot.pulls]
         <> [[Just mainRedKind, Just (repoText repo)] | repo <- snapshot.redMains]
         <> [[Just "not_found", Just (tshow snapshot.notFound)] | snapshot.notFound > 0]
@@ -93,7 +120,7 @@ pullColumns =
 -- | Each kind of line: its columns in order, and what it says.
 help :: [Text]
 help =
-    [ "question, parked, unmoved, finished, stopped, unreadable: as `state report waiting` prints them, with no transcript."
+    [ "question, parked, finished, stopped: as `state report waiting` prints them, with no transcript."
     , described
         [ mergedKind
         , conflictingKind
@@ -112,7 +139,7 @@ help =
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: how many PRs handed over GitHub does not show this account."
-    , "snapshot: the digest of the lines above, always last."
+    , "snapshot: the digest for the next watch. It holds 8 hex digits for each line printed so far that still stands, or is `none`."
     ]
 
 -- The kinds of a PR's row, which the help lists and a state is named by.
@@ -167,7 +194,7 @@ stateDetail = \case
     ChangesRequested wrote -> Just (timeText wrote)
     Commented wrote -> Just (timeText wrote)
     Held hold -> Just (holdText hold)
-    -- A new approval may let a changed head merge, and new words may object: each must change the digest.
+    -- A new approval may let a changed head merge, and new words may object: each must change the line.
     Approved approval words' ->
         Just (shortSha approval.commit <> foldMap wordsNote (NonEmpty.nonEmpty words'))
     Merged _ -> Nothing

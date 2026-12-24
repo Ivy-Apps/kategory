@@ -8,6 +8,7 @@ absent value: 'Effects.Log.terminalLines' escapes and prints it.
 -}
 module State.Cli.Render.Waiting (
     rows,
+    row,
     help,
 
     -- * Columns

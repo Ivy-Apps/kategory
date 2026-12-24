@@ -222,8 +222,10 @@ import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
-import State.Cli.Render.Snapshot (Digest, Printed (..))
+import State.Cli.Render.Snapshot (Digest, Line (..))
 import State.Cli.Render.Snapshot qualified as SnapshotText (
+    digestLine,
+    digestOf,
     printed,
     stateDetail,
     stateName,
@@ -2891,10 +2893,7 @@ execute steps = \case
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
-    -- Its exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
-    Chief (WatchChief seen) ->
-        Right . either (Unwatched . watchError . failureText "chief") id
-            <$> outageAware (refusalAware (Right <$> chiefWatch seen))
+    Chief (WatchChief seen) -> Right <$> chiefWatch seen
     Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Chief (StartRound asked) -> saying $ chiefStartsRound asked
     Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
@@ -4498,7 +4497,7 @@ whether the other PRs still merge, so a read it does not answer is tried again.
 snapshotAfter :: (Shell es) => Runs -> Eff es Text
 snapshotAfter runs =
     Clock.within 60 (outageAware (refusalAware (reading (3 :: Int)))) <&> \case
-        Just (Right (Right (got, _))) -> got.text
+        Just (Right (Right (found, _))) -> snapshotText found (SnapshotText.digestOf found)
         _ -> "snapshot: none, it could not be read: run chief watch\n"
   where
     reading triesLeft =
@@ -4646,12 +4645,19 @@ mergeFailed url why =
             )
         )
 
-{- | @state chief watch@: read the logs and GitHub until they give another
-snapshot than the one of this digest, and print it ('Snapshot.watchStep').
+-- | These lines, then the digest of what the chief has seen with them.
+snapshotText :: [Line] -> Digest -> Text
+snapshotText found digest =
+    foldMap (.text) found <> SnapshotText.digestLine Log.terminalLines digest
+
+{- | @state chief watch@: read the logs and GitHub until they give a line that
+this digest does not hold, and print the new ones ('Snapshot.watchStep').
+Each end prints the digest for the next watch, but one that is chief no more.
 -}
 chiefWatch ::
     ( Clock :> es
     , Environment :> es
+    , Error OpenRefusal :> es
     , Gh :> es
     , Log :> es
     , RoFileSystem :> es
@@ -4662,33 +4668,37 @@ chiefWatch seen =
     Clock.now >>= reading Nothing nothingKept . (`Snapshot.watchFrom` seen)
   where
     reading before known watch =
-        foldedRuns before >>= \case
+        outageAware (refusalAware (Right <$> readOnce before known)) >>= \case
+            -- Exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
             Left failure ->
+                pure (gaveUp (failureText "chief" failure) (Snapshot.seenBy watch))
+            Right (Left failure) ->
                 pure (Woken (failureText "chief" failure <> "watch: not chief\n"))
-            Right runs ->
-                readSnapshot runs known >>= \case
-                    Left why -> do
-                        attempt <- limitedOrFailed
-                        next runs known watch attempt (Unwatched (watchError (why <> "\n")))
-                    Right (got, known') ->
-                        next runs known' watch (Snapshot.Got got.digest) (Said got.text)
-    -- The last one is what to end with when this read ends the watch.
-    next runs known watch attempt told = do
+            Right (Right (runs, Left (why, attempt))) ->
+                next runs known watch attempt [] (why <> "\n")
+            Right (Right (runs, Right (found, known'))) ->
+                next runs known' watch (Snapshot.Got (SnapshotText.digestOf found)) found ""
+    readOnce before known =
+        foldedRuns before >>= traverse (\runs -> (runs,) <$> readFrom runs known)
+    readFrom runs known =
+        readSnapshot runs known
+            >>= either (\why -> Left . (why,) <$> limitedOrFailed) (pure . Right)
+    -- The last two are the lines this read found, and why it found none.
+    next runs known watch attempt found why = do
         at <- Clock.now
         case Snapshot.watchStep at watch attempt of
             Snapshot.ReadAgain gap watch' ->
                 Clock.sleep gap *> reading (Just runs) known watch'
-            Snapshot.PrintIt -> pure told
-            Snapshot.GiveUp -> pure told
-            Snapshot.TimeIsUp -> pure (Said "watch: time\n")
+            Snapshot.Print new digest ->
+                pure (Said (snapshotText (filter ((`Set.member` new) . (.hash)) found) digest))
+            Snapshot.GiveUp digest -> pure (gaveUp why digest)
+            Snapshot.TimeIsUp digest ->
+                pure (Said (snapshotText [] digest <> "watch: time\n"))
+    gaveUp why digest = Unwatched (why <> snapshotText [] digest <> "watch: error\n")
     limitedOrFailed =
         Gh.rateLimit <&> \case
             Right limit | limit.remaining == 0 -> Snapshot.LimitedUntil limit.resetsAt
             _ -> Snapshot.ReadFailed
-
--- | Why a watch could not go on, its own last line after it.
-watchError :: Text -> Text
-watchError why = why <> "watch: error\n"
 
 {- | Every root run of the store, as read at this position, when chief's own
 started, and each agent a fleet run launched.
@@ -4735,7 +4745,7 @@ foldedRuns before = do
 -- | The snapshot of these runs and GitHub now, or why GitHub did not tell.
 readSnapshot ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> Kept -> Eff es (Either Text (Printed, Kept))
+    Runs -> Kept -> Eff es (Either Text ([Line], Kept))
 readSnapshot runs known =
     fmap told <$> readPulls runs known (Waiting.readyPrs runs.members)
   where

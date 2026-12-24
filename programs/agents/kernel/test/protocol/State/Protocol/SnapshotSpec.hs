@@ -1,8 +1,11 @@
 -- | Which rows a chief's snapshot has, and when a watch prints it.
 module State.Protocol.SnapshotSpec (spec) where
 
+import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Time (UTCTime, addUTCTime)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -15,7 +18,6 @@ import State.Protocol.LineageGen (
     later,
     leadSession,
     led,
-    note,
     one,
     ready,
     rootOf,
@@ -35,9 +37,6 @@ import State.Protocol.Snapshot
 import State.Protocol.Waiting (
     Ending (..),
     Lead (..),
-    Relayed (..),
-    RelayedBy (..),
-    Report (..),
     Root (..),
     Row (..),
  )
@@ -111,32 +110,17 @@ spec = describe "State.Protocol.Snapshot" $ do
             let shown = seen NotFound in (shown.pulls, shown.notFound) `shouldBe` ([], 1)
 
         it
-            "keeps the runs over and the unreadable, not their PRs, transcripts or silence"
-            $ (mergedAt (at 0) (at 0) [owner (ready one <> finished), Unread (runId "r2")]).waiting
-                `shouldBe` Report
-                    { rows =
-                        [ OverRow
-                            (Root (runId "r1") EngineerFlow Nothing)
-                            (Just (Lead leadSession Nothing))
-                            EndFinished
-                            (at 6)
-                        ]
-                    , silent = 0
-                    , older = 0
-                    , unreadable = 1
-                    }
+            "keeps the runs over, not their PRs or transcripts"
+            $ (mergedAt (at 0) (at 0) [owner (ready one <> finished)]).waiting
+                `shouldBe` [ OverRow
+                                (Root (runId "r1") EngineerFlow Nothing)
+                                (Just (Lead leadSession Nothing))
+                                EndFinished
+                                (at 6)
+                           ]
 
-        it "keeps an unmoved answer until its agent works, less its transcript" $
-            map
-                ( (.rows)
-                    . (.waiting)
-                    . mergedAt (at 0) (at 0)
-                    . pure
-                    . owner
-                    . (relayedAnswer <>)
-                )
-                [[], [sessionEnd], [note]]
-                `shouldBe` [[unmovedAnswer], [unmovedAnswer], []]
+        it "keeps no answer that its agent has not taken up: chief itself gave it" $
+            (mergedAt (at 0) (at 0) [owner relayedAnswer]).waiting `shouldBe` []
 
     describe "a merged PR" $ do
         it "shows from the chief's start on, not when merged before it" $
@@ -185,55 +169,103 @@ spec = describe "State.Protocol.Snapshot" $ do
                 `shouldBe` [1, 0]
 
     describe "watchStep" $ do
-        it "prints the first snapshot at once when nothing was seen yet" $
-            watchStep (at 0) (watchFrom (at 0) Nothing) (Got 'a') `shouldBe` PrintIt
+        it "prints every line of the first read at once when no snapshot was seen yet" $
+            watchStep (at 0) (watchFrom (at 0) Nothing) (got "ab")
+                `shouldBe` Print (Set.fromList "ab") (Set.fromList "ab")
 
-        it "reads a change again after 15 s, and prints it when it stands" $
-            run' [Got 'b', Got 'b'] `shouldBe` ([15], Just PrintIt)
+        it "reads a new line again after 15 s, and prints it alone when it stands" $
+            run' [got "ab", got "ab"] `shouldBe` ([15], Just (prints "b" "ab"))
 
-        it "prints no change that is back, or another, at the second read" $
-            map run' [[Got 'b', Got 'a'], [Got 'b', Got 'c'], [Got 'b', Got 'c', Got 'c']]
-                `shouldBe` [([15, 60], Nothing), ([15, 15], Nothing), ([15, 15], Just PrintIt)]
+        it "prints no line that is gone, or another, at the second read" $
+            map
+                run'
+                [ [got "ab", got "a"]
+                , [got "ab", got "ac"]
+                , [got "ab", ReadFailed, got "ab"]
+                ]
+                `shouldBe` [([15, 60], Nothing), ([15, 15], Nothing), ([15, 60, 15], Nothing)]
+
+        it "prints a line that stands though others change, and leaves those unseen" $
+            run' [got "abc", got "abd"] `shouldBe` ([15], Just (prints "b" "ab"))
+
+        it "prints a line that left and came back" $
+            run' [got "", got "a", got "a"] `shouldBe` ([60, 15], Just (prints "a" "a"))
+
+        it "ends with no line that left in its digest, however it ends" $
+            map
+                (run' . (got "" :))
+                [[LimitedUntil (at 9000), ReadFailed], replicate 5 ReadFailed]
+                `shouldBe` [ ([60, 6540], Just (TimeIsUp Set.empty))
+                           , ([60, 60, 120, 240, 300], Just (GiveUp Set.empty))
+                           ]
 
         it "waits longer after each failure, up to 5 min, and gives up at the fifth" $
-            run' (replicate 5 ReadFailed) `shouldBe` ([60, 120, 240, 300], Just GiveUp)
+            run' (replicate 5 ReadFailed)
+                `shouldBe` ([60, 120, 240, 300], Just (GiveUp (Set.fromList "a")))
 
         it "counts the failures in a row alone" $
-            run' (replicate 4 ReadFailed <> [Got 'a', ReadFailed])
+            run' (replicate 4 ReadFailed <> [got "a", ReadFailed])
                 `shouldBe` ([60, 120, 240, 300, 60, 60], Nothing)
 
         it "sleeps to GitHub's reset, a poll at least, and counts no failure" $
             run' [LimitedUntil (at 600), LimitedUntil (at 0), ReadFailed]
                 `shouldBe` ([600, 60, 60], Nothing)
 
-        it "ends after 110 minutes, sleeping no longer than that" $
-            run' [LimitedUntil (at 9000), Got 'a'] `shouldBe` ([6600], Just TimeIsUp)
+        it
+            "ends after 110 minutes, sleeping no longer than that, a new line still unseen"
+            $ run' [LimitedUntil (at 9000), got "ab"]
+                `shouldBe` ([6600], Just (TimeIsUp (Set.fromList "a")))
 
-        it "never prints what was seen, however long it watches" . hedgehog $ do
+        it "never prints a departure, however long it watches" . hedgehog $ do
             now <- forAll (at <$> Gen.integral (Range.linear 0 20000))
-            case watchStep now (watchFrom (at 0) (Just 'a')) (Got 'a') of
-                PrintIt -> failure
-                GiveUp -> failure
-                TimeIsUp -> assert (now >= at 6600)
+            before <- forAll genLines
+            left <- forAll (Set.fromList <$> Gen.subsequence (Set.toList before))
+            case watchStep now (watchFrom (at 0) (Just before)) (Got left) of
+                Print _ _ -> failure
+                GiveUp _ -> failure
+                TimeIsUp digest -> (now >= at 6600, digest) === (True, left)
                 ReadAgain _ _ -> assert (now < at 6600)
 
-        it "prints only a snapshot unlike the seen one that two reads in a row found"
+        it
+            "prints just the lines two reads in a row found that were not seen, or left since"
             . hedgehog
             $ do
                 attempts <- forAll (Gen.list (Range.linear 0 12) genAttempt)
                 let (waits, end) = run' attempts
                     -- Each attempt but the last made was waited after.
                     made = take (length waits + 1) attempts
+                    reads' = [found | Got found <- made]
+                    news = case reverse made of
+                        Got final : Got before : _ ->
+                            Set.filter
+                                (\line -> line /= 'a' || any (Set.notMember line) reads')
+                                (Set.intersection final before)
+                        _ -> Set.empty
                 annotateShow end
-                cover 10 "prints" (end == Just PrintIt)
-                cover 10 "does not" (end /= Just PrintIt)
-                case (end, reverse made) of
-                    (Just PrintIt, Got final : before : _) -> do
-                        assert (final /= 'a')
-                        before === Got final
-                    (Just PrintIt, _) -> failure
-                    _ -> pure ()
+                cover 10 "prints" (not (Set.null news))
+                cover 10 "does not" (Set.null news)
+                case end of
+                    Just (Print new digest) -> do
+                        new === news
+                        assert (new `Set.isSubsetOf` digest)
+                        assert (all (digest `Set.isSubsetOf`) (take 1 (reverse reads')))
+                    _ -> news === Set.empty
+
+        it
+            "prints each new line once, whatever ends a watch before the next takes its digest"
+            . hedgehog
+            $ do
+                arrivals <- forAll (Gen.list (Range.linear 0 8) genLines)
+                let grown = scanl Set.union (Set.fromList "a") arrivals
+                    final = last grown
+                    -- Reads enough for each line to be confirmed in a watch of its own.
+                    attempts = map Got (grown <> replicate (2 * Set.size final) final)
+                cover 10 "many at different times" (Set.size (Set.fromList grown) > 3)
+                sort (chained (Set.fromList "a") attempts)
+                    === Set.toList (Set.delete 'a' final)
   where
+    got = Got . Set.fromList
+    prints new digest = Print (Set.fromList new) (Set.fromList digest)
     by10x = start {Event.flow = Leads TenX}
     approver = NoApprover NotNamed
     approved = Approved (Approval approvedSha (at 10)) []
@@ -244,16 +276,6 @@ spec = describe "State.Protocol.Snapshot" $ do
         , Forwarded question.qid TheUser
         , Answered question.qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
         ]
-    unmovedAnswer =
-        UnmovedRow
-            ( Relayed
-                (Root (runId "r1") EngineerFlow Nothing)
-                (Just (Lead leadSession Nothing))
-                question
-                ByTheUser
-                4
-                (at 4)
-            )
     seen found =
         snapshot
             (at 0)
@@ -282,7 +304,7 @@ mergedAt merge chiefStarted members =
 take no time, and how it ends, if it does.
 -}
 run' :: [Attempt Char] -> ([Integer], Maybe (Step Char))
-run' = go (at 0) (watchFrom (at 0) (Just 'a'))
+run' = go (at 0) (watchFrom (at 0) (Just (Set.singleton 'a')))
   where
     go now watch = \case
         [] -> ([], Nothing)
@@ -292,10 +314,26 @@ run' = go (at 0) (watchFrom (at 0) (Just 'a'))
                  in (round gap : gaps, end)
             end -> ([], Just end)
 
+-- | All that watches print over these reads, each started with the digest the one before ended with.
+chained :: Set Char -> [Attempt Char] -> [Char]
+chained = go . started
+  where
+    started = watchFrom (at 0) . Just
+    go watch = \case
+        [] -> []
+        attempt : rest -> case watchStep (at 0) watch attempt of
+            ReadAgain _ next -> go next rest
+            Print new digest -> Set.toList new <> go (started digest) rest
+            TimeIsUp digest -> go (started digest) rest
+            GiveUp digest -> go (started digest) rest
+
 genAttempt :: Gen (Attempt Char)
 genAttempt =
     Gen.frequency
-        [ (8, Got <$> Gen.element ['a', 'b', 'c'])
+        [ (8, Got <$> genLines)
         , (1, pure ReadFailed)
         , (1, pure (LimitedUntil (at 100)))
         ]
+
+genLines :: Gen (Set Char)
+genLines = Set.fromList <$> Gen.subsequence "abcdef"

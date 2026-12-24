@@ -9,6 +9,7 @@ import Data.Time (NominalDiffTime, addUTCTime, diffUTCTime)
 import Doubles.GitHubPulls (GitHub (..))
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
 import Effects.Clock (Clock (..), sleep)
 import Effects.Gh (RateLimit (..))
 import Effects.Log (Log (Roots))
@@ -50,7 +51,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                            ,
                                [ "approved 04050607 engineer \\N s2 " <> prUrl <> " aaaaaaa bbbbbbb"
                                , "finished 04050607 engineer \\N s2 \\N"
-                               , "snapshot 0a9376f21d4148d1"
+                               , "snapshot 94669a5bc89cb9bd"
                                ]
                            )
 
@@ -186,14 +187,32 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             kinds watched.out `shouldBe` ["main_red", "main_red", "snapshot"]
 
-        it "prints without the PR once it is closed" $ \world -> do
+        it "prints a new line alone, and the next watch one that this did not confirm" $ \world -> do
+            _ <- handedOver world
+            seen <- digestNow world
+            plan
+                world
+                [ (90, onOpen (\o -> o {mergeability = Conflicted}))
+                , (130, \hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})
+                ]
+
+            first' <- state world ["chief", "watch", seen]
+            second <- state world ["chief", "watch", digestIn first'.out]
+
+            map (map (Text.takeWhile (/= '\t')) . (.out)) [first', second]
+                `shouldBe` [["conflicting", "snapshot"], ["main_red", "snapshot"]]
+
+        it "goes on when a PR is closed, and prints it again when it is back" $ \world -> do
             _ <- handedOver world
             seen <- digestNow world
             plan world [(90, onPull ClosedUnmerged)]
 
-            watched <- state world ["chief", "watch", seen]
+            (closed, took) <- timed world (state world ["chief", "watch", seen])
+            change world (onPull (UpForMerge approvable))
+            back <- state world ["chief", "watch", digestIn (init closed.out)]
 
-            kinds watched.out `shouldBe` ["snapshot"]
+            (last closed.out, took) `shouldBe` ("watch: time", 6600)
+            (kinds back.out, digestIn back.out) `shouldBe` (["approved", "snapshot"], seen)
 
         it "reads the runs again once one moved" $ \world -> do
             _ <- handedOver world
@@ -207,33 +226,29 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             ended `shouldBe` (ExitSuccess, 75)
 
-        it "prints an answer not taken up yet, and not again as time passes" $ \world -> do
+        it "prints nothing for an answer that chief itself gave" $ \world -> do
             _ <- chiefOf world
             (_, qid) <- inOtherRun world (askedHere world)
             asked <- digestNow world
             _ <- succeeded =<< state world ["answer", qid <> " 3", "--said", "3"]
 
-            answered <- state world ["chief", "watch", asked]
-            seen <- digestNow world
-            (later', took) <- timed world (state world ["chief", "watch", seen])
+            (answered, took) <- timed world (state world ["chief", "watch", asked])
 
-            kinds answered.out `shouldBe` ["approver", "unmoved", "snapshot"]
-            (later'.out, took) `shouldBe` (["watch: time"], 6600)
+            (kinds answered.out, took) `shouldBe` (["snapshot", "watch: time"], 6600)
 
         it
             "prints nothing for a change that is gone 15 s later, and ends after 110 minutes"
             $ \world -> do
                 _ <- handedOver world
+                let elsewhere = onPull (BasedOn (Branch "epic/x"))
+                change world elsewhere
                 seen <- digestNow world
-                plan
-                    world
-                    [ (90, onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
-                    , (130, onOpen (const approvable))
-                    ]
+                plan world [(90, onPull (UpForMerge approvable)), (130, elsewhere)]
 
                 (watched, took) <- timed world (state world ["chief", "watch", seen])
 
-                (watched.code, watched.out, took) `shouldBe` (0, ["watch: time"], 6600)
+                (watched.code, watched.out, took)
+                    `shouldBe` (0, ["snapshot\t" <> seen, "watch: time"], 6600)
 
         it "reads the runs once while the store stands still" $ \world -> do
             _ <- handedOver world
@@ -256,9 +271,18 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             readAt <- (.github.reads) <$> readIORef world
             (watched.code, watched.err, took)
-                `shouldBe` (1, ["o/r: HTTP 502", "watch: error"], 720)
+                `shouldBe` (1, ["o/r: HTTP 502", "snapshot\t" <> seen, "watch: error"], 720)
             -- The newest first, back to the read that gave the digest.
             zipWith diffUTCTime readAt (drop 1 readAt) `shouldBe` [300, 240, 120, 60, 0]
+
+        it "ends it at once when the store fails, with the digest for the next" $ \world -> do
+            _ <- handedOver world
+            seen <- digestNow world
+
+            watched <- ranProgram world (brokenStore (Shell.main ["chief", "watch", seen]))
+
+            (watched.code, drop 1 (dropWhile (/= "snapshot\t" <> seen) watched.err))
+                `shouldBe` (1, ["watch: error"])
 
         it "waits for the reset when the rate limit is spent" $ \world -> do
             _ <- handedOver world
@@ -301,7 +325,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
     it "refuses a digest that is none" $ \world -> do
         refused <- refusal world "" ["chief", "watch", "nope"]
         fst refused
-            `shouldBe` "state chief: digest nope - a digest is the 16 hex digits of a snapshot's last line"
+            `shouldBe` "state chief: digest nope - a digest is the last cell of a `snapshot` line: 8 hex digits per line seen, or `none`"
 
 -- | What the calls give, and how long they took on the world's clock.
 timed :: IORef World -> IO a -> IO (a, NominalDiffTime)
@@ -315,6 +339,12 @@ timed world calls = do
 slowRoots :: (Clock :> es, Log :> es) => Eff es a -> Eff es a
 slowRoots = interpose $ \env -> \case
     Roots -> sleep 1 *> passthrough env Roots
+    other -> passthrough env other
+
+-- | The disk fails each list of the root runs.
+brokenStore :: (Log :> es) => Eff es a -> Eff es a
+brokenStore = interpose $ \env -> \case
+    Roots -> throwIO (userError "disk I/O error")
     other -> passthrough env other
 
 -- | Session @s3@ takes the run over in each sleep.

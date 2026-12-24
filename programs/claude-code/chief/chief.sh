@@ -21,8 +21,8 @@
 # stdout of these three holds one line, what was done or that command. Exit 0
 # done, 2 refused with nothing done, 1 failed.
 #
-# chief watch [<digest>]: prints what waits on the user or on chief, once it is
-# not the snapshot of that digest.
+# chief watch [<digest>]: waits for a new line of what waits on the user or on
+# chief, one that digest does not hold, and prints the new ones and a digest.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
 #
