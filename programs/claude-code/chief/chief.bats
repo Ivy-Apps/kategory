@@ -614,5 +614,5 @@ echo said; echo why >&2; exit 7'
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief watch"*"chief merge "*"chief seen "*"chief take "*"chief tell "*"chief answer "*"chief sessions "* ]] || fail "$stderr"
 }
