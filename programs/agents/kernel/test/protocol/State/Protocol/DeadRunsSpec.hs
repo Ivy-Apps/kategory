@@ -160,7 +160,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog
         $ do
-            shapes <- forAll (Gen.list (Range.linear 0 6) genShape)
+            shapes <- forAll (Gen.list (Range.constant 0 6) genShape)
             let dead = sweep shapes (membersOf shapes)
                 (closable', young') = named dead
             cover 10 "one to close" (not (null closable'))
@@ -400,4 +400,5 @@ startedBy trigger transcript =
 -- | Those of these runs as chief closes them.
 closedIn :: [RunId] -> [Member] -> [Member]
 closedIn runs =
-    map (\root -> if (rootOf root).state.run `elem` runs then closedByChief root else root)
+    map $ \root ->
+        if (rootOf root).state.run `elem` runs then closedByChief root else root

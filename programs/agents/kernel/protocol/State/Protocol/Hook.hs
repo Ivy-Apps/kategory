@@ -609,7 +609,8 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
             pure
             (absPath raw)
     byHarness reason
-        | reason == EndedByChiefsClose = fail "no harness ends a session by chief's close"
+        | reason == EndedByChiefsClose =
+            fail "no harness ends a session by chief's close"
         | otherwise = pure reason
     named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
     named what name raw =

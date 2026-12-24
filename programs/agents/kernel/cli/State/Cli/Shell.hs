@@ -4740,7 +4740,9 @@ openPulls repos =
 -- | GitHub's answer to this query as it parses, or why there is none.
 gitHubTells ::
     (Gh :> es) =>
-    Gather.GraphQl -> (Aeson.Value -> Either String answer) -> Eff es (Either Text answer)
+    Gather.GraphQl ->
+    (Aeson.Value -> Either String answer) ->
+    Eff es (Either Text answer)
 gitHubTells query parse =
     try (Gh.graphql query) <&> \answer ->
         Bifunctor.first Text.strip $
@@ -5203,7 +5205,9 @@ closeDead launched aim = runErrorNoCallStack $ do
                         [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
                 Right (ended <> stop, DeadRuns.StoppedNow)
     endOf loaded =
-        [ (Cli, Observed (Observation.SessionEnded Observation.EndedByChiefsClose Nothing))
+        [ ( Cli
+          , Observed (Observation.SessionEnded Observation.EndedByChiefsClose Nothing)
+          )
         | not (Lineage.endClosedIn loaded.logged aim.session)
         ]
 

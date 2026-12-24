@@ -309,8 +309,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 [[], [sessionEnd], [sessionEnd, armed]]
                 `shouldBe` [False, True, False]
 
-        it "is false while one of the session's runs has no end, though chief closed another" $
-            endLogged
+        it
+            "is false while one of the session's runs has no end, though chief closed another"
+            $ endLogged
                 ( scopeIn
                     (alone (finishedEngineer []))
                         { bound = [closedByChief (inLead (engineer "e2" [bind]))]
