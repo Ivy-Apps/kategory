@@ -193,6 +193,7 @@ library protocol
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
+    State.Protocol.LiveSessions
     State.Protocol.ProvenAnswer
     State.Protocol.Pull
     State.Protocol.Pull.OpenPrs

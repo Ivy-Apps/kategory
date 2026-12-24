@@ -28,7 +28,7 @@
 #
 # These two are the kernel's: its output, words and exit codes are chief's.
 #
-# chief sessions alive|last-text|waits ...: claude-sessions, for chief alone. Its
+# chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
 
 main() {
@@ -65,7 +65,7 @@ usage() {
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief watch [<digest>]"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
-  echo "       chief sessions alive <session id> | last-text <session id> | waits [<session id>...]"
+  echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
 

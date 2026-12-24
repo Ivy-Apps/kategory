@@ -429,9 +429,9 @@ stub_told() {
 @test "sessions hands claude-sessions each argument as it was given, without the lock" {
   stub claude-sessions 'printf "<%s>\n" "$@"'
 
-  run --separate-stderr chief sessions waits "$new_id" "two  words"
+  run --separate-stderr chief sessions last-text "$new_id" "two  words"
 
-  [ "$status $output" = "0 <waits>
+  [ "$status $output" = "0 <last-text>
 <$new_id>
 <two  words>" ] || fail "$status $output $stderr"
   [ ! -e "$XDG_STATE_HOME/chief" ] || fail "the lock was taken"

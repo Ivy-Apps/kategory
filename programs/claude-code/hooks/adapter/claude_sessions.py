@@ -1,8 +1,8 @@
-"""claude-sessions: which Claude Code sessions run, wait and what they said last.
+"""claude-sessions: which Claude Code sessions run, and what they do, ask and said last.
 
     claude-sessions alive <session id>
     claude-sessions last-text <session id>
-    claude-sessions waits [<session id with a recorded question>...]
+    claude-sessions live
 
 Read only, from Claude's own files under ${CLAUDE_CONFIG_DIR:-~/.claude}.
 
@@ -10,16 +10,20 @@ Read only, from Claude's own files under ${CLAUDE_CONFIG_DIR:-~/.claude}.
 when none is. Its `address` is what SendMessage takes as `to`: a session id is
 not. The key is absent when Claude recorded no socket, which never means dead.
 `last-text` prints the session's last text, or exits 1 when it
-has none. `waits` prints a JSON line per session that waits for a person: one
-at a dialog, or one whose last turn ended on a question in its text. Naming a
-session as one with a recorded question drops only that second kind.
+has none. `live` prints one JSON object: `root`, the config dir it read, and
+`sessions`, one per live process, so a session open in two is there twice.
+Its `question` is the line its last turn ended on, its `title` the session's
+name; each key is absent when there is none. It exits 2 when it cannot judge
+one, and `sessions` then holds the others.
 
 Exit 1 is only ever a proven no: a caller starts a second session on it. So
 whatever else goes wrong exits 2, "cannot tell", the reason on stderr.
 
 Each running session keeps `sessions/<pid>.json`. That format is undocumented
 (Claude Code 2.1.357): a shape not known here is "cannot tell" too. Claude
-writes the file in place, so a reader can catch it half written.
+writes the file in place, so a reader can catch it half written. These files
+and not `claude agents --json` tell what runs: Claude Code documents that a
+live session can be missing there.
 """
 
 import json
@@ -28,7 +32,7 @@ import platform
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -54,6 +58,9 @@ StartTime = NewType("StartTime", str)
 
 # What Claude's SendMessage takes as `to`: `uds:<socket path>`.
 Address = NewType("Address", str)
+
+# The session's name, which a person or Claude gave it.
+Title = NewType("Title", str)
 
 
 class Phase(StrEnum):
@@ -84,6 +91,7 @@ class Session:
     cwd: str
     activity: Activity
     address: Address | None
+    title: Title | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,9 +113,6 @@ type Started = Callable[[Pid], StartTime | None | Unjudged]
 @dataclass(frozen=True, slots=True)
 class Question:
     line: str
-
-
-type Wait = Waiting | Question
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,11 +171,11 @@ def run(argv: Sequence[str], config: Path, started: Started) -> Answer:
             return alive(parse_session_id(text), registered(config, started))
         case ["last-text", text]:
             return said_last(open_transcript(config, parse_session_id(text)))
-        case ["waits", *recorded]:
-            return waits(recorded, registered(config, started), config)
+        case ["live"]:
+            return live(registered(config, started), config)
         case _:
             raise ValueError(
-                "usage: claude-sessions alive <id> | last-text <id> | waits [<id>...]"
+                "usage: claude-sessions alive <id> | last-text <id> | live"
             )
 
 
@@ -221,39 +226,51 @@ def said_last(transcript: Path | None | Unjudged) -> Answer:
             return No() if text is None else Told((text,))
 
 
-def waits(
-    recorded: Collection[str], found: Sequence[Session | Unjudged], config: Path
-) -> Answer:
-    rows: list[str] = []
+def live(found: Sequence[Session | Unjudged], config: Path) -> Answer:
+    sessions: list[Json] = []
     doubts: list[Unjudged] = []
     for one in found:
-        match one:
-            case Session():
-                match wait_of(one, recorded, config):
-                    case Unjudged() as doubt:
-                        doubts.append(doubt)
-                    case Waiting() | Question() as wait:
-                        rows.append(wait_row(one, wait))
-                    case None:
-                        pass
-            case Unjudged():
-                doubts.append(one)
+        match one if isinstance(one, Unjudged) else live_json(one, config):
+            case Unjudged() as doubt:
+                doubts.append(doubt)
+            case told:
+                sessions.append(told)
+    out = (json.dumps({"root": str(config.absolute()), "sessions": sessions}),)
     match doubts:
         case [first, *rest]:
-            return CannotTell((first, *rest), tuple(rows))
+            return CannotTell((first, *rest), out)
         case _:
-            return Told(tuple(rows))
+            return Told(out)
 
 
-def wait_of(
-    session: Session, recorded: Collection[str], config: Path
-) -> Wait | None | Unjudged:
+def live_json(session: Session, config: Path) -> JsonObject | Unjudged:
+    match text_question(session, config):
+        case Unjudged() as doubt:
+            return doubt
+        case question:
+            return {
+                "sessionId": session.id,
+                "cwd": session.cwd,
+                "activity": activity_json(session.activity),
+                **({} if question is None else {"question": printable(question.line)}),
+                **(
+                    {} if session.title is None else {"title": printable(session.title)}
+                ),
+            }
+
+
+def printable(text: str) -> str:
+    """Without the lone surrogates JSON can carry, on which a strict reader
+    refuses the whole object."""
+    return text.encode(errors="replace").decode()
+
+
+def text_question(session: Session, config: Path) -> Question | None | Unjudged:
+    """None while its turn runs, or at a dialog: `activity` tells that one."""
     match session.activity:
-        case Waiting() as dialog:
-            return dialog
         case Phase.IDLE | Phase.SHELL:
-            return None if session.id in recorded else asked(session.id, config)
-        case Phase.BUSY | Phase.STARTING:
+            return asked(session.id, config)
+        case Phase.BUSY | Phase.STARTING | Waiting():
             return None
 
 
@@ -371,6 +388,7 @@ def parse_session(record: Json, pid: Pid, start: StartTime) -> Session | Dead:
                 cwd,
                 parse_activity(record),
                 parse_address(record),
+                parse_title(record),
             )
         case _:
             raise ValueError("no procStart, sessionId or cwd")
@@ -415,31 +433,21 @@ def parse_address(record: JsonObject) -> Address | None:
             raise ValueError(f"unknown messagingSocketPath {path!r}")
 
 
+def parse_title(record: JsonObject) -> Title | None:
+    """No shape of it is a doubt: it only names the session for a person."""
+    match record.get("name"):
+        case str(name) if name.strip():
+            return Title(name)
+        case _:
+            return None
+
+
 def activity_json(activity: Activity) -> JsonObject:
     match activity:
         case Phase():
             return {"kind": activity.value}
         case Waiting(reason):
             return {"kind": "waiting", "for": reason}
-
-
-def wait_row(session: Session, wait: Wait) -> str:
-    return json.dumps(
-        {
-            "sessionId": session.id,
-            "pid": session.pid,
-            "cwd": session.cwd,
-            "wait": wait_json(wait),
-        }
-    )
-
-
-def wait_json(wait: Wait) -> JsonObject:
-    match wait:
-        case Waiting(reason):
-            return {"kind": "dialog", "for": reason}
-        case Question(line):
-            return {"kind": "question", "line": line}
 
 
 # ---- The process table --------------------------------------------------------------

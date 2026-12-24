@@ -292,6 +292,7 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.LiveSessions (LiveSessions)
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
@@ -377,6 +378,8 @@ data World = World
     -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
     , sessions :: [(SessionId, SessionState)]
     -- ^ Each session's state; nobody can tell of any other.
+    , live :: Either Text LiveSessions
+    -- ^ Every session that runs, or why nobody can tell.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -425,6 +428,7 @@ newWorld = do
                     PullGen.repo
                     (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
+            , live = Left "no live sessions are scripted"
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -516,7 +520,7 @@ withDoubles input program w =
                     . runFileSystemInMemory
                     . runState w.tracker
                     . runCtxScripted w.ctxDiffs
-                    . runSessionsScripted w.sessions
+                    . runSessionsScripted w.sessions w.live
                     . runState w.github
                     . runGhScripted w.branch w.pr w.graphql
                     . runGitHubPulls

@@ -84,10 +84,10 @@ check_decided() {
 # refuse_asking <session>: refuses while the session waits on a person, a
 # question in its text included, which no log holds.
 refuse_asking() {
-  local session=$1 rows asks status=0
-  rows=$(claude-sessions waits) || status=$?
+  local session=$1 told asks status=0
+  told=$(claude-sessions live) || status=$?
   asks=$(jq -r --arg session "$session" \
-    'select(.sessionId == $session) | .wait | .line // .for' <<<"$rows")
+    '.sessions[] | select(.sessionId == $session) | .activity.for // .question // empty' <<<"$told")
   if [ -n "$asks" ]; then
     refuse "session $session waits on an answer: $asks" \
       "settle it in that session, then run the same command again"
