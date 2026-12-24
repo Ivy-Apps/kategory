@@ -2465,7 +2465,10 @@ eventGoldens =
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
     , SelfResumed Revived :| []
-    , Chief (Chief.ItemsShown (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"]))
+    , Chief
+        ( Chief.ItemsShown
+            (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+        )
         :| []
     , Chief
         ( Chief.Acted

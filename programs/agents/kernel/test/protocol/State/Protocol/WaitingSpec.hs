@@ -469,7 +469,10 @@ spec = describe "State.Protocol.Waiting" $ do
         , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
         , ("chief's revive", by' Cli (SelfResumed Revived))
         , ("a print of chief's watch", by' Cli (Chief (Chief.ItemsShown inboxItems)))
-        , ("chief's act on another agent", by' Cli (Chief (Chief.Acted Chief.Told inboxItems)))
+        ,
+            ( "chief's act on another agent"
+            , by' Cli (Chief (Chief.Acted Chief.Told inboxItems))
+            )
         , ("a reopen", by' Cli (Reopened "go on"))
         ,
             ( "chief's close, then a reopen"

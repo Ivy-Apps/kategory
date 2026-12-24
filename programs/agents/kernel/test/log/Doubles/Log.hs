@@ -429,7 +429,9 @@ editRows :: RunId -> ([EventRow] -> [EventRow]) -> Runs -> Runs
 editRows run edit (Runs _ kept blobs requests) =
     Runs
         Writable
-        [ (found, if found == run then Kept k.index (edit k.rows) k.placed k.lastPosition else k)
+        [ ( found
+          , if found == run then Kept k.index (edit k.rows) k.placed k.lastPosition else k
+          )
         | (found, k) <- kept
         ]
         blobs
@@ -440,20 +442,21 @@ it under the lock, its access as it was; or why the store refuses it,
 as its constraints do. A blob whose key is stored already is left as it is.
 -}
 written :: RunId -> Batch -> Runs -> Either String Runs
-written run Batch {write, blobs = new} (Runs access kept blobs requests) = atEnd <$> case (lookup run kept, write) of
-    (Nothing, Start index rows) ->
-        ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing 0)]) stored requests
-        )
-            <$> appended [] rows
-    (Just k, Append rows) ->
-        ( \logged ->
-            withAccess
-                access
-                (editRows run (const logged) (Runs access kept stored requests))
-        )
-            <$> appended k.rows rows
-    (Nothing, Append _) -> Left "events for a run never started"
-    (Just _, Start _ _) -> Left "the run was started already"
+written run Batch {write, blobs = new} (Runs access kept blobs requests) =
+    atEnd <$> case (lookup run kept, write) of
+        (Nothing, Start index rows) ->
+            ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing 0)]) stored requests
+            )
+                <$> appended [] rows
+        (Just k, Append rows) ->
+            ( \logged ->
+                withAccess
+                    access
+                    (editRows run (const logged) (Runs access kept stored requests))
+            )
+                <$> appended k.rows rows
+        (Nothing, Append _) -> Left "events for a run never started"
+        (Just _, Start _ _) -> Left "the run was started already"
   where
     -- Map.union keeps the left one: the blob stored first.
     stored = Map.union blobs (Map.fromList [(row.sha256, row) | row <- new])

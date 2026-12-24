@@ -1342,7 +1342,10 @@ eventDecoders =
     , ("predecessor_ended", \_ -> pure (SelfResumed PredecessorEnded))
     , ("revived", \_ -> pure (SelfResumed Revived))
     , ("items_shown", fmap (Chief . Chief.ItemsShown) . itemKeysAt)
-    , ("chief_acted", \obj -> fmap Chief $ Chief.Acted <$> actOf obj <*> itemKeysAt obj)
+    ,
+        ( "chief_acted"
+        , \obj -> fmap Chief $ Chief.Acted <$> actOf obj <*> itemKeysAt obj
+        )
     ]
 
 gapSeq :: Object -> Parser Natural
