@@ -159,16 +159,23 @@ no helper at the spawn cap or near a handover: one at work blocks it.
 
 ## Handover
 
-- Hand over near 150k tokens, a limit the user set, or when the user asks:
-  `state handover --reason user --summary "<where it stands>" --next "<step>"`.
+- Hand over near 150k tokens, or when the user asks:
+  `state handover --reason context --summary "<where it stands>" --next "<step>"`.
+  This is the one exception to the lead rule "never `context` before the
+  guard's warning": the user set this limit, and `--reason user` starts no
+  successor.
 - From there spawn nothing. Let the helpers at work hand back first.
 - Just before it, write one note of what you told whom, as
   `<kind> <url> <head>` per line. A message repeated after a crash is harmless.
 - When it is refused for a missing goal, run its fix line with the user's words
   in single quotes, then rerun it.
-- Once it is recorded, run the launch line it ends with. When it prints only
-  `resume with:`, no successor starts: tell the user to open a new session in
-  this folder with `/chief resume <run>`. Do nothing more.
+- It is first refused with the index your successor loads. Promote what it must
+  read, demote what is stale (`state retier <seq> --tier <t>`), then run the
+  refusal's fix line, which adds `--reviewed`.
+- Once it is recorded, run the launch line it ends with as your last act: the
+  successor starts by itself and this session ends. When it prints no launch
+  line, no successor starts: tell the user to open a new session in this folder
+  with `/chief resume <run>`. Do nothing more.
 - Relays stop at 50 handovers. Tell the user before: `/chief resume <run>`
   goes on.
 
