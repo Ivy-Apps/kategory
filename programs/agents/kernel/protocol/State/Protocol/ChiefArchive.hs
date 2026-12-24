@@ -13,7 +13,7 @@ A fact the caller did not gather refuses, or keeps the lock: it never passes.
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
-    Target (session),
+    Target (..),
     target,
     endedTarget,
     Scope,
@@ -51,6 +51,7 @@ module State.Protocol.ChiefArchive (
     Ending (..),
     Ended (..),
     outputLine,
+    keptLine,
 ) where
 
 import Control.Monad (when)
@@ -727,7 +728,7 @@ data Ended = Ended {how :: Ending, session :: SessionId}
 -- | What the archive did, on one line whatever the reasons in it hold.
 outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text
 outputLine scope ending kept =
-    Text.unwords (Text.words (Text.intercalate "; " (gone <> map stays kept)))
+    Text.unwords (Text.words (Text.intercalate "; " (gone <> map keptLine kept)))
   where
     said how =
         "archived "
@@ -739,7 +740,10 @@ outputLine scope ending kept =
         WasGone -> [said " was already gone"]
         EndedByInterrupt -> [said " ended"]
         EndedByTerm -> [said " ended"]
-    stays (path, why) = "worktree " <> pathText path <> " stays locked: " <> keptText why
+
+-- | A worktree that stays locked, and why.
+keptLine :: (AbsPath, Kept) -> Text
+keptLine (path, why) = "worktree " <> pathText path <> " stays locked: " <> keptText why
 
 keptText :: Kept -> Text
 keptText = \case

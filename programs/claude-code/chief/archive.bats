@@ -108,6 +108,7 @@ asks_in_text() {
 # The assembled script, its settings as default.nix's toShellVars writes them.
 chief() {
   {
+    echo "sessions_program=/store/claude-sessions"
     echo "claude=(claude) end_seconds=${end_seconds:-10} lock_seconds=${lock_seconds:-5}"
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
@@ -463,6 +464,46 @@ done'
   run --separate-stderr chief archive abc123 --ended gone
 
   refused "archive takes one run"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
+}
+
+@test "--dead hands the sweep to the kernel, its words and exit code chief's" {
+  stub state 'printf "<%s>" "$CHIEF_SESSIONS" "$@"; echo why >&2; exit 1'
+
+  CHIEF_SESSIONS=/tmp/always-idle run --separate-stderr chief archive --dead
+
+  [ "$status $stderr" = "1 why" ] || fail "exit $status: $stderr"
+  [ "$output" = "</store/claude-sessions><chief><archive><--dead>" ] || fail "$output"
+}
+
+@test "--dead beside a run, or beside --ended, is refused" {
+  local beside
+  for beside in "abc123 --dead" "--dead abc123" "--dead --ended gone"; do
+    # shellcheck disable=SC2086 # its words are the arguments
+    run --separate-stderr chief archive $beside
+
+    refused "archive takes one run or --dead alone"
+    [ ! -s "$CALLS" ] || fail_showing "$CALLS" "$beside: the kernel was asked"
+  done
+}
+
+@test "--dead holds the lock while the kernel sweeps, and the kernel does not get it" {
+  stub state '[ ! -e /dev/fd/9 ] || echo "state holds the lock"
+flock -n "$XDG_STATE_HOME/chief/start.lock" true || echo "the lock is held"'
+
+  run --separate-stderr chief archive --dead
+
+  [ "$output" = "the lock is held" ] || fail "$output $stderr"
+}
+
+@test "--dead is refused while a start keeps the lock" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  exec 8>"$XDG_STATE_HOME/chief/start.lock"
+  flock 8
+
+  lock_seconds=0 run --separate-stderr chief archive --dead 8>&-
+
+  refused "another chief command still runs"
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }
 

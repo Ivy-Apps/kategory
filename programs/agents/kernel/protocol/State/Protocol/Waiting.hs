@@ -34,6 +34,7 @@ module State.Protocol.Waiting (
     RelayedBy (..),
     Askable (..),
     askable,
+    unmoved,
     unreadRuns,
 
     -- * The report
@@ -49,6 +50,8 @@ module State.Protocol.Waiting (
     overRowsKept,
     usersPrs,
     readyPrs,
+    usersRoots,
+    treeActivity,
     rootOf,
     leadOf,
     repoOf,

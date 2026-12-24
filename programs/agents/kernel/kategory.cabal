@@ -190,6 +190,7 @@ library protocol
     State.Protocol.ChiefMerge
     State.Protocol.ChiefStart
     State.Protocol.CloseIssue
+    State.Protocol.DeadRuns
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
@@ -618,6 +619,7 @@ library protocol-testlib
     State.Protocol.ChiefArchiveSpec
     State.Protocol.ChiefStartSpec
     State.Protocol.CloseIssueSpec
+    State.Protocol.DeadRunsSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec

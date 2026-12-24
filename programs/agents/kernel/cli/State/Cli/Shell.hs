@@ -90,6 +90,7 @@ import Effects.Random (Random, randomBytes, runRandomIO)
 import Effects.Sessions (
     SessionState (..),
     Sessions,
+    liveSessions,
     runSessionsIO,
     sessionState,
  )
@@ -337,6 +338,7 @@ import State.Protocol.ChiefStart (
  )
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.CloseIssue qualified as CloseIssue
+import State.Protocol.DeadRuns qualified as DeadRuns
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -2899,6 +2901,7 @@ execute steps = \case
     Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
     Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
     Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
+    Chief ArchiveDead -> chiefArchiveDead
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -5034,18 +5037,9 @@ is not safe keeps its lock, and the line says so.
 chiefArchive ::
     (Shell es) => RunId -> Maybe ChiefArchive.Ended -> Eff es (Either Failure Text)
 chiefArchive run ended = runErrorNoCallStack $ do
-    chief <- orStop =<< chiefRunHere
-    (session, launched) <-
-        orStop =<< onLog (\stamp loaded -> ([], known stamp loaded)) chief
+    (session, launched) <- orStop =<< chiefHere
     aim <- orStop . refusedOn targetOf session =<< orStop =<< lineageOf run
-    bound <- traverse memberOf =<< Log.ofSession aim.session
-    let scope = ChiefArchive.scopeOf aim bound launched
-    prs <- traverse (\url -> (url,) <$> prStateOf url) (ChiefArchive.prsToAsk scope)
-    work <-
-        Map.fromList
-            <$> traverse
-                (\place -> (place.path,) <$> localWorkAt (mergedHeads prs) place)
-                (ChiefArchive.placesToCheck scope)
+    (scope, prs, work) <- toEnd launched aim
     case ended of
         Nothing ->
             orStop
@@ -5054,27 +5048,156 @@ chiefArchive run ended = runErrorNoCallStack $ do
                     ((<> "\n") . ChiefArchive.passJson)
                     (ChiefArchive.gate scope prs work)
                 )
-        Just gone -> (<> "\n") <$> afterEnd scope work gone.how
+        Just gone ->
+            (<> "\n") . ChiefArchive.outputLine scope gone.how <$> afterEnd scope work
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
+
+{- | @state chief archive --dead@: every run dead for 'DeadRuns.grace' closed,
+one line each. A failure in one leaves the others to go on.
+-}
+chiefArchiveDead :: (Shell es) => Eff es (Either Failure Told)
+chiefArchiveDead = runErrorNoCallStack $ do
+    (_, launched) <- orStop =<< chiefHere
+    live <- orStop . Bifunctor.first cannotJudge =<< liveSessions
+    members <- traverse memberOf =<< Log.roots
+    at <- Clock.now
+    let dead = DeadRuns.deadRuns at live members
+    told dead . partitionEithers <$> traverse (closing launched) dead.closable
+  where
+    closing launched aim =
+        Bifunctor.first (notClosed aim.named.state.run)
+            <$> outageAware (refusalAware (closeDead launched aim))
+    cannotJudge why =
+        Failure
+            BadInput
+            "no run was closed: whether each session runs is not known"
+            why
+            (pure "end the session it names, then run chief archive --dead again")
+    notClosed run failure =
+        Text.unwords
+            ( Text.words
+                ("failed " <> runIdText run <> ": " <> failure.what <> " - " <> failure.why)
+            )
+            <> "\n"
+    told dead = \case
+        ([], []) ->
+            Said
+                ("no run to close, " <> tshow (length dead.young) <> " dead for less than 24 h\n")
+        ([], done) -> Said (lines' done)
+        (failures, done) ->
+            Partly
+                Outage
+                (lines' done)
+                ( Text.concat failures
+                    <> "fix: run chief archive --dead again: it closes those left\n"
+                )
+    lines' done =
+        foldMap ((<> "\n") . snd) done
+            <> if any ((== DeadRuns.StoppedNow) . fst) done
+                then "fix: to bring one back: chief start revive <run>\n"
+                else ""
+
+{- | One dead run closed, as 'Outcome' says, and its line. Its stop is logged
+last, so the next sweep finishes one cut short. It is read again before each
+write, as its user may have resumed it since it was judged.
+-}
+closeDead ::
+    (Shell es) =>
+    [AgentLaunch] ->
+    ChiefArchive.Target ->
+    Eff es (Either Failure (DeadRuns.Outcome, Text))
+closeDead launched aim = runErrorNoCallStack $ do
+    (scope, prs, work) <- toEnd launched aim
+    found <- orStop =<< lineageOf run
+    let said kept done = (done, DeadRuns.outcomeLine found prs kept done)
+    if DeadRuns.asJudged aim found.logged
+        then do
+            kept <- afterEnd scope work
+            said kept <$> (orStop =<< onLog closed run)
+        else pure (said [] DeadRuns.WentOn)
+  where
+    run = aim.named.state.run
+    closed stamp loaded
+        | DeadRuns.asJudged aim loaded.logged =
+            either
+                (([],) . Left . explainIn loaded.g loaded.state)
+                (Bifunctor.bimap (map (.envelope)) Right)
+                (closedBy stamp loaded)
+        | otherwise = ([], Right DeadRuns.WentOn)
+    closedBy stamp loaded = do
+        (ended, after) <-
+            commit (Stamp stamp.ts stamp.head (Just aim.session)) loaded (endOf loaded)
+        if Fold.over after.state
+            then Right (ended, DeadRuns.WasOver)
+            else do
+                -- By chief's session: a later line of the dead one would undo its end.
+                (stop, _) <-
+                    commit
+                        stamp
+                        after
+                        [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
+                Right (ended <> stop, DeadRuns.StoppedNow)
+    -- A session bound to a later run has its end logged there alone.
+    endOf loaded =
+        [ (Cli, Observed (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+        | aim.session `Set.notMember` Lineage.endedSessions [loaded.logged]
+        ]
+
+-- | Chief's own session, which must be the caller's, and what chief launched.
+chiefHere ::
+    ( Clock :> es
+    , Environment :> es
+    , Error OpenRefusal :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    ) =>
+    Eff es (Either Failure (SessionId, [AgentLaunch]))
+chiefHere =
+    chiefRunHere
+        >>= either (pure . Left) (onLog (\stamp loaded -> ([], known stamp loaded)))
+  where
     known stamp loaded = do
         session <- maybe (Left (notChief Caller.NoSession)) Right stamp.session
         (session, launches (keptEvents loaded)) <$ stillChief stamp loaded
+
+-- | All the target's session leads, with its PRs and its worktrees as they are now.
+toEnd ::
+    (Shell es) =>
+    [AgentLaunch] ->
+    ChiefArchive.Target ->
+    Eff
+        es
+        ( ChiefArchive.Scope
+        , [(Event.Url, ChiefArchive.PrState)]
+        , Map AbsPath ChiefArchive.LocalWork
+        )
+toEnd launched aim = do
+    bound <- traverse memberOf =<< Log.ofSession aim.session
+    let scope = ChiefArchive.scopeOf aim bound launched
+    prs <- traverse (\url -> (url,) <$> prStateOf url) (ChiefArchive.prsToAsk scope)
+    work <-
+        Map.fromList
+            <$> traverse
+                (\place -> (place.path,) <$> localWorkAt (mergedHeads prs) place)
+                (ChiefArchive.placesToCheck scope)
+    pure (scope, prs, work)
+  where
     mergedHeads prs =
         [ (sha, pr.number)
         | (url, ChiefArchive.PrMerged sha) <- prs
         , Just pr <- [prAddress url]
         ]
 
--- | The session's end logged, unless it is, and its worktrees unlocked: what was done, in one line.
+-- | The session's end logged, unless it is, and its worktrees unlocked but these, which stay locked.
 afterEnd ::
     (Shell es) =>
     ChiefArchive.Scope ->
     Map AbsPath ChiefArchive.LocalWork ->
-    ChiefArchive.Ending ->
-    Eff es Text
-afterEnd scope work how = do
+    Eff es [(AbsPath, ChiefArchive.Kept)]
+afterEnd scope work = do
     Monad.unless (ChiefArchive.endLogged scope) $ do
         at <- Clock.now
         -- The time makes a session resumed and ended again a second end.
@@ -5087,7 +5210,7 @@ afterEnd scope work how = do
     theirs <- Map.fromList <$> traverse runsOf (ChiefArchive.sharers scope)
     let decided = ChiefArchive.unlocks scope work uses theirs
     failed <- catMaybes <$> traverse unlocked decided.unlock
-    pure (ChiefArchive.outputLine scope how (decided.kept <> failed))
+    pure (decided.kept <> failed)
   where
     session = ChiefArchive.sessionOf scope
     runsOf sharer =

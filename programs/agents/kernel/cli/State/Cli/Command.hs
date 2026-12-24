@@ -566,6 +566,7 @@ data ChiefStep
     | StartRevive Revive
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
+    | ArchiveDead
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -2160,26 +2161,29 @@ commandInfo steps scope argv =
     chiefArchive =
         sub
             "archive"
-            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees"
-            ( ( \run ended ->
-                    fmap Chief $
-                        ArchiveRun
-                            <$> runId run
-                            <*> sequenceA ended
-              )
-                <$> textArgument "<run>"
-                <*> optional
-                    ( ( \how session ->
-                            Ended
-                                <$> named "--ended" (parseByName endingName) how
-                                <*> sessionIdOf session
-                      )
-                        <$> textOption
-                            "ended"
-                            (choices endingName)
-                            "how the session ended: gone before, interrupted or terminated"
-                        <*> textOption "session" "<id>" "the session that ended"
+            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees. With --dead alone: close every run whose session is gone and that is quiet for 24 h, and say what each leaves"
+            ( Optparse.flag'
+                (Right (Chief ArchiveDead))
+                (Optparse.long "dead" <> Optparse.help "close every dead run")
+                <|> ( \run ended ->
+                        fmap Chief $
+                            ArchiveRun
+                                <$> runId run
+                                <*> sequenceA ended
                     )
+                    <$> textArgument "<run>"
+                    <*> optional
+                        ( ( \how session ->
+                                Ended
+                                    <$> named "--ended" (parseByName endingName) how
+                                    <*> sessionIdOf session
+                          )
+                            <$> textOption
+                                "ended"
+                                (choices endingName)
+                                "how the session ended: gone before, interrupted or terminated"
+                            <*> textOption "session" "<id>" "the session that ended"
+                        )
             )
     relayEnded =
         sub

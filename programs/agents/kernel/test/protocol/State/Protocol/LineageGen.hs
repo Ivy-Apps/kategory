@@ -2,6 +2,7 @@
 module State.Protocol.LineageGen (
     rootOf,
     member,
+    readFrom,
     engineer,
     engineerFrom,
     onRound,
