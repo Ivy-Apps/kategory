@@ -44,7 +44,7 @@ import State.Run.Event (
     AgentRole (..),
     Asking (..),
     Envelope (..),
-    Event (RetaggedSecurity, SpanEnded),
+    Event (RetaggedSecurity),
     Instruction (..),
     Proof (..),
     ProofSource (..),
@@ -54,6 +54,7 @@ import State.Run.Event (
     SpanEnding (..),
     SpanStart (..),
     TokenWord (ReadyWord),
+    endsOf,
     launches,
     spansOf,
     verbatimText,
@@ -231,12 +232,7 @@ opinionsOn question logged =
     | (spanId, start) <- spansOf logged
     , start.role == AgentRole "second-opinion"
     , asksIt start.brief
-    , let ends =
-            [ (line.seq, ending)
-            | line <- logged
-            , SpanEnded ended ending _ _ <- [line.event]
-            , ended == spanId
-            ]
+    , let ends = endsOf logged spanId
     , (at, ending) <- ends
     , Just message <- [saidBy at ending [n | (n, WithHandback _ _) <- ends]]
     ]

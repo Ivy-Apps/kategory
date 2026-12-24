@@ -468,12 +468,7 @@ inChild world calls = do
 
 -- | These calls in the child run 'inChild' started, by the launched run's session.
 byChildsAgent :: IORef World -> IO a -> IO a
-byChildsAgent world calls = do
-    atWorktree world midWorktree
-    exported world "STATE_SESSION" "s2"
-    done <- calls
-    sessionExported world
-    done <$ atWorktree world "/work"
+byChildsAgent world = byOthersSession world midWorktree
 
 -- | A second opinion on the question agrees with the pick these tests give, A.
 agreedOn :: IORef World -> Text -> IO ()

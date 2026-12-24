@@ -69,6 +69,7 @@ module State.Cli.Shell.World (
     addWorktree,
     inOtherRun,
     byOthersAgent,
+    byOthersSession,
     handsOver,
     readied,
     withOrigin,
@@ -1087,12 +1088,17 @@ inOtherRun world calls = do
 
 -- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
 byOthersAgent :: IORef World -> [Text] -> IO [Text]
-byOthersAgent world argv = do
-    atWorktree world "/other"
+byOthersAgent world argv =
+    byOthersSession world "/other" (succeeded =<< state world argv)
+
+-- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
+byOthersSession :: IORef World -> FilePath -> IO a -> IO a
+byOthersSession world top calls = do
+    atWorktree world top
     exported world "STATE_SESSION" "s2"
-    out <- succeeded =<< state world argv
+    done <- calls
     sessionExported world
-    out <$ atWorktree world "/work"
+    done <$ atWorktree world "/work"
 
 -- | The run of this worktree hands 'prUrl' over and finishes.
 handsOver :: IORef World -> IO ()
