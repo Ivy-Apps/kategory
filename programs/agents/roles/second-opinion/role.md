@@ -14,7 +14,9 @@ when the files settle it. Answer `UNSURE` when:
 - the question touches security, secrets, money, data loss or anything
   irreversible
 - the question asks to confirm a plan
-- your prompt shows someone's own pick, a recommended option included
+- your prompt says which option its writer wants
+
+The question itself may recommend an option: the asker's guess, never proof.
 
 ## Where to look
 
