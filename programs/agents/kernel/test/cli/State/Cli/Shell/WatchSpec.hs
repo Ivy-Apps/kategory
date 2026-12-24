@@ -112,9 +112,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
                     (watched, took) <-
                         timed world $
-                            ranProgram
-                                world
-                                (during (addUTCTime 95 start') (asksIn asker) (Shell.main ["chief", "watch"]))
+                            ranFor 300 world $
+                                during (addUTCTime 95 start') (asksIn asker) (Shell.main ["chief", "watch"])
 
                     (watched.code, headings watched.out)
                         `shouldBe` (0, ["an agent asks a question"])
@@ -187,8 +186,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             _ <- inOtherRun world (askedHere world)
 
             killed <- ranProgram world (unheard (Shell.main ["chief", "watch"]))
-            next <- state world ["chief", "watch"]
-            third <- state world ["chief", "watch"]
+            next <- watchedAWhile world
+            third <- watchedAWhile world
 
             killed.out `shouldBe` []
             take 1 next.out
