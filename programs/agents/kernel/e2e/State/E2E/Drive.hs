@@ -15,6 +15,7 @@ module State.E2E.Drive (
     Stopped (..),
     stoppedChildren,
     reopenOf,
+    fleetRun,
     childRun,
     directChild,
     childAtWork,
@@ -294,6 +295,11 @@ stoppedChildren bin hookBin repo tasks = do
 -- | The lead's reopen of this task's stopped child.
 reopenOf :: Text -> [String]
 reopenOf task = ["retry", Text.unpack task, "--reopen", "--why", "the plan holds"]
+
+-- | A fleet run of the user's, bound by the session @s1@.
+fleetRun :: FilePath -> FilePath -> Repo -> IO Text
+fleetRun bin hookBin repo =
+    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
 
 -- | The child run a parent's brief starts for this task, its notes in @dir@ under the repo's root; its id.
 childRun :: FilePath -> Repo -> Text -> FilePath -> Text -> IO Text

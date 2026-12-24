@@ -167,6 +167,7 @@ To look inside a run, or keep what a fresh agent needs:
 | `state show` | prints where the run is and what it holds: step, facts, questions, rulings, gaps |
 | `state dump <run>` | prints the run's raw rows, as JSON Lines: one object per `events` row, every column but `position` (store-internal append order) a key, `data` as stored |
 | `state pending` | prints the questions awaiting an answer |
+| `state answer "<code> <answer>, <code> <answer>" --said "<the user's words>"` | chief only: writes the user's answers into the root runs that asked, then down to each child that asked. A question is named by its code (`state report waiting`) or full qid; with `--other "<answer>"` the text is one answer. Every question is resolved before the first write. It replaces chief's own answer; the user's earlier, different answer stands and the words are logged beside it. `state show` in the run says who decided. The same command again logs nothing new |
 | `state tasks` | prints each request's card, then each child run, with resume advice for a stopped one |
 | `state render mermaid --flow <f>` | prints the flow's graph (the flow, not one run's walk through it) |
 | `state init --goal "<goal>"` | logs `started` with the git top as `worktree` and `origin`'s GitHub `owner/name` as `repo`, then the goal word for word as an `instructed` goal |
