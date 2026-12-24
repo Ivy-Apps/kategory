@@ -76,7 +76,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             kinds watched.out `shouldBe` ["held", "snapshot"]
 
-        it "counts a PR that GitHub does not show" $ \world -> do
+        it "names a PR that GitHub does not show" $ \world -> do
             _ <- handedOver world
             change world (\hub -> hub {pulls = Map.empty})
 

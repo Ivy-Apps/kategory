@@ -105,8 +105,17 @@ spec = describe "State.Protocol.Snapshot" $ do
                                 }
                            ]
 
-        it "counts a PR GitHub does not show, with no row of its own" $
-            let shown = seen NotFound in (shown.pulls, shown.notFound) `shouldBe` ([], 1)
+        it "names a PR GitHub does not show once, however many runs handed it over" $
+            let shown =
+                    snapshot
+                        (at 0)
+                        approver
+                        []
+                        []
+                        [ PullRead (rootOf (led (runId run) start [])) one NotFound
+                        | run <- ["r1", "r2"]
+                        ]
+             in (shown.pulls, shown.notFound) `shouldBe` ([], [one])
 
         it
             "keeps the runs over whose session is open"

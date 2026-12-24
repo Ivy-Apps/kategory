@@ -19,7 +19,7 @@ module State.Protocol.Snapshot (
     watchStep,
 ) where
 
-import Data.List (genericLength)
+import Data.List (nub)
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -56,8 +56,8 @@ data Snapshot = Snapshot
     , over :: [OverRun]
     , pulls :: [PullRow]
     , redMains :: [Repo]
-    , notFound :: Natural
-    -- ^ The PRs handed over that GitHub does not show this account.
+    , notFound :: [Url]
+    -- ^ The PRs handed over that GitHub does not show this account, each once.
     }
     deriving stock (Eq, Show)
 
@@ -104,7 +104,7 @@ snapshot chiefStarted approver members redMains reads' =
             , hasRow (isNews chiefStarted ended pull.owner) state
             ]
         , redMains
-        , notFound = genericLength [() | pull <- reads', NotFound <- [pull.found]]
+        , notFound = nub [pull.url | pull <- reads', NotFound <- [pull.found]]
         }
   where
     ended = endedIn [root | Read root <- members]

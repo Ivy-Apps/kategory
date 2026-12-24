@@ -106,7 +106,7 @@ rows snapshot =
         <> [Just (endingText run.ending) : cellsOf overColumns run | run <- snapshot.over]
         <> [Just (stateName row.state) : cellsOf pullColumns row | row <- snapshot.pulls]
         <> [[Just mainRedKind, Just (repoText repo)] | repo <- snapshot.redMains]
-        <> [[Just "not_found"] | snapshot.notFound > 0]
+        <> [[Just "not_found", Just (urlText url)] | url <- snapshot.notFound]
   where
     noApprover = case snapshot.approver of
         Approver _ -> []
@@ -146,7 +146,7 @@ help =
         <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is blocked or held, and which commit was approved and when words last came with it. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
-    , "not_found: GitHub does not show this account some PR handed over. It has no count: a count that falls would be a new line."
+    , "not_found: url. GitHub does not show this account this PR handed over."
     , "snapshot: the digest for the next watch. It holds "
         <> tshow hashLength
         <> " hex digits for each line printed so far that still stands, or is `"

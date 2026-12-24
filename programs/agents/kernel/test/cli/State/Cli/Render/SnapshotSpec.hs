@@ -45,28 +45,30 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                         ]
                     , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
                     , redMains = [Repo "acme" "api"]
-                    , notFound = 3
+                    , notFound = [prUrl 3, prUrl 2]
                     }
             )
             `shouldBe` [ "approver\tnone\tis the agents' own account\n"
                        , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository\n"
                        , "finished\tr1\tengineer\tacme/api\ta\n"
                        , "main_red\tacme/api\n"
-                       , "not_found\n"
+                       , "not_found\thttps://github.com/acme/api/pull/2\n"
+                       , "not_found\thttps://github.com/acme/api/pull/3\n"
                        , "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?\n"
                        , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
                        , "stopped\tr2\tengineer\t\\N\t\\N\n"
                        ]
 
-    -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of `not_found`.
+    -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of the other line.
     it "names each line in the digest by 8 hex digits of its hash, in order" $
         digestLine
             terminalLines
-            (digestOf (printed quiet {redMains = [Repo "acme" "api"], notFound = 3}))
-            `shouldBe` "snapshot\td1c90f94e2513e2c\n"
+            (digestOf (printed quiet {redMains = [Repo "acme" "api"], notFound = [prUrl 3]}))
+            `shouldBe` "snapshot\t0011dfa2e2513e2c\n"
 
-    it "keeps the line of the PRs not shown when their count changes" $
-        printed quiet {notFound = 2} `shouldBe` printed quiet {notFound = 3}
+    it "prints for a PR not shown a line that no other PR changes" $
+        printed quiet {notFound = [prUrl 2, prUrl 3]}
+            `shouldBe` concat [printed quiet {notFound = [url]} | url <- [prUrl 2, prUrl 3]]
 
     it "says none for the digest of no line" $
         digestLine terminalLines (digestOf (printed quiet))
@@ -125,7 +127,9 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         redMains <- forAll (Gen.shuffle snapshot.redMains)
         questions <- forAll (Gen.shuffle snapshot.questions)
         over <- forAll (Gen.shuffle snapshot.over)
-        printed snapshot {pulls, redMains, questions, over} === printed snapshot
+        notFound <- forAll (Gen.shuffle snapshot.notFound)
+        printed snapshot {pulls, redMains, questions, over, notFound}
+            === printed snapshot
 
     it "adds to the digest for one row more, and keeps what it held" . hedgehog $ do
         snapshot <- forAll genSnapshot
@@ -156,7 +160,7 @@ quiet =
         , over = []
         , pulls = []
         , redMains = []
-        , notFound = 0
+        , notFound = []
         }
 
 -- | A state of each kind that has a row, with each detail it can have.
@@ -182,9 +186,12 @@ pullRow state =
         { state
         , root = root "r1"
         , session = Just (SessionId "a")
-        , url = Url "https://github.com/acme/api/pull/1"
+        , url = prUrl 1
         , head = headSha
         }
+
+prUrl :: Int -> Url
+prUrl number = Url ("https://github.com/acme/api/pull/" <> tshow number)
 
 root :: Text -> Root
 root name = Root (runId name) EngineerFlow (Just (Repo "acme" "api"))
@@ -199,7 +206,7 @@ genPullRow :: Gen PullRow
 genPullRow = do
     row <- pullRow <$> Gen.element shownStates
     number <- Gen.int (Range.linear 1 5)
-    pure row {url = Url ("https://github.com/acme/api/pull/" <> tshow number)}
+    pure row {url = prUrl number}
 
 -- | One in ten has no row: independent lists are seldom all empty at once.
 genSnapshot :: Gen Snapshot
@@ -210,4 +217,5 @@ genSnapshot = Gen.frequency [(1, pure quiet), (9, genRows)]
         redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
         questions <- Gen.subsequence (map question [2, 3])
         over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
-        pure quiet {pulls, redMains, questions, over}
+        notFound <- Gen.subsequence (map prUrl [6 .. 8])
+        pure quiet {pulls, redMains, questions, over, notFound}
