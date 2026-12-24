@@ -262,7 +262,8 @@ relayedAnswers lineage
             by
             newest.line
             at
-        | newest <- sortOn (.line) (Map.elems (newestDecided lineage.logged))
+        | newest <-
+            sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
         , isNothing (pendingAt lineage.state newest.qid)
         , Just by <- [relayedBy newest.decider]
         , Just asking <- [askingOf (keptLines lineage.logged) newest.qid]

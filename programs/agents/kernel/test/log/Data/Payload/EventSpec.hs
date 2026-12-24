@@ -462,6 +462,22 @@ spec = describe "Data.Payload.Event" $ do
                         }
              in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
+    it "reads an instruction about a question as unknown unless it is a rule" $
+        for_ [kind | kind <- [minBound ..], kind /= RuleInstruction] $ \kind ->
+            let row =
+                    eventRow
+                        refused
+                            { event =
+                                Instructed
+                                    ( Instruction
+                                        kind
+                                        (verbatim "K52 B")
+                                        (Just (About (QId (runId "c1") 3) (Chose "B")))
+                                    )
+                                    Nothing
+                            }
+             in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+
     it "decode_is_total: any row decodes, its type and data kept when not known"
         . hedgehog
         $ do

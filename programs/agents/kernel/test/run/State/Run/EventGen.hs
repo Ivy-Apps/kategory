@@ -550,14 +550,15 @@ genWatchdogWait = do
     Gen.just
         (pure (watchdogWait from (addUTCTime (fromInteger lasted / 1000) from) tries got))
 
--- | An instruction of any kind, its words not blank, about a question or none.
+-- | An instruction of any kind, its words not blank, or a rule about a question.
 genInstruction :: Gen Instruction
 genInstruction =
-    Instruction
-        <$> Gen.enumBounded
-        <*> genVerbatim
-        -- Not Gen.maybe: it draws Nothing, the usual case, too rarely.
-        <*> Gen.choice [pure Nothing, Just <$> (About <$> genQId <*> genReply)]
+    Gen.choice
+        [ Instruction <$> Gen.enumBounded <*> genVerbatim <*> pure Nothing
+        , Instruction RuleInstruction
+            <$> genVerbatim
+            <*> (Just <$> (About <$> genQId <*> genReply))
+        ]
 
 -- | An answer given in the run's own session.
 answeredHere :: QId -> Reply -> Above -> Event

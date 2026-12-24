@@ -943,6 +943,7 @@ data ProofSource
 
 {- | What the user told the run to keep to, of this kind, in the user's own
 words, and the question it is about, if chief relayed it as a reply to one.
+Only a rule is about a question: the decoder refuses any other kind.
 -}
 data Instruction = Instruction
     { kind :: InstructionKind

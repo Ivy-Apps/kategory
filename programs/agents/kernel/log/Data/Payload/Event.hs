@@ -18,6 +18,7 @@ module Data.Payload.Event (
     taskStateKind,
 ) where
 
+import Control.Monad (when)
 import Data.Aeson (
     Object,
     Value,
@@ -50,7 +51,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Payload.Upcast (
     Upcasts (..),
     shipped,
@@ -191,6 +192,7 @@ import State.Run.Event (
     Handover (..),
     Harness (..),
     Instruction (..),
+    InstructionKind (RuleInstruction),
     Label (..),
     Link (..),
     Need (..),
@@ -947,13 +949,7 @@ eventDecoders =
         ( "instructed"
         , \obj ->
             Instructed
-                <$> ( Instruction
-                        <$> ( obj .: "instruction_kind"
-                                >>= named "instruction kind" (parseByName instructionKindText)
-                            )
-                        <*> verbatimAt "text" obj
-                        <*> (obj .:? "about" >>= traverse aboutOf)
-                    )
+                <$> instructionOf obj
                 <*> (obj .:? "replaces" >>= traverse ijsonNatural)
         )
     ,
@@ -2585,6 +2581,18 @@ proofSourceOf = tagged "proof source" $ \obj -> \case
             <*> (obj .: "path" >>= pathNamed)
             <*> lineKeyAt obj
     other -> unknownCase "proof source" other
+
+instructionOf :: Object -> Parser Instruction
+instructionOf obj = do
+    kind <-
+        obj .: "instruction_kind"
+            >>= named "instruction kind" (parseByName instructionKindText)
+    text <- verbatimAt "text" obj
+    about <- obj .:? "about" >>= traverse aboutOf
+    when (isJust about && kind /= RuleInstruction) $
+        fail
+            (Text.unpack (instructionKindText kind) <> ": only a rule is about a question")
+    pure (Instruction kind text about)
 
 {- | The question an instruction is about, with the reply it gives, spelled
 as an @answered@ line spells both. An older kernel ignores the key: its fold

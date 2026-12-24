@@ -14,6 +14,7 @@ module State.Cli.Shell.World (
     inWorld,
     hook,
     succeeded,
+    sectionOf,
     askedQId,
     askedWithAdvice,
     fixesOf,
@@ -482,6 +483,14 @@ worktreeOf w =
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.
 headOf :: Int -> Sha
 headOf n = Sha (Text.justifyRight 40 '0' (Text.pack (show n)))
+
+-- | The section of the output titled so, and its indented lines.
+sectionOf :: Text -> [Text] -> [Text]
+sectionOf title = takeSection . dropWhile (/= title)
+  where
+    takeSection = \case
+        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
+        [] -> []
 
 -- | The output of a call that must succeed.
 succeeded :: Ran -> IO [Text]

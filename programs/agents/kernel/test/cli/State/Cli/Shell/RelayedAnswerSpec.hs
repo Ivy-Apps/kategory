@@ -1,11 +1,13 @@
 -- | @state answer@ by chief over the doubles: the user's words, in the runs that asked.
 module State.Cli.Shell.RelayedAnswerSpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson (Value (Null))
 import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, listToMaybe)
 import Data.Text (Text)
@@ -18,11 +20,15 @@ import State.Run.Event (
     Envelope (..),
     Event (Answered),
     ProofSource (InstructedLine),
+    Start (..),
     parseRunId,
     parseVerbatim,
+    runFlowName,
     runIdText,
  )
 import State.Run.EventGen (provenBy)
+import State.Run.Fold (replay, runStart)
+import State.Run.RunGen (flowGraph)
 import Test.Hspec (
     Spec,
     before,
@@ -83,6 +89,27 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (later'.code, last events) `shouldBe` (0, "instructed")
         later'.out
             `shouldSatisfy` any (Text.isInfixOf "beside the answer \"A\", which stands")
+
+    it "answers a question reopened by hand, and its older words are a rule no more" $ \world -> do
+        (_, other) <- asked world
+        let byItsAgent argv = do
+                atWorktree world "/other"
+                exported world "STATE_SESSION" "s2"
+                out <- succeeded =<< state world argv
+                exported world "STATE_SESSION" "s1"
+                out <$ atWorktree world "/work"
+        _ <- byItsAgent ["answer", other, "A"]
+        answeredAt <- last <$> logRowsIn world otherNotes
+        _ <- state world ["answer", other <> " B", "--said", "older words"]
+        _ <- byItsAgent ["void", Text.pack (show answeredAt.seq), "undone"]
+
+        ran <- state world ["answer", other <> " C", "--said", "C"]
+
+        resumed <- byItsAgent ["resume"]
+        (ran.code, map (Text.isPrefixOf "answered: ") ran.out) `shouldBe` (0, [True])
+        ran.out
+            `shouldSatisfy` (not . any (Text.isInfixOf "replacing chief's own answer"))
+        resumed `shouldSatisfy` (not . any (Text.isInfixOf "older words"))
 
     it "takes --other as one answer, never split" $ \world -> do
         (fleet, other) <- asked world
@@ -431,12 +458,13 @@ chiefsAllTheWayDown levels world = do
 newestBelow :: IORef World -> IO [Maybe (Reply, Decider)]
 newestBelow world = traverse newest [notes, midNotes, grandNotes]
   where
-    newest dir =
-        fmap (\one -> (one.reply, one.decider))
-            . listToMaybe
-            . foldMap (Map.elems . newestDecided)
-            . nonEmpty
-            <$> loggedIn world dir
+    newest dir = (newestIn <=< nonEmpty) <$> loggedIn world dir
+    newestIn run = do
+        start <- runStart (NonEmpty.head run).event
+        state' <-
+            either (const Nothing) Just (replay (flowGraph (runFlowName start.flow)) run)
+        one <- listToMaybe (Map.elems (newestDecided state' run))
+        pure (one.reply, one.decider)
 
 usersOwn :: Text -> Maybe (Reply, Decider)
 usersOwn reply = (Chose reply,) . UserSaid <$> parseVerbatim reply

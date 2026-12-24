@@ -385,7 +385,7 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
-import State.Protocol.RelayedAnswer (logWith, toLog)
+import State.Protocol.RelayedAnswer (askerBelow, logWith, toLog)
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.Waiting qualified as Waiting
@@ -4354,8 +4354,8 @@ relayAnswers said answers =
                     ( new
                     , Right
                         ( Right
-                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
-                            , RelayedAnswer.askerBelow run.state.run run.logged relay.question.qid
+                            ( RelayedAnswer.recordedLine relay run.state after (map (.event) new)
+                            , askerBelow run.state.run run.logged relay.question.qid
                             )
                         )
                     )
@@ -4387,7 +4387,7 @@ relayedDown said relay child =
         let (new, untold) = case logged stamp run of
                 Left why -> ([], RelayedAnswer.refusedBelow qid run.state why)
                 Right (events, _) -> (events, "")
-         in (new, Right (untold, RelayedAnswer.askerBelow child run.logged qid))
+         in (new, Right (untold, askerBelow child run.logged qid))
     logged stamp run = do
         RelayedAnswer.heldBelow run.logged qid
         Bifunctor.first
