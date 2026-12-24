@@ -194,7 +194,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
 
 -- | ASCII, as the program escapes the rest.
 genLiveSessions :: Gen LiveSessions
-genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.linear 0 4) session
+genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.constant 0 4) session
   where
     session =
         LiveSession . SessionId
@@ -202,11 +202,11 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.linear 0 4) sessi
             <*> activity
             <*> Gen.maybe line
     activity =
-        Gen.choice
-            [ pure Resting
-            , Asking <$> line
-            , AtDialog <$> line
-            , Working <$> Gen.element ["busy", "shell", "starting"]
+        Gen.frequency
+            [ (1, pure Resting)
+            , (2, Asking <$> line)
+            , (1, AtDialog <$> line)
+            , (1, Working <$> Gen.element ["busy", "shell", "starting"])
             ]
     line = Gen.text (Range.linear 0 12) Gen.ascii
     genPath = absolutePath . ("/work/" <>) <$> Gen.string (Range.linear 1 8) Gen.alphaNum

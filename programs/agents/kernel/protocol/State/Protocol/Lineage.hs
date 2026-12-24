@@ -68,7 +68,10 @@ import State.Run.Fold (ChildId (..), Open (..), RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Effect (..), Standing (..), effectOf)
-import State.Run.Observation (Observation (SessionEnded))
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedByChiefsClose),
+ )
 import State.Run.Trigger (Trigger (..))
 import State.Run.Wake (sinceArmed)
 import State.Run.Work (ChildRun (..))
@@ -474,10 +477,10 @@ endClosedIn :: NonEmpty Envelope -> SessionId -> Bool
 endClosedIn logged session =
     any isClosing (find ((== Just session) . (.session)) (NonEmpty.reverse logged))
 
--- | The end of a session as chief closes its dead run. A harness's, and an archive's, has a hook's source.
+-- | The end of a session as chief closes its dead run.
 isClosing :: Envelope -> Bool
-isClosing line = case (line.source, line.event) of
-    (Cli, Observed (SessionEnded _ _)) -> True
+isClosing line = case line.event of
+    Observed (SessionEnded reason _) -> reason == EndedByChiefsClose
     _ -> False
 
 -- | Each end of a session this log holds, and its seq.

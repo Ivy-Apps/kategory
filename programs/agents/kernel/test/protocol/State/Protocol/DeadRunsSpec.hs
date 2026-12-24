@@ -2,24 +2,22 @@ module State.Protocol.DeadRunsSpec (spec) where
 
 import Data.Foldable (traverse_)
 import Data.List (intersect)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.FlowName (LedFlow (..))
-import State.Protocol.ChiefArchive (leaderOf)
 import State.Protocol.DeadRuns
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     at,
+    closedByChief,
     later,
     led,
     live,
+    logging,
     note,
-    readFrom,
     rootOf,
     running,
     sessionEnd,
@@ -30,23 +28,20 @@ import State.Protocol.LiveSessions (
     LiveSessions,
  )
 import State.Run.Event (
-    Envelope (..),
-    Event (SelfResumed, SessionStarted, Stopped),
+    Event (SelfResumed, SessionStarted),
     Harness (..),
     Session (Session),
     SessionId (..),
-    Stop (..),
-    StopCause (ClosedByChief),
  )
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (absolutePath, inSession, lineOf, runId, start)
+import State.Run.EventGen (absolutePath, runId, start)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (RunId, runIdText)
 import State.Run.RunGen (childLead)
 import State.Run.SelfResume (SelfResume (Revived))
 import State.Run.Trigger (StartSource (Clear), Trigger (ByHarness, ByInit))
 import State.Show (tshow)
-import State.Step.Artifact (RunFlow (Leads), runFlowName)
+import State.Step.Artifact (RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -165,7 +160,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog
         $ do
-            shapes <- forAll (Gen.list (Range.linear 0 6) genShape)
+            shapes <- forAll (Gen.list (Range.constant 0 6) genShape)
             let dead = sweep shapes (membersOf shapes)
                 (closable', young') = named dead
             cover 10 "one to close" (not (null closable'))
@@ -402,35 +397,8 @@ startedBy trigger transcript =
             Nothing
         )
 
--- | These runs as chief closes them: the session's end logged, then its own stop.
+-- | Those of these runs as chief closes them.
 closedIn :: [RunId] -> [Member] -> [Member]
-closedIn runs = map (onlyIf runs (stoppedMember . endedMember))
-
-onlyIf :: [RunId] -> (Member -> Member) -> Member -> Member
-onlyIf runs change root
-    | (rootOf root).state.run `elem` runs = change root
-    | otherwise = root
-
-endedMember :: Member -> Member
-endedMember root = foldr (`logging` sessionEnd) root (leaderOf (rootOf root).logged)
-
-stoppedMember :: Member -> Member
-stoppedMember root
-    | over = root
-    | otherwise =
-        logging
-            (SessionId "chief")
-            (Stopped (Stop ClosedByChief "its session is gone"))
-            root
-  where
-    over = or [True | Stopped _ <- map (.event) (NonEmpty.toList (rootOf root).logged)]
-
--- | One more line, by this session, at the time of the sweep.
-logging :: SessionId -> Event -> Member -> Member
-logging session event root = readFrom name (lineage.logged <> (line :| [])) lineage.children
-  where
-    lineage = rootOf root
-    name = runFlowName lineage.state.start.flow
-    newest = NonEmpty.last lineage.logged
-    line =
-        (inSession session (lineOf lineage.state.run (newest.seq + 1) event)) {ts = now}
+closedIn runs =
+    map $ \root ->
+        if (rootOf root).state.run `elem` runs then closedByChief root else root

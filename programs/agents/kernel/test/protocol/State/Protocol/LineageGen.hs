@@ -13,6 +13,7 @@ module State.Protocol.LineageGen (
     sessionBy,
     sessionEnd,
     closedByChief,
+    logging,
     later,
     finished,
     stopped,
@@ -34,6 +35,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
+import State.Protocol.ChiefArchive (leaderOf)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LiveSessions (
     Activity,
@@ -54,15 +56,15 @@ import State.Run.EventGen (
     runId,
     start,
  )
-import State.Run.Fold (replay)
+import State.Run.Fold (RunState (..), replay)
+import State.Run.Fold qualified as Fold (over)
 import State.Run.Observation (
     Observation (SessionEnded),
-    SessionEndReason (EndedByLogout),
+    SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
 import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
-import State.Show (tshow)
 import State.Step.Artifact (urlText)
 import State.Step.Ship (Outcome (GapsDone, ReadyDone))
 
@@ -104,11 +106,7 @@ led of' from events =
     logged =
         (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))
             : events
-    by n (session, event) = inSession session (lineOf of' n event) {source = sourceOf n event}
-    -- A hook sees what is observed, a session's end too.
-    sourceOf n = \case
-        Observed _ -> Hook (Digest (tshow n))
-        _ -> Cli
+    by n (session, event) = inSession session (lineOf of' n event)
 
 -- | The session that leads a run of 'led'.
 leadSession :: SessionId
@@ -126,14 +124,28 @@ sessionBy trigger =
 sessionEnd :: Event
 sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
 
--- | The run once chief closed it, dead: the end of 'leadSession' is its last line.
+-- | The run as chief closes it, dead: the end of the session that leads it, then a stop unless it was over.
 closedByChief :: Member -> Member
-closedByChief root = Read lineage {logged = lineage.logged <> pure end}
+closedByChief root
+    | Fold.over (rootOf root).state = ended
+    | otherwise =
+        logging
+            (SessionId "chief")
+            (Stopped (Stop ClosedByChief "its session is gone"))
+            ended
+  where
+    ended = foldr (`logging` closing) root (leaderOf (rootOf root).logged)
+    closing = Observed (SessionEnded EndedByChiefsClose Nothing)
+
+-- | One more line, by this session, a second after the last.
+logging :: SessionId -> Event -> Member -> Member
+logging session event root = readFrom name (lineage.logged <> pure line) lineage.children
   where
     lineage = rootOf root
+    name = runFlowName lineage.state.start.flow
     newest = NonEmpty.last lineage.logged
-    end =
-        (inSession leadSession (lineOf newest.run (newest.seq + 1) sessionEnd))
+    line =
+        (inSession session (lineOf newest.run (newest.seq + 1) event))
             { ts = addUTCTime 1 newest.ts
             }
 

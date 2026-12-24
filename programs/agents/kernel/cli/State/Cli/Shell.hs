@@ -4734,10 +4734,20 @@ chiefOpen named = runErrorNoCallStack $ do
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
 openPulls repos =
-    try (Gh.graphql (openPrsQuery repos)) <&> \answer ->
-        either (Open.NoAnswer . Text.strip) Open.Answered $
+    either Open.NoAnswer Open.Answered
+        <$> gitHubTells (openPrsQuery repos) (parseOpenPrs repos)
+
+-- | GitHub's answer to this query as it parses, or why there is none.
+gitHubTells ::
+    (Gh :> es) =>
+    Gather.GraphQl ->
+    (Aeson.Value -> Either String answer) ->
+    Eff es (Either Text answer)
+gitHubTells query parse =
+    try (Gh.graphql query) <&> \answer ->
+        Bifunctor.first Text.strip $
             Bifunctor.first (\(Gh.GhOutage why) -> why) answer
-                >>= Bifunctor.first Text.pack . parseOpenPrs repos
+                >>= Bifunctor.first Text.pack . parse
 
 {- | Every root run of the store, as read at this position, when chief's own
 started, and each agent a fleet run launched.
@@ -4817,12 +4827,10 @@ readPulls runs known prs = do
     traverse (traverse pullRead . Reads.replied named known prs) replies
   where
     asked repo query =
-        (repo,) <$> do
-            answer <- try (Gh.graphql query.request)
-            orStop
-                . Bifunctor.first (\why -> Artifact.repoText repo <> ": " <> Text.strip why)
-                $ Bifunctor.first (\(Gh.GhOutage why) -> why) answer
-                    >>= Bifunctor.first Text.pack . parsePulls query.numbers
+        fmap (repo,)
+            . orStop
+            . Bifunctor.first ((Artifact.repoText repo <> ": ") <>)
+            =<< gitHubTells query.request (parsePulls query.numbers)
     pullRead ::
         (Sessions :> es) =>
         ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
@@ -5197,7 +5205,9 @@ closeDead launched aim = runErrorNoCallStack $ do
                         [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
                 Right (ended <> stop, DeadRuns.StoppedNow)
     endOf loaded =
-        [ (Cli, Observed (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+        [ ( Cli
+          , Observed (Observation.SessionEnded Observation.EndedByChiefsClose Nothing)
+          )
         | not (Lineage.endClosedIn loaded.logged aim.session)
         ]
 

@@ -198,13 +198,17 @@ errorKindText = \case
     OutputLimit -> "output_limit"
     UnknownError -> "unknown"
 
--- | Why a session ended: the user cleared it, resumed another, logged out or exited, or else.
+{- | Why a session ended: the user cleared it, resumed another, logged out or
+exited, or else. The last no harness gives: chief's close of a run whose session
+was gone.
+-}
 data SessionEndReason
     = EndedByClear
     | EndedByResume
     | EndedByLogout
     | EndedByExit
     | EndedOtherwise
+    | EndedByChiefsClose
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | As the log spells it.
@@ -215,6 +219,7 @@ sessionEndReasonText = \case
     EndedByLogout -> "logged_out"
     EndedByExit -> "exited"
     EndedOtherwise -> "other"
+    EndedByChiefsClose -> "closed_by_chief"
 
 {- | One wait of the watchdog: from its first failed attempt to the reply
 that ended it, how many attempts failed, and the HTTP status the last one
