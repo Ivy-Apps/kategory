@@ -1,4 +1,4 @@
-{- | @state chief start new@ over the doubles: the JSON it prints and the
+{- | @state chief start new@ and @round@ over the doubles: the JSON it prints and the
 worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
@@ -19,7 +19,9 @@ import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
 import Data.Text (Text)
+import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Doubles.FileSystem (Disk (..))
 import Doubles.Git (Checkouts (..))
 import Effects.Git (HeadAt (..), LockReason (..))
 import Hedgehog (annotateShow, forAll, (===))
@@ -29,8 +31,11 @@ import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell.World
 import State.Protocol.ChiefStart (
     Role (EngineerRole),
+    RoundPr (..),
     leadOf,
     newPrompt,
+    parseRoundPr,
+    prQuery,
     promptText,
  )
 import State.Run.Event (Branch (..), SessionId (..), parseVerbatim)
@@ -310,8 +315,134 @@ spec = describe "state chief start over the doubles" $ do
                                , before'
                                )
 
+        describe "state chief start round" $ do
+            it "places origin's head branch, locked, and prints the round's start" $ \world -> do
+                brief <- briefed world
+                onGitHub world "OPEN" "acme/widget"
+
+                ran <- state world (roundOf brief)
+
+                placed <- made world
+                ( ran.code
+                    , printed "worktree" ran
+                    , printed "dead" ran
+                    , Text.lines <$> printed "prompt" ran
+                    , placed
+                    )
+                    `shouldBe` ( 0
+                               , Just leftover
+                               , Just ([] :: [Text])
+                               , Just
+                                    [ "/engineer"
+                                    , "Base: main"
+                                    , "Round on PR: " <> prUrl
+                                    , "state init --notes /tmp/engineer-acme-widget-fix-a-00010203/ --pr "
+                                        <> prUrl
+                                        <> " --goal 'fix the parser'"
+                                    , "Your brief, to read before you plan: state artifact show " <> brief
+                                    ]
+                               , onHead [Text.unpack leftover] (Text.unpack leftover)
+                               )
+
+            it "reuses the standing worktree of the head, naming the session launched there" $ \world -> do
+                brief <- briefed world
+                onGitHub world "OPEN" "acme/widget"
+                headAt world "/other"
+                addWorktree world "/other"
+                _ <- succeeded =<< state world (launchOf "s7")
+
+                ran <- state world (roundOf brief)
+
+                placed <- made world
+                (printed "worktree" ran, printed "dead" ran, placed)
+                    `shouldBe` (Just ("/other" :: Text), Just ["s7" :: Text], onHead ["/other"] "/other")
+
+            it "makes a gone worktree of the head anew, its record dropped" $ \world -> do
+                brief <- briefed world
+                onGitHub world "OPEN" "acme/widget"
+                headAt world "/other"
+                addWorktree world "/other"
+                modifyIORef' world $ \w ->
+                    let disk = w.disk
+                     in w {disk = disk {dirs = Set.difference disk.dirs (Set.fromList ["/other", "/other/.git"])}}
+
+                ran <- state world (roundOf brief)
+
+                placed <- made world
+                (printed "worktree" ran, placed)
+                    `shouldBe` (Just leftover, onHead [Text.unpack leftover] (Text.unpack leftover))
+
+            it "refuses the PR of a run that is not over, naming its revive, but not chief's own" $ \world -> do
+                brief <- briefed world
+                onGitHub world "OPEN" "acme/widget"
+                _ <- succeeded =<< state world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+                addWorktree world "/other"
+                cdInto world "/other"
+                run <- startedIn world ["--notes", "/theirs", "--pr", prUrl]
+                cdInto world "/work"
+                before' <- made world
+
+                refused <- refusal world "" (roundOf brief)
+
+                refused
+                    `shouldBe` ( onPr ("run " <> run <> " has it and is not over: message its session")
+                               , ["chief start revive " <> run <> "  # when its session is dead"]
+                               )
+                made world `shouldReturn` before'
+                cdInto world "/other"
+                _ <- succeeded =<< state world ["stop", "done"]
+                cdInto world "/work"
+                again <- state world (roundOf brief)
+                again.code `shouldBe` 0
+
+            it "refuses a caller that is not chief as check does, making nothing" $ \world -> do
+                brief <- briefed world
+                onGitHub world "OPEN" "acme/widget"
+                exported world "STATE_SESSION" "s2"
+                before' <- made world
+
+                checked <- refusal world "" ["chief", "check"]
+                refused <- refusal world "" (roundOf brief)
+
+                refused `shouldBe` checked
+                made world `shouldReturn` before'
+
+            for_
+                [ ("a merged PR", "MERGED", "acme/widget", "it is merged: a round needs an open PR")
+                ,
+                    ( "a fork's PR"
+                    , "OPEN"
+                    , "x/widget"
+                    , "its head is in x/widget: a round needs it in the PR's own repository"
+                    )
+                ]
+                $ \(name, standing, from, why) -> it ("refuses " <> name) $ \world -> do
+                    brief <- briefed world
+                    onGitHub world standing from
+
+                    refused <- refusal world "" (roundOf brief)
+
+                    refused `shouldBe` (onPr why, ["chief start round --help"])
+
+            it "refuses a PR of another repository" $ \world -> do
+                brief <- briefed world
+
+                (said, _) <-
+                    refusal world "" (replacing "--pr" "https://github.com/acme/api/pull/7" (roundOf brief))
+
+                said
+                    `shouldBe` "state chief: --pr https://github.com/acme/api/pull/7 - --repo is of acme/widget: name a directory of the PR's repository"
+
+            it "fails, exit 1, when GitHub gives no answer" $ \world -> do
+                brief <- briefed world
+
+                ran <- state world (roundOf brief)
+
+                (ran.code, take 1 ran.err)
+                    `shouldBe` (1, [onPr "gh api graphql: HTTP 502: Bad Gateway"])
+
         describe "its help" $
-            for_ [["start", "--help"], ["start", "new", "--help"]] $ \asked ->
+            for_ [["start", "--help"], ["start", "new", "--help"], ["start", "round", "--help"]] $ \asked ->
                 it ("prints on stdout, exit 0: " <> Text.unpack (Text.unwords asked)) $ \world -> do
                     ran <- state world ("chief" : asked)
 
@@ -416,6 +547,58 @@ newOf brief =
     ]
         <> ["--role", "engineer", "--title", "fix it", "--brief", brief]
         <> ["--goal", "fix the parser", "--fuel", "low"]
+
+prUrl :: Text
+prUrl = "https://github.com/acme/widget/pull/7"
+
+-- | A refusal's words about 'prUrl'.
+onPr :: Text -> Text
+onPr why = "state chief: --pr " <> prUrl <> " - " <> why
+
+roundOf :: Text -> [Text]
+roundOf brief =
+    ["chief", "start", "round", "--repo", "/work", "--pr", prUrl]
+        <> ["--title", "fix it", "--brief", brief, "--goal", "fix the parser"]
+
+-- | GitHub shows 'prUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
+onGitHub :: IORef World -> Text -> Text -> IO ()
+onGitHub world standing from = modifyIORef' world $ \w ->
+    w
+        { graphql = [(prQuery (fromJust (parseRoundPr prUrl)).address, reply)]
+        , originBranches = w.originBranches <> [Branch "fix/a"]
+        }
+  where
+    reply =
+        object ["data" .= object ["repository" .= object ["pullRequest" .= pr]]]
+    pr =
+        object
+            [ "state" .= standing
+            , "headRefName" .= ("fix/a" :: Text)
+            , "baseRefName" .= ("main" :: Text)
+            , "headRepository" .= object ["nameWithOwner" .= from]
+            ]
+
+-- | The worktree at this top is on @fix/a@.
+headAt :: IORef World -> FilePath -> IO ()
+headAt world top = modifyIORef' world $ \w ->
+    w
+        { checkouts =
+            w.checkouts
+                { heads = Map.singleton top (OnBranch (Branch "fix/a"))
+                , branches = [Branch "fix/a"]
+                }
+        }
+
+-- | What 'made' reads once these worktrees are git's and this one is on @fix/a@, locked by chief.
+onHead :: [FilePath] -> FilePath -> ([FilePath], Checkouts)
+onHead tops top =
+    ( tops
+    , Checkouts
+        { heads = Map.singleton top (OnBranch (Branch "fix/a"))
+        , locks = Map.singleton top (LockReason "chief")
+        , branches = [Branch "fix/a"]
+        }
+    )
 
 -- | The launch of 'newOf' logged as this session's.
 launchOf :: Text -> [Text]
