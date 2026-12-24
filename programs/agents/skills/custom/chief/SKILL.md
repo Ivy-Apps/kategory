@@ -67,8 +67,9 @@ The digest is the last cell of the `snapshot` line. How a watch ends:
 | no digest, as after a handover | `chief watch` with none prints every row |
 
 Read no transcript and no full report, and never poll. An `unreadable`,
-`not_found` or `approver none` row: tell the user once. With `approver none`
-nothing can merge.
+`not_found` or `approver none` row: tell the user once. `approver none` means
+`/etc/kategory/approver`, the file with the approver's GitHub login, is missing
+here, and nothing can merge. Only the user sets it: look no further.
 
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
@@ -158,13 +159,16 @@ no helper at the spawn cap or near a handover: one at work blocks it.
 
 ## Handover
 
-- Hand over near 150k tokens, with `--reason user`: the user set this limit.
+- Hand over near 150k tokens, a limit the user set, or when the user asks:
+  `state handover --reason user --summary "<where it stands>" --next "<step>"`.
 - From there spawn nothing. Let the helpers at work hand back first.
 - Just before it, write one note of what you told whom, as
   `<kind> <url> <head>` per line. A message repeated after a crash is harmless.
 - When it is refused for a missing goal, run its fix line with the user's words
   in single quotes, then rerun it.
-- Once it is recorded, start the successor `state next` names. Do nothing more.
+- Once it is recorded, run the launch line it ends with. When it prints only
+  `resume with:`, no successor starts: tell the user to open a new session in
+  this folder with `/chief resume <run>`. Do nothing more.
 - Relays stop at 50 handovers. Tell the user before: `/chief resume <run>`
   goes on.
 

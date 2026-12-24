@@ -5,11 +5,12 @@ Contents: Clear or not, The agent, The brief, Start it, Traps.
 ## Clear or not
 
 **Clear**, such as "bump the versions in nixos": launch at once, with no
-researcher. Tell the user one short line, never the brief.
+researcher.
 
 **Facts or intent missing**, such as "take the best of two repos":
 
-1. Note the request. Spawn one researcher per question (Reads by a researcher).
+1. Note the request. Spawn one researcher per repo to read, side by side (Reads
+   by a researcher). You compare their findings.
 2. Ask the user only what research left open, one question at a time. Log each
    reply as `instructed`.
 3. Launch.
@@ -89,7 +90,8 @@ chief start revive <run>
   state sql "SELECT data FROM events WHERE run_id = '<run>' AND type = 'instructed' ORDER BY seq LIMIT 1"
   ```
 
-Tell the user one line: the title and the repo.
+Your text to the user is then one line: the title and the repo. Leave out what
+comes next and what you told them before.
 
 ## Traps
 
