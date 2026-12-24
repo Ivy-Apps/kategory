@@ -107,6 +107,7 @@ chief() {
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
     echo "source '$BATS_TEST_DIRNAME/archive.sh'"
+    echo "source '$BATS_TEST_DIRNAME/admin.sh'"
     echo "source '$BATS_TEST_DIRNAME/chief.sh'"
     echo 'main "$@"'
   } >"$WORK/chief"

@@ -10,11 +10,16 @@
   claude,
   # claude-sessions, which tells whether a session runs.
   sessions,
+  # The folder `chief admin` opens its session in, or null: then it opens none.
+  adminFolder ? null,
 }:
 
 let
   shellCheck = import ../../shell-check { inherit pkgs; };
 in
+assert lib.assertMsg (
+  adminFolder == null || (lib.isString adminFolder && lib.hasPrefix "/" adminFolder)
+) "adminFolder is not null or an absolute path in a string";
 shellCheck.writeShellApplication {
   name = "chief";
   runtimeInputs = [
@@ -31,6 +36,8 @@ shellCheck.writeShellApplication {
     (lib.toShellVars {
       inherit claude;
       sessions_program = lib.getExe sessions;
+      # Empty for null.
+      admin_folder = toString adminFolder;
       # How long a command waits for the one before it.
       lock_seconds = 60;
       # How long a started session gets to show as running: 0.3 to 0.8 s
@@ -43,6 +50,7 @@ shellCheck.writeShellApplication {
     (shellCheck.fragment ../relay/trust.sh)
     (shellCheck.fragment ../relay/session.sh)
     (shellCheck.fragment ./archive.sh)
+    (shellCheck.fragment ./admin.sh)
     (shellCheck.fragment ./chief.sh)
     ''main "$@"''
   ];
