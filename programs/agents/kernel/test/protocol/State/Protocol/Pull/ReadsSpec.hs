@@ -19,8 +19,9 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Protocol.Pull.Reads, the pace of a watch" $ do
-    it "asks for the repository that waited longest, and for each once in 60 seconds" $
-        callsIn 130 [] both
+    it
+        "asks for the repository that waited longest, and for each once in 60 seconds"
+        $ callsIn 130 [] both
             `shouldBe` [ (0, Pulls api)
                        , (10, Pulls web)
                        , (60, Pulls api)
@@ -29,10 +30,12 @@ spec = describe "State.Protocol.Pull.Reads, the pace of a watch" $ do
                        , (130, Pulls web)
                        ]
 
-    it "waits twice as long after each failure in a row, 5 minutes at most, and a minute after an answer" $
-        [ after
-        | (after, Pulls _) <- callsIn 1450 (replicate 6 (Fails (at 0)) <> [Tells, Fails (at 0)]) (take 1 both)
-        ]
+    it
+        "waits twice as long after each failure in a row, 5 minutes at most, and a minute after an answer"
+        $ [ after
+          | (after, Pulls _) <-
+                callsIn 1450 (replicate 6 (Fails (at 0)) <> [Tells, Fails (at 0)]) (take 1 both)
+          ]
             `shouldBe` [0, 60, 180, 420, 720, 1020, 1320, 1380, 1440]
 
     it "asks for the limit after a failure, then nothing until it resets" $
@@ -43,20 +46,33 @@ spec = describe "State.Protocol.Pull.Reads, the pace of a watch" $ do
         callsIn 80 [Fails (at 11)] both
             `shouldBe` [(0, Pulls api), (10, Limit), (70, Pulls web), (80, Pulls api)]
 
-    it "never asks before a limit resets, nor twice in a minute for one repository" . hedgehog $ do
-        answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
-        let calls = callsIn 7200 answers both
-            queries = [(after, asked) | (after, Pulls asked) <- calls]
-            -- Each query with its answer, those past the list told.
-            answers' = zip queries (answers <> repeat Tells)
-            resets = [(after, diffUTCTime reset (at 0)) | ((after, _), Fails reset) <- answers']
-            gaps asked = let times = [after | (after, repo') <- queries, repo' == asked] in zipWith (-) (drop 1 times) times
-            early = [(after, reset) | (after, _) <- queries, (failed, reset) <- resets, failed < after, after < reset]
-        annotateShow calls
-        cover 30 "a limit spent for long" (any (\(failed, reset) -> reset > failed + 600) resets)
-        cover 30 "failures in a row" (length resets > 3)
-        early === []
-        assert (all (>= 60) (gaps api <> gaps web))
+    it "never asks before a limit resets, nor twice in a minute for one repository"
+        . hedgehog
+        $ do
+            answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
+            let calls = callsIn 7200 answers both
+                queries = [(after, asked) | (after, Pulls asked) <- calls]
+                -- Each query with its answer, those past the list told.
+                answers' = zip queries (answers <> repeat Tells)
+                resets = [(after, diffUTCTime reset (at 0)) | ((after, _), Fails reset) <- answers']
+                gaps asked =
+                    let times = [after | (after, repo') <- queries, repo' == asked]
+                     in zipWith (-) (drop 1 times) times
+                early =
+                    [ (after, reset)
+                    | (after, _) <- queries
+                    , (failed, reset) <- resets
+                    , failed < after
+                    , after < reset
+                    ]
+            annotateShow calls
+            cover
+                30
+                "a limit spent for long"
+                (any (\(failed, reset) -> reset > failed + 600) resets)
+            cover 30 "failures in a row" (length resets > 3)
+            early === []
+            assert (all (>= 60) (gaps api <> gaps web))
 
 data Answer
     = Tells
@@ -91,7 +107,12 @@ callsIn long answers prs =
             Nothing -> ((after, Nothing), (after + 10, reset, left, pace))
             Just AskLimit ->
                 ( (after, Just Limit)
-                , (after + 10, reset, left, limitTold now (if reset > now then Just reset else Nothing) pace)
+                ,
+                    ( after + 10
+                    , reset
+                    , left
+                    , limitTold now (if reset > now then Just reset else Nothing) pace
+                    )
                 )
             Just (AskPulls key asked _) ->
                 let (reset', told) = case left of

@@ -46,11 +46,11 @@ import State.Run.Event (
     Decider (UserSaid),
     Envelope,
     Event (Chief, Forwarded, HandedOver, Observed, TaskDropped, TaskMoved),
-    TaskState (InReview),
     Handover (..),
     HandoverReason (Context),
     SessionId (..),
     StateName (..),
+    TaskState (InReview),
  )
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (
@@ -62,12 +62,12 @@ import State.Run.EventGen (
     start,
     verbatim,
  )
-import State.Run.RunGen (refTo)
 import State.Run.Id (Digest (..), Key (Main))
 import State.Run.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored),
  )
+import State.Run.RunGen (refTo)
 import State.Run.Trigger (Trigger (ByInit))
 import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -248,17 +248,18 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [[AgentAtWork, PrMergedUntold], [AgentAtWork], [LostOther]]
 
-        it "tells of a 10x's merged PR though it moved since for a sibling task, none once it is over" $
-            [ kinds
-                (hours 1)
-                (alive Resting)
-                [root]
-                [ (pull (Merged (at 20)))
-                    { read = PullRead (rootOf root) one (Found headSha (Merged (at 20)))
-                    }
-                ]
-            | root <- [by10x [], later 60 (by10x []), later 60 (by10x [stopped])]
-            ]
+        it
+            "tells of a 10x's merged PR though it moved since for a sibling task, none once it is over"
+            $ [ kinds
+                    (hours 1)
+                    (alive Resting)
+                    [root]
+                    [ (pull (Merged (at 20)))
+                        { read = PullRead (rootOf root) one (Found headSha (Merged (at 20)))
+                        }
+                    ]
+              | root <- [by10x [], later 60 (by10x []), later 60 (by10x [stopped])]
+              ]
                 `shouldBe` [ [AgentAtWork, PrMergedUntold]
                            , [AgentAtWork, PrMergedUntold]
                            , [AgentAtWork, RunStoppedEarly]
@@ -286,7 +287,16 @@ spec = describe "State.Protocol.Inbox" $ do
             visible wait [by chief' (Acted act (pure (keyOf item)))] item === False
 
         it "wakes for a PR someone is to act on, not for one that waits or is gone" $
-            [ (state, map (.kind) (openAt (at 30) chief' [] (items (at 30) (alive Resting) [owner (ready one)] [pull state])))
+            [ ( state
+              , map
+                    (.kind)
+                    ( openAt
+                        (at 30)
+                        chief'
+                        []
+                        (items (at 30) (alive Resting) [owner (ready one)] [pull state])
+                    )
+              )
             | state <- map fst wakes <> silent
             ]
                 `shouldBe` (map (fmap pure) wakes <> map (,[]) silent)

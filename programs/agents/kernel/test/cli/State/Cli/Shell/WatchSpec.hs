@@ -5,7 +5,8 @@ import Control.Monad (replicateM, (<=<))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef, readIORef)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -16,30 +17,59 @@ import Effectful.Exception (throwIO)
 import Effects.Clock (Clock (..), now)
 import Effects.Console (Console (Out))
 import Effects.Gh (RateLimit (..))
-import Effects.Log (Log (Roots))
+import Effects.Log (Log (LastPosition, Roots, RootsMovedSince), Position (..))
 import Effects.Log qualified as RunLog
 import Effects.Sessions (Sessions (Live))
+import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
 import State.Protocol.LineageGen qualified as LineageGen
-import State.Protocol.LiveSessions (Activity (Working))
+import State.Protocol.LiveSessions (
+    Activity (Resting, Working),
+    Listing (Whole),
+ )
 import State.Protocol.Pull hiding (PullState (..))
-import State.Protocol.PullGen (agent, blocked, check)
-import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..), Reply (Chose))
+import State.Protocol.PullGen (
+    agent,
+    approvable,
+    approval,
+    approver,
+    blocked,
+    check,
+    says,
+ )
+import State.Protocol.PullGen qualified as PullGen (at)
+import State.Run.Ask (
+    Above (TheUser),
+    Kind (Pick),
+    Link (Direct),
+    Parent (..),
+    Principal (..),
+    QId (..),
+    Reply (Chose),
+ )
 import State.Run.ChiefEvent (Act (Seen), ChiefEvent (..))
 import State.Run.Event (
     Asker (Itself),
     Decider (UserSaid),
     Envelope (..),
-    Event (Chief, Forwarded),
+    Event (Chief, Forwarded, Started),
+    SessionId (..),
+    Shape (OwnPr),
     Source (Cli),
  )
-import State.Run.Event qualified as Event (Event (Answered))
-import State.Run.EventGen (asksWhich, verbatim)
+import State.Run.Event qualified as Event (Event (Answered), Start (..))
+import State.Run.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
+import State.Run.EventGen qualified as EventGen (start)
 import State.Run.Id (RunId, parseRunId)
+import State.Run.Trigger (Trigger (ByInit))
+import System.Exit (ExitCode)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "state chief watch over the doubles" $ before newWorld $ do
@@ -256,11 +286,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         asker <- otherRun world
         inWorld world (asksIn asker)
         open <- state world ["chief", "watch"]
-        chief <- maybe (fail "no run id") pure . parseRunId =<< runOf world
-        shown <-
-            (\events -> [keys | Chief (ItemsShown keys) <- events]) . map (.event)
-                <$> logged world
-        inWorld world (for_ shown (appendsIn chief . const . pure . Chief . Acted Seen))
+        sawAll world
         start' <- (.clock) <$> readIORef world
 
         left <-
@@ -269,6 +295,114 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         headings open.out `shouldBe` ["an agent asks a question"]
         left.out `shouldBe` []
+
+    for_
+        [ ("missing", Nothing, "not named")
+        , ("empty", Just " \n", "not named")
+        , ("malformed", Just "a/b\n", "not one login")
+        , ("of two logins", Just "ana\nbob\n", "not one login")
+        , ("the agents' own login", Just "Acme-Agent\n", "is the agents' own account")
+        ]
+        $ \(name, text, why) ->
+            it ("says nobody can approve with an approver file that is " <> name) $ \world -> do
+                _ <- rested world
+                maybe (removeFile world approverFile) (putFile world approverFile) text
+
+                watched <- watchedAWhile world
+
+                headings watched.out `shouldBe` ["nobody is set to approve PRs"]
+                filter ("  why: " `Text.isPrefixOf`) watched.out `shouldBe` ["  why: " <> why]
+
+    it "wakes for a red default branch, which holds back no approved PR" $ \world -> do
+        _ <- rested world
+        change
+            world
+            (\hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})
+
+        watched <- watchedAWhile world
+
+        headings watched.out `shouldBe` ["a PR is approved", "the main branch is red"]
+
+    for_
+        [
+            ( "a comment"
+            , "the user wrote on a PR"
+            , \o -> o {said = [says approver 200]}
+            , []
+            )
+        ,
+            ( "a request for changes"
+            , "the user wrote on a PR"
+            , \o -> o {opinions = [approval {verdict = WantsChanges}]}
+            , []
+            )
+        ,
+            ( "an approval and words an agent answered"
+            , "a PR is approved"
+            , \o -> o {said = [says agent 201, says approver 200]}
+            , [says agent 301]
+            )
+        ]
+        $ \(name, heading, wrote, reply) ->
+            it ("wakes again for more words of the approver after " <> name <> " chief saw") $ \world -> do
+                _ <- rested world
+                change world (onOpen wrote)
+                first' <- watchedAWhile world
+                sawAll world
+                plan
+                    world
+                    [(90, onOpen (\o -> o {said = reply <> [says approver 300] <> o.said}))]
+
+                (second, took) <- timed world (watchedAWhile world)
+
+                map (headings . (.out)) [first', second] `shouldBe` [[heading], [heading]]
+                took `shouldSatisfy` (>= 90)
+
+    it "wakes for no closed PR, and again once it is back" $ \world -> do
+        _ <- workedOn world
+        change world conflicted
+        open <- watchedAWhile world
+        change world (onPull ClosedUnmerged)
+        plan world [(100, conflicted . onPull (UpForMerge approvable))]
+
+        (back, took) <- timed world (watchedAWhile world)
+
+        map (headings . (.out)) [open, back]
+            `shouldBe` [["a PR has a conflict"], ["a PR has a conflict"]]
+        took `shouldSatisfy` (>= 100)
+
+    it "prints what a watch that reads every run at each tick prints" $ \_ -> hedgehog $ do
+        moves <- forAll (Gen.list (Range.linear 1 8) genMove)
+        cover
+            20
+            "a run begins while it watches"
+            (any (\(tick, _, _, _) -> tick > 0) moves)
+        cover 20 "a child run moves after its root was read" $
+            or
+                [ tick > before'
+                | (tick, root, Just _, _) <- moves
+                , (before', root', _, _) <- moves
+                , root' == root
+                ]
+        cover 10 "a question stays open" (or [True | (_, _, _, Asks) <- moves])
+
+        (cached, full) <- evalIO $ do
+            world <- newWorld
+            _ <- chiefOf world
+            exported world "STATE_APPROVER_FILE" approverFile
+            putFile world approverFile "ana\n"
+            modifyIORef' world $ \w ->
+                w {live = Whole (LineageGen.running "/t" [LineageGen.live "s1" Resting])}
+            other <- newIORef =<< readIORef world
+            start' <- (.clock) <$> readIORef world
+            (,)
+                <$> ended world (amid start' moves (Shell.main ["chief", "watch"]))
+                <*> ended other (amid start' moves (readingAll (Shell.main ["chief", "watch"])))
+
+        cached === full
+        let (code, printed, shown, _) = cached
+        annotateShow printed
+        (code, length shown) === (0, 1)
 
     it "ends with exit 1 when the store fails" $ \world -> do
         _ <- handedOver world
@@ -318,6 +452,21 @@ workedOn world =
     handedOverThen world []
         <* besideChief world [LineageGen.live "s2" (Working "busy")]
 
+-- | 'handedOver', only chief's session and that of @s2@ running, which rests.
+rested :: IORef World -> IO Text
+rested world =
+    handedOver world <* besideChief world [LineageGen.live "s2" Resting]
+
+-- | Chief acted for good on all it was ever shown.
+sawAll :: IORef World -> IO ()
+sawAll world = do
+    chief <- maybe (fail "no run id") pure . parseRunId =<< runOf world
+    shown <- map (.event) <$> logged world
+    inWorld world $
+        for_
+            [keys | Chief (ItemsShown keys) <- shown]
+            (appendsIn chief . const . pure . Chief . Acted Seen)
+
 conflicted :: GitHub -> GitHub
 conflicted = onOpen (\o -> o {mergeability = Conflicted})
 
@@ -355,12 +504,10 @@ asksIn, answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
 asksIn asker = appendsIn asker $ \line ->
     let qid = QId asker line in [asksWhich qid Pick Itself, Forwarded qid TheUser]
 answersIn asker = appendsIn asker $ \line ->
-    [ Event.Answered
-        (QId asker (line - 2))
-        (Chose "A")
-        TheUser
-        (UserSaid (verbatim "K2 A"))
-    ]
+    [answeredA (QId asker (line - 2))]
+
+answeredA :: QId -> Event
+answeredA qid = Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
 
 -- | The run logs these now, the first at the seq given.
 appendsIn ::
@@ -374,3 +521,70 @@ appendsIn run' events = do
           ]
         , ()
         )
+
+{- | At this tick, the root run of this name, or its child run of this one, logs
+something. A run that is not there yet begins then, a child's root before it.
+-}
+type Move = (Natural, Text, Maybe Text, Does)
+
+data Does = Notes | Asks | AsksAndHears
+    deriving stock (Show)
+
+genMove :: Gen Move
+genMove =
+    (,,,)
+        <$> Gen.integral (Range.constant 0 40)
+        <*> Gen.element ["r1", "r2"]
+        <*> Gen.element [Nothing, Just "c1", Just "c2"]
+        <*> Gen.frequency [(4, pure Notes), (1, pure Asks), (3, pure AsksAndHears)]
+
+-- | The program, each move made just before the sleep of its tick.
+amid :: (Clock :> es, Log :> es) => UTCTime -> [Move] -> Eff es a -> Eff es a
+amid start' moves program = foldr duringTick program moves
+  where
+    duringTick (tick, root, child, does) =
+        during (addUTCTime (10 * fromIntegral tick + 5) start') $ do
+            let rootRun = runId root
+                childRun' = runId . (root <>) <$> child
+            begins rootRun (ByUser OwnPr)
+            for_ childRun' (`begins` ByRole (Parent rootRun Direct) OwnPr minBound)
+            let mover = fromMaybe rootRun childRun'
+            appendsIn mover $ \line ->
+                let asks = [asksWhich (QId mover line) Pick Itself, Forwarded (QId mover line) TheUser]
+                 in case does of
+                        Notes -> [LineageGen.note]
+                        Asks -> asks
+                        AsksAndHears -> asks <> [answeredA (QId mover line)]
+
+begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
+begins run' principal = do
+    ts <- now
+    RunLog.locked run' $ \before' ->
+        ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
+          | null (foldMap (.events) before')
+          , (seq', event) <-
+                [ (1, Started EventGen.start {Event.principal = principal})
+                , (2, LineageGen.sessionBy (ByInit Nothing))
+                ]
+          ]
+        , ()
+        )
+
+-- | How a watch ends: its code, what it prints and logs as shown, and after how long.
+ended ::
+    IORef World ->
+    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    IO (Int, [Text], [Event], NominalDiffTime)
+ended world watch = do
+    (watched, took) <- timed world (ranFor 1500 world watch)
+    shown <- filter isShown . map (.event) <$> logged world
+    pure (watched.code, watched.out <> watched.err, shown, took)
+
+-- | Every root run counts as moved at each tick, though the store stands still.
+readingAll :: (Clock :> es, Log :> es) => Eff es a -> Eff es a
+readingAll = interpose $ \env -> \case
+    LastPosition -> do
+        _ <- passthrough env LastPosition
+        Just . Position . round . (`diffUTCTime` PullGen.at 0) <$> now
+    RootsMovedSince _ -> passthrough env Roots
+    other -> passthrough env other
