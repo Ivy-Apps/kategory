@@ -49,6 +49,7 @@ import Effects.Git (
     headSha,
     listBlobs,
     mergeBase,
+    originTip,
     runGitIO,
     toplevel,
     worktreeAdd,
@@ -57,6 +58,7 @@ import Effects.Git (
     worktreePrune,
     worktreeRecord,
     worktreeRemove,
+    worktreeUnlock,
  )
 import Effects.TempRepo (commitIn, gitIn, headIn, writeIn)
 import State.LineCounts (LineCounts (..), Lines (..))
@@ -129,6 +131,7 @@ filesAt = describe "fileAt" $ do
                         , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         , mergeBases = []
                         , originBranches = []
+                        , originTips = []
                         }
                     program
             real
@@ -290,6 +293,7 @@ merges = describe "mergeBase" $ do
                         , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
                         , originBranches = []
+                        , originTips = []
                         }
                     program
             real
@@ -562,6 +566,12 @@ placements = describe "worktreePlace" $ do
                            , ("unlocked one added", Done)
                            , ("lock it", Done)
                            , ("forced, now locked", Refused)
+                           , ("unlock for another reason", Done)
+                           , ("forced, still locked", Refused)
+                           , ("unlock it", Done)
+                           , ("unlock it again", Done)
+                           , ("unlock none", Done)
+                           , ("forced, now unlocked", Done)
                            ]
 
     it "keeps the lock another holder set" $ \cloned -> do
@@ -601,6 +611,12 @@ placing dir tip =
         , ("unlocked one added", worktreeAdd (dir </> "e") tip)
         , ("lock it", worktreeLock chief (dir </> "e"))
         , ("forced, now locked", worktreeRemove (dir </> "e") Forced)
+        , ("unlock for another reason", worktreeUnlock (LockReason "chie") (dir </> "e"))
+        , ("forced, still locked", worktreeRemove (dir </> "e") Forced)
+        , ("unlock it", worktreeUnlock chief (dir </> "e"))
+        , ("unlock it again", worktreeUnlock chief (dir </> "e"))
+        , ("unlock none", worktreeUnlock chief (dir </> "none"))
+        , ("forced, now unlocked", worktreeRemove (dir </> "e") Forced)
         ]
   where
     place name = worktreePlace chief (dir </> name)
@@ -661,6 +677,16 @@ found = describe "findBranch" $ do
 
         first isLeft asked
             `shouldBe` (True, Right (InWorktree cloned.repo.work))
+
+    it "tells where origin's branch is now, before any fetch of it" $ \cloned -> do
+        origins <-
+            inRepo cloned.repo (traverse (originTip . Branch) ["main", "topic", "gone"])
+
+        origins
+            `shouldBe` [ Right cloned.onBase
+                       , Right cloned.prHead
+                       , Left "no branch gone on origin"
+                       ]
 
     it "has no default branch where origin's HEAD is detached" $ \cloned -> do
         _ <-
@@ -863,6 +889,7 @@ bare at =
         , committed = []
         , mergeBases = []
         , originBranches = []
+        , originTips = []
         }
 
 -- | The program on the double of this worktree, run in it at @/work@.

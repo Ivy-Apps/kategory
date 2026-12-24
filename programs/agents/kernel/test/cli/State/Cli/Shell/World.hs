@@ -226,6 +226,7 @@ import Doubles.Git (
         numstats,
         onOrigin,
         originBranches,
+        originTips,
         pullHeads
     ),
     noCheckouts,
@@ -309,7 +310,10 @@ data World = World
     , origin :: Maybe Text
     -- ^ The URL of the remote @origin@, if the repo has one.
     , originBranches :: [Branch]
-    -- ^ Origin's branches, its default first.
+    , originTips :: [(Branch, Sha)]
+    {- ^ Where those of them are that are not at HEAD.
+    ^ Origin's branches, its default first.
+    -}
     , branch :: Maybe Branch
     , commits :: Int
     , pr :: PrView
@@ -354,6 +358,7 @@ newWorld = do
             , gitOnPath = True
             , origin = Nothing
             , originBranches = [Branch "main"]
+            , originTips = []
             , branch = Just (Branch "feat")
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
@@ -479,6 +484,7 @@ worktreeOf w =
         , committed = w.committed
         , mergeBases = w.mergeBases
         , originBranches = w.originBranches
+        , originTips = w.originTips
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.

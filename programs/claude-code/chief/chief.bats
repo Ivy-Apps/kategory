@@ -64,9 +64,9 @@ exit "$code"'
 # plan <jq filter>: what the kernel answers: a launch, changed by the filter.
 plan() {
   jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
-    session: $session, title: "fix the parser", repo: "Owner/name", worktree: $worktree,
+    session: $session, title: "fix the parser", worktree: $worktree,
     prompt: $prompt, dead: [], tmux_gone: [],
-    case: {kind: "launch", branch: "b"}
+    case: {kind: "launch", repo: "Owner/name", branch: "b"}
   } | '"$1" >"$PLANNED"
 }
 

@@ -24,6 +24,7 @@ module State.Protocol.ChiefStart (
     Placing (..),
     NewRefusal (..),
     placeNew,
+    leftoverAt,
     maybeLive,
     PullRequest (..),
     PrState (..),
@@ -75,12 +76,14 @@ import State.Protocol.Hook (
     leadSkillName,
     resumePrompt,
  )
-import State.Protocol.Lineage (HeldPr (..), Lineage (..), heldAcross)
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), everyRun, heldAcross)
 import State.Protocol.Lineage qualified as Lineage (unread)
 import State.Protocol.Relay (engineerDir)
 import State.Protocol.Waiting (repoOf)
 import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Ask (Parent (..), Principal (..))
+import State.Run.Epic (OpenEpic (..))
+import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
     AgentLaunch (..),
     Envelope (..),
@@ -88,6 +91,7 @@ import State.Run.Event (
     NonBlank,
     RunId,
     SessionId (..),
+    Sha,
     Start (..),
     Stop,
     Verbatim,
@@ -123,7 +127,6 @@ data Starting = Starting
     { session :: SessionId
     -- ^ The id the session gets.
     , title :: NonBlank
-    , repo :: Repo
     , worktree :: AbsPath
     , prompt :: Prompt
     , dead :: [SessionId]
@@ -134,8 +137,8 @@ data Starting = Starting
 
 -- | What the launcher does for the start beside starting it.
 data Case
-    = -- | A new session on this branch, which the launcher records as launched.
-      Launch Branch
+    = -- | A new session on this branch of the repository, which the launcher records as launched.
+      Launch Repo Branch
     | {- | A new session that takes this run over. The run logs it itself, and
       the launcher waits until each of these tmux sessions, the run's
       successors that never took it over, is gone.
@@ -149,7 +152,6 @@ startingJson start =
     object
         [ "session" .= sessionRaw start.session
         , "title" .= nonBlankText start.title
-        , "repo" .= repoText start.repo
         , "worktree" .= absPathText start.worktree
         , "prompt" .= promptText start.prompt
         , "dead" .= map sessionRaw start.dead
@@ -159,9 +161,13 @@ startingJson start =
   where
     sessionRaw (SessionId raw) = raw
     (tmuxGone, caseJson) = case start.kind of
-        Launch branch ->
+        Launch repo branch ->
             ( []
-            , object ["kind" .= ("launch" :: Text), "branch" .= branchText branch]
+            , object
+                [ "kind" .= ("launch" :: Text)
+                , "repo" .= repoText repo
+                , "branch" .= branchText branch
+                ]
             )
         TakesOver run successors ->
             ( map nonBlankText successors
@@ -268,29 +274,34 @@ data NewRefusal
       BranchTaken
     | -- | The branch is checked out in the worktree at this path.
       BranchHeld AbsPath
-    | PathTaken
+    | -- | Something is at the path, or git records a worktree there.
+      PathTaken
     | -- | The worktree is an earlier start's, and this run started there.
       RunStartedThere RunId
     | -- | The same, but the run of this session does not read, so one may have started.
       MaybeStartedThere SessionId
+    | -- | The worktree is an earlier start's, but not at the tip of this base.
+      NotAtBase Branch
     deriving stock (Eq, Show)
 
 {- | How a new agent's branch gets its worktree at this path, by where the
-branch is, whether anything is at the path, the run last placed there and
-the earlier launches on the branch. An architect's or a 10x's run may be
+branch is, what is at the path, the run last placed there and the earlier
+launches on the branch. An architect's or a 10x's run may be
 placed elsewhere, so only its launch tells of it.
 -}
 placeNew ::
     AbsPath ->
     BranchFound ->
-    Bool ->
+    AtPath ->
     Maybe RunId ->
     [Launched] ->
     Either NewRefusal Placing
-placeNew path found occupied placed earlier = case found of
-    NoBranch
-        | occupied -> Left PathTaken
-        | otherwise -> Right CutsBranch
+placeNew path found there placed earlier = case found of
+    NoBranch -> case there of
+        Free -> Right CutsBranch
+        -- git refuses it only after it made the branch, which would refuse every retry.
+        Recorded -> Left PathTaken
+        Occupied -> Left PathTaken
     InNoWorktree -> Left BranchTaken
     StandingAt at
         | at == path -> leftover
@@ -304,6 +315,15 @@ placeNew path found occupied placed earlier = case found of
         ([], []) -> Right ReusesLeftover
     started = [run | Launched {own = OwnRun run} <- earlier]
     unread = [launch.session | Launched {launch, own = OwnRunUnread} <- earlier]
+
+{- | Whether a leftover whose HEAD is at this commit is what a new start would
+cut from the base, whose tip on origin comes first. One that is not may be
+from another base, or hold work.
+-}
+leftoverAt :: Branch -> Sha -> Maybe Sha -> Either NewRefusal ()
+leftoverAt base tip at
+    | at == Just tip = Right ()
+    | otherwise = Left (NotAtBase base)
 
 {- | The sessions that may still go on with the work they were launched for:
 each that shows no run of its own yet, or whose runs do not read.
@@ -378,7 +398,9 @@ data RoundRefusal
     | PrIsMerged
     | -- | Its head is in this other repository, or in one that is gone.
       HeadElsewhere (Maybe Repo)
-    | -- | This root run is not over and has the PR, itself or by a child run.
+    | {- | This root run is not over and has the PR, itself or by a child run:
+      it logged it, has its head open as an epic, or works in its head's worktree.
+      -}
       HeldByRun RunId
     | -- | This root run is not over, and this child run of it does not read, so it may have the PR.
       MaybeHeldBy RunId RunId
@@ -409,14 +431,17 @@ takesRound repo = \case
         (OpenPr, Just at) | sameRepo repo at -> Right (RoundBranches pr.head pr.base)
         (OpenPr, at) -> Left (HeadElsewhere at)
 
-{- | Whether none of these root runs still has the PR. One that holds it is
+{- | Whether none of these root runs still has the PR of this head. One that holds it is
 named before one that only may: an unreadable child could be on any PR of its
 root's repository, or on any at all where that is unknown. A fleet run is
 passed over: chief registers PRs and works on none, and the agents it launched
 are roots of their own.
+
+An open epic's draft PR is in no log ('State.Protocol.Lineage.heldPrs'), so its branch tells.
 -}
-notHeld :: PrAddress -> [Lineage] -> Either RoundRefusal ()
-notHeld pr roots = maybe (Right ()) Left (listToMaybe (holding <> mayHold))
+notHeld :: PrAddress -> Branch -> [Lineage] -> Either RoundRefusal ()
+notHeld pr head' roots =
+    maybe (Right ()) Left (listToMaybe (holding <> building <> mayHold))
   where
     holding =
         [ HeldByRun root.state.run
@@ -424,6 +449,14 @@ notHeld pr roots = maybe (Right ()) Left (listToMaybe (holding <> mayHold))
         , Just at <- [prAddress held.url]
         , sameRepo pr.repo at.repo
         , pr.number == at.number
+        ]
+    building =
+        [ HeldByRun root.state.run
+        | root <- atWork
+        , run <- everyRun root
+        , Epic.Open epic <- toList run.state.epics
+        , sameRepo pr.repo epic.repo
+        , epic.branch == head'
         ]
     mayHold =
         [ MaybeHeldBy root.state.run child
@@ -455,12 +488,19 @@ data RoundPlacing
       Replaces AbsPath
     deriving stock (Eq, Show)
 
--- | The placing, by the path a new worktree would go to, what is there, and where the head is.
+{- | The placing, by the path a new worktree would go to, what is there, where
+the head is, and the root of the active run placed in the head's standing
+worktree, if one is.
+-}
 placeRound ::
-    AbsPath -> AtPath -> BranchFound -> Either RoundRefusal RoundPlacing
-placeRound path there = \case
+    AbsPath ->
+    AtPath ->
+    BranchFound ->
+    Maybe RunId ->
+    Either RoundRefusal RoundPlacing
+placeRound path there found working = case found of
     InMainCheckout at -> Left (InMain at)
-    StandingAt at -> Right (Reuses at)
+    StandingAt at -> maybe (Right (Reuses at)) (Left . HeldByRun) working
     NoBranch -> Left HeadMissing
     InNoWorktree -> case there of
         Free -> Right Places
@@ -499,7 +539,7 @@ data ReviveRefusal
       LedByNone
     | -- | Its worktree is gone, and no directory of its repository was named.
       NeedsRepo
-    | -- | Neither its log nor its launch names its repository, so none can be told to be it.
+    | -- | Its worktree is gone, and neither its log nor its launch names its repository, so none can be told to be it.
       RepoUnknown
     | -- | It is of this repository, not the named directory's.
       RunElsewhere Repo
@@ -535,12 +575,12 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
 
--- | The run's repository, by its log or its launch, if the named directory is of it.
-reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal Repo
+-- | Whether the named directory is of the run's repository, as its log or its launch tells it.
+reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal ()
 reviveRepo known named' = case known of
     Nothing -> Left RepoUnknown
     Just repo
-        | sameRepo repo named' -> Right repo
+        | sameRepo repo named' -> Right ()
         | otherwise -> Left (RunElsewhere repo)
 
 {- | The gone worktree whose record must go before the run's branch can be
@@ -572,8 +612,8 @@ maxPromptBytes = 12000
 {- | A new agent's prompt. An engineer takes its @state init@ line from its
 brief, so it gets the whole one: a notes dir no other run has, as it ends in
 the session's first characters, and the user's words as the goal. The other
-leads' skills fix that line and read the goal from the typed words, so theirs
-come first.
+leads' skills fix that line and read the goal from the typed words. Chief's
+lines come before the user's there: a first word @resume@ would take a run over.
 -}
 newPrompt ::
     SessionId ->
@@ -590,7 +630,14 @@ newPrompt session repo base branch (Lead role fuel) brief goal = case role of
     ArchitectRole -> typed
   where
     typed =
-        endingIn brief ((commandOf role <> " " <> verbatimText goal) :| fuelLine fuel)
+        bounded $
+            (commandOf role <> " " <> baseLine base)
+                :| fuelLine fuel
+                <> [ briefLine brief
+                   , "The user's words:"
+                   , verbatimText goal
+                   , "End of the user's words."
+                   ]
 
 -- | An engineer's prompt for a round on this PR, with the branches it is on.
 roundPrompt ::
@@ -622,15 +669,16 @@ engineerPrompt ::
     Verbatim ->
     Either PromptTooLong Prompt
 engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
-    endingIn brief $
+    bounded $
         commandOf EngineerRole
-            :| ["Base: " <> branchText base]
+            :| [baseLine base]
             <> fuelLine fuel
             <> ["Round on PR: " <> urlText url | url <- toList pr]
             <> [initLine]
             <> [ "The branch here may be behind origin: pull it before you work."
                | Just _ <- [pr]
                ]
+            <> [briefLine brief]
   where
     initLine =
         Text.unwords $
@@ -641,19 +689,24 @@ engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
 commandOf :: Role -> Text
 commandOf role = "/" <> roleName role
 
+baseLine :: Branch -> Text
+baseLine base = "Base: " <> branchText base
+
 fuelLine :: Maybe Fuel -> [Text]
 fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
 
-{- | These lines, then the one that names the brief. It is last, so the
-prompt never ends in the user's words: tmux drops a last @;@.
+briefLine :: EventRef -> Text
+briefLine brief =
+    "Your brief, to read before you plan: state artifact show "
+        <> eventRefText brief
+
+{- | The prompt of these lines. The last is never the user's words: tmux drops
+a last @;@.
 -}
-endingIn :: EventRef -> NonEmpty Text -> Either PromptTooLong Prompt
-endingIn brief body
+bounded :: NonEmpty Text -> Either PromptTooLong Prompt
+bounded body
     | size > maxPromptBytes = Left (PromptTooLong size)
     | otherwise = Right (Prompt text)
   where
     size = ByteString.length (encodeUtf8 text)
-    text = Text.intercalate "\n" (NonEmpty.toList body <> [briefLine])
-    briefLine =
-        "Your brief, to read before you plan: state artifact show "
-            <> eventRefText brief
+    text = Text.intercalate "\n" (NonEmpty.toList body)

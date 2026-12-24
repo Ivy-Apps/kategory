@@ -3,7 +3,7 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
 
-import Control.Monad (void)
+import Control.Monad (replicateM_, void)
 import Data.Aeson (
     FromJSON,
     Key,
@@ -37,7 +37,7 @@ import State.Protocol.ChiefStart (
     prQuery,
     promptText,
  )
-import State.Run.Event (Branch (..), SessionId (..), parseVerbatim)
+import State.Run.Event (Branch (..), SessionId (..), Sha (..), parseVerbatim)
 import State.Run.EventGen (genEventRef)
 import State.Step.Artifact (Repo (..))
 import Test.Hspec (
@@ -69,7 +69,6 @@ spec = describe "state chief start over the doubles" $ do
                                         ( object
                                             [ "session" .= firstSession
                                             , "title" .= ("fix it" :: Text)
-                                            , "repo" .= ("acme/widget" :: Text)
                                             , "worktree" .= leftover
                                             , "prompt"
                                                 .= ( "/engineer\nBase: main\nFuel: low\n\
@@ -82,7 +81,10 @@ spec = describe "state chief start over the doubles" $ do
                                             , "tmux_gone" .= ([] :: [Text])
                                             , "case"
                                                 .= object
-                                                    ["kind" .= ("launch" :: Text), "branch" .= ("fix/a" :: Text)]
+                                                    [ "kind" .= ("launch" :: Text)
+                                                    , "repo" .= ("acme/widget" :: Text)
+                                                    , "branch" .= ("fix/a" :: Text)
+                                                    ]
                                             ]
                                         )
                                    , []
@@ -272,7 +274,66 @@ spec = describe "state chief start over the doubles" $ do
                 putFile world (Text.unpack leftover) "mine"
 
                 refusesNew world (newOf brief) $
-                    "worktree " <> leftover <> " - something is there already: name another branch"
+                    "worktree "
+                        <> leftover
+                        <> " - something is there already, or git records a worktree there: name another branch"
+
+            it
+                "refuses a path where git records a gone worktree, so the retry reads the same"
+                $ \world -> do
+                    brief <- briefed world
+                    onBranchAt world (Text.unpack leftover) "fix-a"
+                    addWorktree world (Text.unpack leftover)
+                    deleteWorktreeDir world (Text.unpack leftover)
+
+                    replicateM_ 2 . refusesNew world (newOf brief) $
+                        "worktree "
+                            <> leftover
+                            <> " - something is there already, or git records a worktree there: name another branch"
+
+            it "refuses a leftover that is not at the tip of the base asked now" $ \world -> do
+                brief <- briefed world
+                _ <- succeeded =<< state world (newOf brief)
+                onOrigin world ["epic/x"]
+                modifyIORef' world (\w -> w {originTips = [(Branch "epic/x", headOf 1)]})
+
+                refusesMakingNothing
+                    world
+                    (replacing "--base" "epic/x" (newOf brief))
+                    ( "state chief: worktree "
+                        <> leftover
+                        <> " - an earlier start left it, not at the tip of origin's epic/x: name another branch, or remove it"
+                    ,
+                        [ "git -C '/work' worktree unlock '"
+                            <> leftover
+                            <> "' && git -C '/work' worktree remove '"
+                            <> leftover
+                            <> "' && git -C '/work' branch -d 'fix/a'"
+                        ]
+                    )
+
+            it
+                "gives an architect chief's lines before the user's words, a resume no take-over"
+                $ \world -> do
+                    brief <- briefed world
+
+                    ran <-
+                        state
+                            world
+                            ( replacing "--role" "architect"
+                                . replacing "--goal" "resume the billing work;"
+                                $ newOf brief
+                            )
+
+                    (Text.lines <$> printed "prompt" ran)
+                        `shouldBe` Just
+                            [ "/architect Base: main"
+                            , "Fuel: low"
+                            , "Your brief, to read before you plan: state artifact show " <> brief
+                            , "The user's words:"
+                            , "resume the billing work;"
+                            , "End of the user's words."
+                            ]
 
             it "refuses a repository with no GitHub origin" $ \world -> do
                 brief <- briefed world
@@ -370,6 +431,36 @@ spec = describe "state chief start over the doubles" $ do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
                 run <- startedAtOther world ["--pr", roundUrl]
+                cdInto world "/work"
+
+                refusesRound
+                    world
+                    brief
+                    ("run " <> run <> " has it and is not over: message its session")
+                    ("chief start revive " <> run <> "  # when its session is dead")
+
+            it
+                "refuses a head whose worktree a run that is not over works in, its PR not logged"
+                $ \world -> do
+                    brief <- briefed world
+                    showsRoundPr world "OPEN" "acme/widget"
+                    run <- startedAtOther world []
+                    onBranchAt world "/other" "fix/a"
+                    cdInto world "/work"
+
+                    refusesRound
+                        world
+                        brief
+                        ("run " <> run <> " has it and is not over: message its session")
+                        ("chief start revive " <> run <> "  # when its session is dead")
+
+            it "refuses the draft PR of an epic a run that is not over has open" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                run <- startedAtOther world ["--flow", "10x"]
+                _ <-
+                    succeeded
+                        =<< state world ["epic", "open", "a", "--repo", "acme/widget", "--branch", "fix/a"]
                 cdInto world "/work"
 
                 refusesRound
@@ -498,7 +589,6 @@ spec = describe "state chief start over the doubles" $ do
                                     ( object
                                         [ "session" .= firstSession
                                         , "title" .= ("theirs · restart 0" :: Text)
-                                        , "repo" .= ("acme/widget" :: Text)
                                         , "worktree" .= ("/other" :: Text)
                                         , "prompt" .= ("/engineer resume " <> run)
                                         , "dead" .= ["s7" :: Text]
@@ -600,6 +690,44 @@ spec = describe "state chief start over the doubles" $ do
                 ran <- state world (roundOf brief)
 
                 printed "dead" ran `shouldBe` Just ["s8" :: Text]
+
+            it "starts in a standing worktree of no known repository" $ \world -> do
+                _ <- briefed world
+                modifyIORef' world (\w -> w {origin = Nothing})
+                run <- deadAtOther world
+
+                ran <- state world ["chief", "start", "revive", run]
+
+                (ran.code, printed "worktree" ran, ran.err)
+                    `shouldBe` (0, Just ("/other" :: Text), [])
+
+            it
+                "names the commit only a dropped record had, once git places no worktree at it"
+                $ \world -> do
+                    _ <- briefed world
+                    run <- deadAtOther world
+                    -- A commit this repository lacks, so git refuses the worktree.
+                    let Sha lost = headOf 9
+                    headAt world "/other" (Detached (Sha lost))
+                    deleteWorktreeDir world "/other"
+
+                    ran <- state world ["chief", "start", "revive", run, "--repo", "/work"]
+
+                    (ran.code, ran.err)
+                        `shouldBe` ( 1
+                                   ,
+                                       [ "state chief: worktree /other - git worktree add /other: fatal: invalid reference; git's record of the gone one is dropped, and it may have been all that named its commit "
+                                            <> lost
+                                       , "fix: git -C '/work' branch kept-"
+                                            <> run
+                                            <> " "
+                                            <> lost
+                                            <> "  # first, or git's garbage collection may take it"
+                                       , "fix: git -C '/work' worktree add '/other' kept-"
+                                            <> run
+                                            <> "  # once what git says is fixed: then run the same command again"
+                                       ]
+                                   )
 
             it "refuses a gone worktree without --repo, or with something else at its path" $ \world -> do
                 _ <- briefed world
