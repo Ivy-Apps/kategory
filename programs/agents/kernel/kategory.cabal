@@ -968,6 +968,7 @@ test-suite state-e2e
     , effectful
     , filepath
     , hedgehog
+    , hspec-hedgehog
     , kategory:category
     , kategory:cli
     , kategory:cli-testlib

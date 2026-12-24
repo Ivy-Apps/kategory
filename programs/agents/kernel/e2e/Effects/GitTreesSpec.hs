@@ -134,18 +134,23 @@ hiding = describe "an attempt to hide an edit" $ do
         _ <- gitIn pr.dir ["replace", hex evil, hex pr.approved]
         changeOf pr Patch >>= (`shouldContain` "+evil")
 
-    it "fails by a submodule told to be ignored" $ \pr -> do
+    it "fails by a .gitmodules that tells git to ignore the submodule" $ \pr -> do
         let link sha =
                 gitIn
                     pr.dir
                     ["update-index", "--add", "--cacheinfo", "160000," <> hex sha <> ",sub"]
-        _ <- gitIn pr.dir ["config", "diff.ignoreSubmodules", "all"]
+        _ <-
+            commitIn
+                pr.dir
+                [(".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\tignore = all\n")]
+                "ignore"
         _ <- link pr.approved
         _ <- gitIn pr.dir ["commit", "--quiet", "-m", "sub"]
         first' <- headIn pr.dir
         _ <- link first'
         _ <- gitIn pr.dir ["commit", "--quiet", "-m", "moved"]
-        changeOf pr {approved = first'} Patch >>= (`shouldContain` "+Subproject commit")
+        changeOf Pr {dir = pr.dir, approved = first'} Patch
+            >>= (`shouldContain` "+Subproject commit")
 
 -- | A repo on the branch @pr@, whose head is approved, one commit off @main@.
 data Pr = Pr {dir :: FilePath, approved :: Sha}

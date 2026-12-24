@@ -29,6 +29,7 @@ module Effects.Store.Events (
 ) where
 
 import Control.Exception (throwIO)
+import Control.Monad ((<=<))
 import Data.Entity.Blob (BlobRow (..), blobInsert)
 import Data.Entity.Event (EventRow (..), eventInsert)
 import Data.Entity.Run (RunRow, runInsert)
@@ -242,7 +243,7 @@ roots (Store conn _) =
 -- | The highest position of any run's event; none in an empty store.
 lastPosition :: Store -> IO (Maybe Int64)
 lastPosition (Store conn _) =
-    (fromOnly =<<) . listToMaybe <$> query_ conn "SELECT max(position) FROM events"
+    (fromOnly <=< listToMaybe) <$> query_ conn "SELECT max(position) FROM events"
 
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]

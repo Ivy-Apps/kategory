@@ -315,8 +315,8 @@ data World = World
     , committed :: [((Sha, Text), Text)]
     -- ^ Each file's text at a commit the repo has, by its path from the top.
     , mergeBases :: [((Sha, Branch), Sha)]
-    , trees :: Trees
     -- ^ The merge base of a commit and a base; a pair not listed shares no history.
+    , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
     , clock :: UTCTime

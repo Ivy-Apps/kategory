@@ -251,8 +251,8 @@ exactly the clean tree ('treeOf'). Or why git failed, as for a commit the
 repo lacks or histories that share none.
 
 This read, 'treeOf' and 'treeDiff' leave out what could hide a change: a
-@.gitattributes@ file, a replace ref, the merge and diff settings. Not
-@$GIT_DIR/info/attributes@: git has no switch for it, and no commit holds it.
+@.gitattributes@ file, a replace ref, the merge and diff settings. One gap
+stays, at 'unhidden'.
 -}
 mergeTree :: (Git :> es) => Reapply -> Eff es (Either Text Merged)
 mergeTree = send . MergeTree
@@ -367,6 +367,8 @@ runGitIO = interpret $ \_ -> \case
 
 {- | Git's arguments with nothing the repo holds or sets able to hide a
 change: attributes read from the empty tree, no replace ref, git's own merge.
+Known gap: git still reads @$GIT_DIR/info/attributes@ and has no switch for
+it. It is a file of this clone, so no commit can bring one.
 -}
 unhidden :: [Text] -> [Text]
 unhidden =
