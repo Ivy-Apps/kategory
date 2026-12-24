@@ -558,7 +558,8 @@ spec = describe "the hooks" $ do
                 `shouldSatisfy` isLeft
 
         it "refuses a session end of a reason the vocabulary has not" $
-            parseHookEvent (sessionEnded "logout") `shouldSatisfy` isLeft
+            map (parseHookEvent . sessionEnded) ["logout", "closed_by_chief"]
+                `shouldSatisfy` all isLeft
 
         it "refuses an agent's stop that lists no agents running" $
             parseHookEvent
@@ -625,7 +626,7 @@ spec = describe "the hooks" $ do
             map
                 (\name -> reasonOf <$> parseHookEvent (sessionEnded name))
                 (vocabulary Map.! "endReasons")
-                `shouldBe` map (Right . Just) [minBound .. maxBound]
+                `shouldBe` map (Right . Just) [minBound .. EndedOtherwise]
 
     describe "what a hook asks of the run" $ do
         it "resumes for the lead, and for an agent no flow knows" $

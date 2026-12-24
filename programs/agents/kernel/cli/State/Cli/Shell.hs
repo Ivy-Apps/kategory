@@ -5197,7 +5197,7 @@ closeDead launched aim = runErrorNoCallStack $ do
                         [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
                 Right (ended <> stop, DeadRuns.StoppedNow)
     endOf loaded =
-        [ (Cli, Observed (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+        [ (Cli, Observed (Observation.SessionEnded Observation.EndedByChiefsClose Nothing))
         | not (Lineage.endClosedIn loaded.logged aim.session)
         ]
 

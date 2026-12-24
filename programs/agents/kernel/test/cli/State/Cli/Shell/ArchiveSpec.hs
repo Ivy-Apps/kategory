@@ -36,7 +36,7 @@ import State.Run.Event (
 import State.Run.EventGen (titled)
 import State.Run.Observation (
     Observation (SessionEnded),
-    SessionEndReason (EndedOtherwise),
+    SessionEndReason (EndedByChiefsClose),
  )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.SelfResume (
@@ -559,7 +559,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
               | line <- drop (length written - 2) written
               ]
                 `shouldSatisfy` \case
-                    [ (Just (SessionId "s9"), Observed (SessionEnded EndedOtherwise Nothing))
+                    [ (Just (SessionId "s9"), Observed (SessionEnded EndedByChiefsClose Nothing))
                         , (Just (SessionId "s1"), Stopped stop)
                         ] ->
                             stop.reason == ClosedByChief
@@ -581,7 +581,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             editLogIn
                 world
                 agentNotes
-                (appendEvent (Observed (SessionEnded EndedOtherwise Nothing)))
+                (appendEvent (Observed (SessionEnded EndedByChiefsClose Nothing)))
             before' <- loggedIn world agentNotes
             done <- succeeded =<< state world sweep
             done `shouldBe` ["closed " <> agent, reviveFix]
@@ -767,7 +767,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             for_ [agentNotes, otherNotes] $ \notes' -> do
                 written <- loggedIn world notes'
                 drop (length written - 2) (map (.event) written) `shouldSatisfy` \case
-                    [Observed (SessionEnded EndedOtherwise Nothing), Stopped _] -> True
+                    [Observed (SessionEnded EndedByChiefsClose Nothing), Stopped _] -> True
                     _ -> False
             again <- succeeded =<< state world sweep
             again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
@@ -809,7 +809,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             done `shouldBe` ["closed " <> agent <> ": it was over"]
             written <- drop (length before') <$> loggedIn world agentNotes
-            map (.event) written `shouldBe` [Observed (SessionEnded EndedOtherwise Nothing)]
+            map (.event) written `shouldBe` [Observed (SessionEnded EndedByChiefsClose Nothing)]
 
         it "closes a review with no word of a revive, which refuses one" $ \world -> do
             agent <- agentOf world ["--flow", "review", "--pr", prUrl]

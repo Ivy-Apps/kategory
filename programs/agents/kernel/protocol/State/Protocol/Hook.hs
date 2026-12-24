@@ -228,7 +228,7 @@ import State.Run.Id (digestOf)
 import State.Run.Observation (
     ErrorKind,
     Observation (HandbackRefused),
-    SessionEndReason,
+    SessionEndReason (EndedByChiefsClose),
     WatchdogWait,
     errorKindText,
     observationLine,
@@ -568,7 +568,7 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
                     <*> o .: "detail"
             "sessionEnded" ->
                 SessionEnded call
-                    <$> (o .: "reason" >>= named "reason" sessionEndReasonText)
+                    <$> (o .: "reason" >>= named "reason" sessionEndReasonText >>= byHarness)
                     <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
             other ->
                 fail
@@ -608,6 +608,9 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
             (fail ("no absolute normalised " <> key <> " " <> raw))
             pure
             (absPath raw)
+    byHarness reason
+        | reason == EndedByChiefsClose = fail "no harness ends a session by chief's close"
+        | otherwise = pure reason
     named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
     named what name raw =
         maybe

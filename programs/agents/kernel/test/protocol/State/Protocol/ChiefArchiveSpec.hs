@@ -302,12 +302,21 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                            , Place workDir IfThere
                            ]
 
-    describe "endLogged" $
+    describe "endLogged" $ do
         it "is true once the session's end is its last line" $
             map
                 (endLogged . scopeIn . alone . architect)
                 [[], [sessionEnd], [sessionEnd, armed]]
                 `shouldBe` [False, True, False]
+
+        it "is false while one of the session's runs has no end, though chief closed another" $
+            endLogged
+                ( scopeIn
+                    (alone (finishedEngineer []))
+                        { bound = [closedByChief (inLead (engineer "e2" [bind]))]
+                        }
+                )
+                `shouldBe` False
 
     describe "unlocks" $ do
         it "unlocks only chief's lock on a safe worktree nobody else uses" . hedgehog $ do
