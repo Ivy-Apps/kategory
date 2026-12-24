@@ -84,7 +84,7 @@ runGhScripted branch reply replies = interpret $ \_ -> \case
     RestPost path payload -> do
         tracker <- get
         case commentedOn path payload tracker of
-            Just (result, after) -> put after *> pure result
+            Just (result, after) -> put after $> result
             Nothing -> throwIO (GhOutage ("runGhScripted has no issue at POST " <> tshow path))
     RestList (ApiPath path) -> throwIO (GhOutage ("runGhScripted scripts no REST: list " <> path))
 

@@ -258,7 +258,7 @@ data ReplyError = ReplyError {kind :: Maybe Text, message :: Text}
 
 errorsOf :: Value -> Either String [ReplyError]
 errorsOf = parseEither . withObject "reply" $ \o ->
-    fromMaybe [] <$> o .:? "errors" >>= traverse replyError
+    (o .:? "errors") >>= traverse replyError . fromMaybe []
   where
     replyError = withObject "error" $ \e -> ReplyError <$> e .:? "type" <*> e .: "message"
 

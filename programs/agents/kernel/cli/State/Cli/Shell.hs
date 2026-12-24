@@ -4349,7 +4349,7 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
                                 ("not closed: " <> why)
                                 (pure "run it again once GitHub allows it")
                             )
-                    CloseIssue.Closed -> postLine *> pure (shown <> " is closed, its reason posted\n")
+                    CloseIssue.Closed -> postLine $> (shown <> " is closed, its reason posted\n")
   where
     orThrow = either throwError pure
     repo = closing.issue.repo
