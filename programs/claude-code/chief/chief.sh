@@ -123,11 +123,12 @@ no_watch() {
   exit "$1"
 }
 
-# take_watch <run>: holds fd 8 on the watch lock of that run, for as long as this
-# process lives, `state` after its exec included, but not the children of `state`.
-# The file names its holder, which is ended first. A holder is signalled only while the lock is taken and its pid
-# still has the start time written there: a pid used again is another process.
-# The file is never deleted, as a second one would be a second lock.
+# take_watch <run>: holds fd 8 on the watch lock of that run, for as long as
+# this process lives, `state` after its exec included, but not the children of
+# `state`. The file names its holder, which is ended first. A holder is
+# signalled only while the lock is taken and its pid still has the start time
+# written there: a pid used again is another process. The file is never deleted,
+# as a second one would be a second lock.
 take_watch() {
   local dir file line holder
   dir=$(state_dir)
