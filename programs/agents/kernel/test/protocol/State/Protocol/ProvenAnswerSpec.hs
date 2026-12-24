@@ -124,6 +124,16 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
             judged proven {chief = chiefFrom "a" [opinionOn briefed]}
                 `shouldBe` Left NoOpinion
 
+        it "comes from a second-opinion agent only" $
+            judged
+                proven
+                    { chief =
+                        chiefFrom
+                            "a"
+                            [briefing (AgentRole "researcher") briefed, opinionEnded 4 "READY r1:2 A"]
+                    }
+                `shouldBe` Left NoOpinion
+
         it "is refused, line 1 as received, unless it is ready with this very pick"
             . hedgehog
             $ do
@@ -133,6 +143,7 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                         , "READY r1:2 B"
                         , "READY r1:3 A"
                         , "READY K2 A"
+                        , "BLOCKED r1:2 A"
                         , "r1:2 A"
                         , "READY r1:2"
                         , ""
@@ -216,7 +227,10 @@ chiefFrom session events =
             )
 
 opinionOn :: Text -> Event
-opinionOn brief = case leadSpawn (AgentRole "second-opinion") of
+opinionOn = briefing (AgentRole "second-opinion")
+
+briefing :: AgentRole -> Text -> Event
+briefing role brief = case leadSpawn role of
     SpanStarted spawn -> SpanStarted spawn {Event.brief = brief}
     other -> other
 
