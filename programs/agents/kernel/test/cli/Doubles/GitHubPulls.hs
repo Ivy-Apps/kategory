@@ -177,7 +177,8 @@ openPr repo number pull = case pull.stage of
                     if "dependabot/" `Text.isPrefixOf` branchText open.branch
                         then Dependabot
                         else SomeoneElse
-                , checks = maximumMay (map (.outcome) open.checks)
+                , -- The outcomes are in order, the worst last.
+                  checks = maximum <$> nonEmpty (map (.outcome) open.checks)
                 }
   where
     plain =
@@ -188,8 +189,6 @@ openPr repo number pull = case pull.stage of
             , author = SomeoneElse
             , checks = Nothing
             }
-    -- The outcomes are in order, the worst last.
-    maximumMay = fmap maximum . nonEmpty
 
 pullJson :: PullFacts -> Value
 pullJson pull =
