@@ -52,7 +52,7 @@ start() {
   planned=$(state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt kind tmux_name platform
+  local session title worktree prompt kind repo branch tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
@@ -61,19 +61,30 @@ start() {
   platform=$(platform_of)
 
   refuse_running "$planned"
-  refuse_untrusted "$worktree"
+  trust_or_refuse "$worktree" "run the same command again"
   case "$kind" in
     revive)
       # Named after the run, so tmux itself refuses a second revive of it.
       tmux_name="chief-$(jq -r .case.run <<<"$planned")"
       ;;
-    *)
+    launch)
+      repo=$(jq -r .case.repo <<<"$planned")
+      branch=$(jq -r .case.branch <<<"$planned")
       tmux_name=$(launch_name "$session")
-      record_launch "$planned" "$worktree" "$title" "$session"
+      record_launch "$repo" "$worktree" "$branch" "$title" "$session"
+      ;;
+    *)
+      echo "chief: a start of kind $kind, which check_planned lets through and start does not know" >&2
+      exit 1
       ;;
   esac
 
   if [ "$platform" = darwin ]; then
+    if [ "$kind" = revive ]; then
+      # Nothing here can tell that an earlier one was printed: a revive is not
+      # recorded, and no tmux session holds its name.
+      echo "chief: a revive printed earlier for this run would start a second session on it: paste only the newest command" >&2
+    fi
     print_command "$worktree" "$title" "$prompt" "$session"
   else
     start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
@@ -144,31 +155,15 @@ refuse_tmux() {
   fi
 }
 
-tmux_runs() {
-  tmux -L "$1" has-session -t "$1" 2>/dev/null
-}
-
 # launch_name <session id>: the tmux name a launch gets, found again from its id.
 launch_name() {
   printf 'chief-%s\n' "${1:0:8}"
 }
 
-refuse_untrusted() {
-  local main
-  main=$(main_checkout "$1")
-  # shellcheck disable=SC2310 # a predicate
-  trust_worktree "$1" "$main" ||
-    refuse "$1 is not trusted, so a session there would wait on Claude Code's trust dialog" \
-      "start Claude Code once in ${main:-$1} and trust it, then run the same command again"
-}
-
-# record_launch <json> <worktree> <title> <session id>
+# record_launch <repo> <worktree> <branch> <title> <session id>
 record_launch() {
-  local repo branch
-  repo=$(jq -r .case.repo <<<"$1")
-  branch=$(jq -r .case.branch <<<"$1")
-  state chief launched --repo "$repo" --worktree "$2" --branch "$branch" \
-    --title "$3" --session "$4" >&2
+  state chief launched --repo "$1" --worktree "$2" --branch "$3" \
+    --title "$4" --session "$5" >&2
 }
 
 # print_command <dir> <title> <prompt> <session id>: one line that starts the

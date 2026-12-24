@@ -2,8 +2,8 @@
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
 # launch, a revive, a round and three refusals, with a fake Claude Code as the
 # agent and a fake gh that knows one pull request. Called with the chief to
-# test; `state`, `state-hook`, claude-sessions, bind-payload, git, tmux and jq
-# on PATH.
+# test; `state`, `state-hook`, claude-sessions, bind-payload, run-id, git, tmux
+# and jq on PATH.
 set -euo pipefail
 chief=$1
 
@@ -34,10 +34,6 @@ eventually() {
     sleep 0.2
   done
   fail "never: $what"
-}
-# run_in: the id of the run in what `state init` printed, on stdin.
-run_in() {
-  sed -n 's/^run \([^ ]*\).*/\1/p' | head -1
 }
 dead() {
   local status=0
@@ -109,7 +105,7 @@ git -C "$main" worktree add -q --detach .claude/worktrees/bridge-chief
 cd "$main/.claude/worktrees/bridge-chief"
 export STATE_SESSION=11111111-1111-4111-8111-111111111111
 printed=$(state init --flow fleet --notes "$root/chief-notes")
-CHIEF_RUN=$(run_in <<<"$printed")
+CHIEF_RUN=$(run-id <<<"$printed")
 [ -n "$CHIEF_RUN" ] || fail "state init named no run"
 export CHIEF_RUN
 bind-payload "$STATE_SESSION" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
@@ -150,7 +146,7 @@ jq -se --arg session "$first" 'any(.[]; .type == "launched" and any(.data[]; . =
 # And: the prompt's `state init` started a run that session owns, with the
 # user's words as its goal.
 eventually "session $first binds a run" test -e "$STARTED/$first/bound"
-run=$(run_in <"$STARTED/$first/bound")
+run=$(run-id <"$STARTED/$first/bound")
 log=$(state dump "$run")
 jq -se --arg session "$first" --arg goal "$goal" \
   '.[0].session_id == $session and any(.[]; .type == "instructed" and .data.text == $goal)' <<<"$log" >/dev/null ||
@@ -225,7 +221,7 @@ jq -se --arg session "$third" 'any(.[]; .type == "launched" and any(.data[]; . =
 # And: its run is new, in a notes dir of its own, on that pull request, with
 # the user's words as its goal.
 eventually "session $third binds a run" test -e "$STARTED/$third/bound"
-round_run=$(run_in <"$STARTED/$third/bound")
+round_run=$(run-id <"$STARTED/$third/bound")
 [ "$round_run" != "$run" ] || fail "the round took run $run"
 log=$(state dump "$round_run")
 jq -se --arg session "$third" --arg goal "$goal" \

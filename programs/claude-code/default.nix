@@ -278,6 +278,7 @@ let
         nativeBuildInputs = [
           agents.state
           bindPayload
+          runId
           pkgs.git
           pkgs.jq
           pkgs.tmux
@@ -303,6 +304,7 @@ let
         nativeBuildInputs = [
           agents.state
           bindPayload
+          runId
           claudeHookAdapter.sessions
           pkgs.git
           pkgs.jq
@@ -318,6 +320,8 @@ let
   bindPayload = pkgs.writeShellScriptBin "bind-payload" (
     builtins.readFile ./relay/fakes/bind-payload.sh
   );
+  # The run both e2e.sh read from what `state init` printed.
+  runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./relay/fakes/run-id.sh);
 
 in
 rec {
