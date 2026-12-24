@@ -21,28 +21,45 @@ fail() {
 chief_session=11111111-aaaa-4aaa-8aaa-111111111111
 agent_session=22222222-bbbb-4bbb-8bbb-222222222222
 
-# Given: a repository with an origin, chief's fleet run in it, and an agent's
-# architect run in a worktree chief locked, its branch pushed.
+# Given: a repository with an origin.
 git init -q --bare origin.git
 git init -q -b main repo
 main=$(cd repo && pwd -P)
 work=$main/.claude/worktrees/agent
 git -C "$main" commit -q --allow-empty -m init
 git -C "$main" remote add origin "$root/origin.git"
-git -C "$main" worktree add -q -b agent "$work"
-git -C "$main" worktree lock --reason chief "$work"
-git -C "$main" push -q origin main agent
+git -C "$main" push -q origin main
 # led_by <session> <dir> <flow>: sets `run` to a new run of <flow> in <dir>,
-# which <session>, launched there, started and leads.
+# which <session>, launched there, leads.
 led_by() {
   local printed
   cd "$2"
-  printed=$(STATE_SESSION=$1 state init --flow "$3" --notes "$root/$3")
+  printed=$(STATE_SESSION=$1 state init --flow "$3" --notes "$root/notes-$1")
   run=$(run-id <<<"$printed")
   [ -n "$run" ] || fail "state init named no run: $printed"
   bind_payload "$1" "$2" "$2" "$printed" | state-hook bind >/dev/null
   cd "$root"
 }
+
+# And: an architect's run quiet for two days, its session gone. No tool here sets
+# the kernel's clock, so the store's file is edited while this run is the only
+# one in it: each time in it gets a date of the same length. With no process on
+# the store SQLite has folded its log back in, so the file is all of it.
+dead=$main/.claude/worktrees/dead
+git -C "$main" worktree add -q -b dead "$dead"
+git -C "$main" push -q origin dead
+led_by 33333333-cccc-4ccc-8ccc-333333333333 "$dead" architect
+dead_run=$run
+store=$XDG_STATE_HOME/state/kernel-v2.db
+[ ! -e "$store-wal" ] || fail "the store is still open"
+two_days_ago=$(date -u -d '2 days ago' +%F)
+LC_ALL=C sed -Ei "s/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:]{8}\.[0-9]{3}Z)/$two_days_ago\1/g" "$store"
+
+# And: chief's fleet run, and an agent's architect run in a worktree chief
+# locked, its branch pushed.
+git -C "$main" worktree add -q -b agent "$work"
+git -C "$main" worktree lock --reason chief "$work"
+git -C "$main" push -q origin agent
 led_by "$chief_session" "$main" fleet
 led_by "$agent_session" "$work" architect
 
@@ -109,3 +126,27 @@ CLAUDE_CONFIG_DIR=$root/config-other \
 # When nothing is open: archived, and again, the session gone already.
 archived "ended"
 archived "was already gone"
+
+# Given: chief's lock on the dead run's worktree. The run archived above is
+# unfinished too, but dead for less.
+git -C "$main" worktree lock --reason chief "$dead"
+
+# swept <line...>: chief's sweep exits 0 and prints these lines. The dead run's
+# worktree and branch stand, and nothing keeps the worktree locked.
+swept() {
+  local said expected worktrees
+  expected=$(printf '%s\n' "$@")
+  said=$(STATE_SESSION=$chief_session "$chief" archive --dead) || fail "chief archive --dead failed: $said"
+  [ "$said" = "$expected" ] || fail "chief archive --dead printed: $said"
+  [ -e "$dead/.git" ] || fail "the dead run's worktree is gone"
+  git -C "$main" rev-parse -q --verify refs/heads/dead >/dev/null || fail "the dead run's branch is gone"
+  worktrees=$(git -C "$main" worktree list --porcelain)
+  ! grep -q '^locked' <<<"$worktrees" || fail "a worktree is still locked: $worktrees"
+}
+
+# When chief sweeps: the dead run is closed, and the second time nothing is.
+swept "closed $dead_run" "fix: to bring one back: chief start revive <run>"
+closed=$(state dump "$dead_run")
+swept "no run to close, 1 dead for less than 24 h"
+after=$(state dump "$dead_run")
+[ "$after" = "$closed" ] || fail "the second sweep wrote to the closed run"

@@ -1625,7 +1625,7 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` ["DONE https://pr/1", "HANDBACK READY https://pr/1"]
 
         it "stops for the user, or hands the stop back to a parent run" $
-            [ deliver Map.empty from (Stopped (Stop OutOfRounds "review"))
+            [ deliver Map.empty from (Stopped (Stop (Gave OutOfRounds) "review"))
             | from <- [start, child]
             ]
                 `shouldBe` [ "STOP rounds review - the run is over: say why in one line"

@@ -76,7 +76,7 @@ import State.Review.Finding (
     pathText,
     roundText,
  )
-import State.Show (tshow)
+import State.Show (breaksLine, tshow)
 
 -- * Comments
 
@@ -429,11 +429,8 @@ CR, VT, FF, NEL, LS and PS (Unicode TR13, 5.8), so no line of a quoted body
 can start outside its @> @.
 -}
 lfBreaks :: Text -> Text
-lfBreaks = Text.map toLf . Text.replace "\r\n" "\n"
-  where
-    toLf c
-        | c `elem` ['\r', '\v', '\f', '\x85', '\x2028', '\x2029'] = '\n'
-        | otherwise = c
+lfBreaks =
+    Text.map (\c -> if breaksLine c then '\n' else c) . Text.replace "\r\n" "\n"
 
 {- | The view cut to this many characters as escaped, so the fence around it
 cuts nothing more. Automated claims go first, by their key: an app bot's,

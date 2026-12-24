@@ -70,6 +70,7 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     Url (..),
     Usage (..),
@@ -557,7 +558,8 @@ spec = describe "the hooks" $ do
                 `shouldSatisfy` isLeft
 
         it "refuses a session end of a reason the vocabulary has not" $
-            parseHookEvent (sessionEnded "logout") `shouldSatisfy` isLeft
+            map (parseHookEvent . sessionEnded) ["logout", "closed_by_chief"]
+                `shouldSatisfy` all isLeft
 
         it "refuses an agent's stop that lists no agents running" $
             parseHookEvent
@@ -624,7 +626,7 @@ spec = describe "the hooks" $ do
             map
                 (\name -> reasonOf <$> parseHookEvent (sessionEnded name))
                 (vocabulary Map.! "endReasons")
-                `shouldBe` map (Right . Just) [minBound .. maxBound]
+                `shouldBe` map (Right . Just) [minBound .. EndedOtherwise]
 
     describe "what a hook asks of the run" $ do
         it "resumes for the lead, and for an agent no flow knows" $
@@ -1148,7 +1150,7 @@ spec = describe "the hooks" $ do
                 `shouldBe` False
 
         it "is silent on a stopped run" $
-            let stop = Stopped (Stop Blocked "no access")
+            let stop = Stopped (Stop (Gave Blocked) "no access")
              in silent (Just (Branch "feat")) Nothing (logOf (started :| [stop])) (runAt [stop])
                     `shouldBe` True
 

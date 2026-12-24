@@ -162,12 +162,11 @@ import State.Review.Reviewer (
     ruleText,
  )
 import State.Review.Slot (Slot)
-import State.Show (parsePositive, tshow)
+import State.Show (breaksLine, parsePositive, tshow)
 import State.Step.Artifact (
     Judgement (..),
     NonBlank,
     Sha,
-    breaksLine,
     nonBlankText,
     parseSha,
     shaText,

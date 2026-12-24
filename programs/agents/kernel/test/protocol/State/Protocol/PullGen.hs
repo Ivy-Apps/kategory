@@ -9,6 +9,8 @@ module State.Protocol.PullGen (
     mainSha,
     ciOk,
     repo,
+    api,
+    web,
     pull,
     approvable,
     blocked,
@@ -26,7 +28,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Protocol.Pull
-import State.Step.Artifact (Branch (..), Sha (..))
+import State.Step.Artifact (Branch (..), Repo (..), Sha (..))
 
 approver, agent, someone :: Login
 approver = Login "ana"
@@ -45,6 +47,11 @@ mainSha = Sha (Text.replicate 40 "c")
 -- | GitHub Actions' check @ci-ok@, required from that app.
 ciOk :: Required
 ciOk = Required "ci-ok" (Just 15368)
+
+-- | Two repositories of one owner.
+api, web :: Repo
+api = Repo "acme" "api"
+web = Repo "acme" "web"
 
 repo :: RepoFacts
 repo =

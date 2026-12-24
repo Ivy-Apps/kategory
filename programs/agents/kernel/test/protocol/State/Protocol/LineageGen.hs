@@ -2,6 +2,8 @@
 module State.Protocol.LineageGen (
     rootOf,
     member,
+    readFrom,
+    holding,
     engineer,
     engineerFrom,
     onRound,
@@ -11,6 +13,9 @@ module State.Protocol.LineageGen (
     leadTranscript,
     sessionBy,
     sessionEnd,
+    closedByChief,
+    inSessionOf,
+    logging,
     later,
     finished,
     stopped,
@@ -19,6 +24,9 @@ module State.Protocol.LineageGen (
     spawned,
     saidReady,
     one,
+    openQuestion,
+    running,
+    live,
     at,
 ) where
 
@@ -29,8 +37,14 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
-import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Run.Ask (Weight (Important))
+import State.Protocol.Lineage (Lineage (..), Member (..), leaderOf)
+import State.Protocol.LiveSessions (
+    Activity,
+    LiveSession (..),
+    LiveSessions (..),
+ )
+import State.Protocol.Waiting (Due (DueNow), OpenQuestion (..), Root (..))
+import State.Run.Ask (Kind (Pick), QId (..), Question (..), Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
 import State.Run.EventGen (
@@ -43,10 +57,11 @@ import State.Run.EventGen (
     runId,
     start,
  )
-import State.Run.Fold (replay)
+import State.Run.Fold (RunState (..), replay)
+import State.Run.Fold qualified as Fold (over)
 import State.Run.Observation (
     Observation (SessionEnded),
-    SessionEndReason (EndedByLogout),
+    SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
 import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Tier (Tier (Useful))
@@ -69,6 +84,10 @@ readFrom :: FlowName -> NonEmpty Envelope -> [Member] -> Member
 readFrom flow logged =
     Read
         . Lineage logged (either (error . show) id (replay (flowGraph flow) logged))
+
+-- | The run with these children in place of its own.
+holding :: [Member] -> Member -> Member
+holding children root = Read (rootOf root) {children}
 
 engineer :: Text -> [Event] -> Member
 engineer = engineerFrom start
@@ -110,6 +129,37 @@ sessionBy trigger =
 sessionEnd :: Event
 sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
 
+-- | The run as chief closes it, dead: the end of the session that leads it, then a stop unless it was over.
+closedByChief :: Member -> Member
+closedByChief root
+    | Fold.over (rootOf root).state = ended
+    | otherwise =
+        logging
+            (SessionId "chief")
+            (Stopped (Stop ClosedByChief "its session is gone"))
+            ended
+  where
+    ended = foldr (`logging` closing) root (leaderOf (rootOf root).logged)
+    closing = Observed (SessionEnded EndedByChiefsClose Nothing)
+
+-- | The run, every line of it written in this session.
+inSessionOf :: SessionId -> Member -> Member
+inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
+  where
+    lineage = rootOf member'
+
+-- | One more line, by this session, a second after the last.
+logging :: SessionId -> Event -> Member -> Member
+logging session event root = readFrom name (lineage.logged <> pure line) lineage.children
+  where
+    lineage = rootOf root
+    name = runFlowName lineage.state.start.flow
+    newest = NonEmpty.last lineage.logged
+    line =
+        (inSession session (lineOf newest.run (newest.seq + 1) event))
+            { ts = addUTCTime 1 newest.ts
+            }
+
 -- | The run, each of its own lines logged this much later.
 later :: NominalDiffTime -> Member -> Member
 later wait root = Read lineage {logged = delayed <$> lineage.logged}
@@ -122,7 +172,7 @@ finished :: [Event]
 finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
 
 stopped :: Event
-stopped = Stopped (Stop Blocked "enough")
+stopped = Stopped (Stop (Gave Blocked) "enough")
 
 note :: Event
 note = Noted "topic" "text" mempty Useful
@@ -149,6 +199,25 @@ saidReady url =
 
 one :: Event.Url
 one = Event.Url "https://github.com/acme/api/pull/1"
+
+-- | An open question with this id, its root run in this repo and led by no session.
+openQuestion :: QId -> Maybe Repo -> OpenQuestion
+openQuestion qid@(QId asker number) place =
+    OpenQuestion
+        { root = Root asker EngineerFlow place
+        , lead = Nothing
+        , question = Question qid Pick (oneLine "Which?")
+        , due = DueNow
+        , askedAt = at number
+        }
+
+-- | Only these sessions run, their transcripts below this directory.
+running :: FilePath -> [LiveSession] -> LiveSessions
+running dir = LiveSessions (absolutePath dir)
+
+-- | The session of this id, untitled.
+live :: Text -> Activity -> LiveSession
+live name activity = LiveSession {id = SessionId name, activity, title = Nothing}
 
 -- | When a run's line at this seq was logged: this many seconds from the first.
 at :: Natural -> UTCTime

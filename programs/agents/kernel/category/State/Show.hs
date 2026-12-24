@@ -5,6 +5,8 @@ module State.Show (
     hexText,
     parsePositive,
     firstLine,
+    onOneLine,
+    breaksLine,
     timeText,
     parseTimeText,
     jsonText,
@@ -43,6 +45,18 @@ parsePositive raw = case decimal raw of
 -- | A tool's output cut to its first line, for a one-line why.
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
+
+{- | A text whole on one line: each run of blanks and line breaks is one
+space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,
+which some renderers still break on.
+-}
+onOneLine :: Text -> Text
+onOneLine =
+    Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
+
+-- | Unicode's mandatory line breaks (UAX #14 classes BK, CR, LF and NL).
+breaksLine :: Char -> Bool
+breaksLine = (`elem` ['\n', '\v', '\f', '\r', '\x85', '\x2028', '\x2029'])
 
 {- | A time in the store's RFC 3339 s5.6 profile: UTC, uppercase @T@ and
 @Z@, exactly 3 fraction digits, so 24 characters and text order is time

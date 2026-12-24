@@ -32,6 +32,8 @@ module State.Cli.Shell.World (
     startedIn,
     startedFleet,
     chiefOf,
+    chiefElsewhere,
+    besideChief,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -97,6 +99,7 @@ module State.Cli.Shell.World (
     prHead,
     editLog,
     editLogIn,
+    closedByChiefIn,
     appendUnread,
     appendSpan,
     appendEvent,
@@ -114,6 +117,9 @@ module State.Cli.Shell.World (
     boundRun,
     takenOverBy,
     takenOver,
+    resumedAt,
+    movedTo,
+    asGitIsAsked,
     threeLevels,
     directLevels,
     climbed,
@@ -199,6 +205,7 @@ module State.Cli.Shell.World (
 ) where
 
 import Control.Monad (void, (<=<), (>=>))
+import Control.Monad qualified as Monad (when)
 import Data.Aeson (
     Object,
     Value (..),
@@ -219,6 +226,7 @@ import Data.Entity.Event qualified as Row
 import Data.Foldable (for_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -283,7 +291,7 @@ import Effectful.State.Static.Local (runState)
 import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
 import Effects.Gh (RateLimit (..))
-import Effects.Git (Since (..))
+import Effects.Git (Git, Since (..))
 import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
@@ -292,6 +300,13 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.Lineage (leaderOf)
+import State.Protocol.LineageGen qualified as LineageGen (live, running)
+import State.Protocol.LiveSessions (
+    Activity (Resting),
+    LiveSession,
+    LiveSessions,
+ )
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
@@ -319,11 +334,18 @@ import State.Run.Event (
     SpanOrigin (..),
     SpanStart (SpanStart),
     Start (..),
+    Stop (..),
+    StopCause (ClosedByChief),
     Task (..),
     Url (..),
     runIdText,
  )
 import State.Run.Event qualified as Task (Task (flow))
+import State.Run.EventGen (absolutePath)
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedByChiefsClose),
+ )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
@@ -377,6 +399,8 @@ data World = World
     -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
     , sessions :: [(SessionId, SessionState)]
     -- ^ Each session's state; nobody can tell of any other.
+    , live :: Either Text LiveSessions
+    -- ^ Every session that runs, or why nobody can tell.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -425,6 +449,7 @@ newWorld = do
                     PullGen.repo
                     (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
+            , live = Left "no live sessions are scripted"
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -516,7 +541,7 @@ withDoubles input program w =
                     . runFileSystemInMemory
                     . runState w.tracker
                     . runCtxScripted w.ctxDiffs
-                    . runSessionsScripted w.sessions
+                    . runSessionsScripted w.sessions w.live
                     . runState w.github
                     . runGhScripted w.branch w.pr w.graphql
                     . runGitHubPulls
@@ -709,6 +734,23 @@ chiefOf world = do
     sessionExported world
     fleet <- startedFleet world
     fleet <$ takenOverBy world "s1" Null fleet
+
+-- | Chief's fleet run in a worktree of its own, so another run can start at @/work@.
+chiefElsewhere :: IORef World -> IO ()
+chiefElsewhere world = do
+    atWorktree world "/other"
+    fleet <- startedIn world ["--flow", "fleet", "--notes", Text.pack otherNotes]
+    takenOverBy world "s1" Null fleet
+    atWorktree world "/work"
+
+-- | Only these sessions run, and chief's own.
+besideChief :: IORef World -> [LiveSession] -> IO ()
+besideChief world beside = modifyIORef' world $ \w ->
+    w
+        { live =
+            Right . LineageGen.running "/home/u/.claude" $
+                LineageGen.live "s1" Resting : beside
+        }
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()
@@ -1346,12 +1388,31 @@ appendSpan role =
 appendEvent :: Event -> [EventRow] -> [EventRow]
 appendEvent = appendEventAfter 0
 
+{- | The run of these notes closed by chief, as a sweep of its dead runs logs it:
+the end of the session that leads it, then chief's stop.
+-}
+closedByChiefIn :: IORef World -> FilePath -> IO ()
+closedByChiefIn world dir = editLogIn world dir $ \rows ->
+    ( appendedIn
+        (Just (SessionId "s1"))
+        (Stopped (Stop ClosedByChief "its session is gone"))
+        . appendedIn (leaderIn rows) (Observed (SessionEnded EndedByChiefsClose Nothing))
+    )
+        rows
+  where
+    leaderIn rows =
+        leaderOf =<< nonEmpty [e | Known e <- map (decodeRow shipped) rows]
+    appendedIn session event = appendLine (\e -> e {session, event})
+
 -- | 'appendEvent', this long after the last row.
 appendEventAfter :: NominalDiffTime -> Event -> [EventRow] -> [EventRow]
-appendEventAfter after event rows =
+appendEventAfter after event = appendLine (\e -> e {ts = addUTCTime after e.ts, event})
+
+-- | The rows and one more after them: the last, changed so, as the CLI logs it.
+appendLine :: (Envelope -> Envelope) -> [EventRow] -> [EventRow]
+appendLine change rows =
     rows
-        <> [ eventRow
-                e {source = Cli, seq = e.seq + 1, ts = addUTCTime after e.ts, event = event}
+        <> [ eventRow (change e) {source = Cli, seq = e.seq + 1}
            | lastRow <- take 1 (reverse rows)
            , Known e <- [decodeRow shipped lastRow]
            ]
@@ -1548,10 +1609,30 @@ takenOverFirst run' = interpose $ \env -> \case
 
 -- | This session takes the run over inside another program: its last bind again, for this session.
 takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
-takenOver session run' = RunLog.locked run' ((,()) . foldMap bindOf)
+takenOver session = boundAgain (\bound -> bound {session = Just (SessionId session)})
+
+-- | The session that leads the run resumes it then, inside another program.
+resumedAt :: (RunLog.Log :> es) => UTCTime -> RunId -> Eff es ()
+resumedAt at = boundAgain (\bound -> bound {ts = at})
+
+-- | The run moves to this worktree inside another program.
+movedTo :: (RunLog.Log :> es) => FilePath -> RunId -> Eff es ()
+movedTo top =
+    boundAgain (\bound -> bound {event = WorktreeMoved (absolutePath top) Nothing})
+
+-- | The program, this done first each time it asks git so: after its unlocked reads, before its lock.
+asGitIsAsked ::
+    (Git :> es) =>
+    (forall m b. Git m b -> Bool) -> Eff es () -> Eff es a -> Eff es a
+asGitIsAsked asked act = interpose $ \env call ->
+    Monad.when (asked call) act *> passthrough env call
+
+-- | The run's last bind again, changed so.
+boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()
+boundAgain change run' = RunLog.locked run' ((,()) . foldMap bindOf)
   where
     bindOf before' =
-        [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
+        [ (change bound) {seq = lastOne.seq + 1, source = Cli}
         | lastOne <- take 1 (reverse before'.events)
         , bound@Envelope {event = SessionStarted _} <-
             take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])

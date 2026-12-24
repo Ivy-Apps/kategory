@@ -21,17 +21,23 @@ module State.Protocol.Lineage (
     atWorkOn,
     unreadOn,
     endedSessions,
+    endedFor,
+    endClosedIn,
     everyRun,
+    leaderOf,
+    leadersOf,
+    runsGoingOn,
     keptLines,
     unread,
 ) where
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
@@ -41,6 +47,7 @@ import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
 import State.Protocol.Hook (Claim (..), latestClaim)
+import State.Protocol.Hook qualified as Hook (claims)
 import State.Role (graphOf)
 import State.Run.Ask (principalShape)
 import State.Run.Epic (Epic, epicPr)
@@ -56,6 +63,8 @@ import State.Run.Event (
     Source (Cli),
     SpanId (..),
     Start (..),
+    Stop (..),
+    StopCause (..),
     Task (..),
     TaskRef (..),
     TaskState (..),
@@ -65,7 +74,10 @@ import State.Run.Fold (ChildId (..), Open (..), RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Effect (..), Standing (..), effectOf)
-import State.Run.Observation (Observation (SessionEnded))
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (..),
+ )
 import State.Run.Trigger (Trigger (..))
 import State.Run.Wake (sinceArmed)
 import State.Run.Work (ChildRun (..))
@@ -100,6 +112,45 @@ data Member = Read Lineage | Unread RunId
 -- | The run and the runs below it that were read, at any depth.
 everyRun :: Lineage -> [Lineage]
 everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
+
+-- | The session that leads the run of this log, or the one that started it when none bound it.
+leaderOf :: NonEmpty Envelope -> Maybe SessionId
+leaderOf logged = case latestClaim logged of
+    Just bound -> Just bound.session
+    Nothing -> (NonEmpty.head logged).session
+
+-- | Every session that led the run: the one that started it and each that bound it.
+leadersOf :: Lineage -> Set SessionId
+leadersOf lineage =
+    Set.fromList
+        ( toList (NonEmpty.head lineage.logged).session
+            <> map (.session) (Hook.claims lineage.logged)
+        )
+
+{- | A run goes on when it is unfinished, unless a run above it is over and the
+same session led both.
+
+A run may be given twice, in the tree of the run above it and as a tree of its
+own: what the one says of it holds for both. The session is the one that leads
+the run now, and any that ever led the one above it.
+-}
+runsGoingOn :: [Lineage] -> [Lineage]
+runsGoingOn roots =
+    [ run
+    | run <- runs
+    , not (Fold.over run.state)
+    , run.state.run `Set.notMember` leftBehind
+    ]
+  where
+    runs = concatMap everyRun roots
+    leftBehind =
+        Set.fromList
+            [ run.state.run
+            | above <- runs
+            , Fold.over above.state
+            , run <- drop 1 (everyRun above)
+            , any (`Set.member` leadersOf above) (leaderOf run.logged)
+            ]
 
 -- | The run's lines a replay keeps: neither a void nor the line it names.
 keptLines :: Lineage -> [Envelope]
@@ -452,6 +503,37 @@ endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest
             , Just session <- [line.session]
             ]
 
+{- | Whether the session ended, for this one of the roots: a session's one end
+may be in the log of another run it led. But the end chief logs as it closes a
+dead run is that run's alone, so it never hides another run of the session.
+Partly applied to the roots, it reads their logs once.
+-}
+endedFor :: [Lineage] -> Lineage -> SessionId -> Bool
+endedFor roots = \root session ->
+    session `Set.member` ended || endClosedIn root.logged session
+  where
+    ended =
+        endedSessions
+            (mapMaybe (nonEmpty . NonEmpty.filter (not . isClosing)) logs)
+    logs = map (.logged) (concatMap everyRun roots)
+
+-- | Whether this session's last line in the log is the end chief gave it, closing the run.
+endClosedIn :: NonEmpty Envelope -> SessionId -> Bool
+endClosedIn logged session =
+    any isClosing (find ((== Just session) . (.session)) (NonEmpty.reverse logged))
+
+-- | The end of a session as chief closes its dead run.
+isClosing :: Envelope -> Bool
+isClosing line = case line.event of
+    Observed (SessionEnded reason _) -> case reason of
+        EndedByChiefsClose -> True
+        EndedByClear -> False
+        EndedByResume -> False
+        EndedByLogout -> False
+        EndedByExit -> False
+        EndedOtherwise -> False
+    _ -> False
+
 -- | Each end of a session this log holds, and its seq.
 sessionEnds :: NonEmpty Envelope -> [(SessionId, Natural)]
 sessionEnds logged =
@@ -499,8 +581,8 @@ data Shows
     = -- | Nothing: the harness saw something.
       Observes
     | {- | An act, but none that takes the run's work on: a session or a run begun
-      again, a worker sent earlier that ended, words brought in from outside, or
-      a line another run may write.
+      again, a run chief closed, a worker sent earlier that ended, words brought
+      in from outside, or a line another run may write.
       -}
       Elsewhere
     | -- | The agent went on with the run's work.
@@ -535,7 +617,9 @@ showsOf = \case
     SpanEnded {} -> Elsewhere
     SpanBound {} -> Elsewhere
     AgentEnded _ -> Elsewhere
-    Stopped _ -> Moves
+    Stopped stop -> case stop.reason of
+        ClosedByChief -> Elsewhere
+        Gave _ -> Moves
     Reopened _ -> Elsewhere
     Started _ -> Elsewhere
     Extended _ -> Moves

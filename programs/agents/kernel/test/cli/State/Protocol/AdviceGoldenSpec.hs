@@ -85,6 +85,7 @@ import State.Run.Event (
     SpanStart (..),
     Start (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     unreported,
  )
@@ -511,7 +512,7 @@ arms =
         ( commandOption "state record gather.enough" "on to plan"
             :| [commandOption "state record gather.research" "spawns a researcher"]
         )
-    , Advice.Stopped (Stop OutOfRounds "review")
+    , Advice.Stopped (Stop (Gave OutOfRounds) "review")
     , Done (OutputEnd (Just (Url "https://pr/1")))
     ]
   where

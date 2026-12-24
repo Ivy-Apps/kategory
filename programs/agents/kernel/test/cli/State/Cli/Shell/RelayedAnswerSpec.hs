@@ -153,6 +153,30 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         ran.err `shouldSatisfy` any (Text.isInfixOf "--reopen")
 
     it
+        "names the revive for a later answer to a run chief closed, which then takes it"
+        $ \world -> do
+            (_, other) <- asked world
+            _ <- state world ["answer", other <> " A", "--said", "A"]
+            closedByChiefIn world otherNotes
+            let revive = ["chief", "start", "revive", Text.takeWhile (/= ':') other]
+                answer = state world ["answer", other <> " B", "--said", "B"]
+
+            ran <- answer
+
+            (ran.code, filter (Text.isPrefixOf "fix: ") ran.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "fix: "
+                                    <> Text.unwords revive
+                                    <> "  # it opens the run again; then run the same state answer again"
+                               ]
+                           )
+            _ <- succeeded =<< state world revive
+            again <- answer
+            (again.code, map (Text.isPrefixOf "told the agent: ") again.out)
+                `shouldBe` (0, [True])
+
+    it
         "exits 1 when the store fails at a middle answer, and lands the ones around it"
         $ \world -> do
             (fleet, other) <- asked world
@@ -352,9 +376,10 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (fleet, _) <- asked world
         editLogIn world otherNotes appendUnread
 
-        (_, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
+        (why, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
         answered <- state world ["answer", fleet <> " A", "--said", "A"]
 
+        why `shouldSatisfy` Text.isInfixOf "cannot read 1 run"
         map (Text.isInfixOf fleet) fixes `shouldBe` [True]
         answered.code `shouldBe` 0
 
@@ -492,14 +517,6 @@ sharingCode world = do
     pure (fleet, other)
   where
     question = ["--kind", "Scope", "--to", "user", "which", "scope?"]
-
--- | Chief's fleet run in a worktree of its own, so another run can start at @/work@.
-chiefElsewhere :: IORef World -> IO ()
-chiefElsewhere world = do
-    atWorktree world "/other"
-    fleet <- startedIn world ["--flow", "fleet", "--notes", Text.pack otherNotes]
-    takenOverBy world "s1" Null fleet
-    atWorktree world "/work"
 
 -- | A ruling in this worktree's run of these notes based on its last line.
 restingOnLast :: IORef World -> FilePath -> FilePath -> IO ()

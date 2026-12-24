@@ -4,20 +4,23 @@ unlocks. Pure: the caller gathers the facts in this order.
 @
 target    the named run and its session, or why it is not to be ended
 scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
+          ('treeOf' a run whose session is gone, for "State.Protocol.DeadRuns")
 gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
           (the wrapper ends the session)
-endLogged, unlocks, outputLine
+unlocks, endLogged, outputLine
 @
 
 A fact the caller did not gather refuses, or keeps the lock: it never passes.
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
-    Target (session),
+    Target,
     target,
     endedTarget,
+    leadingSession,
     Scope,
     scopeOf,
+    treeOf,
     sessionOf,
 
     -- * What to read
@@ -51,6 +54,7 @@ module State.Protocol.ChiefArchive (
     Ending (..),
     Ended (..),
     outputLine,
+    keptLine,
 ) where
 
 import Control.Monad (when)
@@ -73,17 +77,20 @@ import Data.Text qualified as Text
 import State.Artifact (AbsPath, pathText)
 import State.Category.Flow (roleText)
 import State.FlowName (FlowName, LedFlow (..), flowText)
-import State.Protocol.Hook (Claim (..), claims, latestClaim)
+import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     AtWork (..),
     HeldPr (..),
     Lineage (..),
     Member (..),
     atWork,
-    endedSessions,
+    endedFor,
     everyRun,
     heldAcross,
     keptLines,
+    leaderOf,
+    leadersOf,
+    runsGoingOn,
     unread,
  )
 import State.Protocol.Record (
@@ -112,6 +119,7 @@ import State.Run.Event (
     SpanId (..),
     Start (..),
     Stop,
+    StopCause,
     placeOf,
     sessionText,
  )
@@ -128,7 +136,7 @@ import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
-import State.Show (jsonText, tshow)
+import State.Show (jsonText, onOneLine, tshow)
 import State.Step.Artifact (
     PrAddress (..),
     Sha,
@@ -139,7 +147,7 @@ import State.Step.Artifact (
     urlText,
  )
 
--- | A run whose own standing lets its session end, and that session.
+-- | A run whose own standing lets its session end, and that session: 'target' alone makes one.
 data Target = Target {named :: Lineage, session :: SessionId}
 
 {- | The session that leads this run, or the one that started it when none bound
@@ -160,7 +168,7 @@ target chief lineage = do
   where
     run = lineage.state.run
     claim = latestClaim lineage.logged
-    leader = leaderOf lineage
+    leader = leaderOf lineage.logged
     handingOver =
         or
             [ all ((line.seq >) . (.seq)) claim
@@ -172,28 +180,20 @@ target chief lineage = do
 one leads the run since: that one lives, so its worktrees stay locked.
 -}
 endedTarget :: SessionId -> SessionId -> Lineage -> Either Refusal Target
-endedTarget ended chief lineage = case leaderOf lineage of
+endedTarget ended chief lineage = case leaderOf lineage.logged of
     Just now | now /= ended -> Left (TakenOver lineage.state.run ended now)
     _ -> target chief lineage
 
-leaderOf :: Lineage -> Maybe SessionId
-leaderOf lineage = case latestClaim lineage.logged of
-    Just bound -> Just bound.session
-    Nothing -> (NonEmpty.head lineage.logged).session
+-- | The session that leads the target.
+leadingSession :: Target -> SessionId
+leadingSession = (.session)
 
--- | Every session that led the run: the one that started it and each that bound it.
-leadersOf :: Lineage -> Set SessionId
-leadersOf lineage =
-    Set.fromList
-        ( toList (NonEmpty.head lineage.logged).session
-            <> map (.session) (claims lineage.logged)
-        )
-
--- | All the session leads, as its runs' logs tell it, and what chief launched.
+-- | The runs to settle for the session that leads one of them, and what chief launched.
 data Scope = Scope
-    { target :: Target
+    { named :: RunId
+    , session :: SessionId
     , roots :: [Lineage]
-    -- ^ The runs it leads that are below no other of them.
+    -- ^ Below no other of them.
     , unreadRuns :: [RunId]
     , launched :: [AgentLaunch]
     }
@@ -203,20 +203,38 @@ chief's run keeps. A run another session leads since is left out. One that
 does not read stays in: the session may lead it.
 -}
 scopeOf :: Target -> [Member] -> [AgentLaunch] -> Scope
-scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
+scopeOf aim bound launched =
+    Scope
+        { named = aim.named.state.run
+        , session = aim.session
+        , roots
+        , unreadRuns
+        , launched
+        }
   where
     led =
         nubOrdOn
             (.state.run)
             (aim.named : [lineage | Read lineage <- bound, isLed lineage])
-    isLed lineage = leaderOf lineage == Just aim.session
+    isLed lineage = leaderOf lineage.logged == Just aim.session
     roots = filter ((`Set.notMember` below) . (.state.run)) led
     below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
     unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
 
+-- | This root run that this session leads and the runs below it, whatever else the session leads.
+treeOf :: Lineage -> SessionId -> [AgentLaunch] -> Scope
+treeOf root session launched =
+    Scope
+        { named = root.state.run
+        , session
+        , roots = [root]
+        , unreadRuns = unread root
+        , launched
+        }
+
 -- | The session to end.
 sessionOf :: Scope -> SessionId
-sessionOf scope = scope.target.session
+sessionOf = (.session)
 
 runsOf :: Scope -> [Lineage]
 runsOf = concatMap everyRun . (.roots)
@@ -349,7 +367,7 @@ data Refusal
     = -- | The named run, or another the session leads, is not over.
       GoesOn RunId FlowName
     | -- | The named run stopped before its end.
-      StoppedShort RunId Stop
+      StoppedShort RunId (Stop StopCause)
     | NoSession RunId
     | ChiefsOwn RunId
     | -- | A successor session was launched and has not taken the run over.
@@ -621,7 +639,7 @@ atWorkText releasable working =
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
-endLogged scope = sessionOf scope `Set.member` endedSessions (map (.logged) (runsOf scope))
+endLogged scope = all (\root -> endedFor scope.roots root (sessionOf scope)) scope.roots
 
 -- | A worktree's git lock.
 data Lock
@@ -636,23 +654,25 @@ data Lock
 -- | A worktree's lock, and the runs that go on there, whoever leads them.
 data Use = Use {lock :: Lock, goingOn :: [Member]}
 
--- | The launches of other sessions into these worktrees: read the runs each started or bound.
+-- | The launches into these worktrees: read the runs each session started or bound.
 sharers :: Scope -> [AgentLaunch]
 sharers scope =
     [ launch
     | launch <- scope.launched
-    , launch.session /= sessionOf scope
     , launch.worktree `elem` map (.path) (placesToCheck scope)
     ]
 
 data Unlocks = Unlocks {unlock :: [AbsPath], kept :: [(AbsPath, Kept)]}
     deriving stock (Eq, Show)
 
--- | Why a worktree stays locked.
+-- | Why a worktree stays locked, or what else the archive leaves there.
 data Kept
-    = KeptUnsafe Unsafe
-    | {- | A run goes on that the session does not lead, there or of a session
-      launched there, and who leads it if it is known.
+    = -- | Chief's own lock.
+      KeptUnsafe Unsafe
+    | -- | Under another's lock or none: the archive has no lock of its own to keep.
+      Unsaved Unsafe
+    | {- | A run goes on that is not of the 'Scope' or that another session
+      leads, there or of a session launched there, and who leads it if it is known.
       -}
       UsedBy RunId (Maybe SessionId)
     | -- | Chief launched another session there, which has no run yet.
@@ -663,9 +683,13 @@ data Kept
       UnlockFailed Text
     deriving stock (Eq, Show)
 
-{- | The worktrees to unlock and those that stay locked. One not locked is in
-neither. The last argument holds the runs of each of the 'sharers', wherever they
-are placed, as a 10x run is in a directory of its own.
+{- | The worktrees to unlock, and what to say of the others: why one stays
+locked, and work in it that is nowhere else, whoever locked it or nobody. The
+last argument holds the runs of each of the 'sharers', wherever they are placed,
+as a 10x run is in a directory of its own.
+
+Known gap: a child run left unfinished in the worktree keeps the lock when the
+run above it is not of the 'Scope' and none of the 'sharers' started or bound it.
 -}
 unlocks ::
     Scope ->
@@ -680,20 +704,22 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
             [ decided
             | place <- placesToCheck scope
             , Map.lookup place.path work /= Just LeftOut
-            , Just decided <- [decide place.path]
+            , decided <- decide place.path
             ]
     decide path = case use.lock of
-        NotLocked -> Nothing
-        LockedOtherwise reason -> stays (NotChiefs reason)
-        LockUnreadable why -> stays (LockUnknown why)
-        LockedByChief -> case (unsafe scope work path, usersOf path use.goingOn) of
-            (Just why, _) -> stays (KeptUnsafe why)
-            (Nothing, user : _) -> stays user
-            (Nothing, []) -> Just (Left path)
+        NotLocked -> unsaved
+        LockedOtherwise reason -> says (NotChiefs reason) : unsaved
+        LockUnreadable why -> says (LockUnknown why) : unsaved
+        LockedByChief -> case (holds, usersOf path use.goingOn) of
+            (Just why, _) -> [says (KeptUnsafe why)]
+            (Nothing, user : _) -> [says user]
+            (Nothing, []) -> [Left path]
       where
+        holds = unsafe scope work path
+        unsaved = [says (Unsaved why) | Just why <- [holds]]
         use =
             fromMaybe (Use (LockUnreadable "it was not read") []) (Map.lookup path uses)
-        stays why = Just (Right (path, why))
+        says why = Right (path, why)
     usersOf path goingOn =
         mapMaybe userOf goingOn
             <> concat
@@ -703,15 +729,22 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
                 ]
     usersBy sharer = case Map.findWithDefault [] sharer theirs of
         [] -> [LaunchedThere sharer]
-        runs -> mapMaybe userOf (filter goesOn runs)
-    goesOn = \case
-        Unread _ -> True
-        Read lineage -> not (isOver lineage)
+        runs -> mapMaybe userOf runs
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
-        Read lineage -> case leaderOf lineage of
-            Just leader | leader == sessionOf scope -> Nothing
-            leader -> Just (UsedBy lineage.state.run leader)
+        Read lineage
+            | lineage.state.run `Set.notMember` going -> Nothing
+            | otherwise -> case leaderOf lineage.logged of
+                Just leader
+                    | leader == sessionOf scope && lineage.state.run `Set.member` ours -> Nothing
+                leader -> Just (UsedBy lineage.state.run leader)
+    going =
+        Set.fromList . map (.state.run) . runsGoingOn $
+            scope.roots
+                <> [ lineage
+                   | Read lineage <- concatMap (.goingOn) uses <> concat theirs
+                   ]
+    ours = Set.fromList (map (.state.run) (runsOf scope))
 
 -- | How the session got to be gone.
 data Ending
@@ -727,11 +760,11 @@ data Ended = Ended {how :: Ending, session :: SessionId}
 -- | What the archive did, on one line whatever the reasons in it hold.
 outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text
 outputLine scope ending kept =
-    Text.unwords (Text.words (Text.intercalate "; " (gone <> map stays kept)))
+    onOneLine (Text.intercalate "; " (gone <> map keptLine kept))
   where
     said how =
         "archived "
-            <> runIdText scope.target.named.state.run
+            <> runIdText scope.named
             <> ": session "
             <> sessionText (sessionOf scope)
             <> how
@@ -739,24 +772,32 @@ outputLine scope ending kept =
         WasGone -> [said " was already gone"]
         EndedByInterrupt -> [said " ended"]
         EndedByTerm -> [said " ended"]
-    stays (path, why) = "worktree " <> pathText path <> " stays locked: " <> keptText why
+
+-- | A worktree, and why it stays locked or what it holds.
+keptLine :: (AbsPath, Kept) -> Text
+keptLine (path, kept) = "worktree " <> pathText path <> keptText kept
 
 keptText :: Kept -> Text
 keptText = \case
-    KeptUnsafe why -> unsafeText why
+    Unsaved why -> ": " <> unsafeText why
+    KeptUnsafe why -> locked (unsafeText why)
     UsedBy run leader ->
-        "run "
-            <> runIdText run
-            <> " goes on"
-            <> maybe "" ((", led by session " <>) . sessionText) leader
+        locked $
+            "run "
+                <> runIdText run
+                <> " goes on"
+                <> maybe "" ((", led by session " <>) . sessionText) leader
     LaunchedThere session ->
-        "session "
-            <> sessionText session
-            <> " was launched there and has started no run"
-    NotChiefs Nothing -> "chief did not lock it, and its lock gives no reason"
-    NotChiefs (Just reason) -> "chief did not lock it, its lock says: " <> reason
-    LockUnknown why -> "its lock could not be read: " <> why
-    UnlockFailed why -> "git did not unlock it: " <> why
+        locked $
+            "session "
+                <> sessionText session
+                <> " was launched there and has started no run"
+    NotChiefs Nothing -> locked "chief did not lock it, and its lock gives no reason"
+    NotChiefs (Just reason) -> locked ("chief did not lock it, its lock says: " <> reason)
+    LockUnknown why -> locked ("its lock could not be read: " <> why)
+    UnlockFailed why -> locked ("git did not unlock it: " <> why)
+  where
+    locked = (" stays locked: " <>)
 
 unsafeText :: Unsafe -> Text
 unsafeText = \case

@@ -934,7 +934,11 @@ paired n (fan, kids) step = case step of
             , spawned n [] (childFor ("c" <> tshow n) t1) fan
             , Right (fan, kids <> [(run, RunActive)])
             )
-    ChildStops i -> on i (\run -> handedBack run (Ended stop) fan) (transition (Stops stop))
+    ChildStops i ->
+        on
+            i
+            (\run -> handedBack run (Ended stop) fan)
+            (transition (Stops (Gave <$> stop)))
     LeadTriages i -> on i (\run -> Right (triaged run fan)) Right
     LeadReopens i -> on i (\run -> resumed n run fan) (transition Reopens)
   where
@@ -1006,7 +1010,7 @@ listedTasks = Work.nodesOf kind
 tries :: TaskWork -> TaskId -> Int
 tries = Work.tries kind
 
-untriaged :: TaskWork -> [(Child, Stop)]
+untriaged :: TaskWork -> [(Child, Stop StopReason)]
 untriaged = Work.untriaged kind
 
 waiting :: TaskWork -> [ChildRun]

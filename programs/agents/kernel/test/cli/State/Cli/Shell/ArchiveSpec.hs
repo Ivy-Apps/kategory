@@ -4,6 +4,7 @@ session is gone.
 -}
 module State.Cli.Shell.ArchiveSpec (spec) where
 
+import Control.Exception (AsyncException (ThreadKilled))
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
 import Data.Foldable (for_, traverse_)
@@ -12,19 +13,31 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
-import Effects.Git (LockReason (..))
+import Effectful (Eff, (:>))
+import Effectful.Exception (catch, throwIO)
+import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
+import State.Protocol.LineageGen qualified as LineageGen (live)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Run.Event (
     Envelope (..),
-    Event (SelfResumed),
+    Event (Observed, SelfResumed, SessionStarted, Stopped),
+    SessionId (..),
     Sha (..),
+    Stop (..),
+    StopCause (ClosedByChief),
     parseRunId,
     runIdText,
  )
 import State.Run.EventGen (titled)
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedByChiefsClose),
+ )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.SelfResume (
     Launch (..),
@@ -529,15 +542,506 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , before'
                            )
 
+    describe "a child another session leads, below a run that is over"
+        $ for_
+            [
+                ( "--ended"
+                , ended
+                , \agent -> "archived " <> agent <> ": session s9 was already gone; "
+                )
+            , ("--dead", const sweep, \agent -> "closed " <> agent <> ": it was over; ")
+            ]
+        $ \(name, settling, said) -> it ("keeps its worktree locked and is named: " <> name) $ \world -> do
+            agent <- agentOf world []
+            addWorktree world childWorktree
+            lockedAlso world childWorktree
+            child <- inSession world "u" $ do
+                child <- untaskedChild world agent
+                child <$ takenOverBy world "u" Null child
+            agentRecords world finishing
+            quietFor 25 world
+
+            out <- succeeded =<< state world (settling agent)
+
+            out `shouldBe` [said agent <> staysFor childWorktree child "u"]
+            locksOf world >>= (`shouldBe` [childWorktree]) . Map.keys
+
+    describe "--dead" $ do
+        it "closes an open run by chief's own word, and says what it leaves" $ \world -> do
+            agent <- agentOf world []
+            agentRecords world []
+            void . asAgent world $ succeeded =<< state world ("ask" : picking)
+            void . asAgent world $ succeeded =<< state world ["forward", agent <> ":4"]
+            quietFor 25 world
+            closing <- state world sweep
+            (closing.code, closing.out, closing.err)
+                `shouldBe` (0, ["closed " <> agent <> ": question R4 unanswered", reviveFix], [])
+            locksOf world >>= (`shouldBe` Map.empty)
+            -- Stamped with the dead session, the stop would undo that session's end.
+            written <- loggedIn world agentNotes
+            [ (line.session, line.event)
+              | line <- drop (length written - 2) written
+              ]
+                `shouldSatisfy` \case
+                    [ (Just (SessionId "s9"), Observed (SessionEnded EndedByChiefsClose Nothing))
+                        , (Just (SessionId "s1"), Stopped stop)
+                        ] ->
+                            stop.reason == ClosedByChief
+                    _ -> False
+
+        it "closes nothing the second time" $ \world -> do
+            _ <- agentOf world []
+            quietFor 25 world
+            _ <- succeeded =<< state world sweep
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+            again <- succeeded =<< state world sweep
+            again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "finishes a sweep cut short once the session's end was logged" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+            editLogIn
+                world
+                agentNotes
+                (appendEvent (Observed (SessionEnded EndedByChiefsClose Nothing)))
+            before' <- loggedIn world agentNotes
+            done <- succeeded =<< state world sweep
+            done `shouldBe` ["closed " <> agent, reviveFix]
+            locksOf world >>= (`shouldBe` Map.empty)
+            written <- drop (length before') <$> loggedIn world agentNotes
+            map (.event) written `shouldSatisfy` \case
+                [Stopped stop] -> stop.reason == ClosedByChief
+                _ -> False
+
+        it "closes the others when one fails, and says which" $ \world -> do
+            failing <- agentOf world []
+            other <- otherAgent world
+            quietFor 25 world
+            storeDownFor world agentNotes
+            swept <- state world sweep
+            (swept.code, swept.out) `shouldBe` (1, ["closed " <> other, reviveFix])
+            swept.err `shouldSatisfy` \case
+                [failed, fix] ->
+                    ("failed " <> failing <> ": ") `Text.isPrefixOf` failed
+                        && fix == "fix: run chief archive --dead again: it closes those left"
+                _ -> False
+
+        it "finishes a sweep killed before it unlocked a finished run's worktree" $ \world -> do
+            agent <- finishedAgent world
+            quietFor 25 world
+            _ <- ranProgram world (killedAtLockOf agentWorktree (Shell.main sweep))
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent <> ": it was over"]
+            locksOf world >>= (`shouldBe` Map.empty)
+
+        it "says what it closed before it goes on, so a sweep cut short has said it" $ \world -> do
+            agent <- agentOf world []
+            _ <- otherAgent world
+            quietFor 25 world
+
+            killed <- ranProgram world (killedAtLockOf otherWorktree (Shell.main sweep))
+
+            (killed.code, killed.out) `shouldBe` (143, ["closed " <> agent])
+
+        it "leaves a run resumed while the sweep looks at its worktree" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+            before' <- locksOf world
+
+            (swept, written) <-
+                sweptAsResumed world agentNotes agent (\case LocalWork _ -> True; _ -> False)
+
+            swept `shouldBe` [leftAlone agent]
+            written `shouldSatisfy` \case
+                [SessionStarted _] -> True
+                _ -> False
+            locksOf world >>= (`shouldBe` before')
+
+        it "stops no run resumed while the sweep unlocks its worktree" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+
+            (swept, written) <-
+                sweptAsResumed
+                    world
+                    agentNotes
+                    agent
+                    (\case WorktreeUnlock _ _ -> True; _ -> False)
+
+            swept `shouldBe` [leftAlone agent]
+            written `shouldSatisfy` \case
+                [SessionStarted _] -> True
+                _ -> False
+
+        it
+            "closes a quiet run and leaves a younger one of its session locked and unended"
+            $ \world -> do
+                agent <- agentOf world []
+                quietFor 24 world
+                younger <- otherAgentOf world "s9"
+                lockedAlso world otherWorktree
+                quietFor 2 world
+                before' <- loggedIn world otherNotes
+                locks <- locksOf world
+
+                swept <- succeeded =<< state world sweep
+
+                swept
+                    `shouldBe` [ "closed " <> agent <> ": " <> staysFor agentWorktree younger "s9"
+                               , reviveFix
+                               ]
+                loggedIn world otherNotes >>= (`shouldBe` before')
+                locksOf world >>= (`shouldBe` locks)
+
+                quietFor 22 world
+                last' <- succeeded =<< state world sweep
+                last' `shouldBe` ["closed " <> younger, reviveFix]
+                locksOf world >>= (`shouldBe` Map.empty)
+
+        it
+            "leaves the worktree a closed run shares with a younger one of its session locked"
+            $ \world -> do
+                agent <- finishedAgent world
+                quietFor 24 world
+                younger <- asAgent world (boundHere world "s9" "/s9-later")
+                quietFor 2 world
+                before' <- loggedIn world "/s9-later"
+                locks <- locksOf world
+
+                swept <- succeeded =<< state world sweep
+
+                swept
+                    `shouldBe` [ "closed "
+                                    <> agent
+                                    <> ": it was over; "
+                                    <> staysFor agentWorktree younger "s9"
+                               ]
+                again <- succeeded =<< state world sweep
+                again `shouldBe` ["no run to close, 1 dead for less than 24 h"]
+                loggedIn world "/s9-later" >>= (`shouldBe` before')
+                locksOf world >>= (`shouldBe` locks)
+
+        it
+            "leaves the worktree of another run's child locked, whose session led the run it closes"
+            $ \world -> do
+                root <- otherAgentOf world "u"
+                parent <- agentOf world []
+                addWorktree world childWorktree
+                lockedAlso world childWorktree
+                _ <- succeeded =<< state world (launchAt childWorktree "u")
+                child <- inSession world "u" $ do
+                    child <- untaskedChild world parent
+                    child <$ takenOverBy world "u" Null child
+                quietFor 24 world
+                addWorktree world "/three"
+                younger <-
+                    inSession world "s9" (atWorktree world "/three" *> boundHere world "s9" "/r2")
+                quietFor 1 world
+                before' <- traverse (loggedIn world) ["/child", "/r2"]
+                locks <- locksOf world
+
+                swept <- succeeded =<< state world sweep
+
+                swept
+                    `shouldBe` [ "closed " <> root <> ": " <> staysFor childWorktree child "u"
+                               , "closed "
+                                    <> parent
+                                    <> ": "
+                                    <> staysFor agentWorktree younger "s9"
+                                    <> "; "
+                                    <> staysFor childWorktree child "u"
+                               , reviveFix
+                               ]
+                traverse (loggedIn world) ["/child", "/r2"] >>= (`shouldBe` before')
+                locksOf world >>= (`shouldBe` locks)
+
+        it "leaves a run whose child went on while the sweep looks at its worktree" $ \world -> do
+            agent <- agentOf world []
+            addWorktree world childWorktree
+            child <- asAgent world $ do
+                child <- untaskedChild world agent
+                child <$ takenOverBy world "s9" Null child
+            quietFor 25 world
+            locks <- locksOf world
+
+            (swept, written) <-
+                sweptAsResumed world agentNotes child (\case LocalWork _ -> True; _ -> False)
+
+            (swept, written) `shouldBe` ([leftAlone agent], [])
+            locksOf world >>= (`shouldBe` locks)
+
+        it "closes every dead run of a session, each in its own log" $ \world -> do
+            agent <- agentOf world []
+            other <- otherAgentOf world "s9"
+            quietFor 25 world
+
+            swept <- succeeded =<< state world sweep
+
+            swept
+                `shouldBe` [ "closed " <> agent <> ": " <> staysFor agentWorktree other "s9"
+                           , "closed " <> other
+                           , reviveFix
+                           ]
+            locksOf world >>= (`shouldBe` Map.empty)
+            for_ [agentNotes, otherNotes] $ \notes' -> do
+                written <- loggedIn world notes'
+                drop (length written - 2) (map (.event) written) `shouldSatisfy` \case
+                    [Observed (SessionEnded EndedByChiefsClose Nothing), Stopped _] -> True
+                    _ -> False
+            again <- succeeded =<< state world sweep
+            again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
+
+        it
+            "unlocks what a session's runs shared, though a closed one left a child unfinished"
+            $ \world -> do
+                agent <- agentOf world []
+                _ <- asAgent world (untaskedChild world agent)
+                other <- otherAgentOf world "s9"
+                quietFor 25 world
+
+                swept <- succeeded =<< state world sweep
+
+                drop 1 swept `shouldBe` ["closed " <> other, reviveFix]
+                locksOf world >>= (`shouldBe` Map.empty)
+
+        it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
+            agent <- agentOf world []
+            asked <- asAgent world (readied world *> askedToUser world)
+            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            gitHubSays world "OPEN" (headOf 0)
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            done
+                `shouldBe` [ "closed "
+                                <> agent
+                                <> ": answer to "
+                                <> codeFor "R" asked
+                                <> " not used yet; open PR "
+                                <> prUrl
+                           , reviveFix
+                           ]
+
+        it "still names an unused answer once the run was closed and revived" $ \world -> do
+            agent <- agentOf world []
+            asked <- asAgent world (askedToUser world)
+            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            quietFor 25 world
+            closed <- succeeded =<< state world sweep
+
+            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+
+            opened <- state world ["chief", "open"]
+            filter ("unmoved\t" `Text.isPrefixOf`) opened.out
+                `shouldBe` [Text.intercalate "\t" ["unmoved", asked, agent, "s9"]]
+            quietFor 25 world
+            closedAgain <- succeeded =<< state world sweep
+            [closed, closedAgain]
+                `shouldBe` replicate
+                    2
+                    [ "closed " <> agent <> ": answer to " <> codeFor "R" asked <> " not used yet"
+                    , reviveFix
+                    ]
+
+        it "closes a finished run by its session's end alone" $ \world -> do
+            agent <- finishedAgent world
+            quietFor 25 world
+            before' <- loggedIn world agentNotes
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent <> ": it was over"]
+            written <- drop (length before') <$> loggedIn world agentNotes
+            map (.event) written
+                `shouldBe` [Observed (SessionEnded EndedByChiefsClose Nothing)]
+
+        it "closes a review with no word of a revive, which refuses one" $ \world -> do
+            agent <- agentOf world ["--flow", "review", "--pr", prUrl]
+            quietFor 25 world
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent]
+
+        it "closes a run whose worktree is gone" $ \world -> do
+            agent <- agentOf world []
+            removeWorktree world agentWorktree
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            done `shouldBe` ["closed " <> agent, reviveFix]
+
+        it "keeps the lock of a worktree that holds work, and deletes nothing" $ \world -> do
+            agent <- agentOf world []
+            reaching Unpushed world
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            Text.concat done
+                `shouldSatisfy` Text.isPrefixOf ("closed " <> agent <> ": worktree /agent stays locked: ")
+            locksOf world >>= (`shouldBe` [agentWorktree]) . Map.keys
+
+        it "names the work a closed run's child holds, and the child's worktree" $ \world -> do
+            agent <- agentOf world []
+            addWorktree world childWorktree
+            _ <- asAgent world (untaskedChild world agent)
+            putFile world "/child-work/new.txt" "x"
+            quietFor 25 world
+
+            swept <- succeeded =<< state world sweep
+
+            swept
+                `shouldBe` [ "closed "
+                                <> agent
+                                <> ": worktree /child-work: it holds work that is nowhere else: it holds files: ?? /child-work/new.txt"
+                           , reviveFix
+                           ]
+            locksOf world >>= (`shouldBe` Map.empty)
+
+        for_
+            [ ("nobody", unlocked, [])
+            ,
+                ( "another"
+                , (`locked` Just "mine")
+                , ["worktree /agent stays locked: chief did not lock it, its lock says: mine"]
+                )
+            ]
+            $ \(holder, relock, lockSaid) -> it ("names the work in a worktree locked by " <> holder) $ \world -> do
+                agent <- agentOf world []
+                () <- relock world
+                putFile world "/agent/new.txt" "x"
+                before' <- locksOf world
+                quietFor 25 world
+                done <- succeeded =<< state world sweep
+                done
+                    `shouldBe` [ "closed "
+                                    <> agent
+                                    <> ": "
+                                    <> Text.intercalate
+                                        "; "
+                                        ( lockSaid
+                                            <> [ "worktree /agent: it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                                               ]
+                                        )
+                               , reviveFix
+                               ]
+                locksOf world >>= (`shouldBe` before')
+
+        it "leaves a run quiet for less than a day" $ \world -> do
+            _ <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 23 world
+
+            swept <- succeeded =<< state world sweep
+
+            swept `shouldBe` ["no run to close, 1 dead for less than 24 h"]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "leaves a quiet run whose session runs" $ \world -> do
+            _ <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+            besideChief
+                world
+                [LineageGen.live "s9" Resting]
+
+            swept <- succeeded =<< state world sweep
+
+            swept `shouldBe` ["no run to close, 0 dead for less than 24 h"]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "leaves a quiet run chief revived, before its new session binds it" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+            swept <- succeeded =<< state world sweep
+            swept `shouldBe` ["no run to close, 1 dead for less than 24 h"]
+
+        it "closes nothing when a run is named beside it" $ \world -> do
+            agent <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+
+            beside <- state world (sweep <> [agent])
+
+            (beside.code, beside.out) `shouldBe` (2, [])
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "closes nothing when a session cannot be judged" $ \world -> do
+            _ <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+            modifyIORef' world (\w -> w {live = Left "session s4: its file is no JSON"})
+
+            unjudged <- state world sweep
+
+            (unjudged.code, unjudged.out) `shouldBe` (2, [])
+            Text.concat unjudged.err
+                `shouldSatisfy` \err -> all (`Text.isInfixOf` err) ["session s4", "fix: "]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
 -- | The line that keeps the agent's worktree locked for this run of this session.
 keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
     "archived "
         <> agent
-        <> ": session s9 was already gone; worktree /agent stays locked: run "
+        <> ": session s9 was already gone; "
+        <> staysFor agentWorktree user session
+
+-- | This worktree stays locked for a run of this session.
+staysFor :: FilePath -> Text -> Text -> Text
+staysFor place user session =
+    "worktree "
+        <> Text.pack place
+        <> " stays locked: run "
         <> user
         <> " goes on, led by session "
         <> session
+
+sweep :: [Text]
+sweep = ["chief", "archive", "--dead"]
+
+leftAlone :: Text -> Text
+leftAlone run =
+    "left "
+        <> run
+        <> ": it or a run below it went on since this sweep began"
+
+reviveFix :: Text
+reviveFix = "fix: to bring one back: chief start revive <run>"
+
+{- | What a sweep prints, and what it leaves new in the log in these notes, when
+the session that leads this run resumes it as git is asked this.
+-}
+sweptAsResumed ::
+    IORef World ->
+    FilePath ->
+    Text ->
+    (forall m a. Git m a -> Bool) ->
+    IO ([Text], [Event])
+sweptAsResumed world dir resumed asked = do
+    run <- maybe (fail "no run id") pure (parseRunId resumed)
+    before' <- loggedIn world dir
+    now <- (.clock) <$> readIORef world
+    swept <-
+        succeeded
+            =<< ranProgram world (asGitIsAsked asked (resumedAt now run) (Shell.main sweep))
+    written <- drop (length before') <$> loggedIn world dir
+    pure (swept, map (.event) written)
+
+-- | The process killed as git is asked for the lock of this worktree.
+killedAtLockOf :: (Git :> es) => FilePath -> Eff es ExitCode -> Eff es ExitCode
+killedAtLockOf place program =
+    asGitIsAsked
+        (\case LockAt path -> path == place; _ -> False)
+        (throwIO ThreadKilled)
+        program
+        `catch` \(_ :: AsyncException) -> pure (ExitFailure 143)
+
+-- | So many hours later, only chief's session runs.
+quietFor :: NominalDiffTime -> IORef World -> IO ()
+quietFor hours world = later world (hours * 60 * 60) *> besideChief world []
 
 -- | Session s1 leads as chief at @/work@, of a repository with an origin.
 fleetWorld :: IO (IORef World)
@@ -625,6 +1129,19 @@ agentOf world argv = do
         agent <- startedIn world (["--notes", Text.pack agentNotes] <> argv)
         agent <$ takenOverBy world "s9" Null agent
 
+-- | 'otherAgentOf' a session of its own.
+otherAgent :: IORef World -> IO Text
+otherAgent world = otherAgentOf world "s7"
+
+-- | A second run, which this session leads in 'otherWorktree'; its id.
+otherAgentOf :: IORef World -> Text -> IO Text
+otherAgentOf world session = do
+    addWorktree world otherWorktree
+    inSession
+        world
+        (Text.unpack session)
+        (atWorktree world otherWorktree *> boundHere world session (Text.pack otherNotes))
+
 -- | Session s9 launched by chief in 'agentWorktree', which chief locked for it.
 launchedLocked :: IORef World -> IO ()
 launchedLocked world = do
@@ -708,13 +1225,16 @@ inSession world session calls = do
     done <$ sessionExported world
 
 launch :: Text -> [Text]
-launch session =
+launch = launchAt agentWorktree
+
+launchAt :: FilePath -> Text -> [Text]
+launchAt place session =
     [ "chief"
     , "launched"
     , "--repo"
     , "o/r"
     , "--worktree"
-    , Text.pack agentWorktree
+    , Text.pack place
     , "--branch"
     , "feat"
     , "--title"
@@ -723,8 +1243,9 @@ launch session =
     , session
     ]
 
-agentWorktree, agentNotes :: FilePath
+agentWorktree, agentNotes, otherWorktree :: FilePath
 agentWorktree = "/agent"
+otherWorktree = "/two"
 agentNotes = "/agent-notes"
 
 -- | The agent's worktree locked, with this reason if one is given.
@@ -734,6 +1255,19 @@ locked world reason = modifyIORef' world $ \w ->
         { checkouts =
             w.checkouts {locks = Map.singleton agentWorktree (LockReason <$> reason)}
         }
+
+-- | Chief's lock on this worktree too.
+lockedAlso :: IORef World -> FilePath -> IO ()
+lockedAlso world place = modifyIORef' world $ \w ->
+    w
+        { checkouts =
+            w.checkouts
+                { locks = Map.insert place (Just (LockReason "chief")) w.checkouts.locks
+                }
+        }
+
+unlocked :: IORef World -> IO ()
+unlocked world = modifyIORef' world $ \w -> w {checkouts = w.checkouts {locks = Map.empty}}
 
 locksOf :: IORef World -> IO (Map FilePath (Maybe LockReason))
 locksOf world = (.locks) . (.checkouts) <$> readIORef world

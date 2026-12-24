@@ -8,6 +8,10 @@ module State.Protocol.Pull.Query (
     pullsQueries,
     PullsReply (..),
     parsePulls,
+
+    -- * Shared with the query for open PRs
+    statusOutcome,
+    nodesOf,
 ) where
 
 import Control.Monad (when, (>=>))

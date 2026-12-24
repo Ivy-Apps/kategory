@@ -35,6 +35,7 @@ import State.Run.Event (
     SessionId,
     Start (..),
     Stop,
+    StopCause,
  )
 import State.Run.Fold (RunState (..), Standing (..), standingOf)
 import State.Run.Id (AgentId)
@@ -102,7 +103,7 @@ data NotChief unread
     deriving stock (Eq, Show)
 
 -- | How a run is over: a stopped one can be reopened, a finished one never.
-data Over = Halted Stop | Finished
+data Over = Halted (Stop StopCause) | Finished
     deriving stock (Eq, Show)
 
 {- | The fleet run the caller's session leads as chief: a live run of the

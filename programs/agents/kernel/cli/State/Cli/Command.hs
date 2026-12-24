@@ -57,7 +57,6 @@ module State.Cli.Command (
     unknownEvent,
     anyEvent,
     openQid,
-    openNamed,
     questionInRun,
     mayAskIt,
     relayForm,
@@ -163,12 +162,13 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Open qualified as Open (help)
 import State.Cli.Render.Snapshot qualified as Snapshot (
     Digest,
+    digestRule,
     help,
     parseDigest,
  )
-import State.Cli.Render.Waiting qualified as WaitingReport (help)
 import State.FlowName (
     ReviewedFlow (..),
     flowKind,
@@ -193,6 +193,7 @@ import State.Protocol.CloseIssue (
     parseIssueRef,
     targetlessName,
  )
+import State.Protocol.DeadRuns (graceText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.ProvenAnswer (
     Claim (..),
@@ -245,6 +246,7 @@ import State.Protocol.Relay (
     titleRule,
     titleText,
  )
+import State.Protocol.Snapshot (watchLengthText)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -347,6 +349,7 @@ import State.Run.Event (
     Start (flow),
     StateName (..),
     Stop (..),
+    StopReason,
     Task (..),
     TaskId (..),
     TaskState (Kept),
@@ -517,8 +520,6 @@ data Command
       format; its JSON on the head given, when the run stored none.
       -}
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
-    | -- | What the user's root runs wait on or claim, or the one open question this code names.
-      ReportWaiting (Maybe Waiting.Code)
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
     | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
@@ -550,14 +551,15 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start; the wait
-for a snapshot other than the one it has seen; the merge of a PR the snapshot
-shows as approved; an issue to
-close on GitHub; or a run whose session may end, or which one did and how.
+agent it launched, logged to that run; an agent's session to start; what is
+open, with the PRs of these repositories too; the wait for a line of the
+snapshot it has not seen; the merge of a PR the snapshot shows as approved; an
+issue to close on GitHub; or a run whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | OpenChief [Repo]
     | WatchChief (Maybe Snapshot.Digest)
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
@@ -565,6 +567,7 @@ data ChiefStep
     | StartRevive Revive
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
+    | ArchiveDead
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -601,7 +604,7 @@ data RunCommand
       Answer Text Reply (Maybe Above)
     | -- | A pending question left open for a later answer, and why.
       Park Text OneLine
-    | StopRun Stop
+    | StopRun (Stop StopReason)
     | Pending
     | -- | The run's live requirements (a review child: its parent's).
       ListRequirements
@@ -1390,17 +1393,6 @@ commandInfo steps scope argv =
                                             <|> pure Review.PlainText
                                         )
                                 )
-                            <> Optparse.command
-                                "waiting"
-                                ( Optparse.info
-                                    ( fmap ReportWaiting . traverse waitingCode
-                                        <$> optional (textArgument "<code>")
-                                    )
-                                    ( Optparse.progDesc
-                                        "What waits on the user now, over every run they started; with a question's code, that question alone"
-                                        <> Optparse.footerDoc (Just (vsep (map paragraph waitingFooter)))
-                                    )
-                                )
                         )
                     )
                     ( Optparse.progDesc
@@ -1913,6 +1905,7 @@ commandInfo steps scope argv =
                 ( chiefCheck
                     <> chiefStart
                     <> chiefLaunched
+                    <> chiefOpen
                     <> chiefWatch
                     <> chiefMerge
                     <> chiefCloseIssue
@@ -2064,6 +2057,18 @@ commandInfo steps scope argv =
                 <*> textOption "session" "<id>" "its session's id"
             )
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
+    chiefOpen =
+        Optparse.command
+            "open"
+            ( Optparse.info
+                ( fmap (Chief . OpenChief) . traverse repoOf
+                    <$> many (textArgument "<owner/name>...")
+                )
+                ( Optparse.progDesc
+                    "What is open now, read only: the questions that wait, the agents that run and the PRs not merged, of these repositories and of each one a run handed a PR over in"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph openFooter)))
+                )
+            )
     chiefWatch =
         Optparse.command
             "watch"
@@ -2072,7 +2077,7 @@ commandInfo steps scope argv =
                     <$> optional (textArgument "<digest>")
                 )
                 ( Optparse.progDesc
-                    "Wait until what waits on the user or on chief is not the snapshot of this digest, then print it; with no digest, print it now"
+                    "Wait for a new line of what waits on the user or on chief, one this digest does not hold, and print the new ones alone; with no digest, print every line now"
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
@@ -2109,7 +2114,7 @@ commandInfo steps scope argv =
     seenDigest raw =
         parsedOr
             ("digest " <> raw)
-            "a digest is the 16 hex digits of a snapshot's last line"
+            Snapshot.digestRule
             (Snapshot.parseDigest raw)
     chiefCloseIssue =
         sub
@@ -2159,26 +2164,32 @@ commandInfo steps scope argv =
     chiefArchive =
         sub
             "archive"
-            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees"
-            ( ( \run ended ->
-                    fmap Chief $
-                        ArchiveRun
-                            <$> runId run
-                            <*> sequenceA ended
-              )
-                <$> textArgument "<run>"
-                <*> optional
-                    ( ( \how session ->
-                            Ended
-                                <$> named "--ended" (parseByName endingName) how
-                                <*> sessionIdOf session
-                      )
-                        <$> textOption
-                            "ended"
-                            (choices endingName)
-                            "how the session ended: gone before, interrupted or terminated"
-                        <*> textOption "session" "<id>" "the session that ended"
+            ( "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees. With --dead alone: close every run whose session is gone and that is quiet for "
+                <> Text.unpack graceText
+                <> ", and say what each leaves"
+            )
+            ( Optparse.flag'
+                (Right (Chief ArchiveDead))
+                (Optparse.long "dead" <> Optparse.help "close every dead run")
+                <|> ( \run ended ->
+                        fmap Chief $
+                            ArchiveRun
+                                <$> runId run
+                                <*> sequenceA ended
                     )
+                    <$> textArgument "<run>"
+                    <*> optional
+                        ( ( \how session ->
+                                Ended
+                                    <$> named "--ended" (parseByName endingName) how
+                                    <*> sessionIdOf session
+                          )
+                            <$> textOption
+                                "ended"
+                                (choices endingName)
+                                "how the session ended: gone before, interrupted or terminated"
+                            <*> textOption "session" "<id>" "the session that ended"
+                        )
             )
     relayEnded =
         sub
@@ -2311,26 +2322,31 @@ commandInfo steps scope argv =
             <> " when it ends."
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
-    waitingFooter =
-        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-        ]
-            <> map ("- " <>) WaitingReport.help
-            <> [ "An absent value is \\N, a count of 0 has no line."
-               , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
-               ]
     mergeFooter =
         [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
         , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
         ]
+    openFooter =
+        rowsFooter Open.help
+            <> [ "An absent value is \\N, a count of 0 has no line."
+               , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
+               , "A repository you did not name and GitHub does not show has no row: chief watch prints its PR as not_found."
+               , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
+               ]
     watchFooter =
-        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-        ]
-            <> map ("- " <>) Snapshot.help
+        rowsFooter Snapshot.help
             <> [ "An absent value is \\N."
-               , "With no change it ends with `watch: time`, exit 0, after 110 minutes: watch again with the same digest."
+               , "A line that leaves ends no watch. One that comes back is new again."
+               , "With no new line it ends with `watch: time`, exit 0, after "
+                    <> watchLengthText
+                    <> "."
+               , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
                , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]
+    rowsFooter kinds =
+        "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+            : map ("- " <>) kinds
     -- A bullet's lines after its first hang under its text.
     paragraph line =
         hang
@@ -3200,7 +3216,6 @@ hatchOf = \case
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
-    ReportWaiting {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
     Reviewers {} -> Nothing
@@ -5246,7 +5261,8 @@ left ('Work.retryLeft'): what @state retry@ triages and retries. A reopen
 also takes it once the lead triaged its stop (@state ask --from@), as the
 fold's 'Work.resumed' does: @state record resumed@ on it names the reopen.
 -}
-retryOf :: Retrying -> RunState -> TaskId -> Either Failure (Task, Child, Stop)
+retryOf ::
+    Retrying -> RunState -> TaskId -> Either Failure (Task, Child, Stop StopReason)
 retryOf retrying state task = case ( Task.lookupTask fan task
                                    , lookup
                                         (Tasked task)
@@ -5349,45 +5365,6 @@ openQid state raw = case parseQId raw of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
 
--- | The code of an open question as typed: no letter and number is refused.
-waitingCode :: Text -> Either Failure Waiting.Code
-waitingCode raw =
-    maybe
-        (Left (unnamed raw "a question's code is a letter and its number, such as K52"))
-        Right
-        (Waiting.parseCode raw)
-
-{- | The report cut to the one open question this code names, and to the count
-of the runs this kernel cannot read. None, or several that share it, is
-refused: each of the several with its id and its root run, and none with that
-count, as such a run may ask it.
--}
-openNamed :: Waiting.Code -> Waiting.Report -> Either Failure Waiting.Report
-openNamed code report = case Waiting.named code open of
-    [question] ->
-        Right
-            report
-                { Waiting.rows = [Waiting.QuestionRow question]
-                , Waiting.silent = 0
-                , Waiting.older = 0
-                }
-    [] ->
-        Left
-            ( refused
-                ( "no open question has this code"
-                    <> foldMap (", but " <>) (mayAskIt report.unreadable)
-                )
-            )
-    shared ->
-        Left
-            ( refused
-                ("several open questions share it: " <> Text.intercalate ", " (map inRun shared))
-            )
-  where
-    open = [question | Waiting.QuestionRow question <- report.rows]
-    refused = unnamed (Waiting.codeText code)
-    inRun question = questionInRun question.question.qid question.root.run
-
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
@@ -5427,7 +5404,3 @@ provenForm =
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""
-
--- | A code that names no one open question, and why.
-unnamed :: Text -> Text -> Failure
-unnamed code why = Failure BadInput ("code " <> code) why (pure "state report waiting")

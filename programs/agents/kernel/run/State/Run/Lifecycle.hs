@@ -18,10 +18,10 @@ module State.Run.Lifecycle (
 ) where
 
 import Data.Text (Text)
-import State.Run.Event (Event (..), Stop)
+import State.Run.Event (Event (..), Stop, StopCause)
 
 -- | Where a run stands: it goes on, it stopped, or it left its flow.
-data Standing = RunActive | RunStopped Stop | RunFinished
+data Standing = RunActive | RunStopped (Stop StopCause) | RunFinished
     deriving stock (Eq, Show)
 
 -- | A 'Standing''s case alone, with the stop dropped.
@@ -41,7 +41,7 @@ data Effect
       Logs
     | -- | Work: only a live run takes it.
       Works
-    | Stops Stop
+    | Stops (Stop StopCause)
     | -- | Takes a stopped run back to live.
       Reopens
     deriving stock (Eq, Show)
@@ -49,7 +49,7 @@ data Effect
 -- | An event the run's standing takes no more.
 data Barred
     = -- | Nothing but a logged fact or a @reopened@ after a stop.
-      AfterStop Stop
+      AfterStop (Stop StopCause)
     | -- | A @reopened@ of a run that did not stop.
       NotStopped
     | -- | Nothing but a logged fact after the run left its flow.

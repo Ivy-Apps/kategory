@@ -45,7 +45,7 @@ module State.Run.Place (
 import Data.List (isPrefixOf)
 import State.Artifact (AbsPath, absPath, absPathText, pathComponent)
 import State.Run.Ask (Parent (..), Principal (..))
-import State.Run.Event (RunId, Stop)
+import State.Run.Event (RunId, Stop, StopCause)
 import State.Run.Fold (Standing (..))
 import State.Run.Id (runIdText)
 import System.FilePath (joinPath, splitDirectories, (</>))
@@ -61,7 +61,7 @@ data Relocation = Stays | Moves | Refused Refusal
 -- | Why a run may not work at a worktree.
 data Refusal
     = -- | The run stopped, and why: it works nowhere until reopened.
-      Stopped RunId Stop
+      Stopped RunId (Stop StopCause)
     | -- | The run left its flow: it works nowhere, ever.
       Finished
     | -- | Another live run is at the worktree.

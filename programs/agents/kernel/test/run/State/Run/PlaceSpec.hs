@@ -12,7 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Artifact (AbsPath, absPath, absPathText)
 import State.Run.Ask (Link (..), Parent (..), Principal (..))
-import State.Run.Event (RunId, Stop (..), StopReason (..))
+import State.Run.Event (RunId, Stop (..), StopCause (Gave), StopReason (..))
 import State.Run.EventGen (
     absolutePath,
     genAbsPath,
@@ -271,8 +271,8 @@ applied placed (n, op) = case op of
   where
     heldAt w = [Held run "/notes" | (run, (RunActive, at)) <- Map.toList placed, at == w]
 
-stop :: Stop
-stop = Stop Failed "no access"
+stop :: Stop StopCause
+stop = Stop (Gave Failed) "no access"
 
 idOf :: Int -> RunId
 idOf n = runId (Text.pack (printf "%08x" n))

@@ -30,7 +30,6 @@ module State.Run.Id (
     parseEventId,
     Digest (..),
     digestOf,
-    breaksLine,
 ) where
 
 import Data.Bits (xor)
@@ -43,7 +42,8 @@ import Data.Text.Read (decimal)
 import Data.Word (Word64, Word8)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import State.Step.Artifact (TaskId (..), breaksLine, nonNone)
+import State.Show (breaksLine)
+import State.Step.Artifact (TaskId (..), nonNone)
 
 {- | Short and random, set by @init@; one log holds one run. Built only by
 'parseRunId'.

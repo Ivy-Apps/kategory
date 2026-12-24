@@ -1,18 +1,21 @@
 {- | GitHub as it stands over time, on the fake clock: one repository and its
-PRs, read by the query of "State.Protocol.Pull.Query" and changed by a merge or
-by what a test plans. Every list is whole: 'saidSince' is not played.
+PRs, read by the queries of "State.Protocol.Pull.Query" and
+"State.Protocol.Pull.OpenPrs", and changed by a merge or by what a test plans.
+Every list is whole: 'saidSince' is not played.
 -}
 module Doubles.GitHubPulls (
     GitHub (..),
     noPulls,
     runGitHubPulls,
     answer,
+    openAnswer,
 ) where
 
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Foldable (toList)
 import Data.List (partition)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -26,13 +29,15 @@ import Effectful.State.Static.Local (State, gets, modify, state)
 import Effects.Clock (Clock, now)
 import Effects.Gh (Gh (..), GhOutage (..), RateLimit (..))
 import Numeric.Natural (Natural)
-import State.GraphQl (GraphQl (..), repoVariables)
+import State.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import State.Protocol.Pull
+import State.Protocol.Pull.OpenPrs (Author (..), OpenPr (..))
+import State.Protocol.Pull.OpenPrsReply (Answer (..), listedBy, openPrsReply)
 import State.Protocol.PullReply
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
-    Repo,
+    Repo (..),
     Sha,
     branchText,
     prAddress,
@@ -67,19 +72,24 @@ noPulls repo facts limit =
         , reads = []
         }
 
--- | The PRs' query, a merge and the rate limit; any other call goes to the GitHub below.
+-- | The two queries, a merge and the rate limit; any other call goes to the GitHub below.
 runGitHubPulls ::
     (Clock :> es, Gh :> es, State GitHub :> es) => Eff es a -> Eff es a
 runGitHubPulls = interpose $ \env -> \case
-    GraphQlQuery query | "query Pulls(" `Text.isPrefixOf` query.document -> do
-        at <- upToNow
-        modify (\hub -> hub {reads = at : hub.reads})
-        gets @GitHub (.down) >>= maybe (gets (answer query)) (throwIO . GhOutage)
+    GraphQlQuery query
+        | "query Pulls(" `Text.isPrefixOf` query.document -> answered (answer query)
+        | "query OpenPrs(" `Text.isPrefixOf` query.document ->
+            answered (openAnswer query)
     PrMerge url headSha -> do
         at <- upToNow
         state (merged at (prAddress url) headSha)
     ReadRateLimit -> upToNow *> (Right <$> gets @GitHub (.limit))
     other -> passthrough env other
+  where
+    answered told = do
+        at <- upToNow
+        modify (\hub -> hub {reads = at : hub.reads})
+        gets @GitHub (.down) >>= maybe (gets told) (throwIO . GhOutage)
 
 -- | Apply what was planned up to now.
 upToNow :: (Clock :> es, State GitHub :> es) => Eff es UTCTime
@@ -140,17 +150,59 @@ answer query hub
             facts.mainHead
             (rollup (map checkJson facts.mainChecks))
 
+-- | GitHub's reply to the query for the open PRs of many repositories.
+openAnswer :: GraphQl -> GitHub -> Value
+openAnswer query hub = openPrsReply query (ofRepos (map snd query.variables))
+  where
+    ofRepos = \case
+        StringVariable owner : StringVariable name : rest ->
+            ( if repoKey (Repo owner name) == repoKey hub.repo
+                then listedBy query pulls
+                else Fails "NOT_FOUND" []
+            )
+                : ofRepos rest
+        _ -> []
+    pulls =
+        [ (stateText pull.stage, listedPr hub.repo number pull)
+        | (number, pull) <- Map.toAscList hub.pulls
+        ]
+
+-- | The PR as the list tells of it. One of Dependabot's is on a branch as Dependabot names it.
+listedPr :: Repo -> Natural -> PullFacts -> OpenPr
+listedPr repo number pull = case pull.stage of
+    MergedAt _ -> plain
+    ClosedUnmerged -> plain
+    BasedOn _ -> plain
+    InDraft -> plain {draft = True}
+    UpForMerge open ->
+        plain
+            { author =
+                if "dependabot/" `Text.isPrefixOf` branchText open.branch
+                    then Dependabot
+                    else SomeoneElse
+            , -- The outcomes are in order, the worst last.
+              checks = maximum <$> nonEmpty (map (.outcome) open.checks)
+            }
+  where
+    plain =
+        OpenPr
+            { address = PrAddress repo number
+            , title = "PR " <> tshow number
+            , draft = False
+            , author = SomeoneElse
+            , checks = Nothing
+            }
+
 pullJson :: PullFacts -> Value
 pullJson pull =
     object $
-        ("headRefOid" .= shaText pull.head) : case pull.stage of
-            MergedAt at -> [stateIs "MERGED", mainBase, "mergedAt" .= at]
-            ClosedUnmerged -> [stateIs "CLOSED", mainBase]
-            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchText base, "isDraft" .= False]
-            InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
+        ("headRefOid" .= shaText pull.head) : itsState : case pull.stage of
+            MergedAt at -> [mainBase, "mergedAt" .= at]
+            ClosedUnmerged -> [mainBase]
+            BasedOn base -> ["baseRefName" .= branchText base, "isDraft" .= False]
+            InDraft -> [mainBase, "isDraft" .= True]
             UpForMerge open ->
-                [ stateIs "OPEN"
-                , mainBase
+                [ mainBase
                 , "isDraft" .= False
                 , "headRefName" .= branchText open.branch
                 , "mergeStateStatus" .= mergeState open
@@ -164,7 +216,7 @@ pullJson pull =
                     [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]
                 ]
   where
-    stateIs name = "state" .= (name :: Text)
+    itsState = "state" .= stateText pull.stage
     mainBase = "baseRefName" .= ("main" :: Text)
     mergeState :: OpenFacts -> Text
     mergeState open = case open.mergeability of
@@ -181,6 +233,15 @@ pullJson pull =
                 WantsChanges -> "CHANGES_REQUESTED"
             )
             opinion
+
+-- | GitHub's @PullRequestState@.
+stateText :: Stage -> Text
+stateText = \case
+    MergedAt _ -> "MERGED"
+    ClosedUnmerged -> "CLOSED"
+    BasedOn _ -> "OPEN"
+    InDraft -> "OPEN"
+    UpForMerge _ -> "OPEN"
 
 -- | A check as a commit status would be, or a run of its app.
 checkJson :: Reported -> Value

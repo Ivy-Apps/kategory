@@ -35,7 +35,6 @@ session where the user sees and steers them all:
 - Never notify the user: the agents do.
 - Run each `chief ...` command alone in its Bash call. Never chain, pipe or
   redirect it, or put a `cd` before it: the allow rule would miss it.
-- Launch without a plan round: the agent you launch plans with the user.
 
 ## Read when it comes
 
@@ -53,31 +52,30 @@ After a compaction, read the one you need again.
 In this order, in few turns:
 
 1. Log the user's new words (What the run remembers).
-2. Act on every row in one turn. A row that only left needs no act. A row you
-   acted on needs no second act until its head or its news changes.
-3. After acting, get one fresh digest. `chief merge` as your last act printed
-   it. Else run `chief watch` once in the foreground. Act on each row that is
-   new in it before step 4: the watch never prints it again.
-4. Stop your own old watch with TaskStop, then start `chief watch <digest>`,
-   alone in a Bash call with `run_in_background: true, timeout: 7200000` and no
-   `&`. Keep exactly one. After a wake that acted on nothing, leave a running
-   one alone.
-5. Write your final text.
+2. Act on every row in one turn. A row you acted on needs no second act until
+   its head or its news changes.
+3. No watch runs: start `chief watch <digest>`, alone in a Bash call with
+   `run_in_background: true, timeout: 7200000` and no `&`. Keep exactly one.
+4. Write your final text.
 
-The digest is the last cell of the `snapshot` line. How a watch ends:
+`chief merge` prints every row and a digest too. Act on the rows new to you,
+stop a watch that still runs with TaskStop, and start one with that digest.
+
+The watch prints only new rows, then the digest of all: the last cell of the
+`snapshot` line. How it ends:
 
 | End | Do |
 |---|---|
 | rows and `snapshot` | this list |
-| `watch: time` | start it again with the same digest |
-| `watch: error` | read why, start it again, else tell the user |
-| `watch: not chief` | run `state chief check`: exit 0 = start it again, else stop |
-| no digest, as after a handover | `chief watch` with none prints every row |
+| `watch: time` | start it again with the digest it printed |
+| `watch: error` | the same. It fails again: tell the user why, and start it again at your next wake |
+| `watch: not chief` | run `state chief check`: exit 0 = start one with no digest, else stop |
+| no end line seen, as at a start, after a crash or a handover | start one with no digest: it prints every row |
 
-Read no transcript and no full report, and never poll. An `unreadable`,
-`not_found` or `approver none` row: tell the user once. `approver none` means
-`/etc/kategory/approver`, the file with the approver's GitHub login, is missing
-here, and nothing can merge. Only the user sets it: look no further.
+Read no transcript and no full report, and never poll. An `unreadable` agent, a
+`not_found` PR or an `approver none` row: tell the user once. `approver none`
+means `/etc/kategory/approver`, the file with the approver's GitHub login, is
+missing here, and nothing can merge. Only the user sets it: look no further.
 
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
@@ -85,14 +83,43 @@ start a watch if none runs. At the hub take neither option it lists.
 
 ## "What's open?"
 
-Run `state report waiting` and `chief sessions waits`, each in its own Bash
-call, and use the newest watch rows. Show each question with its code, as
-`answers.md` says. An agent that only `waits` prints asked without `state ask`.
-It has no code: name its session, and the user answers there.
+Run `chief open <owner/name>...`, alone. `--help` explains its rows. The repos
+are the ones an `instructed` rule names: no such rule, ask the user once and log
+it.
+
+- At a start or a resume, do Dead runs first. A `dead` row whose first count is
+  above 0: do Dead runs, then run `chief open` once more. Show only that last
+  list, as the sweep closes questions the first one held.
+- Show each question with its code, as `answers.md` says. An `asks:` or `waits:`
+  cell is a question or a dialog with no code: name its session, and the user
+  answers there.
+- Then the agents at work and the open PRs, one short line each.
+- Exit 1: say what the `error` row could not read. The other rows hold.
+- Run it once after a resume or a handover too: only it shows `unmoved` rows and
+  `unreadable` agents.
 
 This list may hold many questions in one turn. Your own questions stay one per
 turn, in plain text. Never use `state ask` for them: an open question in your
 run stops your timer.
+
+## Dead runs
+
+A dead run's session is gone. Run `chief archive --dead` with `timeout: 600000`
+at a start, after a resume, and whenever the first count of a `dead` row in
+`chief open` is above 0. Ask nobody first, unless a "stop acting alone" rule is
+in force: it closes only runs quiet for 24 h and deletes nothing.
+
+- Tell the user in one line what it closed, with each question, unused answer,
+  open PR and unsaved work it names.
+- Note each closed run with the codes of its questions, topic `closed-runs`, tier
+  `core`: `chief open` lists neither. A question's text is back there once its
+  run is revived.
+- Do no more for a closed run unless the user wants its work. A `red` or
+  `conflicting` row of its PR is no reason to revive it: name the PR to the user.
+- Exit 2 closed nothing, exit 1 not all: tell the user why. Cut short: the runs
+  it printed are closed. Run it again for the rest.
+- `chief start revive <run>` brings back a run chief closed, its questions open
+  again. Never revive a run the user stopped.
 
 ## What the run remembers
 
@@ -134,21 +161,19 @@ You have news for the agent that owns a question or a PR. Run
 | its run finished, its session live or not | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 | live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
 | live, exit 0 | send one message to its `address` |
-| dead | `chief start revive <run>`, `alive` on the session it prints, then the same message. An answer needs no message: the run holds it |
+| dead, or its run closed by chief and the user wants the work | `chief start revive <run>`, `alive` on the session it prints, then the same message. An answer stored before the revive needs none. One stored after it does |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
-  same. Run `state report waiting` again, then `alive` on the session it names
-  now. Dead is exit 1 twice. Exit 2 is "cannot tell", never dead: run it once
-  more, then show the user.
+  same. Run `chief open`, then `alive` again, on the session the run's `agent`
+  row names now, if it has one. Dead is exit 1 twice. Exit 2 is "cannot tell",
+  never dead: run it once more, then show the user.
 - Load SendMessage with ToolSearch. `to` is the whole `address`, `uds:...`. No
   address: show the user. A stale socket: run `alive` again for the new one.
 - `success` means queued, not read. Never send the same text twice. The message
   may be held by a dialog in the agent's session: tell the user to look there.
-- An `unmoved` row is no open question: its answer is stored, and its agent has
-  logged no work since. You never told that agent, or took the run over and no
-  note says it was told: tell it now. Else the row alone proves nothing: an
-  agent that edits code logs nothing. A row that left does not prove the answer
-  was used: a busy 10x clears it by logging other work.
+- An `unmoved` row: the answer is stored, and its agent logged no work since. No
+  note says it was told: tell it now. Else leave it: an agent that edits code
+  logs nothing.
 
 The message, but for an answer (`answers.md` holds those texts):
 `<the fact, with its link>. <The act>. Then state next.`
@@ -160,7 +185,8 @@ with state ask --kind Design."
 ## What you decide alone
 
 - Your own proven answers, a merge of a head the user did not approve, closing
-  an issue, an archive, and an agent for a red main. The references say when.
+  an issue, an archive, also of dead runs, and an agent for a red main. The
+  references say when.
 - Unsure: ask the user.
 - "Stop acting alone" is an `instructed` rule. It turns each of these into a
   question until the user lifts it. What the user asked for or approved still

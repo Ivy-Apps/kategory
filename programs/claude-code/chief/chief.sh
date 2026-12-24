@@ -16,19 +16,24 @@
 #
 # chief archive <run>: ends the session of an agent that finished, and unlocks
 # its worktree (archive.sh).
+# chief archive --dead: closes every run whose session is gone and that is quiet
+# for 24 h, and prints a line for each. Exit 1: some failed, the rest are closed.
 # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
 #
-# stdout of these three holds one line, what was done or that command. Exit 0
-# done, 2 refused with nothing done, 1 failed.
+# stdout of the others above holds one line, what was done or that command. Exit
+# 0 done, 2 refused with nothing done, 1 failed.
 #
-# chief watch [<digest>]: prints what waits on the user or on chief, once it is
-# not the snapshot of that digest.
+# chief open [<owner/name>...]: what is open now, a row each: the questions that
+# wait, the agents that run and the PRs not merged. Exit 1: an error row says
+# what could not be read.
+# chief watch [<digest>]: waits for a new line of what waits on the user or on
+# chief, one that digest does not hold, and prints the new ones and a digest.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
 #
-# These two are the kernel's: its output, words and exit codes are chief's.
+# These three are the kernel's: its output, words and exit codes are chief's.
 #
-# chief sessions alive|last-text|waits ...: claude-sessions, for chief alone. Its
+# chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
 
 main() {
@@ -45,6 +50,7 @@ main() {
       shift
       close_issue "$@"
       ;;
+    open) in_kernel "$@" ;;
     watch) in_kernel "$@" ;;
     merge) in_kernel "$@" ;;
     sessions)
@@ -61,11 +67,12 @@ main() {
 
 usage() {
   echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
-  echo "       chief archive <run>"
+  echo "       chief archive <run> | --dead"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
+  echo "       chief open [<owner/name>...]"
   echo "       chief watch [<digest>]"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
-  echo "       chief sessions alive <session id> | last-text <session id> | waits [<session id>...]"
+  echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
 
