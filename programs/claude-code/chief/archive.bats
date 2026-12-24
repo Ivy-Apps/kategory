@@ -16,7 +16,8 @@ setup() {
   export WORK="$BATS_TEST_TMPDIR"
   export HOME="$WORK/home" XDG_STATE_HOME="$WORK/state-home" CALLS="$WORK/calls"
   export DECIDED="$WORK/decided.json" PROCESSES="$WORK/processes" WAITS="$WORK/waits"
-  mkdir -p "$HOME" "$PROCESSES"
+  export CLAUDE_CONFIG_DIR="$WORK/config"
+  mkdir -p "$HOME" "$PROCESSES" "$CLAUDE_CONFIG_DIR"
   : >"$CALLS"
   : >"$WAITS"
   processes=()
@@ -28,22 +29,25 @@ case "$*" in
   *--ended*) echo "archived, $5" ;;
   *) cat "$DECIDED" ;;
 esac'
-  # $CANNOT_TELL names the call that exits 2: waits, alive, or alive-after for
-  # the read once a process was ended.
+  # $CANNOT_TELL names the call with a doubt: waits, alive, or alive-after for
+  # the read once a process was ended. As the real one, `alive` exits 2 on it,
+  # but 0 beside a process it can tell, the doubt on stderr alone.
   stub claude-sessions 'echo "claude-sessions $*" >>"$CALLS"
 if [ "$1" = waits ]; then
   cat "$WAITS"
   [ "${CANNOT_TELL-}" != waits ] || exit 2
   exit 0
 fi
-found=1
+found=1 doubt=
+[ "${CANNOT_TELL-}" != alive ] || doubt=yes
 for row in "$PROCESSES"/*; do
   [ -e "$row" ] || continue
   if kill -0 "${row##*/}" 2>/dev/null; then cat "$row"; found=0
-  elif [ "${CANNOT_TELL-}" = alive-after ]; then exit 2; fi
+  elif [ "${CANNOT_TELL-}" = alive-after ]; then doubt=yes; fi
 done
-[ "${CANNOT_TELL-}" != alive ] || exit 2
-exit "$found"'
+[ -n "$doubt" ] || exit "$found"
+echo "claude-sessions: 1.json: unknown status" >&2
+[ "$found" -eq 0 ] || exit 2'
 }
 
 # A process a test did not end would outlive the suite.
@@ -54,7 +58,16 @@ teardown() {
 # decides <jq filter>: what the kernel answers, a pass changed by the filter.
 decides() {
   jq -n --arg session "$session" \
-    '{session: $session, unfinished: false, refuse_if_live: null} | '"$1" >"$DECIDED"
+    '{session: $session, unfinished: false, refuse_if_live: null, transcript: null} | '"$1" >"$DECIDED"
+}
+
+# one_left: one process of the session still runs.
+one_left() {
+  local pid alive=0
+  for pid in "${processes[@]}"; do
+    ! kill -0 "$pid" 2>/dev/null || alive=$((alive + 1))
+  done
+  [ "$alive" -eq 1 ] || fail "$alive processes still run"
 }
 
 # runs <activity> [signals ignored]: a process of the session, doing <activity>.
@@ -130,12 +143,12 @@ state chief archive abc123 --ended interrupted --session $session
 END
 }
 
-@test "a session that needed SIGTERM is told as terminated" {
+@test "a session that needed SIGTERM is told as terminated, and that the phone may still list it" {
   runs "$idle" INT
 
   end_seconds=2 run --separate-stderr chief archive abc123
 
-  archived terminated
+  archived "terminated; the phone may still list it"
 }
 
 @test "a session that ignores both signals fails the archive, and nothing is unlocked" {
@@ -174,12 +187,21 @@ done'
 
   run --separate-stderr chief archive abc123
 
-  stopped 2 "session $session is not idle but busy"
-  local pid alive=0
-  for pid in "${processes[@]}"; do
-    ! kill -0 "$pid" 2>/dev/null || alive=$((alive + 1))
-  done
-  [ "$alive" -eq 1 ] || fail "$alive processes still run"
+  # Not 2, which says nothing was done.
+  stopped 1 "a process of session $session was already ended"
+  [[ "$stderr" == *"session $session is not idle but busy"* ]] || fail "$stderr"
+  one_left
+}
+
+@test "a doubt once a process was ended keeps the rest of the session" {
+  runs "$idle"
+  runs "$idle"
+
+  CANNOT_TELL=alive-after run --separate-stderr chief archive abc123
+
+  stopped 1 "a process of session $session was already ended"
+  [[ "$stderr" == *"cannot tell whether session $session still runs"* ]] || fail "$stderr"
+  one_left
 }
 
 @test "one process that is not idle keeps every process of the session" {
@@ -214,12 +236,19 @@ done'
 }
 
 @test "a session nobody can tell about is refused, to be tried again" {
+  CANNOT_TELL=alive run --separate-stderr chief archive abc123
+
+  refused "cannot tell whether session $session still runs"
+  [[ "$stderr" == *"run the same command again"* ]] || fail "$stderr"
+}
+
+@test "a doubt beside an idle process of the session ends nothing, and is told" {
   runs "$idle"
 
   CANNOT_TELL=alive run --separate-stderr chief archive abc123
 
   refused "cannot tell whether session $session still runs"
-  [[ "$stderr" == *"run the same command again"* ]] || fail "$stderr"
+  [[ "$stderr" == *"1.json: unknown status"* ]] || fail "$stderr"
 }
 
 @test "a session not known to be gone after its end fails the archive, and nothing is unlocked" {
@@ -227,13 +256,50 @@ done'
 
   CANNOT_TELL=alive-after run --separate-stderr chief archive abc123
 
-  stopped 1 "not known to be gone"
+  stopped 1 "a process of session $session was already ended"
+  [[ "$stderr" == *"cannot tell whether session $session still runs"* ]] || fail "$stderr"
 }
 
 @test "a session already gone is told as gone" {
   run --separate-stderr chief archive abc123
 
   archived gone
+}
+
+@test "a session already gone, its transcript in this Claude's config dir, is told as gone" {
+  decides ".transcript = \"$CLAUDE_CONFIG_DIR/projects/p/$session.jsonl\""
+
+  run --separate-stderr chief archive abc123
+
+  archived gone
+}
+
+@test "a session of another Claude setup is not taken for gone" {
+  mkdir "$WORK/config-other"
+  decides ".transcript = \"$WORK/config-other/projects/p/$session.jsonl\""
+
+  run --separate-stderr chief archive abc123
+
+  refused "session $session belongs to another Claude setup"
+}
+
+@test "without CLAUDE_CONFIG_DIR, this Claude's config dir is ~/.claude" {
+  unset CLAUDE_CONFIG_DIR
+  mkdir "$HOME/.claude"
+  decides ".transcript = \"$HOME/.claude/projects/p/$session.jsonl\""
+
+  run --separate-stderr chief archive abc123
+
+  archived gone
+}
+
+@test "a session that runs under this Claude is ended, wherever its transcript lies" {
+  decides ".transcript = \"$WORK/elsewhere/$session.jsonl\""
+  runs "$idle"
+
+  run --separate-stderr chief archive abc123
+
+  archived interrupted
 }
 
 @test "work still open refuses while the session lives, in the kernel's words" {
@@ -314,7 +380,8 @@ done'
 @test "an answer without a field, or of another shape, ends nothing" {
   runs "$idle"
   local broken
-  for broken in 'del(.session)' '.session = "a b"' '.unfinished = "no"' 'del(.refuse_if_live)' '.refuse_if_live = ""'; do
+  for broken in 'del(.session)' '.session = "a b"' '.unfinished = "no"' 'del(.refuse_if_live)' '.refuse_if_live = ""' \
+    'del(.transcript)' '.transcript = "relative.jsonl"'; do
     decides "$broken"
     run --separate-stderr chief archive abc123
     stopped 1 "no answer this chief can read"

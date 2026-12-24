@@ -2,8 +2,8 @@
 # chief archive end to end, with the real kernel, git and claude-sessions, and
 # a process that stands for the agent's session. close-issue is only refused
 # here: what it does is on GitHub, and no test talks to it. Called with the
-# chief to test and relay/fakes/bind.sh; `state`, `state-hook`, git and jq on
-# PATH.
+# chief to test and ../test-support/bind.sh; `state`, `state-hook`, git and jq
+# on PATH. Linux only: it reads /proc.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
@@ -38,7 +38,7 @@ led_by() {
   local printed
   cd "$2"
   printed=$(STATE_SESSION=$1 state init --flow "$3" --notes "$root/$3")
-  run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
+  run=$(run_of "$printed")
   [ -n "$run" ] || fail "state init named no run: $printed"
   bind_payload "$1" "$2" "$2" "$printed" | state-hook bind >/dev/null
   cd "$root"
@@ -99,6 +99,12 @@ mv "$work/draft" "$root/draft"
 # When the agent is in its turn: refused, until claude-wake arms at its Stop.
 refused "$chief_session" "run $run is in its turn" archive "$run"
 (cd "$work" && STATE_SESSION=$agent_session state wake arm >/dev/null)
+
+# When chief runs under another Claude setup, which cannot see that the session
+# lives: refused.
+mkdir -p "$root/config-other/sessions"
+CLAUDE_CONFIG_DIR=$root/config-other \
+  refused "$chief_session" "session $agent_session belongs to another Claude setup" archive "$run"
 
 # When nothing is open: archived, and again, the session gone already.
 archived "ended"
