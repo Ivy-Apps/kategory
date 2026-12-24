@@ -114,6 +114,8 @@ does.
 - What "Your own answer" asks for holds, but for the kind and the quote.
 - The plan is of an `engineer` you launched, a round's included. A plan of a
   `10x-engineer` or an `architect` is the user's.
+- The agent's brief holds the swap of `launch.md`, The brief. An older brief
+  takes only the user's confirm.
 - The question asks about this plan and nothing more.
 - A `permission` line of the user in force allows it. A `goal` or a `rule` does
   not count, even in clearer words.
@@ -129,15 +131,14 @@ does.
   decides alone
 
 **A PR the user already approved:** a small fix on it counts as a small plan,
-code included, when it fits what they approved. The list still wins. Check the
-approval first. This prints each review that decides, newest last:
+code included, when it fits what they approved. That is the PR's title and the
+goals in its body. The list still wins. Check the approval first, with the
+`gh pr view` of `pull-requests.md`, The rows. Both must hold. When you are
+unsure, the user confirms:
 
-```bash
-gh api --paginate repos/<owner>/<name>/pulls/<n>/reviews --jq '.[] | select(.state != "COMMENTED") | [.user.login, .state, .commit_id] | @tsv'
-```
-
-The approver's last line must say `APPROVED`. Their login is in
-`/etc/kategory/approver`.
+- The newest review of the approver that decides is `APPROVED`. Their login is
+  in `/etc/kategory/approver`.
+- The PR's base did not change since that approval.
 
 Then:
 
@@ -150,12 +151,26 @@ Then:
 
 2. Write `<notes>/<qid>.txt`. It holds, word for word, the permission line and
    each `instructed` line in force that limits it. On an approved PR add its
-   link, the `APPROVED` line and what the user approved.
-3. Spawn the `second-opinion` as "Your own answer" says. Its files are the plan,
-   the agent's brief, that `.txt` and this guide, for the list.
-4. `READY` with your pick: record it with `--quote` from the permission line,
-   never with `--file`. The log keeps the sha256 of the plan file as it was when
-   the answer was recorded.
+   link, the `APPROVED` review, and the PR's title and the goals in its body.
+3. Spawn the `second-opinion` as "Your own answer" says. Its prompt says what
+   each file is:
+
+   ```text
+   The plan: <path of the plan>
+   The user's permission and its limits: <notes>/<qid>.txt
+   The agent's brief: <path of the brief>
+   What is always the user's: <path of this guide>, the list in "A plan confirm"
+   ```
+
+4. `READY` with your pick: record it. The quote is words from one permission
+   line, copied exactly. Never add `--file`:
+
+   ```bash
+   state answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>'
+   ```
+
+   The log keeps the sha256 of the plan file as it was when the answer was
+   recorded.
 5. Tell the agent, with the text for your own answer. Tell the user which plan
    you confirmed.
 
@@ -167,9 +182,16 @@ confirmed this plan.
 replace your confirm. Then tell the agent, also when the line says `told the
 agent:`.
 
-**The user takes the permission back:** log their words with `--replaces <seq>`,
-the seq of the permission itself. A new line beside it leaves it in force. A
-confirm you already recorded stands until the user overrules it.
+**The user takes the permission back:** log their words as a `rule`, never as a
+`permission`: that would be a new one in force. `<seq>` is the seq of the
+permission itself. Without `--replaces` the permission stays
+in force.
+
+```bash
+state record instructed rule '<the user's words>' --replaces <seq>
+```
+
+A confirm you already recorded stands until the user overrules it.
 
 **The user confirms it:** list your own answers in that run beside the plan, so
 the user can correct them:
