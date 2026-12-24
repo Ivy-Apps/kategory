@@ -119,6 +119,7 @@ them:
 | One task to a ready PR, or an existing PR finished. **Start here.** | `/engineer <task>` |
 | An epic: many PRs, built in parallel | `/10x-engineer` |
 | A design talk on abstraction levels, yielding designs (an issue, a doc or notes) and engineer or 10x prompts | `/architect` |
+| Many agents managed from one session: their questions answered, new ones started, approved PRs merged ([ADR 0031](../adr/0031-chief-acts-across-runs.md)) | `/chief` |
 | The app driven in a headless browser, the proof posted on the PR | `/qa <PR>` |
 | A branch or PR reviewed | a `review-lead` subagent on it |
 

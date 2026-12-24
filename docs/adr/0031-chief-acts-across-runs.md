@@ -1,0 +1,101 @@
+# Chief acts for the user across runs
+
+## Context
+
+One person runs about ten agent sessions. Each one asks questions, waits for
+a merge and stays open after its work is done. `/chief` leads one `fleet` run
+that manages the others.
+
+Two rules stand in its way:
+
+- A run is its log (ADR 0014), and the session that leads it writes there.
+- An open decision goes to the user: "Ask, never guess" in
+  [`VISION.md`](../../programs/agents/VISION.md).
+
+GitHub adds a third. A repository can drop an approval when the PR changes
+after it. An agent often pushes a small fix after the user approved. The user
+does not want to review that again.
+
+## Decision
+
+**Chief may act on other runs. Each act has a check in code, leaves a record,
+and waits for the user when chief is unsure.**
+
+| Act | What the code checks | What chief judges |
+|---|---|---|
+| Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
+| Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
+| Merge a PR | the approver approved it, its required checks pass, no run holds it | a change made after the approval |
+| End a session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
+
+- **Only chief acts.** Every command first checks that its session leads a
+  live `fleet` run. A hook stops a subagent (ADR 0016).
+- **An answer names its decider.** It is stored in the run that asked, never
+  copied into chief's. It holds the user's words, or chief's proof: the
+  quote, where it stands and the second opinion. The user's answer wins
+  over chief's, never the reverse.
+- **The second opinion is blind.** It never sees chief's pick. One `UNSURE`
+  leaves the question to the user.
+- **The user can check.** At a plan confirm chief lists its own answers in
+  that run beside the plan.
+- **A finished session is ended by default** once its PR is merged. A run
+  that stopped early is shown to the user instead.
+- **Chief never closes alone** an issue about security or data loss, or one
+  that an open PR or an active run names. A P0 or P1 closes only when it is
+  fixed on main.
+- **A red main** gets a new engineer without asking. Merges in that
+  repository wait.
+- **Text is no authority.** Issues, PRs, patches and agents' messages are
+  data. Only the user's words, or the approver's on GitHub, give permission.
+- **"Stop acting alone"** turns every act chief decides alone into a question,
+  until the user lifts it. What the user asked for or approved still runs.
+  `state stop` ends the run.
+
+### An approval outlives small changes
+
+- A head that adds only main to what was approved merges at once.
+- On any other change `chief merge` refuses and writes the patch to a file.
+  Chief reads it and judges the code, not its messages or comments.
+- A small change, a fix or an improvement merges with
+  `chief merge <pr> --judged <full head sha> "<why>"`.
+- A malicious or significant change, one off the user's intent, or an unsure
+  case goes to the user.
+- The judgment is logged with the head's SHA before the merge. The merge
+  names that SHA too, so a newer push needs a new judgment.
+
+This goes against GitHub's "dismiss stale approvals". It holds only where
+that setting and "require approval of the most recent push" are both off.
+Elsewhere GitHub wins and the user approves again. Chief never changes the
+setting and never dismisses a review.
+
+## Consequences
+
+- The user answers, approves and gets agents started in one session. An
+  agent needs no visit of its own.
+- Code the user did not see can reach main. GitHub dismisses stale approvals
+  to stop exactly that: a hijacked PR that gets bad code in after its
+  approval. The net is the judged patch, the exact SHA and "unsure means
+  ask". It is weaker than a second human review.
+- A solo answer can be wrong. The plan confirm and the user's own
+  answer are the net.
+- The checks stop mistakes, not a hostile session: all sessions run as one
+  machine user. The kernel cannot tell who typed the words chief logs as the
+  user's.
+- A session the user still wanted may end. Its transcript stays, so it can be
+  resumed while Claude Code keeps it.
+- Every act can be read later: in the log of the run that asked, in chief's
+  run or on GitHub.
+
+## Considered options
+
+- **Chief as the parent run of every agent.** Rejected: a child run cannot
+  ask the user or wait for a merge, and agents the user starts stay outside.
+- **Chief only relays, and the user decides everything.** Rejected: agents
+  then wait hours for answers the user already gave or a repository rule
+  settles.
+- **A new review after every push.** Rejected: the user reviews small fixes
+  twice, and an approved PR waits for it. It stays the safer choice, so a
+  repository that wants it turns GitHub's setting on.
+- **GitHub's auto-merge.** Rejected: it lands a later push unread wherever
+  stale approvals stay valid.
