@@ -779,6 +779,7 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
+    State.Cli.Render.HelpColumns
     State.Cli.Render.MermaidSpec
     State.Cli.Render.OpenSpec
     State.Cli.Render.SnapshotSpec

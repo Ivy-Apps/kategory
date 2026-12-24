@@ -8,6 +8,7 @@ import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Step (StateName (..))
+import State.Cli.Render.HelpColumns (linesUnlikeHelp)
 import State.Cli.Render.Open
 import State.FlowName (FlowName (EngineerFlow))
 import State.Protocol.LineageGen (at, leadSession, openQuestion)
@@ -70,6 +71,9 @@ spec = describe "State.Cli.Render.Open" $ do
         , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
         ]
             `shouldBe` []
+
+    it "names in its help a column for each cell of a line" $
+        linesUnlikeHelp help (printed rows) `shouldBe` []
 
     it "names in its help the columns of an unmoved answer" $
         [Text.takeWhile (/= '.') said | said <- help, "unmoved" `Text.isPrefixOf` said]

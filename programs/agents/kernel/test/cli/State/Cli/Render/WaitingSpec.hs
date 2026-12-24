@@ -1,6 +1,8 @@
 module State.Cli.Render.WaitingSpec (spec) where
 
 import Data.Text qualified as Text
+import Effects.Log (terminalLines)
+import State.Cli.Render.HelpColumns (linesUnlikeHelp)
 import State.Cli.Render.Waiting (questionHelp, questionRow)
 import State.Protocol.LineageGen (leadSession, leadTranscript, openQuestion)
 import State.Protocol.Waiting (Due (..), Lead (..), OpenQuestion (..))
@@ -32,7 +34,13 @@ spec = describe "State.Cli.Render.Waiting" $ do
                        , Just "Which?"
                        ]
 
-    it "names in its help both kinds, and a column for each cell" $
+    it "names in its help a column for each cell of a question, due now or later" $
+        linesUnlikeHelp
+            [questionHelp]
+            (terminalLines (map questionRow [led, led {due = DueLater}]))
+            `shouldBe` []
+
+    it "names in its help both kinds, and the columns in order" $
         Text.takeWhile (/= '.') questionHelp
             `shouldBe` "question, parked: code, question id, question kind, run, flow, repo, session, text"
   where

@@ -32,7 +32,7 @@ import Numeric.Natural (Natural)
 import State.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import State.Protocol.Pull
 import State.Protocol.Pull.OpenPrs (Author (..), OpenPr (..))
-import State.Protocol.Pull.OpenPrsReply (Answer (..), nodeOf, openPrsReply)
+import State.Protocol.Pull.OpenPrsReply (Answer (..), listedBy, openPrsReply)
 import State.Protocol.PullReply
 import State.Show (tshow)
 import State.Step.Artifact (
@@ -157,30 +157,32 @@ openAnswer query hub = openPrsReply query (ofRepos (map snd query.variables))
     ofRepos = \case
         StringVariable owner : StringVariable name : rest ->
             ( if repoKey (Repo owner name) == repoKey hub.repo
-                then Shown (length open) (map nodeOf open)
+                then listedBy query pulls
                 else Fails "NOT_FOUND" []
             )
                 : ofRepos rest
         _ -> []
-    open = mapMaybe (uncurry (openPr hub.repo)) (Map.toDescList hub.pulls)
+    pulls =
+        [ (stateText pull.stage, listedPr hub.repo number pull)
+        | (number, pull) <- Map.toAscList hub.pulls
+        ]
 
--- | Nothing for a PR that is not open. A PR of Dependabot's is on a branch as Dependabot names it.
-openPr :: Repo -> Natural -> PullFacts -> Maybe OpenPr
-openPr repo number pull = case pull.stage of
-    MergedAt _ -> Nothing
-    ClosedUnmerged -> Nothing
-    BasedOn _ -> Just plain
-    InDraft -> Just plain {draft = True}
+-- | The PR as the list tells of it. One of Dependabot's is on a branch as Dependabot names it.
+listedPr :: Repo -> Natural -> PullFacts -> OpenPr
+listedPr repo number pull = case pull.stage of
+    MergedAt _ -> plain
+    ClosedUnmerged -> plain
+    BasedOn _ -> plain
+    InDraft -> plain {draft = True}
     UpForMerge open ->
-        Just
-            plain
-                { author =
-                    if "dependabot/" `Text.isPrefixOf` branchText open.branch
-                        then Dependabot
-                        else SomeoneElse
-                , -- The outcomes are in order, the worst last.
-                  checks = maximum <$> nonEmpty (map (.outcome) open.checks)
-                }
+        plain
+            { author =
+                if "dependabot/" `Text.isPrefixOf` branchText open.branch
+                    then Dependabot
+                    else SomeoneElse
+            , -- The outcomes are in order, the worst last.
+              checks = maximum <$> nonEmpty (map (.outcome) open.checks)
+            }
   where
     plain =
         OpenPr
@@ -194,14 +196,13 @@ openPr repo number pull = case pull.stage of
 pullJson :: PullFacts -> Value
 pullJson pull =
     object $
-        ("headRefOid" .= shaText pull.head) : case pull.stage of
-            MergedAt at -> [stateIs "MERGED", mainBase, "mergedAt" .= at]
-            ClosedUnmerged -> [stateIs "CLOSED", mainBase]
-            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchText base, "isDraft" .= False]
-            InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
+        ("headRefOid" .= shaText pull.head) : itsState : case pull.stage of
+            MergedAt at -> [mainBase, "mergedAt" .= at]
+            ClosedUnmerged -> [mainBase]
+            BasedOn base -> ["baseRefName" .= branchText base, "isDraft" .= False]
+            InDraft -> [mainBase, "isDraft" .= True]
             UpForMerge open ->
-                [ stateIs "OPEN"
-                , mainBase
+                [ mainBase
                 , "isDraft" .= False
                 , "headRefName" .= branchText open.branch
                 , "mergeStateStatus" .= mergeState open
@@ -215,7 +216,7 @@ pullJson pull =
                     [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]
                 ]
   where
-    stateIs name = "state" .= (name :: Text)
+    itsState = "state" .= stateText pull.stage
     mainBase = "baseRefName" .= ("main" :: Text)
     mergeState :: OpenFacts -> Text
     mergeState open = case open.mergeability of
@@ -232,6 +233,15 @@ pullJson pull =
                 WantsChanges -> "CHANGES_REQUESTED"
             )
             opinion
+
+-- | GitHub's @PullRequestState@.
+stateText :: Stage -> Text
+stateText = \case
+    MergedAt _ -> "MERGED"
+    ClosedUnmerged -> "CLOSED"
+    BasedOn _ -> "OPEN"
+    InDraft -> "OPEN"
+    UpForMerge _ -> "OPEN"
 
 -- | A check as a commit status would be, or a run of its app.
 checkJson :: Reported -> Value

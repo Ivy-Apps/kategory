@@ -12,6 +12,7 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.GraphQl (GraphQl (..), Variable (..))
 import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs
@@ -33,6 +34,16 @@ spec = describe "State.Protocol.Pull.OpenPrs" $ do
             let query = openPrsQuery (api :| [web])
             [Text.count ("$" <> name) query.document | (name, _) <- query.variables]
                 `shouldBe` [2, 2, 2, 2]
+        it "gets the newest of the open PRs alone, and counts them all" $ do
+            let query = openPrsQuery (pure api)
+                open = [numbered number | number <- [2 .. newestAsked + 2]]
+                all' =
+                    [("CLOSED", numbered 1)]
+                        <> map ("OPEN",) open
+                        <> [("MERGED", numbered (newestAsked + 3))]
+            map snd . toList
+                <$> parseOpenPrs (pure api) (openPrsReply query [listedBy query all'])
+                `shouldBe` Right [Right (OpenPrs (length open) (reverse (drop 1 open)))]
 
     describe "the reply" $ do
         it "reads each repository's open PRs, and how many there are" $
@@ -175,6 +186,9 @@ pr =
         , author = SomeoneElse
         , checks = Just Passed
         }
+
+numbered :: Natural -> OpenPr
+numbered number = pr {address = PrAddress api number}
 
 genPr :: Gen OpenPr
 genPr =

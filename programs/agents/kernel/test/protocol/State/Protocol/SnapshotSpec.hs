@@ -105,8 +105,17 @@ spec = describe "State.Protocol.Snapshot" $ do
                                 }
                            ]
 
-        it "counts a PR GitHub does not show, with no row of its own" $
-            let shown = seen NotFound in (shown.pulls, shown.notFound) `shouldBe` ([], 1)
+        it "names a PR GitHub does not show once, however many runs handed it over" $
+            let shown =
+                    snapshot
+                        (at 0)
+                        approver
+                        []
+                        []
+                        [ PullRead (rootOf (led (runId run) start [])) one NotFound
+                        | run <- ["r1", "r2"]
+                        ]
+             in (shown.pulls, shown.notFound) `shouldBe` ([], [one])
 
         it
             "keeps the runs over whose session is open"
@@ -259,10 +268,15 @@ spec = describe "State.Protocol.Snapshot" $ do
                 arrivals <- forAll (Gen.list (Range.linear 0 8) genLines)
                 let grown = scanl Set.union (Set.fromList "a") arrivals
                     final = last grown
-                    -- Reads enough for each line to be confirmed in a watch of its own.
-                    attempts = map Got (grown <> replicate (2 * Set.size final) final)
+                troubled <- forAll (traverse (\found -> (<> [Got found]) <$> genTrouble) grown)
+                -- Reads enough for each line to be confirmed in a watch of its own.
+                let attempts = concat troubled <> replicate (2 * Set.size final) (Got final)
+                    ends = chained (Set.fromList "a") attempts
                 cover 10 "many at different times" (Set.size (Set.fromList grown) > 3)
-                sort (chained (Set.fromList "a") attempts)
+                cover 10 "ended by a print" (not (null [() | Print _ _ <- ends]))
+                cover 10 "ended by time" (not (null [() | TimeIsUp _ <- ends]))
+                cover 10 "ended by failures" (not (null [() | GiveUp _ <- ends]))
+                sort (concat [Set.toList new | Print new _ <- ends])
                     === Set.toList (Set.delete 'a' final)
   where
     got = Got . Set.fromList
@@ -315,18 +329,33 @@ run' = go (at 0) (watchFrom (at 0) (Just (Set.singleton 'a')))
                  in (round gap : gaps, end)
             end -> ([], Just end)
 
--- | All that watches print over these reads, each started with the digest the one before ended with.
-chained :: Set Char -> [Attempt Char] -> [Char]
-chained = go . started
+{- | How each watch over these reads ends, the next started at once with the
+digest it ended with. The reads take no time, the sleeps between them do.
+-}
+chained :: Set Char -> [Attempt Char] -> [Step Char]
+chained = go (at 0) . watchFrom (at 0) . Just
   where
-    started = watchFrom (at 0) . Just
-    go watch = \case
+    go now watch = \case
         [] -> []
-        attempt : rest -> case watchStep (at 0) watch attempt of
-            ReadAgain _ next -> go next rest
-            Print new digest -> Set.toList new <> go (started digest) rest
-            TimeIsUp digest -> go (started digest) rest
-            GiveUp digest -> go (started digest) rest
+        attempt : rest ->
+            let step = watchStep now watch attempt
+                after digest = step : go now (watchFrom now (Just digest)) rest
+             in case step of
+                    ReadAgain gap next -> go (addUTCTime gap now) next rest
+                    Print _ digest -> after digest
+                    TimeIsUp digest -> after digest
+                    GiveUp digest -> after digest
+
+-- | What goes wrong before a read, if anything: alone, the last two each end a watch.
+genTrouble :: Gen [Attempt Char]
+genTrouble =
+    Gen.element
+        [ []
+        , [ReadFailed]
+        , replicate 5 ReadFailed
+        , -- Past the end of every watch of a test.
+          [LimitedUntil (at 1000000)]
+        ]
 
 genAttempt :: Gen (Attempt Char)
 genAttempt =
