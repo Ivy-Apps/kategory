@@ -26,6 +26,7 @@ import Doubles.Git (Checkouts (..))
 import Effectful (Eff, (:>))
 import Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
 import Effects.Log (Log)
+import Effects.Log qualified as Log
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -41,10 +42,15 @@ import State.Protocol.ChiefStart (
  )
 import State.Run.Event (
     Branch (..),
-    Event (SelfResumed),
+    Envelope (..),
+    Event (Reopened, SelfResumed, Stopped),
     RunId,
     SessionId (..),
     Sha (..),
+    Source (Cli),
+    Stop (..),
+    StopCause (Gave),
+    StopReason (Failed),
     parseRunId,
     parseVerbatim,
  )
@@ -793,6 +799,18 @@ spec = describe "state chief start over the doubles" $ do
             it "starts nothing for a run moved to another worktree meanwhile" $ \world ->
                 refusesChanged world (movedTo "/third") "worktree_moved"
 
+            it "leaves a closed run stopped when it was reopened and stopped anew meanwhile" $ \world -> do
+                _ <- briefed world
+                (run, _) <- closedAtOther world
+                before' <- loggedEventsIn world "/theirs"
+
+                ran <- revivedAsLocked world reopenedThenStopped run
+
+                (ran.code, ran.out, any (Text.isInfixOf "it stopped: ") ran.err)
+                    `shouldBe` (2, [], True)
+                after' <- loggedEventsIn world "/theirs"
+                drop (length before') after' `shouldBe` ["reopened", "stop"]
+
             it "titles one by its run where tmux would refuse its launch's title" $ \world -> do
                 _ <- briefed world
                 launchedBy world "s7"
@@ -1258,12 +1276,7 @@ refusesChanged world change logs = do
     cdInto world "/work"
     before' <- loggedEventsIn world "/theirs"
 
-    ran <-
-        ranProgram world $
-            asGitIsAsked
-                (\case WorktreeLock _ _ -> True; _ -> False)
-                (traverse_ change (parseRunId run))
-                (Shell.main ["chief", "start", "revive", run])
+    ran <- revivedAsLocked world change run
 
     (ran.code, ran.out, ran.err)
         `shouldBe` ( 2
@@ -1277,6 +1290,29 @@ refusesChanged world change logs = do
                    )
     after' <- loggedEventsIn world "/theirs"
     drop (length before') after' `shouldBe` [logs]
+
+-- | What a revive of the run prints when this is done to it while git locks the worktree.
+revivedAsLocked ::
+    IORef World -> (forall es. (Log :> es) => RunId -> Eff es ()) -> Text -> IO Ran
+revivedAsLocked world change run =
+    ranProgram world $
+        asGitIsAsked
+            (\case WorktreeLock _ _ -> True; _ -> False)
+            (traverse_ change (parseRunId run))
+            (Shell.main ["chief", "start", "revive", run])
+
+-- | The run's own session opens it again, then stops it for a reason of its own.
+reopenedThenStopped :: (Log :> es) => RunId -> Eff es ()
+reopenedThenStopped run = Log.locked run ((,()) . foldMap added)
+  where
+    added stored =
+        [ newest {seq = newest.seq + after, source = Cli, event}
+        | newest <- take 1 (reverse stored.events)
+        , (after, event) <-
+            [ (1, Reopened "the user came back")
+            , (2, Stopped (Stop (Gave Failed) "no access"))
+            ]
+        ]
 
 -- | A revive refused with these words about this run, that git made nothing for.
 refusesRevive :: IORef World -> [Text] -> Text -> Text -> IO ()
