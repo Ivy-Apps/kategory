@@ -56,6 +56,7 @@ import State.Run.Event qualified as Event (
     Event (Answered),
  )
 import State.Run.EventGen (absolutePath, oneLine, run, runId, start, verbatim)
+import State.Show (tshow)
 import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -147,6 +148,18 @@ spec = describe "State.Protocol.Open" $ do
     it "counts a dead run that was at work today as too young" $
         kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running [])) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
+
+    it "counts every dead run, the young ones and those chief may close" $
+        [ kinds
+            ( rowsAt
+                since
+                [ledRun "r1" [note], ledRun "r2" [note]]
+                (Right (running []))
+                NoRepo
+            )
+        | since <- [60, 24 * 60 * 60 + 60]
+        ]
+            `shouldBe` [["dead 0 2", "no_repo"], ["dead 2 0", "no_repo"]]
 
     it "counts no run as dead when the sessions are not known, and shows the rest" $
         kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Left "why") NoRepo)
@@ -272,14 +285,12 @@ kinds = map $ \case
     QuestionRow _ -> "question"
     UnmovedRow _ -> "unmoved"
     AgentRow _ -> "agent"
-    DeadRow closable young -> "dead " <> number closable <> " " <> number young
+    DeadRow closable young -> "dead " <> tshow closable <> " " <> tshow young
     PrRow _ _ -> "pr"
     DependabotRow _ _ -> "dependabot"
     MoreRow _ _ -> "more"
     NoRepoRow -> "no_repo"
     ErrorRow _ -> "error"
-  where
-    number count = if count == 0 then "0" else "1"
 
 running :: [LiveSession] -> LiveSessions
 running = LiveSessions (absolutePath "/t")
