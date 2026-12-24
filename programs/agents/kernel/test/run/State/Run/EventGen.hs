@@ -588,14 +588,17 @@ asksWhich qid kind from =
 yesOn :: Maybe Basis -> Proposal
 yesOn basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
 
--- | Who decided an answer: every case, a proof of every source.
+-- | Who decided an answer: every case, a proof the likeliest, as it has every source to cover.
 genDecider :: Gen Decider
 genDecider =
-    Gen.choice
-        [ pure InAgentSession
-        , UserSaid <$> genVerbatim
-        , ByProof
-            <$> (Proof <$> genRunId <*> genProofSource <*> Review.genQuote <*> genSeq)
+    Gen.frequency
+        [ (3, pure InAgentSession)
+        , (3, UserSaid <$> genVerbatim)
+        ,
+            ( 4
+            , ByProof
+                <$> (Proof <$> genRunId <*> genProofSource <*> Review.genQuote <*> genSeq)
+            )
         ]
 
 genProofSource :: Gen ProofSource
