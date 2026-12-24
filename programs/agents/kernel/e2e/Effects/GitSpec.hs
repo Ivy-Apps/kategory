@@ -1,5 +1,5 @@
-{- | The worktrees a child run gets and the commits a review fetches, on a
-real repo, and the double the shell specs run on answering as git does.
+{- | The worktrees a child run gets, the work and the lock an archive finds on
+one, and the commits a review fetches, on a real repo, and the double the shell specs run on answering as git does.
 -}
 module Effects.GitSpec (spec) where
 
@@ -11,7 +11,14 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Doubles.Git (OtherTops (..), Worktree (..), runGitScripted)
+import Doubles.Git (
+    Checkouts (..),
+    OtherTops (..),
+    Reach (..),
+    Worktree (..),
+    noCheckouts,
+    runGitScripted,
+ )
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
 import Effectful.State.Static.Local (State, evalState)
@@ -25,8 +32,11 @@ import Effects.FileSystem (
 import Effects.Git (
     Fetch (..),
     Git,
+    LocalWork (..),
+    LockReason (..),
     Removal (..),
     Since (..),
+    Unlock (..),
     blobText,
     diffCounts,
     fetchCommit,
@@ -34,12 +44,14 @@ import Effects.Git (
     headBranch,
     headSha,
     listBlobs,
+    localWork,
     mergeBase,
     runGitIO,
     toplevel,
     worktreeAdd,
     worktreePrune,
     worktreeRemove,
+    worktreeUnlock,
  )
 import Effects.TempRepo (commitIn, gitIn, headIn, writeIn)
 import State.LineCounts (LineCounts (..), Lines (..))
@@ -76,6 +88,8 @@ spec :: Spec
 spec = describe "Effects.Git" $ do
     worktrees
     around withOrigin fetches
+    around withOrigin works
+    around withRepo unlocks
     around withRepo filesAt
     around withRepo blobs
     around withRepo counts
@@ -108,6 +122,7 @@ filesAt = describe "fileAt" $ do
                         , pullHeads = []
                         , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         , mergeBases = []
+                        , reaches = Map.empty
                         }
                     program
             real
@@ -268,6 +283,7 @@ merges = describe "mergeBase" $ do
                         , pullHeads = []
                         , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
+                        , reaches = Map.empty
                         }
                     program
             real
@@ -331,6 +347,215 @@ clonedDouble cloned =
         , onOrigin = [cloned.onBase]
         , pullHeads = [(7, cloned.prHead)]
         }
+
+works :: SpecWith Cloned
+works = describe "localWork" $ do
+    it "finds none in a clean worktree at a commit of origin's branch" $ \cloned -> do
+        child <- childOf cloned
+
+        workIn cloned child [] `shouldReturn` NoLocalWork
+
+    it "holds a modified file" $ \cloned -> do
+        _ <- commitIn cloned.repo.work [("a.txt", "one\n")] "a file"
+        child <- childOf cloned
+        writeFile (child </> "a.txt") "two\n"
+
+        workIn cloned child [] `shouldReturn` Holds "it holds files:  M a.txt"
+
+    it "holds an untracked file, whatever status.showUntrackedFiles says" $ \cloned -> do
+        child <- childOf cloned
+        _ <- gitIn child ["config", "status.showUntrackedFiles", "no"]
+        writeFile (child </> "note.txt") "new\n"
+
+        workIn cloned child [] `shouldReturn` Holds "it holds files: ?? note.txt"
+
+    it "does not count an ignored file" $ \cloned -> do
+        child <- childOf cloned
+        writeFile (cloned.repo.work </> ".git" </> "info" </> "exclude") "*.log\n"
+        writeFile (child </> "build.log") "built\n"
+
+        workIn cloned child [] `shouldReturn` NoLocalWork
+
+    it "holds a commit only a local branch and a tag reach" $ \cloned -> do
+        child <- childOf cloned
+        sha <- topicIn child
+        _ <- gitIn child ["update-ref", "refs/tags/kept", "HEAD"]
+
+        workIn cloned child []
+            `shouldReturn` Holds
+                ( "its HEAD holds commits no branch of origin or merged pull request reaches: "
+                    <> shaText sha
+                )
+
+    it "finds none once the branch is pushed" $ \cloned -> do
+        child <- childOf cloned
+        _ <- topicIn child
+        _ <- gitIn child ["push", "--quiet", "origin", "topic"]
+
+        workIn cloned child [] `shouldReturn` NoLocalWork
+
+    it "finds none when origin's branch moved on past HEAD" $ \cloned -> do
+        child <- childOf cloned
+        _ <- topicIn child
+        _ <- gitIn child ["push", "--quiet", "origin", "topic"]
+        _ <- gitIn child ["update-ref", "-d", "refs/remotes/origin/topic"]
+        _ <- gitIn cloned.origin ["switch", "--quiet", "topic"]
+        _ <- commitIn cloned.origin [] "updated on GitHub"
+
+        workIn cloned child [] `shouldReturn` NoLocalWork
+
+    it
+        "holds a pushed commit whose branch origin deleted, unless it is a merged head or below one"
+        $ \cloned -> do
+            child <- childOf cloned
+            below <- topicIn child
+            merged <- commitIn child [] "more on topic"
+            _ <- gitIn child ["push", "--quiet", "origin", "topic"]
+            _ <- gitIn cloned.origin ["branch", "--quiet", "-D", "topic"]
+
+            unmerged <- workIn cloned child []
+            squashed <- workIn cloned child [merged]
+            _ <- gitIn child ["reset", "--quiet", "--hard", Text.unpack (shaText below)]
+            behind <- workIn cloned child [merged]
+
+            map kind [unmerged, squashed, behind]
+                `shouldBe` [Holds "", NoLocalWork, NoLocalWork]
+
+    it "holds a commit made after the merged head" $ \cloned -> do
+        child <- childOf cloned
+        merged <- topicIn child
+        _ <- commitIn child [] "after the merge"
+
+        kind <$> workIn cloned child [merged] `shouldReturn` Holds ""
+
+    it "tells a repo with no remote from an origin that does not answer" $ \cloned -> do
+        child <- childOf cloned
+        removeDirectoryRecursive cloned.origin
+
+        silent <- workIn cloned child []
+        _ <- gitIn child ["remote", "remove", "origin"]
+        none <- workIn cloned child []
+
+        (kind silent, none) `shouldBe` (Unreadable "", NoRemote)
+
+    it "cannot tell with a merged head this repo lacks" $ \cloned -> do
+        child <- childOf cloned
+
+        kind <$> workIn cloned child [Sha (Text.replicate 40 "f")]
+            `shouldReturn` Unreadable ""
+
+    it
+        "answers as the double does: pushed, unpushed, merged, an unknown head, untracked"
+        $ \cloned -> do
+            child <- childOf cloned
+            pushed <- workIn cloned child []
+            tip <- topicIn child
+            ahead <- inRepo cloned.repo (inDirectory child (workSteps tip))
+
+            let double :: Reach -> Eff Doubled a -> a
+                double reach =
+                    inDoubleOn
+                        (clonedDouble cloned) {head = Just tip, reaches = Map.singleton "/work" reach}
+            [pushed] `shouldBe` [double Pushed (localWork [])]
+            ahead `shouldBe` double Unpushed (workSteps tip)
+            ahead `shouldBe` [Holds "", NoLocalWork, Unreadable "", Holds ""]
+
+-- | At an unpushed commit: with no merged head, with it merged, with one the repo lacks, then with an untracked file.
+workSteps ::
+    (Git :> es, RoFileSystem :> es, WrFileSystem :> es) => Sha -> Eff es [LocalWork]
+workSteps tip = do
+    clean <- traverse localWork [[], [tip], [Sha (Text.replicate 40 "f")]]
+    writeText "note.txt" "untracked\n"
+    dirty <- localWork [tip]
+    pure (map kind (clean <> [dirty]))
+
+-- | A linked worktree of the clone, detached at its HEAD's commit on origin's branch.
+childOf :: Cloned -> IO FilePath
+childOf cloned = do
+    let child = cloned.repo.home </> "worktrees" </> "w"
+    tip <- headIn cloned.repo.work
+    _ <- inRepo cloned.repo (worktreeAdd child tip)
+    pure child
+
+-- | A new branch @topic@ checked out there with one commit of its own.
+topicIn :: FilePath -> IO Sha
+topicIn child = do
+    _ <- gitIn child ["switch", "--quiet", "-c", "topic"]
+    commitIn child [] "on topic"
+
+workIn :: Cloned -> FilePath -> [Sha] -> IO LocalWork
+workIn cloned child = inRepo cloned.repo . inDirectory child . localWork
+
+-- | The answer without git's words.
+kind :: LocalWork -> LocalWork
+kind = \case
+    Holds _ -> Holds ""
+    Unreadable _ -> Unreadable ""
+    NoLocalWork -> NoLocalWork
+    NoRemote -> NoRemote
+
+unlocks :: SpecWith Repo
+unlocks = describe "worktreeUnlock" $ do
+    it
+        "answers as the double does: our lock, once and again, another's, one with no reason, a main checkout, no worktree"
+        $ \repo -> do
+            let dir = repo.home </> "worktrees"
+                lock name options = gitIn repo.work (["worktree", "lock"] <> options <> [dir </> name])
+            _ <- inRepo repo (traverse (\name -> worktreeAdd (dir </> name) repo.head) held)
+            _ <- lock "ours" ["--reason", "chief"]
+            _ <- lock "theirs" ["--reason", "chief of others"]
+            _ <- lock "silent" []
+
+            real <- inRepo repo (unlockSteps dir)
+
+            let locks =
+                    Map.fromList
+                        [ ("/state/ours", Just chief)
+                        , ("/state/theirs", Just (LockReason "chief of others"))
+                        , ("/state/silent", Nothing)
+                        ]
+                double = inDoubleLocked Checkouts {locks} (bare (Just repo.head)) $ do
+                    _ <- traverse (\name -> worktreeAdd ("/state" </> name) repo.head) held
+                    unlockSteps "/state"
+            real
+                `shouldBe` [ Right Unlocked
+                           , Right WasNotLocked
+                           , Right (KeptLocked (Just (LockReason "chief of others")))
+                           , Right (KeptLocked Nothing)
+                           , Right WasNotLocked
+                           , Right WasNotLocked
+                           ]
+            real `shouldBe` double
+
+    it "unlocks one whose directory is gone, and leaves another's lock in place" $ \repo -> do
+        let gone = repo.home </> "gone"
+            theirs = repo.home </> "theirs"
+        _ <- inRepo repo (worktreeAdd gone repo.head >> worktreeAdd theirs repo.head)
+        _ <- gitIn repo.work ["worktree", "lock", "--reason", "chief", gone]
+        _ <- gitIn repo.work ["worktree", "lock", "--reason", "theirs", theirs]
+        removeDirectoryRecursive gone
+
+        unlocked <- inRepo repo (traverse (worktreeUnlock chief) [gone, theirs])
+
+        listed <- lines <$> gitIn repo.work ["worktree", "list", "--porcelain"]
+        unlocked
+            `shouldBe` [Right Unlocked, Right (KeptLocked (Just (LockReason "theirs")))]
+        filter ((== "locked") . take 6) listed `shouldBe` ["locked theirs"]
+  where
+    held = ["ours", "theirs", "silent"]
+
+chief :: LockReason
+chief = LockReason "chief"
+
+-- | Each kind of lock asked of once, ours twice, then the main checkout and no worktree.
+unlockSteps ::
+    (Git :> es) => FilePath -> Eff es [Either Text.Text Unlock]
+unlockSteps dir = do
+    ours <-
+        traverse (worktreeUnlock chief . (dir </>)) ["ours", "ours", "theirs", "silent"]
+    main' <- toplevel >>= either (pure . Left) (worktreeUnlock chief)
+    none <- worktreeUnlock chief (dir </> "none")
+    pure (ours <> [main', none])
 
 worktrees :: Spec
 worktrees = around withRepo $ do
@@ -484,7 +709,7 @@ withRepo test = withSystemTempDirectory "state-git" $ \raw -> do
 {- | The repo cloned from an origin that then gained a commit on its branch
 and a PR's head past it, at @refs/pull/7/head@ as on GitHub.
 -}
-data Cloned = Cloned {repo :: Repo, onBase :: Sha, prHead :: Sha}
+data Cloned = Cloned {repo :: Repo, origin :: FilePath, onBase :: Sha, prHead :: Sha}
 
 withOrigin :: (Cloned -> IO ()) -> IO ()
 withOrigin test = withSystemTempDirectory "state-git" $ \raw -> do
@@ -503,6 +728,7 @@ withOrigin test = withSystemTempDirectory "state-git" $ \raw -> do
     test
         Cloned
             { repo = Repo {work, home = root </> "state", head = sha}
+            , origin
             , onBase
             , prHead
             }
@@ -512,8 +738,7 @@ inRepo :: Repo -> Eff '[Git, WrFileSystem, RoFileSystem, IOE] a -> IO a
 inRepo repo = runEff . runFileSystemIO . runGitIO . inDirectory repo.work
 
 -- | The program on the double, run in its main worktree @/work@.
-inDouble ::
-    Eff '[Git, WrFileSystem, RoFileSystem, State OtherTops, State Disk] a -> a
+inDouble :: Eff Doubled a -> a
 inDouble = inDoubleOn (bare Nothing)
 
 -- | A worktree at this HEAD with nothing committed, at @/work@ on @main@.
@@ -530,14 +755,19 @@ bare at =
         , pullHeads = []
         , committed = []
         , mergeBases = []
+        , reaches = Map.empty
         }
 
 -- | The program on the double of this worktree, run in it at @/work@.
-inDoubleOn ::
-    Worktree ->
-    Eff '[Git, WrFileSystem, RoFileSystem, State OtherTops, State Disk] a ->
-    a
-inDoubleOn worktree =
+inDoubleOn :: Worktree -> Eff Doubled a -> a
+inDoubleOn = inDoubleLocked noCheckouts
+
+type Doubled =
+    '[Git, WrFileSystem, RoFileSystem, State OtherTops, State Checkouts, State Disk]
+
+-- | The same, with other worktrees locked.
+inDoubleLocked :: Checkouts -> Worktree -> Eff Doubled a -> a
+inDoubleLocked checkouts worktree =
     runPureEff
         . evalState
             Disk
@@ -545,6 +775,7 @@ inDoubleOn worktree =
                 , dirs = Set.fromList ["/", "/work", "/work/.git"]
                 , cwd = "/work"
                 }
+        . evalState checkouts
         . evalState (OtherTops [])
         . runFileSystemInMemory
         . runGitScripted worktree

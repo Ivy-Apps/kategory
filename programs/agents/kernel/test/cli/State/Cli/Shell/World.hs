@@ -210,7 +210,9 @@ import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Doubles.Gh (printedPr, runGhScripted)
 import Doubles.Git (
+    Checkouts (..),
     OtherTops (..),
+    Reach (..),
     Worktree (
         Worktree,
         branch,
@@ -221,8 +223,10 @@ import Doubles.Git (
         mergeBases,
         numstats,
         onOrigin,
-        pullHeads
+        pullHeads,
+        reaches
     ),
+    noCheckouts,
     runGitMissing,
     runGitScripted,
  )
@@ -296,6 +300,10 @@ data World = World
     , gitDir :: Either Text FilePath
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
+    , checkouts :: Checkouts
+    -- ^ The locks of the other worktrees.
+    , reaches :: Map FilePath Reach
+    -- ^ Where each worktree's HEAD is besides here, by top, where it is not simply pushed.
     , gitOnPath :: Bool
     -- ^ Without it every git call throws, as a missing binary's spawn does.
     , origin :: Maybe Text
@@ -340,6 +348,8 @@ newWorld = do
             , runs = noRuns
             , gitDir = Right "/work/.git"
             , others = []
+            , checkouts = noCheckouts
+            , reaches = Map.empty
             , gitOnPath = True
             , origin = Nothing
             , branch = Just (Branch "feat")
@@ -424,12 +434,13 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let ((((opened, OtherTops others), disk), streams), clock) =
+    let (((((opened, OtherTops others), checkouts), disk), streams), clock) =
             runPureEff
                 . runClockFake w.clock
                 . runConsoleCaptured input
                 . runEnvironmentGiven w.env
                 . runState w.disk
+                . runState w.checkouts
                 . runState (OtherTops w.others)
                 . runFileSystemInMemory
                 . runCtxScripted w.ctxDiffs
@@ -443,7 +454,7 @@ withDoubles input program w =
                 $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others})
+     in ((a, streams), w {clock, entropy, runs, disk, others, checkouts})
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -465,6 +476,7 @@ worktreeOf w =
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , reaches = w.reaches
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.
