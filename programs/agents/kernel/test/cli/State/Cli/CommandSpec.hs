@@ -59,7 +59,7 @@ import State.Protocol.Record (
     recordables,
     usageOf,
  )
-import State.Protocol.Waiting (codeText, typedText)
+import State.Protocol.Waiting (typedText)
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
@@ -1225,6 +1225,11 @@ spec = describe "State.Cli.Command" $ do
                 Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop Blocked "no access"
                 _ -> expectationFailure "not a stop"
 
+        it "refuses chief's close as a stop's reason, which no agent gives" $
+            case parse ["stop", "closed", "no", "session"] of
+                Left refused -> refused `shouldBe` "no stop reason closed"
+                Right _ -> expectationFailure "a stop took closed"
+
         it "takes a void's seq and the rest as why" $
             case (parse ["void", "4", "spawned", "-in", "error"], parse ["void", "four", "why"]) of
                 (Right (OnRun (Void n why)), Left refused) -> (n, why, refused) `shouldBe` (4, "spawned -in error", "seq four")
@@ -1744,20 +1749,6 @@ spec = describe "State.Cli.Command" $ do
                     ( "--by role,model,role"
                     , "role is named twice: each group is one column, named once"
                     )
-
-    describe "report waiting" $ do
-        let reportedWaiting argv = case parse ("report" : "waiting" : argv) of
-                Right (ReportWaiting code) -> Right (codeText <$> code)
-                Right _ -> Left "not the waiting report"
-                Left why -> Left why
-        it "takes no argument, or a question's code in any case" $
-            map reportedWaiting [[], ["K52"], ["k52"]]
-                `shouldBe` [Right Nothing, Right (Just "K52"), Right (Just "K52")]
-        it "refuses a word that is no code" $
-            fmap
-                (\failure -> (failure.what, failure.fixes))
-                (refusal ["report", "waiting", "52"])
-                `shouldBe` Right ("code 52", pure "state report waiting")
 
     describe "help" $ do
         it "record's help lists every event the flow's arrows take" $

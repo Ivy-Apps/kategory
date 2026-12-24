@@ -3,6 +3,7 @@ module State.Protocol.ChiefArchiveSpec (spec) where
 
 import Data.Aeson (Value (..), decodeStrictText, object, (.=))
 import Data.Aeson.Types (Pair)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -70,7 +71,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it "refuses a run that goes on, and one stopped short of its end" $
             map (refusedTarget . inLead . engineer "e1") [[bind], [bind, stopped]]
                 `shouldBe` [ Just (GoesOn (runId "e1") EngineerFlow)
-                           , Just (StoppedShort (runId "e1") (Stop Blocked "enough"))
+                           , Just (StoppedShort (runId "e1") (Stop (Gave Blocked) "enough"))
                            ]
 
         it "refuses a run whose log names no session" $
@@ -230,7 +231,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             "has a stopped run reopened before it forwards, and a finished one ended by hand"
             $ map
                 (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
-                [RunStopped (Stop Blocked "enough"), RunFinished]
+                [RunStopped (Stop (Gave Blocked) "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
                                 :| [ "state forward r7f2:2  # in session a, then"
                                    , answered
@@ -301,12 +302,22 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                            , Place workDir IfThere
                            ]
 
-    describe "endLogged" $
+    describe "endLogged" $ do
         it "is true once the session's end is its last line" $
             map
                 (endLogged . scopeIn . alone . architect)
                 [[], [sessionEnd], [sessionEnd, armed]]
                 `shouldBe` [False, True, False]
+
+        it
+            "is false while one of the session's runs has no end, though chief closed another"
+            $ endLogged
+                ( scopeIn
+                    (alone (finishedEngineer []))
+                        { bound = [closedByChief (inLead (engineer "e2" [bind]))]
+                        }
+                )
+                `shouldBe` False
 
     describe "unlocks" $ do
         it "unlocks only chief's lock on a safe worktree nobody else uses" . hedgehog $ do
@@ -322,11 +333,25 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)
                         && users `Set.isSubsetOf` Set.singleton ItsOwn
-                silent = lock == NotLocked || held == LeftOut
+                silent = held == LeftOut || (held, lock) == (NoLocalWork, NotLocked)
             cover 3 "unlocked" free
             cover 10 "kept" (not (free || silent))
             done.unlock === [workDir | free]
-            map fst done.kept === [workDir | not (free || silent)]
+            nubOrd (map fst done.kept) === [workDir | not (free || silent)]
+
+        it "names work that is nowhere else once, whoever locked it" $
+            [ (unlocks shared (Map.singleton workDir (Holds "1 file")) uses Map.empty).kept
+            | lock <-
+                [NotLocked, LockedOtherwise (Just "mine"), LockUnreadable "why", LockedByChief]
+            , let uses = Map.singleton workDir (Use lock [])
+            ]
+                `shouldBe` map
+                    (map (workDir,))
+                    [ [Unsaved (HoldsWork "1 file")]
+                    , [NotChiefs (Just "mine"), Unsaved (HoldsWork "1 file")]
+                    , [LockUnknown "why", Unsaved (HoldsWork "1 file")]
+                    , [KeptUnsafe (HoldsWork "1 file")]
+                    ]
 
         it "names who still uses it, and keeps a lock it was told nothing of" $ do
             let keptBy uses =
@@ -339,11 +364,44 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` [(workDir, UsedBy (runId "u1") Nothing)]
             keptBy (chiefsWith LaunchedOnly) [] `shouldBe` [(workDir, LaunchedThere other)]
             keptBy (chiefsWith ItsOwn) [over] `shouldBe` []
+            keptBy (chiefsWith BesideTheScope) [over]
+                `shouldBe` [(workDir, UsedBy (runId "e5") (Just leadSession))]
             keptBy
                 (chiefsWith LaunchedElsewhere)
                 [(other, runsOfOther (Set.singleton LaunchedElsewhere))]
                 `shouldBe` [(workDir, UsedBy (runId "e4") (Just other))]
             keptBy Map.empty [over] `shouldBe` [(workDir, LockUnknown "it was not read")]
+
+        it
+            "counts an unfinished run no more once the run above it, of the same session, is over"
+            $ do
+                let unlockedOf (childLeader, events) =
+                        (.unlock) $
+                            unlocks
+                                shared
+                                (Map.singleton workDir NoLocalWork)
+                                (Map.singleton workDir (Use LockedByChief [child]))
+                                ( Map.singleton
+                                    other
+                                    [inSessionOf other (tenX (bind : spawned : events) [child]), child]
+                                )
+                      where
+                        child = inSessionOf childLeader (engineerFrom childLead "c1" [bind])
+                map unlockedOf ((,) <$> [other, leadSession] <*> [[], [stopped]])
+                    `shouldBe` [[], [workDir], [], []]
+
+        it
+            "counts no child that a session which led the archived run before left unfinished"
+            $ do
+                let child = inSessionOf other (engineerFrom childLead "c1" [bind])
+                    root = ledBy (other :| [leadSession]) (tenX (bind : spawned : finished) [child])
+                    done =
+                        unlocks
+                            (scopeIn (alone root))
+                            (Map.singleton workDir NoLocalWork)
+                            (Map.singleton workDir (Use LockedByChief [child]))
+                            Map.empty
+                (done.unlock, done.kept) `shouldBe` ([workDir], [])
 
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
@@ -351,6 +409,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             said WasGone [] `shouldBe` "archived e1: session a was already gone"
             said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
                 `shouldBe` "archived e1: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
+            said WasGone [(workDir, Unsaved (HoldsWork "1 file"))]
+                `shouldBe` "archived e1: session a was already gone; worktree /work: it holds work that is nowhere else: 1 file"
 
         it "is one line, whatever git said" . hedgehog $ do
             text <- forAll genText
@@ -368,7 +428,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
     shared =
         scopeIn
             (alone (finishedEngineer []))
-                { launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
+                { bound = finishedEngineer [] : goingOnOf ItsOwn
+                , launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
                 }
 
 -- | The facts of an archive of the named run.
@@ -527,11 +588,6 @@ architect events =
 inLead :: Member -> Member
 inLead = inSessionOf leadSession
 
-inSessionOf :: SessionId -> Member -> Member
-inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
-  where
-    lineage = rootOf member'
-
 -- | The run, its first lines written one by each of these sessions, the rest by the last.
 ledBy :: NonEmpty SessionId -> Member -> Member
 ledBy sessions member' =
@@ -621,8 +677,10 @@ genLock =
 
 -- | Who else a worktree may have.
 data User
-    = -- | A run of the archived session's own.
+    = -- | A run of the scope.
       ItsOwn
+    | -- | A run the archived session leads outside the scope, as one that is closed leaves it.
+      BesideTheScope
     | Another
     | UnreadRun
     | -- | Another session, launched there and with no run.
@@ -635,6 +693,7 @@ data User
 goingOnOf :: User -> [Member]
 goingOnOf = \case
     ItsOwn -> [inLead (engineer "e3" [])]
+    BesideTheScope -> [inLead (engineer "e5" [])]
     Another -> [inSessionOf other (engineer "e2" [bind])]
     UnreadRun -> [Unread (runId "u1")]
     LaunchedOnly -> []

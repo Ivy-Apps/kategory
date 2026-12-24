@@ -134,6 +134,7 @@ import State.Run.Event (
     SpanStart (..),
     Start (..),
     Stop (..),
+    StopCause (..),
     Task (..),
     TaskState (Parked),
     TokenWord (..),
@@ -1151,7 +1152,7 @@ childRuns input =
         Just (Finished _ _) -> ("finished", word ReadyWord)
         Just (AsksUp _) -> ("active", word NeedsDecisionWord)
         Just (Awaits _ _) -> ("active", word AwaitWord)
-        Just (Ended stop) -> ("stopped", word (fst (stopToken stop.reason)))
+        Just (Ended stop) -> ("stopped", word (fst (stopToken (Gave stop.reason))))
     word = tokenWordName
 
 -- | Each harness session, as @v_sessions@ has it: from its first line in the run to its last.

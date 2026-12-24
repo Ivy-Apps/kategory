@@ -1,3 +1,4 @@
 [
-{"reason":"blocked","detail":"no access to the repo"}
+{"reason":"blocked","detail":"no access to the repo"},
+{"reason":"closed","detail":"its session is gone"}
 ]

@@ -13,6 +13,9 @@
 #   record   `state chief archive --ended --session`, only once that session is
 #            gone: the kernel logs the end and unlocks, unless another one leads
 #            the run by then
+#
+# chief archive --dead: closes every run whose session is long gone, whole in
+# the kernel under the same lock. There is no session to end.
 
 archive() {
   # Alone, so that --ended, which trusts its caller, stays this script's.
@@ -21,8 +24,13 @@ archive() {
       state chief archive --help
       return
       ;;
+    1:--dead)
+      archive_dead
+      return
+      ;;
     1:*) ;;
-    *) refuse "archive takes one run, and got $# arguments" "chief archive <run>" ;;
+    *) refuse "archive takes one run or --dead alone, and got $# arguments" \
+      "chief archive <run>, or chief archive --dead" ;;
   esac
   take_lock
 
@@ -65,6 +73,14 @@ archive() {
   printf '%s\n' "$told"
 }
 
+# archive_dead: its output and exit codes are the kernel's. Not in_kernel, whose
+# exec would drop the lock or hand it to the kernel, and so to a process git
+# leaves behind.
+archive_dead() {
+  take_lock
+  CHIEF_SESSIONS=$sessions_program state chief archive --dead 9>&-
+}
+
 # check_decided <json>: the kernel's answer, every field this script reads.
 check_decided() {
   jq -e '
@@ -84,10 +100,10 @@ check_decided() {
 # refuse_asking <session>: refuses while the session waits on a person, a
 # question in its text included, which no log holds.
 refuse_asking() {
-  local session=$1 rows asks status=0
-  rows=$(claude-sessions waits) || status=$?
+  local session=$1 told asks status=0
+  told=$(claude-sessions live) || status=$?
   asks=$(jq -r --arg session "$session" \
-    'select(.sessionId == $session) | .wait | .line // .for' <<<"$rows")
+    '.sessions[] | select(.sessionId == $session) | .activity.for // .question // empty' <<<"$told")
   if [ -n "$asks" ]; then
     refuse "session $session waits on an answer: $asks" \
       "settle it in that session, then run the same command again"

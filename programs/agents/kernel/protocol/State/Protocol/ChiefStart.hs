@@ -37,8 +37,11 @@ module State.Protocol.ChiefStart (
     placeRound,
     Revive (..),
     Revival (..),
+    RevivedFrom (..),
     ReviveRefusal (..),
     revivable,
+    revivedFlow,
+    unchangedSince,
     reviveRepo,
     dropsHolder,
     Prompt,
@@ -52,7 +55,6 @@ module State.Protocol.ChiefStart (
     revivePrompt,
 ) where
 
-import Control.Applicative ((<|>))
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
@@ -74,7 +76,13 @@ import State.Protocol.Hook (
     leadSkillName,
     resumePrompt,
  )
-import State.Protocol.Lineage (HeldPr (..), Lineage (..), everyRun, heldAcross)
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    everyRun,
+    heldAcross,
+    leaderOf,
+ )
 import State.Protocol.Lineage qualified as Lineage (unread)
 import State.Protocol.Relay (Title, engineerDir, titleText)
 import State.Protocol.Waiting (repoOf)
@@ -96,8 +104,11 @@ import State.Run.Event (
     SessionId (..),
     Sha,
     Start (..),
-    Stop,
+    Stop (..),
+    StopCause (..),
+    StopReason,
     Verbatim,
+    placeOf,
     sessionText,
     verbatimText,
  )
@@ -503,7 +514,14 @@ data Revival = Revival
     -- ^ The session that leads it, which must be over first.
     , successors :: [NonBlank]
     -- ^ The tmux sessions of the successors launched since that one bound it: one may be about to.
+    , from :: RevivedFrom
+    , place :: (AbsPath, Maybe Repo)
+    -- ^ The worktree the run is placed at, and its repo if the log names one.
     }
+    deriving stock (Eq, Show)
+
+-- | Whether the run goes on already, or chief closed it, so it must be reopened first.
+data RevivedFrom = FromActive | FromClosed
     deriving stock (Eq, Show)
 
 data ReviveRefusal
@@ -511,8 +529,11 @@ data ReviveRefusal
       IsCallers
     | -- | This run started it, so its root is the one to revive.
       IsChildOf RunId
-    | HasStopped Stop
+    | -- | It stopped for a reason given, so not by chief's close, which chief may undo.
+      HasStopped (Stop StopReason)
     | HasFinished
+    | -- | It is not as it was read before git did its part, so its session may live.
+      ChangedMeanwhile
     | -- | It is a review, which no lead skill resumes.
       HasNoLead
     | -- | Its log names no session, so none can be checked to be over.
@@ -533,27 +554,43 @@ data ReviveRefusal
 
 -- | Whether chief, leading the first run, may revive the run of this state and log, whatever its worktree is.
 revivable ::
-    (Foldable t) => RunId -> RunState -> t Envelope -> Either ReviveRefusal Revival
+    RunId -> RunState -> NonEmpty Envelope -> Either ReviveRefusal Revival
 revivable own state logged = case (state.start.principal, standingOf state, state.start.flow) of
     _ | state.run == own -> Left IsCallers
     (ByRole parent _ _, _, _) -> Left (IsChildOf parent.run)
-    (_, RunStopped stop, _) -> Left (HasStopped stop)
     (_, RunFinished, _) -> Left HasFinished
-    (_, RunActive, Reviews _ _) -> Left HasNoLead
-    (_, RunActive, Leads flow) ->
-        maybe
-            (Left LedByNone)
-            (\leader -> Right Revival {flow, leader, successors})
-            (((.session) <$> claim) <|> started)
+    (_, RunActive, flow) -> led FromActive flow
+    (_, RunStopped stop, flow) -> case stop.reason of
+        ClosedByChief -> led FromClosed flow
+        Gave reason -> Left (HasStopped (reason <$ stop))
   where
+    led from ran = do
+        flow <- revivedFlow ran
+        leader <- maybe (Left LedByNone) Right (leaderOf logged)
+        Right Revival {flow, leader, successors, from, place}
+    place = placeOf state.start (fst (Fold.unvoided (toList logged)))
     claim = latestClaim logged
-    started = listToMaybe (toList logged) >>= (.session)
     successors =
         [ launch.successor.tmux
         | line <- toList logged
         , maybe True ((line.seq >) . (.seq)) claim
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
+
+-- | The flow a new session leads on in a run of this one, if a lead resumes it.
+revivedFlow :: RunFlow -> Either ReviveRefusal LedFlow
+revivedFlow = \case
+    Reviews _ _ -> Left HasNoLead
+    Leads flow -> Right flow
+
+{- | Whether the run, by its state and log read again, may still be revived as
+this says: another leader or place means a session took it over since.
+-}
+unchangedSince ::
+    RunId -> Revival -> RunState -> NonEmpty Envelope -> Either ReviveRefusal ()
+unchangedSince own before state logged = do
+    again <- revivable own state logged
+    if again == before then Right () else Left ChangedMeanwhile
 
 -- | Whether the named directory is of the run's repository, as its log or its launch tells it.
 reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal ()

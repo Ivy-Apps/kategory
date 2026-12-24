@@ -191,11 +191,15 @@ library protocol
     State.Protocol.ChiefMerge
     State.Protocol.ChiefStart
     State.Protocol.CloseIssue
+    State.Protocol.DeadRuns
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
+    State.Protocol.LiveSessions
+    State.Protocol.Open
     State.Protocol.ProvenAnswer
     State.Protocol.Pull
+    State.Protocol.Pull.OpenPrs
     State.Protocol.Pull.Query
     State.Protocol.Pull.Reads
     State.Protocol.Ready
@@ -319,6 +323,7 @@ library cli
     State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Open
     State.Cli.Render.Snapshot
     State.Cli.Render.Waiting
     State.Cli.Rest
@@ -450,6 +455,7 @@ library category-testlib
     State.ArchitectureSpec
     State.Category.CompactSpec
     State.Category.FuelSpec
+    State.ShowSpec
 
   build-depends:
     , bytestring
@@ -604,6 +610,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.LineageGen
     State.Protocol.Printed
+    State.Protocol.Pull.OpenPrsReply
     State.Protocol.PullGen
     State.Protocol.PullReply
     State.Protocol.SlotFill
@@ -618,10 +625,13 @@ library protocol-testlib
     State.Protocol.ChiefArchiveSpec
     State.Protocol.ChiefStartSpec
     State.Protocol.CloseIssueSpec
+    State.Protocol.DeadRunsSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
+    State.Protocol.OpenSpec
     State.Protocol.ProvenAnswerSpec
+    State.Protocol.Pull.OpenPrsSpec
     State.Protocol.Pull.QuerySpec
     State.Protocol.PullSpec
     State.Protocol.ReadySpec
@@ -771,7 +781,9 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
+    State.Cli.Render.HelpColumns
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.OpenSpec
     State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
@@ -792,6 +804,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OpenSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec
@@ -803,7 +816,6 @@ library cli-testlib
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec
-    State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
     State.Cli.Shell.WatchSpec
     State.Cli.ShellSpec
@@ -978,6 +990,7 @@ test-suite state-e2e
   hs-source-dirs:     e2e
   main-is:            Main.hs
   other-modules:
+    Effects.ConsoleSpec
     Effects.CtxSpec
     Effects.GhSpec
     Effects.GitSpec

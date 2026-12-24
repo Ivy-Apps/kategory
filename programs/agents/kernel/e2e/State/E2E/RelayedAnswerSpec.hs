@@ -48,17 +48,20 @@ spec = stateSpec $ \bin hookBin -> describe "chief's relayed answer" $ do
 
     it "reports an answer unmoved past a new session, until its agent records work" $ \repo -> do
         (alpha, beta) <- twoAsking bin hookBin repo
-        let unmoved asking = ["unmoved", asking.code, asking.qid, asking.run, "user"]
+        let unmoved asking session = ["unmoved", asking.qid, asking.run, session]
         _ <- relayed bin repo (alpha.code <> " A, " <> beta.code <> " 3") "A and 3"
-        answered <- waiting bin repo
+        answered <- openRows bin repo "unmoved"
 
         _ <- resumedBy "s2" bin hookBin alpha.at alpha.run
-        resumed <- waiting bin repo
+        resumed <- openRows bin repo "unmoved"
         _ <- driveOn bin alpha.at [Record ["fuel.set", "max"]]
-        worked <- waiting bin repo
+        worked <- openRows bin repo "unmoved"
 
         (answered, resumed, worked)
-            `shouldBe` ([unmoved alpha, unmoved beta], [unmoved alpha, unmoved beta], [unmoved beta])
+            `shouldBe` ( [unmoved alpha "\\N", unmoved beta "\\N"]
+                       , [unmoved alpha "s2", unmoved beta "\\N"]
+                       , [unmoved beta "\\N"]
+                       )
 
     it "replaces chief's own answer, and tells the agent what was replaced" $ \repo -> do
         (alpha, _) <- twoAsking bin hookBin repo
@@ -121,9 +124,3 @@ relayed bin repo answers said =
             bin
             (exporting "STATE_SESSION" "s1" repo)
             ["answer", Text.unpack answers, "--said", said]
-
--- | The rows of @state report waiting@: each one's kind, code, question id, run and last cell.
-waiting :: FilePath -> Repo -> IO [[Text]]
-waiting bin repo =
-    map ((\cells -> take 4 cells <> take 1 (reverse cells)) . Text.splitOn "\t")
-        <$> (succeeded =<< state bin repo ["report", "waiting"])

@@ -18,6 +18,7 @@ module State.Protocol.Record (
     forwardCommand,
     resumeInit,
     reopenInit,
+    reviveForm,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -540,6 +541,12 @@ resumeInit run = "state init --resume " <> runIdText run
 -- | 'resumeInit' of a stopped run, which it reopens saying why: the why a shell word.
 reopenInit :: RunId -> Text -> Text
 reopenInit run why = resumeInit run <> " --reopen " <> why
+
+{- | Chief's command that starts a new session for a run whose own is dead, or
+that chief closed: by its id, or a placeholder for one.
+-}
+reviveForm :: Text -> Text
+reviveForm run = "chief start revive " <> run
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's

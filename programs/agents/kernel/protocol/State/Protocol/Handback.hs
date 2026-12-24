@@ -117,6 +117,7 @@ import State.Run.Event (
     SliceMove (..),
     SpanEnding (..),
     Stop,
+    StopCause (Gave),
     StopReason (Replan),
     Task (..),
     TaskState (..),
@@ -463,11 +464,11 @@ tokenLine = \case
     needing = spaced (tokenWordText NeedsDecisionWord)
 
 -- | The hand-back line a run stopped under a parent sends it.
-stopLine :: Stop -> Text
+stopLine :: Stop StopCause -> Text
 stopLine = uncurry spaced . stopWire
 
 planWrong :: Text -> Text
-planWrong finding = snd (stopToken Replan) <> finding
+planWrong finding = snd (stopToken (Gave Replan)) <> finding
 
 -- | What an @AWAIT@ of a handover names: no 'Waiting', as no parent waits on it.
 handoverWord :: Text

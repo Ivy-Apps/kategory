@@ -114,9 +114,9 @@ import State.Run.Ask (
     Weight (..),
  )
 import State.Run.Codec (
+    causeText,
     eventType,
     handoverReasonText,
-    reasonText,
     tokenWordName,
     topicText,
     waitingText,
@@ -186,6 +186,7 @@ import State.Run.Event (
     Start (..),
     StateName (..),
     Stop (..),
+    StopCause (..),
     StopReason (..),
     Task (..),
     TaskId (..),
@@ -465,6 +466,33 @@ spec = describe "Data.Payload.Event" $ do
                                 <> "}"
                         }
              in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+
+    describe "reads a stop stored before chief could close a run"
+        $ for_
+            [ ("blocked", Blocked)
+            , ("failed", Failed)
+            , ("replan", Replan)
+            , ("rounds", OutOfRounds)
+            ]
+        $ \(spelled, reason) ->
+            it (Text.unpack spelled) $
+                let row =
+                        (eventRow refused)
+                            { Row.eventType = "stop"
+                            , Row.payload = "{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"
+                            }
+                 in (.event) <$> known (decodeRow shipped row)
+                        `shouldBe` Right (Stopped (Stop (Gave reason) "why"))
+
+    it
+        "reads a child's hand-back that chief's close ended as unknown: nothing writes one"
+        $ let row =
+                (eventRow refused)
+                    { Row.eventType = "handed_back"
+                    , Row.payload =
+                        "{\"child\":\"c1\",\"kind\":\"ended\",\"reason\":\"closed\",\"detail\":\"why\"}"
+                    }
+           in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
     it "reads an instruction about a question as unknown unless it is a rule" $
         for_ [kind | kind <- [minBound ..], kind /= RuleInstruction] $ \kind ->
@@ -1852,7 +1880,7 @@ enumSpellings =
         , map areaName [minBound ..]
         , map judgementName [minBound ..]
         , map planName [minBound ..]
-        , map reasonText [minBound ..]
+        , map causeText [minBound ..]
         , map waitingText [minBound ..]
         , map fuelName [minBound ..]
         , map topicText [minBound ..]
@@ -2011,7 +2039,8 @@ eventGoldens =
     , GapMoved 3 (Close (WontFix (oneLine "out of scope"))) :| []
     , GapSourced 3 Gap.Code :| [GapSourced 3 Gap.Setup, GapSourced 3 Gap.Harness]
     , GapSame 3 (EventRef (runId "a1b2") 4) :| []
-    , Stopped (Stop Blocked "no access to the repo") :| []
+    , Stopped (Stop (Gave Blocked) "no access to the repo")
+        :| [Stopped (Stop ClosedByChief "its session is gone")]
     , Overridden (StateName "review") "the user said so" :| []
     , Refused (Note (RefusalCode "no_edge") "no such step" "run state next") :| []
     , Asked
@@ -2088,7 +2117,10 @@ eventGoldens =
                 child
                 (Just t1)
                 (Awaits Merge (oneLine "https://github.com/o/r/pull/7"))
-           , HandedBack child (Just t1) (Ended (Stop OutOfRounds "three rounds, still red"))
+           , HandedBack
+                child
+                (Just t1)
+                (Ended (Stop OutOfRounds "three rounds, still red"))
            , HandedBack
                 child
                 Nothing
@@ -2414,6 +2446,7 @@ eventGoldens =
     , SelfResumed (RelayRefused StoppedRun)
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
+    , SelfResumed Revived :| []
     , ReviewGathered
         Log.Gathered
         ( Log.DiffIndex

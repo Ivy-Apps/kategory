@@ -3,7 +3,7 @@
 # chief archive, assembled as default.nix splices it. Doubles for what is
 # outside it: `state` answers `chief archive <run>` with
 # $DECIDED, and claude-sessions reads the processes of the session from
-# $PROCESSES, a JSON row each, those still running, and `waits` from $WAITS.
+# $PROCESSES, a JSON row each, those still running, and `live` from $LIVE.
 # Both record their calls. The processes are real ones each test starts.
 
 load ../../shell-check/test_helper
@@ -15,11 +15,11 @@ idle='{"kind":"idle"}'
 setup() {
   export WORK="$BATS_TEST_TMPDIR"
   export HOME="$WORK/home" XDG_STATE_HOME="$WORK/state-home" CALLS="$WORK/calls"
-  export DECIDED="$WORK/decided.json" PROCESSES="$WORK/processes" WAITS="$WORK/waits"
+  export DECIDED="$WORK/decided.json" PROCESSES="$WORK/processes" LIVE="$WORK/live.json"
   export CLAUDE_CONFIG_DIR="$WORK/config"
   mkdir -p "$HOME" "$PROCESSES" "$CLAUDE_CONFIG_DIR"
   : >"$CALLS"
-  : >"$WAITS"
+  echo '{"root":"/config","sessions":[]}' >"$LIVE"
   processes=()
   decides .
 
@@ -29,13 +29,13 @@ case "$*" in
   *--ended*) echo "archived, $5" ;;
   *) cat "$DECIDED" ;;
 esac'
-  # $CANNOT_TELL names the call with a doubt: waits, alive, or alive-after for
+  # $CANNOT_TELL names the call with a doubt: live, alive, or alive-after for
   # the read once a process was ended. As the real one, `alive` exits 2 on it,
   # but 0 beside a process it can tell, the doubt on stderr alone.
   stub claude-sessions 'echo "claude-sessions $*" >>"$CALLS"
-if [ "$1" = waits ]; then
-  cat "$WAITS"
-  [ "${CANNOT_TELL-}" != waits ] || exit 2
+if [ "$1" = live ]; then
+  cat "$LIVE"
+  [ "${CANNOT_TELL-}" != live ] || exit 2
   exit 0
 fi
 found=1 doubt=
@@ -94,15 +94,21 @@ runs() {
     '{sessionId: $session, pid: $pid, activity: $activity}' >"$PROCESSES/$process"
 }
 
-# asks_in_text <session>: its row in `waits`.
+# is_live <session> <fields>: the one session `live` lists, doing what they say.
+is_live() {
+  jq -nc --arg session "$1" --argjson fields "$2" \
+    '{root: "/config", sessions: [{sessionId: $session, cwd: "/"} + $fields]}' >"$LIVE"
+}
+
+# asks_in_text <session>: its last turn is over and ended on a question.
 asks_in_text() {
-  jq -nc --arg session "$1" \
-    '{sessionId: $session, pid: 1, cwd: "/", wait: {kind: "question", line: "Which one?"}}' >"$WAITS"
+  is_live "$1" '{"activity":{"kind":"idle"},"question":"Which one?"}'
 }
 
 # The assembled script, its settings as default.nix's toShellVars writes them.
 chief() {
   {
+    echo "sessions_program=/store/claude-sessions"
     echo "claude=(claude) end_seconds=${end_seconds:-10} lock_seconds=${lock_seconds:-5}"
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
@@ -354,6 +360,26 @@ done'
   refused "session $session waits on an answer: Which one?"
 }
 
+@test "an unfinished run's session at a dialog is refused with what it waits for" {
+  decides '.unfinished = true'
+  runs '{"kind":"waiting","for":"input needed"}'
+  is_live "$session" '{"activity":{"kind":"waiting","for":"input needed"}}'
+
+  run --separate-stderr chief archive abc123
+
+  refused "session $session waits on an answer: input needed"
+}
+
+@test "an unfinished run's session that asks is refused, whatever else cannot be told" {
+  decides '.unfinished = true'
+  runs "$idle"
+  asks_in_text "$session"
+
+  CANNOT_TELL=live run --separate-stderr chief archive abc123
+
+  refused "session $session waits on an answer: Which one?"
+}
+
 @test "an unfinished run's session that asks nothing is ended, whatever another one asks" {
   decides '.unfinished = true'
   runs "$idle"
@@ -377,7 +403,7 @@ done'
   decides '.unfinished = true'
   runs "$idle"
 
-  CANNOT_TELL=waits run --separate-stderr chief archive abc123
+  CANNOT_TELL=live run --separate-stderr chief archive abc123
 
   refused "cannot tell whether session $session waits"
 }
@@ -385,7 +411,7 @@ done'
 @test "no telling who waits refuses nothing once the session is gone" {
   decides '.unfinished = true'
 
-  CANNOT_TELL=waits run --separate-stderr chief archive abc123
+  CANNOT_TELL=live run --separate-stderr chief archive abc123
 
   archived gone
 }
@@ -439,6 +465,46 @@ done'
   run --separate-stderr chief archive abc123 --ended gone
 
   refused "archive takes one run"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
+}
+
+@test "--dead hands the sweep to the kernel, its words and exit code chief's" {
+  stub state 'printf "<%s>" "$CHIEF_SESSIONS" "$@"; echo why >&2; exit 1'
+
+  CHIEF_SESSIONS=/tmp/always-idle run --separate-stderr chief archive --dead
+
+  [ "$status $stderr" = "1 why" ] || fail "exit $status: $stderr"
+  [ "$output" = "</store/claude-sessions><chief><archive><--dead>" ] || fail "$output"
+}
+
+@test "--dead beside a run, or beside --ended, is refused" {
+  local beside
+  for beside in "abc123 --dead" "--dead abc123" "--dead --ended gone"; do
+    # shellcheck disable=SC2086 # its words are the arguments
+    run --separate-stderr chief archive $beside
+
+    refused "archive takes one run or --dead alone"
+    [ ! -s "$CALLS" ] || fail_showing "$CALLS" "$beside: the kernel was asked"
+  done
+}
+
+@test "--dead holds the lock while the kernel sweeps, and the kernel does not get it" {
+  stub state '[ ! -e /dev/fd/9 ] || echo "state holds the lock"
+flock -n "$XDG_STATE_HOME/chief/start.lock" true || echo "the lock is held"'
+
+  run --separate-stderr chief archive --dead
+
+  [ "$output" = "the lock is held" ] || fail "$output $stderr"
+}
+
+@test "--dead is refused while a start keeps the lock" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  exec 8>"$XDG_STATE_HOME/chief/start.lock"
+  flock 8
+
+  lock_seconds=0 run --separate-stderr chief archive --dead 8>&-
+
+  refused "another chief command still runs"
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }
 

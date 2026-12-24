@@ -147,7 +147,7 @@ import State.Run.Id (RunId, runIdText, shardIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (jsonText, tshow)
+import State.Show (breaksLine, jsonText, tshow)
 import State.Step.Artifact (
     Judgement,
     NonBlank,
@@ -156,7 +156,6 @@ import State.Step.Artifact (
     Sha,
     Url,
     VerdictKey (..),
-    breaksLine,
     nonBlankText,
     parseNonBlank,
     shaText,

@@ -65,9 +65,11 @@ kinds = filter (/= "finished") . map (Text.takeWhile (/= '\t'))
 
 -- | The digest of what a watch prints now.
 digestNow :: IORef World -> IO Text
-digestNow world = do
-    out <- succeeded =<< state world ["chief", "watch"]
-    pure (Text.takeWhileEnd (/= '\t') (Text.concat (take 1 (reverse out))))
+digestNow world = digestIn <$> (succeeded =<< state world ["chief", "watch"])
+
+-- | The digest in the last of these lines.
+digestIn :: [Text] -> Text
+digestIn = foldMap (Text.takeWhileEnd (/= '\t')) . take 1 . reverse
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()

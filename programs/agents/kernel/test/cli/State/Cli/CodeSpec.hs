@@ -70,6 +70,7 @@ import State.Run.Event (
     SpanId (..),
     StateName (..),
     Stop (..),
+    StopCause (Gave),
     StopReason (..),
     TaskId (..),
     VerdictKey (..),
@@ -673,7 +674,7 @@ constructorSamples given =
         [ NotStarted
         , StartedTwice
         , OtherRun run
-        , Barred run (AfterStop (Stop Blocked "why"))
+        , Barred run (AfterStop (Stop (Gave Blocked) "why"))
         , Barred run NotStopped
         , Barred run AfterFinish
         , NoEdge Out (EventName (StateName "plan") (OutcomeName "done"))

@@ -2,7 +2,9 @@
 module State.E2E.ChiefSpec (spec) where
 
 import Control.Monad ((<=<))
+import Data.Aeson (object, (.=))
 import Data.Aeson qualified as Aeson
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -10,9 +12,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Doubles.GitHubPulls (GitHub (..), answer, noPulls)
+import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
 import State.E2E.Harness
+import State.Protocol.LineageGen (live, running)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Protocol.Pull (
     OpenFacts (..),
     Opinion (..),
@@ -21,6 +25,7 @@ import State.Protocol.Pull (
     RepoFacts (..),
     Stage (..),
  )
+import State.Protocol.Pull.OpenPrs (openPrsQuery)
 import State.Protocol.Pull.Query (PullsQuery (..), pullsQueries)
 import State.Protocol.PullGen qualified as PullGen
 import State.Step.Artifact (Sha (..))
@@ -31,41 +36,64 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin ->
-    describe "chief"
-        $ it
-            "merges a PR handed over and approved once chief judged what changed since the approval"
-        $ \repo -> do
-            git repo ["config", "remote.origin.url", "https://github.com/o/r.git"]
-            run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
-            _ <- resumedBy "s1" bin hookBin repo run
-            engineer <- worktree repo "w1"
-            approved <- committed engineer
-            head' <- committed engineer
+    describe "chief" $ do
+        it "lists what is open: the agents that run and the PRs, by repository" $ \repo -> do
+            (_, engineer) <- fleetAndEngineer bin hookBin repo
             handedOverBy "s2" bin hookBin engineer
-            chief <- approvedOnGitHub repo approved head'
+            head' <- committed engineer
+            chief <- approvedOnGitHub repo head' head'
 
-            watchedKinds bin chief >>= (`shouldBe` ["approved"])
+            opened <- state bin chief ["chief", "open", "o/r", "o/gone"]
 
-            asked <- state bin chief ["chief", "merge", prUrlString]
-            asked.code `shouldBe` 2
-            patch <-
-                maybe (fail (show asked.err)) (pure . Text.unpack) $
-                    listToMaybe (mapMaybe (Text.stripPrefix "change: ") asked.err)
-            Text.readFile patch >>= (`shouldSatisfy` Text.isInfixOf "\n+line\n")
-            mode <- fileMode <$> getFileStatus patch
-            intersectFileModes mode 0o777 `shouldBe` 0o600
-            watchedKinds bin chief >>= (`shouldBe` ["approved"])
+            (opened.code, opened.err) `shouldBe` (1, [])
+            map (Text.splitOn "\t") opened.out `shouldSatisfy` \case
+                [ ["agent", led, "engineer", "o/r", "finished", "idle", "s2", "\\N"]
+                    , ["pr", url, "ready", "running", holder, "PR 1"]
+                    , ["error", "o/gone", _]
+                    , [fix]
+                    ] -> led == holder && url == prUrl && "fix: " `Text.isPrefixOf` fix
+                _ -> False
 
-            let judged = ["--judged", Text.unpack head', "one more line"]
-            merged <-
-                succeeded =<< state bin chief (["chief", "merge", prUrlString] <> judged)
-            take 1 merged `shouldBe` ["merged " <> prUrl <> " " <> head']
-            notes <- filter (mentions "chief-merge" . pure) <$> dumpOf bin repo run
-            map
-                (\note -> all (`Text.isInfixOf` note) [approved, head', "one more line"])
-                notes
-                `shouldBe` [True]
-            watchedKinds bin chief >>= (`shouldBe` ["merged"])
+        it
+            "merges a PR handed over and approved once chief judged what changed since the approval"
+            $ \repo -> do
+                (run, engineer) <- fleetAndEngineer bin hookBin repo
+                approved <- committed engineer
+                head' <- committed engineer
+                handedOverBy "s2" bin hookBin engineer
+                chief <- approvedOnGitHub repo approved head'
+
+                watchedKinds bin chief >>= (`shouldBe` ["approved"])
+
+                asked <- state bin chief ["chief", "merge", prUrlString]
+                asked.code `shouldBe` 2
+                patch <-
+                    maybe (fail (show asked.err)) (pure . Text.unpack) $
+                        listToMaybe (mapMaybe (Text.stripPrefix "change: ") asked.err)
+                Text.readFile patch >>= (`shouldSatisfy` Text.isInfixOf "\n+line\n")
+                mode <- fileMode <$> getFileStatus patch
+                intersectFileModes mode 0o777 `shouldBe` 0o600
+                watchedKinds bin chief >>= (`shouldBe` ["approved"])
+
+                let judged = ["--judged", Text.unpack head', "one more line"]
+                merged <-
+                    succeeded =<< state bin chief (["chief", "merge", prUrlString] <> judged)
+                take 1 merged `shouldBe` ["merged " <> prUrl <> " " <> head']
+                notes <- filter (mentions "chief-merge" . pure) <$> dumpOf bin repo run
+                map
+                    (\note -> all (`Text.isInfixOf` note) [approved, head', "one more line"])
+                    notes
+                    `shouldBe` [True]
+                watchedKinds bin chief >>= (`shouldBe` ["merged"])
+
+-- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
+fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
+fleetAndEngineer bin hookBin repo = do
+    originNamed repo "r"
+    run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
+    _ <- resumedBy "s1" bin hookBin repo run
+    engineer <- worktree repo "w1"
+    pure (run, engineer)
 
 -- | One more commit of one line: its sha.
 committed :: Repo -> IO Text
@@ -93,9 +121,11 @@ watchedKinds bin repo =
     filter (`notElem` ["finished", "snapshot"]) . map (Text.takeWhile (/= '\t'))
         <$> (succeeded =<< state bin repo ["chief", "watch"])
 
-{- | The repo as chief's session @s1@ sees it: every session is idle, and @gh@
-shows the PR approved at the first commit, its head at the second. Merged at
-that head, @gh@ shows it so from then on.
+{- | The repo as chief's session @s1@ sees it: every session is idle, only
+@s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It
+shows the PR approved at the first commit, its head at the second, with a check
+still running that GitHub does not require. Merged at that head, @gh@ shows it
+so from then on.
 -}
 approvedOnGitHub :: Repo -> Text -> Text -> IO Repo
 approvedOnGitHub repo approved head' = do
@@ -103,25 +133,31 @@ approvedOnGitHub repo approved head' = do
     let ofRepo = Artifact.Repo "o" "r"
         query = (NonEmpty.head (pullsQueries ofRepo (NonEmpty.singleton 1))).request
         farOff = UTCTime (fromGregorian 2099 1 1) 0
-        shows' file stage =
-            Aeson.encodeFile (repo.root </> file) . answer query $
-                ( noPulls
-                    ofRepo
-                    PullGen.repo {mainHead = Sha mainHead, required = []}
-                    (RateLimit 5000 farOff)
-                )
-                    { pulls = Map.singleton 1 (PullFacts (Sha head') stage)
+        hubAt stage =
+            ( noPulls
+                ofRepo
+                PullGen.repo {mainHead = Sha mainHead, required = []}
+                (RateLimit 5000 farOff)
+            )
+                { pulls = Map.singleton 1 (PullFacts (Sha head') stage)
+                }
+        shows' file = Aeson.encodeFile (repo.root </> file)
+        now =
+            hubAt . UpForMerge $
+                PullGen.approvable
+                    { checks = [PullGen.check "check" Unfinished]
+                    , opinions = [PullGen.approval {commit = Just (Sha approved)}]
                     }
-    shows' "now.json" . UpForMerge $
-        PullGen.approvable
-            { checks = [PullGen.check "check" Unfinished]
-            , opinions = [PullGen.approval {commit = Just (Sha approved)}]
-            }
-    shows' "merged.json" (MergedAt farOff)
+    shows' "now.json" (answer query now)
+    shows'
+        "open.json"
+        (openAnswer (openPrsQuery (ofRepo :| [Artifact.Repo "o" "gone"])) now)
+    shows' "merged.json" (answer query (hubAt (MergedAt farOff)))
     writeExecutable (repo.root </> "bin" </> "gh") . unlines $
         [ "#!/bin/sh"
         , "cd '" <> repo.root <> "' || exit 1"
         , "case \"$*\" in"
+        , "'api graphql '*'query OpenPrs('*) cat open.json;;"
         , "'api graphql '*) cat now.json;;"
         , "'pr merge "
             <> prUrlString
@@ -131,8 +167,16 @@ approvedOnGitHub repo approved head' = do
         , "*) echo \"unknown: $*\" >&2; exit 1;;"
         , "esac"
         ]
+    Aeson.encodeFile (repo.root </> "live.json") . liveJson $
+        running "/config" [live session Resting | session <- ["s1", "s2"]]
+    Aeson.encodeFile
+        (repo.root </> "idle.json")
+        (object ["activity" .= object ["kind" .= ("idle" :: Text)]])
     writeExecutable (repo.root </> "sessions") . unlines $
-        ["#!/bin/sh", "echo '{\"activity\":{\"kind\":\"idle\"}}'"]
+        [ "#!/bin/sh"
+        , "cd '" <> repo.root <> "' || exit 1"
+        , "case \"$1\" in live) cat live.json;; *) cat idle.json;; esac"
+        ]
     writeFile (repo.root </> "approver") "ana\n"
     pure
         . exporting "STATE_SESSION" "s1"

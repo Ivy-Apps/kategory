@@ -16,8 +16,9 @@ module State.Protocol.Pull.Reads (
     -- * Who may be at work
     holdInLogs,
     leadsOf,
-    UnreadRoot,
+    UnreadRoot (run),
     unreadRoot,
+    ledNow,
     unloggedOn,
 ) where
 
@@ -55,6 +56,7 @@ import State.Protocol.Snapshot (Found (..), PullRead (..))
 import State.Protocol.Waiting (Lead, leadOf)
 import State.Run.Event (SessionId (..), Start (..))
 import State.Run.Fold (RunState (..))
+import State.Run.Id (RunId)
 import State.Step.Artifact (
     Branch,
     PrAddress (..),
@@ -187,20 +189,27 @@ leadsOf members url =
 
 -- | A root run whose log does not read, by its rows as they are stored.
 data UnreadRoot = UnreadRoot
-    { leads :: [SessionId]
+    { run :: RunId
+    , leads :: [SessionId]
+    -- ^ Each that ever led it, the first one first.
     , rows :: [Text]
     }
 
 {- | The run of these rows ('Effects.Log.rows'). A session that only wrote to it
 does not lead it: chief relays answers into the runs of others.
 -}
-unreadRoot :: [Text] -> UnreadRoot
-unreadRoot rows = UnreadRoot {leads = mapMaybe (ledBy <=< decodeStrictText) rows, rows}
+unreadRoot :: RunId -> [Text] -> UnreadRoot
+unreadRoot run rows =
+    UnreadRoot {run, leads = mapMaybe (ledBy <=< decodeStrictText) rows, rows}
   where
     ledBy = parseMaybe . withObject "row" $ \row ->
         row .: "type" >>= \case
             ("session_started" :: Text) -> SessionId <$> row .: "session_id"
             _ -> fail "it binds no session"
+
+-- | The session that took it over last.
+ledNow :: UnreadRoot -> Maybe SessionId
+ledNow root = listToMaybe (reverse root.leads)
 
 {- | The sessions that may be at work on this PR of this branch though no run
 that reads says so: each launched there that shows no run of its own yet, and

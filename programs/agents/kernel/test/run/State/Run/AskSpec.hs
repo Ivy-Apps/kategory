@@ -17,7 +17,8 @@ import State.Run.EventGen (
     oneLine,
     runId,
  )
-import State.Run.Id (TaskId (..), breaksLine)
+import State.Run.Id (TaskId (..))
+import State.Show (breaksLine)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

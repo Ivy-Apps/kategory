@@ -3,7 +3,12 @@ module State.Run.LifecycleSpec (spec) where
 
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import State.Run.Event (Event (..), Stop (..), StopReason (..))
+import State.Run.Event (
+    Event (..),
+    Stop (..),
+    StopCause (Gave),
+    StopReason (..),
+ )
 import State.Run.EventGen (genEvent, genGap, genStanding, genStop)
 import State.Run.Lifecycle
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -58,8 +63,8 @@ spec = describe "State.Run.Lifecycle" $ do
             (Reopened _, effect) -> effect === Reopens
             (_, effect) -> assert (effect `elem` [Logs, Works])
   where
-    stop = Stop Blocked "the base is red"
-    halt = Stop Failed "the tests fail"
+    stop = Stop (Gave Blocked) "the base is red"
+    halt = Stop (Gave Failed) "the tests fail"
 
 genEffect :: Gen Effect
 genEffect = Gen.choice [pure Logs, pure Works, Stops <$> genStop, pure Reopens]

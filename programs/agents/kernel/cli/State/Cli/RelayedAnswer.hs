@@ -41,6 +41,7 @@ import State.Protocol.Lineage (Lineage (..), Member (..), everyRun)
 import State.Protocol.Record (
     Slot (AnswerSlot, WhySlot),
     commented,
+    reviveForm,
     slot,
     slotName,
  )
@@ -63,6 +64,8 @@ import State.Run.Event (
     Event (Answered, Voided),
     RunId,
     Start (..),
+    Stop (..),
+    StopCause (..),
     runIdText,
  )
 import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
@@ -111,7 +114,7 @@ resolve members answers = do
                 ( refused
                     (Waiting.codeText code)
                     ("no question open or answered through chief has this code" <> fold unread)
-                    ( "state report waiting"
+                    ( "chief open"
                         :| [ relayForm "<qid>"
                                 `commented` "a question closed otherwise, as by a ruling, takes its full qid"
                            ]
@@ -172,7 +175,7 @@ byQId members qid reply = case find (isRight . taken) askers <|> find holds root
             ( refused
                 (qidText qid)
                 "no run this kernel reads holds it"
-                (pure "state report waiting")
+                (pure "chief open")
             )
   where
     QId asker _ = qid
@@ -206,7 +209,7 @@ takesUsers state logged qid = do
             ( refused
                 (qidText qid)
                 ("run " <> runIdText state.run <> ": " <> why)
-                (pure ("state report waiting" `commented` "the questions the user may answer"))
+                (pure ("chief open" `commented` "the questions the user may answer"))
             )
 
 askedIn :: NonEmpty Envelope -> QId -> Maybe Asking
@@ -247,11 +250,17 @@ notRecorded relay run failure =
         { what = "the answer to " <> qidText relay.question.qid <> " is NOT recorded"
         , why = failure.what <> ": " <> failure.why
         , fixes = case Fold.standingOf <$> run of
-            Just (RunStopped _) ->
-                pure
-                    ( reopenInit relay.root (slot WhySlot)
-                        `commented` "in its agent's own session, run alone; then run the same state answer again"
-                    )
+            Just (RunStopped stop) -> case stop.reason of
+                Gave _ ->
+                    pure
+                        ( reopenInit relay.root (slot WhySlot)
+                            `commented` "in its agent's own session, run alone; then run the same state answer again"
+                        )
+                ClosedByChief ->
+                    pure
+                        ( reviveForm (runIdText relay.root)
+                            `commented` "it opens the run again; then run the same state answer again"
+                        )
             Just RunActive -> failure.fixes
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes

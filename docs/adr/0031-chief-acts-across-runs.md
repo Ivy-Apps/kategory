@@ -27,7 +27,9 @@ and waits for the user when chief is unsure.**
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file can be read | that the plan is small, fits the user's intent and is not one that is always the user's |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
-| End a session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| End a live session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
+| Revive a run | its session is dead; a stopped run was closed by chief | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
 | Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
 | Close the admin session | it is idle | that its work is done |
@@ -48,9 +50,15 @@ and waits for the user when chief is unsure.**
 - **The user can check.** When the user confirms a plan, chief lists its own
   answers in that run beside it. When chief confirms one, it tells the user.
 - **A finished session is ended by default** once its PR is merged. A run
-  that stopped early is shown to the user instead.
+  that stopped early, its session still open, is shown to the user instead.
+- **A dead run is closed without asking**, open questions included, so it never
+  comes back to a list. Closing deletes nothing. Its line names each question,
+  unused answer, open PR and unsaved worktree left behind.
+- **Chief reopens only what chief closed.** The log says when chief did. The
+  run's questions are then open again. Any other stopped run is the user's to
+  reopen.
 - **Chief never closes alone** an issue about security or data loss, or one
-  that an open PR or an active run names. A P0 or P1 closes only when it is
+  that an open PR or an unfinished run names. A P0 or P1 closes only when it is
   fixed on main.
 - **A red main** goes to a 10x already at work in that repository. With none, a
   new engineer starts without asking. It holds no merge.
@@ -96,7 +104,8 @@ setting and never dismisses a review.
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
 - A session the user still wanted may end. Its transcript stays, so it can be
-  resumed while Claude Code keeps it.
+  resumed while Claude Code keeps it. A dead run still wanted may be closed
+  after a day: a revive brings it back.
 - The admin session holds the account's login in a folder that is no
   repository. The net is the user's logged line, one session at a time and one
   folder, set at build.

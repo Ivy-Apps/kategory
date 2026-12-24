@@ -7,13 +7,20 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, forAll, tripping)
+import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Area (..), Fuel (Balanced))
 import State.Protocol.Handback
-import State.Run.Ask (Kind (..), QId (..), Question (..), Weight (..))
+import State.Run.Ask (
+    Kind (..),
+    QId (..),
+    Question (..),
+    Weight (..),
+    oneLineText,
+ )
+import State.Run.Codec (parseStopLine)
 import State.Run.Event (
     AgentId (..),
     AgentRole (..),
@@ -145,8 +152,16 @@ spec = describe "State.Protocol.Handback" $ do
 
     it
         "hands a re-plan stop up as a plan found wrong, not as a question asked (law Re-plan)"
-        $ stopLine (Event.Stop Event.Replan "no such table")
+        $ stopLine (Event.Stop (Event.Gave Event.Replan) "no such table")
             `shouldBe` "NEEDS_DECISION plan wrong: no such table"
+
+    it "never reads chief's close from a hand-back, not even from its own line"
+        . hedgehog
+        $ do
+            why <- forAll genOneLine
+            parseStopLine (stopLine (Event.Stop Event.ClosedByChief (oneLineText why)))
+                === Just
+                    (Event.Stop Event.Blocked ("closed by chief: " <> oneLineText why))
 
     it "reads the Brief: line's version, and refuses one that is no v<n>" $
         map
@@ -627,7 +642,10 @@ typing = describe "typeHandback" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Typed
-                                    [ HandedBack c1 (Just (refTo "t1")) (Ended (Event.Stop Event.Blocked "no access"))
+                                    [ HandedBack
+                                        c1
+                                        (Just (refTo "t1"))
+                                        (Ended (Event.Stop Event.Blocked "no access"))
                                     ]
                                     (Just (oneLine "BLOCKED no access"))
                                 )

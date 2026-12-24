@@ -1,68 +1,73 @@
 module State.Cli.Render.SnapshotSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effects.Log (terminalLines)
-import Hedgehog (Gen, forAll, (/==), (===))
+import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import State.Cli.Render.HelpColumns (linesUnlikeHelp)
 import State.Cli.Render.Snapshot hiding (printed)
 import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
+import State.Protocol.LineageGen (openQuestion)
 import State.Protocol.Pull
-import State.Protocol.PullGen (approvedSha, approver, at, headSha, says)
+import State.Protocol.PullGen (
+    api,
+    approvedSha,
+    approver,
+    at,
+    headSha,
+    says,
+    web,
+ )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (
     Ending (..),
-    Lead (..),
-    Relayed (..),
-    RelayedBy (..),
-    Report (..),
+    OpenQuestion,
+    OverRun (..),
     Root (..),
-    Row (..),
  )
-import State.Run.Ask (Kind (Pick), QId (..), Question (..))
+import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
-import State.Run.EventGen (oneLine, runId)
+import State.Run.EventGen (runId)
 import State.Show (tshow)
-import State.Step.Artifact (Repo (..), Url (..))
+import State.Step.Artifact (Url (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Cli.Render.Snapshot" $ do
-    it "prints a line per row, sorted, then the digest of the lines above it" $
-        Text.lines
-            ( printed
-                quiet
-                    { approver = NoApprover IsTheAgent
-                    , waiting = quiet.waiting {rows = [over "r1"], unreadable = 2}
-                    , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
-                    , redMains = [Repo "acme" "api"]
-                    , notFound = 3
-                    }
-            ).text
-            -- The digest is `sha256sum`'s of the lines above.
-            `shouldBe` [ "approver\tnone\tis the agents' own account"
-                       , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository"
-                       , "finished\tr1\tengineer\tacme/api\ta\t\\N"
-                       , "main_red\tacme/api"
-                       , "not_found\t3"
-                       , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N"
-                       , "unreadable\t2"
-                       , "snapshot\t60852d543e83b73f"
+    it "prints a line per row, sorted" $
+        map (.text) (printed full)
+            `shouldBe` [ "approver\tnone\tis the agents' own account\n"
+                       , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository\n"
+                       , "finished\tr1\tengineer\tacme/api\ta\n"
+                       , "main_red\tacme/api\n"
+                       , "not_found\thttps://github.com/acme/api/pull/2\n"
+                       , "not_found\thttps://github.com/acme/api/pull/3\n"
+                       , "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?\n"
+                       , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
+                       , "stopped\tr2\tengineer\t\\N\t\\N\n"
                        ]
 
-    it "prints an answer its agent has not taken up, with no transcript" $
-        take
-            1
-            (Text.lines (printed quiet {waiting = quiet.waiting {rows = [unmoved]}}).text)
-            `shouldBe` ["unmoved\tA5\tr1:5\tr1\tengineer\tacme/api\ta\t\\N\tuser"]
+    -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of the other line.
+    it "names each line in the digest by 8 hex digits of its hash, in order" $
+        digestLine
+            terminalLines
+            (digestOf (printed quiet {redMains = [api], notFound = [prUrl 3]}))
+            `shouldBe` "snapshot\t0011dfa2e2513e2c\n"
 
-    -- The digest is `printf '' | sha256sum`'s.
-    it "prints the digest alone when nothing waits" $
-        (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
+    it "prints for a PR not shown a line that no other PR changes" $
+        printed quiet {notFound = [prUrl 2, prUrl 3]}
+            `shouldBe` concat [printed quiet {notFound = [url]} | url <- [prUrl 2, prUrl 3]]
+
+    it "says none for the digest of no line" $
+        digestLine terminalLines (digestOf (printed quiet))
+            `shouldBe` "snapshot\tnone\n"
 
     it
         "names each state, and in its detail the checks, the block, the hold, the time or the commit approved and when words last came"
@@ -92,44 +97,87 @@ spec = describe "State.Cli.Render.Snapshot" $ do
     it "names in its help every kind of line it prints" $
         [ kind
         | kind <-
-            ["approver", "not_found", "snapshot", "unmoved", "finished", "unreadable"]
+            [ "approver"
+            , "not_found"
+            , "snapshot"
+            , "question"
+            , "parked"
+            , "finished"
+            , "stopped"
+            , "main_red"
+            ]
                 <> map stateName shownStates
         , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
         ]
             `shouldBe` []
 
-    it "gives the same rows, in any order, one text and digest" . hedgehog $ do
+    it "names in its help a column for each cell of a line" $
+        let found = printed full
+         in linesUnlikeHelp
+                help
+                (foldMap (.text) found <> digestLine terminalLines (digestOf found))
+                `shouldBe` []
+
+    it "names in its help the columns of a run over" $
+        [ Text.takeWhile (/= '.') said | said <- help, "finished, " `Text.isPrefixOf` said
+        ]
+            `shouldBe` ["finished, stopped: run, flow, repo, session"]
+
+    it "gives the same rows, in any order, the same lines" . hedgehog $ do
         snapshot <- forAll genSnapshot
         pulls <- forAll (Gen.shuffle snapshot.pulls)
         redMains <- forAll (Gen.shuffle snapshot.redMains)
-        rows <- forAll (Gen.shuffle snapshot.waiting.rows)
-        printed snapshot {pulls, redMains, waiting = snapshot.waiting {rows}}
+        questions <- forAll (Gen.shuffle snapshot.questions)
+        over <- forAll (Gen.shuffle snapshot.over)
+        notFound <- forAll (Gen.shuffle snapshot.notFound)
+        printed snapshot {pulls, redMains, questions, over, notFound}
             === printed snapshot
 
-    it "gives one row more another digest" . hedgehog $ do
+    it "adds to the digest for one row more, and keeps what it held" . hedgehog $ do
         snapshot <- forAll genSnapshot
-        extra <- forAll genPullRow
-        (printed snapshot {pulls = extra : snapshot.pulls}).digest
-            /== (printed snapshot).digest
+        extra <- forAll (Gen.filterT (`notElem` snapshot.pulls) genPullRow)
+        let before = digestOf (printed snapshot)
+            after = digestOf (printed snapshot {pulls = extra : snapshot.pulls})
+        assert (before `Set.isProperSubsetOf` after)
 
     it "reads back the digest it prints, and no other spelling" . hedgehog $ do
-        shown <- printed <$> forAll genSnapshot
-        let raw = Text.takeWhileEnd (/= '\t') (Text.stripEnd shown.text)
-        parseDigest raw === Just shown.digest
+        digest <- digestOf . printed <$> forAll genSnapshot
+        let raw =
+                Text.takeWhileEnd
+                    (/= '\t')
+                    (Text.stripEnd (digestLine terminalLines digest))
+        cover 1 "none" (Set.null digest)
+        parseDigest raw === Just digest
         map parseDigest ["", Text.drop 1 raw, raw <> "0", Text.drop 1 raw <> "A"]
             === replicate 4 Nothing
 
-printed :: Snapshot -> Printed
+printed :: Snapshot -> [Line]
 printed = Snapshot.printed terminalLines
 
 quiet :: Snapshot
 quiet =
     Snapshot
         { approver = Approver approver
-        , waiting = Report {rows = [], silent = 0, older = 0, unreadable = 0}
+        , questions = []
+        , over = []
         , pulls = []
         , redMains = []
-        , notFound = 0
+        , notFound = []
+        }
+
+-- | Rows of every sort, out of order.
+full :: Snapshot
+full =
+    Snapshot
+        { approver = NoApprover IsTheAgent
+        , questions = [question 2]
+        , over =
+            [ finishedRun "r1"
+            , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
+            ]
+        , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
+        , redMains = [api]
+        , notFound = [prUrl 3, prUrl 2]
         }
 
 -- | A state of each kind that has a row, with each detail it can have.
@@ -155,40 +203,36 @@ pullRow state =
         { state
         , root = root "r1"
         , session = Just (SessionId "a")
-        , url = Url "https://github.com/acme/api/pull/1"
+        , url = prUrl 1
         , head = headSha
         }
 
+prUrl :: Int -> Url
+prUrl number = Url ("https://github.com/acme/api/pull/" <> tshow number)
+
 root :: Text -> Root
-root name = Root (runId name) EngineerFlow (Just (Repo "acme" "api"))
+root name = Root (runId name) EngineerFlow (Just api)
 
-over :: Text -> Row
-over name = OverRow (root name) (Just (Lead (SessionId "a") Nothing)) EndFinished (at 0)
+finishedRun :: Text -> OverRun
+finishedRun name = OverRun (root name) (Just (SessionId "a")) EndFinished
 
-unmoved :: Row
-unmoved =
-    UnmovedRow
-        ( Relayed
-            (root "r1")
-            (Just (Lead (SessionId "a") Nothing))
-            (Question (QId (runId "r1") 5) Pick (oneLine "Which?"))
-            ByTheUser
-            7
-            (at 0)
-        )
+question :: Natural -> OpenQuestion
+question number = openQuestion (QId (runId "r1") number) (Just api)
 
 genPullRow :: Gen PullRow
 genPullRow = do
     row <- pullRow <$> Gen.element shownStates
     number <- Gen.int (Range.linear 1 5)
-    pure row {url = Url ("https://github.com/acme/api/pull/" <> tshow number)}
+    pure row {url = prUrl number}
 
+-- | One in ten has no row: independent lists are seldom all empty at once.
 genSnapshot :: Gen Snapshot
-genSnapshot = do
-    pulls <- Gen.list (Range.linear 0 5) genPullRow
-    redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
-    rows <-
-        Gen.list
-            (Range.linear 0 4)
-            (Gen.element (unmoved : map over ["r1", "r2", "r3"]))
-    pure quiet {pulls, redMains, waiting = quiet.waiting {rows}}
+genSnapshot = Gen.frequency [(1, pure quiet), (9, genRows)]
+  where
+    genRows = do
+        pulls <- Gen.list (Range.linear 0 5) genPullRow
+        redMains <- Gen.subsequence [api, web]
+        questions <- Gen.subsequence (map question [2, 3])
+        over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
+        notFound <- Gen.subsequence (map prUrl [6 .. 8])
+        pure quiet {pulls, redMains, questions, over, notFound}

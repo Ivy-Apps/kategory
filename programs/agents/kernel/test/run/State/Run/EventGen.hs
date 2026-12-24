@@ -225,7 +225,6 @@ import State.Run.Id (
     EventRef (..),
     Key (..),
     ShardId,
-    breaksLine,
     newShardId,
     newSliceId,
     parseEventId,
@@ -249,6 +248,7 @@ import State.Run.SelfResume (
 import State.Run.Stopgap (StopgapAt (..), StopgapKey, parseStopgapKey)
 import State.Run.Tier qualified as RunTier
 import State.Run.Trigger (Trigger (..))
+import State.Show (breaksLine)
 import State.Step.Artifact (
     ShellPath,
     knownNonBlank,
@@ -529,6 +529,7 @@ genSelfResume =
                 )
         , RelayRefused <$> Gen.enumBounded
         , pure PredecessorEnded
+        , pure Revived
         ]
 
 -- | Any context size, up to two million tokens.
@@ -846,7 +847,8 @@ genSaid =
         [ Finished <$> genOneLine <*> Gen.enumBounded
         , AsksUp <$> genQId
         , Awaits <$> Gen.enumBounded <*> genOneLine
-        , Ended <$> (Stop <$> Gen.enumBounded <*> genText)
+        , -- No agent hands back chief's close.
+          Ended <$> genStop
         ]
 
 genTaskState :: Gen TaskState
@@ -1497,7 +1499,7 @@ genDigest = Digest <$> genHex 16
 genAgentGone :: Gen AgentGone
 genAgentGone = Gen.choice [HandoverBy <$> Gen.enumBounded, Released <$> genOneLine]
 
-genStop :: Gen Stop
+genStop :: (Bounded reason, Enum reason) => Gen (Stop reason)
 genStop = Stop <$> Gen.enumBounded <*> genText
 
 genStanding :: Gen Standing

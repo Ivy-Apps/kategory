@@ -133,7 +133,7 @@ import State.Review.Render (
     parseInline,
  )
 import State.Review.TestCode (HunkText (..), readMarks)
-import State.Show (tshow)
+import State.Show (onOneLine, tshow)
 import State.Step.Artifact (
     PrAddress (..),
     Repo (..),
@@ -821,26 +821,16 @@ similarPrsBody commits =
         "- #"
             <> tshow pr.number
             <> " "
-            <> oneLine pr.title
+            <> onOneLine pr.title
             <> statusText pr.status
             <> " "
-            <> oneLine pr.url
+            <> onOneLine pr.url
     statusText = \case
         Merged (Just day) -> " (merged " <> Text.pack (iso8601Show day) <> ")"
         Merged Nothing -> " (merged)"
         Open -> " (open)"
         Closed -> " (closed)"
         StatusUnknown -> ""
-
-{- | Text on one line: each run of whitespace one space. 'Data.Char.isSpace'
-misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR, which some renderers
-still break on.
--}
-oneLine :: Text -> Text
-oneLine =
-    Text.unwords
-        . Text.words
-        . Text.map (\c -> if c `elem` ['\x85', '\x2028', '\x2029'] then ' ' else c)
 
 -- | Each commit, newest first, with no PR looked up: a diff with no PR asks GitHub nothing.
 similarCommitsBody :: [SimilarCommit] -> Text

@@ -183,6 +183,7 @@ import State.Run.Event (
     SpanEnding (..),
     SpanId,
     Stop,
+    StopReason,
     TokenWord (..),
     Told,
     toldWord,
@@ -384,7 +385,7 @@ question of its own (@state ask --from@), is triaged. A triaged stop the lead
 reopened runs again under the child's id: it is no hand-back, so the child
 has said nothing since.
 -}
-data Heard = Heard Said | TriagedStop Stop | ReopenedFrom
+data Heard = Heard Said | TriagedStop (Stop StopReason) | ReopenedFrom
     deriving stock (Eq, Show)
 
 -- | The seq of the event that wrote a status: the later write wins.
@@ -1361,7 +1362,8 @@ standing kind work childRun = case (latest childRun, kind.childNode childRun.chi
     (Nothing, Untasked) -> Running
 
 -- | The stopped children whose stop the lead has yet to triage, oldest first: each its node's latest child.
-untriaged :: (Ord i) => Kind w i a s -> Work i a s n -> [(Child, Stop)]
+untriaged ::
+    (Ord i) => Kind w i a s -> Work i a s n -> [(Child, Stop StopReason)]
 untriaged kind work =
     [ (childRun.child, stop)
     | (childRun, stop) <- stoppedRuns kind work
@@ -1369,13 +1371,15 @@ untriaged kind work =
     ]
 
 -- | The stopped children, their stop triaged or not, oldest first: each its node's latest child.
-stoppedChildren :: (Ord i) => Kind w i a s -> Work i a s n -> [(Child, Stop)]
+stoppedChildren ::
+    (Ord i) => Kind w i a s -> Work i a s n -> [(Child, Stop StopReason)]
 stoppedChildren kind work = [(childRun.child, stop) | (childRun, stop) <- stoppedRuns kind work]
 
 {- | The latest child of each unsettled node whose last word is a stop,
 triaged or not, oldest first.
 -}
-stoppedRuns :: (Ord i) => Kind w i a s -> Work i a s n -> [(ChildRun, Stop)]
+stoppedRuns ::
+    (Ord i) => Kind w i a s -> Work i a s n -> [(ChildRun, Stop StopReason)]
 stoppedRuns kind work =
     [ (childRun, stop)
     | node <- nodesOf kind work
