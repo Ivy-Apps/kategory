@@ -9,7 +9,7 @@ and session.
 
 | Row | Do |
 |---|---|
-| `ready` | tell the user it waits for review, with the full link. Skip it when the agent already told them |
+| `ready` | tell the user it waits for review, with the full link, once per head. Skip it only when the agent's last text, already at hand, shows it told them |
 | `approved` | Merge |
 | `changes_requested`, `commented` | owner: the user wrote on the PR, answer it there |
 | `red` | owner: the failed checks the detail names. Fix them |
@@ -25,7 +25,8 @@ and session.
 - A PR with running checks, a draft, a closed one and an epic's child PR show no
   row. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
-  agent works on it. Send the news once per head.
+  agent works on it. Send the news once per head and detail: new words or
+  another failed check on the same head are news.
 
 ## Merge
 
@@ -39,8 +40,9 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
 
 1. Never merge a PR you just started a round on. Wait until that run is over.
 2. The detail says `with words`: read the approver's words before you merge,
-   with `gh pr view <url> --json reviews,comments`. They may ask for a change
-   first. Then it is news for the owner.
+   with `gh pr view <url> --json reviews,comments`, and the inline ones with
+   `gh api --paginate repos/<owner>/<name>/pulls/<n>/comments`. They may ask for
+   a change first. Then it is news for the owner.
 3. Run `chief merge <url>`. Exit 0 merged it. Exit 1 is an outage: run it again.
 4. Exit 2 with a `.patch` file: the head changed since the approval. Read the
    patch, or spawn a researcher when it is large. Judge it against the user's
@@ -79,7 +81,7 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
 ## Archive
 
 `chief archive <run>` ends an idle session and unlocks its worktree. It deletes
-nothing, and the user can resume the session for 30 days.
+nothing, and the user can resume the session while Claude Code keeps it.
 
 | Flow | Archive when |
 |---|---|
@@ -93,8 +95,10 @@ settle that, or show the user. Never drop work for it.
 
 ## Main is red
 
-Merge nothing in that repo until it is green. Then one of the two:
+Merge nothing in that repo until it is green. The first that fits:
 
+- The PR that fixes it is approved: `chief merge` refuses it too. Send the user
+  its link, to merge it on GitHub.
 - A 10x already works in that repo: tell it. It has its own step for this.
 - Else launch one new `engineer` on a new branch, never a round. Its brief holds
   the failed check and the PRs merged last. Tell the user.

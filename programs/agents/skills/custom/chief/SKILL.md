@@ -7,7 +7,10 @@ disable-model-invocation: true
 
 # Chief
 
-Begin with `state`: your first `state` command is
+Run `command -v chief`. It prints nothing: this session has no `chief` program.
+Tell the user and stop.
+
+Then begin with `state`: your first `state` command is
 `state init --notes "/tmp/fleet-<owner>-<repo>-<slug>/" --flow fleet`.
 The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
 `-`. That dir is `<notes>/`. Then run `state next`.
@@ -51,7 +54,8 @@ In this order, in few turns:
 2. Act on every row in one turn. A row that only left needs no act. A row you
    acted on needs no second act until its head or its news changes.
 3. After acting, get one fresh digest. `chief merge` as your last act printed
-   it. Else run `chief watch` once in the foreground.
+   it. Else run `chief watch` once in the foreground. Act on each row that is
+   new in it before step 4: the watch never prints it again.
 4. Stop your own old watch with TaskStop, then start `chief watch <digest>`,
    alone in a Bash call with `run_in_background: true, timeout: 7200000` and no
    `&`. Keep exactly one. After a wake that acted on nothing, leave a running
@@ -99,6 +103,12 @@ state artifact <path> --kind research --tier useful
 - `instructed`, `--goal` and `--said` hold only words the user wrote, or the
   approver on GitHub. The kernel cannot tell, and `instructed` is proof for
   your own answers. Your reading of them goes in a note.
+- In every command, the user's words and a `--quote` go in single quotes, each
+  `'` in them written `'\''`. In double quotes the shell runs their backticks.
+- A task request is a `goal`, verbatim. A standing do or don't is a `rule`. What
+  you may do is a `permission`. An answer to an agent goes only in `--said`.
+- The user changes, lifts or revokes an earlier line: add `--replaces <seq>`.
+  `state resume` prints each line's seq.
 - Before you ask your own question, note it with its options. Log the reply
   word for word, and what it means in a note.
 - Note each open request until its agent is launched.
@@ -114,18 +124,20 @@ not do it. Name it to the user.
 ## Reaching an owner
 
 You have news for the agent that owns a question or a PR. Run
-`chief sessions alive <session>`:
+`state report runs --run <run>` for its status, then
+`chief sessions alive <session>`. Take the first row that fits:
 
 | Owner | Do |
 |---|---|
+| its run finished, its session live or not | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
+| live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
 | live, exit 0 | send one message to its `address` |
 | dead | `chief start revive <run>`, `alive` on the session it prints, then the same message. An answer needs no message: the run holds it |
-| live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
-| its run finished | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
   same. Run `state report waiting` again, then `alive` on the session it names
-  now. Dead is exit 1 twice. Exit 2 is "cannot tell", never dead.
+  now. Dead is exit 1 twice. Exit 2 is "cannot tell", never dead: run it once
+  more, then show the user.
 - Load SendMessage with ToolSearch. `to` is the whole `address`, `uds:...`. No
   address: show the user. A stale socket: run `alive` again for the new one.
 - `success` means queued, not read. Never send the same text twice. The message
@@ -133,7 +145,8 @@ You have news for the agent that owns a question or a PR. Run
 - An `unmoved` row is no open question: its answer is stored, and its agent has
   logged no work since. You never told that agent, or took the run over and no
   note says it was told: tell it now. Else the row alone proves nothing: an
-  agent that edits code logs nothing.
+  agent that edits code logs nothing. A row that left does not prove the answer
+  was used: a busy 10x clears it by logging other work.
 
 The message, but for an answer (`answers.md` holds those texts):
 `<the fact, with its link>. <The act>. Then state next.`
@@ -166,11 +179,14 @@ no helper at the spawn cap or near a handover: one at work blocks it.
   This is the one exception to the lead rule "never `context` before the
   guard's warning": the user set this limit, and `--reason user` starts no
   successor.
+- The `context` line under a `state` call shows your size. No such line: run
+  `state sql "SELECT input_tokens + output_tokens AS size FROM v_usage WHERE run_id = '<run>' AND lead ORDER BY time DESC LIMIT 1"`.
 - Let the helpers at work hand back first.
-- Just before it, write one note of what you told whom, as
-  `<kind> <url> <head>` per line. A message repeated after a crash is harmless.
-- When it is refused for a missing goal, run its fix line with the user's words
-  in single quotes, then rerun it.
+- Just before it, write one note of what you told whom, one per line:
+  `<kind> <run, or user> <qid, or url, head and detail>`. A message repeated
+  after a crash is harmless.
+- When it is refused for a missing goal, run its fix line with the user's words,
+  then rerun it.
 - It is first refused with the index your successor loads. Promote what it must
   read, demote what is stale (`state retier <seq> --tier <t>`), then run the
   refusal's fix line, which adds `--reviewed`.
@@ -178,8 +194,8 @@ no helper at the spawn cap or near a handover: one at work blocks it.
   successor starts by itself and this session ends. When it prints no launch
   line, no successor starts: tell the user to open a new session in this folder
   with `/chief resume <run>`. Do nothing more.
-- Relays stop at 50 handovers. Tell the user before: `/chief resume <run>`
-  goes on.
+- Relays have a cap. Past it the launch line is refused: tell the user to go on
+  with `/chief resume <run>` in a new session.
 
 ## The hub stays open
 

@@ -31,7 +31,7 @@ descriptions.
 
 ## The brief
 
-Write it to `<notes>/brief-<slug>.md`:
+Write it to `<notes>/brief-<new branch>.md`, a new file for each launch:
 
 ```markdown
 ## The user's words
@@ -67,11 +67,11 @@ Register it with `state artifact <path> --kind brief --tier useful`. It prints
 One of these, on one line and alone in its Bash call:
 
 ```bash
-chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
+chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
 ```
 
 ```bash
-chief start round --repo ~/repos/<repo> --pr <url> --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
+chief start round --repo ~/repos/<repo> --pr <url> --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
 ```
 
 ```bash
@@ -81,12 +81,15 @@ chief start revive <run>
 - `new` is a new branch, `round` an engineer's further work on an open PR,
   `revive` a dead session's run. `--help` lists the flags.
 - `--fuel` is the user's level, else `max`. Without it the agent asks the user.
+  Leave it out for a `10x-engineer`, whose Fuel is always max.
 - `--goal` is only the user's words. Too long: put them in the brief and keep
-  the core line. No new words, as for a red check: take the goal of the run
-  that made the PR. The news goes in the brief.
+  the core line. The news goes in the brief.
+- No new words, as for a red check: this prints the goals in force of the run
+  that made the PR, newest first. Take the first that holds the user's own
+  words. A prompt you wrote or a lead's brief is not theirs. None: ask the user.
 
   ```bash
-  state sql "SELECT data FROM events WHERE run_id = '<run>' AND type = 'instructed' ORDER BY seq LIMIT 1"
+  state sql "SELECT seq, data ->> '$.text' AS goal FROM events WHERE run_id = '<run>' AND type = 'instructed' AND data ->> '$.instruction_kind' = 'goal' AND seq NOT IN (SELECT coalesce(data ->> '$.replaces', data ->> '$.seq', 0) FROM events WHERE run_id = '<run>' AND type IN ('instructed', 'voided')) ORDER BY seq DESC"
   ```
 
 Your text to the user is then one line: the title and the repo. Leave out what

@@ -24,8 +24,8 @@ say so.
 Store first, then message.
 
 ```bash
-state answer "K52 A, N7 3" --said "<the user's words>"
-state answer K52 --other "<the whole answer>" --said "<the user's words>"
+state answer "K52 A, N7 3" --said '<the user's words>'
+state answer K52 --other '<the whole answer>' --said '<the user's words>'
 ```
 
 - Put a comma before each code. `--other` takes one question and never splits
@@ -43,7 +43,7 @@ state answer K52 --other "<the whole answer>" --said "<the user's words>"
 | `recorded already:` | nothing new: tell the agent only if you never did |
 | `told the agent:` | despite the name nobody told it: only the words were logged, beside work built on the older answer. Tell the agent |
 | `child <run>: the answer is NOT recorded there` | run the command again if it says so, else tell that agent |
-| NOT recorded, as the run is over | its agent died: revive, then answer again. It stopped: only the user reopens it, so ask |
+| NOT recorded, as the run is over | never revive it. It stopped: only the user reopens it, so ask. It finished: the words go in the brief of a round or a new agent (`launch.md`) |
 | its agent has yet to rule on it or forward it | wait |
 
 A correction the user types in the agent's own session does not replace your
@@ -93,8 +93,8 @@ Then:
 2. Line 1 is `READY <qid> <option>` with your pick: record it.
 
    ```bash
-   state answer "K52 A" --quote "<the line>"                 # an instructed line
-   state answer "K52 A" --quote "<the line>" --file <path>   # from the repo's top
+   state answer "K52 A" --quote '<the line>'                 # an instructed line
+   state answer "K52 A" --quote '<the line>' --file <path>   # from the repo's top
    ```
 
    Exit 1 is an outage: run it again.
