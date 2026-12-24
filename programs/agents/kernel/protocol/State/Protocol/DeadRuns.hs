@@ -6,6 +6,7 @@ module State.Protocol.DeadRuns (
     DeadRuns (..),
     DeadRun (named, session),
     deadRuns,
+    leading,
     graceText,
 
     -- * Closing one
@@ -108,7 +109,13 @@ session, which binds nothing.
 isGone :: LiveSessions -> NonEmpty Envelope -> Lead -> Bool
 isGone live logged lead =
     maybe False (`isBelow` live.root) lead.transcript
-        && not (any ((`elem` startedSince) . (.id)) live.sessions)
+        && null (leading logged live.sessions)
+
+{- | Those of these sessions that lead the log's run: the one that bound it
+last, and each that started in it since.
+-}
+leading :: NonEmpty Envelope -> [LiveSession] -> [LiveSession]
+leading logged = filter ((`elem` startedSince) . (.id))
   where
     -- The bind is itself such a start.
     startedSince =

@@ -112,6 +112,7 @@ spec = describe "State.Protocol.Waiting" $ do
                                 , lead = Just leader
                                 , question = questionOf (QId run 2) "Which?"
                                 , due = DueNow
+                                , line = 2
                                 , askedAt = at 2
                                 }
                            ]

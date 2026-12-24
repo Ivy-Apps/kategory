@@ -6,6 +6,7 @@ module State.Protocol.Open (
     reposAsked,
     Pulls (..),
     openRows,
+    agentsNow,
     Row (..),
     Fault (..),
     Agent (..),
@@ -105,6 +106,8 @@ data Agent = Agent
     , activity :: Activity
     , session :: SessionId
     , title :: Maybe Text
+    , since :: Maybe UTCTime
+    -- ^ When it began to do this, if the harness recorded it.
     }
     deriving stock (Eq, Show)
 
@@ -139,14 +142,21 @@ openRows now chief named members unreadRoots listing pulls =
   where
     roots = usersRoots members
     questions = sortOn (.askedAt) (concatMap openQuestions roots)
-    asking = [lead.session | OpenQuestion {due = DueNow, lead = Just lead} <- questions]
     sessionRows = case listing of
         Whole live -> agentRows live.sessions <> deadRow (deadRuns now live members)
         Partial why told -> agentRows told <> [ErrorRow (SessionsFault why)]
-    agentRows =
-        map AgentRow
-            . mapMaybe (agentOf members unreadRoots asking)
-            . oncePerSession chief
+    agentRows = map AgentRow . agentsNow chief members unreadRoots
+
+-- | The agents of these sessions, but for the chief of this one.
+agentsNow :: SessionId -> [Member] -> [UnreadRoot] -> [LiveSession] -> [Agent]
+agentsNow chief members unreadRoots =
+    mapMaybe (agentOf members unreadRoots asking) . oncePerSession chief
+  where
+    asking =
+        [ lead.session
+        | OpenQuestion {due = DueNow, lead = Just lead} <-
+            concatMap openQuestions (usersRoots members)
+        ]
 
 deadRow :: DeadRuns -> [Row]
 deadRow dead =
@@ -186,6 +196,7 @@ agentOf members unreadRoots asking live =
                 Working kind -> Working kind
             , session = live.id
             , title = live.title
+            , since = live.since
             }
 
 {- | Of several runs, the newest that goes on, else the newest: 'Nothing' when

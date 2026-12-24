@@ -42,6 +42,8 @@ module State.Protocol.Waiting (
     endingOf,
     OverRun (..),
     overRuns,
+    overRun,
+    sessionsGoingOn,
     usersPrs,
     readyPrs,
     usersRoots,
@@ -209,6 +211,8 @@ data OpenQuestion = OpenQuestion
     , lead :: Maybe Lead
     , question :: Question
     , due :: Due
+    , line :: Natural
+    -- ^ The seq of the ask in the root's log.
     , askedAt :: UTCTime
     -- ^ When the root logged it.
     }
@@ -232,6 +236,7 @@ openQuestions lineage
             (leadOf lineage.logged)
             pending.asking.question
             due
+            line.seq
             line.ts
         | line <- keptLines lineage
         , Asked asking _ <- [line.event]

@@ -9,6 +9,7 @@ module State.Protocol.Snapshot (
     PullRead (..),
     Found (..),
     snapshot,
+    wentOnSince,
 
     -- * The watch
     Watch,
@@ -145,14 +146,19 @@ isNews chiefStarted ended owner mergedAt = mergedAt >= chiefStarted && not told
     told
         | Fold.over owner.state =
             any (ended . (.session)) (leadOf owner.logged)
-        | otherwise = case owner.state.start.flow of
-            Leads TenX -> False
-            Leads Engineer -> movedSince
-            Leads Architect -> movedSince
-            Leads Upgrader -> movedSince
-            Leads Fleet -> movedSince
-            Reviews _ _ -> movedSince
-    movedSince = lastMoved owner.logged > mergedAt
+        | otherwise = wentOnSince owner mergedAt
+
+-- | Whether an owner that goes on shows in its log that it knows of the merge at this time.
+wentOnSince :: Lineage -> UTCTime -> Bool
+wentOnSince owner mergedAt = case owner.state.start.flow of
+    Leads TenX -> False
+    Leads Engineer -> moved
+    Leads Architect -> moved
+    Leads Upgrader -> moved
+    Leads Fleet -> moved
+    Reviews _ _ -> moved
+  where
+    moved = lastMoved owner.logged > mergedAt
 
 -- * The watch
 

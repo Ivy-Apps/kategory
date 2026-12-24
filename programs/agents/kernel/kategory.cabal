@@ -195,6 +195,7 @@ library protocol
     State.Protocol.DeadRuns
     State.Protocol.Handback
     State.Protocol.Hook
+    State.Protocol.Inbox
     State.Protocol.Lineage
     State.Protocol.LiveSessions
     State.Protocol.Open
@@ -631,6 +632,7 @@ library protocol-testlib
     State.Protocol.DeadRunsSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
+    State.Protocol.InboxSpec
     State.Protocol.LineageSpec
     State.Protocol.OpenSpec
     State.Protocol.ProvenAnswerSpec

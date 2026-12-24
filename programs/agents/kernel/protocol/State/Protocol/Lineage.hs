@@ -14,6 +14,7 @@ module State.Protocol.Lineage (
     heldAcross,
     PrKey,
     prKey,
+    lastMove,
     lastMoved,
     movedSince,
     AtWork (..),
@@ -37,7 +38,7 @@ import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
@@ -258,10 +259,13 @@ bearing state = \case
 later lines, as a gap sweep's, change nothing of that.
 -}
 lastMoved :: NonEmpty Envelope -> UTCTime
-lastMoved logged =
-    maybe
-        (NonEmpty.head logged).ts
-        (.ts)
+lastMoved = (.ts) . lastMove
+
+-- | The line of 'lastMoved'.
+lastMove :: NonEmpty Envelope -> Envelope
+lastMove logged =
+    fromMaybe
+        (NonEmpty.head logged)
         (find (moves . effectOf . (.event)) (NonEmpty.reverse logged))
   where
     moves = \case

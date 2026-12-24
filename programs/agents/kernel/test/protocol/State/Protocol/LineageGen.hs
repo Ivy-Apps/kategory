@@ -208,6 +208,7 @@ openQuestion qid@(QId asker number) place =
         , lead = Nothing
         , question = Question qid Pick (oneLine "Which?")
         , due = DueNow
+        , line = number
         , askedAt = at number
         }
 

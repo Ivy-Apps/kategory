@@ -92,7 +92,7 @@ spec = describe "State.Cli.Render.Open" $ do
         let text =
                 printed
                     [ PrRow (OpenPr pr.address title False SomeoneElse Nothing) Nothing
-                    , AgentRow (Agent NoRun Resting agent.session (Just title))
+                    , AgentRow (Agent NoRun Resting agent.session (Just title) Nothing)
                     ]
         map (length . Text.splitOn "\t") (Text.splitOn "\n" text) === [6, 8, 1]
   where
@@ -107,8 +107,9 @@ spec = describe "State.Cli.Render.Open" $ do
                 (AtDialog "permission")
                 (SessionId "s2")
                 Nothing
+                Nothing
             )
-        , AgentRow (Agent NoRun (Working "busy") (SessionId "s3") Nothing)
+        , AgentRow (Agent NoRun (Working "busy") (SessionId "s3") Nothing Nothing)
         , DeadRow 2 1
         , PrRow pr Nothing
         , PrRow pr {draft = True, checks = Just Failed} (Just (runId "r1"))
@@ -127,6 +128,7 @@ spec = describe "State.Cli.Render.Open" $ do
             , activity = Asking "Which?"
             , session = SessionId "s1"
             , title = Just "Fix it"
+            , since = Nothing
             }
 
 printed :: [Row] -> Text

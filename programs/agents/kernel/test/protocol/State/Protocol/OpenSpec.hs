@@ -195,7 +195,7 @@ spec = describe "State.Protocol.Open" $ do
 
     it "shows a session with no run, as the admin one, as a plain row and no more" $
         rowsAt (48 * 60 * 60) [] (Whole (running "/t" [live "admin" Resting])) NoRepo
-            `shouldBe` [AgentRow (Agent NoRun Resting (SessionId "admin") Nothing), NoRepoRow]
+            `shouldBe` [AgentRow (Agent NoRun Resting (SessionId "admin") Nothing Nothing), NoRepoRow]
 
     it "counts no run as dead when not every session is told, and shows the rest" $
         [ kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Partial "why" told') NoRepo)
