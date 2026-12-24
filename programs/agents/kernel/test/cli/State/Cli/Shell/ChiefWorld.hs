@@ -51,8 +51,7 @@ handedOverThen world events = do
         readied world
         takenOverBy world "s2" Null . runIdText =<< otherRun world
         for_ events $ \event -> succeeded =<< state world ("record" : event)
-    exported world "STATE_APPROVER_FILE" approverFile
-    putFile world approverFile "ana\n"
+    approverSet world
     modifyIORef' world $ \w ->
         w
             { sessions = [(SessionId "s2", Idle)]
@@ -77,6 +76,12 @@ launchedOnto world repo branch =
 
 approverFile :: FilePath
 approverFile = "/etc/approver"
+
+-- | The approver file names @ana@.
+approverSet :: IORef World -> IO ()
+approverSet world = do
+    exported world "STATE_APPROVER_FILE" approverFile
+    putFile world approverFile "ana\n"
 
 {- | What a watch prints within some minutes, all that two reads of GitHub take:
 one with nothing to print would go on for ever, so the store fails it then.

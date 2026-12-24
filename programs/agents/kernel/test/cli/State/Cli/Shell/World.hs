@@ -86,6 +86,7 @@ module State.Cli.Shell.World (
     logged,
     loggedIn,
     runOf,
+    parsedRunId,
     storeDown,
     storeDownFor,
     loggedEvents,
@@ -340,6 +341,7 @@ import State.Run.Event (
     StopCause (ClosedByChief),
     Task (..),
     Url (..),
+    parseRunId,
     runIdText,
  )
 import State.Run.Event qualified as Task (Task (flow))
@@ -1250,6 +1252,10 @@ runOf world =
     logged world >>= \case
         first : _ -> pure (runIdText first.run)
         [] -> "" <$ expectationFailure "no run logged"
+
+-- | The run id this text is.
+parsedRunId :: Text -> IO RunId
+parsedRunId text = maybe (fail ("no run id: " <> show text)) pure (parseRunId text)
 
 loggedEvents :: IORef World -> IO [Text]
 loggedEvents world = loggedEventsIn world notes
