@@ -203,7 +203,12 @@ import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Waiting qualified as WaitingReport (rows)
-import State.Cli.Rest (ApiPath (..), ListResult (..))
+import State.Cli.Rest (
+    ApiPath (..),
+    ListResult (..),
+    RestResponse (..),
+    RestResult (..),
+ )
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
 import State.Cli.Resume qualified as Resume
 import State.Cli.Route (
@@ -293,6 +298,7 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.CloseIssue qualified as CloseIssue
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -2806,6 +2812,7 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4270,7 +4277,7 @@ chiefLaunched launch =
     chiefRunHere >>= either (pure . Left) (onLog launched)
   where
     launched stamp run =
-        case leads stamp.session run of
+        case stillChief stamp run of
             Left failure -> ([], Left failure)
             Right _ | stamp.session == Just launch.session -> ([], Left (launchedItself launch))
             Right chief -> case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
@@ -4280,16 +4287,172 @@ chiefLaunched launch =
                 Nothing -> case commit stamp run [(Cli, Launched launch)] of
                     Left refusal -> ([], Left (explainIn run.g run.state refusal))
                     Right (written, _) -> (map (.envelope) written, Right (saidIn chief))
-    leads session run =
-        Bifunctor.first
-            notChief
-            (Caller.chiefRun session [Caller.replayed run.state run.logged])
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
             <> " is in run "
             <> runIdText chief
             <> "\n"
+
+-- | The locked run, if the caller's session still leads it as chief.
+stillChief :: Stamp -> Loaded -> Either Failure RunId
+stillChief stamp run =
+    Bifunctor.first
+        notChief
+        (Caller.chiefRun stamp.session [Caller.replayed run.state run.logged])
+
+{- | @state chief close-issue@: the issue closed on GitHub, then its one public
+line posted, in a repository an instruction in force names in chief's run. The
+run is read under its lock, as another session may have taken it over since it
+was found. An issue already closed succeeds and gets no line.
+-}
+chiefCloseIssue ::
+    (Clock :> es, Environment :> es, Gh :> es, Git :> es, Log :> es) =>
+    CloseIssue.Closing -> Eff es (Either Failure Text)
+chiefCloseIssue closing = runErrorNoCallStack $ do
+    run <- orThrow =<< chiefRunHere
+    orThrow
+        =<< onLog (\stamp loaded -> ([], mayClose =<< onlyChief stamp loaded)) run
+    issue <- issueAt closing.issue
+    case issue.standing of
+        CloseIssue.IsClosed -> pure (shown <> " is already closed: nothing posted\n")
+        CloseIssue.InArchivedRepo ->
+            throwError
+                ( Failure
+                    BadInput
+                    shown
+                    "its repository is archived, so GitHub takes no change"
+                    (pure "tell the user")
+                )
+        CloseIssue.NoRightToClose ->
+            throwError
+                ( Failure
+                    BadInput
+                    shown
+                    "this GitHub account may not close it"
+                    (pure "ask the user to close it, or to give this account the triage role")
+                )
+        CloseIssue.CanClose -> do
+            reason <-
+                traverse (fmap (.id) . issueAt . CloseIssue.IssueRef repo) closing.reason
+            try (Gh.graphql (CloseIssue.closeMutation issue.id reason)) >>= \case
+                Left (Gh.GhOutage why) ->
+                    throwError
+                        . unfinished ("it may be closed, no comment posted: " <> Text.strip why)
+                        $ "only if it is closed: else run the close again"
+                Right reply -> case CloseIssue.parseCloseReply reply of
+                    CloseIssue.NotClosed why ->
+                        throwError
+                            ( Failure
+                                Outage
+                                shown
+                                ("not closed: " <> why)
+                                (pure "run it again once GitHub allows it")
+                            )
+                    CloseIssue.Closed -> postLine *> pure (shown <> " is closed, its reason posted\n")
+  where
+    orThrow = either throwError pure
+    repo = closing.issue.repo
+    shown = CloseIssue.issueRefText closing.issue
+    onlyChief stamp loaded = loaded <$ stillChief stamp loaded
+    mayClose loaded
+        | any
+            ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
+            loaded.state.instructions =
+            Right ()
+        | otherwise = Left (repoNotNamed loaded.state.run repo)
+    postLine =
+        Gh.restPost
+            ( ApiPath
+                ( "repos/"
+                    <> Artifact.repoText repo
+                    <> "/issues/"
+                    <> tshow closing.issue.number
+                    <> "/comments"
+                )
+            )
+            (Aeson.object ["body" Aeson..= CloseIssue.commentText closing.why])
+            >>= \case
+                Responded response
+                    | response.status.statusCode == 201 -> pure ()
+                    | otherwise ->
+                        throwError
+                            ( unfinished
+                                ("closed, comment not posted: HTTP " <> tshow response.status.statusCode)
+                                "posts it"
+                            )
+                RestTimeout -> throwError (unheard "no reply in time")
+                RestFailed why -> throwError (unheard (Text.strip why))
+    -- No reply is no proof that nothing was posted, and the line must never stand there twice.
+    unheard why =
+        unfinished
+            ("closed, comment perhaps not posted: " <> why)
+            "only if the issue does not show it yet"
+    unfinished why when' =
+        Failure
+            Outage
+            shown
+            why
+            ( pure
+                ( Text.unwords
+                    [ "gh issue comment"
+                    , tshow closing.issue.number
+                    , "--repo " <> Artifact.repoText repo
+                    , "--body " <> shellWord (CloseIssue.commentText closing.why)
+                    ]
+                    `commented` when'
+                )
+            )
+
+-- | The issue GitHub has at this reference, else why it can be neither closed nor a duplicate's target.
+issueAt ::
+    (Error Failure :> es, Gh :> es) =>
+    CloseIssue.IssueRef -> Eff es CloseIssue.Issue
+issueAt ref =
+    try (Gh.graphql (CloseIssue.issueQuery ref)) >>= \case
+        Left (Gh.GhOutage why) -> throwError (unread why)
+        Right reply -> either (throwError . unusable) pure (CloseIssue.parseIssue ref reply)
+  where
+    shown = CloseIssue.issueRefText ref
+    refused why fix = Failure BadInput shown why (pure fix)
+    unread why =
+        Failure
+            Outage
+            shown
+            ("not read, nothing closed: " <> Text.strip why)
+            (pure "run it again once gh reads GitHub")
+    unusable = \case
+        CloseIssue.NoSuchRepo ->
+            refused
+                "GitHub shows this account no repository of that name, or it was renamed"
+                "ask the user for the repository's name now"
+        CloseIssue.NoSuchNumber -> refused "it does not exist" anIssue
+        CloseIssue.IsPullRequest -> refused "it is a pull request, not an issue" anIssue
+        CloseIssue.MovedTo home ->
+            refused
+                ("it moved to " <> Artifact.repoText home)
+                "ask the user whether to close it there"
+        CloseIssue.Unread why -> unread why
+    anIssue =
+        ("gh issue list --repo " <> Artifact.repoText ref.repo)
+            `commented` "pick an issue's number"
+
+-- | A repository no instruction in force names: only the user can name it.
+repoNotNamed :: RunId -> Artifact.Repo -> Failure
+repoNotNamed run repo =
+    Failure
+        BadInput
+        ("repo " <> Artifact.repoText repo)
+        ( "no instruction in force in run "
+            <> runIdText run
+            <> " names it: ask the user which repository, record the answer, then run this again"
+        )
+        ( pure
+            ( "state record instructed permission '<the user's words, which name "
+                <> Artifact.repoText repo
+                <> ">'"
+            )
+        )
 
 -- | A launch that names chief's own session as the launched agent's.
 launchedItself :: AgentLaunch -> Failure

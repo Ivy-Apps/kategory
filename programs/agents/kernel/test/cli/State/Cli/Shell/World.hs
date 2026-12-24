@@ -23,6 +23,8 @@ module State.Cli.Shell.World (
     ranFilled,
     startedRun,
     startedIn,
+    startedFleet,
+    chiefOf,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -208,7 +210,7 @@ import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
 import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Doubles.Gh (printedPr, runGhScripted)
+import Doubles.Gh (Tracker, noTracker, printedPr, runGhScripted)
 import Doubles.Git (
     OtherTops (..),
     Worktree (
@@ -305,6 +307,8 @@ data World = World
     , pr :: PrView
     , graphql :: [(GraphQl, Value)]
     -- ^ GitHub's reply to each GraphQL query; any other is an outage.
+    , tracker :: Tracker
+    -- ^ The issues of one repository on GitHub.
     , originShas :: [Sha]
     -- ^ The commits origin serves by sha that the repo lacks.
     , originPulls :: [(Natural, Sha)]
@@ -346,6 +350,7 @@ newWorld = do
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
             , graphql = []
+            , tracker = noTracker
             , originShas = []
             , originPulls = []
             , committed = []
@@ -424,7 +429,7 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let ((((opened, OtherTops others), disk), streams), clock) =
+    let (((((opened, tracker), OtherTops others), disk), streams), clock) =
             runPureEff
                 . runClockFake w.clock
                 . runConsoleCaptured input
@@ -432,6 +437,7 @@ withDoubles input program w =
                 . runState w.disk
                 . runState (OtherTops w.others)
                 . runFileSystemInMemory
+                . runState w.tracker
                 . runCtxScripted w.ctxDiffs
                 . runGhScripted w.branch w.pr w.graphql
                 . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
@@ -443,7 +449,7 @@ withDoubles input program w =
                 $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others})
+     in ((a, streams), w {clock, entropy, runs, disk, others, tracker})
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -570,6 +576,17 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+-- | A fleet run started here, bound to no session.
+startedFleet :: IORef World -> IO Text
+startedFleet world = startedIn world ["--flow", "fleet"]
+
+-- | A fleet run session @s1@ started and leads.
+chiefOf :: IORef World -> IO Text
+chiefOf world = do
+    sessionExported world
+    fleet <- startedFleet world
+    fleet <$ takenOverBy world "s1" Null fleet
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()

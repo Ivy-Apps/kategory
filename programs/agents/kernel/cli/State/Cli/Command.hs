@@ -166,6 +166,13 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.CloseIssue (
+    Closing,
+    Reason (DuplicateOf),
+    closing,
+    parseIssueRef,
+    parseReason,
+ )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -356,7 +363,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, sqlLoad, sqlText, tshow)
+import State.Show (counted, parsePositive, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -492,10 +499,10 @@ the lead spawned that ended since, then its check.
 data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
-{- | @state chief@: which run this session leads as chief, read only, or an
-agent it launched, logged to that run.
+{- | @state chief@: which run this session leads as chief, read only; an
+agent it launched, logged to that run; or an issue to close on GitHub.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch
+data ChiefStep = CheckChief | LogLaunch AgentLaunch | CloseIssue Closing
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1827,8 +1834,8 @@ commandInfo steps scope argv =
     chief =
         sub
             "chief"
-            "What the fleet run this session leads as chief is, and what it launched"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched))
+            "What the fleet run this session leads as chief is, what it launched, and the issues it closes"
+            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefCloseIssue))
     chiefCheck =
         sub
             "check"
@@ -1862,6 +1869,47 @@ commandInfo steps scope argv =
                 <*> textOption "branch" "<b>" "its branch"
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
+            )
+    chiefCloseIssue =
+        sub
+            "close-issue"
+            "Close one GitHub issue and say why in one public line, only in a repository the user named to chief: a closed one is left as it is"
+            ( ( \issue reason why ->
+                    first
+                        (\failure -> failure {fixes = pure "state chief close-issue --help"})
+                        ( do
+                            ref <-
+                                parsedOr
+                                    ("issue " <> issue)
+                                    "an issue is <owner>/<name>#<number>"
+                                    (parseIssueRef issue)
+                            because <- reason
+                            words' <- parsedOr ("--why " <> why) "one line, not blank" (parseNonBlank why)
+                            Chief . CloseIssue
+                                <$> parsedOr
+                                    ("--duplicate-of the issue itself, " <> issue)
+                                    "a duplicate names another issue"
+                                    (closing ref because words')
+                        )
+              )
+                <$> textArgument "<owner/name>#<number>"
+                <*> ( ( \raw ->
+                            parsedOr ("--reason " <> raw) "one of completed, not_planned" (parseReason raw)
+                      )
+                        <$> textOption "reason" "completed|not_planned" "why GitHub records it closed"
+                        <|> ( \raw ->
+                                DuplicateOf
+                                    <$> parsedOr
+                                        ("--duplicate-of " <> raw)
+                                        "an issue's number, from 1"
+                                        (parsePositive raw)
+                            )
+                            <$> textOption
+                                "duplicate-of"
+                                "<number>"
+                                "the issue of the same repository it repeats"
+                    )
+                <*> textOption "why" "<one line>" "the public line's words, after its AI disclosure"
             )
     relayEnded =
         sub
