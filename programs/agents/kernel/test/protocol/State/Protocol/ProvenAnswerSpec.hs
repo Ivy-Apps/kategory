@@ -305,6 +305,25 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 [[], [logs Plan "/w/a.md", logs Plan "/w/b.md", logs Notes "/w/c.md"]]
                 `shouldBe` [Nothing, Just (absolutePath "/w/b.md")]
 
+        it "is of the plan file logged before, once its run voids the last" $
+            map
+                (planPath . rootWith . ([logs Plan "/w/a.md", logs Plan "/w/b.md"] <>))
+                [[Voided 3 "a slip"], [Voided 3 "a slip", Voided 2 "a slip"]]
+                `shouldBe` [Just (absolutePath "/w/a.md"), Nothing]
+
+    describe "another question an engineer asks at its confirm" $ do
+        it "stays the user's where it is stuck, though a permission is quoted" $
+            confirmed (askedAtConfirm Stuck)
+                `shouldBe` Left (UsersKind (runId "r1") Stuck)
+
+        it "takes the ordinary proof where it is a design, with no plan in it" $
+            confirmed (askedAtConfirm Design)
+                `shouldBe` Right
+                    ( Proven
+                        (Event.Proof (runId "f1") (InstructedLine 5) smallPlans 4)
+                        permission
+                    )
+
 -- | One part of 'planned' that does not hold.
 data Broken
     = OtherFlow
@@ -315,6 +334,8 @@ data Broken
     | RaisedToSecurity
     | OtherInstruction
     | Revoked
+    | OpinionMissing
+    | OpinionDisagrees
     | InFile
     | PlanNotLogged
     | PlanGone
@@ -330,6 +351,8 @@ refusalOf = \case
     RaisedToSecurity -> usersOwn
     OtherInstruction -> NoPermission
     Revoked -> NoPermission
+    OpinionMissing -> NoOpinion
+    OpinionDisagrees -> NotAgreed "READY r1:2 B"
     InFile -> FileForPlan
     PlanNotLogged -> PlanNotRead NotRegistered
     PlanGone -> PlanNotRead (Unreadable planFile)
@@ -366,6 +389,19 @@ breaking = \case
         revoke <-
             forAll (Gen.element (Voided 5 "a slip" : map (insteadOf 5) [minBound ..]))
         pure planned {chief = permitting [saying PermissionInstruction, revoke]}
+    OpinionMissing -> do
+        begun <- forAll (Gen.element [[], [opinionOn briefed]])
+        pure planned {chief = launching (begun <> [saying PermissionInstruction])}
+    OpinionDisagrees ->
+        pure
+            planned
+                { chief =
+                    launching
+                        [ opinionOn briefed
+                        , opinionEnded 3 "READY r1:2 B\nwhy"
+                        , saying PermissionInstruction
+                        ]
+                }
     InFile -> do
         source <- forAll (Gen.element [FileUnread, onMain (Present [permission])])
         pure planned {searched = source}
@@ -386,15 +422,23 @@ planned =
         , plan = Right planSha
         }
 
+-- | 'planned', but the engineer's question at its confirm is of this kind.
+askedAtConfirm :: Kind -> Evidence ()
+askedAtConfirm kind =
+    planned {root = rootWith (atConfirm [asksWhich qid kind Itself, sent])}
+
 -- | Chief's run: the launch, an opinion that agrees, then these instructions, the first at seq 5.
 permitting :: [Event] -> Lineage
 permitting given =
-    rootOf . led (runId "f1") start . map (SessionId "chief",) $
-        [ Launched (launchIn (SessionId "a"))
-        , opinionOn briefed
-        , opinionEnded 3 "READY r1:2 A"
-        ]
-            <> given
+    launching ([opinionOn briefed, opinionEnded 3 "READY r1:2 A"] <> given)
+
+-- | Chief's run: the launch, then these events, the first at seq 3.
+launching :: [Event] -> Lineage
+launching =
+    rootOf
+        . led (runId "f1") start
+        . map (SessionId "chief",)
+        . (Launched (launchIn (SessionId "a")) :)
 
 saying :: InstructionKind -> Event
 saying kind =
